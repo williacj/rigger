@@ -538,7 +538,8 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | the line, at the head of a pull request from it closed without merging | closed without merging, none open or merged | in: started from the beginning; the new line of work replaces the earlier one on the forge, and the closed pull request still holds the earlier head |
 | the line, at a head no pull request from it holds | none | in: continued from the line as the forge holds it; the maker opens a pull request from it |
 | the line, at a head no pull request from it holds | closed without merging, none open or merged | in: continued from the line as the forge holds it; the maker opens a pull request from it |
-| any | closed without merging, with directories `R-WORK-56` has not yet removed | in: removed first, under `R-WORK-56` |
+| any, on a card in review or in the owner's column | closed without merging, with directories `R-WORK-56` has not yet removed | in: removed first, under `R-WORK-56`, which `R-WORK-37` lets bind this card; the maker follows as `R-WORK-56`'s following action |
+| any, on a card in Ready or in coding | closed without merging, with directories of an earlier attempt still at their paths | in: nothing removed under `R-WORK-56`, which `R-WORK-37` does not let bind this card; the maker's attempt replaces the card's directories under `R-WORK-10` or `R-WORK-25`, as `### R-WORK-56`'s Ready-or-coding row gives |
 | any | one open | out: judged and continued as any card with an open pull request, under `R-LOOP-30` and `R-ESCALATE-34` |
 | any | two or more open | in: refused and escalated under `R-ESCALATE-12`, naming each |
 | any, on a card in review or in the owner's column | one merged | out: `R-WORK-35` moves it to Done |
