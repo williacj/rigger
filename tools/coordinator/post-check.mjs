@@ -38,7 +38,7 @@ import { addedLines, placeName, readList, refusalLine, rowsIn, wording } from '.
  * Each command of `gh` 2.105.0 with its flags, from `gh <command> --help`: a long name, its short
  * name after a slash, and `=` where it takes a value.
  */
-const COMMANDS = {
+export const COMMANDS = {
   'agent-task create': 'base/b= custom-agent/a= follow from-file/F= help repo/R=',
   'agent-task list': 'help jq/q= json= limit/L= template/t= web/w',
   'agent-task view': 'follow help jq/q= json= log repo/R= template/t= web/w',
@@ -138,7 +138,6 @@ const COMMANDS = {
   'label list': 'help jq/q= json= limit/L= order= repo/R= search/S= sort= template/t= web/w',
   'licenses': 'help',
   'org list': 'help limit/L=',
-  'pr': 'help repo/R=',
   'pr checkout': 'branch/b= detach force/f help recurse-submodules repo/R= worktree=',
   'pr checks': 'fail-fast help interval/i= jq/q= json= repo/R= required template/t= watch web/w',
   'pr close': 'comment/c= delete-branch/d help repo/R=',
@@ -260,6 +259,8 @@ const KNOWN = new Map(Object.entries(COMMANDS).map(([path, flags]) => [path, new
 const READS = new Set(['list', 'view', 'status', 'diff', 'checks']);
 /** Commands that run another program, whose posts the check cannot see (G6). */
 const RUNS_OTHERS = new Set(['copilot', 'extension exec', 'preview prompter']);
+/** Commands that post text the forge generates, which the check cannot determine (G6). */
+const GENERATES = new Set(['skill publish']);
 /** Flags whose text the check cannot determine (G6). */
 const UNDETERMINED = new Set(['web', 'editor', 'fill', 'fill-first', 'fill-verbose', 'recover', 'generate-notes', 'notes-from-tag']);
 /** Commands that pass a file's bytes to the forge as something other than a post's text (G7). */
@@ -307,7 +308,13 @@ export function decide(argv) {
   const path = commandOf(argv);
   if (!path) return refused('G6', 'a command the check does not know');
   if (RUNS_OTHERS.has(path)) return refused('G6', 'a command that runs another program');
+  if (GENERATES.has(path)) return refused('G6', 'text the forge generates');
   const known = KNOWN.get(path);
+  const next = argv[path.split(' ').length];
+  // A word after a group's command that names none of its subcommands is a command gh does not have.
+  if (next !== undefined && !next.startsWith('-') && [...KNOWN.keys()].some((other) => other.startsWith(`${path} `))) {
+    return refused('G6', 'a command the check does not know');
+  }
   const byShort = new Map([...known.values()].filter(({ short }) => short).map((flag) => [flag.short, flag]));
   const depth = path.split(' ').length;
   const given = new Map();
@@ -367,11 +374,12 @@ export function decide(argv) {
     parts.push({ kind: 'arg', place: `argument ${index + 1}`, text: token });
   }
   const has = (name) => given.has(name);
-  for (const name of given.keys()) if (UNDETERMINED.has(name)) return refused('G6', `--${name}`);
-  if (has('template') && (path === 'issue create' || path === 'pr create')) return refused('G6', '--template');
+  // G7 is the later row, so it is decided before G6's flags.
   if (SENDS_FILES.has(path)) return refused('G7', 'a file the command sends');
   for (const name of given.keys()) if (FILE_FLAGS.has(name)) return refused('G7', `--${name}`);
   if (path === 'release create' && positionals.length > 1) return refused('G7', 'a file the command sends');
+  for (const name of given.keys()) if (UNDETERMINED.has(name)) return refused('G6', `--${name}`);
+  if (has('template') && (path === 'issue create' || path === 'pr create')) return refused('G6', '--template');
   for (const needs of PROMPTS[path] ?? []) if (!needs.some(has)) return refused('G6', 'a prompt for its text');
   if (path === 'pr review' && (has('comment') || has('request-changes')) && !has('body') && !has('body-file')) return refused('G6', 'a prompt for its text');
   if (EDITS.has(path) && ![...given.keys()].some((name) => name !== 'repo' && name !== 'help')) return refused('G6', 'a prompt for its text');
@@ -409,7 +417,8 @@ export function refusalsFor(decision, list, bytesOf) {
   const { entries } = list;
   if (decision.row === 'G6' || decision.row === 'G7') {
     return [wording(entries, `refused: ${decision.row}, the text could not be checked: ${decision.place}.`,
-      `refused: ${decision.row}, the text could not be checked.`, `refused: ${decision.row}.`) ?? decision.row];
+      `refused: ${decision.row}, the text could not be checked.`)
+      ?? inShortLines(`refused: ${decision.row}, the text could not be checked.`)];
   }
   const found = new Map();
   for (const part of decision.parts) {
@@ -483,9 +492,16 @@ function post(argv) {
   }
 }
 
+/** Text on lines of at most three characters, which no entry of four can be in, as #1486's refusal lines fall back. */
+const inShortLines = (text) => text.match(/.{1,3}/g).join('\n');
+
 /** The real `gh`'s exit status, or 1 where it could not start or was ended by a signal. */
 function finish(result) {
-  if (result.error) { process.stderr.write(`gh could not start: ${result.error.code ?? 'error'}\n`); return 1; }
+  if (result.error) {
+    const said = 'refused: gh could not start.';
+    process.stderr.write(`${wording(readList().entries ?? [], said) ?? inShortLines(said)}\n`);
+    return 1;
+  }
   return result.status ?? 1;
 }
 

@@ -224,13 +224,41 @@ export function postWorld(prefix) {
 }
 
 
+/** What a flag line's description says where the flag may read a file or standard input. */
+const READS_WORDS = /\bfiles?\b|standard input|stdin|@ syntax|@<path>|from-tag|generate-notes/i;
+
+/** Each heading of `gh help reference`: its command, its words up to the first argument, and the line. */
+export function referenceHeadings(reference) {
+  const found = [];
+  for (const line of reference.split('\n')) {
+    const heading = /^#{2,4} gh (.*)$/.exec(line);
+    if (!heading) continue;
+    const words = [];
+    for (const word of heading[1].split(/\s+/)) { if ('<[{-|'.includes(word[0])) break; words.push(word); }
+    found.push({ command: words.join(' '), line });
+  }
+  return found;
+}
+
 /**
- * Each `[command, flag line]` of `gh help reference`, run on gh version 2.105.0 (2026-11-17) on
- * 2026-11-28, whose flag line matches /\bfiles?\b|standard input|stdin|@ syntax|@<path>|from-tag|generate-notes/i:
- * the flags whose help says they may read a file or standard input, with words for generated
- * notes. A command is its heading's words up to the first argument; each line is trimmed and
- * otherwise not edited. To recapture, run the same command on the version the check knows. No
- * test asks the installed gh, because the suite refuses every `gh` a test starts (test/suite.sh).
+ * Each `[command, flag line]` of `gh help reference` whose flag line's description `READS_WORDS`
+ * matches, in the reference's order, each line trimmed: the flags whose help says they may read a
+ * file or standard input, with words for generated notes.
+ */
+export function fileFlagLines(reference) {
+  const found = [];
+  let command;
+  for (const line of reference.split('\n')) {
+    const heading = referenceHeadings(line)[0];
+    if (heading) command = heading.command;
+    else if (command !== undefined && /^\s+-/.test(line) && READS_WORDS.test(line)) found.push([command, line.trim()]);
+  }
+  return found;
+}
+
+/**
+ * `fileFlagLines` of `gh help reference`, run on gh version 2.105.0 (2026-11-17) on 2026-11-28,
+ * not edited. The launchers' host test asks the installed gh for the same lines.
  */
 export const GH_FILE_FLAG_LINES = [
   ["agent-task create", "-F, --from-file file        Read task description from file (use \"-\" to read from standard input)"],

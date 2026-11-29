@@ -9,14 +9,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { TOOLS, answer, assertToolingClean, codexCalls, forge, postWorld, run, world } from './coordinator-fixtures.mjs';
+import { GH_FILE_FLAG_LINES, TOOLS, answer, assertToolingClean, codexCalls, fileFlagLines, forge, postWorld, referenceHeadings, run, world } from './coordinator-fixtures.mjs';
 import { cloneInto, gitIn } from './git-repository.mjs';
 import { SOURCE, sourceText } from './coordinator-source.mjs';
 import { parseMarker } from '../src/workflow/marker.mjs';
+import { COMMANDS } from '../tools/coordinator/post-check.mjs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const launcher = (name) => join(LAUNCHERS, name);
@@ -590,4 +591,75 @@ test('where the check fails, no gh starts', () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /refused: the post could not be checked/);
   assert.deepEqual(p.posted(), []);
+});
+
+// D29 reason: OS behaviour; the error a failed start reports is the host's. Its claim depends on
+// no decision Rigger makes.
+test('where the real gh cannot start, the refusal holds no list entry and says so', () => {
+  const p = postWorld('post-no-gh-');
+  writeFileSync(join(p.home, '.config', 'rigger', 'private-list'), 'enoent\ncould not start\n');
+  const nodeOnly = join(p.base, 'node-only');
+  mkdirSync(nodeOnly);
+  symlinkSync(process.execPath, join(nodeOnly, 'node'));
+  p.env.PATH = `${nodeOnly}:/usr/bin:/bin`;
+  const result = asT1(p, 'bash', `gh issue comment 1 --body '${PASSING}'`);
+  assert.notEqual(result.status, 0);
+  for (const line of result.stderr.trim().split('\n')) assert.doesNotMatch(line.toLowerCase(), /enoent|could not start/, result.stderr);
+  assert.match(result.stderr.replaceAll('\n', ''), /gh could not start/);
+  assert.deepEqual(p.posted(), []);
+});
+
+/** The installed gh: the first on the suite's PATH that is not the suite's refusing one. */
+function installedGh() {
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    const candidate = join(dir, 'gh');
+    if (!dir || dir.includes('rigger-refusing-gh') || !existsSync(candidate)) continue;
+    return realpathSync(candidate);
+  }
+  return undefined;
+}
+
+/** A command's flags as `gh <command> --help` lists them, spelt as the check's table spells them. */
+function helpFlags(help, { listing = false } = {}) {
+  const flags = [];
+  for (const line of help.split('\n')) {
+    if (/^(FLAGS|INHERITED FLAGS)$/.test(line)) { listing = true; continue; }
+    if (/^[A-Z][A-Z ]+$/.test(line)) { listing = false; continue; }
+    const flag = listing && /^\s+(?:-(\S), )?--([\w-]+)(\[=true\|false\])?(\s+\S)?/.exec(line);
+    if (flag) flags.push(`${flag[2]}${flag[1] ? `/${flag[1]}` : ''}${!flag[3] && flag[4] ? '=' : ''}`);
+  }
+  return flags.sort().join(' ');
+}
+
+// D29 reason: wiring; the installed gh is the authority on its own commands and flags (D16 rule
+// 2). It is asked only for its version and its help, which reach no forge, under a HOME and a
+// GH_CONFIG_DIR the test made, holding no sign-in. Its claim depends on no decision Rigger makes.
+test('the installed gh 2.105.0 answers the check\'s table of commands and flags, and the flags the check\'s test classifies', (t) => {
+  const gh = installedGh();
+  const home = postWorld('post-authority-').home;
+  const env = { PATH: '/usr/bin:/bin', HOME: home, GH_CONFIG_DIR: join(home, 'gh'), GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' };
+  const ask = (...args) => spawnSync(gh, args, { env, encoding: 'utf8', timeout: 60_000 });
+  const version = gh && ask('--version');
+  if (!version || !version.stdout.startsWith('gh version 2.105.0 ')) {
+    t.skip(`the check knows gh 2.105.0, and this host's gh is ${version ? version.stdout.split('\n')[0] : 'absent'}`);
+    return;
+  }
+  const reference = ask('help', 'reference');
+  assert.equal(reference.status, 0, reference.stderr);
+  assert.deepEqual(fileFlagLines(reference.stdout), GH_FILE_FLAG_LINES);
+  // A command is a heading no other extends, or one that runs with flags and no subcommand of its
+  // own, as `gh codespace ports [flags]` does. A group, such as `gh pr <command>`, is not one.
+  const headings = referenceHeadings(reference.stdout);
+  const commands = headings.filter(({ command, line }) => !headings.some((other) => other.command.startsWith(`${command} `))
+    || (/\[flags\]/.test(line) && !/<command>/.test(line))).map(({ command }) => command);
+  assert.deepEqual(Object.keys(COMMANDS).sort(), [...new Set(commands)].sort());
+  for (const [command, flags] of Object.entries(COMMANDS)) {
+    const help = ask(...command.split(' '), '--help');
+    // `gh extension exec --help` asks for a sign-in, which this HOME holds none of, so its
+    // reference section, which lists flags as its help does, answers for it.
+    const at = headings.findIndex((heading) => heading.command === command);
+    const section = reference.stdout.split(headings[at].line)[1].split(headings[at + 1]?.line ?? '\0')[0];
+    const listed = help.status === 0 ? helpFlags(help.stdout) : helpFlags(section, { listing: true });
+    assert.equal(flags.split(' ').filter(Boolean).sort().join(' '), listed, command);
+  }
 });

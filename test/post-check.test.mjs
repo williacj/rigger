@@ -96,6 +96,8 @@ test('each G6 form is refused as text the check cannot determine', () => {
     ['issue', 'comment', '1', '--body-file', '-', '--body-file', '-'], ['api', 'x', '-F', 'a=@-', '--input', '-'],
     ['release', 'create', 'v1', '--notes-from-tag'], ['release', 'create', 'v1', '--generate-notes'],
     ['release', 'create', 'v1', '--notes', 'x', '--notes-from-tag'], ['release', 'create', 'v1', '--notes', 'x', '--generate-notes'],
+    ['skill', 'publish', '--tag', 'v1.0.0'], ['pr', 'frobnicate', '1'], ['pr', '-R', 'o/r', 'list'],
+    ['issue', 'artifact', 'frobnicate'], ['codespace', 'ports', 'frobnicate'],
   ]) assert.equal(row(...argv), 'G6', argv.join(' '));
 });
 
@@ -125,6 +127,7 @@ test('where a command fits more than one row, the later row wins', () => {
   assert.equal(row('some-extension', 'list'), 'G6');
   assert.equal(row('my-alias', 'view'), 'G6');
   assert.equal(row('api', '-X', 'POST', 'x', '--input', 'f'), 'G5');
+  assert.equal(row('gist', 'create', 'payload.txt', '--web'), 'G7');
 });
 
 test('-R naming another repository changes nothing the check decides', () => {
@@ -194,13 +197,14 @@ test('no refusal holds the matched content, a list entry or a count of entries',
       assert.doesNotMatch(line.toLowerCase(), /zanzibar|quokka|made-up|today|\b2\b/);
     }
   }
-  // A list whose entries are in every wording a G6 or G7 refusal has still gets one holding none.
+  // A list whose entries are in every wording a G6 or G7 refusal has still gets one that says the
+  // text could not be checked, on lines too short to hold an entry of four characters.
   const wordy = listState(Buffer.from('refused\nchecked\n'));
   for (const argv of [['pr', 'view', '--web'], ['release', 'upload', 'v1', 'a']]) {
     const lines = refusals(argv, undefined, wordy);
     assert.equal(lines.length, 1, argv.join(' '));
-    assert.doesNotMatch(lines[0].toLowerCase(), /refused|checked/, argv.join(' '));
-    assert.match(lines[0], /^G[67]/, argv.join(' '));
+    for (const line of lines[0].split('\n')) assert.doesNotMatch(line.toLowerCase(), /refused|checked/, argv.join(' '));
+    assert.match(lines[0].replaceAll('\n', ''), /^refused: G[67], the text could not be checked\.$/, argv.join(' '));
   }
 });
 
