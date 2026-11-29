@@ -172,6 +172,13 @@ opens. In this table, that name is the trigger's author setting.
 | R-SCHED-54 | Rigger refuses a configuration in which a kind of work selects by a hand label, in any letter case, and the refusal names the kind and the label. | the config validator | the test suite | |
 | R-SCHED-28 | While a clock trigger is declared, `rigger run` does not end when the board drains. | the engine | the test suite | |
 | R-SCHED-29 | While a declared clock trigger keeps `rigger run` up and that run holds no claim, Rigger pulls a card in Ready no later than the bound after the card's start. A card's start is the later of when it enters Ready and when `R-SCHED-63` last ended a skip of it. The bound is the poll interval the consumer declares, plus one pull's reads of the board. A poll whose reads fail claims nothing, and the bound then runs from the next poll whose reads succeed. The cards it binds are in `### R-SCHED-29 — The Ready cards a clock-held run pulls`. | the engine | the test suite | |
+| R-SCHED-56 | A card waits on its checks where every configured judge has returned a sound verdict at its pull request's head, against its current acceptance, and not every one of the consumer's own checks at that head has passed. A check's states are in `### R-SCHED-56 — The state of a consumer check`. | the engine | the test suite | |
+| R-SCHED-57 | A run with no clock trigger declared does not end when the board drains while a card waits on its checks and all of these hold for it. The run ends at the first drain at which no such card remains. Its states are in `### R-SCHED-57 — A no-clock run held up by a card waiting on its checks`: | the engine | the test suite | |
+| R-SCHED-58 | — the card carries no escalation label; | the engine | the test suite | |
+| R-SCHED-59 | — admission is open; | the engine | the test suite | |
+| R-SCHED-60 | — the run has not set the card aside, or the card carried the escalation label when the run set it aside or after, and a read has since found the label gone; | the engine | the test suite | |
+| R-SCHED-61 | — the card's wait, as Rigger last read it, has not reached the bound `R-ESCALATE-29` sets. | the engine | the test suite | |
+| R-SCHED-62 | Where the checks of a card waiting on them all pass while `rigger run` is up, Rigger merges the card no later than the bound after they passed. The bound is the run's interval plus one pull's reads of the board. A run's interval is the poll interval the consumer declares, or 60 seconds where it declares none. Its states are in `### R-SCHED-62 — How soon a card whose checks pass merges`. | the engine | the test suite | |
 | R-SCHED-30 | Rigger refuses a configuration that declares a clock trigger and no poll interval, and the refusal names the missing interval. No default interval applies. | the config validator | the test suite | |
 | R-SCHED-31 | When a clock trigger whose work is a card comes due, Rigger creates its card, even while the card from the trigger's previous firing is still open. | the engine | the test suite | |
 | R-SCHED-32 | Rigger creates at most one card for each occurrence of a clock trigger, across a restart that falls between the occurrence's firing and its card. A person's edit to that card before the restart is outside this row. | the engine | the test suite | |
@@ -315,6 +322,66 @@ In this table, "a read" is a read of the board that Rigger begins.
 | carrying no hand label at a read, because a person removed the label or the configuration stopped declaring it | any | Rigger answers it as any other card from that read on, and pulls it from Ready as any other card | in |
 | a label added or removed after Rigger's last read | any | — | out: Rigger answers the card from the last read it made, and the next read finds the change |
 
+### R-SCHED-56 — The state of a consumer check
+
+The consumer's own checks are the ones `R-GATE-8` names. The forge owns each check's state, and Rigger reads it there (`D16`).
+
+| What the forge shows for the check at the head | The check's state | Scope |
+|---|---|---|
+| its latest run completed, with a conclusion of success, neutral or skipped | passed | in |
+| its latest run completed, with any other conclusion | failed | in |
+| its latest run not yet completed | neither passed nor failed | in |
+| a commit status of success | passed | in |
+| a commit status of failure or error | failed | in |
+| a commit status of pending | neither passed nor failed | in |
+| no run and no status | neither passed nor failed | in |
+| a run and a commit status of the same name | failed where either failed; otherwise neither where either is neither; otherwise passed | in |
+| a check the base branch's rules do not require | — | out: it is none of the consumer's own checks |
+| the gate's own check | — | out: `R-GATE-5` to `R-GATE-7` govern what it answers |
+
+### R-SCHED-57 — A no-clock run held up by a card waiting on its checks
+
+In this table, "the card" is a card waiting on its checks for which `R-SCHED-58` to `R-SCHED-61` hold.
+
+| At a drain of a run with no clock trigger declared | What follows | Scope |
+|---|---|---|
+| no card waits on its checks | the run ends | in |
+| the card | the run stays up, and reads the board again within its interval (`R-SCHED-62`) | in |
+| the card, whose checks then all pass | Rigger merges it under `R-SCHED-62`, and the run ends at the first drain at which no such card remains | in |
+| the card, one of whose checks then fails | Rigger escalates it under `R-ESCALATE-28`, and it holds the run up no longer | in |
+| the card, whose wait then reaches the bound | Rigger escalates it under `R-ESCALATE-29`, and it holds the run up no longer | in |
+| the card, whose head or acceptance then changes | it waits on its checks no longer, and Rigger answers it as any card whose verdicts are stale | in |
+| the card, whose escalation the forge then refuses | the run sets it aside, and it holds the run up no longer | in |
+| the card, while a read of the board fails | the run stays up until the card's wait, as Rigger last read it, reaches the bound | in |
+| a card waiting on its checks that carries the escalation label, or that the run set aside and that has carried no escalation label since, or any card while admission is closed | it holds the run up not at all | in |
+| a card the run set aside that carried the escalation label then or after, whoever added it, once a read of the board finds the label gone | it waits on its checks as any card does, and holds the run up while `R-SCHED-58` to `R-SCHED-61` hold for it | in |
+| the card, and a pull while the run stays up finds a card in Ready and a slot free | Rigger claims the Ready card under `R-SCHED-6` | in |
+| a signal, or the owner unloading the launchd job | — | out: the signal ends the run, whatever holds it up |
+| `rigger once` | — | out: `once` ends after its one card |
+| a clock trigger declared | — | out: `R-SCHED-28` keeps the run up |
+
+### R-SCHED-62 — How soon a card whose checks pass merges
+
+The bound runs from the moment the card's checks have all passed, except where a row below moves its start.
+
+| When the checks all pass | Where the bound runs from | Scope |
+|---|---|---|
+| the run holds no claim, and no row below applies | the checks passing | in |
+| the run holds a claim | the end of the first of its claims to end after the checks pass | in |
+| a read of the board fails | the next read of the board that succeeds | in |
+| the card carries the escalation label | the owner's removal of the label (`R-ESCALATE-11`) | in |
+| the forge reads the pull request's mergeability as unknown | — | out: `R-SCHED-26` governs it |
+| the forge reads the pull request as conflicting | — | out: `R-CONFLICT-1` governs it |
+| admission is closed | — | out: `R-SCHED-3` governs it |
+| a clock-held run keeps the card skipped | — | out: `R-SCHED-43` governs it |
+| a run with no clock trigger declared set the card aside, the card carried the escalation label then or after, whoever added it, and the owner then removed the label | the run's first pull begun after the removal with admission open and a slot free | in |
+| a run with no clock trigger declared set the card aside, and the card has carried no escalation label since | — | out: the card stays skipped for that run's life, and a later invocation reads it again |
+| no run is up | — | out: nothing reads the board until the next invocation starts |
+| the head or the acceptance changes after the checks pass | — | out: the verdicts are stale (`R-GATE-7`) |
+| the forge refuses the merge | — | out: `R-RECORD-10` names why |
+| a person merges the pull request | — | out: `R-WORK-35` governs it |
+
+
 ## R-WORK — isolation and exclusivity
 
 | id | requirement | made true by | checked by | from |
@@ -355,6 +422,11 @@ In this table, "a read" is a read of the board that Rigger begins.
 | R-WORK-47 | Once each dispatch of a card has ended, Rigger keeps no more under the worktree root for that card than what follows, however many dispatches the card has had. That is its workspace, one directory for each judge role and each escalation role dispatched for it, and the leftovers `### R-WORK-44 — A dispatch's scratch directory once it ends` retains. The directories on the path to each of them count among it. | the engine | the test suite | |
 | R-WORK-48 | Where a card stops being worked in a way `### R-WORK-48 — A card's directories once it stops being worked` names, Rigger removes or retains each directory it made for the card as that table states. Rigger keeps a retained one only until the event that table names. | the engine | the test suite | |
 | R-WORK-49 | `rigger doctor` names each directory under the worktree root that Rigger retains under either `### R-WORK-44 — A dispatch's scratch directory once it ends` or `### R-WORK-48 — A card's directories once it stops being worked`. It names one only while no dispatch of its card runs, with the card where the board holds it and the row that retains it. A directory it names leaves `doctor`'s exit status as it is. | the engine | the test suite | |
+| R-WORK-50 | A maker Rigger dispatches, on any provider Rigger ships and on each host Rigger supports, can bring its card's line of work up to date, under the settings Rigger gives a consumer for that provider. A line of work is up to date where it contains the head commit of the repository's main line, as the forge held it when the maker read it. Its states are in `### R-WORK-50 — Bringing a line of work up to date`. | the engine | the test suite | |
+| R-WORK-51 | A maker bringing its card's line of work up to date replaces no commit the forge already holds on that line. The line it pushes contains every commit the forge held on it when the maker began. | the role prompt, and the settings Rigger gives a consumer | the test suite | |
+| R-WORK-52 | A maker bringing its card's line of work up to date changes no line of work on the forge but its card's, and pushes nothing to the repository's main line. | the role prompt, and the settings Rigger gives a consumer | the test suite | |
+| R-WORK-53 | A maker Rigger dispatches, on any provider Rigger ships and on each host Rigger supports, can replace the body of the open pull request from its card's line of work, under the settings Rigger gives a consumer for that provider. Its states are in `### R-WORK-53 — Replacing a pull request's body`. | the engine | the test suite | |
+| R-WORK-54 | A maker changes nothing of any pull request except the body of the open one from its card's line of work, beyond what opening that pull request sets (`R-WORK-18`) and the commits it pushes to that line. Instances of what stays unchanged are a pull request's title, base, state, draft status, labels, reviewers, assignees, milestone, projects, auto-merge setting and whether maintainers may edit it. A comment on a pull request is outside this row. | the engine, and the role prompt | the test suite, for a change the maker asks its agent CLI for; nothing could for code the maker writes and runs, which acts with the consumer's own credentials (`R-SAFE-4`) | |
 | R-WORK-55 | Except as `R-WORK-57` gives, Rigger never starts a card's work from the beginning while the forge holds the card's line of work, or a merged pull request from it. It refuses the card, naming it and what the forge holds. | the engine | the test suite | D10 |
 | R-WORK-56 | Except as `R-WORK-59` defers it, before Rigger acts on a closed card satisfying `R-WORK-37` to `R-WORK-40`, it removes the card's directories as `R-WORK-35` names them. It leaves and names each directory that `R-WORK-35` does not let it remove. Where removal fails, Rigger names each remaining path and performs the following action. The states it covers are in `### R-WORK-56 — When a closed card's directories are removed`, and it binds a card where all of these hold: | the engine | the test suite | |
 | R-WORK-37 | — the card is in review or in the owner's column; | the engine | the test suite | |
@@ -498,6 +570,39 @@ A card stops being worked when no dispatch of it runs, and Rigger starts none fo
 | a card whose judges are sound and whose merge waits on the forge: its required checks still running or not passing, or its mergeability unknown (`R-SCHED-26`) | in: retained; kept until a later pull reads the forge changed, after which a row above answers it, or its next attempt replaces them; named under `R-WORK-49` |
 | a card a run held up by a clock trigger has set aside (`R-SCHED-63`) | in: retained while the skip lasts; kept until the column change that ends the skip, or that run's end, after which a row above answers it, or its next attempt replaces them; named under `R-WORK-49` |
 | a card with a dispatch still running | out: it is still being worked, and `R-WORK-44` answers each dispatch as it ends |
+
+### R-WORK-50 — Bringing a line of work up to date
+
+In this table, "the head" is the head commit of the repository's main line as the forge held it when the maker read it. "The forge's line" is the card's line of work as the forge holds it once the maker's dispatch ends.
+
+| Situation | Scope |
+|---|---|
+| the card's line of work already contains the head | in: nothing changes on the forge |
+| the head joins the line of work with no conflict | in: the forge's line contains the head and every commit it held when the maker began |
+| a conflict the maker resolves | in: the forge's line contains the head, the maker's resolution, and every commit it held when the maker began |
+| a conflict the maker cannot resolve | in: the maker escalates the card as ambiguous (`R-ESCALATE-19`), naming each path in conflict; the forge's line gains no commit that leaves a conflict unresolved |
+| reading the main line from the forge fails, or the maker ends that read unanswered | in: the maker escalates the card as ambiguous, naming the read and how it failed; the forge's line gains no commit of the unfinished update |
+| that read still unanswered when the dispatch's time runs out | in: the dispatch has failed under `R-LOOP-15`; the forge's line gains no commit of the unfinished update |
+| the forge refuses the push of the updated line, or the push fails | in: the maker escalates the card as ambiguous, naming the push and how it failed |
+| the forge's line moved after the maker's workspace was made | in: the maker replaces none of the forge's commits; it brings them into its line, or escalates the card as ambiguous naming both heads |
+| the main line moves on after the maker read it | in: the forge's line contains the head the maker read; whether it conflicts with the later head is read again, as `### R-SCHED-26 — Unknown mergeability at a merge` answers |
+| a provider Rigger does not ship, or a host Rigger does not support | out |
+
+### R-WORK-53 — Replacing a pull request's body
+
+In this table, "the pull request" is the open pull request from the card's line of work.
+
+| Situation | Scope |
+|---|---|
+| the forge accepts the body | in: the pull request holds the body the maker wrote, and nothing else of it changes |
+| the forge refuses the edit | in: the maker escalates the card as ambiguous (`R-ESCALATE-19`), naming the refusal |
+| the edit fails, or the maker ends it unanswered | in: the maker escalates the card as ambiguous, naming the edit and how it failed, whatever body the forge then holds |
+| the edit still unanswered when the dispatch's time runs out | in: the dispatch has failed under `R-LOOP-15` |
+| more than one open pull request from the card's line of work | in: the maker replaces no body, and escalates the card as ambiguous naming each pull request |
+| a pull request from another line of work, or of another repository | in: the maker replaces no body there, under `R-WORK-54` |
+| no open pull request from the card's line of work | out: the maker has no body to replace, and `R-WORK-18` answers the card |
+| what a replaced body changes in judging, in rounds or at the gate | out: this row states nothing of it |
+| a provider Rigger does not ship, or a host Rigger does not support | out |
 
 ### R-WORK-56 — When a closed card's directories are removed
 
@@ -746,6 +851,8 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | R-ESCALATE-25 | — the role exits non-zero; | the engine | the test suite | D26 |
 | R-ESCALATE-26 | — the role's dispatch fails to start twice. A role's dispatch that fails to start never closes admission. | the engine | the test suite | D26 |
 | R-ESCALATE-27 | A maker, or a role an escalation goes to, that Rigger dispatches, on any provider Rigger ships and on each host Rigger supports, can write the escalation note its instruction asks for, under the settings `rigger init` gives a consumer. | the engine | the test suite | D26 |
+| R-ESCALATE-28 | Rigger escalates a card waiting on its checks as ambiguous at the first read that finds one of the consumer's own checks at its head failed, and dispatches no maker for it. Its comment on the card's issue (`R-ESCALATE-9`) names the pull request, its head and each failed check. It says Rigger cannot tell whether the work or its environment failed them. Rigger never escalates it as a fault that must not merge. Its states are in `### R-ESCALATE-28 — A card waiting on its checks`. | the engine | the test suite | D3 |
+| R-ESCALATE-29 | Rigger escalates a card waiting on its checks, none of them failed, as ambiguous at the first read at which its wait has reached the bound. The consumer sets the bound, two hours unless the consumer says otherwise. The wait runs from the later of the card's last sound verdict at that head and acceptance, and the latest start the forge shows for one of those checks. The escalation names each check that has not passed, and its state. | the engine | the test suite | D3 |
 | R-ESCALATE-30 | Rigger reads the owner's answer to an escalation from the card's issue, and from nowhere else. The answer is each comment written there, from the escalation label's addition to its removal, by an account with write access to the repository. Its bound is in `### R-ESCALATE-30 — What an owner's answer holds`. | the engine | the test suite | D27 |
 | R-ESCALATE-31 | Every maker Rigger dispatches for a card after the owner answers an escalation of it is given each escalation of the card that the owner has answered, oldest first. Each comes with its category, its reason and the owner's answer to it. Where that answer holds no comment, the maker is given that the owner answered by removing the label alone. | the engine | the event record, by what each dispatch carried | D27 |
 | R-ESCALATE-32 | An owner's answer is no verdict and no change to the acceptance, and nothing the gate admits turns on it. An owner's verdict is no owner's answer, whether or not the card's kind names the owner as a judge. | the engine | the test suite | D35 |
@@ -776,6 +883,27 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | any category to a value that is not a string | refused, naming the category | in |
 | a key that is no category | refused, naming the key | in |
 | `escalate` as a list of categories | refused, naming the key | in |
+
+### R-ESCALATE-28 — A card waiting on its checks
+
+In this table, a check's state is as `### R-SCHED-56 — The state of a consumer check` gives it, and "the bound" is the one `R-ESCALATE-29` sets.
+
+| The consumer's checks at the card's head, as Rigger reads them | What follows | Scope |
+|---|---|---|
+| every one passed | Rigger merges the card under `R-SCHED-62` | in |
+| one failed, whatever the others' states | Rigger escalates the card under `R-ESCALATE-28` at that read | in |
+| none failed, some neither passed nor failed, and the wait is below the bound | the card stays where it is, and Rigger reads its checks again at its next read of the board | in |
+| none failed, some neither passed nor failed, and the wait has reached the bound | Rigger escalates the card under `R-ESCALATE-29` | in |
+| the read fails, or times out | the card stays where it is. Rigger names the read in its output and its record, and reads again at its next read of the board. A failed read escalates nothing | in |
+| one failed, then passed on a re-run before Rigger read it | Rigger reads it passed, and the rows above answer the card | in |
+| one failed and Rigger escalated the card, then it passed on a re-run, with the label still on | Rigger dispatches nothing for the card (`R-ESCALATE-10`) | in |
+| one failed and Rigger escalated the card, then it passed on a re-run, and the owner removed the label | Rigger merges the card under `R-SCHED-62`, in the owner's column or in Review, whichever holds it | in |
+| one failed and Rigger escalated the card, and the owner removed the label while it still fails | Rigger escalates the card again at its next read | in |
+| one failed and Rigger escalated the card, then a re-run still running when the owner removed the label | the card waits on its checks, and its wait runs as `R-ESCALATE-29` gives it, the re-run's start counting as a start of one of those checks | in |
+| the card's head or acceptance changed after its verdicts | — | out: it waits on its checks no longer, and its judges rule again (`R-LOOP-8`) |
+| a judge has returned no sound verdict at the head and acceptance | — | out: it waits on no checks |
+| the base branch's rules require no check but the gate's own | — | out: a card whose judges are all sound has no consumer check to wait on |
+| the forge refuses a write of the escalation | — | out: `### R-ESCALATE-9 — An escalation partly written` governs it |
 
 ### R-ESCALATE-30 — What an owner's answer holds
 
