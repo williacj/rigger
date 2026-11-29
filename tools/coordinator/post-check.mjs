@@ -60,7 +60,6 @@ export const COMMANDS = {
   'browse': 'actions/a blame branch/b= commit/c= help no-browser/n projects/p releases/r repo/R= settings/s wiki/w',
   'cache delete': 'all/a help ref/r= repo/R= succeed-on-no-caches',
   'cache list': 'help jq/q= json= key/k= limit/L= order/O= ref/r= repo/R= sort/S= template/t=',
-  'co': 'branch/b= detach force/f help recurse-submodules repo/R= worktree=',
   'codespace code': 'codespace/c= help insiders repo/R= repo-owner= web/w',
   'codespace cp': 'codespace/c= expand/e help profile/p= recursive/r repo/R= repo-owner=',
   'codespace create': 'branch/b= default-permissions devcontainer-path= display-name/d= help idle-timeout= location/l= machine/m= repo/R= retention-period= status/s web/w',
@@ -266,6 +265,8 @@ const UNDETERMINED = new Set(['web', 'editor', 'fill', 'fill-first', 'fill-verbo
 /** Commands that pass a file's bytes to the forge as something other than a post's text (G7). */
 const SENDS_FILES = new Set(['release upload', 'gist create', 'gist edit', 'ssh-key add', 'gpg-key add',
   'repo deploy-key add', 'alias import', 'codespace cp', 'attestation verify', 'attestation trusted-root']);
+/** Commands that send each argument after their first as a file (G7). */
+const POSITIONAL_FILES = new Set(['release create', 'issue artifact create']);
 /** Flags that do the same (G7). */
 const FILE_FLAGS = new Set(['attach', 'env-file', 'source', 'bundle', 'custom-trusted-root', 'tuf-root']);
 /** Flags whose value names a file of the post's text, or `-` for standard input. */
@@ -310,11 +311,6 @@ export function decide(argv) {
   if (RUNS_OTHERS.has(path)) return refused('G6', 'a command that runs another program');
   if (GENERATES.has(path)) return refused('G6', 'text the forge generates');
   const known = KNOWN.get(path);
-  const next = argv[path.split(' ').length];
-  // A word after a group's command that names none of its subcommands is a command gh does not have.
-  if (next !== undefined && !next.startsWith('-') && [...KNOWN.keys()].some((other) => other.startsWith(`${path} `))) {
-    return refused('G6', 'a command the check does not know');
-  }
   const byShort = new Map([...known.values()].filter(({ short }) => short).map((flag) => [flag.short, flag]));
   const depth = path.split(' ').length;
   const given = new Map();
@@ -377,7 +373,11 @@ export function decide(argv) {
   // G7 is the later row, so it is decided before G6's flags.
   if (SENDS_FILES.has(path)) return refused('G7', 'a file the command sends');
   for (const name of given.keys()) if (FILE_FLAGS.has(name)) return refused('G7', `--${name}`);
-  if (path === 'release create' && positionals.length > 1) return refused('G7', 'a file the command sends');
+  if (POSITIONAL_FILES.has(path) && positionals.length > 1) return refused('G7', 'a file the command sends');
+  // A word after a group's command, wherever it stands, names none of its subcommands: gh has no such command.
+  if (positionals.length > 0 && [...KNOWN.keys()].some((other) => other.startsWith(`${path} `))) {
+    return refused('G6', 'a command the check does not know');
+  }
   for (const name of given.keys()) if (UNDETERMINED.has(name)) return refused('G6', `--${name}`);
   if (has('template') && (path === 'issue create' || path === 'pr create')) return refused('G6', '--template');
   for (const needs of PROMPTS[path] ?? []) if (!needs.some(has)) return refused('G6', 'a prompt for its text');

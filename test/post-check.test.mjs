@@ -97,7 +97,8 @@ test('each G6 form is refused as text the check cannot determine', () => {
     ['release', 'create', 'v1', '--notes-from-tag'], ['release', 'create', 'v1', '--generate-notes'],
     ['release', 'create', 'v1', '--notes', 'x', '--notes-from-tag'], ['release', 'create', 'v1', '--notes', 'x', '--generate-notes'],
     ['skill', 'publish', '--tag', 'v1.0.0'], ['pr', 'frobnicate', '1'], ['pr', '-R', 'o/r', 'list'],
-    ['issue', 'artifact', 'frobnicate'], ['codespace', 'ports', 'frobnicate'],
+    ['issue', 'artifact', 'frobnicate'], ['codespace', 'ports', 'frobnicate'], ['codespace', 'ports', '--repo', 'o/r', 'frobnicate'],
+    ['co', 'view'], ['co', '1'],
   ]) assert.equal(row(...argv), 'G6', argv.join(' '));
 });
 
@@ -119,6 +120,7 @@ test('each G7 form, which sends a file as something other than a post\'s text, i
     ['repo', 'deploy-key', 'add', 'k.pub'], ['secret', 'set', '-f', '.env'], ['variable', 'set', '--env-file', '.env'],
     ['issue', 'comment', '1', '--body', 'x', '--attach', 'p.png'], ['alias', 'import', 'a.yml'],
     ['codespace', 'cp', 'a', 'remote:b'], ['repo', 'create', 'x', '--source', '.'],
+    ['issue', 'artifact', 'create', '1', 'payload.md'], ['issue', 'artifact', 'create', '1', '--name', 'n', 'payload.md#doc'],
   ]) assert.equal(row(...argv), 'G7', argv.join(' '));
 });
 

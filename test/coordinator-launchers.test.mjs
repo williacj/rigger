@@ -648,10 +648,16 @@ test('the installed gh 2.105.0 answers the check\'s table of commands and flags,
   assert.equal(reference.status, 0, reference.stderr);
   assert.deepEqual(fileFlagLines(reference.stdout), GH_FILE_FLAG_LINES);
   // A command is a heading no other extends, or one that runs with flags and no subcommand of its
-  // own, as `gh codespace ports [flags]` does. A group, such as `gh pr <command>`, is not one.
+  // own, as `gh codespace ports [flags]` does. A group, such as `gh pr <command>`, is not one, and
+  // nor is an alias, which a user can redefine: gh lists its own, such as `co`, under `alias list`.
+  const aliases = ask('alias', 'list');
+  assert.equal(aliases.status, 0, aliases.stderr);
+  const aliased = new Set(aliases.stdout.split('\n').filter(Boolean).map((line) => line.split(':')[0]));
+  assert.ok(aliased.size > 0, aliases.stdout);
   const headings = referenceHeadings(reference.stdout);
-  const commands = headings.filter(({ command, line }) => !headings.some((other) => other.command.startsWith(`${command} `))
-    || (/\[flags\]/.test(line) && !/<command>/.test(line))).map(({ command }) => command);
+  const commands = headings.filter(({ command, line }) => !aliased.has(command)
+    && (!headings.some((other) => other.command.startsWith(`${command} `)) || (/\[flags\]/.test(line) && !/<command>/.test(line))))
+    .map(({ command }) => command);
   assert.deepEqual(Object.keys(COMMANDS).sort(), [...new Set(commands)].sort());
   for (const [command, flags] of Object.entries(COMMANDS)) {
     const help = ask(...command.split(' '), '--help');
