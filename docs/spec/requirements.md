@@ -661,7 +661,7 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 |---|---|---|
 | exits successfully | the pull request at the head the maker left, at the first read | in: moved to review; judges decided at that head |
 | exits successfully, having added no commit to the line of work and left its pull request's body as it found it | the pull request at the head the attempt started from, which is the head the maker left | in: escalated as ambiguous under `R-LOOP-32`; not moved to review |
-| exits successfully, having added no commit to the line of work and changed its pull request's body | the pull request at the head the attempt started from, which is the head the maker left | in: moved to review; judges decided at that head, under `R-LOOP-33` |
+| exits successfully, having added no commit to the line of work and changed its pull request's body | the pull request at the head the attempt started from, which is the head the maker left | in: moved to review; judges decided at that head, under `R-LOOP-33`. Where `R-LOOP-40` holds, escalated as ambiguous under it instead, and not moved to review |
 | exits successfully | the pull request at another head, then at the head the maker left at any later read, the last included | in: moved to review; judges decided at the head the maker left |
 | exits successfully | the pull request at another head on every read until one made 60 seconds or more after the first | in: stays in coding; Rigger names the card and both heads |
 | exits successfully | no tip of the card's line of work Rigger can read in its workspace | in: stays in coding; Rigger names the card and why |
@@ -701,15 +701,16 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | R-LOOP-28 | — the judge left no verdict between the two failures, counting a verdict left by a dispatch that failed by running past its time; | the engine | the test suite | |
 | R-LOOP-29 | — Rigger raised no escalation for the card between the two failures. | the engine | the test suite | D3 |
 | R-LOOP-30 | Once the owner answers an escalation of a card, `R-LOOP-9` counts only the card's rounds whose judges rule after a maker for the card has exited since that answer. A round its judges rule before then spends none of the card's rounds. | the engine | the test suite | D3 |
-| R-LOOP-31 | A change to the work, or to the acceptance, sends every judge back, and so does a maker's answer that changes only its pull request's body (`R-LOOP-33`). Each spends one round, except as `R-LOOP-30` gives. | the engine | the event record, by rounds against changes | D2, D3 |
+| R-LOOP-31 | A change to the work, or to the acceptance, sends every judge back. Either spends one round, except as `R-LOOP-30` gives. A maker's answer that changes only its pull request's body sends every judge back too, and spends no round (`R-LOOP-33`). | the engine | the event record, by rounds against changes | D2, D3 |
 | R-LOOP-32 | Rigger escalates a card as ambiguous, whatever rounds remain, where a maker continuing it answered nothing, and dispatches no maker for it until the owner answers. A maker continuing a card answered nothing where all of these hold: | the engine | the test suite | D3 |
 | R-LOOP-34 | — the maker exited successfully; | the engine | the test suite |  |
 | R-LOOP-35 | — the card's head is the one the maker started from; | the engine | the test suite |  |
 | R-LOOP-36 | — the pull request's body is the one the forge held when the maker started. | the engine | the test suite |  |
-| R-LOOP-33 | Where all of these hold for a maker continuing a card, Rigger sends every judge back at the card's head and acceptance. Rigger acts on no verdict those judges ruled there before the maker exited, and the round counts toward `R-LOOP-9`'s bound as any other round does: | the engine | the test suite | D3 |
+| R-LOOP-33 | Where all of these hold for a maker continuing a card, Rigger sends every judge back at the card's head and acceptance, except as `R-LOOP-40` gives. Rigger acts on no verdict those judges ruled there before the maker exited, and their ruling spends none of the card's rounds: | the engine | the test suite | D3 |
 | R-LOOP-37 | — the maker exited successfully; | the engine | the test suite |  |
 | R-LOOP-38 | — the card's head is the one the maker started from; | the engine | the test suite |  |
 | R-LOOP-39 | — the pull request's body differs from the one the forge held when the maker started. | the engine | the test suite |  |
+| R-LOOP-40 | Where `R-LOOP-33`'s conditions hold for a maker continuing a card, and held for an earlier maker of the card at the same head and acceptance, Rigger escalates the card as ambiguous, whatever rounds remain. Rigger then sends no judge back, and dispatches no maker for the card until the owner answers. An earlier maker counts only where it exited since the owner last answered an escalation of the card. | the engine | the test suite | D3 |
 
 ### R-LOOP-25 — A judge that leaves no verdict
 
