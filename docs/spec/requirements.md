@@ -373,7 +373,7 @@ The bound runs from the moment the card's checks have all passed, except where a
 | the forge reads the pull request's mergeability as unknown | — | out: `R-SCHED-26` governs it |
 | the forge reads the pull request as conflicting | — | out: `R-CONFLICT-1` governs it |
 | admission is closed | — | out: `R-SCHED-3` governs it |
-| a clock-held run keeps the card skipped | — | out: `R-SCHED-43` governs it |
+| a clock-held run keeps the card skipped | — | out: `R-SCHED-63` governs it |
 | a run with no clock trigger declared set the card aside, the card carried the escalation label then or after, whoever added it, and the owner then removed the label | the run's first pull begun after the removal with admission open and a slot free | in |
 | a run with no clock trigger declared set the card aside, and the card has carried no escalation label since | — | out: the card stays skipped for that run's life, and a later invocation reads it again |
 | no run is up | — | out: nothing reads the board until the next invocation starts |
@@ -900,7 +900,7 @@ In this table, a check's state is as `### R-SCHED-56 — The state of a consumer
 | one failed and Rigger escalated the card, then it passed on a re-run, and the owner removed the label | Rigger merges the card under `R-SCHED-62`, in the owner's column or in Review, whichever holds it | in |
 | one failed and Rigger escalated the card, and the owner removed the label while it still fails | Rigger escalates the card again at its next read | in |
 | one failed and Rigger escalated the card, then a re-run still running when the owner removed the label | the card waits on its checks, and its wait runs as `R-ESCALATE-29` gives it, the re-run's start counting as a start of one of those checks | in |
-| the card's head or acceptance changed after its verdicts | — | out: it waits on its checks no longer, and its judges rule again (`R-LOOP-8`) |
+| the card's head or acceptance changed after its verdicts | — | out: it waits on its checks no longer, and its judges rule again (`R-LOOP-31`) |
 | a judge has returned no sound verdict at the head and acceptance | — | out: it waits on no checks |
 | the base branch's rules require no check but the gate's own | — | out: a card whose judges are all sound has no consumer check to wait on |
 | the forge refuses a write of the escalation | — | out: `### R-ESCALATE-9 — An escalation partly written` governs it |
