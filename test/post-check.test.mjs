@@ -98,7 +98,7 @@ test('each G6 form is refused as text the check cannot determine', () => {
     ['release', 'create', 'v1', '--notes', 'x', '--notes-from-tag'], ['release', 'create', 'v1', '--notes', 'x', '--generate-notes'],
     ['skill', 'publish', '--tag', 'v1.0.0'], ['pr', 'frobnicate', '1'], ['pr', '-R', 'o/r', 'list'],
     ['issue', 'artifact', 'frobnicate'], ['codespace', 'ports', 'frobnicate'], ['codespace', 'ports', '--repo', 'o/r', 'frobnicate'],
-    ['co', 'view'], ['co', '1'],
+    ['co', 'view'], ['co', '1'], ['repo', 'create', 'x', '--public', '--template', 'o/t'], ['repo', 'create', 'x', '--public', '-p', 'o/t'],
   ]) assert.equal(row(...argv), 'G6', argv.join(' '));
 });
 

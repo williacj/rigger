@@ -9,11 +9,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { realpathSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { delimiter } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { GH_FILE_FLAG_LINES, TOOLS, answer, assertToolingClean, codexCalls, fileFlagLines, forge, postWorld, referenceHeadings, run, world } from './coordinator-fixtures.mjs';
+import { TOOLS, answer, assertToolingClean, codexCalls, forge, run, world } from './coordinator-fixtures.mjs';
+import { GH_FILE_FLAG_LINES, fileFlagLines, postWorld, referenceHeadings } from './coordinator-fixtures.mjs';
 import { cloneInto, gitIn } from './git-repository.mjs';
 import { SOURCE, sourceText } from './coordinator-source.mjs';
 import { parseMarker } from '../src/workflow/marker.mjs';

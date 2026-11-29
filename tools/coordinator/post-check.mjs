@@ -262,6 +262,8 @@ const RUNS_OTHERS = new Set(['copilot', 'extension exec', 'preview prompter']);
 const GENERATES = new Set(['skill publish']);
 /** Flags whose text the check cannot determine (G6). */
 const UNDETERMINED = new Set(['web', 'editor', 'fill', 'fill-first', 'fill-verbose', 'recover', 'generate-notes', 'notes-from-tag']);
+/** Commands whose `--template` fills what is sent from a template or a repository the check cannot read (G6). */
+const TEMPLATED = new Set(['issue create', 'pr create', 'repo create']);
 /** Commands that pass a file's bytes to the forge as something other than a post's text (G7). */
 const SENDS_FILES = new Set(['release upload', 'gist create', 'gist edit', 'ssh-key add', 'gpg-key add',
   'repo deploy-key add', 'alias import', 'codespace cp', 'attestation verify', 'attestation trusted-root']);
@@ -379,7 +381,7 @@ export function decide(argv) {
     return refused('G6', 'a command the check does not know');
   }
   for (const name of given.keys()) if (UNDETERMINED.has(name)) return refused('G6', `--${name}`);
-  if (has('template') && (path === 'issue create' || path === 'pr create')) return refused('G6', '--template');
+  if (has('template') && TEMPLATED.has(path)) return refused('G6', '--template');
   for (const needs of PROMPTS[path] ?? []) if (!needs.some(has)) return refused('G6', 'a prompt for its text');
   if (path === 'pr review' && (has('comment') || has('request-changes')) && !has('body') && !has('body-file')) return refused('G6', 'a prompt for its text');
   if (EDITS.has(path) && ![...given.keys()].some((name) => name !== 'repo' && name !== 'help')) return refused('G6', 'a prompt for its text');
