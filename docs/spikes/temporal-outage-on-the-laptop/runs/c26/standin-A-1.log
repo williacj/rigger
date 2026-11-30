@@ -1,0 +1,16 @@
+ABOUTME: #1536 counted run c26: the stand-in's own log (standin-A-1.log).
+2026-11-30T04:30:52.743Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=1
+2026-11-30T04:30:53.745Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=2
+2026-11-30T04:30:54.746Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=3
+2026-11-30T04:30:55.748Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=4
+2026-11-30T04:30:56.749Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=5
+2026-11-30T04:30:57.752Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=6
+2026-11-30T04:30:58.753Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=7
+2026-11-30T04:30:59.755Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=8
+2026-11-30T04:31:00.757Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=9
+2026-11-30T04:31:01.759Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=10
+2026-11-30T04:31:02.761Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=11
+2026-11-30T04:31:03.761Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=12
+2026-11-30T04:31:04.763Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=13
+2026-11-30T04:31:05.764Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=14
+2026-11-30T04:31:06.765Z standin pid=30637 wf=rgr1536-c26 attempt=1 queue=A tick=15

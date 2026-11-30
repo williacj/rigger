@@ -1,0 +1,27 @@
+ABOUTME: #1536 counted run c36: the stand-in's own log (standin-A-1.log).
+2026-11-30T07:44:05.497Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=1
+2026-11-30T07:44:06.499Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=2
+2026-11-30T07:44:07.501Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=3
+2026-11-30T07:44:08.502Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=4
+2026-11-30T07:44:09.504Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=5
+2026-11-30T07:44:10.507Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=6
+2026-11-30T07:44:11.509Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=7
+2026-11-30T07:44:12.511Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=8
+2026-11-30T07:44:13.513Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=9
+2026-11-30T07:44:14.516Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=10
+2026-11-30T07:44:15.517Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=11
+2026-11-30T07:44:16.519Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=12
+2026-11-30T07:44:17.521Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=13
+2026-11-30T07:44:18.524Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=14
+2026-11-30T07:44:19.526Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=15
+2026-11-30T07:44:20.529Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=16
+2026-11-30T07:44:21.530Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=17
+2026-11-30T07:44:22.530Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=18
+2026-11-30T07:44:23.533Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=19
+2026-11-30T07:44:24.535Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=20
+2026-11-30T07:44:25.534Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=21
+2026-11-30T07:44:26.537Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=22
+2026-11-30T07:44:27.538Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=23
+2026-11-30T07:44:28.541Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=24
+2026-11-30T07:44:29.543Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=25
+2026-11-30T07:44:30.544Z standin pid=24828 wf=rgr1536-c36 attempt=1 queue=A tick=26

@@ -119,7 +119,7 @@ the first entry that ran it.
 
 | Choice | Value | Set by |
 |---|---|---|
-| Short span | 8 s. Heartbeats were recorded every 4.0 s, and the outage started at most 3.4 s after one, so at most 11.4 s passed since the last recorded heartbeat. That is under H | `run.mjs@346481e4fada`, line 77 |
+| Short span | 8 s intended. Measured from the recorded endpoints, the eight short outages (c03, c04, c31 to c36) lasted 8.374 s to 8.460 s, because the end command runs after the driver's wait. The time since the last recorded heartbeat at the outage's end was 9.348 s to 11.828 s, the largest in c04. That is under H = 20 s. The figures come from each run's `outageStart`, `outageEnd` and `alignment.lastRecordedHeartbeat` in `docs/spikes/temporal-outage-on-the-laptop/analysis.jsonl` | `run.mjs@346481e4fada`, line 77 |
 | Long span | 70 s, more than 3 × H | the same line |
 | V span | until worker A's process exits or 60 min pass, polled every 1 s | `run.mjs@346481e4fada`, lines 183 to 190 |
 | Last reading | 40 s after the outage's end. For N1 and N2, 10 s after the receipt. For K1, 10 s after the retry's stand-in starts | `run.mjs@346481e4fada` |
@@ -425,33 +425,9 @@ each, worker A was still running when the 60 min cap ended the outage. A probe a
 without restarting it, 0.855 s, 0.026 s and 0.023 s after the probe was started. Its core logged retries such as
 `gRPC call poll_activity_task_queue retried 102 times` and kept going. No run of any cell saw `Worker.run()` reject.
 
-**Q3. Does an outage longer than the heartbeat timeout produce a second attempt beside the first?** Yes, unless the
-first attempt's stand-in was already gone.
+**Q3. Does an outage longer than the heartbeat timeout produce a second attempt beside the first?** Yes, unless the first attempt's stand-in was already gone when the second started. With move routing and self-end off, the second attempt started on queue B about H after the last recorded heartbeat. It ran beside the first for 51.287 s under O2r (L6, c39), where the first stand-in lived until the path returned, and for 4.924 s under O2b (L10, c44), where the SDK's local timeout ended the first. Under O1 (L2, c13) the stopped Service timed nothing out until its restart, so `NOT_FOUND` ended the first stand-in 7.406 s before B's started. With same routing the retry could start only when worker A's path returned, the same moment the stale attempt learned it was stale. The two raced: the overlap was 0.913 s in L1 (c12), and the first stand-in was gone first in L5 (c38, by 0.438 s) and L9 (c43, ended earlier by the local timeout). With self-end on, the move routing still overlapped, by 0.918 s to 3.012 s in L8 and L12 (c41, c42, c46, c47), as Q4 explains. A second attempt also ran beside the first with no outage at all, by 3.906 s when heartbeats paused (N2, c02), and by 0.105 s after a stall (T1, c26).
 
-- **Move routing with self-end off:** the second attempt started on queue B about H after the last recorded
-  heartbeat. It ran beside the first for 51.3 s under O2r (L6, c39) and 4.9 s under O2b (L10, c44). Under O2b the
-  local timeout ended the first stand-in. Under O1 (L2, c13) the Service could not time anything out while it was
-  down, so the first stand-in was ended by `NOT_FOUND` 7.4 s before B started.
-- **Same routing:** the retry could start only when worker A's path came back. That is the moment the stale attempt
-  also learned it was stale, so the two raced. The overlap was 0.913 s in L1 (c12, O1). The first stand-in was gone
-  first in L5 (c38, O2r, by 0.438 s) and L9 (c43, O2b, where the local timeout had already ended it).
-- **With self-end on:** see Q4.
-- **Without an outage:** a supervisor that paused its heartbeats overlapped its retry by 3.906 s in N2 (c02). A
-  stalled worker overlapped by 0.105 s in T1 (c26).
-
-**Q4. Does the supervisor end its agent on lost contact, and within what bound?**
-
-- **It does.** In every long run with self-end on, it ended its stand-in 20.010 s to 20.094 s after the last
-  confirmed contact, and the stand-in was gone 20.042 s to 20.150 s after it (L3, L4, L7, L8, L11, L12: c14, c15,
-  c40, c41, c42, c45, c46, c47). In T1 the stalled supervisor could not act until resumed, 72.737 s after its last
-  contact.
-- **It did not fire in a short outage.** No S1, S2 or S3 run (c03, c04, c31 to c34) ended its stand-in for lost
-  contact.
-- **The bound "more than H" is not enough.** The Service times out from the last *recorded* heartbeat, and the
-  supervisor's last confirmed contact can come up to one throttle interval later. With move routing, the second
-  stand-in started while the first was alive: by 0.918 s and 2.990 s in L8 (c41 "after", c42 "before"), and by
-  0.962 s and 3.012 s in L12 (c46, c47). With same routing (L3, L7, L11) and under O1 (L4), the first stand-in was
-  gone 50 s to 60 s before the retry.
+**Q4. Does the supervisor end its agent on lost contact, and within what bound?** Yes, at the bound it was given, and that bound proved too late for a move to another queue. In every long run with self-end on (L3, L4, L7, L8, L11, L12: c14, c15, c40, c41, c42, c45, c46, c47), the supervisor ended its stand-in 20.010 s to 20.094 s after its last confirmed contact. The stand-in was gone 20.042 s to 20.150 s after that contact. In no short outage (S1 to S3: c03, c04, c31 to c34) did it end its stand-in for lost contact. The Service times out from the last *recorded* heartbeat, but the supervisor's last confirmed contact came up to one throttle interval later. So with move routing the second stand-in started while the first was alive, by 0.918 s and 2.990 s in L8 (c41 "after", c42 "before") and by 0.962 s and 3.012 s in L12 (c46, c47). With same routing (L3, L7, L11) and under O1 (L4, c15), the first stand-in was gone 50.392 s to 60.125 s before the retry. A stalled supervisor cannot act at all: in T1 (c26) it ended its stand-in only on resume, 72.737 s after its last contact.
 
 **Q5. Does a reap of recorded leftovers at worker start end what survived?** Yes, in K1 (c27). The stand-in pid 36439
 (start `Mon Nov 30 04:33:12 2026`) survived `kill -9` of worker A. The fresh worker A started at 04:33:38.726. It
@@ -506,12 +482,19 @@ For Rigger's supervisor activity, as a judgment from these measurements:
 | Heartbeat timeout H | 60 s |
 | Lost-contact bound | 40 s without a confirmed contact, then end the agent and keep heartbeating until the SDK delivers a cancellation |
 
-**The worst-case margin.** The Service times out at R + H, where R is the last recorded heartbeat. The supervisor's
-last confirmed contact C is at most one throttle T after R, and possibly a little later, because a contact check
-can succeed after the last heartbeat that got through. The agent is gone by C + B + 0.1 s (the check) + 0.15 s (the
-measured ending). So the margin is at least H − T − B − 0.25 s, which is 9.75 s with these values. On this laptop's
-values (H 20 s, T 4 s, B 20 s) the same formula gives −4.25 s. The worst measured was −3.0 s (c42, c47), and the
-formula's prediction bounds it.
+**The margin, and what the evidence supports.** The evidence supports no unconditional worst-case margin. The Service times out at R + H, where R is the last recorded heartbeat. The supervisor's agent is gone at C + B + c + e, where:
+
+- C is the last confirmed contact;
+- B is the lost-contact bound;
+- c is the self-end check's period, 0.1 s here, by construction;
+- e is the time from the self-end to the agent being gone.
+
+The margin is then H − B − (C − R) − c − e. Two of its terms have no measured bound:
+
+- **C − R, the contact lag.** It is at most one throttle interval T plus whatever time a contact check succeeds after the last heartbeat that got through. The supervisor takes a contact as confirmed when the RPC's answer arrives, and no measurement here bounds that extra lag. The worst measured C − R was 2.997 s against T = 4 s (c47; 2.995 s in c42), computed from each self-end line's `lastContact` and the run's last recorded heartbeat.
+- **e, the ending time.** It was 0.032 s to 0.058 s in the long self-end runs, and 0.379 s in T1, where the stand-in was resumed only after its supervisor. These are observations, not a bound.
+
+**As a conditional bound:** if C − R ≤ T + L and e ≤ E, the margin is at least H − B − T − L − c − E. With the recommended values (H 60 s, B 40 s, T 10 s, c 0.1 s) and assumed L = 0.1 s and E = 0.15 s, that is 9.65 s. It shrinks one-for-one with any larger L or E. T1's 0.379 s already exceeds that E, and a stall lies outside the bound in any case (see below). On this laptop's values (H 20 s, B 20 s, T 4 s) the same conditional bound is −4.35 s. The measured worst, −3.0 s (c42, c47), lies within it. So the recommendation states its margin only under those two assumptions. A deployment that needs a guarantee must bound L and E itself, for example by timing the contact check's answer against the last heartbeat's answer.
 
 **What the margin does not cover.** A stalled or sleeping worker cannot act until it resumes. On resume its pollers
 took a retry 0.1 s before the stale stand-in was gone (T1). So the recommendation also needs a worker that, on
@@ -570,7 +553,7 @@ captured. An entry marked `output private` has its output in the archive only.
 ### The process record
 
 `docs/spikes/temporal-outage-on-the-laptop/process-record-part01.jsonl` to `docs/spikes/temporal-outage-on-the-laptop/process-record-part14.jsonl`, read in order, hold 563
-recorded processes and 22 166 helper processes (`ps` reads, recorder calls and one `pgrep` count).
+recorded processes and 22 168 helper processes: 20 419 `ps` reads, 1 746 recorder calls and 3 `pgrep` counts. This is the final committed record, counted by parsing all 14 parts. Entry 1798's leftover check printed 22 166 helpers. That is a snapshot taken before the helper reads made while it finished.
 
 - **What each entry gives:** pid, parent pid, start (`lstart`), role, run, argv and the time the entry was written.
   Exits are separate `exit` lines.
@@ -808,7 +791,7 @@ line gives the time.
 |---|---|---|---|
 | Temporal command-line tool v1.10.1 (darwin arm64 release asset, checksum verified), into spikes/1536-spike-engineer/bin/ | [1536#issuecomment-7267698539](https://github.com/williacj/rigger/issues/1536#issuecomment-7267698539), 03:13:31Z | entry 0005, 03:13:38.987Z | entry 1794 |
 | `@temporalio/{client,worker,workflow,activity,common}@1.27.0` and their dependencies, into spikes/1536-spike-engineer/node_modules/, with npm's cache in `spikes/1536-spike-engineer/npm-cache/` | the same comment | entry 0006, 03:13:50.224Z | entry 1794 |
-| The repository's own pinned devDependencies (`acorn@8.18.0`, `saxes@6.0.0`, and `xmlchars` with them), by `npm ci` in the worktree root, with npm's cache in `spikes/1536-spike-engineer/npm-cache/`, so that `npm test` could run. Allowed by rigger-ae's answer to an `ambiguous` escalation; it adds nothing to the measurements | [1536#issuecomment-7279880250](https://github.com/williacj/rigger/issues/1536#issuecomment-7279880250) | entry 1805, and again at entries 1806, 1807, 1808 and 1809, each before a commit whose hook needed it | removed after the commit; see the note below |
+| The repository's own pinned devDependencies (`acorn@8.18.0`, `saxes@6.0.0`, and `xmlchars` with them), by `npm ci` in the worktree root, with npm's cache in `spikes/1536-spike-engineer/npm-cache/`, so that `npm test` could run. Allowed by rigger-ae's answer to an `ambiguous` escalation; it adds nothing to the measurements | [1536#issuecomment-7279880250](https://github.com/williacj/rigger/issues/1536#issuecomment-7279880250) | entry 1805, and again at entries 1806 to 1810, each before a commit whose hook needed it | removed after the commit; see the note below |
 
 - **`node_modules` in the worktree root** is removed once the commit hook's suite has passed. That removal comes after this report's commit, so its record is in `docs/spikes/temporal-outage-on-the-laptop/session-commands.txt` and the hand-off, not in this table.
 - **The Service** was ended by a checked `SIGTERM` (entry 1792). Its keeper recorded exit code 0 (entry 1793).
@@ -877,4 +860,5 @@ No file was set aside under rule 7.
   - **What stays:** each published log's first lines count what was left out, and the full logs are in the archive.
   - **Headers:** each published file other than .json received one `ABOUTME` line, so that the repository's
     header check passes.
+- **The stand-in logs were left out at first.** The repository's `.gitignore` excludes `*.log`, so the first head published none of the 50 `standin-*.log` files, which the first-line and last-line figures rest on. They are now added with `git add -f`, unchanged from the copies the privacy check of the earlier head read, apart from their `ABOUTME` line. Nothing was rerun.
 - **Incidental findings:** none filed. The defects hit on the way were the spike's own harness, fixed in it.

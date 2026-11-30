@@ -67,3 +67,5 @@ After 64a0875b
 - git commit refused by the hook: one known flake (test/loop.test.mjs:5566 and test/verb-facts.test.mjs:220); rm -rf node_modules; entry 1808 read the load and ran npm ci; one retry of the commit on a quiet host
 After c4ddcd4e
 - git reset --soft 4330b4f2, so that the branch holds one commit whose history carries none of what the privacy re-check found; entry 1809 read the load and ran npm ci; git commit with the hook; rm -rf node_modules
+After #1547 round 1 (needs revision)
+- python3 editing the report (Q3 and Q4 as one paragraph each, the conditional margin, the measured short-outage interval, the final helper count, the stand-in log disclosure); python3 computing C - R, e and helper counts from P; git add -f of the 50 standin-*.log files; npm ci (recorded entry); git commit with the hook; rm -rf node_modules
