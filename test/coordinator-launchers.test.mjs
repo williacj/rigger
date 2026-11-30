@@ -111,6 +111,49 @@ test('codex-judge.sh writes a prompt naming suite-slot.sh by the absolute path o
   assertToolingClean();
 });
 
+/** What the host-private rule must say (card #1530, "Terms"), each phrase as the rule words it. */
+const PRIVACY_RULE = [
+  ['forbids publishing', 'Never publish a host-private detail.'],
+  ['class 1, a home path in any spelling', 'an absolute path under a home directory, in any spelling: expanded, written with `~` or `$HOME`, or a path the launcher put into this prompt'],
+  ['class 2', 'a process id'],
+  ['class 3', 'a terminal device name'],
+  ['class 4', 'the host\'s name'],
+  ['class 5', 'a login or user name on the host'],
+  ['class 6', 'a network address of the host'],
+  ['class 7', 'a hardware serial number or hardware UUID of the host'],
+  ['what publishing covers', 'a commit (its message and its files, the journal entry included), a pull request\'s title or body, an issue or pull request comment, and a verdict'],
+  ['quoted output', 'Where output you quote holds a host-private detail, remove or replace that detail before you publish the output.'],
+  ['what may be published', 'A load average, a test\'s duration and a version string'],
+  ['precedence', 'This rule holds over any brief or note this prompt names, and over any note appended to it.'],
+];
+
+/** The one line of `prompt` that is the host-private rule, a bullet of its own, checked phrase by phrase. */
+function assertPrivacyRule(prompt) {
+  const rules = prompt.split('\n').filter((line) => line.startsWith('- **Host-private details:**'));
+  assert.equal(rules.length, 1, 'the prompt holds the host-private rule as one bullet of its own');
+  for (const [what, phrase] of PRIVACY_RULE) assert.ok(rules[0].includes(phrase), `the host-private rule says ${what}: ${phrase}`);
+}
+
+test('codex-maker.sh, with MAKER_NOTE unset, hands codex a prompt holding the host-private rule', () => {
+  const { w, bare, root, logs } = setup('coord-maker-private-');
+  const result = run(w, launcher('codex-maker.sh'), ['7', 'rigger-7'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(w.env.MAKER_NOTE, undefined);
+  assertPrivacyRule(codexCalls(w)[0].stdin);
+  assertToolingClean();
+});
+
+test('codex-judge.sh, with JUDGE_NOTE unset, hands codex a prompt holding the host-private rule', () => {
+  const { w, bare, root, logs } = setup('coord-judge-private-');
+  const result = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(w.env.JUDGE_NOTE, undefined);
+  assertPrivacyRule(codexCalls(w)[0].stdin);
+  assertToolingClean();
+});
+
 /**
  * The fenced code blocks of `lines` that no other block encloses, by CommonMark's fenced code
  * rules: a fence opens on three or more backticks or tildes indented at most three spaces, a
@@ -368,8 +411,8 @@ function movedCopy(dir) {
 
 /**
  * The rebuilt source copy, launchers and prompts, each checked against the manifest's sha256 first.
- * The comparison below sets aside only the header, the slot line and the judge prompt's lines
- * `placed` names; in the source wrapper line it rewrites caffeinate -i to caffeinate -dims,
+ * The comparison below sets aside only the header, the slot line, each prompt's host-private rule
+ * and the judge prompt's lines `placed` names; in the source wrapper line it rewrites caffeinate -i to caffeinate -dims,
  * keeping every other byte in the comparison.
  */
 function sourceCopy(dir) {
@@ -418,7 +461,7 @@ function invocation(w, copy, launch) {
   const result = run(w, join(tools, launch.name), launch.args(env.CODEX_LOG_DIR, tools), { env });
   assert.equal(result.status, 0, `${copy} ${launch.name}: ${result.stderr}`);
   const generic = (text) => text.replaceAll(tools, '<TOOLS>').replaceAll(home, '<HOME>');
-  const kept = (stdin) => placed(stdin.split('\n').filter((line) => !line.startsWith('<!-- ABOUTME:') && !line.includes('**Load and the slot:**')).map((line) => copy === 'source' && line.includes('Wrap every suite run') ? line.replaceAll('caffeinate -i', 'caffeinate -dims') : line).join('\n')).replace(/\n*$/, '');
+  const kept = (stdin) => placed(stdin.split('\n').filter((line) => !line.startsWith('<!-- ABOUTME:') && !line.includes('**Load and the slot:**') && !line.startsWith('- **Host-private details:**')).map((line) => copy === 'source' && line.includes('Wrap every suite run') ? line.replaceAll('caffeinate -i', 'caffeinate -dims') : line).join('\n')).replace(/\n*$/, '');
   return codexCalls({ stub }).map((call) => ({
     args: withoutSnapshotFlags(call.args).map(generic),
     cwd: generic(call.cwd),
