@@ -921,7 +921,8 @@ forge through L0's read side alone.
 The check's code and the lists it reads therefore come from different commits. Where the lists
 take a form the pinned code cannot read, the check refuses, naming why. A pull request that
 changes that form moves the pin in the same merge. The pin names a commit the default branch
-reaches once that pull request merges. Changing the pin changes the live check.
+reaches once that pull request merges. After v0, a published release also moves the pin, where it
+is behind the release's tagged commit (`D36` rule 3). Changing the pin changes the live check.
 
 Both `rigger/gate` and, in this repository, `self-hosting` are posted with the App's token. Each
 of those two contexts is pinned to the App's id. Pinned to GitHub Actions' integration, 15368,
@@ -958,6 +959,22 @@ Of the gate's forge-side pieces, `init` forks only the workflow.
 which a user's token cannot read (#659). Of the required contexts it checks only `rigger/gate`:
 that the rules require it, and, in the App's place, that its pin matches the variable
 `GATE_APP_ID`. Of the event policies, it reads only the repository's own, and judges only whether one covers the gate's workflow and allows its events. A policy the repository inherits from its organization or enterprise is outside that read. No verb writes any of them.
+
+In this repository the owner also provisions three pieces that are no part of the gate:
+
+- the release App `D36` rule 7 names, holding the permissions that rule lists, and its installation;
+- the `release` environment, with a deployment policy admitting only tags matching `v*`;
+- the variable `RELEASE_APP_ID` and the secret `RELEASE_APP_PRIVATE_KEY`, both in that environment.
+
+`doctor` reads none of the three.
+
+### Promotion on a release
+
+This repository's release workflow opens the promotion `D36` rules on each published release. Like
+the gate's workflow, it is no layer, and like the "self-hosting" check, it does not ship: `init`
+forks no copy. The forge runs it from the release's tagged commit, so a change to it takes effect at
+the first release whose tagged commit carries it. It writes to the forge with the release App's
+token alone, and posts no status. The checks rule on the pull request it opens as on any other.
 
 ### The engine's merge decision
 
