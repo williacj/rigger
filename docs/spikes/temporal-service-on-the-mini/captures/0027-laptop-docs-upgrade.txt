@@ -1,0 +1,7 @@
+ABOUTME: Card #1463 capture 0027-laptop-docs-upgrade.txt: the masked output of command-record entry 0027.
+Mon Nov 30 03:33:12 UTC 2026
+18: Upgrade one minor version at a time: 
+30: Before you start, read the release notes for every version on your
+47:order. Run it on every upgrade, before you roll out the binary. 
+116: Roll back one minor version at a time. Compatibility holds between adjacent minor versions. 
+132:progress. Tags: Temporal Service Self-hosting View this page on GitHub Was this page helpful? Previous Custom Search Attributes Next Archival How to upgrade the Temporal Server version Plan your upgrade path Before you upgrade Run the upgrade Upgrade Cassandra schema Upgrade Elasticsearch schema Upgrade PostgreSQL or MySQL schema PostgreSQL MySQL Verify the upgrade Roll back an upgrade Upgrade

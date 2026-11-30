@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0165-laptop-case-B1L-r1.txt: the masked output of command-record entry 0165.
+CASE b1-l-r1 2026-11-30T17:23:44Z WT due 2026-11-30T17:24:24.433Z
+CASE b1-l-r1 2026-11-30T17:23:46Z serving until 2026-11-30T17:24:45.951Z
+CASE b1-l-r1 2026-11-30T17:31:34Z done

@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0099-laptop-post-measured.txt: the masked output of command-record entry 0099.
+https://github.com/williacj/rigger/issues/1463#issuecomment-7285767652

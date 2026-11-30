@@ -1,0 +1,12 @@
+ABOUTME: Card #1463 capture 0044-mini-pg-build.txt: the masked output of command-record entry 0044.
+==> ../configure.log <==
+config.status: linking src/include/port/darwin.h to src/include/pg_config_os.h
+config.status: linking src/makefiles/Makefile.darwin to src/Makefile.port
+
+==> ../make.log <==
+/Library/Developer/CommandLineTools/usr/bin/make -C test/perl all
+make[2]: Nothing to be done for `all'.
+
+==> ../install.log <==
+/usr/bin/install -c -m 755 ./install-sh '<mini-home>/1463-spike-engineer/pg/lib/postgresql/pgxs/config/install-sh'
+/usr/bin/install -c -m 755 ./missing '<mini-home>/1463-spike-engineer/pg/lib/postgresql/pgxs/config/missing'

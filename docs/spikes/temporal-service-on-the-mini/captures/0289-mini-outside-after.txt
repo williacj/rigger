@@ -1,0 +1,10 @@
+ABOUTME: Card #1463 capture 0289-mini-outside-after.txt: the masked output of command-record entry 0289.
+<mini-home>/Library/LaunchAgents: 0 matching names, 0 entries changed since 2026-11-30 13:00:00 UTC
+/Library/LaunchDaemons: 0 matching names, 0 entries changed since 2026-11-30 13:00:00 UTC
+/tmp: 0 matching names, 0 entries changed since 2026-11-30 13:00:00 UTC
+<mini-home>/.config/temporalio: absent
+<mini-home>/.npm: 0 matching names, 1 entries changed since 2026-11-30 13:00:00 UTC
+<mini-home>/.temporalio: absent
+<mini-home>/.pgpass: absent
+<mini-home>/.psql_history: absent
+spike xdg dir holds: 

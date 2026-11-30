@@ -1,0 +1,5 @@
+ABOUTME: Card #1463 capture 0008-laptop-npm-undo.txt: the masked output of command-record entry 0008.
+app:
+package.json
+
+npm-cache:

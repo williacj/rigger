@@ -1,0 +1,6 @@
+ABOUTME: Card #1463 capture 0079-mini-refuse-pg-nocreds.txt: the masked output of command-record entry 0079.
+WARNING: password file "/dev/null" is not a plain file
+psql: error: connection to server at "127.0.0.1", port 15432 failed: fe_sendauth: no password supplied
+WARNING: password file "/dev/null" is not a plain file
+psql: error: connection to server on socket "<mini-home>/1463-spike-engineer/tmp/.s.PGSQL.15432" failed: fe_sendauth: no password supplied
+psql: error: connection to server at "127.0.0.1", port 15432 failed: FATAL:  password authentication failed for user "temporal"

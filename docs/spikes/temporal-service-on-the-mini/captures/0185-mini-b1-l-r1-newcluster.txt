@@ -1,0 +1,13 @@
+ABOUTME: Card #1463 capture 0185-mini-b1-l-r1-newcluster.txt: the masked output of command-record entry 0185.
+creating directory <mini-home>/1463-spike-engineer/data/b1-l-r1 ... ok
+creating subdirectories ... ok
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+local   all             all                                     scram-sha-256
+host    all             all             127.0.0.1/32            scram-sha-256
+host    all             all             ::1/128                 scram-sha-256
+local   replication     all                                     scram-sha-256
+host    replication     all             127.0.0.1/32            scram-sha-256
+host    replication     all             ::1/128                 scram-sha-256
+b1-l-r1

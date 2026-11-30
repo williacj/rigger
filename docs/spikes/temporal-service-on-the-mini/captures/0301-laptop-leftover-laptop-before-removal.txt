@@ -1,0 +1,33 @@
+ABOUTME: Card #1463 capture 0301-laptop-leftover-laptop-before-removal.txt: the masked output of command-record entry 0301.
+processes matching 1463-spike-engineer|spike1463|spike-1463: 1
+launchd job system/spike1463.postgres: absent
+launchd job system/spike1463.temporal: absent
+plists in /Library/LaunchDaemons matching spike1463: 0
+pid 11155 start 2026-11-30T17:10:56.075Z (standin r1-r2-a2 run=300s): exited
+pid 18567 start 2026-11-30T16:58:54Z (tunnel (line printed by spawn at entry 0060; added by hand because rec was stopped before it ingested it)): exited
+pid 18605 start 2026-11-30T16:58:54Z (ssh forward): exited
+pid 23106 start 2026-11-30T17:20:17Z (caff-r1-r3): exited
+pid 23494 start 2026-11-30T17:20:18.903Z (standin r1-r3-a1 run=150s): exited
+pid 51188 start 2026-11-30T17:23:43Z (caff-b1-l-r1): exited
+pid 51327 start 2026-11-30T17:23:44.394Z (standin b1-l-r1-a1 run=360s): exited
+pid 52014 start 2026-11-30T17:24:52.949Z (standin b1-l-r1-a2 run=360s): exited
+pid 53545 start 2026-11-30T17:31:50Z (caff-b1-c-r1): exited
+pid 53686 start 2026-11-30T17:31:51.641Z (standin b1-c-r1-a1 run=360s): exited
+pid 54279 start 2026-11-30T17:32:59.119Z (standin b1-c-r1-a2 run=360s): exited
+pid 56026 start 2026-11-30T17:39:57Z (caff-u1-r1): exited
+pid 56173 start 2026-11-30T17:39:59.177Z (standin u1-r1-a1 run=150s): exited
+pid 56485 start 2026-11-30T17:40:53.938Z (standin u1-r1-a2 run=150s): exited
+pid 81264 start 2026-11-30T17:04:30.766Z (probe interval=500ms): exited
+pid 81264 start 2026-11-30T17:04:30Z (probe): exited
+pid 81397 start 2026-11-30T17:04:30Z (worker): exited
+pid 81397 start 2026-11-30T17:04:31.099Z (worker): exited
+pid 83260 start 2026-11-30T17:07:31Z (tunnel): exited
+pid 83292 start 2026-11-30T17:07:31Z (ssh forward): exited
+pid 88590 start 2026-11-30T17:02:23Z (tunnel): exited
+pid 88597 start 2026-11-30T17:02:23Z (ssh forward): exited
+pid 88895 start 2026-11-30T17:07:36.197Z (probe interval=500ms): exited
+pid 88895 start 2026-11-30T17:07:36Z (probe): exited
+pid 89280 start 2026-11-30T17:07:36.606Z (worker): exited
+pid 89280 start 2026-11-30T17:07:36Z (worker): exited
+pid 91896 start 2026-11-30T17:09:58Z (caff-r1-r2): exited
+pid 92485 start 2026-11-30T17:10:00.050Z (standin r1-r2-a1 run=300s): exited

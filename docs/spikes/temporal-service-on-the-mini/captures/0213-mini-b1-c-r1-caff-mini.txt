@@ -1,0 +1,3 @@
+ABOUTME: Card #1463 capture 0213-mini-b1-c-r1-caff-mini.txt: the masked output of command-record entry 0213.
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	98507	98501	2026-11-30T17:31:50Z	start	caff-b1-c-r1	2026-11-30T17:31:50.959Z

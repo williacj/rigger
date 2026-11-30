@@ -1,0 +1,5 @@
+ABOUTME: Card #1463 capture 0293-laptop-copy-mini-captures.txt: the masked output of command-record entry 0293.
+shasum: WARNING: 1 computed checksum did NOT match
+85
+shasum: WARNING: 1 computed checksum did NOT match
+       1

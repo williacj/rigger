@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0292-mini-mask-logs.txt: the masked output of command-record entry 0292.
+      86
+1940
+      86

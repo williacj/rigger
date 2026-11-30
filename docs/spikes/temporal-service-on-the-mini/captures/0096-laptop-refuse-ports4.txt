@@ -1,0 +1,12 @@
+ABOUTME: Card #1463 capture 0096-laptop-refuse-ports4.txt: the masked output of command-record entry 0096.
+target: <mini-host>
+Connection to <mini-host> port 22 [tcp/ssh] succeeded!
+nc: connectx to <mini-host> port 17233 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 17234 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 17235 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 17239 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16933 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16934 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16935 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16939 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 15432 (tcp) failed: Connection refused

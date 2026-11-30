@@ -1,0 +1,3 @@
+ABOUTME: Card #1463 capture 0297-laptop-ci-span-window.txt: the masked output of command-record entry 0297.
+Warning: Ignoring 1 extraneous characters in date string (Z)
+self-hosted jobs overlapping 2026-11-30T13:31:11Z .. 2026-11-30T17:45:18Z: 0

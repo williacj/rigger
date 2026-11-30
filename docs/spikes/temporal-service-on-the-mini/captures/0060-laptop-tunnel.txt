@@ -1,0 +1,3 @@
+ABOUTME: Card #1463 capture 0060-laptop-tunnel.txt: the masked output of command-record entry 0060.
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	laptop	18567	18547	2026-11-30T16:58:54Z	start	tunnel	2026-11-30T16:58:54.501Z

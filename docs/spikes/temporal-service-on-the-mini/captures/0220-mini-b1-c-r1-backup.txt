@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0220-mini-b1-c-r1-backup.txt: the masked output of command-record entry 0220.
+259889 backup_manifest
+5328298 base.tar.gz
+26088 pg_wal.tar.gz

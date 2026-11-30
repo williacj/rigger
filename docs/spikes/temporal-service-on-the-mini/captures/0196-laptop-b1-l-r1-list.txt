@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0196-laptop-b1-l-r1-list.txt: the masked output of command-record entry 0196.
+{"workflowId":"b1-l-r1-wa","runId":"01a22d7b-e61a-7649-bee7-87389783fb7d","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+{"workflowId":"b1-l-r1-wt","runId":"01a22d7b-e699-7a29-96bb-69d7f4773b76","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+{"workflowId":"b1-l-r1-wc","runId":"01a22d7b-e57c-73e0-b9f3-46b4d7004347","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}

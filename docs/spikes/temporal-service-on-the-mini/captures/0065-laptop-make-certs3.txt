@@ -1,0 +1,9 @@
+ABOUTME: Card #1463 capture 0065-laptop-make-certs3.txt: the masked output of command-record entry 0065.
+ca:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+server:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+client:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+sysworker:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+rogue:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+server.pem: OK
+client.pem: OK
+sysworker.pem: OK

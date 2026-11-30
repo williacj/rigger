@@ -1,0 +1,5 @@
+ABOUTME: Card #1463 capture 0092-mini-restart-svc.txt: the masked output of command-record entry 0092.
+2026-11-30T17:07:11.594Z starting Service v1.30.9
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	97137	97132	2026-11-30T17:07:11Z	start	temporal	2026-11-30T17:07:11.615Z
+Service pid 97137 alive 20 s after start

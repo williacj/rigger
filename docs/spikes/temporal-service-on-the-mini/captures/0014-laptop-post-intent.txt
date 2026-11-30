@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0014-laptop-post-intent.txt: the masked output of command-record entry 0014.
+https://github.com/williacj/rigger/issues/1463#issuecomment-7267824325

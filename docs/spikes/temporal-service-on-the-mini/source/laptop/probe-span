@@ -1,0 +1,24 @@
+#!/bin/bash
+# ABOUTME: Reads the probe's log for the unavailable span after a UTC time: the last ok call before the first failure
+# after it, and the first ok call after that failure. Waits up to <bound> seconds for the return.
+# Usage: probe-span <after-iso> <bound-seconds>
+L=/Users/cjwilliams/rigger-spike-archive/1463/logs/probe.log
+T=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer/bin/t
+after=$1 bound=$2
+deadline=$(( $(date +%s) + bound ))
+while :; do
+  out=$(awk -F'\t' -v a="$after" '
+    $1 >= a && !down && $3 != "ok" { down=1; fe=$0; next }
+    !down && $3 == "ok" { lastok=$0 }
+    down && $3 == "ok" { print "LAST_OK_BEFORE\t" lastok; print "FIRST_FAIL\t" fe; print "FIRST_OK_AFTER\t" $0; found=1; exit }
+    END { if (!found && down) print "WAITING\t" fe }' "$L")
+  if echo "$out" | grep -q FIRST_OK_AFTER; then
+    echo "$out"
+    a=$(echo "$out" | awk -F'\t' '/^LAST_OK_BEFORE/{print $3}')   # end of the last ok call
+    b=$(echo "$out" | awk -F'\t' '/^FIRST_OK_AFTER/{print $2}')   # start of the first ok call
+    python3 -I -c 'import sys; print("unavailable_s\t%.3f" % (float(sys.argv[2]) - float(sys.argv[1])))' "$($T epoch "$a")" "$($T epoch "$b")"
+    exit 0
+  fi
+  if [ $(date +%s) -ge $deadline ]; then echo "$out"; echo "NO_RETURN within ${bound}s of the call"; exit 1; fi
+  sleep 1
+done

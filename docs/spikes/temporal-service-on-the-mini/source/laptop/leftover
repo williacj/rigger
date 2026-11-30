@@ -1,0 +1,14 @@
+#!/bin/bash
+# ABOUTME: Rule 3's leftover check for one host: a count of processes and launchd jobs matching the spike's names, and
+# each recorded pid's start time with whether a process with that pid and start time is still alive.
+# Usage: leftover <host>  (reads the process record's lines for that host on stdin)
+h=$1
+echo "processes matching 1463-spike-engineer|spike1463|spike-1463: $(pgrep -f '1463-spike-engineer|spike1463|spike-1463' | grep -v -w $$ | wc -l | tr -d ' ')"
+for l in spike1463.postgres spike1463.temporal; do launchctl print system/$l >/dev/null 2>&1 && echo "launchd job system/$l: present" || echo "launchd job system/$l: absent"; done
+echo "plists in /Library/LaunchDaemons matching spike1463: $(ls /Library/LaunchDaemons 2>/dev/null | grep -c spike1463)"
+awk -F'\t' -v h="$h" '$1==h && ($5=="start" || $5=="launchd-job") {print $2 "\t" $4 "\t" $6}' | sort -u | while IFS=$'\t' read -r pid start what; do
+  st=$(TZ=UTC ps -o lstart= -p "$pid" 2>/dev/null)
+  now=""; [ -n "$st" ] && now=$(TZ=UTC date -j -f '%a %b %d %T %Y' "$st" +%FT%TZ)
+  if [ -n "$now" ] && [ "$now" = "${start%%.*}Z" -o "$now" = "$start" ]; then state=ALIVE; else state=exited; fi
+  printf 'pid %s start %s (%s): %s\n' "$pid" "$start" "$what" "$state"
+done

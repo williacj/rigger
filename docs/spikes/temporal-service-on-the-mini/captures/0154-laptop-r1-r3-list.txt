@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0154-laptop-r1-r3-list.txt: the masked output of command-record entry 0154.
+{"workflowId":"r1-r3-wa","runId":"01a22d78-c357-7261-84b4-22c8f1857852","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+{"workflowId":"r1-r3-wt","runId":"01a22d78-c3df-72a7-9f05-78c2fde5f018","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+{"workflowId":"r1-r3-wc","runId":"01a22d78-c2aa-7ba0-8724-c5f28b49b7fd","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}

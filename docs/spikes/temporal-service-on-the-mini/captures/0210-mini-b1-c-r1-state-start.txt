@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0210-mini-b1-c-r1-state-start.txt: the masked output of command-record entry 0210.
+STATE	2026-11-30T17:31:50.178Z	load1=1.98	loadavg={ 1.98 1.76 1.75 }	uptime_raw=1654908.368	realtime=1796059910.179

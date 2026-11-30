@@ -1,0 +1,8 @@
+ABOUTME: Card #1463 capture 0279-laptop-u1-r1-standins.txt: the masked output of command-record entry 0279.
+laptop	56173	89280	2026-11-30T17:39:59.177Z	start	standin u1-r1-a1 run=150s	2026-11-30T17:39:59.190Z
+laptop	56485	89280	2026-11-30T17:40:53.938Z	start	standin u1-r1-a2 run=150s	2026-11-30T17:40:53.955Z
+2026-11-30T17:39:59.108Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a1 spawned stand-in pid=56173
+2026-11-30T17:40:53.848Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a2 spawned stand-in pid=56485
+2026-11-30T17:40:54.605Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a1 cancelled: CancelledFailure: NOT_FOUND
+2026-11-30T17:42:29.355Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a1 stand-in pid=56173 exited 0
+2026-11-30T17:43:24.113Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a2 stand-in pid=56485 exited 0

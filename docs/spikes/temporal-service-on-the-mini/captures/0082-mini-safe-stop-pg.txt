@@ -1,0 +1,5 @@
+ABOUTME: Card #1463 capture 0082-mini-safe-stop-pg.txt: the masked output of command-record entry 0082.
+waiting for server to shut down.... done
+server stopped
+postmaster pid 96200 exited by 2026-11-30T17:05:25.297Z
+PROCREC	mini	96200	-	2026-11-30T16:57:42Z	exit	postgres exited (seen gone)	2026-11-30T17:05:25.297Z

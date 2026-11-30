@@ -1,0 +1,5 @@
+ABOUTME: Card #1463 capture 0147-mini-r1-r3-svc-stop.txt: the masked output of command-record entry 0147.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 97477 start 2026-11-30T17:10:54Z matches; kill -TERM at 2026-11-30T17:20:59.218Z
+temporal pid 97477 exited by 2026-11-30T17:21:00.437Z
+PROCREC	mini	97477	-	2026-11-30T17:10:54Z	exit	temporal exited (seen gone)	2026-11-30T17:21:00.437Z

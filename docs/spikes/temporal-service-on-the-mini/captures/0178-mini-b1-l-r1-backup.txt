@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0178-mini-b1-l-r1-backup.txt: the masked output of command-record entry 0178.
+942 globals.sql
+67825 temporal.dump
+44321 visibility.dump

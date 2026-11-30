@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0158-laptop-r1-r3-standins.txt: the masked output of command-record entry 0158.
+laptop	23494	89280	2026-11-30T17:20:18.903Z	start	standin r1-r3-a1 run=150s	2026-11-30T17:20:18.915Z
+2026-11-30T17:20:18.829Z	r1-r3-wa/01a22d78-c357-7261-84b4-22c8f1857852/a1 spawned stand-in pid=23494
+2026-11-30T17:22:49.062Z	r1-r3-wa/01a22d78-c357-7261-84b4-22c8f1857852/a1 stand-in pid=23494 exited 0

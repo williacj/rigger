@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0187-mini-b1-l-r1-globals.txt: the masked output of command-record entry 0187.
+   1 psql:backups/b1-l-r1/globals.sql:16: ERROR:  role "spikeadmin" already exists

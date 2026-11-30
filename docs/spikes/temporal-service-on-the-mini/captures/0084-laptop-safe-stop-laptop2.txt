@@ -1,0 +1,13 @@
+ABOUTME: Card #1463 capture 0084-laptop-safe-stop-laptop2.txt: the masked output of command-record entry 0084.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 81397 started 2026-11-30T17:04:30Z, record says 2026-11-30T17:04:31.099Z; no signal
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 81264 start 2026-11-30T17:04:30Z matches; kill -TERM at 2026-11-30T17:05:35.877Z
+probe pid 81264 exited by 2026-11-30T17:05:35.896Z
+PROCREC	laptop	81264	-	2026-11-30T17:04:30Z	exit	probe exited (seen gone)	2026-11-30T17:05:35.896Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 88597 start 2026-11-30T17:02:23Z matches; kill -TERM at 2026-11-30T17:05:35.958Z
+ssh forward pid 88597 exited by 2026-11-30T17:05:35.985Z
+PROCREC	laptop	88597	-	2026-11-30T17:02:23Z	exit	ssh forward exited (seen gone)	2026-11-30T17:05:35.985Z
+sigpid: pid 88590 not running
+tunnel loop gone

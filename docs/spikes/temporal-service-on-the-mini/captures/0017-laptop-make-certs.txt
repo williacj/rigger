@@ -1,0 +1,9 @@
+ABOUTME: Card #1463 capture 0017-laptop-make-certs.txt: the masked output of command-record entry 0017.
+ca SHA256 Fingerprint=<mac>:FB:
+server SHA256 Fingerprint=<mac>:19:
+client SHA256 Fingerprint=<mac>:1A:
+sysworker SHA256 Fingerprint=<mac>:96:
+rogue SHA256 Fingerprint=<mac>:FA:
+server.pem: OK
+client.pem: OK
+sysworker.pem: OK

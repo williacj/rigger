@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0219-laptop-b1-c-r1-h-wt-prebackup.txt: the masked output of command-record entry 0219.
+wt prebackup events=5 last=5 EVENT_TYPE_TIMER_STARTED

@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0162-mini-r1-r3-state-end.txt: the masked output of command-record entry 0162.
+STATE	2026-11-30T17:23:28.551Z	load1=1.85	loadavg={ 1.85 1.58 1.73 }	uptime_raw=1654406.743	realtime=1796059408.552

@@ -1,0 +1,9 @@
+ABOUTME: Card #1463 capture 0057-laptop-make-certs2.txt: the masked output of command-record entry 0057.
+ca:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+server:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+client:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+sysworker:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+rogue:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+server.pem: OK
+client.pem: OK
+sysworker.pem: OK

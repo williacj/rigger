@@ -1,0 +1,28 @@
+ABOUTME: Card #1463 capture 0288-laptop-end-stop-laptop.txt: the masked output of command-record entry 0288.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 89280 start 2026-11-30T17:07:36Z matches; kill -TERM at 2026-11-30T17:44:44.896Z
+worker pid 89280 exited by 2026-11-30T17:44:45.017Z
+PROCREC	laptop	89280	-	2026-11-30T17:07:36Z	exit	worker exited (seen gone)	2026-11-30T17:44:45.017Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 88895 start 2026-11-30T17:07:36Z matches; kill -TERM at 2026-11-30T17:44:45.042Z
+probe pid 88895 exited by 2026-11-30T17:44:45.164Z
+PROCREC	laptop	88895	-	2026-11-30T17:07:36Z	exit	probe exited (seen gone)	2026-11-30T17:44:45.164Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 83292 start 2026-11-30T17:07:31Z matches; kill -TERM at 2026-11-30T17:44:45.193Z
+ssh forward pid 83292 exited by 2026-11-30T17:44:45.203Z
+PROCREC	laptop	83292	-	2026-11-30T17:07:31Z	exit	ssh forward exited (seen gone)	2026-11-30T17:44:45.203Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 53545 start 2026-11-30T17:31:50Z matches; kill -TERM at 2026-11-30T17:44:47.273Z
+caff-b1-c-r1 pid 53545 exited by 2026-11-30T17:44:47.285Z
+PROCREC	laptop	53545	-	2026-11-30T17:31:50Z	exit	caff-b1-c-r1 exited (seen gone)	2026-11-30T17:44:47.285Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 51188 start 2026-11-30T17:23:43Z matches; kill -TERM at 2026-11-30T17:44:47.311Z
+caff-b1-l-r1 pid 51188 exited by 2026-11-30T17:44:47.321Z
+PROCREC	laptop	51188	-	2026-11-30T17:23:43Z	exit	caff-b1-l-r1 exited (seen gone)	2026-11-30T17:44:47.321Z
+caff-r1-r2 pid 91896 gone by 2026-11-30T17:44:47.331Z
+caff-r1-r3 pid 23106 gone by 2026-11-30T17:44:47.341Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 56026 start 2026-11-30T17:39:57Z matches; kill -TERM at 2026-11-30T17:44:47.366Z
+caff-u1-r1 pid 56026 exited by 2026-11-30T17:44:47.376Z
+PROCREC	laptop	56026	-	2026-11-30T17:39:57Z	exit	caff-u1-r1 exited (seen gone)	2026-11-30T17:44:47.376Z
+tunnel pid 83260 gone by 2026-11-30T17:44:47.386Z

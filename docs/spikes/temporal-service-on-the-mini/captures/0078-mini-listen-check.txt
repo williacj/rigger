@@ -1,0 +1,10 @@
+ABOUTME: Card #1463 capture 0078-mini-listen-check.txt: the masked output of command-record entry 0078.
+port 17233 listeners: 127.0.0.1:17233 
+port 17234 listeners: 127.0.0.1:17234 
+port 17235 listeners: 127.0.0.1:17235 
+port 17239 listeners: 
+port 16933 listeners: 127.0.0.1:16933 
+port 16934 listeners: 127.0.0.1:16934 
+port 16935 listeners: 127.0.0.1:16935 
+port 16939 listeners: 127.0.0.1:16939 
+port 15432 listeners: 127.0.0.1:15432 

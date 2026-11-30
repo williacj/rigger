@@ -1,0 +1,5 @@
+ABOUTME: Card #1463 capture 0026-laptop-npm-logs-own.txt: the masked output of command-record entry 0026.
+       2
+_cacache
+_logs
+_update-notifier-last-checked

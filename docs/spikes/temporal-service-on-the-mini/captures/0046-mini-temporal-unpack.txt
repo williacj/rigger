@@ -1,0 +1,9 @@
+ABOUTME: Card #1463 capture 0046-mini-temporal-unpack.txt: the masked output of command-record entry 0046.
+temporal version 1.30.9
+v1.18
+v1.13
+temporal version 1.31.5
+v1.19
+v1.14
+v1.30.9
+temporal version 1.10.1 (Server 1.32.2, UI 2.56.4)

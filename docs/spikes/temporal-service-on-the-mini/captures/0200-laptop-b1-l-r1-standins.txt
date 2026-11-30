@@ -1,0 +1,8 @@
+ABOUTME: Card #1463 capture 0200-laptop-b1-l-r1-standins.txt: the masked output of command-record entry 0200.
+laptop	51327	89280	2026-11-30T17:23:44.394Z	start	standin b1-l-r1-a1 run=360s	2026-11-30T17:23:44.404Z
+laptop	52014	89280	2026-11-30T17:24:52.949Z	start	standin b1-l-r1-a2 run=360s	2026-11-30T17:24:52.964Z
+2026-11-30T17:23:44.323Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a1 spawned stand-in pid=51327
+2026-11-30T17:24:51.425Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a1 cancelled: CancelledFailure: NOT_FOUND
+2026-11-30T17:24:52.842Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a2 spawned stand-in pid=52014
+2026-11-30T17:29:44.849Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a1 stand-in pid=51327 exited 0
+2026-11-30T17:30:53.368Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a2 stand-in pid=52014 exited 0

@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0006-laptop-npm-view2.txt: the masked output of command-record entry 0006.
+1.27.0
+  "1.26.0": "2026-11-17T01:56:56.982Z",
+  "1.27.0": "2026-11-25T08:24:12.370Z"

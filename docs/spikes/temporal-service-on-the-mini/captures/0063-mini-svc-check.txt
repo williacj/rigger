@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0063-mini-svc-check.txt: the masked output of command-record entry 0063.
+/bin/bash: line 0: kill: (96495) - No such process
+Service 96495 gone
+sync.(*Once).doSlow\n\t/opt/hostedtoolcache/go/1.26.10/x64/src/sync/once.go:78\nsync.(*Once).Do\n\t/opt/hostedtoolcache/go/1.26.10/x64/src/sync/once.go:69\ngo.temporal.io/server/common/sdk.(*clientFactory).GetSystemClient\n\t/home/runner/work/temporal/temporal/common/sdk/factory.go:92\ngo.temporal.io/server/service/worker/scanner.(*Scanner).Start\n\t/home/runner/work/temporal/temporal/service/work

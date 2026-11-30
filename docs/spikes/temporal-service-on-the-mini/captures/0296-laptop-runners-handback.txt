@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0296-laptop-runners-handback.txt: the masked output of command-record entry 0296.
+<runner>	macOS	online	false	self-hosted,macOS,ARM64

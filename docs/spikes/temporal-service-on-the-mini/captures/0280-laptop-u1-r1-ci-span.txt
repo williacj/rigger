@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0280-laptop-u1-r1-ci-span.txt: the masked output of command-record entry 0280.
+self-hosted jobs overlapping 2026-11-30T17:39:55.043Z .. 2026-11-30T17:43:31.597Z: 0

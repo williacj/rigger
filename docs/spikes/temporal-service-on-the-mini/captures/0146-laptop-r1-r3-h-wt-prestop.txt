@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0146-laptop-r1-r3-h-wt-prestop.txt: the masked output of command-record entry 0146.
+wt prestop events=5 last=5 EVENT_TYPE_TIMER_STARTED

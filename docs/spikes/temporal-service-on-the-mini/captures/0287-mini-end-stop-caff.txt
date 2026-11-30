@@ -1,0 +1,17 @@
+ABOUTME: Card #1463 capture 0287-mini-end-stop-caff.txt: the masked output of command-record entry 0287.
+caff-r1-r2 pid 97365 already gone at 2026-11-30T17:44:40.759Z
+PROCREC	mini	97365	-	2026-11-30T17:09:59Z	exit	caff-r1-r2 exited by itself (caffeinate -t elapsed); seen gone	2026-11-30T17:44:40.759Z
+caff-r1-r3 pid 97694 already gone at 2026-11-30T17:44:40.770Z
+PROCREC	mini	97694	-	2026-11-30T17:20:18Z	exit	caff-r1-r3 exited by itself (caffeinate -t elapsed); seen gone	2026-11-30T17:44:40.770Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 97955 start 2026-11-30T17:23:43Z matches; kill -TERM at 2026-11-30T17:44:40.792Z
+caff-b1-l-r1 pid 97955 exited by 2026-11-30T17:44:40.801Z
+PROCREC	mini	97955	-	2026-11-30T17:23:43Z	exit	caff-b1-l-r1 exited (seen gone)	2026-11-30T17:44:40.801Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 98507 start 2026-11-30T17:31:50Z matches; kill -TERM at 2026-11-30T17:44:40.820Z
+caff-b1-c-r1 pid 98507 exited by 2026-11-30T17:44:40.830Z
+PROCREC	mini	98507	-	2026-11-30T17:31:50Z	exit	caff-b1-c-r1 exited (seen gone)	2026-11-30T17:44:40.830Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 99130 start 2026-11-30T17:39:58Z matches; kill -TERM at 2026-11-30T17:44:40.848Z
+caff-u1-r1 pid 99130 exited by 2026-11-30T17:44:40.858Z
+PROCREC	mini	99130	-	2026-11-30T17:39:58Z	exit	caff-u1-r1 exited (seen gone)	2026-11-30T17:44:40.858Z

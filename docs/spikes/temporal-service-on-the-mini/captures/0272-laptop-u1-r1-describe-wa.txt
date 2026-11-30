@@ -1,0 +1,2 @@
+ABOUTME: Card #1463 capture 0272-laptop-u1-r1-describe-wa.txt: the masked output of command-record entry 0272.
+{"workflowId":"u1-r1-wa","runId":"01a22d8a-c5c2-7887-a95e-00f17d41e651","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED","closeTime":"2026-11-30T17:43:24.155620Z","historyLength":"11"}

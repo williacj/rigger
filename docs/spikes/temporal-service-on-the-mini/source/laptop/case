@@ -1,0 +1,136 @@
+#!/bin/bash
+# ABOUTME: Drives one run of one counted case of spike #1463 from the laptop. Every host command goes through rec,
+# so the command record holds it. Usage: case <R1|U1|B1-L|B1-C|P1-pre|P1-post> <run> [args]
+set -u
+S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+A=/Users/cjwilliams/rigger-spike-archive/1463
+R=$S/bin/rec
+: "${MINI_SSH:?}"
+kind=$1 run=$2
+base=${kind%-pre}; base=${base%-post}
+id=$(echo "${3:-$base}" | tr 'A-Z' 'a-z')-r$run
+HD=$A/hist/$id; mkdir -p -m 700 $HD
+TQ=spike-1463
+HOLD=${HOLD:-10}
+note() { echo "CASE $id $(date -u +%FT%TZ) $*"; }
+die() { note "ABANDON: $*"; exit 1; }
+
+gate() { $R laptop $id-ci-$1 bin/ci-check || die "self-hosted job queued or running"; }
+loadok() { # host tag
+  local o; o=$($R $1 $id-state-$2 bin/state) || die "state read failed on $1"
+  echo "$o"
+  local l; l=$(echo "$o" | awk -F'\t' '/^STATE/{sub("load1=","",$3); print $3}')
+  awk -v l="$l" 'BEGIN{exit !(l <= 15)}' || die "load $l on $1 above 15"
+}
+readings() { loadok laptop $1; loadok mini $1; }
+caff() { # seconds
+  $R laptop $id-caff-laptop "bin/spawn caff-$id 'caffeinate -i -t $1'"
+  $R mini $id-caff-mini "bin/mspawn caff-$id 'caffeinate -i -t $1'"
+}
+worker_check() { $R laptop $id-worker-$1 'p=$(cat run/worker.pid); TZ=UTC ps -o pid=,lstart= -p $p || echo "worker pid $p not running"'; }
+start_wfs() { # waRunSeconds wtDelayMs
+  $R laptop $id-wc "bin/tctl workflow execute --type wc --task-queue $TQ -w $id-wc --input '{}' -o json | jq -c '{runId: .runId, status: .status}'"
+  $R laptop $id-wa "bin/tctl workflow start --type wa --task-queue $TQ -w $id-wa --input '{\"tag\":\"$id\",\"runSeconds\":$1}' -o json"
+  $R laptop $id-wt "bin/tctl workflow start --type wt --task-queue $TQ -w $id-wt --input '{\"delayMs\":$2}' -o json"
+}
+due() { # prints WT's timer due time: its TimerStarted event time plus startToFireTimeout
+  local line; line=$($R laptop $id-wt-due "bin/tctl workflow show -w $id-wt -o json | jq -r '.events[] | select(.eventType==\"EVENT_TYPE_TIMER_STARTED\" or .eventType==\"TimerStarted\") | [.eventId, .eventTime, .timerStartedEventAttributes.startToFireTimeout] | @tsv'" | awk -F'\t' 'NF==3' | head -1)
+  [ -n "$line" ] || return 0
+  echo "$line" >&2
+  $S/bin/t add "$(echo "$line" | cut -f2)" "$(echo "$line" | cut -f3 | tr -d s)"
+}
+epoch() { $S/bin/t epoch "$1"; }
+wait_until() { local now t; t=$(epoch "$1"); now=$(date +%s); [ "${t%.*}" -gt "$now" ] && sleep $(( ${t%.*} - now )); return 0; }
+export_h() { # stage wf...
+  local st=$1; shift
+  for w in "$@"; do
+    $R laptop $id-h-$w-$st "bin/tctl workflow show -w $id-$w -o json > $HD/$w-$st.json && jq -r '\"$w $st events=\" + (.events|length|tostring) + \" last=\" + .events[-1].eventId + \" \" + .events[-1].eventType' $HD/$w-$st.json"
+  done
+}
+svc_stop() { $R mini $id-svc-stop 'bin/proc-stop temporal 120' || die "Service did not stop"; }
+svc_start() { $R mini $id-svc-start 'bin/svc-start' || die "Service did not start"; }
+pg_stop() { $R mini $id-pg-stop 'bin/pg-stop' || die "PostgreSQL did not stop"; }
+pg_start() { $R mini $id-pg-start 'bin/pg-start && bin/pg-wait' || die "PostgreSQL did not start"; }
+probe_back() { # waits up to $2 s for the probe's first ok after $1; prints the probe lines around both endpoints
+  $R laptop $id-probe-back "bin/probe-span '$1' ${2:-300}"
+}
+after() { # waRunSeconds bound for completion
+  $R laptop $id-wait-done "for i in \$(seq 1 $(( ($1 + 120) / 10 ))); do a=\$(bin/tctl workflow describe -w $id-wa -o json | jq -r .workflowExecutionInfo.status); t=\$(bin/tctl workflow describe -w $id-wt -o json | jq -r .workflowExecutionInfo.status); echo \"\$(bin/utcnow) wa=\$a wt=\$t\"; case \"\$a\$t\" in *RUNNING*) sleep 10;; *) break;; esac; done"
+  for w in wa wt wc; do
+    $R laptop $id-describe-$w "bin/tctl workflow describe -w $id-$w -o json | jq -c '{workflowId: .workflowExecutionInfo.execution.workflowId, runId: .workflowExecutionInfo.execution.runId, status: .workflowExecutionInfo.status, closeTime: .workflowExecutionInfo.closeTime, historyLength: .workflowExecutionInfo.historyLength}'"
+  done
+  $R laptop $id-list "bin/tctl workflow list -o json | jq -c '.[] | {workflowId: .execution.workflowId, runId: .execution.runId, status: .status}' | grep -F '\"$id-' || echo 'no workflow of $id in the list'"
+  export_h final wa wt wc
+  $R laptop $id-standins "grep -F 'standin $id-' process-record.tsv; grep -F '$id-wa/' $A/logs/supervisor.log"
+}
+finish() { $R laptop $id-ci-span "bin/ci-jobs-span $case_start \$(bin/utcnow)"; worker_check end; readings end; $R laptop $id-clocks "bin/clock-check $id"; note "done"; }
+
+begin() { # waRun wtDelayMs caffSeconds
+  case_start=$($S/bin/utcnow); gate start; readings start; worker_check start; caff $3; start_wfs $1 $2
+}
+
+case $kind in
+R1|U1)
+  [ $kind = U1 ] && { gate schema; readings preschema
+    $R mini $id-schema-temporal 'SQL_PASSWORD="$(cat secrets/temporal.pw)" temporal/v1.31.5/temporal-sql-tool --plugin postgres12 --ep 127.0.0.1 -p 15432 -u temporal --db temporal update-schema -d temporal/v1.31.5/schema/postgresql/v12/temporal/versioned 2>&1 | grep -v -i password' || die "temporal schema update failed"
+    $R mini $id-schema-visibility 'SQL_PASSWORD="$(cat secrets/temporal.pw)" temporal/v1.31.5/temporal-sql-tool --plugin postgres12 --ep 127.0.0.1 -p 15432 -u temporal --db temporal_visibility update-schema -d temporal/v1.31.5/schema/postgresql/v12/visibility/versioned 2>&1 | grep -v -i password' || die "visibility schema update failed"
+    $R mini $id-schema-versions 'for db in temporal temporal_visibility; do echo "$db: $(pg/bin/psql -X -At -U temporal -d $db -c "select curr_version, min_compatible_version from schema_version")"; done'; }
+  begin 150 45000 1200
+  d=$(due); note "WT due $d"; [ -n "$d" ] || die "no TimerStarted"
+  stop_at=$($S/bin/t add "$d" -5)
+  wait_until "$stop_at"
+  export_h prestop wa wt
+  svc_stop
+  [ $kind = U1 ] && $R mini $id-swap 'ln -sfn v1.31.5 temporal/current && readlink temporal/current && temporal/current/temporal-server --version'
+  sleep $HOLD
+  svc_start
+  probe_back "$stop_at" 300
+  after 150; finish ;;
+B1-L|B1-C)
+  begin 360 40000 1800
+  d=$(due); note "WT due $d"; [ -n "$d" ] || die "no TimerStarted"
+  export_h prebackup wa wt
+  if [ $kind = B1-L ]; then
+    $R mini $id-backup "mkdir -p backups/$id && pg/bin/pg_dump -U temporal -Fc -d temporal -f backups/$id/temporal.dump && pg/bin/pg_dump -U temporal -Fc -d temporal_visibility -f backups/$id/visibility.dump && pg/bin/pg_dumpall -U spikeadmin -g -f backups/$id/globals.sql && ls -l backups/$id | awk 'NR>1{print \$5, \$NF}'" || die "backup failed"
+  else
+    $R mini $id-backup "mkdir -p backups/$id && pg/bin/pg_basebackup -U spikeadmin -D backups/$id/base -Ft -z -X stream -c fast && ls -l backups/$id/base | awk 'NR>1{print \$5, \$NF}'" || die "backup failed"
+  fi
+  export_h postbackup wa wt
+  bend=$(tail -1 $S/command-ends.tsv | cut -f2)   # end of the export; the backup ended before it
+  serve_until=$($S/bin/t max "$($S/bin/t add "$bend" 60)" "$($S/bin/t add "$d" 20)")
+  note "serving until $serve_until"; wait_until "$serve_until"
+  export_h prestop wa wt
+  svc_stop
+  pg_stop
+  if [ $kind = B1-L ]; then
+    $R mini $id-newcluster "bin/pg-init $id && ln -sfn $id data/current && readlink data/current"
+    pg_start
+    $R mini $id-globals "pg/bin/psql -X -q -U spikeadmin -d postgres -v ON_ERROR_STOP=0 -f backups/$id/globals.sql 2>&1 | sed -E 's/PASSWORD .*/PASSWORD <redacted>/' | sort | uniq -c"
+    $R mini $id-createdb "pg/bin/createdb -U spikeadmin -O temporal temporal && pg/bin/createdb -U spikeadmin -O temporal temporal_visibility && for db in temporal temporal_visibility; do echo \"\$db user tables before restore: \$(pg/bin/psql -X -At -U temporal -d \$db -c \"select count(*) from pg_tables where schemaname='public'\")\"; done"
+    $R mini $id-restore "pg/bin/pg_restore -U temporal -d temporal --exit-on-error backups/$id/temporal.dump && pg/bin/pg_restore -U temporal -d temporal_visibility --exit-on-error backups/$id/visibility.dump && for db in temporal temporal_visibility; do echo \"\$db user tables after restore: \$(pg/bin/psql -X -At -U temporal -d \$db -c \"select count(*) from pg_tables where schemaname='public'\")\"; done" || die "restore failed"
+  else
+    $R mini $id-emptydir "mkdir -m 700 data/$id && echo \"entries in data/$id before restore: \$(ls -A data/$id | wc -l | tr -d ' ')\""
+    $R mini $id-restore "tar xzf backups/$id/base/base.tar.gz -C data/$id && tar xzf backups/$id/base/pg_wal.tar.gz -C data/$id/pg_wal && ln -sfn $id data/current && readlink data/current && echo \"entries in data/$id after restore: \$(ls -A data/$id | wc -l | tr -d ' ')\"" || die "restore failed"
+    pg_start
+    $R mini $id-recovery-log "grep -n -E 'consistent recovery state reached|redo starts at|redo done at|database system is ready to accept connections|starting backup recovery|completed backup recovery' logs/postgres.log | tail -6"
+  fi
+  svc_start
+  probe_back "$serve_until" 300
+  after 360; finish ;;
+P1-pre)   # args: run cell planned-reboot-iso waRunSeconds
+  cell=$3 at=$4
+  id=$(echo "$cell" | tr 'A-Z' 'a-z')-r$run; HD=$A/hist/$id; mkdir -p -m 700 $HD
+  gate start; readings start; worker_check start; caff 3600
+  dms=$(python3 -I -c 'import sys,time; print(int((float(sys.argv[1])-time.time()+float(sys.argv[2]))*1000))' "$(epoch "$at")" "${WT_AFTER:-75}")
+  start_wfs ${5:-1800} $dms
+  d=$(due); note "WT due $d; reboot planned $at"
+  export_h prereboot wa wt
+  gate prereboot ;;
+P1-post)  # args: run cell reboot-iso
+  cell=$3 at=$4
+  id=$(echo "$cell" | tr 'A-Z' 'a-z')-r$run; HD=$A/hist/$id
+  $R laptop $id-probe-back "bin/probe-span '$at' 900"
+  $R mini $id-console 'u=$(stat -f %Su /dev/console); [ "$u" = root ] && echo "console user: root" || echo "console user: not root"; sysctl -n kern.boottime | sed -E "s/^\{ sec = ([0-9]+).*/boottime epoch \1/"'
+  after 1800; finish ;;
+*) echo "unknown case $kind"; exit 2 ;;
+esac

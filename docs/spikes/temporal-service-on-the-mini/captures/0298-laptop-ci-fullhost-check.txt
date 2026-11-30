@@ -1,0 +1,6 @@
+ABOUTME: Card #1463 capture 0298-laptop-ci-fullhost-check.txt: the masked output of command-record entry 0298.
+85
+46460010818	full_host	macos-latest	2026-11-30T16:21:58Z	2026-11-30T16:55:41Z	GitHub Actions
+46453580122	full_host	macos-latest	2026-11-30T15:43:37Z	2026-11-30T16:13:09Z	GitHub Actions
+46453573784	full_host	macos-latest	2026-11-30T15:43:31Z	2026-11-30T16:01:12Z	
+46423857334	nightly	self-hosted,macOS,ARM64	2026-11-30T12:59:28Z	2026-11-30T13:30:36Z	Default

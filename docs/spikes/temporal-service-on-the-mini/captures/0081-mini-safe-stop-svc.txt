@@ -1,0 +1,5 @@
+ABOUTME: Card #1463 capture 0081-mini-safe-stop-svc.txt: the masked output of command-record entry 0081.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 96694 start 2026-11-30T17:02:57Z matches; kill -TERM at 2026-11-30T17:05:23.580Z
+temporal pid 96694 exited by 2026-11-30T17:05:24.737Z
+PROCREC	mini	96694	-	2026-11-30T17:02:57Z	exit	temporal exited (seen gone)	2026-11-30T17:05:24.737Z

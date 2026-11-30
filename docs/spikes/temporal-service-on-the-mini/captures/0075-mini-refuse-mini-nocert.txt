@@ -1,0 +1,4 @@
+ABOUTME: Card #1463 capture 0075-mini-refuse-mini-nocert.txt: the masked output of command-record entry 0075.
+    ✗ TLS handshake failed: server requires mTLS, no valid client certificate was provided
+
+  The server requires client certificates (mTLS). Configure both --tls-cert-path and --tls-key-path.

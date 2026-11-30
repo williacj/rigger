@@ -1,0 +1,12 @@
+ABOUTME: Card #1463 capture 0018-laptop-npm-install2.txt: the masked output of command-record entry 0018.
+
+added 145 packages in 9s
+@temporalio/activity@1.26.0
+@temporalio/client@1.26.0
+@temporalio/common@1.26.0
+@temporalio/core-bridge@1.26.0
+@temporalio/nexus@1.26.0
+@temporalio/proto@1.26.0
+@temporalio/worker@1.26.0
+@temporalio/workflow@1.26.0
+v26.13.0
