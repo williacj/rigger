@@ -47,7 +47,7 @@ reused.
 | D4 | v0 defers the roles it can do without | Superseded by D18 |
 | D5 | v0 detects a conflict when Git does | Ratified |
 | D6 | Judges review independently | Ratified |
-| D7 | The engine is promoted on a boundary, not per merge | Ratified. Amended in #498 and #666 and #756 and #NNNN. |
+| D7 | The engine is promoted on a boundary, not per merge | Ratified. Amended in #498 and #666 and #756 and #1534. |
 | D8 | A fact the code owns is generated, never typed | Ratified |
 | D9 | A judge is handed its evidence | Ratified |
 | D10 | v0 builds no resume | Ratified |
@@ -73,7 +73,7 @@ reused.
 | D30 | Until the conversion closes, two lists exempt files from D29's bounds | Ratified. Amended in #1140. |
 | D31 | macOS CI runs on hosted runners unless the owner selects the Mac mini | Ratified |
 | D34 | A release tags the commit its milestone's exit run tested | Ratified |
-| D35 | The owner's marker guards the binding documents and its own enforcer | Ratified. Amended in #NNNN. |
+| D35 | The owner's marker guards the binding documents and its own enforcer | Ratified. Amended in #1534. |
 | D36 | After v0, a published release promotes the engine | Ratified |
 
 ## D1 — Redo over resume
@@ -199,7 +199,7 @@ measured until it has already been allowed, so the evidence only ever argues one
 
 ## D7 — The engine is promoted on a boundary, not per merge
 
-**Status:** Ratified. Amended in #498 and #666 and #756 and #NNNN.
+**Status:** Ratified. Amended in #498 and #666 and #756 and #1534.
 
 ### Rule
 
@@ -1188,7 +1188,7 @@ name every release's commit.
 
 ## D35 — The owner's marker guards the binding documents and its own enforcer
 
-**Status:** Ratified. Amended in #NNNN.
+**Status:** Ratified. Amended in #1534.
 
 ### Rule
 
