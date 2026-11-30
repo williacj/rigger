@@ -16,6 +16,7 @@ import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { roleTimeout } from '../src/config/validate.mjs';
 import { judgeRole } from '../src/config/validate.mjs';
 import { panelOf } from '../src/workflow/next-action.mjs';
+import { kindOf } from '../src/workflow/next-action.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -29,6 +30,7 @@ test('this repository config assigns Codex change judges and opposite-provider j
     structure: [opposite('reviewer'), 'owner'],
     intake: [opposite('reviewer'), 'owner'],
     spike: [opposite('reviewer')],
+    promotion: ['owner'],
   });
   assert.deepEqual(validate(rigger), []);
 });
@@ -46,6 +48,17 @@ test('this repository config reads maker:codex on a spec card as a codex pm', ()
 
 /** The panel this repository config requires of a card of `kind` carrying `labels` beside the kind's own. */
 const livePanel = (kind, labels = []) => panelOf({ number: 715, labels: [...rigger.kinds[kind].select.labels, ...labels] }, rigger.kinds[kind], rigger.roles);
+
+test('an issue labelled type:promotion and no other is of the promotion kind, which the engineer makes', () => {
+  assert.deepEqual(kindOf({ number: 715, labels: ['type:promotion'] }, rigger.kinds, rigger.epicLabel), { kind: 'promotion' });
+  assert.deepEqual(rigger.kinds.promotion.select, { labels: ['type:promotion'] });
+  assert.equal(rigger.kinds.promotion.maker, 'engineer');
+});
+
+test('a promotion card is judged by the owner alone', () => {
+  assert.deepEqual(panelOf({ number: 715, labels: ['type:promotion'] }, rigger.kinds.promotion, rigger.roles), [{ role: 'owner' }]);
+  assert.deepEqual(validate(rigger), []);
+});
 
 test('a change card without maker:codex requires codex of its reviewer and of its architect', () => {
   assert.deepEqual(livePanel('change'), [{ role: 'reviewer', provider: 'codex' }, { role: 'architect', provider: 'codex' }]);
@@ -860,10 +873,10 @@ test('the labels a config selects are every label its kinds and provisioning ste
 
 test('the labels a config declares include its consumer labels and Rigger\'s fixed labels, each once', () => {
   // Consumer labels are written out by hand from this config, followed by Rigger's two fixed labels.
-  assert.deepEqual(declaredLabels(rigger), ['type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'area:demo', 'type:epic', 'maker:codex', 'rigger:escalated', 'rigger:status']);
+  assert.deepEqual(declaredLabels(rigger), ['type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'type:promotion', 'area:demo', 'type:epic', 'maker:codex', 'rigger:escalated', 'rigger:status']);
   const { epicLabel, ...unmarked } = rigger;
   assert.deepEqual(validate(unmarked), []);
-  assert.deepEqual(declaredLabels(unmarked), ['type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'area:demo', 'maker:codex', 'rigger:escalated', 'rigger:status']);
+  assert.deepEqual(declaredLabels(unmarked), ['type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'type:promotion', 'area:demo', 'maker:codex', 'rigger:escalated', 'rigger:status']);
 });
 
 test('a config with no provisioning selects the labels its kinds select', () => {
@@ -871,7 +884,7 @@ test('a config with no provisioning selects the labels its kinds select', () => 
   const kinds = Object.fromEntries(Object.entries(rigger.kinds).map(([name, { provisioning: steps, ...kind }]) => [name, kind]));
   assert.deepEqual(validate({ ...config, kinds }), []);
 
-  assert.deepEqual(selectedLabels({ ...config, kinds }), ['type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike']);
+  assert.deepEqual(selectedLabels({ ...config, kinds }), ['type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'type:promotion']);
 });
 
 /** This repository's config with its `worktrees` declaration holding this instead. */
@@ -1192,7 +1205,7 @@ test("the labels a config declares include every label a role's labels names, ea
   };
   assert.deepEqual(validate(config), []);
   assert.deepEqual(declaredLabels(config), [
-    'type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'area:demo', 'type:epic', 'tier:high', 'tier:standard', 'maker:codex', 'rigger:escalated', 'rigger:status',
+    'type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'type:promotion', 'area:demo', 'type:epic', 'tier:high', 'tier:standard', 'maker:codex', 'rigger:escalated', 'rigger:status',
   ]);
 });
 
@@ -1385,7 +1398,7 @@ test('the labels a config declares include each role\'s providerLabels keys, eac
   const config = { ...rigger, roles: { ...rigger.roles, engineer: { ...rigger.roles.engineer, providerLabels: { 'maker:codex': other, 'tier:high': other } }, reviewer: { ...rigger.roles.reviewer, labels: { 'tier:high': 'high' } } } };
   assert.deepEqual(validate(config), []);
   assert.deepEqual(declaredLabels(config), [
-    'type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'area:demo', 'type:epic', 'tier:high', 'maker:codex', 'rigger:escalated', 'rigger:status',
+    'type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'type:promotion', 'area:demo', 'type:epic', 'tier:high', 'maker:codex', 'rigger:escalated', 'rigger:status',
   ]);
 });
 
