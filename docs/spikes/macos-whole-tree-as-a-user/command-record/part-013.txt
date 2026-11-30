@@ -1,4 +1,5 @@
-ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 13 of 24; the whole, joined in order, has sha256 64b4e2666882878634f572f313376fdc153326c2fdd2b616b62e622200b343eb.
+ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 13 of 24; the whole, joined in order, has sha256 6886bde9d146c3fde831bf0e2c377d1037d6bd6a23a73e33b32400074122c3eb.
+{"at":"2026-11-30T05:15:45.494378Z","pid":58556,"start_us":1796015732979811,"alive":false,"why":"no process at the pid"}
 {"at":"2026-11-30T05:15:45.494378Z","pid":58560,"start_us":1796015732997659,"alive":false,"why":"no process at the pid"}
 {"at":"2026-11-30T05:15:45.494378Z","pid":58542,"start_us":1796015732966662,"alive":false,"why":"no process at the pid"}
 {"at":"2026-11-30T05:15:45.494378Z","pid":58545,"start_us":1796015732970934,"alive":false,"why":"no process at the pid"}
@@ -3514,4 +3515,3 @@ RUN {"tag":"fx1501J1n017","counted":true,"why":[],"loadBefore":2.56,"loadAfter":
 [2026-11-30T05:24:10.376Z] $ ["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/bin/ptool","alive","62475:1796016250332150","62476:1796016250332952","62477:1796016250333080","62480:1796016250334404","62479:1796016250334398","62481:1796016250335066","62484:1796016250337108","62488:1796016250358250","62472:1796016250324327"] 
 [2026-11-30T05:24:10.378Z] exit 0, pid 62491, output:
 {"at":"2026-11-30T05:24:10.377841Z","pid":62475,"start_us":1796016250332150,"alive":true,"why":"alive"}
-{"at":"2026-11-30T05:24:10.377841Z","pid":62476,"start_us":1796016250332952,"alive":true,"why":"alive"}

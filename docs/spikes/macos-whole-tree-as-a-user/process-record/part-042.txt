@@ -1,4 +1,4 @@
-ABOUTME: Card #1501 process record: one JSON entry per line, for every process the spike recorded, masked. Part 42 of 77; the whole, joined in order, has sha256 b6ecbd06af13630b9d7c4f5dd58415ba51d314ee865b5cfe50b09bc15f4e0aaa.
+ABOUTME: Card #1501 process record: one JSON entry per line, for every process the spike recorded, masked. Part 42 of 77; the whole, joined in order, has sha256 894347febbc1345b96d39e6930784d8fb1e261d025532d931490b14799ff1725.
 {"pid":49972,"start_us":null,"ev":"execFile","ppid":49955,"cmd":"/bin/ps","args":["-p","49932","-o","ucomm="],"t0_us":1796014397339327,"t1_us":1796014397339485,"written":"2026-11-30T04:53:17.339Z"}
 {"pid":49973,"start_us":1796014397339552,"ev":"self","ppid":49955,"prog":"ptool","sub":"start-of","written":"2026-11-30T04:53:17.340582Z"}
 {"pid":49973,"start_us":1796014397339552,"ev":"exit","code":0,"written":"2026-11-30T04:53:17.340761Z"}

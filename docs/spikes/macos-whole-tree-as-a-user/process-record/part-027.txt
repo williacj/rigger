@@ -1,4 +1,4 @@
-ABOUTME: Card #1501 process record: one JSON entry per line, for every process the spike recorded, masked. Part 27 of 77; the whole, joined in order, has sha256 b6ecbd06af13630b9d7c4f5dd58415ba51d314ee865b5cfe50b09bc15f4e0aaa.
+ABOUTME: Card #1501 process record: one JSON entry per line, for every process the spike recorded, masked. Part 27 of 77; the whole, joined in order, has sha256 894347febbc1345b96d39e6930784d8fb1e261d025532d931490b14799ff1725.
 {"pid":30310,"start_us":null,"ev":"spawn","ppid":94631,"cmd":"/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/bin/ptool","args":["route","poll","10","90","fx1501B2n012"],"t0_us":1796012137412724,"t1_us":1796012137412885,"written":"2026-11-30T04:15:37.414Z"}
 {"pid":30310,"start_us":1796012137414822,"ev":"self","ppid":94631,"prog":"ptool","sub":"route","written":"2026-11-30T04:15:37.416103Z"}
 {"pid":30311,"start_us":1796012137415035,"ev":"self","ppid":94631,"prog":"ptool","sub":"start-of","written":"2026-11-30T04:15:37.416190Z"}

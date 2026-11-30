@@ -69,10 +69,10 @@ The published set is `docs/spikes/macos-whole-tree-as-a-user/`:
 | `docs/spikes/macos-whole-tree-as-a-user/runs.txt` | every counted run's figures, a row each |
 | `docs/spikes/macos-whole-tree-as-a-user/calls.txt` | each counted run of main's route's `runCommand` call, and at X2 its `killRecordedGroup` call |
 | `docs/spikes/macos-whole-tree-as-a-user/leftover-check/` | rule 3's per-process check, in parts |
-| `docs/spikes/macos-whole-tree-as-a-user/runs/` | each counted run's files as one JSON file, `<tag>.json`, and the processor-time and probe directories' likewise |
+| `docs/spikes/macos-whole-tree-as-a-user/runs/` | each run's files as one JSON document, `<tag>.json`, bundled by route and ending: `runs/<route and ending>/part-NNN.txt`, for instance `docs/spikes/macos-whole-tree-as-a-user/runs/M1/`, with the processor-time runs in `docs/spikes/macos-whole-tree-as-a-user/runs/cpu/` and the probes in `docs/spikes/macos-whole-tree-as-a-user/runs/probes/`. Each line after a part's header is one document, as `{file, sha256, content}` |
 | `docs/spikes/macos-whole-tree-as-a-user/source/` | every source the spike ran: go, and the src and steps directories |
 
-Each run's JSON file holds its directory's files by name:
+Each run's JSON document holds its directory's files by name:
 
 - result.json;
 - the supervisor's sup.jsonl and the fresh process's fresh.jsonl;
@@ -80,13 +80,21 @@ Each run's JSON file holds its directory's files by name:
 - the route's route-state.txt and route-out.txt;
 - the self-records fixture.jsonl and control.jsonl.
 
-The published set was written by s143
+The published set was written by s147
 (`docs/spikes/macos-whole-tree-as-a-user/source/steps/publish.mjs`), the spike's last step. So the
-published command record ends with s143's start, and s143's own output is in the local record. So is
-s144, which only read back the processor-time steps' entries for the report's revision. It replaced
-the copies written earlier, from s119 to s141. The copy committed at 1ef3a095 is private item P107.
+published command record ends with s147's start, and s147's own output is in the local record.
 
-**Every published file was masked by s143 in two passes.**
+The published record also holds these steps:
+
+- s144, which only read back the processor-time steps' entries for the report's revision;
+- s145, a publish that s147 replaced;
+- s146, which rewrote this report's references for the bundled layout.
+
+s147 replaced the copies written earlier, from s119 to s145. It bundles the run documents by route and
+ending, as the table above says, so that the pull request changes fewer than the 300 files the forge will
+diff. s143's copy held one file per run. The copy committed at 1ef3a095 is private item P107.
+
+**Every published file was masked by s147 in two passes.**
 
 - **The first pass** applies the owner's rulings in "What failed", items 1 to 3. It writes the laptop's
   host name as `<host>`, the owner's numeric uid as `<uid>`, and the per-user temporary directory as
@@ -104,14 +112,14 @@ the copies written earlier, from s119 to s141. The copy committed at 1ef3a095 is
   - the filesystem's device number is written `<device>`. Inode numbers of the spike's own directories are
     publishable, and stay.
 
-s143 ran three checks:
+s147 ran three checks:
 
 - **Masked values.** It found none of the masked values in any published file.
 - **Harness and ancestor pids.** It found no number, in any field or argument of a published record line,
   that names a harness shell or a walked ancestor at that line's time. The one exception is a `pid:start`
   argument, which names the spike's own process by its kernel start.
 - **Content rows.** The repository's content check rows C1 to C3
-  (`.githooks/refuse-private-content.mjs`'s `rowsIn`) found nothing in any of the 728 files the commit adds
+  (`.githooks/refuse-private-content.mjs`'s `rowsIn`) found nothing in any of the 217 files the pull request adds
   or changes. That count covers the report, the journal entry and `doc-references.json`, read as they stood
   before this paragraph's final edits.
 
@@ -126,8 +134,8 @@ these sha256 values:
 
 | Whole | sha256 |
 |---|---|
-| command record | 64b4e2666882878634f572f313376fdc153326c2fdd2b616b62e622200b343eb |
-| process record | b6ecbd06af13630b9d7c4f5dd58415ba51d314ee865b5cfe50b09bc15f4e0aaa |
+| command record | 6886bde9d146c3fde831bf0e2c377d1037d6bd6a23a73e33b32400074122c3eb |
+| process record | 894347febbc1345b96d39e6930784d8fb1e261d025532d931490b14799ff1725 |
 | leftover check | 2c3f4ddccb212039d3a49135378f63e7bee6693281b48507682c0d90366dd4e6 |
 
 ## Hosts and versions
@@ -252,7 +260,7 @@ never signalled (`docs/spikes/macos-whole-tree-as-a-user/source/src/route.c`, li
 ### Main's route's calls, beside L1's
 
 `docs/spikes/macos-whole-tree-as-a-user/calls.txt` holds every counted run's `runCommand` call for `main` and `main+kq`. The first, from the sup.jsonl in
-`docs/spikes/macos-whole-tree-as-a-user/runs/fx1501M1n001.json`:
+`docs/spikes/macos-whole-tree-as-a-user/runs/M1/`, the line whose `file` is fx1501M1n001.json:
 
 ```
 {"at":"2026-11-30T02:31:32.543Z","t_us":1796005892543295,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n001","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n001/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n001/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n001/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n001/scratch","onTracked":"<function onTracked>"}}
@@ -290,7 +298,7 @@ The values:
   none of them.
 - `host` and `readTimeout` are undefined, because L1's start passes its own caller's.
 
-The first, from the fresh.jsonl in `docs/spikes/macos-whole-tree-as-a-user/runs/fx1501M2n001.json`:
+The first, from the fresh.jsonl in `docs/spikes/macos-whole-tree-as-a-user/runs/M2/`, the line whose `file` is fx1501M2n001.json:
 
 ```
 {"at":"2026-11-30T02:31:52.603Z","t_us":1796005912603891,"ev":"killRecordedGroup","args":{"group":8732,"started":1796005910,"tracked":[{"pid":8739,"started":1796005910},{"pid":8743,"started":1796005910}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n001/work","identity":{"device":"<device>","inode":"1363704319"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n001/scratch","device":"<device>","inode":"1363704320"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
@@ -411,12 +419,12 @@ time from the supervisor and the watcher alone. The card bars making the runs ag
   This is an upper bound and no measurement. It also holds the fixture's reaped root and, for `main+kq`, the
   watcher. The evidence missing is the reaped-children rusage at the interval's two ends.
 - **`uniq`'s reads.** Its read counter was sampled once, at its act at 03:56:29.135Z, after the interval.
-  It read 3,179. The watcher began at 03:55:14.073Z, its first identification in `docs/spikes/macos-whole-tree-as-a-user/runs/fx1501cpuU.json`'s
+  It read 3,179. The watcher began at 03:55:14.073Z, its first identification in the route state of fx1501cpuU.json, in `docs/spikes/macos-whole-tree-as-a-user/runs/cpu/`
   route state. So it made 42.4 reads a second over its 75.06 s life. That the rate inside the interval was
   the same is a judgment, on the premise that each read's work did not change while the fixture slept. The
   evidence missing is the counter at the interval's two ends.
 - **`kq`'s events.** Its event counter was sampled once, at its act after the interval: 13 over its life.
-  Its route state (`docs/spikes/macos-whole-tree-as-a-user/runs/fx1501cpuK.json`) gives every identification between 03:53:58.711Z and
+  Its route state (fx1501cpuK.json, in `docs/spikes/macos-whole-tree-as-a-user/runs/cpu/`) gives every identification between 03:53:58.711Z and
   03:53:58.720Z, before the interval began. That no event came inside the interval is a judgment: the
   fixture's members only sleep there, and its forks and exits fall before the interval or at the 75 s
   timeout. The evidence missing is the counter at the interval's two ends. The same holds for `main+kq`'s
@@ -522,7 +530,7 @@ The other failures and departures:
    keeps the unmasked records. After the ruling, the preload masks it as each entry is captured.
 3. **s082 captured the per-user temporary directory's path**, in a `find` argv. The owner ruled
    (2026-11-30) that the published set, the process record and the command record write it as
-   `<user-temp>`, and that P2 keeps the originals. s143's publish check fails on any occurrence left. It
+   `<user-temp>`, and that P2 keeps the originals. s147's publish check fails on any occurrence left. It
    found none.
 3a. **The independent privacy check failed head 1ef3a095, and its re-check failed 3192c4b8**, each before
    any push, and nothing was posted. The re-check's single finding is under "What ran, and where". The

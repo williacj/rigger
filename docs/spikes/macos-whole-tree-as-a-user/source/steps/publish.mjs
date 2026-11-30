@@ -54,13 +54,28 @@ for (const f of readdirSync(`${S}/publish-draft`)) {
   const what = f === 'runs.md' ? 'per-run table: every counted run\'s figures.' : f === 'calls.md' ? 'quoted calls: each counted run of main\'s route and main+kq, its runCommand call and, at X2, its killRecordedGroup call.' : 'rule 3 leftover check: each process the spike recorded at its start, with its pid, start and exit.';
   writeSplit(f.replace(/\.md$/, ''), what, text);
 }
-for (const run of readdirSync(`${S}/runs`)) {
+// Each run directory as one JSON document, <run>.json, as before; the documents are then bundled by route and
+// ending (a counted run's tag without its run number), the processor-time runs as "cpu" and the probes as
+// "probes", one document per line with its name and sha256, in parts under the limit. The forge diffs at most
+// 300 files of a pull request, so the bundle keeps the published set's file count under that.
+const groups = new Map();
+for (const run of readdirSync(`${S}/runs`).sort()) {
   const dir = `${S}/runs/${run}`;
   if (!statSync(dir).isDirectory()) continue;
   const body = {};
   for (const f of readdirSync(dir).sort()) body[f] = m2.runFile(run, f, masked(readFileSync(`${dir}/${f}`, 'utf8')));
-  write(`${dest}/runs/${run}.json`, `${JSON.stringify({ run, files: body }, null, 1)}\n`);
+  const doc = `${JSON.stringify({ run, files: body }, null, 1)}\n`;
+  const group = /^fx1501([A-Z]+[12])n\d{3}$/.exec(run)?.[1] ?? (run.startsWith('fx1501cpu') ? 'cpu' : 'probes');
+  if (!groups.has(group)) groups.set(group, []);
+  groups.get(group).push(JSON.stringify({ file: `${run}.json`, sha256: sha(doc), content: doc }));
 }
+for (const [group, docs] of groups) {
+  const parts = []; let cur = []; let size = 0;
+  for (const d of docs) { const n = Buffer.byteLength(d) + 1; if (size + n > LIMIT && cur.length) { parts.push(cur); cur = []; size = 0; } cur.push(d); size += n; }
+  if (cur.length) parts.push(cur);
+  parts.forEach((p, i) => write(`${dest}/runs/${group}/part-${String(i + 1).padStart(3, '0')}.txt`, `ABOUTME: Card #1501 run files for ${group}, part ${i + 1} of ${parts.length}: one JSON line per run after this one, {file, sha256, content}, content being that run's ${'<run>'}.json exactly as published before the bundle.\n${p.join('\n')}\n`));
+}
+log(`run documents: ${[...groups.values()].reduce((n, d) => n + d.length, 0)} in ${groups.size} groups`);
 for (const d of ['src', 'steps']) for (const f of readdirSync(`${S}/${d}`)) write(`${dest}/source/${d}/${f}`, m2.device(masked(readFileSync(`${S}/${d}/${f}`, 'utf8'))));
 write(`${dest}/source/go`, masked(readFileSync(`${S}/go`, 'utf8')));
 log(`published ${files} files to ${dest}; first pass masked ${host} host-name and ${uids} uid or per-user-path occurrence(s); second pass: ${JSON.stringify(m2.counts)}`);

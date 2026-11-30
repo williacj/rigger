@@ -1,4 +1,4 @@
-ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 11 of 24; the whole, joined in order, has sha256 64b4e2666882878634f572f313376fdc153326c2fdd2b616b62e622200b343eb.
+ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 11 of 24; the whole, joined in order, has sha256 6886bde9d146c3fde831bf0e2c377d1037d6bd6a23a73e33b32400074122c3eb.
 {"at":"2026-11-30T04:53:27.570838Z","pid":49932,"start_us":1796014395102998,"alive":false,"why":"no process at the pid"}
 {"at":"2026-11-30T04:53:27.570838Z","pid":49933,"start_us":1796014395103119,"alive":false,"why":"no process at the pid"}
 {"at":"2026-11-30T04:53:27.570838Z","pid":49934,"start_us":1796014395103639,"alive":false,"why":"no process at the pid"}
@@ -347,15 +347,15 @@ RUN {"tag":"fx1501U2n014","counted":true,"why":[],"loadBefore":3.15,"loadAfter":
 [2026-11-30T04:54:05.873Z] made dispatch directories /Users/cjwilliams/rigger-1501-spike/d/fx1501U2n015/work /Users/cjwilliams/rigger-1501-spike/d/fx1501U2n015/scratch
 [2026-11-30T04:54:06.008Z] $ ["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/bin/ptool","start-of","50343","50344","50345","50348","50347","50349","50352","50356","50338","50335"] 
 [2026-11-30T04:54:06.011Z] exit 0, pid 50357, output:
-{"pid":50343,"ppid":50338,"pgid":50338,"status":2,"start_us":1796014445967081}
-{"pid":50344,"ppid":50343,"pgid":50338,"status":2,"start_us":1796014445967784}
+{"pid":50343,"ppid":50338,"pgid":"<outside>","status":2,"start_us":1796014445967081}
+{"pid":50344,"ppid":50343,"pgid":"<outside>","status":2,"start_us":1796014445967784}
 {"pid":50345,"ppid":50338,"pgid":50345,"status":2,"start_us":1796014445967904}
-{"pid":50348,"ppid":1,"pgid":50338,"status":2,"start_us":1796014445969463}
-{"pid":50347,"ppid":50338,"pgid":50338,"status":2,"start_us":1796014445969266}
+{"pid":50348,"ppid":1,"pgid":"<outside>","status":2,"start_us":1796014445969463}
+{"pid":50347,"ppid":50338,"pgid":"<outside>","status":2,"start_us":1796014445969266}
 {"pid":50349,"ppid":50338,"pgid":50349,"status":2,"start_us":1796014445970088}
 {"pid":50352,"ppid":1,"pgid":50351,"status":2,"start_us":1796014445972212}
 {"pid":50356,"ppid":1,"pgid":50355,"status":2,"start_us":1796014445992611}
-{"pid":50338,"ppid":50335,"pgid":50338,"status":2,"start_us":1796014445959231}
+{"pid":50338,"ppid":50335,"pgid":"<outside>","status":2,"start_us":1796014445959231}
 {"pid":50335,"ppid":48985,"pgid":"<outside>","status":2,"start_us":1796014445875228}
 [2026-11-30T04:54:06.011Z] $ ["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/bin/ptool","alive","50343:1796014445967081","50344:1796014445967784","50345:1796014445967904","50348:1796014445969463","50347:1796014445969266","50349:1796014445970088","50352:1796014445972212","50356:1796014445992611","50338:1796014445959231"] 
 [2026-11-30T04:54:06.013Z] exit 0, pid 50359, output:
@@ -3702,4 +3702,3 @@ RUN {"tag":"fx1501R1n022","counted":true,"why":[],"loadBefore":1.48,"loadAfter":
 {"pid":54085,"ppid":54082,"pgid":54085,"status":2,"start_us":1796015008901034}
 {"pid":54082,"ppid":52061,"pgid":"<outside>","status":2,"start_us":1796015008819015}
 [2026-11-30T05:03:28.955Z] $ ["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/bin/ptool","alive","54090:1796015008908665","54091:1796015008909658","54092:1796015008909802","54094:1796015008911073","54095:1796015008911133","54096:1796015008911879","54099:1796015008914177","54103:1796015008937302","54085:1796015008901034"] 
-[2026-11-30T05:03:28.957Z] exit 0, pid 54106, output:

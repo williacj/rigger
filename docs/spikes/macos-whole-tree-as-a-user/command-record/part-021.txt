@@ -1,4 +1,4 @@
-ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 21 of 24; the whole, joined in order, has sha256 64b4e2666882878634f572f313376fdc153326c2fdd2b616b62e622200b343eb.
+ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 21 of 24; the whole, joined in order, has sha256 6886bde9d146c3fde831bf0e2c377d1037d6bd6a23a73e33b32400074122c3eb.
 {"at":"2026-11-30T14:19:58.392944Z","pid":62033,"start_us":1796048398327076,"alive":true,"why":"alive"}
 {"at":"2026-11-30T14:19:58.392944Z","pid":62037,"start_us":1796048398372753,"alive":true,"why":"alive"}
 {"at":"2026-11-30T14:19:58.392944Z","pid":62017,"start_us":1796048398313240,"alive":true,"why":"alive"}
