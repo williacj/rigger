@@ -980,18 +980,21 @@ test('this repository holds exactly what init produces for it, and nothing else'
   assert.deepEqual(divergences(root, files, await shippedToThisRepository()), []);
 });
 
-test('Rigger settings allow the measured maker edit and judge comment, and no other additions', () => {
+test('Rigger settings allow the measured maker edit, judge comment, fetch, node and sw_vers, and no other additions', () => {
   const settings = JSON.parse(readFileSync(join(root, '.claude/settings.json'), 'utf8'));
 
   assert.deepEqual(settings.permissions.allow, [
     'Bash(git status:*)',
     'Bash(git diff:*)',
     'Bash(git log:*)',
+    'Bash(git fetch:*)',
     'Bash(git add:*)',
     'Bash(git commit:*)',
     'Bash(git push:*)',
     'Bash(npm test:*)',
     'Bash(npm run:*)',
+    'Bash(node:*)',
+    'Bash(sw_vers:*)',
     'Bash(gh issue create:*)',
     'Bash(gh issue view:*)',
     'Bash(gh pr create:*)',
