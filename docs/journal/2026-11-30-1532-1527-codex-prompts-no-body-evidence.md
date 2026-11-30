@@ -51,5 +51,5 @@ None is dropped.
 
 ## Runs
 
-- The red run, after the prompts changed and before `placed` set their lines aside: `npm run test:host -- test/coordinator-launchers.test.mjs` failed in the differential test, "each launcher hands the stub codex the invocation its rebuilt source copy hands it, with each variable at the directory the source hard-codes", on `codex-maker.sh`, whose prompt differed from the source copy's at the lines this card changed.
+- The red run, after the prompts changed and before `placed` set their lines aside: `npm run test:host -- test/coordinator-launchers.test.mjs` failed in the differential test, "each launcher hands the stub codex the invocation its rebuilt source copy hands it, with each variable at the directory the source hard-codes", on `codex-maker.sh`, whose prompt differed from the source copy's at the lines this card changed. Its output is on the card: [#1527 comment 7293603420](https://github.com/williacj/rigger/issues/1527#issuecomment-7293603420).
 - No guarded mutation is claimed: the card adds no test and claims no requirement.
