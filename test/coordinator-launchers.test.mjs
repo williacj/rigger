@@ -368,9 +368,9 @@ function movedCopy(dir) {
 
 /**
  * The rebuilt source copy, launchers and prompts, each checked against the manifest's sha256 first.
- * The comparison below sets aside only the header, the slot line and the judge prompt's lines
- * `placed` names; in the source wrapper line it rewrites caffeinate -i to caffeinate -dims,
- * keeping every other byte in the comparison.
+ * The comparison below sets aside only the header, the slot line and the prompt lines `placed`
+ * names; in the source wrapper line it rewrites caffeinate -i to caffeinate -dims, keeping every
+ * other byte in the comparison.
  */
 function sourceCopy(dir) {
   mkdirSync(dir);
@@ -385,10 +385,21 @@ function sourceCopy(dir) {
  * The judge prompt with the lines card #1439 changed under its "## Post" heading set aside: from
  * "Write the verdict to" to the line that introduces the rest of the verdict, in the source copy
  * and at the head, and the source copy's closing marker paragraph. Each run becomes one token.
+ * Card #1527's lines are set aside the same way: each prompt's brief line, the maker's "The PR"
+ * bullet with its sub-bullets, its two flake lines that name where a record goes, and the judge's
+ * independence bullet, the PR read in its fifth step, and its "Rule on" and "Measure" bullets.
  */
 const placed = (text) => text
   .replace(/^Write the verdict to `[\s\S]*?^(?:Below that line, give:|After the block's closing fence, give:)$/m, '<marker placement>')
-  .replace(/^End the verdict with the gate's marker block for your role\..*\n\n/m, '');
+  .replace(/^End the verdict with the gate's marker block for your role\..*\n\n/m, '')
+  .replace(/^2\. The (maker|judge) brief: .*$/m, '<$1 brief>')
+  .replace(/^- \*\*The PR:\*\* [\s\S]*?(?=^- \*\*Journal:\*\*)/m, '<the PR>\n')
+  .replace(/^\*\*A known flake on CI\.\*\* .*$/m, '<CI flake>')
+  .replace(/^3\. Proceed if that run is green, .*$/m, '<local flake record>')
+  .replace(/^- Stay independent of the other judges\. .*$/m, '<independence>')
+  .replace(/^5\. The PR's (?:body and its )?diff:\n {3}- `gh pr view .*$/m, '<PR read>')
+  .replace(/^- Rule on every acceptance item, .*$/m, '<rule on evidence>')
+  .replace(/^- Measure; don't trust .*$/m, '<measure>');
 
 /** What one copy of a launcher handed the stub codex, with that run's own paths named generically. */
 /** The arguments without the flags the launchers gained for the post check, which the source copies predate. */
