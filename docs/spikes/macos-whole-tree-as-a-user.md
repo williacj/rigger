@@ -13,7 +13,9 @@ routes and endings, 540 in all, made on the laptop on 2026-11-30.
 - **`main+kq` ended every member and left the control alive in every run, at both endings.** This is a
   kqueue watcher beside the tracker. The watcher takes `EVFILT_PROC` `NOTE_FORK` events on each process it
   holds, and lists the forking process's children (`proc_listchildpids`). It uses public interfaces only,
-  needs no host change and no prompt, and used 0.0 ms of processor time over 60 s while the fixture slept.
+  and needs no host change and no prompt. The watcher process itself used 0.0 ms of processor time over 60 s
+  while the fixture slept. The tracker beside it costs what main's route costs, and the `ps` children inside
+  that cost were not measured over the same interval ("Processor time").
   It is a race: it holds I1 and I2 only because it reads them before they exit. It won all 120 runs of
   `kq` and `main+kq`, against the perl fixture, at one-minute loads of 4.88 and below.
 - **`job+coal` ended every member and left the control alive in every run, at both endings.** Each dispatch
@@ -80,7 +82,8 @@ Each run's JSON file holds its directory's files by name:
 
 The published set was written by s143
 (`docs/spikes/macos-whole-tree-as-a-user/source/steps/publish.mjs`), the spike's last step. So the
-published command record ends with s143's start, and s143's own output is in the local record. It replaced
+published command record ends with s143's start, and s143's own output is in the local record. So is
+s144, which only read back the processor-time steps' entries for the report's revision. It replaced
 the copies written earlier, from s119 to s141. The copy committed at 1ef3a095 is private item P107.
 
 **Every published file was masked by s143 in two passes.**
@@ -375,17 +378,49 @@ Each measurement ran a supervisor with a 75 s timeout: `docs/spikes/macos-whole-
 of the route's watcher, by recorded pid, at about 3 s and 63 s after the fixture starts. It uses
 `PROC_PIDTASKINFO`.
 
-| Route | Entry | Supervisor over 60 s | Watcher over 60 s | Reads or events |
-|---|---|---|---|---|
-| none: the baseline's supervisor | s054 | 0.0 ms | — | — |
-| main | s055 | 411.0 ms | — | 59 whole-table `ps` reads in the 60 s, 0.98 a second. `/usr/bin/time -l` gave 1.28 s user and 3.02 s system for the supervisor and its reaped `ps` and `lsof` processes over 76.73 s; 528.1 ms of that was the supervisor's own |
-| kq | s056 | 0.0 ms | 0.0 ms | 13 events over the watcher's life, all at the fixture's forks |
-| uniq | s057 | 0.0 ms | 4,670.7 ms | 3,179 reads over its 75 s life, at a 20 ms period |
-| resp | s058 | 0.0 ms | 0.0 ms | one read, at the act |
-| coal | s059 | 0.0 ms | 0.0 ms | one read, at the act |
-| main+kq | s060 | 401.5 ms | 0.0 ms | 59 `ps` reads in the 60 s. `/usr/bin/time -l` gave 1.03 s user and 2.77 s system over 75.42 s |
-| job | s102 | 0.0 ms | — | the route adds no process until its act |
-| job+coal | s103 | 0.0 ms | 0.0 ms | one read, at the act |
+Each figure below is either measured over the same 60 s interval or marked as not measured there.
+
+| Route | Entry, and the 60 s interval | Supervisor over the interval | Watcher over the interval | Processes the route adds, over the interval | Reads or events in the interval |
+|---|---|---|---|---|---|
+| none: the baseline's supervisor | s054 | 0.0 ms | — | — | — |
+| main | s055, 03:52:44.786Z to 03:53:44.799Z | 411.0 ms | — | 59 tracker `ps -A` children started in the interval (s055's count of the record's spawns). **Their processor time over the interval was not measured** | 59 reads, 0.98 a second |
+| kq | s056, 03:54:01.727Z to 03:55:01.740Z | 0.0 ms | 0.0 ms | none: the watcher is the only process the route adds | **not measured over the interval.** See below |
+| uniq | s057, 03:55:17.091Z to 03:56:17.106Z | 0.0 ms | 4,670.7 ms | none beside the watcher | **not measured over the interval.** See below |
+| resp | s058 | 0.0 ms | 0.0 ms | none beside the watcher | 0. The watch half of `resp` and `coal` makes no read before its act: it blocks on its input and on the supervisor's exit (`docs/spikes/macos-whole-tree-as-a-user/source/src/route.c`, `watch`). Its one read came at the act, after the interval |
+| coal | s059 | 0.0 ms | 0.0 ms | none beside the watcher | 0, as for `resp` |
+| main+kq | s060, 03:59:04.297Z to 04:00:04.315Z | 401.5 ms | 0.0 ms | 59 tracker `ps -A` children started in the interval. **Their processor time over the interval was not measured** | 59 tracker reads; the watcher's events not measured over the interval |
+| job | s102 | 0.0 ms | — | none until its act | 0: the route's only reads, `launchctl print` and `remove`, come at its act |
+| job+coal | s103 | 0.0 ms | 0.0 ms | none beside the watcher | 0, as for `coal` |
+
+**What was not measured over the interval, and the bound the records give instead.** This is a defect,
+listed under the standing rule ([1453#7087640218](https://github.com/williacj/rigger/issues/1453#issuecomment-7087640218)).
+The spike cannot recover it: `docs/spikes/macos-whole-tree-as-a-user/source/steps/cpu.mjs` read processor
+time from the supervisor and the watcher alone. The card bars making the runs again for it.
+
+- **The tracker's `ps` children, `main` and `main+kq`.** No read of their processor time was taken over the
+  interval. Each child exits within a read, so it could only have been read through its parent's rusage of
+  reaped children. The records hold that only for the supervisor's whole life, from `/usr/bin/time -l` at its
+  exit:
+  - `main` (s055): 1.28 s user and 3.02 s system over 76.73 s, of which the supervisor's own was 528.1 ms;
+  - `main+kq` (s060): 1.03 s user and 2.77 s system over 75.42 s, of which the supervisor's own was 514.4 ms.
+
+  The interval lies inside that life, so the children's time over it is at most the difference:
+  - at most 3.77 s for `main`;
+  - at most 3.29 s for `main+kq`.
+
+  This is an upper bound and no measurement. It also holds the fixture's reaped root and, for `main+kq`, the
+  watcher. The evidence missing is the reaped-children rusage at the interval's two ends.
+- **`uniq`'s reads.** Its read counter was sampled once, at its act at 03:56:29.135Z, after the interval.
+  It read 3,179. The watcher began at 03:55:14.073Z, its first identification in `docs/spikes/macos-whole-tree-as-a-user/runs/fx1501cpuU.json`'s
+  route state. So it made 42.4 reads a second over its 75.06 s life. That the rate inside the interval was
+  the same is a judgment, on the premise that each read's work did not change while the fixture slept. The
+  evidence missing is the counter at the interval's two ends.
+- **`kq`'s events.** Its event counter was sampled once, at its act after the interval: 13 over its life.
+  Its route state (`docs/spikes/macos-whole-tree-as-a-user/runs/fx1501cpuK.json`) gives every identification between 03:53:58.711Z and
+  03:53:58.720Z, before the interval began. That no event came inside the interval is a judgment: the
+  fixture's members only sleep there, and its forks and exits fall before the interval or at the 75 s
+  timeout. The evidence missing is the counter at the interval's two ends. The same holds for `main+kq`'s
+  watcher.
 
 At their acts, s059's `coal` identified 14 processes outside the record, and s058's `resp` identified 5. It
 signalled none of them, and the published set writes each as `<outside>`. s058 spawned its supervisor
@@ -402,8 +437,14 @@ processor time, that of a watcher blocked on its input, does not depend on the l
 - It writes each process it holds to the dispatch's entry, as `onTracked` does, so a fresh start ends them
   after a `kill -9`.
 
-In this spike it ended every member, M7 included, in all 60 runs at X1 and X2. It left C alive in every one,
-and used no measurable processor time.
+In this spike it ended every member, M7 included, in all 60 runs at X1 and X2, and it left C alive in every
+one. The watcher process used 0.0 ms over a 60 s interval while the fixture slept. Its events over that
+interval were not measured.
+
+The route's whole cost is the tracker's plus the watcher's. The tracker's supervisor share was 401.5 ms over
+the interval. Its `ps` children were not measured over the interval and are bounded at no more than 3.29 s
+("Processor time"). So this report shows that the watcher adds no measurable cost to main's route. It does
+not measure main's route's own cost over the interval.
 
 **What the next card must not assume:** that the race is won in general. The watcher reads I1 and I2 only
 because it lists them before they exit:
@@ -496,6 +537,13 @@ The other failures and departures:
    group name that s004's `ls -l` printed publishable. The second masking pass ("What ran, and where")
    applies all of it, and P107 keeps the set committed at 1ef3a095. The same check found three records over
    C4's 500,000-byte limit, and they are now split into parts.
+3c. **Acceptance item 19 is met only in part.** The supervisor's and each watcher's processor time was
+   measured over the same 60 s interval. Two figures were not:
+   - the tracker's `ps` children's processor time;
+   - `uniq`'s reads and `kq`'s events.
+
+   "Processor time" gives the missing evidence, the bounds and the judgments, and the claims in "The answer"
+   and "Recommendation" are bounded to match.
 3b. **`caffeinate` did not hold its assertion while the steps ran.** `go` ends with `exec caffeinate -i
    … node …`, and caffeinate ran its utility in its own process: in all 130 steps, the orch's pid is the
    pid go recorded for itself (s136). s137 read `pmset -g assertions` inside its own process, kept only the
