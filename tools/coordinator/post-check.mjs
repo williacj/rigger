@@ -424,7 +424,11 @@ const g6 = (place) => ({ row: 'G6', place, parts: [] });
 function partsOf(long, occurrences, parts) {
   for (const { value, index, before, spelled } of occurrences) {
     if (typeof value !== 'string') continue;
-    if (TEXT_FILES.has(long)) parts.push(value === '-' ? { kind: 'stdin', place: spelled } : { kind: 'file', place: spelled, path: value, token: index, before });
+    if (TEXT_FILES.has(long) && value === '-') parts.push({ kind: 'stdin', place: spelled });
+    else if (TEXT_FILES.has(long)) {
+      // The path is the flag's value, so it is text the command carries, as well as naming the file it sends.
+      parts.push({ kind: 'arg', place: spelled, text: value }, { kind: 'file', place: spelled, path: value, token: index, before });
+    }
     else parts.push({ kind: 'arg', place: spelled, text: value });
   }
 }
@@ -500,7 +504,11 @@ function apiWrite({ flags, positionals }) {
     parts.push({ kind: 'arg', place: spelled, text: key });
     if (typed && text.startsWith('@')) {
       const file = text.slice(1);
-      parts.push(file === '-' ? { kind: 'stdin', place: spelled, query } : { kind: 'file', place: spelled, path: file, token, before: before + value.slice(0, value.indexOf('=') + 2), query });
+      if (file === '-') parts.push({ kind: 'stdin', place: spelled, query });
+      else {
+        parts.push({ kind: 'arg', place: spelled, text: file });
+        parts.push({ kind: 'file', place: spelled, path: file, token, before: before + value.slice(0, value.indexOf('=') + 2), query });
+      }
     } else {
       if (query && !isQuery(text)) return g6('gh api graphql: a document that is not a query');
       parts.push({ kind: 'arg', place: spelled, text });

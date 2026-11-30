@@ -71,6 +71,9 @@ const TEXT_PLACES = [
   ['issue comment --body', (t) => [['issue', 'comment', '12', '--body', t]]],
   ['issue comment --body-file', (t) => [['issue', 'comment', '12', '--body-file', 'b.md'], t]],
   ['issue comment --body-file -', (t) => [['issue', 'comment', '12', '--body-file', '-'], t]],
+  // A file flag's value, the path it names, is text too, whatever the file holds.
+  ['issue comment --body-file, its path', (t) => [['issue', 'comment', '12', '--body-file', `${t}.md`], PASSING]],
+  ['pr create --body-file, its path', (t) => [['pr', 'create', '--title', 't', '--head', 'h', '--base', 'main', '--body-file', `${t}.md`], PASSING]],
   ['issue comment -R', (t) => [['issue', 'comment', '12', '--body', 'x', '-R', t]]],
   ['pr comment --body', (t) => [['pr', 'comment', '12', '--body', t]]],
   ['pr comment --body-file', (t) => [['pr', 'comment', '12', '--body-file', 'b.md'], t]],
@@ -101,6 +104,7 @@ const TEXT_PLACES = [
   ['api comment -f body', (t) => [['api', 'repos/o/r/issues/1/comments', '-f', `body=${t}`]]],
   ['api comment -F body=@file', (t) => [['api', 'repos/o/r/issues/1/comments', '-F', 'body=@b.md'], t]],
   ['api comment -F body=@-', (t) => [['api', 'repos/o/r/issues/1/comments', '-F', 'body=@-'], t]],
+  ['api comment -F body=@file, its path', (t) => [['api', 'repos/o/r/issues/1/comments', '-F', `body=@${t}.md`], PASSING]],
   ['api comment --jq', (t) => [['api', 'repos/o/r/issues/1/comments', '-f', 'body=x', '--jq', t]]],
   ['api comment edit -f body', (t) => [['api', '-X', 'PATCH', 'repos/o/r/issues/comments/5', '-f', `body=${t}`]]],
   ['api labels -f labels[]', (t) => [['api', 'repos/o/r/issues/1/labels', '-f', `labels[]=${t}`]]],
@@ -148,7 +152,7 @@ test('for each allow-listed command and gh api row, text in no refusing cell is 
     assert.deepEqual(refusalsFor(decision, LIST, () => Buffer.from(PASSING)), [], argv.join(' '));
     // "Sent unchanged": the same arguments, except that a file flag's path names its checked copy.
     const copies = new Map(decision.parts.filter(({ kind }) => kind === 'file').map((part) => [part, '/copies/0/b.md']));
-    const expected = argv.map((token) => token.replace(/(^|=@)b\.md$/, '$1/copies/0/b.md'));
+    const expected = argv.map((token) => token.replace(/(^|=@)[^=@]*\.md$/, '$1/copies/0/b.md'));
     assert.deepEqual(argumentsFor(argv, decision, copies), expected, argv.join(' '));
   }
 });
@@ -325,6 +329,13 @@ test('every pflag spelling of an allow-listed value flag reaches the same decisi
     assert.equal(lines.length, 1, spelling.join(' '));
     assert.match(lines[0], /^refused: C5, /, spelling.join(' '));
   }
+  // A file flag's path, in each spelling, is checked as its value.
+  const path = `${ENTRY}.md`;
+  for (const spelling of [['--body-file', path], [`--body-file=${path}`], ['-F', path], [`-F${path}`], [`-F=${path}`]]) {
+    const lines = refusalsFor(decide(['issue', 'comment', '12', ...spelling]), LIST, () => Buffer.from(PASSING));
+    assert.equal(lines.length, 1, spelling.join(' '));
+    assert.match(lines[0], /^refused: C5, /, spelling.join(' '));
+  }
   // `-b` last in a bundle of short flags takes the next word as its value.
   for (const argv of [['run', 'rerun', '7', '-j', ENTRY], ['run', 'rerun', '7', `-j${ENTRY}`], ['issue', 'comment', '12', '-R', 'o/r', '-b', ENTRY]]) {
     const lines = refusals(argv);
@@ -359,17 +370,20 @@ test('for each list state #1486 refuses, a command outside G1 is refused naming 
 
 test('a refusal names its row and part, and holds no matched content, list entry or count of entries', () => {
   const list = listState(Buffer.from('zanzibar quokka\nanother made-up one\n'));
-  for (const [argv, bytes, place] of [
-    [['issue', 'comment', '1', '--body', ENTRY], undefined, /--body\.$/],
-    [['issue', 'comment', '1', '-F', 'b.md'], Buffer.from(ENTRY), /the file -F named, "b\.md"/],
-    [['issue', 'comment', '1', '-F', 'zanzibar quokka.md'], Buffer.from(ENTRY), /the file -F named/],
-    [['issue', 'comment', '1', '-F', '-'], Buffer.from(ENTRY), /standard input/],
+  for (const [argv, bytes, places] of [
+    [['issue', 'comment', '1', '--body', ENTRY], undefined, [/--body\.$/]],
+    [['issue', 'comment', '1', '-F', 'b.md'], Buffer.from(ENTRY), [/the file -F named, "b\.md"/]],
+    // The path and the file it names each hold an entry: one refusal for each part, neither naming it.
+    [['issue', 'comment', '1', '-F', 'zanzibar quokka.md'], Buffer.from(ENTRY), [/-F\.$/, /the file -F named/]],
+    [['issue', 'comment', '1', '-F', '-'], Buffer.from(ENTRY), [/standard input/]],
   ]) {
     const lines = refusals(argv, bytes, list);
-    assert.equal(lines.length, 1, argv.join(' '));
-    assert.match(lines[0], /^refused: C5, /);
-    assert.match(lines[0], place);
-    assert.doesNotMatch(lines[0].toLowerCase(), /zanzibar|quokka|made-up|today|\b2\b/);
+    assert.equal(lines.length, places.length, argv.join(' '));
+    for (const [at, place] of places.entries()) {
+      assert.match(lines[at], /^refused: C5, /);
+      assert.match(lines[at], place);
+      assert.doesNotMatch(lines[at].toLowerCase(), /zanzibar|quokka|made-up|today|\b2\b/);
+    }
   }
   // A list whose entries are in every fuller G6 wording still gets one that says why, on lines too
   // short to hold an entry of four characters.
