@@ -268,6 +268,8 @@ test('help as another flag\'s value, help turned off, or help after -- is not he
 test('gh extension exec and gh copilot are G6, even with help', () => {
   refusedAsG6(['extension', 'exec', 'some-extension', '--help']);
   refusedAsG6(['copilot', '-p', 'a task', '--', '--help']);
+  // gh hands every word after `gh copilot` to the Copilot CLI, `--help` included.
+  refusedAsG6(['copilot', '--help']);
 });
 
 test('help on an allow-listed command is a read', () => {
@@ -370,7 +372,12 @@ test('a refusal names its row and part, and holds no matched content, list entry
 });
 
 test('a G6 refusal for an extra argument or an unknown flag holds no part of it', () => {
-  for (const argv of [['issue', 'comment', '12', ENTRY, '--body', 'x'], ['issue', 'comment', '12', `--${ENTRY.replaceAll(' ', '-')}`]]) {
+  // Half of an entry: the list's wording rule drops only a wording that holds a whole entry, so
+  // only a refusal that never prints the argument keeps this half out.
+  for (const argv of [
+    ['issue', 'comment', '12', ENTRY, '--body', 'x'], ['issue', 'comment', '12', 'Zanzibar', '--body', 'x'],
+    ['issue', 'comment', '12', `--${ENTRY.replaceAll(' ', '-')}`], ['issue', 'comment', '12', '--zanzibar'],
+  ]) {
     const lines = refusals(argv);
     assert.equal(lines.length, 1, argv.join(' '));
     assert.match(lines[0], NOT_READABLE);
