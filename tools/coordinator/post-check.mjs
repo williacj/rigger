@@ -327,7 +327,7 @@ export function isQuery(text) {
     if (!rest.startsWith('#')) break;
     rest = rest.slice(rest.includes('\n') ? rest.indexOf('\n') + 1 : rest.length);
   }
-  const words = rest.match(/[A-Za-z0-9_]+/g) ?? [];
+  const words = text.match(/[A-Za-z0-9_]+/g) ?? [];
   if (words.includes('mutation') || words.includes('subscription')) return false;
   return rest.startsWith('{') || /^query(?![A-Za-z0-9_])/.test(rest);
 }
@@ -343,7 +343,7 @@ function commandOf(argv) {
 }
 
 /** pflag's reading of a boolean's value (`strconv.ParseBool`), or undefined where pflag refuses it. */
-const BOOLEANS = { 1: true, t: true, T: true, TRUE: true, true: true, True: true, 0: false, f: false, F: false, FALSE: false, false: false, False: false };
+const BOOLEANS = new Map(Object.entries({ 1: true, t: true, T: true, TRUE: true, true: true, True: true, 0: false, f: false, F: false, FALSE: false, false: false, False: false }));
 
 /**
  * The words after a command path, read as pflag reads them: each flag's occurrences in order, the
@@ -373,7 +373,7 @@ function parse(path, argv) {
         const text = separate ? argv[++index] : inline;
         add(flag, { value: text, index, before: separate ? '' : `--${name}=`, spelled: `--${name}` });
       } else {
-        const value = inline === undefined ? true : BOOLEANS[inline];
+        const value = inline === undefined ? true : BOOLEANS.get(inline);
         if (value === undefined) return { unknown: true };
         if (flag.long === 'help') help = value; else add(flag, { value, spelled: `--${name}` });
       }
@@ -384,7 +384,13 @@ function parse(path, argv) {
         const flag = byShort.get(token[at]);
         if (!flag) {
           // pflag reads an `-h` the command does not define as help.
-          if (token[at] === 'h') { help = true; continue; }
+          if (token[at] === 'h') {
+            if (token[at + 1] !== '=') { help = true; continue; }
+            const value = BOOLEANS.get(token.slice(at + 2));
+            if (value === undefined) return { unknown: true };
+            help = value;
+            break;
+          }
           return { unknown: true };
         }
         if (flag.value) {
@@ -396,7 +402,7 @@ function parse(path, argv) {
           break;
         }
         if (token[at + 1] === '=') {
-          const value = BOOLEANS[token.slice(at + 2)];
+          const value = BOOLEANS.get(token.slice(at + 2));
           if (value === undefined) return { unknown: true };
           add(flag, { value, spelled: `-${flag.short}` });
           break;
@@ -472,6 +478,7 @@ function apiRead({ flags, positionals }) {
 function apiWrite({ flags, positionals }) {
   const fields = fieldsOf(flags);
   for (const long of flags.keys()) if (!API_WRITE_FLAGS.has(long)) return g6(`gh api with --${long}`);
+  for (const [long, occurrences] of flags) if (occurrences.some(({ value }) => value === '')) return g6(`gh api with --${long} empty`);
   if (positionals.length !== 1) return g6('gh api without one endpoint');
   const method = methodOf(flags, fields);
   const { text: written, index } = positionals[0];

@@ -190,6 +190,8 @@ test('an allow-listed flag set empty or to a false boolean is G6', () => {
     ['pr', 'create', '--title', 't', '--head', '', '--base', 'm', '--body', 'x'], ['issue', 'edit', '12', '-m', ''],
     ['issue', 'comment', '12', '--body', ''], ['pr', 'merge', '12', '--merge=false'], ['repo', 'delete', 'fixture', '--yes=0'],
     ['repo', 'create', 'fixture', '--private=f'], ['pr', 'ready', '12', '--undo=false'],
+    ['api', 'repos/o/r/issues/1/comments', '-f', 'body=plain', '--jq', ''], ['api', 'repos/o/r/issues/1/comments', '-f', 'body=plain', '--jq='],
+    ['api', '-X', '', 'repos/o/r/issues/1/comments', '-f', 'body=plain'],
   ]) refusedAsG6(argv);
 });
 
@@ -229,7 +231,8 @@ test('gh api graphql passes a query and refuses anything else', () => {
   }
   for (const query of [
     'mutation { addComment }', 'subscription { x }', 'fragment F on User { login }', 'query { a } }mutation{ b }',
-    '{ viewer(note: "mutation") { login } }', 'queryX { a }',
+    '{ viewer(note: "mutation") { login } }', 'queryX { a }', '# mutation\nquery { viewer { login } }',
+    '# subscription\n{ viewer { login } }',
   ]) {
     for (const argv of [['api', 'graphql', '-f', `query=${query}`], ['api', 'graphql', '-F', `query=${query}`]]) refusedAsG6(argv);
     for (const argv of [['api', 'graphql', '-F', 'query=@q.graphql'], ['api', 'graphql', '-F', 'query=@-']]) {
@@ -261,6 +264,9 @@ test('help as another flag\'s value, help turned off, or help after -- is not he
     assert.match(lines[0], /^refused: C5, /, argv.join(' '));
   }
   refusedAsG6(['issue', 'comment', '12', '-b', ENTRY, '--', '--help']);
+  // pflag refuses any boolean value but its own spellings, an object's inherited names among them.
+  refusedAsG6(['issue', 'comment', '12', '-b', ENTRY, '--help=toString']);
+  refusedAsG6(['issue', 'comment', '12', '-b', ENTRY, '--help=constructor']);
   // On `gh repo create`, `-h` is `--homepage`, a flag its row does not name.
   refusedAsG6(['repo', 'create', 'fixture', '--private', '-h', ENTRY]);
 });
@@ -273,7 +279,10 @@ test('gh extension exec and gh copilot are G6, even with help', () => {
 });
 
 test('help on an allow-listed command is a read', () => {
-  for (const argv of [['issue', 'comment', '--help'], ['pr', 'create', '-h'], ['repo', 'delete', '--help'], ['issue', 'comment', '12', '--help=true']]) {
+  for (const argv of [
+    ['issue', 'comment', '--help'], ['pr', 'create', '-h'], ['repo', 'delete', '--help'], ['issue', 'comment', '12', '--help=true'],
+    ['pr', 'create', '-h=true'], ['issue', 'comment', '12', '-h=1'],
+  ]) {
     assert.equal(row(...argv), 'G1', argv.join(' '));
     assert.deepEqual(refusals(argv, undefined, { refusal: 'the private list is absent' }), [], argv.join(' '));
   }
