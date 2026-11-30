@@ -222,7 +222,7 @@ A clean result is no privacy check under the next section.
 
 ## The pre-post content check
 
-`tools/coordinator/post-check.mjs` checks the text a `gh` command would post against the same rows and list as the pre-push check, before the real `gh` starts. A shell function named `gh`, defined in `tools/coordinator/session-shell.sh`, runs it. A refusal names a row and a part of the post, never what it matched. Its header names what it knows and refuses.
+`tools/coordinator/post-check.mjs` checks the text a `gh` command would post against the same rows and list as the pre-push check, before the real `gh` starts. A shell function named `gh`, defined in `tools/coordinator/session-shell.sh`, runs it. A read runs unchecked. Only the commands sessions post with, in the forms the check's allow-list names, run once their text passes, and every other command is refused. A refusal names a row and a part of the post, never what it matched. Its header names what it knows and refuses.
 
 **Routes.**
 
@@ -247,7 +247,9 @@ A clean result is no privacy check under the next section.
 - a worktree's session, which runs the main checkout's copy, so a branch's edit has no effect until that checkout holds it; a change to the function needs a new session;
 - `HOME` and `PATH`, which can redirect it;
 - the session's account, which can read the list, and a trace of the check's process;
-- an edit or deletion of a post, which does not undo it, and an edit by an uncovered route.
+- an edit or deletion of a post, which does not undo it, and an edit by an uncovered route;
+- a `gh` other than 2.105.0, on which a read is decided by 2.105.0's table, so a command that became a write in the new version runs unchecked;
+- text `gh` or the forge writes itself, such as a merge commit's message.
 
 No way past a refusal is given. A clean result is no privacy check under the next section.
 

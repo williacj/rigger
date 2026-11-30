@@ -7,8 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { listState } from '../.githooks/refuse-private-content.mjs';
-import { argumentsFor, checked, decide, refusalsFor } from '../tools/coordinator/post-check.mjs';
-import { GH_FILE_FLAG_LINES } from './coordinator-fixtures.mjs';
+import { COMMANDS, argumentsFor, checked, decide, refusalsFor } from '../tools/coordinator/post-check.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const row = (...argv) => decide(argv).row;
@@ -28,189 +27,314 @@ const CELLS = {
   C3: `  PID ${'CO' + 'MMAND'}`,
   C5: 'met the Zanzibar Quokka today',
 };
+const ENTRY = CELLS.C5;
 const PASSING = 'a plain comment with nothing in it';
 /** The refusals for argv, with every file and standard input reading as the bytes given. */
 const refusals = (argv, bytes = Buffer.alloc(0), list = LIST) => refusalsFor(decide(argv), list, () => bytes);
-const G2_TO_G5 = {
-  G2: (text) => [['issue', 'comment', '1', '--body', text]],
-  G3: (text) => [['issue', 'comment', '1', '--body-file', 'b.md'], Buffer.from(text)],
-  G4: (text) => [['issue', 'comment', '1', '--body-file', '-'], Buffer.from(text)],
-  G5: (text) => [['api', 'graphql', '-f', `query=${text}`]],
+/** The G6 refusal's wording, as the card's rows give it. */
+const NOT_READABLE = /^refused: G6, the command is not one the check knows how to read/;
+const refusedAsG6 = (argv) => {
+  assert.equal(row(...argv), 'G6', argv.join(' '));
+  const lines = refusals(argv);
+  assert.equal(lines.length, 1, argv.join(' '));
+  assert.match(lines[0], NOT_READABLE, argv.join(' '));
 };
 
+// The forms card #1487 names, written from its tables, independently of the check's own.
+/** "G1's commands": a group's read subcommands, `gh search`, and the others the card lists. */
+const G1_WORDS = new Set(['list', 'view', 'status', 'diff', 'checks']);
+const G1_PATHS = new Set(['auth status', 'run watch', 'run download', 'project item-list', 'project field-list', 'event listen']);
+const isG1Path = (path) => G1_PATHS.has(path) || path.startsWith('search ') || (path.includes(' ') && G1_WORDS.has(path.split(' ').at(-1)));
+/** The allow-list's commands: a valid form, and the flags its row names beside `--repo`. */
+const ALLOWED = {
+  'issue comment': { form: ['issue', 'comment', '12', '--body', 'x'], flags: ['body', 'body-file'] },
+  'pr comment': { form: ['pr', 'comment', '12', '--body', 'x'], flags: ['body', 'body-file'] },
+  'issue create': { form: ['issue', 'create', '--title', 't', '--body', 'x'], flags: ['title', 'body', 'body-file', 'label', 'milestone'] },
+  'issue edit': { form: ['issue', 'edit', '12', '--title', 't'], flags: ['title', 'body', 'body-file', 'add-label', 'remove-label', 'milestone'] },
+  'issue close': { form: ['issue', 'close', '12'], flags: ['comment', 'reason'] },
+  'pr create': { form: ['pr', 'create', '--title', 't', '--head', 'h', '--base', 'main', '--body', 'x'], flags: ['title', 'body', 'body-file', 'base', 'head', 'label'] },
+  'pr edit': { form: ['pr', 'edit', '12', '--title', 't'], flags: ['title', 'body', 'body-file', 'add-label', 'remove-label'] },
+  'pr merge': { form: ['pr', 'merge', '12', '--merge'], flags: ['merge', 'match-head-commit', 'auto'] },
+  'pr close': { form: ['pr', 'close', '12'], flags: ['comment'] },
+  'pr reopen': { form: ['pr', 'reopen', '12'], flags: [] },
+  'pr ready': { form: ['pr', 'ready', '12'], flags: ['undo'] },
+  'run rerun': { form: ['run', 'rerun', '7'], flags: ['failed', 'job'] },
+  'run cancel': { form: ['run', 'cancel', '7'], flags: [] },
+  'project item-add': { form: ['project', 'item-add', '3', '--url', 'u'], flags: ['owner', 'url', 'format', 'jq'], noRepo: true },
+  'project item-edit': { form: ['project', 'item-edit', '--id', 'i', '--project-id', 'p', '--field-id', 'f', '--single-select-option-id', 'o'], flags: ['id', 'project-id', 'field-id', 'single-select-option-id', 'format', 'jq'], noRepo: true },
+  'repo create': { form: ['repo', 'create', 'fixture', '--private'], flags: ['private', 'description'], noRepo: true },
+  'repo delete': { form: ['repo', 'delete', 'fixture', '--yes'], flags: ['yes'], noRepo: true },
+};
+/** Each place an allow-listed command or `gh api` row carries text, as argv with the text in it, and the bytes a file or standard input reads. */
+const TEXT_PLACES = [
+  ['issue comment, its argument', (t) => [['issue', 'comment', t, '--body', 'x']]],
+  ['issue comment --body', (t) => [['issue', 'comment', '12', '--body', t]]],
+  ['issue comment --body-file', (t) => [['issue', 'comment', '12', '--body-file', 'b.md'], t]],
+  ['issue comment --body-file -', (t) => [['issue', 'comment', '12', '--body-file', '-'], t]],
+  ['issue comment -R', (t) => [['issue', 'comment', '12', '--body', 'x', '-R', t]]],
+  ['pr comment --body', (t) => [['pr', 'comment', '12', '--body', t]]],
+  ['pr comment --body-file', (t) => [['pr', 'comment', '12', '--body-file', 'b.md'], t]],
+  ['issue create --title', (t) => [['issue', 'create', '--title', t, '--body', 'x']]],
+  ['issue create --body-file', (t) => [['issue', 'create', '--title', 't', '--body-file', 'b.md'], t]],
+  ['issue create --label', (t) => [['issue', 'create', '--title', 't', '--body', 'x', '--label', t]]],
+  ['issue create --milestone', (t) => [['issue', 'create', '--title', 't', '--body', 'x', '--milestone', t]]],
+  ['issue edit --body', (t) => [['issue', 'edit', '12', '--body', t]]],
+  ['issue edit --add-label', (t) => [['issue', 'edit', '12', '--add-label', t]]],
+  ['issue edit --remove-label', (t) => [['issue', 'edit', '12', '--remove-label', t]]],
+  ['issue close --comment', (t) => [['issue', 'close', '12', '--comment', t]]],
+  ['issue close --reason', (t) => [['issue', 'close', '12', '--reason', t]]],
+  ['pr create --head', (t) => [['pr', 'create', '--title', 't', '--head', t, '--base', 'main', '--body', 'x']]],
+  ['pr create --base', (t) => [['pr', 'create', '--title', 't', '--head', 'h', '--base', t, '--body', 'x']]],
+  ['pr create --body-file', (t) => [['pr', 'create', '--title', 't', '--head', 'h', '--base', 'main', '--body-file', 'b.md'], t]],
+  ['pr edit --title', (t) => [['pr', 'edit', '12', '--title', t]]],
+  ['pr merge --match-head-commit', (t) => [['pr', 'merge', '12', '--merge', '--match-head-commit', t]]],
+  ['pr close --comment', (t) => [['pr', 'close', '12', '--comment', t]]],
+  ['pr reopen, its argument', (t) => [['pr', 'reopen', t]]],
+  ['run rerun --job', (t) => [['run', 'rerun', '7', '--job', t]]],
+  ['project item-add --url', (t) => [['project', 'item-add', '3', '--url', t]]],
+  ['project item-add --owner', (t) => [['project', 'item-add', '3', '--url', 'u', '--owner', t]]],
+  ['project item-edit --id', (t) => [['project', 'item-edit', '--id', t, '--project-id', 'p', '--field-id', 'f', '--single-select-option-id', 'o']]],
+  ['repo create, its argument', (t) => [['repo', 'create', t, '--private']]],
+  ['repo create --description', (t) => [['repo', 'create', 'fixture', '--private', '--description', t]]],
+  ['repo delete, its argument', (t) => [['repo', 'delete', t, '--yes']]],
+  ['api comment, the endpoint', (t) => [['api', `repos/${t}/r/issues/1/comments`, '-f', 'body=x']]],
+  ['api comment -f body', (t) => [['api', 'repos/o/r/issues/1/comments', '-f', `body=${t}`]]],
+  ['api comment -F body=@file', (t) => [['api', 'repos/o/r/issues/1/comments', '-F', 'body=@b.md'], t]],
+  ['api comment -F body=@-', (t) => [['api', 'repos/o/r/issues/1/comments', '-F', 'body=@-'], t]],
+  ['api comment --jq', (t) => [['api', 'repos/o/r/issues/1/comments', '-f', 'body=x', '--jq', t]]],
+  ['api comment edit -f body', (t) => [['api', '-X', 'PATCH', 'repos/o/r/issues/comments/5', '-f', `body=${t}`]]],
+  ['api labels -f labels[]', (t) => [['api', 'repos/o/r/issues/1/labels', '-f', `labels[]=${t}`]]],
+  ['api label delete, the endpoint', (t) => [['api', '-X', 'DELETE', `repos/o/r/issues/1/labels/${t}`]]],
+  ['api sub-issue -F sub_issue_id', (t) => [['api', 'repos/o/r/issues/1/sub_issues', '-F', `sub_issue_id=${t}`]]],
+  ['api milestone -f title', (t) => [['api', 'repos/o/r/milestones', '-f', `title=${t}`]]],
+  ['api milestone -f description', (t) => [['api', 'repos/o/r/milestones', '-f', 'title=t', '-f', `description=${t}`]]],
+  ['api graphql query', (t) => [['api', 'graphql', '-f', `query={ search(query: "${t}") { issueCount } }`]]],
+  ['api graphql variable', (t) => [['api', 'graphql', '-f', 'query=query($q: String!) { search(query: $q) { issueCount } }', '-f', `q=${t}`]]],
+];
+
 // Repository tooling: no requirement binds what a post may hold (card #1487, "Tests that claim no requirement").
-test('each G1 form is a read that runs unchecked', () => {
+test('each form of G1\'s commands runs with no check, in every list state', () => {
+  const states = [LIST, { refusal: 'the private list is absent' }, listState(Buffer.from('# only a comment\n')), listState(Buffer.from('abc\n'))];
   for (const argv of [
-    ['--version'], ['help'], ['help', 'issue', 'comment'], ['auth', 'status'],
-    ['search', 'issues', 'flaky test'], ['issue', 'list', '-R', 'owner/repo'], ['pr', 'view', '12', '--json', 'body', '-q', '.body'],
-    ['pr', 'status'], ['pr', 'diff', '12'], ['pr', 'checks', '12'], ['run', 'view', '7'],
-    ['api', 'repos/o/r/issues'], ['api', '-X', 'GET', 'repos/o/r'], ['api', '--method=get', 'repos/o/r'],
-  ]) assert.equal(row(...argv), 'G1', argv.join(' '));
-});
-
-test('a command with its text in an argument is G2, and every argument is a part to check', () => {
-  const decision = decide(['issue', 'comment', '12', '--body', 'some text', '-R', 'owner/repo']);
-  assert.equal(decision.row, 'G2');
-  assert.deepEqual(decision.parts.map(({ place, text }) => [place, text]), [
-    ['argument 3', '12'], ['--body', 'some text'], ['-R', 'owner/repo'],
-  ]);
-});
-
-test('every spelling of a value flag yields the same part: separate, joined with =, and a short flag run on', () => {
-  for (const argv of [['-b', 'x y'], ['-bx y'], ['--body', 'x y'], ['--body=x y']]) {
-    const decision = decide(['issue', 'comment', '1', ...argv]);
-    assert.deepEqual(decision.parts.filter(({ text }) => text === 'x y').length, 1, argv.join(' '));
+    ['--version'], ['help'], ['help', 'issue', 'comment'], ['auth', 'status'], ['search', 'issues', 'flaky test'],
+    ['issue', 'list', '-R', 'owner/repo'], ['pr', 'view', '12', '--json', 'body', '-q', '.body'], ['pr', 'status'], ['pr', 'diff', '12'],
+    ['pr', 'checks', '12'], ['run', 'view', '7'], ['repo', 'view'], ['run', 'watch', '7'], ['run', 'download', '7'],
+    ['project', 'item-list', '3'], ['project', 'field-list', '3'], ['event', 'listen'],
+    ['api', 'repos/o/r/issues/1'], ['api', '-X', 'GET', 'repos/o/r'], ['api', '--method=get', 'repos/o/r', '--paginate', '--slurp', '-i'],
+    ['api', 'repos/o/r/issues', '-X', 'GET', '-F', 'per_page=5', '--jq', '.[]', '--allow-escape-sequences'],
+  ]) {
+    assert.equal(row(...argv), 'G1', argv.join(' '));
+    for (const list of states) assert.deepEqual(refusals(argv, undefined, list), [], argv.join(' '));
   }
 });
 
-test('a body file is G3, and standard input named by a flag is G4', () => {
-  assert.equal(row('issue', 'comment', '1', '--body-file', 'body.md'), 'G3');
-  assert.equal(row('issue', 'comment', '1', '-F', 'body.md'), 'G3');
-  assert.equal(row('release', 'create', 'v1', '--notes-file', 'notes.md'), 'G3');
-  assert.equal(row('issue', 'comment', '1', '--body-file', '-'), 'G4');
-  assert.equal(row('secret', 'set', 'NAME'), 'G4');
-  assert.equal(row('workflow', 'run', 'ci.yml', '--json'), 'G4');
-  const file = decide(['pr', 'comment', '1', '--body-file', 'b.md']).parts.find(({ kind }) => kind === 'file');
-  assert.deepEqual([file.place, file.path], ['--body-file', 'b.md']);
+test('for each allow-listed command and gh api row, text in a cell C1, C2, C3 or C5 refuses, at each place it carries text, is refused', () => {
+  for (const [label, make] of TEXT_PLACES) {
+    for (const [cell, text] of Object.entries(CELLS)) {
+      // A file or standard-input place has the text as the bytes it reads, and none in its arguments.
+      const [argv, bytes] = make(text);
+      const lines = refusals(argv, Buffer.from(bytes ?? ''));
+      assert.equal(lines.length, 1, `${label} ${cell}: ${JSON.stringify(lines)}`);
+      assert.match(lines[0], new RegExp(`^refused: ${cell}, `), `${label} ${cell}`);
+    }
+  }
 });
 
-test('gh api with another method, a field, an input file or standard input is G5', () => {
-  assert.equal(row('api', '-X', 'POST', 'repos/o/r/issues'), 'G5');
-  assert.equal(row('api', 'repos/o/r/issues', '-f', 'title=x'), 'G5');
-  assert.equal(row('api', 'graphql', '-f', 'query=mutation { x }'), 'G5');
-  assert.equal(row('api', 'repos/o/r/issues', '-F', 'body=@b.md'), 'G5');
-  assert.equal(row('api', 'repos/o/r/issues', '--input', '-'), 'G5');
-  assert.equal(row('api', 'repos/o/r', '-X', 'GET', '-f', 'per_page=5'), 'G5');
-  const parts = decide(['api', 'x', '-F', 'body=@b.md', '-F', 'raw=@-', '--input', 'in.json']).parts;
-  assert.deepEqual(parts.filter(({ kind }) => kind !== 'arg').map(({ kind, place }) => [kind, place]),
-    [['file', '-F'], ['stdin', '-F'], ['file', '--input']]);
+test('for each allow-listed command and gh api row, text in no refusing cell is sent unchanged', () => {
+  const forms = [...Object.values(ALLOWED).map(({ form }) => form), ...TEXT_PLACES.map(([, make]) => make(PASSING)[0])];
+  for (const argv of forms) {
+    const decision = decide(argv);
+    assert.ok(['G2', 'G3', 'G4', 'G5'].includes(decision.row), `${argv.join(' ')}: ${decision.row} ${decision.place}`);
+    assert.deepEqual(refusalsFor(decision, LIST, () => Buffer.from(PASSING)), [], argv.join(' '));
+    // "Sent unchanged": the same arguments, except that a file flag's path names its checked copy.
+    const copies = new Map(decision.parts.filter(({ kind }) => kind === 'file').map((part) => [part, '/copies/0/b.md']));
+    const expected = argv.map((token) => token.replace(/(^|=@)b\.md$/, '$1/copies/0/b.md'));
+    assert.deepEqual(argumentsFor(argv, decision, copies), expected, argv.join(' '));
+  }
 });
 
-test('each G6 form is refused as text the check cannot determine', () => {
+test('a body file is G3 with its file as the part, and standard input named by a flag is G4', () => {
+  assert.equal(row('issue', 'comment', '12', '-F', 'body.md'), 'G3');
+  assert.equal(row('issue', 'comment', '12', '--body-file', '-'), 'G4');
+  // The escalation command the architecture gives a role.
+  const escalation = decide(['issue', 'comment', '12', '--body-file', '.rigger-escalation.md']);
+  assert.equal(escalation.row, 'G3');
+  assert.deepEqual(escalation.parts.filter(({ kind }) => kind === 'file').map(({ path }) => path), ['.rigger-escalation.md']);
+  const api = decide(['api', 'repos/o/r/issues/1/comments', '-F', 'body=@b.md']);
+  assert.deepEqual([api.row, api.parts.filter(({ kind }) => kind === 'file').map(({ path }) => path)], ['G5', ['b.md']]);
+});
+
+test('each G6 case of steps 1, 3 and 6 of the order of decision sends nothing, saying the command is not one the check knows how to read', () => {
   for (const argv of [
-    ['pr', 'create', '--web'], ['issue', 'comment', '1', '--editor'], ['pr', 'create', '--fill'],
-    ['pr', 'create', '--fill-first'], ['pr', 'create', '--fill-verbose'], ['issue', 'create', '-T', 'bug'],
-    ['pr', 'create', '--template', 't.md'], ['issue', 'create', '--recover', 'r.json'],
-    ['my-alias', 'view'], ['extension', 'exec', 'x'], ['copilot'], ['some-extension', 'list'],
-    ['issue', 'frobnicate'], ['issue', 'comment', '1', '--no-such-flag'], ['issue', 'comment', '1', '-Z'],
-    ['issue', 'comment', '1', '--body-file', '-', '--body-file', '-'], ['api', 'x', '-F', 'a=@-', '--input', '-'],
-    ['release', 'create', 'v1', '--notes-from-tag'], ['release', 'create', 'v1', '--generate-notes'],
-    ['release', 'create', 'v1', '--notes', 'x', '--notes-from-tag'], ['release', 'create', 'v1', '--notes', 'x', '--generate-notes'],
-    ['skill', 'publish', '--tag', 'v1.0.0'], ['pr', 'frobnicate', '1'], ['pr', '-R', 'o/r', 'list'],
-    ['issue', 'artifact', 'frobnicate'], ['codespace', 'ports', 'frobnicate'], ['codespace', 'ports', '--repo', 'o/r', 'frobnicate'],
-    ['co', 'view'], ['co', '1'], ['repo', 'create', 'x', '--public', '--template', 'o/t'], ['repo', 'create', 'x', '--public', '-p', 'o/t'],
-  ]) assert.equal(row(...argv), 'G6', argv.join(' '));
+    ['issue', 'frobnicate'], ['co', 'view'], ['issue', 'new', '--title', 't'], ['some-extension', 'list'], ['extension', 'exec', 'e'],
+    ['copilot', '-p', 'x'], ['issue', 'comment', '12', '--no-such-flag'],
+    ['pr', 'view', '--web'], ['issue', 'list', '-w'],
+    ['release', 'create', 'v1', '--notes', 'x'], ['gist', 'create', 'a.txt'], ['label', 'create', 'l'], ['secret', 'set', 'N'],
+    ['auth', 'token'], ['variable', 'set', 'N', '--body', 'x'], ['issue', 'edit', '12', '--remove-milestone'],
+  ]) refusedAsG6(argv);
 });
 
-test('a command that would prompt for its text is G6', () => {
+test('an allow-listed command without the flags its row requires is G6', () => {
   for (const argv of [
-    ['issue', 'create'], ['issue', 'create', '--title', 'x'], ['pr', 'create', '--body', 'x'],
-    ['issue', 'comment', '1'], ['pr', 'comment', '1'], ['pr', 'review', '1'], ['pr', 'review', '1', '--comment'],
-    ['release', 'create', 'v1'], ['issue', 'edit', '1'], ['repo', 'create'], ['pr', 'merge', '1'],
-  ]) assert.equal(row(...argv), 'G6', argv.join(' '));
-  assert.equal(row('issue', 'create', '--title', 'x', '--body', 'y'), 'G2');
-  assert.equal(row('pr', 'review', '1', '--approve'), 'G2');
-  assert.equal(row('pr', 'merge', '1', '--squash'), 'G2');
+    ['issue', 'create', '--body', 'x'], ['issue', 'create', '--title', 't'],
+    ['pr', 'create', '--head', 'h', '--base', 'm', '--body', 'x'], ['pr', 'create', '--title', 't', '--base', 'm', '--body', 'x'],
+    ['pr', 'create', '--title', 't', '--head', 'h', '--body', 'x'], ['pr', 'create', '--title', 't', '--head', 'h', '--base', 'm'],
+    ['issue', 'comment', '12'], ['pr', 'comment', '12'], ['pr', 'merge', '12'], ['pr', 'merge', '12', '--auto'],
+    ['repo', 'create', 'fixture'], ['repo', 'delete', 'fixture'], ['project', 'item-add', '3'],
+    ['project', 'item-edit', '--id', 'i', '--project-id', 'p', '--field-id', 'f'],
+  ]) refusedAsG6(argv);
 });
 
-test('each G7 form, which sends a file as something other than a post\'s text, is refused', () => {
+test('an allow-listed flag set empty or to a false boolean is G6', () => {
   for (const argv of [
-    ['release', 'upload', 'v1', 'a.tgz'], ['release', 'create', 'v1', 'a.tgz', '--notes', 'x'],
-    ['gist', 'create', 'a.txt'], ['gist', 'edit', 'abc'], ['ssh-key', 'add', 'k.pub'], ['gpg-key', 'add', 'k.asc'],
-    ['repo', 'deploy-key', 'add', 'k.pub'], ['secret', 'set', '-f', '.env'], ['variable', 'set', '--env-file', '.env'],
-    ['issue', 'comment', '1', '--body', 'x', '--attach', 'p.png'], ['alias', 'import', 'a.yml'],
-    ['codespace', 'cp', 'a', 'remote:b'], ['repo', 'create', 'x', '--source', '.'],
-    ['issue', 'artifact', 'create', '1', 'payload.md'], ['issue', 'artifact', 'create', '1', '--name', 'n', 'payload.md#doc'],
-  ]) assert.equal(row(...argv), 'G7', argv.join(' '));
+    ['pr', 'create', '--title', 't', '--head', '', '--base', 'm', '--body', 'x'], ['issue', 'edit', '12', '-m', ''],
+    ['issue', 'comment', '12', '--body', ''], ['pr', 'merge', '12', '--merge=false'], ['repo', 'delete', 'fixture', '--yes=0'],
+    ['repo', 'create', 'fixture', '--private=f'], ['pr', 'ready', '12', '--undo=false'],
+  ]) refusedAsG6(argv);
 });
 
-test('where a command fits more than one row, the later row wins', () => {
-  assert.equal(row('pr', 'view', '--web'), 'G6');
-  assert.equal(row('some-extension', 'list'), 'G6');
-  assert.equal(row('my-alias', 'view'), 'G6');
-  assert.equal(row('api', '-X', 'POST', 'x', '--input', 'f'), 'G5');
-  assert.equal(row('gist', 'create', 'payload.txt', '--web'), 'G7');
+test('each command path of gh 2.105.0 that is neither a read nor on the allow-list is G6', () => {
+  for (const path of Object.keys(COMMANDS)) {
+    if (isG1Path(path) || path in ALLOWED || path === 'api') continue;
+    refusedAsG6(path.split(' '));
+  }
+});
+
+test('each flag gh 2.105.0 has for an allow-listed command that its row does not name is G6', () => {
+  for (const [path, { form, flags, noRepo }] of Object.entries(ALLOWED)) {
+    const named = new Set([...flags, 'help', ...(noRepo ? [] : ['repo'])]);
+    for (const spec of COMMANDS[path].split(' ')) {
+      const long = spec.replace(/=$/, '').split('/')[0];
+      if (named.has(long)) continue;
+      refusedAsG6([...form, ...(spec.endsWith('=') ? [`--${long}`, 'x'] : [`--${long}`])]);
+    }
+  }
+});
+
+test('a gh api write that no row names is G6', () => {
+  for (const argv of [
+    ['api', 'repos/o/r/issues/1/comments', '-f', 'body=x', '--input', 'b.json'], ['api', '-X', 'PUT', 'repos/o/r/issues/1/comments', '-f', 'body=x'],
+    ['api', 'repos/o/r/issues', '-f', 'title=x'], ['api', 'repos/o/r/issues/1/comments', '-f', 'body[x]=y'],
+    ['api', '/graphql', '-f', 'query={ viewer { login } }'], ['api', '-X', 'DELETE', 'repos/o/r/issues/1/labels/..'],
+    ['api', 'repos/o/r/issues/1/comments', '-f', 'title=x'], ['api', '-X', 'DELETE', 'repos/o/r/issues/x/labels/l'],
+    ['api', 'repos/o/r/issues/1/comments', '-f', 'body=x', '--paginate'], ['api', 'repos/o/r/issues/1/comments', '-f', 'body'],
+    ['api', 'repos/o/r/issues/1/comments', 'extra', '-f', 'body=x'],
+  ]) refusedAsG6(argv);
+});
+
+test('gh api graphql passes a query and refuses anything else', () => {
+  for (const query of ['{ viewer { login } }', 'query Q { viewer { login } }', '# a comment\n  query { viewer { login } }']) {
+    assert.equal(row('api', 'graphql', '-f', `query=${query}`), 'G5', query);
+    assert.deepEqual(refusals(['api', 'graphql', '-F', 'query=@q.graphql'], Buffer.from(query)), [], query);
+  }
+  for (const query of [
+    'mutation { addComment }', 'subscription { x }', 'fragment F on User { login }', 'query { a } }mutation{ b }',
+    '{ viewer(note: "mutation") { login } }', 'queryX { a }',
+  ]) {
+    for (const argv of [['api', 'graphql', '-f', `query=${query}`], ['api', 'graphql', '-F', `query=${query}`]]) refusedAsG6(argv);
+    for (const argv of [['api', 'graphql', '-F', 'query=@q.graphql'], ['api', 'graphql', '-F', 'query=@-']]) {
+      const lines = refusals(argv, Buffer.from(query));
+      assert.equal(lines.length, 1, `${argv.join(' ')}: ${query}`);
+      assert.match(lines[0], NOT_READABLE, query);
+    }
+  }
+  refusedAsG6(['api', 'graphql', '-f', 'x=1']);
+  refusedAsG6(['api', 'graphql', '-f', 'query={ a }', '-f', 'query={ b }']);
+});
+
+test('an allow-listed gh api command holding a placeholder gh fills from the local repository is G6', () => {
+  for (const argv of [
+    ['api', 'repos/o/r/issues/1/comments', '-F', 'body={branch}'], ['api', 'repos/o/r/issues/1/comments', '-F', 'body=on :branch now'],
+    ['api', 'repos/{owner}/{repo}/issues/1/comments', '-f', 'body=x'], ['api', 'repos/:owner/:repo/issues/1/comments', '-f', 'body=x'],
+  ]) refusedAsG6(argv);
+  // A raw field is sent as written, so its text is checked as it stands.
+  assert.equal(row('api', 'repos/o/r/issues/1/comments', '-f', 'body={branch}'), 'G5');
+});
+
+test('help as another flag\'s value, help turned off, or help after -- is not help, and the text is checked', () => {
+  for (const argv of [
+    ['issue', 'create', '-t', ENTRY, '-b', '--help'], ['issue', 'comment', '12', '-b', ENTRY, '--help=false'],
+  ]) {
+    assert.notEqual(row(...argv), 'G1', argv.join(' '));
+    const lines = refusals(argv);
+    assert.equal(lines.length, 1, argv.join(' '));
+    assert.match(lines[0], /^refused: C5, /, argv.join(' '));
+  }
+  refusedAsG6(['issue', 'comment', '12', '-b', ENTRY, '--', '--help']);
+  // On `gh repo create`, `-h` is `--homepage`, a flag its row does not name.
+  refusedAsG6(['repo', 'create', 'fixture', '--private', '-h', ENTRY]);
+});
+
+test('gh extension exec and gh copilot are G6, even with help', () => {
+  refusedAsG6(['extension', 'exec', 'some-extension', '--help']);
+  refusedAsG6(['copilot', '-p', 'a task', '--', '--help']);
+});
+
+test('help on an allow-listed command is a read', () => {
+  for (const argv of [['issue', 'comment', '--help'], ['pr', 'create', '-h'], ['repo', 'delete', '--help'], ['issue', 'comment', '12', '--help=true']]) {
+    assert.equal(row(...argv), 'G1', argv.join(' '));
+    assert.deepEqual(refusals(argv, undefined, { refusal: 'the private list is absent' }), [], argv.join(' '));
+  }
+});
+
+test('a gh api GET is a read, its fields included', () => {
+  assert.equal(row('api', 'repos/o/r/issues/12'), 'G1');
+  assert.equal(row('api', '-X', 'GET', 'search/issues', '-f', `q=${ENTRY}`), 'G1');
+});
+
+test('a gh api GET to graphql, or to an endpoint holding ://, is G6', () => {
+  for (const argv of [
+    ['api', '-X', 'GET', 'graphql', '-f', 'query=mutation { x }'], ['api', '-X', 'GET', '/graphql', '-f', 'query=mutation { x }'],
+    ['api', 'graphql?query=mutation%7Bx%7D'], ['api', 'GraphQL'],
+    ['api', '-X', 'GET', 'https://example.invalid/x', '-f', 'q=x'], ['api', 'http://example.invalid/x'],
+  ]) refusedAsG6(argv);
+});
+
+test('a gh api GET with a flag outside its row is G6', () => {
+  for (const argv of [
+    ['api', 'repos/o/r', '-H', 'X-HTTP-Method-Override: POST'], ['api', 'repos/o/r', '-p', 'p'], ['api', 'repos/o/r', '--hostname', 'h'],
+    ['api', 'repos/o/r', '--cache', '1h'], ['api', 'repos/o/r', '-X', 'GET', '--input', 'b.json'], ['api', 'repos/o/r', '-X', 'GET', '-F', 'q=@b.md'],
+  ]) refusedAsG6(argv);
+});
+
+test('a read\'s web flag, in each spelling, is G6', () => {
+  for (const web of ['--web', '-w', '--web=true', '--web=1']) refusedAsG6(['pr', 'view', '12', web]);
+  assert.equal(row('pr', 'view', '12', '--web=false'), 'G1');
+});
+
+test('an extension\'s list or an alias\'s view is G6', () => {
+  refusedAsG6(['some-extension', 'list']);
+  refusedAsG6(['co', 'view']);
+  refusedAsG6(['some-extension', '--help']);
+});
+
+test('every pflag spelling of an allow-listed value flag reaches the same decision', () => {
+  for (const spelling of [['--body', ENTRY], [`--body=${ENTRY}`], ['-b', ENTRY], [`-b${ENTRY}`], [`-b=${ENTRY}`]]) {
+    const lines = refusals(['issue', 'comment', '12', ...spelling]);
+    assert.equal(lines.length, 1, spelling.join(' '));
+    assert.match(lines[0], /^refused: C5, /, spelling.join(' '));
+  }
+  // `-b` last in a bundle of short flags takes the next word as its value.
+  for (const argv of [['run', 'rerun', '7', '-j', ENTRY], ['run', 'rerun', '7', `-j${ENTRY}`], ['issue', 'comment', '12', '-R', 'o/r', '-b', ENTRY]]) {
+    const lines = refusals(argv);
+    assert.equal(lines.length, 1, argv.join(' '));
+    assert.match(lines[0], /^refused: C5, /, argv.join(' '));
+  }
+  assert.equal(row('issue', 'create', '-t', 'x', '-b', ENTRY), row('issue', 'create', `--title=x`, `--body=${ENTRY}`));
 });
 
 test('-R naming another repository changes nothing the check decides', () => {
   const here = decide(['issue', 'comment', '1', '--body', 'x']);
   const there = decide(['issue', 'comment', '1', '--body', 'x', '-R', 'someone/else']);
-  assert.equal(here.row, 'G2');
   assert.equal(there.row, here.row);
   assert.deepEqual(there.parts.slice(0, here.parts.length), here.parts);
-});
-
-test('the escalation command the architecture gives a role is G3, with its file as the part', () => {
-  const decision = decide(['issue', 'comment', '12', '--body-file', '.rigger-escalation.md']);
-  assert.equal(decision.row, 'G3');
-  assert.deepEqual(decision.parts.filter(({ kind }) => kind === 'file').map(({ path }) => path), ['.rigger-escalation.md']);
-});
-
-test('a token after -- is an argument, not a flag', () => {
-  const decision = decide(['issue', 'comment', '1', '--body', 'x', '--', '--web']);
-  assert.equal(decision.row, 'G2');
-  assert.ok(decision.parts.some(({ text }) => text === '--web'));
-});
-
-test('for each of G2 to G5, text in a cell C1, C2, C3 or C5 refuses is refused, naming the row and the part', () => {
-  for (const [row, make] of Object.entries(G2_TO_G5)) {
-    for (const [cell, text] of Object.entries(CELLS)) {
-      const [argv, bytes] = make(text);
-      assert.equal(decide(argv).row, row);
-      const lines = refusals(argv, bytes);
-      assert.equal(lines.length, 1, `${row} ${cell}`);
-      assert.match(lines[0], new RegExp(`^refused: ${cell}, `), `${row} ${cell}`);
-      assert.match(lines[0], { G2: /--body\./, G3: /the file --body-file named, "b\.md"/, G4: /standard input/, G5: /-f\./ }[row]);
-    }
-  }
-  // A typed field's name is text the command sends, whatever file its value comes from, and a
-  // workflow's typed input reads `@file` and `@-` as gh api's does.
-  for (const [cell, text] of Object.entries(CELLS)) {
-    for (const [argv, bytes, place] of [
-      [['api', 'repos/o/r/issues', '-F', `${text}=@b.md`], PASSING, /-F\.$/],
-      [['workflow', 'run', 'ci.yml', '-F', 'payload=@b.md'], text, /the file -F named, "b\.md"/],
-      [['workflow', 'run', 'ci.yml', '--field', 'payload=@-'], text, /standard input, by --field/],
-    ]) {
-      const lines = refusals(argv, Buffer.from(bytes));
-      assert.equal(lines.length, 1, `${cell} ${argv.join(' ')}`);
-      assert.match(lines[0], new RegExp(`^refused: ${cell}, `), `${cell} ${argv.join(' ')}`);
-      assert.match(lines[0], place, `${cell} ${argv.join(' ')}`);
-    }
-  }
-});
-
-test('for each of G2 to G5, text in no refusing cell passes', () => {
-  for (const make of Object.values(G2_TO_G5)) {
-    const [argv, bytes] = make(PASSING);
-    assert.deepEqual(refusals(argv, bytes), []);
-  }
 });
 
 test('a body in UTF-16 is read in that encoding too', () => {
   assert.equal(refusals(['issue', 'comment', '1', '-F', 'b.md'], Buffer.from(CELLS.C5, 'utf16le')).length, 1);
 });
 
-test('no refusal holds the matched content, a list entry or a count of entries', () => {
-  const list = listState(Buffer.from('zanzibar quokka\nanother made-up one\n'));
-  for (const [argv, bytes] of [
-    G2_TO_G5.G2(CELLS.C5), G2_TO_G5.G3(CELLS.C5), [['issue', 'comment', '1', '-F', 'zanzibar quokka.md'], Buffer.from(CELLS.C5)],
-  ]) {
-    for (const line of refusals(argv, bytes, list)) {
-      assert.doesNotMatch(line.toLowerCase(), /zanzibar|quokka|made-up|today|\b2\b/);
-    }
-  }
-  // A list whose entries are in every wording a G6 or G7 refusal has still gets one that says the
-  // text could not be checked, on lines too short to hold an entry of four characters.
-  const wordy = listState(Buffer.from('refused\nchecked\n'));
-  for (const argv of [['pr', 'view', '--web'], ['release', 'upload', 'v1', 'a']]) {
-    const lines = refusals(argv, undefined, wordy);
-    assert.equal(lines.length, 1, argv.join(' '));
-    for (const line of lines[0].split('\n')) assert.doesNotMatch(line.toLowerCase(), /refused|checked/, argv.join(' '));
-    assert.match(lines[0].replaceAll('\n', ''), /^refused: G[67], the text could not be checked\.$/, argv.join(' '));
-  }
-});
-
-test('for each list state #1486 refuses, a command outside G1 is refused naming the state, and G1 is not', () => {
+test('for each list state #1486 refuses, a command outside G1 is refused naming the state', () => {
   for (const [bytes, state] of [
     [undefined, 'absent'], [Buffer.from([0xff, 0xfe, 0x00]), 'not UTF-8'], [Buffer.from('# only a comment\n'), 'no entry'],
     [Buffer.from('abc\n'), 'under four characters'],
@@ -219,15 +343,38 @@ test('for each list state #1486 refuses, a command outside G1 is refused naming 
     const lines = refusals(['issue', 'comment', '1', '--body', PASSING], undefined, list);
     assert.equal(lines.length, 1);
     assert.match(lines[0], new RegExp(state));
-    assert.deepEqual(refusals(['issue', 'list'], undefined, list), []);
   }
 });
 
-test('each G6 and G7 refusal says the text could not be checked', () => {
-  for (const argv of [['pr', 'view', '--web'], ['issue', 'create'], ['issue', 'frobnicate'], ['release', 'upload', 'v1', 'a']]) {
+test('a refusal names its row and part, and holds no matched content, list entry or count of entries', () => {
+  const list = listState(Buffer.from('zanzibar quokka\nanother made-up one\n'));
+  for (const [argv, bytes, place] of [
+    [['issue', 'comment', '1', '--body', ENTRY], undefined, /--body\.$/],
+    [['issue', 'comment', '1', '-F', 'b.md'], Buffer.from(ENTRY), /the file -F named, "b\.md"/],
+    [['issue', 'comment', '1', '-F', 'zanzibar quokka.md'], Buffer.from(ENTRY), /the file -F named/],
+    [['issue', 'comment', '1', '-F', '-'], Buffer.from(ENTRY), /standard input/],
+  ]) {
+    const lines = refusals(argv, bytes, list);
+    assert.equal(lines.length, 1, argv.join(' '));
+    assert.match(lines[0], /^refused: C5, /);
+    assert.match(lines[0], place);
+    assert.doesNotMatch(lines[0].toLowerCase(), /zanzibar|quokka|made-up|today|\b2\b/);
+  }
+  // A list whose entries are in every fuller G6 wording still gets one that says why, on lines too
+  // short to hold an entry of four characters.
+  const wordy = listState(Buffer.from('refused\nread\n'));
+  const lines = refusals(['pr', 'view', '--web'], undefined, wordy);
+  assert.equal(lines.length, 1);
+  for (const line of lines[0].split('\n')) assert.doesNotMatch(line.toLowerCase(), /refused|read/);
+  assert.match(lines[0].replaceAll('\n', ''), /^refused: G6, the command is not one the check knows how to read\.$/);
+});
+
+test('a G6 refusal for an extra argument or an unknown flag holds no part of it', () => {
+  for (const argv of [['issue', 'comment', '12', ENTRY, '--body', 'x'], ['issue', 'comment', '12', `--${ENTRY.replaceAll(' ', '-')}`]]) {
     const lines = refusals(argv);
-    assert.equal(lines.length, 1);
-    assert.match(lines[0], /^refused: G[67], the text could not be checked/);
+    assert.equal(lines.length, 1, argv.join(' '));
+    assert.match(lines[0], NOT_READABLE);
+    assert.doesNotMatch(lines[0].toLowerCase(), /zanzibar|quokka|met|today/);
   }
 });
 
@@ -236,8 +383,8 @@ test('the real gh is handed each file a flag named as the copy that was checked,
     [['issue', 'comment', '1', '--body-file', 'b.md', '-R', 'o/r'], ['issue', 'comment', '1', '--body-file', '/c/0', '-R', 'o/r']],
     [['issue', 'comment', '1', '--body-file=b.md'], ['issue', 'comment', '1', '--body-file=/c/0']],
     [['issue', 'comment', '1', '-Fb.md'], ['issue', 'comment', '1', '-F/c/0']],
-    [['api', 'x', '-F', 'body=@b.md', '--input', 'in.json'], ['api', 'x', '-F', 'body=@/c/0', '--input', '/c/1']],
-    [['workflow', 'run', 'w', '--field=k=@b.md'], ['workflow', 'run', 'w', '--field=k=@/c/0']],
+    [['api', 'repos/o/r/issues/1/comments', '-F', 'body=@b.md'], ['api', 'repos/o/r/issues/1/comments', '-F', 'body=@/c/0']],
+    [['api', 'repos/o/r/issues/1/comments', '--field=body=@b.md'], ['api', 'repos/o/r/issues/1/comments', '--field=body=@/c/0']],
     [['issue', 'comment', '1', '--body', 'x'], ['issue', 'comment', '1', '--body', 'x']],
   ]) {
     const decision = decide(argv);
@@ -268,109 +415,4 @@ test('the bytes handed to the real gh are the bytes the check read, even where t
   const stdin = checked(['issue', 'comment', '1', '--body-file', '-'], { list: LIST, read, directory });
   assert.deepEqual([stdin.args, stdin.input?.toString()], [['issue', 'comment', '1', '--body-file', '-'], PASSING]);
   assert.deepEqual(reads, ['file', 'stdin'], 'each source is read once');
-});
-
-// For each flag line of gh 2.105.0's reference whose help says it may read a file or standard
-// input (GH_FILE_FLAG_LINES), what the check must do with it: an argument list per way the flag
-// reads, each checked or refused; a command whose text the check cannot determine, refused as G6;
-// or why the flag reads no text the command sends. Classified by hand from each line's help text,
-// independently of the check's tables. A line the reference gains is unclassified, and the test
-// fails on it.
-const ARTIFACT = (verb) => [['issue', 'artifact', verb, '1', '--body-file', 'f'], ['issue', 'artifact', verb, '1', '-F', '-']];
-const BODY_FILE = (...command) => [[...command, '--body-file', 'f'], [...command, '-F', '-']];
-const ATTACH = (...command) => [[...command, '--body', 'b', '--attach', 'f']];
-const FLAG_READS = {
-  'agent-task create --from-file': [['agent-task', 'create', '--from-file', 'f'], ['agent-task', 'create', '-F', '-']],
-  'api --field': [['api', 'x', '--field', 'k=@f'], ['api', 'x', '-F', 'k=@-']],
-  'api --input': [['api', 'x', '--input', 'f'], ['api', 'x', '--input', '-']],
-  'attestation trusted-root --tuf-root': [['attestation', 'trusted-root', '--tuf-root', 'f']],
-  'attestation verify --bundle': [['attestation', 'verify', 'f', '--bundle', 'b']],
-  'attestation verify --custom-trusted-root': [['attestation', 'verify', 'f', '--custom-trusted-root', 'r']],
-  'auth login --with-token': [['auth', 'login', '--with-token']],
-  'browse --blame': 'it opens a view of a repository file in the browser and reads no local file',
-  'codespace cp --expand': [['codespace', 'cp', '-e', 'a', 'remote:b']],
-  'codespace create --devcontainer-path': 'it names a file in the repository, and reads no local file',
-  'codespace ssh --debug': 'it writes a local log',
-  'codespace ssh --debug-file': 'it names where the local log is written',
-  'discussion comment --body-file': BODY_FILE('discussion', 'comment', '1'),
-  'discussion create --body-file': BODY_FILE('discussion', 'create', '--title', 't'),
-  'discussion edit --body-file': BODY_FILE('discussion', 'edit', '1'),
-  'gist create --filename': [['gist', 'create', '--filename', 'n']],
-  'gist edit --add': [['gist', 'edit', 'abc', '--add', 'f']],
-  'gist edit --filename': [['gist', 'edit', 'abc', '--filename', 'n']],
-  'gist edit --remove': [['gist', 'edit', 'abc', '--remove', 'n']],
-  'gist list --include-content': 'it filters a read of the forge',
-  'gist view --filename': 'it selects what a read of the forge shows',
-  'gist view --files': 'it selects what a read of the forge shows',
-  'issue artifact create --attach': [['issue', 'artifact', 'create', '1', '--body', 'b', '--attach', 'f']],
-  'issue artifact create --body-file': ARTIFACT('create'),
-  'issue artifact download --clobber': 'it writes a download locally',
-  'issue artifact download --dir': 'it names where a download is written',
-  'issue artifact download --output': 'it names where a download is written',
-  'issue artifact download --skip-existing': 'it writes a download locally',
-  'issue artifact edit --attach': [['issue', 'artifact', 'edit', '1', '--body', 'b', '--attach', 'f']],
-  'issue artifact edit --body-file': ARTIFACT('edit'),
-  'issue comment --attach': ATTACH('issue', 'comment', '1'),
-  'issue comment --body-file': BODY_FILE('issue', 'comment', '1'),
-  'issue create --attach': ATTACH('issue', 'create', '--title', 't'),
-  'issue create --body-file': BODY_FILE('issue', 'create', '--title', 't'),
-  'issue edit --attach': ATTACH('issue', 'edit', '1'),
-  'issue edit --body-file': BODY_FILE('issue', 'edit', '1'),
-  'pr comment --attach': ATTACH('pr', 'comment', '1'),
-  'pr comment --body-file': BODY_FILE('pr', 'comment', '1'),
-  'pr create --attach': ATTACH('pr', 'create', '--title', 't'),
-  'pr create --body-file': BODY_FILE('pr', 'create', '--title', 't'),
-  'pr create --template': { G6: ['pr', 'create', '--title', 't', '--body', 'b', '--template', 't.md'] },
-  'pr diff --exclude': 'it filters a read of the forge',
-  'pr diff --name-only': 'it filters a read of the forge',
-  'pr edit --attach': ATTACH('pr', 'edit', '1'),
-  'pr edit --body-file': BODY_FILE('pr', 'edit', '1'),
-  'pr merge --body-file': BODY_FILE('pr', 'merge', '1', '--squash'),
-  'pr revert --body-file': BODY_FILE('pr', 'revert', '1'),
-  'pr review --body-file': BODY_FILE('pr', 'review', '1', '--comment'),
-  'release create --generate-notes': { G6: ['release', 'create', 'v1', '--generate-notes'] },
-  'release create --notes-file': [['release', 'create', 'v1', '--notes-file', 'f'], ['release', 'create', 'v1', '-F', '-']],
-  'release create --notes-from-tag': { G6: ['release', 'create', 'v1', '--notes-from-tag'] },
-  'release download --clobber': 'it writes a download locally',
-  'release download --dir': 'it names where a download is written',
-  'release download --output': 'it names where a download is written',
-  'release download --skip-existing': 'it writes a download locally',
-  'release edit --notes-file': [['release', 'edit', 'v1', '--notes-file', 'f'], ['release', 'edit', 'v1', '-F', '-']],
-  'repo create --add-readme': 'the forge writes the README from the name and description, which are arguments the check reads',
-  'repo read-file --output': 'it names where a read of the forge is written',
-  'search code --extension': 'it filters a search, which is a read',
-  'search code --match': 'it filters a search, which is a read',
-  'secret set --body': [['secret', 'set', 'N']],
-  'secret set --env-file': [['secret', 'set', 'N', '--env-file', 'f'], ['secret', 'set', 'N', '-f', 'f']],
-  'skill update --dry-run': 'it reports what an update would change, and changes nothing',
-  'variable set --body': [['variable', 'set', 'N']],
-  'variable set --env-file': [['variable', 'set', 'N', '--env-file', 'f'], ['variable', 'set', 'N', '-f', 'f']],
-  'workflow run --field': [['workflow', 'run', 'w', '--field', 'k=@f'], ['workflow', 'run', 'w', '-F', 'k=@-']],
-  'workflow run --json': [['workflow', 'run', 'w', '--json']],
-  'workflow run --ref': 'it names a branch or tag, which the check reads as an argument',
-  'workflow view --ref': 'it selects what a read of the forge shows',
-  'workflow view --yaml': 'it selects what a read of the forge shows',
-};
-/** Flags that fill a post from a local file whose help the reference's words above do not match. */
-const MORE_READS = [['issue', 'create', '--recover', 'f'], ['pr', 'create', '--recover', 'f'], ['repo', 'create', 'r', '--source', '.']];
-
-test('for each flag of gh 2.105.0 that reads a file or standard input, its bytes are checked or the command is refused', () => {
-  const longOf = (line) => /--[a-z][a-z-]*/.exec(line)[0];
-  const classified = GH_FILE_FLAG_LINES.map(([command, line]) => `${command} ${longOf(line)}`);
-  assert.deepEqual(classified.filter((key) => !(key in FLAG_READS)), [], 'every captured flag line is classified');
-  assert.deepEqual(Object.keys(FLAG_READS).filter((key) => !classified.includes(key)), [], 'every classification is of a captured line');
-  for (const key of classified) {
-    const outcome = FLAG_READS[key];
-    if (outcome.G6) {
-      assert.equal(row(...outcome.G6), 'G6', key);
-    } else if (Array.isArray(outcome)) {
-      for (const argv of outcome) {
-        const decision = decide(argv);
-        const reads = decision.parts.some(({ kind }) => kind === 'file' || kind === 'stdin');
-        assert.ok(reads || decision.row === 'G6' || decision.row === 'G7', `${argv.join(' ')}: ${decision.row}`);
-        if (reads) assert.ok(['G3', 'G4', 'G5'].includes(decision.row), `${argv.join(' ')}: ${decision.row}`);
-      }
-    } else assert.equal(typeof outcome, 'string', key);
-  }
-  for (const argv of MORE_READS) assert.ok(['G6', 'G7'].includes(row(...argv)), argv.join(' '));
 });

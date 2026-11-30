@@ -2,9 +2,10 @@
 // ABOUTME: Checks the text a `gh` command would post, against card #1486's rows and the owner's
 // private list, before the real `gh` starts; the `gh` shell function in session-shell.sh runs it.
 //
-// Card #1487's rows, G1 to G7, decide what is checked. Only `gh` 2.105.0's commands and flags are
-// known; anything else is refused as text the check cannot determine. A refusal names a row and a
-// part of the post and never what it matched. The limits, none of which it sees past:
+// Card #1487's rows, G1 to G6, decide what is checked. A read runs unchecked; only the commands
+// sessions post with, in the forms the card's allow-list names, run once their text passes; every
+// other command is refused. Only `gh` 2.105.0's commands and flags are known. A refusal names a
+// row and a part of the post and never what it matched. The limits, none of which it sees past:
 //
 // - an MCP connector, a browser, `curl`, a program other than `gh`, the web editor, a session in a
 //   clone elsewhere, the engine's own forge calls, and `gh` run by a session the engine dispatches;
@@ -23,7 +24,10 @@
 //   until that checkout holds it; a change to the function needs a new session;
 // - `HOME` and `PATH`, which can redirect it;
 // - the session's account, which can read the list, and a trace of the check's process;
-// - an edit or deletion of a post, which does not undo it, and an edit by an uncovered route.
+// - an edit or deletion of a post, which does not undo it, and an edit by an uncovered route;
+// - a `gh` other than 2.105.0, on which a read is decided by 2.105.0's table, so a command that
+//   became a write in the new version runs unchecked;
+// - text `gh` or the forge writes itself, such as a merge commit's message.
 //
 // A clean result is no privacy check under "Spikes on a personal machine".
 
@@ -255,42 +259,78 @@ const KNOWN = new Map(Object.entries(COMMANDS).map(([path, flags]) => [path, new
   return [long, { long, short, value }];
 }))]));
 
+/** Commands whose flags gh does not parse: what follows them reaches another program (G6 at step 1). */
+const UNPARSED = new Set(['copilot', 'extension exec']);
 const READS = new Set(['list', 'view', 'status', 'diff', 'checks']);
-/** Commands that run another program, whose posts the check cannot see (G6). */
-const RUNS_OTHERS = new Set(['copilot', 'extension exec', 'preview prompter']);
-/** Commands that post text the forge generates, which the check cannot determine (G6). */
-const GENERATES = new Set(['skill publish']);
-/** Flags whose text the check cannot determine (G6). */
-const UNDETERMINED = new Set(['web', 'editor', 'fill', 'fill-first', 'fill-verbose', 'recover', 'generate-notes', 'notes-from-tag']);
-/** Commands whose `--template` fills what is sent from a template or a repository the check cannot read (G6). */
-const TEMPLATED = new Set(['issue create', 'pr create', 'repo create']);
-/** Commands that pass a file's bytes to the forge as something other than a post's text (G7). */
-const SENDS_FILES = new Set(['release upload', 'gist create', 'gist edit', 'ssh-key add', 'gpg-key add',
-  'repo deploy-key add', 'alias import', 'codespace cp', 'attestation verify', 'attestation trusted-root']);
-/** Commands that send each argument after their first as a file (G7). */
-const POSITIONAL_FILES = new Set(['release create', 'issue artifact create']);
-/** Flags that do the same (G7). */
-const FILE_FLAGS = new Set(['attach', 'env-file', 'source', 'bundle', 'custom-trusted-root', 'tuf-root']);
-/** Flags whose value names a file of the post's text, or `-` for standard input. */
-const TEXT_FILES = new Set(['body-file', 'notes-file', 'from-file', 'input']);
-/** Commands that read their text from standard input where no flag gives it. */
-const STDIN_UNLESS = { 'secret set': ['body'], 'variable set': ['body'] };
-const STDIN_FLAGS = { 'workflow run': 'json', 'auth login': 'with-token' };
-/** Commands whose typed field reads `@file` or `@-` as its value, as gh's help says. */
-const TYPED_FIELDS = new Set(['api', 'workflow run']);
-/** What a command needs given, or it would prompt for its text: each inner list needs one of. */
-const PROMPTS = {
-  'issue create': [['title'], ['body', 'body-file']],
-  'pr create': [['title'], ['body', 'body-file']],
-  'discussion create': [['title'], ['body', 'body-file']],
-  'issue comment': [['body', 'body-file', 'delete-last']],
-  'pr comment': [['body', 'body-file', 'delete-last']],
-  'discussion comment': [['body', 'body-file']],
-  'pr review': [['approve', 'comment', 'request-changes']],
-  'release create': [['notes', 'notes-file']],
-  'pr merge': [['merge', 'squash', 'rebase', 'auto', 'disable-auto']],
+/** G1's commands beyond a group's read subcommands and `gh search`. */
+const ALSO_READS = new Set(['auth status', 'run watch', 'run download', 'project item-list', 'project field-list', 'event listen']);
+const isRead = (path) => ALSO_READS.has(path) || path.startsWith('search ') || (path.includes(' ') && READS.has(path.split(' ').at(-1)));
+
+/**
+ * The commands sessions post with (card #1487, "The allow-list"): how many positional arguments
+ * each carries, the flags it may carry beside `--repo`, and the flags it needs, one of each list.
+ */
+export const ALLOW = {
+  'issue comment': { positionals: 1, flags: ['body', 'body-file'], needs: [['body', 'body-file']] },
+  'pr comment': { positionals: 1, flags: ['body', 'body-file'], needs: [['body', 'body-file']] },
+  'issue create': { positionals: 0, flags: ['title', 'body', 'body-file', 'label', 'milestone'], needs: [['title'], ['body', 'body-file']] },
+  'issue edit': { positionals: 1, flags: ['title', 'body', 'body-file', 'add-label', 'remove-label', 'milestone'], needs: [] },
+  'issue close': { positionals: 1, flags: ['comment', 'reason'], needs: [] },
+  'pr create': { positionals: 0, flags: ['title', 'body', 'body-file', 'base', 'head', 'label'], needs: [['title'], ['head'], ['base'], ['body', 'body-file']] },
+  'pr edit': { positionals: 1, flags: ['title', 'body', 'body-file', 'add-label', 'remove-label'], needs: [] },
+  'pr merge': { positionals: 1, flags: ['merge', 'match-head-commit', 'auto'], needs: [['merge']] },
+  'pr close': { positionals: 1, flags: ['comment'], needs: [] },
+  'pr reopen': { positionals: 1, flags: [], needs: [] },
+  'pr ready': { positionals: 1, flags: ['undo'], needs: [] },
+  'run rerun': { positionals: 1, flags: ['failed', 'job'], needs: [] },
+  'run cancel': { positionals: 1, flags: [], needs: [] },
+  'project item-add': { positionals: 1, flags: ['owner', 'url', 'format', 'jq'], needs: [['url']] },
+  'project item-edit': { positionals: 0, flags: ['id', 'project-id', 'field-id', 'single-select-option-id', 'format', 'jq'], needs: [['id'], ['project-id'], ['field-id'], ['single-select-option-id']] },
+  'repo create': { positionals: 1, flags: ['private', 'description'], needs: [['private']] },
+  'repo delete': { positionals: 1, flags: ['yes'], needs: [['yes']] },
 };
-const EDITS = new Set(['issue edit', 'pr edit', 'discussion edit']);
+/** Flags whose value names a file of the post's text, or `-` for standard input. */
+const TEXT_FILES = new Set(['body-file']);
+
+/** The flags a `gh api` read may carry (card #1487, "G1's commands"). */
+const API_READ_FLAGS = new Set(['method', 'raw-field', 'field', 'jq', 'paginate', 'slurp', 'include', 'allow-escape-sequences']);
+/** The flags a `gh api` write may carry. */
+const API_WRITE_FLAGS = new Set(['method', 'raw-field', 'field', 'jq']);
+/** `gh api`'s placeholders, which gh fills from the local repository: its own pattern (`pkg/cmd/api/api.go`). */
+const PLACEHOLDER = /:(owner|repo|branch)\b|\{[a-z]+\}/;
+const ISSUES = ['repos', '<owner>', '<repo>', 'issues'];
+/** The `gh api` writes sessions make: method, endpoint segments and the fields each takes. */
+const API_ROWS = [
+  ['POST', [...ISSUES, '<number>', 'comments'], ['body']],
+  ['PATCH', [...ISSUES, 'comments', '<number>'], ['body']],
+  ['POST', [...ISSUES, '<number>', 'labels'], ['labels[]']],
+  ['DELETE', [...ISSUES, '<number>', 'labels', '<name>'], []],
+  ['DELETE', [...ISSUES, 'comments', '<number>'], []],
+  ['POST', [...ISSUES, '<number>', 'sub_issues'], ['sub_issue_id']],
+  ['POST', [...ISSUES, '<number>', 'dependencies', 'blocked_by'], ['issue_id']],
+  ['POST', ['repos', '<owner>', '<repo>', 'milestones'], ['title', 'description']],
+  ['PATCH', ['repos', '<owner>', '<repo>', 'milestones', '<number>'], ['state']],
+];
+
+/** Whether one endpoint segment fits a row's segment: a literal, a name, or decimal digits. */
+function fits(segment, want) {
+  if (want === '<number>') return /^\d+$/.test(segment);
+  if (want.startsWith('<')) return segment !== '' && segment !== '.' && segment !== '..' && !/[?#%]/.test(segment);
+  return segment === want;
+}
+
+/** Whether a GraphQL document is a query (card #1487, "A GraphQL query"). */
+export function isQuery(text) {
+  let rest = text;
+  for (;;) {
+    rest = rest.replace(/^\s+/, '');
+    if (!rest.startsWith('#')) break;
+    rest = rest.slice(rest.includes('\n') ? rest.indexOf('\n') + 1 : rest.length);
+  }
+  const words = rest.match(/[A-Za-z0-9_]+/g) ?? [];
+  if (words.includes('mutation') || words.includes('subscription')) return false;
+  return rest.startsWith('{') || /^query(?![A-Za-z0-9_])/.test(rest);
+}
 
 /** The longest known command path that argv starts with. */
 function commandOf(argv) {
@@ -302,104 +342,190 @@ function commandOf(argv) {
   return path;
 }
 
-const refused = (row, place) => ({ row, place, parts: [] });
+/** pflag's reading of a boolean's value (`strconv.ParseBool`), or undefined where pflag refuses it. */
+const BOOLEANS = { 1: true, t: true, T: true, TRUE: true, true: true, True: true, 0: false, f: false, F: false, FALSE: false, false: false, False: false };
 
-/** The row a `gh` command falls in, and the parts of it to check: arguments, files and standard input. */
-export function decide(argv) {
-  if (argv.length === 1 && argv[0] === '--version') return { row: 'G1', parts: [] };
-  if (argv[0] === 'help') return { row: 'G1', parts: [] };
-  const path = commandOf(argv);
-  if (!path) return refused('G6', 'a command the check does not know');
-  if (RUNS_OTHERS.has(path)) return refused('G6', 'a command that runs another program');
-  if (GENERATES.has(path)) return refused('G6', 'text the forge generates');
+/**
+ * The words after a command path, read as pflag reads them: each flag's occurrences in order, the
+ * positional arguments, and whether help was asked for. A value flag takes the next word whatever
+ * it is; a word after `--` is a positional. `unknown` is set where gh 2.105.0 has no such flag.
+ */
+function parse(path, argv) {
   const known = KNOWN.get(path);
   const byShort = new Map([...known.values()].filter(({ short }) => short).map((flag) => [flag.short, flag]));
-  const depth = path.split(' ').length;
-  const given = new Map();
-  const parts = [];
+  const flags = new Map();
   const positionals = [];
-  // A file part keeps the index of the token that names it and the text before its path there.
-  const add = (flag, text, place, token, before) => {
-    given.set(flag.long, [...(given.get(flag.long) ?? []), text]);
-    if (TEXT_FILES.has(flag.long)) {
-      parts.push(text === '-' ? { kind: 'stdin', place } : { kind: 'file', place, path: text, token, before });
-    } else if (TYPED_FIELDS.has(path) && flag.long === 'field' && /^[^=]*=@/.test(text)) {
-      const field = text.slice(0, text.indexOf('=@') + 2);
-      const file = text.slice(field.length);
-      // The field's name is sent too, so it is checked as an argument is.
-      parts.push({ kind: 'arg', place, text: field.slice(0, -2) });
-      parts.push(file === '-' ? { kind: 'stdin', place } : { kind: 'file', place, path: file, token, before: before + field });
-    } else parts.push({ kind: 'arg', place, text });
-  };
-  for (let index = depth; index < argv.length; index += 1) {
+  const add = (flag, occurrence) => flags.set(flag.long, [...(flags.get(flag.long) ?? []), occurrence]);
+  let help = false;
+  for (let index = path.split(' ').length; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === '--') {
-      for (const rest of argv.slice(index + 1)) { positionals.push(rest); parts.push({ kind: 'arg', place: `argument ${index + 2 + positionals.length - 1}`, text: rest }); }
+      for (let rest = index + 1; rest < argv.length; rest += 1) positionals.push({ text: argv[rest], index: rest });
       break;
     }
     if (token.startsWith('--')) {
       const [name, inline] = token.slice(2).split(/=(.*)/s);
       const flag = known.get(name);
-      if (!flag) return refused('G6', 'a flag the check does not know');
+      if (!flag) return { unknown: true };
       if (flag.value) {
         const separate = inline === undefined;
+        if (separate && index + 1 >= argv.length) return { unknown: true };
         const text = separate ? argv[++index] : inline;
-        if (text === undefined) return refused('G6', `--${name}`);
-        add(flag, text, `--${name}`, index, separate ? '' : `--${name}=`);
+        add(flag, { value: text, index, before: separate ? '' : `--${name}=`, spelled: `--${name}` });
       } else {
-        if (inline !== undefined && !/^(?:true|false)$/.test(inline)) return refused('G6', `--${name}`);
-        if (inline !== 'false') given.set(flag.long, []);
+        const value = inline === undefined ? true : BOOLEANS[inline];
+        if (value === undefined) return { unknown: true };
+        if (flag.long === 'help') help = value; else add(flag, { value, spelled: `--${name}` });
       }
       continue;
     }
     if (token.startsWith('-') && token !== '-') {
       for (let at = 1; at < token.length; at += 1) {
         const flag = byShort.get(token[at]);
-        if (!flag) return refused('G6', 'a flag the check does not know');
+        if (!flag) {
+          // pflag reads an `-h` the command does not define as help.
+          if (token[at] === 'h') { help = true; continue; }
+          return { unknown: true };
+        }
         if (flag.value) {
           const joined = at + 1 < token.length;
           const before = joined ? token.slice(0, at + 1) + (token[at + 1] === '=' ? '=' : '') : '';
+          if (!joined && index + 1 >= argv.length) return { unknown: true };
           const text = joined ? token.slice(before.length) : argv[++index];
-          if (text === undefined) return refused('G6', `-${flag.short}`);
-          add(flag, text, `-${flag.short}`, index, before);
+          add(flag, { value: text, index, before, spelled: `-${flag.short}` });
           break;
         }
-        given.set(flag.long, []);
+        if (token[at + 1] === '=') {
+          const value = BOOLEANS[token.slice(at + 2)];
+          if (value === undefined) return { unknown: true };
+          add(flag, { value, spelled: `-${flag.short}` });
+          break;
+        }
+        add(flag, { value: true, spelled: `-${flag.short}` });
       }
       continue;
     }
-    positionals.push(token);
-    parts.push({ kind: 'arg', place: `argument ${index + 1}`, text: token });
+    positionals.push({ text: token, index });
   }
-  const has = (name) => given.has(name);
-  // G7 is the later row, so it is decided before G6's flags.
-  if (SENDS_FILES.has(path)) return refused('G7', 'a file the command sends');
-  for (const name of given.keys()) if (FILE_FLAGS.has(name)) return refused('G7', `--${name}`);
-  if (POSITIONAL_FILES.has(path) && positionals.length > 1) return refused('G7', 'a file the command sends');
-  // A word after a group's command, wherever it stands, names none of its subcommands: gh has no such command.
-  if (positionals.length > 0 && [...KNOWN.keys()].some((other) => other.startsWith(`${path} `))) {
-    return refused('G6', 'a command the check does not know');
+  return { flags, positionals, help };
+}
+
+const g1 = () => ({ row: 'G1', parts: [] });
+/** A G6 decision; `place` names the command path, a flag gh has, or an argument's position, never a value. */
+const g6 = (place) => ({ row: 'G6', place, parts: [] });
+
+/** The text parts of a flag's occurrences: each value, or for a file flag the file or standard input. */
+function partsOf(long, occurrences, parts) {
+  for (const { value, index, before, spelled } of occurrences) {
+    if (typeof value !== 'string') continue;
+    if (TEXT_FILES.has(long)) parts.push(value === '-' ? { kind: 'stdin', place: spelled } : { kind: 'file', place: spelled, path: value, token: index, before });
+    else parts.push({ kind: 'arg', place: spelled, text: value });
   }
-  for (const name of given.keys()) if (UNDETERMINED.has(name)) return refused('G6', `--${name}`);
-  if (has('template') && TEMPLATED.has(path)) return refused('G6', '--template');
-  for (const needs of PROMPTS[path] ?? []) if (!needs.some(has)) return refused('G6', 'a prompt for its text');
-  if (path === 'pr review' && (has('comment') || has('request-changes')) && !has('body') && !has('body-file')) return refused('G6', 'a prompt for its text');
-  if (EDITS.has(path) && ![...given.keys()].some((name) => name !== 'repo' && name !== 'help')) return refused('G6', 'a prompt for its text');
-  if (path === 'repo create' && positionals.length === 0) return refused('G6', 'a prompt for its text');
-  if (STDIN_UNLESS[path] && !STDIN_UNLESS[path].some(has)) parts.push({ kind: 'stdin', place: 'standard input' });
-  if (STDIN_FLAGS[path] && has(STDIN_FLAGS[path])) parts.push({ kind: 'stdin', place: 'standard input' });
-  if (parts.filter(({ kind }) => kind === 'stdin').length > 1) return refused('G6', 'standard input read twice');
-  if (path === 'api') {
-    const method = given.get('method')?.at(-1)?.toUpperCase();
-    const sends = ['field', 'raw-field', 'input'].some(has);
-    return { row: (method === undefined || method === 'GET') && !sends ? 'G1' : 'G5', parts };
+}
+
+/** The row of a command the allow-list names, and its parts, or G6 where its form is not one the list names. */
+function allowed(path, { flags, positionals }) {
+  const spec = ALLOW[path];
+  const named = new Set([...spec.flags, 'repo']);
+  for (const long of flags.keys()) if (!named.has(long)) return g6(`gh ${path} with --${long}`);
+  for (const [long, occurrences] of flags) {
+    if (occurrences.some(({ value }) => value === '' || value === false)) return g6(`gh ${path} with --${long} empty or false`);
   }
-  const read = path === 'auth status' || path.startsWith('search ')
-    || (depth > 1 && READS.has(path.split(' ').at(-1)));
-  if (read) return { row: 'G1', parts };
+  for (const group of spec.needs) if (!group.some((long) => flags.has(long))) return g6(`gh ${path} without --${group.join(' or --')}`);
+  if (positionals.length !== spec.positionals) {
+    return g6(positionals.length > spec.positionals ? `gh ${path} with argument ${positionals[spec.positionals].index + 1}` : `gh ${path} without its argument`);
+  }
+  const parts = positionals.map(({ text, index }) => ({ kind: 'arg', place: `argument ${index + 1}`, text }));
+  for (const [long, occurrences] of flags) partsOf(long, occurrences, parts);
+  if (parts.filter(({ kind }) => kind === 'stdin').length > 1) return g6('standard input read twice');
   if (parts.some(({ kind }) => kind === 'stdin')) return { row: 'G4', parts };
   if (parts.some(({ kind }) => kind === 'file')) return { row: 'G3', parts };
   return { row: 'G2', parts };
+}
+
+/** Each field a `gh api` command carries: its key, its value, and whether `-F` gave it. */
+function fieldsOf(flags) {
+  const fields = [];
+  for (const long of ['raw-field', 'field']) {
+    for (const occurrence of flags.get(long) ?? []) {
+      const at = occurrence.value.indexOf('=');
+      fields.push({ ...occurrence, typed: long === 'field', key: at < 0 ? undefined : occurrence.value.slice(0, at), text: at < 0 ? undefined : occurrence.value.slice(at + 1) });
+    }
+  }
+  return fields;
+}
+
+/** A `gh api` command's method: the last `-X`, or POST where a field is given and GET otherwise. */
+const methodOf = (flags, fields) => flags.get('method')?.at(-1)?.value ?? (fields.length > 0 ? 'POST' : 'GET');
+
+/** Whether a `gh api` command is a G1 read (card #1487, "G1's commands"). */
+function apiRead({ flags, positionals }) {
+  const fields = fieldsOf(flags);
+  if (methodOf(flags, fields).toUpperCase() !== 'GET' || positionals.length !== 1) return false;
+  const endpoint = positionals[0].text;
+  if (endpoint.includes('://') || /^\/?graphql/i.test(endpoint)) return false;
+  if ([...flags.keys()].some((long) => !API_READ_FLAGS.has(long))) return false;
+  return fields.every(({ key, typed, text }) => key !== undefined && !(typed && text.startsWith('@')));
+}
+
+/** The row of a `gh api` write a row names, and its parts, or G6. */
+function apiWrite({ flags, positionals }) {
+  const fields = fieldsOf(flags);
+  for (const long of flags.keys()) if (!API_WRITE_FLAGS.has(long)) return g6(`gh api with --${long}`);
+  if (positionals.length !== 1) return g6('gh api without one endpoint');
+  const method = methodOf(flags, fields);
+  const { text: written, index } = positionals[0];
+  if (PLACEHOLDER.test(written) || fields.some(({ typed, text }) => typed && text !== undefined && PLACEHOLDER.test(text))) {
+    return g6('gh api with a placeholder gh fills from the local repository');
+  }
+  if (fields.some(({ key }) => key === undefined)) return g6('gh api with a field that has no =');
+  const graphql = written === 'graphql';
+  const segments = written.replace(/^\//, '').split('/');
+  const row = graphql ? undefined : API_ROWS.find(([m, want]) => m === method && want.length === segments.length && want.every((w, i) => fits(segments[i], w)));
+  if (graphql ? method !== 'POST' : !row) return g6(`gh api: a method or endpoint no row names, in argument ${index + 1}`);
+  if (graphql) {
+    if (fields.some(({ key }) => /[[\]]/.test(key))) return g6('gh api graphql with a field key holding [ or ]');
+    if (fields.filter(({ key }) => key === 'query').length !== 1) return g6('gh api graphql without exactly one query');
+  } else if (fields.some(({ key }) => !row[2].includes(key))) return g6(`gh api: a field the row for argument ${index + 1} does not name`);
+  const parts = [{ kind: 'arg', place: `argument ${index + 1}`, text: written }];
+  for (const { key, text, typed, spelled, index: token, before, value } of fields) {
+    const query = graphql && key === 'query';
+    parts.push({ kind: 'arg', place: spelled, text: key });
+    if (typed && text.startsWith('@')) {
+      const file = text.slice(1);
+      parts.push(file === '-' ? { kind: 'stdin', place: spelled, query } : { kind: 'file', place: spelled, path: file, token, before: before + value.slice(0, value.indexOf('=') + 2), query });
+    } else {
+      if (query && !isQuery(text)) return g6('gh api graphql: a document that is not a query');
+      parts.push({ kind: 'arg', place: spelled, text });
+    }
+  }
+  for (const long of ['method', 'jq']) for (const { value, spelled } of flags.get(long) ?? []) parts.push({ kind: 'arg', place: spelled, text: value });
+  if (parts.filter(({ kind }) => kind === 'stdin').length > 1) return g6('standard input read twice');
+  return { row: 'G5', parts };
+}
+
+/** The row a `gh` command falls in, and the parts of it to check, in card #1487's order of decision. */
+export function decide(argv) {
+  if (argv.length === 1 && argv[0] === '--version') return g1();
+  if (argv[0] === 'help') return g1();
+  const path = commandOf(argv);
+  // 1. A command, alias or extension gh 2.105.0 does not have, one whose flags gh does not parse, or a flag it does not have.
+  if (!path) return g6('a command gh 2.105.0 does not have');
+  if (UNPARSED.has(path)) return g6(`gh ${path}, whose flags gh does not parse`);
+  const parsed = parse(path, argv);
+  if (parsed.unknown) return g6(`gh ${path} with a flag gh 2.105.0 does not have for it, or without a flag's value`);
+  // 2. Help, as gh parses it.
+  if (parsed.help) return g1();
+  const read = path === 'api' ? apiRead(parsed) : isRead(path);
+  // 3. A read with its web flag true.
+  if (read && parsed.flags.get('web')?.at(-1)?.value === true) return g6(`gh ${path} with --web`);
+  // 4. G1's commands.
+  if (read) return g1();
+  // 5. The allow-list.
+  if (path === 'api') return apiWrite(parsed);
+  if (path in ALLOW) return allowed(path, parsed);
+  // 6. Everything else.
+  return g6(`gh ${path}`);
 }
 
 /** How a refusal names a part: the flag, the argument's position, standard input, or a file a flag named. */
@@ -417,10 +543,9 @@ export function refusalsFor(decision, list, bytesOf) {
   if (decision.row === 'G1') return [];
   if (list.refusal) return [`refused: ${list.refusal}.`];
   const { entries } = list;
-  if (decision.row === 'G6' || decision.row === 'G7') {
-    return [wording(entries, `refused: ${decision.row}, the text could not be checked: ${decision.place}.`,
-      `refused: ${decision.row}, the text could not be checked.`)
-      ?? inShortLines(`refused: ${decision.row}, the text could not be checked.`)];
+  if (decision.row === 'G6') return [notReadable(entries, decision.place)];
+  for (const part of decision.parts) {
+    if (part.query && !isQuery(bytesOf(part).toString('utf8'))) return [notReadable(entries, 'gh api graphql: a document that is not a query')];
   }
   const found = new Map();
   for (const part of decision.parts) {
@@ -430,6 +555,12 @@ export function refusalsFor(decision, list, bytesOf) {
     }
   }
   return [...found.values()].map(({ row, place }, index) => refusalLine(row, place, index + 1, entries));
+}
+
+/** A G6 refusal, in the fullest wording that holds no list entry. */
+function notReadable(entries, place) {
+  const said = 'refused: G6, the command is not one the check knows how to read';
+  return wording(entries, `${said}: ${place}.`, `${said}.`) ?? inShortLines(`${said}.`);
 }
 
 /** The arguments for the real `gh`: each file a flag named replaced by the copy that was checked. */
@@ -450,7 +581,7 @@ export function checked(argv, { list, read, directory }) {
   const entries = list.entries ?? [];
   const bytes = new Map();
   let input;
-  if (!list.refusal && decision.row !== 'G6' && decision.row !== 'G7') {
+  if (!list.refusal && decision.row !== 'G6') {
     for (const part of decision.parts) {
       if (part.kind === 'arg') continue;
       try { bytes.set(part, read(part)); } catch {
@@ -472,22 +603,40 @@ export function checked(argv, { list, read, directory }) {
   return { args: argumentsFor(argv, decision, copies), input };
 }
 
+/** The `gh` the rows are proved on (card #1487, "Another `gh`"). */
+export const GH_VERSION = '2.105.0';
+/** Every `gh` the check starts asks for nothing, whatever its configuration says. */
+const GH_ENV = { ...process.env, GH_PROMPT_DISABLED: '1' };
+
+/** The version a `gh --version` run reports, or undefined where it says none. */
+const versionIn = (result) => /^gh version (\S+)/m.exec(result.stdout ?? '')?.[1];
+
 /**
- * Runs one `gh` command: a G1 read at once; anything else only once its text passes, with the
- * bytes that were checked. Returns the exit status. No `gh` starts where the check fails.
+ * Runs one `gh` command: a G1 read at once, on any version; anything else only once its text
+ * passes and the `gh` reports 2.105.0, with the bytes that were checked. Returns the exit status.
+ * No `gh` starts where the check fails.
  */
 function post(argv) {
-  if (decide(argv).row === 'G1') return finish(spawnSync('gh', argv, { stdio: 'inherit' }));
+  if (decide(argv).row === 'G1') return finish(spawnSync('gh', argv, { stdio: 'inherit', env: GH_ENV }));
   const list = readList();
+  const entries = list.entries ?? [];
   let directory;
   try {
     directory = mkdtempSync(join(tmpdir(), 'rigger-post-check-'));
     const read = (part) => readFileSync(part.kind === 'stdin' ? 0 : part.path);
     const { lines, args, input } = checked(argv, { list, read, directory });
     if (lines) { for (const line of lines) process.stderr.write(`${line}\n`); return 1; }
-    return finish(spawnSync('gh', args, { stdio: [input === undefined ? 'ignore' : 'pipe', 'inherit', 'inherit'], input }));
+    const probe = spawnSync('gh', ['--version'], { env: GH_ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    if (probe.error) return finish(probe);
+    const found = versionIn(probe);
+    if (found !== GH_VERSION) {
+      const said = `refused: gh reports ${found === undefined ? 'no version' : `version ${found}`}, and the check needs ${GH_VERSION}`;
+      process.stderr.write(`${wording(entries, `${said}.`, `refused: the check needs gh ${GH_VERSION}.`) ?? inShortLines(`refused: the check needs gh ${GH_VERSION}.`)}\n`);
+      return 1;
+    }
+    return finish(spawnSync('gh', args, { stdio: [input === undefined ? 'ignore' : 'pipe', 'inherit', 'inherit'], input, env: GH_ENV }));
   } catch {
-    process.stderr.write(`${wording(list.entries ?? [], 'refused: the post could not be checked: the check failed.', 'refused.') ?? 'no'}\n`);
+    process.stderr.write(`${wording(entries, 'refused: the post could not be checked: the check failed.', 'refused.') ?? 'no'}\n`);
     return 1;
   } finally {
     if (directory) rmSync(directory, { recursive: true, force: true });

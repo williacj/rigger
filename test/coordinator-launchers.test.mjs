@@ -16,11 +16,12 @@ import { delimiter } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { TOOLS, answer, assertToolingClean, codexCalls, forge, run, world } from './coordinator-fixtures.mjs';
-import { GH_FILE_FLAG_LINES, fileFlagLines, postWorld, referenceHeadings } from './coordinator-fixtures.mjs';
+import { postWorld, referenceHeadings } from './coordinator-fixtures.mjs';
 import { cloneInto, gitIn } from './git-repository.mjs';
+import { repositoryAt } from './git-repository.mjs';
 import { SOURCE, sourceText } from './coordinator-source.mjs';
 import { parseMarker } from '../src/workflow/marker.mjs';
-import { COMMANDS } from '../tools/coordinator/post-check.mjs';
+import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const launcher = (name) => join(LAUNCHERS, name);
@@ -495,8 +496,8 @@ const T1_FORMS = (text) => [
 
 // D29 reason: wiring; a real zsh and bash read the function as T1's file gives it and run each
 // form through it to the stand-in gh. Its claim depends on no decision Rigger makes. The check's
-// own decision for a post is proved in process by test/post-check.test.mjs, "for each of G2 to G5, text in a cell C1,
-// C2, C3 or C5 refuses is refused, naming the row and the part".
+// own decision for a post is proved in process by test/post-check.test.mjs, "for each allow-listed
+// command and gh api row, text in a cell C1, C2, C3 or C5 refuses, at each place it carries text, is refused".
 test('by T1, in zsh and bash, each form of a post holding a list entry reaches no gh, and each passing one reaches it unchanged', () => {
   for (const shell of ['zsh', 'bash']) {
     for (const [blocked, passing] of T1_FORMS(BLOCKED).map((form, at) => [form, T1_FORMS(PASSING)[at]])) {
@@ -572,8 +573,8 @@ test('a body file is sent as the bytes the check read, even where the file chang
 
 // D29 reason: wiring; a real bash runs the command a role is given through the function to the
 // stand-in gh. Its claim depends on no decision Rigger makes; the row the command falls in is
-// proved by test/post-check.test.mjs, "the escalation command the architecture gives a role is G3, with its file as
-// the part".
+// proved by test/post-check.test.mjs, "a body file is G3 with its file as the part, and standard
+// input named by a flag is G4".
 test('the escalation command a role is given is sent with its passing content unchanged', () => {
   const p = postWorld('post-escalation-');
   writeFileSync(join(p.base, '.rigger-escalation.md'), `${PASSING}\n`);
@@ -637,7 +638,7 @@ function helpFlags(help, { listing = false } = {}) {
 // D29 reason: wiring; the installed gh is the authority on its own commands and flags (D16 rule
 // 2). It is asked only for its version and its help, which reach no forge, under a HOME and a
 // GH_CONFIG_DIR the test made, holding no sign-in. Its claim depends on no decision Rigger makes.
-test('the installed gh 2.105.0 answers the check\'s table of commands and flags, and the flags the check\'s test classifies', (t) => {
+test('the installed gh 2.105.0 answers the check\'s table of commands and flags, and has every flag the allow-list names', (t) => {
   const gh = installedGh();
   const home = postWorld('post-authority-').home;
   const env = { PATH: '/usr/bin:/bin', HOME: home, GH_CONFIG_DIR: join(home, 'gh'), GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' };
@@ -649,7 +650,6 @@ test('the installed gh 2.105.0 answers the check\'s table of commands and flags,
   }
   const reference = ask('help', 'reference');
   assert.equal(reference.status, 0, reference.stderr);
-  assert.deepEqual(fileFlagLines(reference.stdout), GH_FILE_FLAG_LINES);
   // A command is a heading no other extends, or one that runs with flags and no subcommand of its
   // own, as `gh codespace ports [flags]` does. A group, such as `gh pr <command>`, is not one, and
   // nor is an alias, which a user can redefine: gh lists its own, such as `co`, under `alias list`.
@@ -671,4 +671,46 @@ test('the installed gh 2.105.0 answers the check\'s table of commands and flags,
     const listed = help.status === 0 ? helpFlags(help.stdout) : helpFlags(section, { listing: true });
     assert.equal(flags.split(' ').filter(Boolean).sort().join(' '), listed, command);
   }
+  // Every flag the allow-list names, and `--repo` where its command has one, is a flag gh answers.
+  for (const [command, { flags }] of Object.entries(ALLOW)) {
+    const help = helpFlags(ask(...command.split(' '), '--help').stdout).split(' ').map((spec) => spec.replace(/=$/, '').split('/')[0]);
+    for (const long of flags) assert.ok(help.includes(long), `${command} --${long}`);
+  }
+});
+
+// D29 reason: wiring; the check's process starts the stand-in gh, whose environment shows what the
+// check handed it. Its claim depends on no decision Rigger makes.
+test('every gh the check starts has GH_PROMPT_DISABLED=1, a read and a post alike', () => {
+  const p = postWorld('post-prompts-');
+  for (const command of [`gh issue list`, `gh issue comment 12 --body '${PASSING}'`]) asT1(p, 'bash', command);
+  assert.deepEqual(p.posted().map(({ args, prompts }) => [args[1], prompts]), [['list', '1'], ['comment', '1']]);
+});
+
+// D29 reason: wiring; the check asks the gh it would start for its version, here a stand-in that
+// reports another. Its claim depends on no decision Rigger makes.
+test('with a gh that reports another version, a post sends nothing and says which versions, and a read still runs', () => {
+  const p = postWorld('post-version-');
+  p.env.GH_STANDIN_VERSION = '2.106.0';
+  const refused = asT1(p, 'bash', `gh issue comment 12 --body x`);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, new RegExp(`version 2\\.106\\.0, and the check needs ${GH_VERSION.replaceAll('.', '\\.')}`));
+  assert.deepEqual(p.posted(), []);
+  asT1(p, 'bash', 'gh issue list');
+  assert.deepEqual(p.posted().map(({ args }) => args), [['issue', 'list']]);
+});
+
+// D29 reason: wiring; gh fills `{branch}` from the repository a real git holds, here one whose
+// current branch's name holds a list entry. Its claim depends on no decision Rigger makes; the
+// decision is proved in process by test/post-check.test.mjs, "an allow-listed gh api command
+// holding a placeholder gh fills from the local repository is G6".
+test('a gh api post whose field holds {branch}, in a repository whose branch name holds a list entry, reaches no gh', () => {
+  const p = postWorld('post-branch-');
+  // A branch name holds no space, so this list's entry is one a branch name can hold.
+  writeFileSync(join(p.home, '.config', 'rigger', 'private-list'), 'zanzibar-quokka\n');
+  const repo = repositoryAt(join(p.base, 'repo'));
+  gitIn(repo, 'checkout', '-q', '-b', 'zanzibar-quokka-notes');
+  const result = asT1(p, 'bash', `cd '${repo}' && gh api repos/o/r/issues/1/comments -F 'body=on {branch}'`);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /refused: G6/);
+  assert.deepEqual(p.posted(), []);
 });
