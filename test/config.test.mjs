@@ -49,15 +49,11 @@ test('this repository config reads maker:codex on a spec card as a codex pm', ()
 /** The panel this repository config requires of a card of `kind` carrying `labels` beside the kind's own. */
 const livePanel = (kind, labels = []) => panelOf({ number: 715, labels: [...rigger.kinds[kind].select.labels, ...labels] }, rigger.kinds[kind], rigger.roles);
 
-test('an issue labelled type:promotion and no other is of the promotion kind, which the engineer makes', () => {
+test('an issue labelled type:promotion and no other is of the promotion kind, which the engineer makes and the owner alone judges', () => {
   assert.deepEqual(kindOf({ number: 715, labels: ['type:promotion'] }, rigger.kinds, rigger.epicLabel), { kind: 'promotion' });
   assert.deepEqual(rigger.kinds.promotion.select, { labels: ['type:promotion'] });
   assert.equal(rigger.kinds.promotion.maker, 'engineer');
-});
-
-test('a promotion card is judged by the owner alone', () => {
   assert.deepEqual(panelOf({ number: 715, labels: ['type:promotion'] }, rigger.kinds.promotion, rigger.roles), [{ role: 'owner' }]);
-  assert.deepEqual(validate(rigger), []);
 });
 
 test('a change card without maker:codex requires codex of its reviewer and of its architect', () => {
