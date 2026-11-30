@@ -1,0 +1,232 @@
+// ABOUTME: #1536's driver. Runs one run of one cell, every step its own command-record entry: the pre-run
+// checks, fresh relay and workers, the workflow, the outage and its end, the last reading, and teardown.
+// Usage: node run.mjs <cell> <run> [after|before]      e.g. node run.mjs L8 r021 before
+//        node run.mjs service-start <run>             starts the Service and waits for it to answer
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { SRC, STATE, NS, SVC_ADDR, SVC_PORT, SVC_HTTP_PORT, SVC_METRICS_PORT, RELAY_ADDR, DB_FILE, TAG, HB_TIMEOUT_MS, identity, readLines, readProcessRecord, recordProcess, runDir, isoNow } from './common.mjs';
+
+const REC = `${SRC}/rec.sh`;
+const PARENT = process.env.REC_PARENT ?? '-';
+const [cell, run, align = 'after'] = process.argv.slice(2);
+const RD = runDir(run);
+fs.mkdirSync(RD, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const say = (ev, f = {}) => { const l = JSON.stringify({ t: isoNow(), ev, cell, run, ...f }); fs.appendFileSync(`${RD}/driver.jsonl`, l + '\n'); console.log(l); };
+const CLI = `temporal --address ${SVC_ADDR} --namespace ${NS} --identity ${identity('cli')}`;
+const summary = { cell, run, align, steps: {} };
+const mark = (k, v) => { summary.steps[k] = v; fs.writeFileSync(`${RD}/summary.json`, JSON.stringify(summary, null, 1)); };
+
+function rec(cmd) {
+  const startedMs = Date.now();
+  const r = spawnSync(REC, ['--parent', PARENT, '--', cmd], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const m = (r.stderr || '').match(/\[rec (\d{4}) exit (\d+) (\S+) -> (\S+)\]/);
+  recordProcess({ kind: 'helper', role: 'recorder', run, pid: r.pid, ppid: process.pid, start: isoNow(startedMs), startSource: 'spawner clock', entry: m ? m[1] : null, exit: r.status, ended: isoNow() });
+  return { code: r.status, out: (r.stdout || '').trim(), entry: m ? m[1] : null, start: m ? m[3] : null, end: m ? m[4] : null };
+}
+const jsonLines = (out) => out.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
+async function waitFor(file, pred, ms, what) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) { const hit = readLines(file).find(pred); if (hit) return hit; await sleep(100); }
+  say('wait-timeout', { what, ms });
+  return null;
+}
+
+function launch(role, argv, logName) {
+  const r = rec(`node src/launch.mjs --run ${run} --role ${role} --log ${RD}/${logName}.out -- ${argv}`);
+  const info = jsonLines(r.out)[0];
+  if (!info) throw new Error(`launch ${role} failed: ${r.out}`);
+  return { ...info.child, keeper: info.keeper, entry: r.entry };
+}
+const sig = (p, s, why) => { const r = rec(`node src/sig.mjs ${p.pid} "${p.lstart}" ${s} ${why}`); const sent = jsonLines(r.out).find((e) => e.ev === 'signal-sent'); return { ...r, sentAt: sent?.t ?? null }; };
+const service = () => JSON.parse(fs.readFileSync(`${STATE}/service.json`, 'utf8'));
+
+async function serviceStart() {
+  const p = launch('service', `temporal server start-dev --ip 127.0.0.1 --port ${SVC_PORT} --http-port ${SVC_HTTP_PORT} --metrics-port ${SVC_METRICS_PORT} --headless --db-filename ${DB_FILE} --namespace ${NS} --log-level warn`, `service-${Date.now()}`);
+  fs.writeFileSync(`${STATE}/service.json`, JSON.stringify(p));
+  say('service-launched', p);
+  let ready = null;
+  for (let i = 0; i < 60 && !ready; i += 1) {
+    const r = rec(`${CLI} operator cluster health --command-timeout 2s`);
+    if (r.code === 0 && /SERVING/.test(r.out)) ready = r; else await sleep(500);
+  }
+  say('service-ready', { entry: ready?.entry, at: ready?.end });
+  return { ...p, readyEntry: ready?.entry, readyAt: ready?.end };
+}
+
+async function stopProc(p, why) {
+  if (!p) return;
+  sig(p, 'SIGTERM', why);
+  const until = Date.now() + 15000;
+  while (Date.now() < until) {
+    if (readProcessRecord().some((e) => e.kind === 'exit' && e.pid === p.pid && e.lstart === p.lstart)) return;
+    await sleep(200);
+  }
+  sig(p, 'SIGKILL', `${why}: no exit 15 s after SIGTERM`);
+}
+
+const CELLS = {
+  N1: { outage: 'none', cancel: true }, N2: { outage: 'none', pause: true },
+  S1: { outage: 'O1', span: 'short', selfEnd: true }, S2: { outage: 'O2r', span: 'short', selfEnd: true }, S3: { outage: 'O2b', span: 'short', selfEnd: true },
+  C1: { outage: 'O2r', span: 'short', cancelInside: true }, C2: { outage: 'O2r', span: 'long', cancelInside: true },
+  T1: { outage: 'T', span: 'long', selfEnd: true },
+  V1: { outage: 'O1', span: 'until' }, V2: { outage: 'O2r', span: 'until' }, V3: { outage: 'O2b', span: 'until' },
+  K1: { outage: 'none', kill: true },
+};
+['O1', 'O2r', 'O2b'].forEach((o, i) => [[false, 'same'], [false, 'move'], [true, 'same'], [true, 'move']].forEach(([se, ro], j) => { CELLS[`L${i * 4 + j + 1}`] = { outage: o, span: 'long', selfEnd: se, routing: ro }; }));
+const SHORT_MS = 8000, LONG_MS = 70000, UNTIL_CAP_MS = 60 * 60000, AFTER_MS = 40000;
+
+async function main() {
+  if (cell === 'service-start') { await serviceStart(); return; }
+  const c = CELLS[cell]; if (!c) throw new Error(`unknown cell ${cell}`);
+  const routing = c.routing ?? 'same'; const selfEnd = !!c.selfEnd;
+  const wf = `rgr1536-${run}`;
+  say('run-begin', { ...c, routing, selfEnd });
+
+  // ---- pre-run checks: the suite slot, earlier workflows closed, earlier processes gone, clocks, load ----
+  const lock = rec('test ! -e /Users/cjwilliams/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
+  if (lock.code !== 0) { say('abort', { why: 'suite-slot lock present', entry: lock.entry }); process.exitCode = 10; return; }
+  const closed = rec('node src/ctl.mjs closed-all');
+  if (closed.code !== 0) { say('abort', { why: 'an earlier workflow is open', entry: closed.entry }); process.exitCode = 10; return; }
+  const gone = rec('node src/alive.mjs --except-service');
+  if (gone.code !== 0) { say('abort', { why: 'an earlier recorded process is alive', entry: gone.entry }); process.exitCode = 10; return; }
+  const svcAlive = rec(`node src/alive.mjs --run ${service().run}`);
+  if (!/role=service run=\S+ alive=true/.test(svcAlive.out)) { say('abort', { why: 'the Service is not alive', entry: svcAlive.entry }); process.exitCode = 10; return; }
+  const clk0 = rec('perl -MTime::HiRes=clock_gettime,CLOCK_REALTIME,CLOCK_UPTIME_RAW -e \'printf qq(realtime=%.6f uptime_raw=%.6f\\n), clock_gettime(CLOCK_REALTIME), clock_gettime(CLOCK_UPTIME_RAW)\'');
+  const load0 = rec('sysctl -n vm.loadavg');
+  const l0 = Number(load0.out.replace(/[{}]/g, '').trim().split(/\s+/)[0]);
+  mark('pre', { lock: lock.entry, closedAll: closed.entry, earlierGone: gone.entry, serviceAlive: svcAlive.entry, clock: clk0.entry, clockOut: clk0.out, load: load0.entry, load1: l0 });
+  if (!(l0 <= 15)) { say('abort', { why: `one-minute load ${l0} above 15`, entry: load0.entry }); process.exitCode = 11; return; }
+
+  // ---- fresh relay and workers ----
+  const relay = launch('relay', `node src/relay.mjs --tag ${TAG} --run ${run} --log ${RD}/relay.jsonl`, 'relay');
+  await waitFor(`${RD}/relay.jsonl`, (e) => e.ev === 'tcp-listening', 10000, 'relay listening');
+  const W = launch('worker-W', `node src/worker.mjs --tag ${TAG} --run ${run} --role W --log ${RD}/worker-W.jsonl`, 'worker-W');
+  const B = launch('worker-B', `node src/worker.mjs --tag ${TAG} --run ${run} --role B --log ${RD}/worker-B.jsonl`, 'worker-B');
+  let A = launch('worker-A', `node src/worker.mjs --tag ${TAG} --run ${run} --role A --log ${RD}/worker-A.jsonl`, 'worker-A');
+  for (const r of ['W', 'B', 'A']) await waitFor(`${RD}/worker-${r}.jsonl`, (e) => e.ev === 'worker-created', 30000, `worker ${r} created`);
+  await waitFor(`${RD}/relay.jsonl`, (e) => e.ev === 'call' && e.method === 'PollActivityTaskQueue', 3000, 'worker A first poll seen by relay').catch(() => {});
+  mark('procs', { relay, W, B, A });
+
+  // ---- the workflow ----
+  const pauseArgs = c.pause ? ` ${8000} ${HB_TIMEOUT_MS + 12000}` : '';
+  const st = rec(`node src/ctl.mjs start ${run} ${cell} ${routing} ${selfEnd ? 1 : 0}${pauseArgs}`);
+  const started = jsonLines(st.out)[0];
+  mark('workflow', { entry: st.entry, ...started });
+  const s1 = await waitFor(`${RD}/worker-A.jsonl`, (e) => e.ev === 'standin-started' && e.attempt === 1, 30000, 'first stand-in');
+  mark('standin1', s1);
+  const A1 = `${RD}/worker-A.jsonl`;
+
+  if (c.cancel) { // N1
+    await sleep(10000);
+    const cs = rec(`node src/ctl.mjs cancel ${wf}`);
+    mark('cancelRequest', { entry: cs.entry, at: jsonLines(cs.out)[0]?.at });
+    await waitFor(A1, (e) => e.ev === 'cancel-received', 60000, 'cancel received');
+  } else if (c.pause) { // N2
+    await waitFor(A1, (e) => e.ev === 'cancel-received' && e.attempt === 1, 120000, 'attempt 1 cancel received');
+    await sleep(10000);
+  } else if (c.kill) { // K1
+    await sleep(8000);
+    const k = sig(A, 'SIGKILL', 'K1: kill -9 worker A while its stand-in runs');
+    mark('kill', { entry: k.entry, at: k.sentAt });
+    let d = null; const polls = [];
+    for (let i = 0; i < 60; i += 1) {
+      const r = rec(`node src/ctl.mjs describe ${wf}`); polls.push(r.entry);
+      d = jsonLines(r.out)[0];
+      const p = d?.pendingActivities?.[0];
+      if (p && p.attempt >= 2 && (p.state === 1 || p.state === 'PENDING_ACTIVITY_STATE_SCHEDULED') && /eartbeat/i.test(p.lastFailure ?? '')) { mark('retryScheduled', { entry: r.entry, describe: d }); break; }
+      await sleep(2000);
+    }
+    const A2 = launch('worker-A', `node src/worker.mjs --tag ${TAG} --run ${run} --role A --log ${RD}/worker-A2.jsonl`, 'worker-A2');
+    mark('freshA', A2);
+    A = A2;
+    await waitFor(`${RD}/worker-A2.jsonl`, (e) => e.ev === 'standin-started' && e.attempt >= 2, 60000, 'retry stand-in');
+    await sleep(10000);
+  } else { // an outage
+    // Align the outage's start with a heartbeat the Service recorded for attempt 1.
+    const hbs = () => readLines(`${RD}/relay.jsonl`).filter((e) => e.ev === 'call' && e.method === 'RecordActivityTaskHeartbeat' && e.grpcStatus === '0' && String(e.hb || '').endsWith('/1'));
+    while (hbs().length < 3) await sleep(100);
+    const seen = hbs().length;
+    while (hbs().length <= seen) await sleep(20);
+    const h = hbs(); const last = Date.parse(h[h.length - 1].t);
+    const gaps = h.slice(1).map((e, i) => Date.parse(e.t) - Date.parse(h[i].t)).sort((a, b) => a - b);
+    const period = gaps[Math.floor(gaps.length / 2)];
+    const target = align === 'before' ? last + period - 1000 : last + 600;
+    await sleep(Math.max(0, target - Date.now()));
+    let outStart = null; let stopped = null;
+    if (c.outage === 'O1') { const svc = service(); const k = sig(svc, 'SIGKILL', `${cell}: O1, the Service is killed`); outStart = k.sentAt; mark('outageStart', { entry: k.entry, at: outStart }); }
+    if (c.outage === 'O2r' || c.outage === 'O2b') {
+      const k = sig(relay, c.outage === 'O2r' ? 'SIGUSR1' : 'SIGUSR2', `${cell}: ${c.outage}`);
+      const cut = await waitFor(`${RD}/relay.jsonl`, (e) => e.ev === 'cut', 5000, 'relay cut');
+      outStart = cut?.t; mark('outageStart', { entry: k.entry, at: outStart });
+    }
+    if (c.outage === 'T') {
+      const s = { pid: s1.pid, lstart: s1.lstart };
+      const k1 = sig(A, 'SIGSTOP', 'T1: stall worker A'); const k2 = sig(s, 'SIGSTOP', 'T1: stall its stand-in');
+      outStart = k1.sentAt; stopped = s; mark('outageStart', { entry: k1.entry, entry2: k2.entry, at: outStart, standinAt: k2.sentAt });
+    }
+    mark('alignment', { align, lastRecordedHeartbeat: h[h.length - 1].t, period, offsetMs: Date.parse(outStart) - last });
+    const t0 = Date.parse(outStart);
+    if (c.outage === 'O2r' || c.outage === 'O2b') {
+      await sleep(1500);
+      const pa = rec(`temporal --address ${RELAY_ADDR} --namespace ${NS} --identity ${identity('cli')} operator cluster health --command-timeout 3s`);
+      const pb = rec(`node src/ctl.mjs probe B ${run} 15000`);
+      mark('probes', { pathProbe: { entry: pa.entry, code: pa.code }, probeB: { entry: pb.entry, code: pb.code, out: jsonLines(pb.out)[0] } });
+    }
+    if (c.cancelInside) {
+      const cs = rec(`node src/ctl.mjs cancel ${wf}`);
+      mark('cancelRequest', { entry: cs.entry, at: jsonLines(cs.out)[0]?.at });
+    }
+    // Hold the outage for its span.
+    if (c.span === 'until') {
+      let ended = null;
+      while (Date.now() - t0 < UNTIL_CAP_MS && !ended) {
+        ended = readProcessRecord().find((e) => e.kind === 'exit' && e.pid === A.pid && e.lstart === A.lstart);
+        if (!ended) await sleep(1000);
+      }
+      mark('workerAEnd', ended ? { exit: ended } : { stillRunningAtMs: Date.now() - t0 });
+    } else {
+      await sleep(Math.max(0, t0 + (c.span === 'short' ? SHORT_MS : LONG_MS) - Date.now()));
+    }
+    // End the outage.
+    let outEnd = null;
+    if (c.outage === 'O1') { const s = await serviceStart(); outEnd = s.readyAt; mark('outageEnd', { kind: 'restart', launchEntry: s.entry, readyEntry: s.readyEntry, at: outEnd, service: s }); const d = rec(`node src/ctl.mjs describe ${wf}`); mark('describeAfterRestart', { entry: d.entry, describe: jsonLines(d.out)[0] }); }
+    if (c.outage === 'O2r' || c.outage === 'O2b') { const k = sig(relay, 'SIGHUP', `${cell}: restore`); const r = await waitFor(`${RD}/relay.jsonl`, (e) => e.ev === 'restore', 5000, 'relay restore'); outEnd = r?.t; mark('outageEnd', { entry: k.entry, at: outEnd }); }
+    if (c.outage === 'T') { const k1 = sig(A, 'SIGCONT', 'T1: resume worker A'); const k2 = sig(stopped, 'SIGCONT', 'T1: resume its stand-in'); outEnd = k1.sentAt; mark('outageEnd', { entry: k1.entry, entry2: k2.entry, at: outEnd, standinAt: k2.sentAt }); }
+    if (c.span === 'until') {
+      const aliveA = !readProcessRecord().some((e) => e.kind === 'exit' && e.pid === A.pid && e.lstart === A.lstart);
+      if (aliveA) { const pa = rec(`node src/ctl.mjs probe A ${run} 120000`); mark('probeAAfter', { entry: pa.entry, code: pa.code, out: jsonLines(pa.out)[0] }); }
+      else mark('probeAAfter', { skipped: 'worker A had ended' });
+    }
+    await sleep(AFTER_MS);
+  }
+
+  // ---- the last reading ----
+  const clk1 = rec('perl -MTime::HiRes=clock_gettime,CLOCK_REALTIME,CLOCK_UPTIME_RAW -e \'printf qq(realtime=%.6f uptime_raw=%.6f\\n), clock_gettime(CLOCK_REALTIME), clock_gettime(CLOCK_UPTIME_RAW)\'');
+  const load1 = rec('sysctl -n vm.loadavg');
+  const snap = rec(`node src/alive.mjs --run ${run}`);
+  const num = (o, k) => Number((o.match(new RegExp(`${k}=([\\d.]+)`)) || [])[1]);
+  const wall = num(clk1.out, 'realtime') - num(clk0.out, 'realtime'); const up = num(clk1.out, 'uptime_raw') - num(clk0.out, 'uptime_raw');
+  mark('last', { clock: clk1.entry, clockOut: clk1.out, load: load1.entry, load1: Number(load1.out.replace(/[{}]/g, '').trim().split(/\s+/)[0]), wallS: wall, uptimeRawS: up, diffS: wall - up, aliveSnapshot: snap.entry });
+
+  // ---- teardown ----
+  const dc = rec(`node src/ctl.mjs describe ${wf}`);
+  if (jsonLines(dc.out)[0]?.status === 'RUNNING') rec(`node src/ctl.mjs cancel ${wf}`);
+  const wc = rec(`node src/ctl.mjs wait-closed ${wf} 60000`);
+  mark('closed', { entry: wc.entry, describe: jsonLines(wc.out)[0] });
+  rec(`${CLI} workflow show -w ${wf} -o json > ${RD}/history-${wf}.json`);
+  for (const p of [A, B, W]) await stopProc(p, `teardown ${run}`);
+  const left = rec(`node src/alive.mjs --run ${run} --except-service`);
+  if (left.code !== 0) {
+    for (const line of left.out.split('\n')) {
+      const m = line.match(/^pid=(\d+) start="([^"]+)" role=(\S+) run=\S+ alive=true/);
+      if (m && m[3] !== 'relay' && !m[3].startsWith('keeper')) sig({ pid: Number(m[1]), lstart: m[2] }, 'SIGKILL', `teardown ${run}: leftover ${m[3]}`);
+    }
+  }
+  await stopProc(relay, `teardown ${run}`);
+  await sleep(1000);
+  const fin = rec(`node src/alive.mjs --run ${run} --except-service`);
+  mark('teardown', { leftovers: left.entry, final: fin.entry, finalCode: fin.code });
+  say('run-end', { final: fin.code });
+}
+main().catch((e) => { say('driver-error', { message: String(e.stack || e) }); process.exitCode = 1; });

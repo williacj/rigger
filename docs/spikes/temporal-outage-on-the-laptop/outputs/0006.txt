@@ -1,0 +1,23 @@
+ABOUTME: #1536 command-record entry 0006's output, masked as it was captured.
+
+added 145 packages in 13s
+npm warn install-scripts 2 packages have install scripts not yet covered by allowScripts:
+npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinstall)
+npm warn install-scripts   @swc/core@1.16.22 (postinstall: node postinstall.js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+spike-1536@ /Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer
++-- @temporalio/activity@1.27.0
++-- @temporalio/client@1.27.0
++-- @temporalio/common@1.27.0
++-- @temporalio/worker@1.27.0
+`-- @temporalio/workflow@1.27.0
+
+activity
+client
+common
+core-bridge
+nexus
+proto
+worker
+workflow

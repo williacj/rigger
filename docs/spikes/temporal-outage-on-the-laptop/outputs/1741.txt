@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1741's output, masked as it was captured.
+{"signalled":"rgr1536-c46","signal":"cancel","at":"2026-11-30T08:08:19.359Z"}

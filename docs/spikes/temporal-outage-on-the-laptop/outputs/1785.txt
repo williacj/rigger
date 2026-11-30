@@ -1,0 +1,8 @@
+ABOUTME: #1536 command-record entry 1785's output, masked as it was captured.
+files=382
+identity-fields=560 set-by-spike=560 other=0
+  60 1536/client/laptop
+ 160 1536/worker-A/laptop
+  84 1536/worker-B/laptop
+ 256 1536/worker-W/laptop
+host-name-terms=3 lines-matching-a-host-name=0 lines-matching-the-uid=2

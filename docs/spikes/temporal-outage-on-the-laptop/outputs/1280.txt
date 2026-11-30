@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1280's output, masked as it was captured.
+{"role":"worker-W","run":"c32","keeper":{"pid":4745,"lstart":"Mon Nov 30 07:38:57 2026"},"child":{"pid":4762,"lstart":"Mon Nov 30 07:38:57 2026","startedAt":"2026-11-30T07:38:57.752Z"}}

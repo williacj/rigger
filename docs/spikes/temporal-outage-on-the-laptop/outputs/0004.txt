@@ -1,0 +1,12 @@
+ABOUTME: #1536 command-record entry 0004's output, masked as it was captured.
+1.27.0
+npm notice
+npm notice New major version of npm available! 11.20.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+  "1.25.0": "2026-10-27T18:25:35.698Z",
+  "1.26.0": "2026-11-17T01:56:56.982Z",
+  "1.27.0": "2026-11-25T08:24:12.370Z"
+v1.10.1 2026-11-13T19:40:30Z
+temporal_cli_1.10.1_darwin_arm64.tar.gz

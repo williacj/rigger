@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1763's output, masked as it was captured.
+{"started":"rgr1536-c47","runId":"01a22b7f-8eea-7052-a836-b16ccfabb91f","input":{"run":"c47","cell":"L12","routing":"move","selfEnd":true,"hbTimeoutMs":20000,"qA":"rgr1536-A","qB":"rgr1536-B"}}

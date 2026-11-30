@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 1413's output, masked as it was captured.
+{"t":"2026-11-30T07:44:21.919Z","ev":"signal-check","target":24182,"targetStart":"Mon Nov 30 07:44:03 2026","signal":"SIGUSR1","why":"C1: O2r","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:44:03 2026","stat":"S"}}
+{"t":"2026-11-30T07:44:21.920Z","ev":"signal-sent","target":24182,"targetStart":"Mon Nov 30 07:44:03 2026","signal":"SIGUSR1","why":"C1: O2r","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:44:03 2026","stat":"S"}}

@@ -1,0 +1,14 @@
+ABOUTME: #1536 command-record entry 1123's output, masked as it was captured.
+pid=35785 start="Mon Nov 30 04:33:09 2026" role=keeper:relay run=c27 alive=true
+pid=35826 start="Mon Nov 30 04:33:09 2026" role=relay run=c27 alive=true
+pid=35957 start="Mon Nov 30 04:33:10 2026" role=keeper:worker-W run=c27 alive=true
+pid=35974 start="Mon Nov 30 04:33:10 2026" role=worker-W run=c27 alive=true
+pid=36100 start="Mon Nov 30 04:33:10 2026" role=keeper:worker-B run=c27 alive=true
+pid=36117 start="Mon Nov 30 04:33:10 2026" role=worker-B run=c27 alive=true
+pid=36242 start="Mon Nov 30 04:33:11 2026" role=keeper:worker-A run=c27 alive=false
+pid=36259 start="Mon Nov 30 04:33:11 2026" role=worker-A run=c27 alive=false
+pid=36439 start="Mon Nov 30 04:33:12 2026" role=standin run=c27 alive=false
+pid=37936 start="Mon Nov 30 04:33:38 2026" role=keeper:worker-A run=c27 alive=true
+pid=37953 start="Mon Nov 30 04:33:38 2026" role=worker-A run=c27 alive=true
+pid=38009 start="Mon Nov 30 04:33:39 2026" role=standin run=c27 alive=true
+listed=12 alive=9

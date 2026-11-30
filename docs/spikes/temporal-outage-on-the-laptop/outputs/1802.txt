@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 1802's output, masked as it was captured.
+lines with the Node executable path before: 327, after: 0, lines with <node>: 327
+0

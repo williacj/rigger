@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 1081's output, masked as it was captured.
+{"t":"2026-11-30T04:31:07.090Z","ev":"signal-check","target":30637,"targetStart":"Mon Nov 30 04:30:52 2026","signal":"SIGSTOP","why":"T1: stall its stand-in","inRecord":true,"recordRole":"standin","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:30:52 2026","stat":"S"}}
+{"t":"2026-11-30T04:31:07.090Z","ev":"signal-sent","target":30637,"targetStart":"Mon Nov 30 04:30:52 2026","signal":"SIGSTOP","why":"T1: stall its stand-in","inRecord":true,"recordRole":"standin","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:30:52 2026","stat":"S"}}

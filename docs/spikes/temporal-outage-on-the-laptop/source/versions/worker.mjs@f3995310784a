@@ -1,0 +1,63 @@
+// ABOUTME: #1536's worker process, one per role. W polls the workflow queue directly; A polls activity queue A
+// through the relay, after reaping recorded stand-ins still alive; B polls activity queue B directly.
+// The SDK core's log is forwarded into the worker's own log beside the supervisor's lines.
+// Usage: node worker.mjs --tag rgr1536 --run <run> --role W|A|B --log <file>
+import fs from 'node:fs';
+import { NativeConnection, Worker, Runtime, DefaultLogger, makeTelemetryFilterString } from '@temporalio/worker';
+import { NS, SRC, STATE, Q_WF, Q_A, Q_B, SVC_ADDR, RELAY_ADDR, HB_THROTTLE_MS, identity as idOf, makeLog, readLines, aliveCheck, checkedSignal, isoNow } from './common.mjs';
+import { makeActivities } from './activities.mjs';
+
+const arg = (k) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : undefined; };
+const role = arg('role'); const run = arg('run');
+const identity = idOf(`worker-${role}`);
+const log = makeLog(arg('log'), { src: `worker-${role}`, pid: process.pid });
+log('worker-starting', { identity, node: process.version });
+
+Runtime.install({
+  logger: new DefaultLogger('DEBUG', (e) => log('sdk', { level: e.level, message: e.message, meta: e.meta ?? null, sdkTime: e.timestampNanos ? isoNow(Number(e.timestampNanos / 1000000n)) : null })),
+  telemetryOptions: { logging: { filter: makeTelemetryFilterString({ core: 'DEBUG', other: 'INFO' }), forward: {} } },
+});
+
+async function reap() {
+  const file = `${STATE}/reap-A.jsonl`;
+  const entries = readLines(file);
+  log('reap-start', { entries: entries.length });
+  for (const e of entries) {
+    const r = aliveCheck(e.pid, e.lstart, 'reap: is the recorded stand-in alive');
+    if (!r.alive) continue;
+    log('reap-found', { pid: e.pid, lstart: e.lstart, wf: e.wf, attempt: e.attempt, run: e.run });
+    checkedSignal(e.pid, e.lstart, 'SIGTERM', log, 'reap at worker start');
+    const until = Date.now() + 5000; let alive = true;
+    while (Date.now() < until) { await new Promise((res) => setTimeout(res, 100)); alive = aliveCheck(e.pid, e.lstart, 'reap: gone after SIGTERM?').alive; if (!alive) break; }
+    if (alive) { checkedSignal(e.pid, e.lstart, 'SIGKILL', log, 'reap: alive 5 s after SIGTERM'); await new Promise((res) => setTimeout(res, 200)); alive = aliveCheck(e.pid, e.lstart, 'reap: gone after SIGKILL?').alive; }
+    log(alive ? 'reap-failed' : 'reap-gone', { pid: e.pid, lstart: e.lstart, at: isoNow() });
+  }
+  log('reap-done', { at: isoNow() });
+}
+
+async function main() {
+  if (role === 'A') await reap();
+  const address = role === 'A' ? RELAY_ADDR : SVC_ADDR;
+  const connection = await NativeConnection.connect({ address });
+  log('connected', { address });
+  const taskQueue = { W: Q_WF, A: Q_A, B: Q_B }[role];
+  const worker = await Worker.create({
+    connection, namespace: NS, taskQueue, identity,
+    ...(role === 'W' ? { workflowsPath: `${SRC}/workflows.mjs` } : { activities: makeActivities({ connection, log, role, identity }) }),
+    maxHeartbeatThrottleInterval: HB_THROTTLE_MS, defaultHeartbeatThrottleInterval: HB_THROTTLE_MS,
+    shutdownGraceTime: '5s',
+  });
+  log('worker-created', { taskQueue });
+  const started = Date.now();
+  try {
+    await worker.run();
+    log('worker-run-ended', { ok: true, afterMs: Date.now() - started, state: worker.getState() });
+    process.exitCode = 0;
+  } catch (err) {
+    log('worker-run-ended', { ok: false, afterMs: Date.now() - started, name: err?.name, message: String(err?.message ?? err).slice(0, 2000), cause: String(err?.cause?.message ?? '').slice(0, 1000) });
+    process.exitCode = 3;
+  }
+  await connection.close().catch(() => {});
+}
+main().catch((err) => { log('worker-fatal', { name: err?.name, message: String(err?.message ?? err).slice(0, 2000) }); process.exitCode = 4; });
+fs.writeFileSync(`${STATE}/worker-${role}.pid`, String(process.pid));

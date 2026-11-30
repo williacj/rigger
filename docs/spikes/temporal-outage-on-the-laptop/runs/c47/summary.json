@@ -1,0 +1,151 @@
+{
+ "cell": "L12",
+ "run": "c47",
+ "align": "before",
+ "steps": {
+  "pre": {
+   "lock": "1753",
+   "closedAll": "1754",
+   "earlierGone": "1755",
+   "serviceAlive": "1756",
+   "clock": "1757",
+   "clockOut": "realtime=1796026106.691141 uptime_raw=1532805.609324",
+   "load": "1758",
+   "load1": 2.45
+  },
+  "procs": {
+   "relay": {
+    "pid": 79814,
+    "lstart": "Mon Nov 30 08:08:27 2026",
+    "startedAt": "2026-11-30T08:08:27.395Z",
+    "keeper": {
+     "pid": 79797,
+     "lstart": "Mon Nov 30 08:08:27 2026"
+    },
+    "entry": "1759"
+   },
+   "W": {
+    "pid": 79962,
+    "lstart": "Mon Nov 30 08:08:27 2026",
+    "startedAt": "2026-11-30T08:08:27.942Z",
+    "keeper": {
+     "pid": 79945,
+     "lstart": "Mon Nov 30 08:08:27 2026"
+    },
+    "entry": "1760"
+   },
+   "B": {
+    "pid": 80114,
+    "lstart": "Mon Nov 30 08:08:28 2026",
+    "startedAt": "2026-11-30T08:08:28.443Z",
+    "keeper": {
+     "pid": 80097,
+     "lstart": "Mon Nov 30 08:08:28 2026"
+    },
+    "entry": "1761"
+   },
+   "A": {
+    "pid": 80267,
+    "lstart": "Mon Nov 30 08:08:28 2026",
+    "startedAt": "2026-11-30T08:08:28.929Z",
+    "keeper": {
+     "pid": 80249,
+     "lstart": "Mon Nov 30 08:08:28 2026"
+    },
+    "entry": "1762"
+   }
+  },
+  "workflow": {
+   "entry": "1763",
+   "started": "rgr1536-c47",
+   "runId": "01a22b7f-8eea-7052-a836-b16ccfabb91f",
+   "input": {
+    "run": "c47",
+    "cell": "L12",
+    "routing": "move",
+    "selfEnd": true,
+    "hbTimeoutMs": 20000,
+    "qA": "rgr1536-A",
+    "qB": "rgr1536-B"
+   }
+  },
+  "standin1": {
+   "t": "2026-11-30T08:08:29.800Z",
+   "ev": "standin-started",
+   "src": "worker-A",
+   "pid": 80483,
+   "wf": "rgr1536-c47",
+   "wfRun": "01a22b7f-8eea-7052-a836-b16ccfabb91f",
+   "attempt": 1,
+   "activityId": "1",
+   "queue": "A",
+   "lstart": "Mon Nov 30 08:08:29 2026"
+  },
+  "socketsA": {
+   "entry": "1764",
+   "toRelay": 1,
+   "toService": 0
+  },
+  "outageStart": {
+   "entry": "1765",
+   "at": "2026-11-30T08:08:46.225Z"
+  },
+  "alignment": {
+   "align": "before",
+   "lastRecordedHeartbeat": "2026-11-30T08:08:42.826Z",
+   "period": 4001,
+   "offsetMs": 3399
+  },
+  "probes": {
+   "pathProbe": {
+    "entry": "1766",
+    "code": 1
+   },
+   "probeB": {
+    "entry": "1767",
+    "code": 0,
+    "out": {
+     "probe": "rgr1536-c47-probeB-1796026131588",
+     "queue": "B",
+     "completed": true,
+     "result": {
+      "worker": "B",
+      "at": "2026-11-30T08:08:51.608Z"
+     },
+     "afterMs": 25
+    }
+   }
+  },
+  "outageEnd": {
+   "entry": "1768",
+   "at": "2026-11-30T08:09:56.618Z"
+  },
+  "last": {
+   "clock": "1769",
+   "clockOut": "realtime=1796026236.913463 uptime_raw=1532935.831777",
+   "load": "1770",
+   "load1": 2.92,
+   "wallS": 130.22232222557068,
+   "uptimeRawS": 130.22245300002396,
+   "diffS": -0.00013077445328235626,
+   "aliveSnapshot": "1771"
+  },
+  "closed": {
+   "entry": "1774",
+   "describe": {
+    "wf": "rgr1536-c47",
+    "runId": "01a22b7f-8eea-7052-a836-b16ccfabb91f",
+    "status": "COMPLETED",
+    "start": "2026-11-30T08:08:29.674Z",
+    "close": "2026-11-30T08:10:40.100Z",
+    "historyLength": 22,
+    "pendingActivities": []
+   }
+  },
+  "teardown": {
+   "leftovers": "1779",
+   "final": "1781",
+   "finalCode": 0
+  }
+ }
+}

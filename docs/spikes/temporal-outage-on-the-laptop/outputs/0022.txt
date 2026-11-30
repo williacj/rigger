@@ -1,0 +1,6 @@
+ABOUTME: #1536 command-record entry 0022's output, masked as it was captured.
+pid=10180 start="Mon Nov 30 03:21:54 2026" role=keeper:service run=svc0 alive=true
+pid=10320 start="Mon Nov 30 03:21:54 2026" role=service run=svc0 alive=true
+listed=2 alive=2
+13
+helper:ps:undefined:false process:keeper:service:svc0:true helper:ps:undefined:false helper:ps:undefined:false process:service:svc0:true helper:recorder:svc0:false helper:recorder:svc0:false helper:recorder:d001:false helper:recorder:d001:false helper:recorder:d001:false helper:recorder:d001:false helper:ps:undefined:false helper:ps:undefined:false

@@ -1,0 +1,5 @@
+ABOUTME: #1536 command-record entry 0343's output, masked as it was captured.
+{"t":"2026-11-30T03:42:08.318Z","ev":"run-begin","cell":"S1","run":"c04","outage":"O1","span":"short","selfEnd":true,"routing":"same"}
+{"t":"2026-11-30T03:42:38.441Z","ev":"service-launched","cell":"S1","run":"c04","pid":6720,"lstart":"Mon Nov 30 03:42:38 2026","startedAt":"2026-11-30T03:42:38.402Z","keeper":{"pid":6717,"lstart":"Mon Nov 30 03:42:38 2026"},"entry":"0356"}
+{"t":"2026-11-30T03:42:38.769Z","ev":"service-ready","cell":"S1","run":"c04","entry":"0357","at":"2026-11-30T03:42:38.761Z"}
+{"t":"2026-11-30T03:43:27.877Z","ev":"run-end","cell":"S1","run":"c04","final":0}

@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 1288's output, masked as it was captured.
+{"t":"2026-11-30T07:39:24.443Z","ev":"signal-check","target":4614,"targetStart":"Mon Nov 30 07:38:57 2026","signal":"SIGHUP","why":"S2: restore","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:38:57 2026","stat":"S"}}
+{"t":"2026-11-30T07:39:24.444Z","ev":"signal-sent","target":4614,"targetStart":"Mon Nov 30 07:38:57 2026","signal":"SIGHUP","why":"S2: restore","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:38:57 2026","stat":"S"}}

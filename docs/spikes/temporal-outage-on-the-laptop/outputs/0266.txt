@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 0266's output, masked as it was captured.
+{"role":"worker-A","run":"c01","keeper":{"pid":77265,"lstart":"Mon Nov 30 03:39:17 2026"},"child":{"pid":77285,"lstart":"Mon Nov 30 03:39:17 2026","startedAt":"2026-11-30T03:39:17.605Z"}}

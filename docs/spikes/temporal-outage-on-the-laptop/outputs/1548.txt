@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1548's output, masked as it was captured.
+{"wf":"rgr1536-c40","runId":"01a22b70-b365-783d-92a8-927b44549e67","status":"RUNNING","start":"2026-11-30T07:52:15.973Z","close":null,"historyLength":5,"pendingActivities":[{"activityId":"1","state":2,"attempt":2,"lastStarted":"2026-11-30T07:53:44.518Z","lastHeartbeat":"2026-11-30T07:54:21.636Z","scheduled":"2026-11-30T07:52:50.124Z","lastWorkerIdentity":"1536/worker-A/laptop","lastFailure":"activity Heartbeat timeout"}]}

@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1454's output, masked as it was captured.
+{"wf":"rgr1536-c37","runId":"01a22b6a-61ac-7a06-bd1d-c6f50b689dd3","status":"COMPLETED","start":"2026-11-30T07:45:21.836Z","close":"2026-11-30T07:45:55.018Z","historyLength":16,"pendingActivities":[]}

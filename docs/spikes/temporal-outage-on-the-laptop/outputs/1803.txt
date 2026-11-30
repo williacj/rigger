@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1803's output, masked as it was captured.
+headers added: 1358

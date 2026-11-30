@@ -1,0 +1,22 @@
+ABOUTME: #1536 command-record entry 1783's output, masked as it was captured.
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+arm64
+v26.13.0
+11.20.0
+temporal version 1.10.1 (Server 1.32.2, UI 2.56.4)
+  "serverVersion": "1.32.2",
+@temporalio/activity@1.27.0
+@temporalio/activity@1.27.0 deduped
+@temporalio/client@1.27.0
+@temporalio/client@1.27.0 deduped
+@temporalio/common@1.27.0
+@temporalio/common@1.27.0 deduped
+@temporalio/core-bridge@1.27.0
+@temporalio/nexus@1.27.0
+@temporalio/proto@1.27.0
+@temporalio/proto@1.27.0 deduped
+@temporalio/worker@1.27.0
+@temporalio/workflow@1.27.0
+@temporalio/workflow@1.27.0 deduped

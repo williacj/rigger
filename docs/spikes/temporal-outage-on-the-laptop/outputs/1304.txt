@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 1304's output, masked as it was captured.
+{"t":"2026-11-30T07:40:11.213Z","ev":"run-begin","cell":"S3","run":"c33","outage":"O2b","span":"short","selfEnd":true,"routing":"same"}
+{"t":"2026-11-30T07:41:26.631Z","ev":"run-end","cell":"S3","run":"c33","final":0}

@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1676's output, masked as it was captured.
+{"wf":"rgr1536-c44","runId":"01a22b79-4149-7e96-8e63-1de06b977876","status":"RUNNING","start":"2026-11-30T08:01:36.585Z","close":null,"historyLength":11,"pendingActivities":[{"activityId":"2","state":2,"attempt":1,"lastStarted":"2026-11-30T08:02:09.777Z","lastHeartbeat":"2026-11-30T08:03:38.949Z","scheduled":"2026-11-30T08:02:09.773Z","lastWorkerIdentity":"1536/worker-B/laptop","lastFailure":null}]}

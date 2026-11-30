@@ -1,0 +1,110 @@
+# ABOUTME: #1536's report tables. Reads the analysis JSON lines of the counted runs and prints the report's Markdown
+# tables, each figure beside the run whose logs and command-record entries it came from.
+# Usage: python3 -I tables.py <analysis.jsonl>
+import json, sys
+
+runs = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+OUT = {'S1': 'O1', 'S2': 'O2r', 'S3': 'O2b', 'C1': 'O2r', 'C2': 'O2r', 'T1': 'T', 'V1': 'O1', 'V2': 'O2r', 'V3': 'O2b'}
+for i, o in enumerate(['O1', 'O2r', 'O2b']):
+    for j in range(4): OUT[f'L{i*4+j+1}'] = o
+
+def s(ms):
+    return '' if ms is None else f'{ms/1000:.3f} s'
+def flags(d):
+    return ', '.join(k for k, v in (d or {}).items() if v) or 'none set'
+def hm(t):
+    return (t or '')[11:23]
+def row(*c):
+    print('| ' + ' | '.join(str(x) for x in c) + ' |')
+def by(cells):
+    return [r for r in runs if r['cell'] in cells]
+
+print('### Pre-run and counting evidence\n')
+row('Run', 'Cell', 'Describe of every earlier workflow', 'Earlier processes gone', 'Load before (entry: value)', 'Load after (entry: value)', 'Clock spans (entries: wall / uptime-raw, difference)')
+row(*['---'] * 7)
+for r in runs:
+    p, l = r['pre'], r['last']
+    row(r['run'], r['cell'], p['closedAll'], p['earlierGone'], f"{p['load']}: {p['load1']}", f"{l['load']}: {l['load1']}", f"{p['clock']}, {l['clock']}: {l['wallS']:.3f} s / {l['uptimeRawS']:.3f} s, {l['diffS']:.4f} s")
+print()
+
+print('### N1 and N2, the positive controls\n')
+row('Run', 'Cell', 'Reason the SDK gave', 'Cancellation details', 'Received', 'Measured time to receipt')
+row(*['---'] * 6)
+for r in by(['N1', 'N2']):
+    c = r['attempt1Cancellation']
+    if r['cell'] == 'N1': t = f"{s(r['cancelRequestToReceiptMs'])} from the cancel signal's send"
+    else: t = f"{s(r['n2']['fromLastCallMs'])} from the last `heartbeat()` call ({hm(r['n2']['lastHeartbeatCall'])}); {s(r['n2']['fromLastRecordedMs'])} from the last recorded heartbeat ({hm(r['n2']['lastRecordedHeartbeat'])})"
+    row(r['run'], r['cell'], f"`{c['message']}`", flags(c['details']), hm(c['at']), t)
+print()
+
+print('### Outage runs: what reached the supervisor during and after the outage\n')
+row('Run', 'Cell', 'Outage', 'Start', 'End', 'Start after last recorded heartbeat', 'Cancellation or timeout before the end', 'First answer to attempt 1 after the end')
+row(*['---'] * 8)
+for r in by(['S1', 'S2', 'S3', 'C1', 'C2', 'T1'] + [f'L{i}' for i in range(1, 13)]):
+    c = r['attempt1Cancellation']; a = r.get('alignment') or {}
+    before = f"`{c['message']}` ({flags(c['details'])}), {s(c['fromOutageStartMs'])} after the start" if c and c['beforeOutageEnd'] else 'none'
+    fa = r.get('firstAnswerAfterEnd')
+    fas = f"`{fa['method']}` status {fa['grpcStatus']}{(' `' + fa['grpcMessage'] + '`') if fa['grpcMessage'] else ''}{', cancel_requested=' + str(fa['cancelRequested']).lower() if fa['cancelRequested'] is not None else ''}, {s(fa['fromOutageEndMs'])} after the end (relay call {fa['call']})" if fa else 'none: attempt 1 made no call the Service answered after the end'
+    row(r['run'], r['cell'], OUT[r['cell']], hm(r['outageStart']), hm(r['outageEnd']), s(a.get('offsetMs')), before, fas)
+print()
+
+print('### Cancellation inside an O2r outage (C1, C2)\n')
+row('Run', 'Cell', 'Reason received', 'Request to receipt', 'Before the outage ended')
+row(*['---'] * 5)
+for r in by(['C1', 'C2']):
+    c = r['attempt1Cancellation']
+    row(r['run'], r['cell'], f"`{c['message']}` ({flags(c['details'])})", s(r['cancelRequestToReceiptMs']), 'yes' if c['beforeOutageEnd'] else 'no')
+print()
+
+print('### A second attempt beside the first (L1 to L12, T1, and N2 and K1 for comparison)\n')
+row('Run', 'Cell', 'First stand-in: workflow, run id, pid, start', 'Second stand-in: queue, attempt, pid, start', 'Second started while the first was alive', 'Together for, or margin', "First stand-in's last line after the second started", "Attempt 1's calls after the second started, and the Service's answers")
+row(*['---'] * 8)
+for r in by(['N2', 'K1', 'T1'] + [f'L{i}' for i in range(1, 13)]):
+    st = r['standins']; f = next((x for x in st if x['attempt'] == 1 and x['queue'] == 'A'), None)
+    sa = r.get('secondAttempt')
+    sec = next((x for x in st if sa and x['attempt'] == sa['attempt'] and x['queue'] == sa['queue']), None)
+    fs = f"{f['wf']}, {f['wfRun']}, {f['pid']}, {f['lstart']}" if f else ''
+    ss = f"{sec['queue']}, {sec['attempt']}, {sec['pid']}, {sec['lstart']} (started {hm(sec['started'])})" if sec else 'none started'
+    if not sec: tog, alive = '', 'no second attempt'
+    elif r['secondWhileFirstAlive']: alive = 'yes'; tog = (s(r['overlapMs']) if r.get('overlapMs') is not None else 'at least until teardown')
+    else: alive = 'no'; tog = f"first gone {s(r['marginFirstGoneBeforeSecondMs'])} before"
+    ll = (hm(r['firstStandinLastLineAfterSecond']) + f" ({r['firstStandinLinesAfterSecond']} lines)") if r.get('firstStandinLastLineAfterSecond') else ('none' if sec else '')
+    calls = '; '.join(f"`{x['method']}` status {x['grpcStatus']}{(' `' + x['grpcMessage'][:40] + '…`') if x['grpcMessage'] else ''}" + (' (no answer: the connection closed at the restore)' if x['grpcStatus'] is None else '') for x in r.get('attempt1CallsAfterSecond', [])) or ('none' if sec else '')
+    row(r['run'], r['cell'], fs, ss, alive, tog, ll, calls)
+print()
+
+print('### Self-end (S1 to S3, the self-end-on L cells, T1)\n')
+row('Run', 'Cell', 'Self-end fired', 'Last confirmed contact', 'Contact to stand-in gone', 'Gone before the second stand-in started')
+row(*['---'] * 6)
+for r in by(['S1', 'S2', 'S3', 'L3', 'L4', 'L7', 'L8', 'L11', 'L12', 'T1']):
+    se = r.get('selfEnd'); sa = r.get('secondAttempt')
+    g = '' if not sa else (f"yes, by {s(r['marginFirstGoneBeforeSecondMs'])}" if r.get('marginFirstGoneBeforeSecondMs') is not None else f"no: together {s(r.get('overlapMs'))}")
+    row(r['run'], r['cell'], f"yes, at {hm(se['at'])}, {s(se['sinceMs'])} without contact" if se else 'no', hm(r.get('lastConfirmedContact')), s(r.get('lastContactToFirstGoneMs')) if se else 'not ended for lost contact', g or 'no second attempt')
+print()
+
+print('### O1, O2r and O2b evidence by entry\n')
+row('Run', 'Cell', 'Describe after restart (same run id)', 'Socket read of worker A (to relay / to Service)', 'Path probe (exit)', 'Probe on queue B')
+row(*['---'] * 6)
+for r in by(['S1', 'S2', 'S3', 'C1', 'C2', 'V1', 'V2', 'V3'] + [f'L{i}' for i in range(1, 13)]):
+    d = r.get('describeAfterRestart'); so = r.get('socketsA'); pr = r.get('probes') or {}
+    pb = pr.get('probeB') or {}; pa = pr.get('pathProbe') or {}
+    row(r['run'], r['cell'], f"{d['entry']}: {d['runId']} ({'same' if d['sameRunId'] else 'DIFFERENT'})" if d else '', f"{so['entry']}: {so['toRelay']} / {so['toService']}" if so else '', f"{pa.get('entry')} ({pa.get('code')})" if pa else '', f"{pb.get('entry')}: completed={pb.get('out', {}).get('completed')}, by worker {pb.get('out', {}).get('result', {}).get('worker')}" if pb else '')
+print()
+
+print('### V1 to V3\n')
+row('Run', 'Cell', 'Outage start', 'Worker A at the end', 'Probe on queue A after the end')
+row(*['---'] * 5)
+for r in by(['V1', 'V2', 'V3']):
+    w = r['workerA']; e = w['end'] or {}
+    end = f"still running at {s(e.get('stillRunningAtMs'))}" if 'stillRunningAtMs' in e else f"ended {s(w['fromOutageStartMs'])} after the start: {w['runEnded']}"
+    p = w.get('probeAAfter') or {}
+    po = p.get('out') or {}
+    row(r['run'], r['cell'], hm(r['outageStart']), end, f"{p.get('entry')}: completed={po.get('completed')} by worker {po.get('result', {}).get('worker')}, {s(po.get('afterMs'))} after it was started" if p.get('entry') else p.get('skipped', ''))
+print()
+
+print('### K1\n')
+for r in by(['K1']):
+    k = r['reap']
+    row('Run', 'Survivor (pid, start)', 'Fresh worker A started', 'Survivor gone', 'Start to gone', 'Reap done', 'First poll of queue A', 'Reap before first poll', "Retry's stand-in started", 'Retry before survivor gone')
+    row(*['---'] * 10)
+    row(r['run'], f"{k['found']['pid']}, {k['found']['lstart']}" if k['found'] else 'none found', hm(k['freshWorkerStarted']), hm(k['gone']), s(k['freshStartToGoneMs']), hm(k['reapDone']), hm(k['firstPoll']), 'yes' if k['reapBeforeFirstPoll'] else 'no', hm(k['retryStandinStarted']), 'yes' if k['retryBeforeSurvivorGone'] else 'no')

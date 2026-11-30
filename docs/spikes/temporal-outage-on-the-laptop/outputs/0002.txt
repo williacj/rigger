@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 0002's output, masked as it was captured.
+t 2026-11-30T03:12:53.530Z a 127.0.0.1:17233 b [::1]:17233 c localhost d <addr> e <addr> f <addr> g <addr> h 23:26:51 i 12:34 k pid <control-1> l <control-2> m <control-3> n abc:def

@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 1752's output, masked as it was captured.
+{"t":"2026-11-30T08:08:24.398Z","ev":"run-begin","cell":"L12","run":"c47","outage":"O2b","span":"long","selfEnd":true,"routing":"move"}
+{"t":"2026-11-30T08:10:44.034Z","ev":"run-end","cell":"L12","run":"c47","final":0}

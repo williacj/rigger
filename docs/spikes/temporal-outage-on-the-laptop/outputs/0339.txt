@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 0339's output, masked as it was captured.
+{"t":"2026-11-30T03:42:05.909Z","ev":"signal-check","target":91119,"targetStart":"Mon Nov 30 03:40:53 2026","signal":"SIGTERM","why":"teardown c03","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 03:40:53 2026","stat":"S"}}
+{"t":"2026-11-30T03:42:05.910Z","ev":"signal-sent","target":91119,"targetStart":"Mon Nov 30 03:40:53 2026","signal":"SIGTERM","why":"teardown c03","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 03:40:53 2026","stat":"S"}}

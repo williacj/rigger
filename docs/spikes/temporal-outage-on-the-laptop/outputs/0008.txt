@@ -1,0 +1,43 @@
+ABOUTME: #1536 command-record entry 0008's output, masked as it was captured.
+27:    readonly workflowService: WorkflowService;
+76:    withDeadline<ReturnType>(deadline: number | Date, fn: () => Promise<ReturnType>): Promise<ReturnType>;
+31:     * Note that in most production environments, the `identity` value set by default may be unhelpful for traceability
+38:    identity?: string;
+140:    shutdownGraceTime?: Duration;
+447:    maxHeartbeatThrottleInterval?: Duration;
+457:    defaultHeartbeatThrottleInterval?: Duration;
+679:export interface ReplayWorkerOptions extends Omit<WorkerOptions, 'connection' | 'namespace' | 'taskQueue' | 'activities' | 'nexusServices' | 'tuner' | 'maxConcurrentActivityTaskExecutions' | 'maxConcurrentLocalActivityExecutions' | 'maxConcurrentWorkflowTaskExecutions' | 'maxConcurrentNexusTaskExecutions' | 'maxConcurrentActivityTaskPolls' | 'maxConcurrentWorkflowTaskPolls' | 'maxConcurrentNexusTaskPolls' | 'workflowTaskPollerBehavior' | 'activityTaskPollerBehavior' | 'nexusTaskPollerBehavior' | 'nonStickyToStickyPollRatio' | 'maxHeartbeatThrottleInterval' | 'defaultHeartbeatThrottleInterval' | 'debugMode' | 'enableNonLocalActivities' | 'maxActivitiesPerSecond' | 'maxTaskQueueActivitiesPerSecond' | 'maxEagerActivityReservationsPerWorkflowTask' | 'stickyQueueScheduleToStartTimeout' | 'maxCachedWorkflows' | 'useVersioning' | 'patchActivationCallback'> {
+736:export type WorkerOptionsWithDefaults = WorkerOptions & Required<Pick<WorkerOptions, 'namespace' | 'identity' | 'useVersioning' | 'shutdownGraceTime' | 'nonStickyToStickyPollRatio' | 'enableNonLocalActivities' | 'stickyQueueScheduleToStartTimeout' | 'maxCachedWorkflows' | 'workflowThreadPoolSize' | 'maxHeartbeatThrottleInterval' | 'defaultHeartbeatThrottleInterval' | 'showStackTraceSources' | 'debugMode' | 'reuseV8Context' | 'tuner'>> & {
+759:    shutdownGraceTimeMs: number;
+763:    maxHeartbeatThrottleIntervalMs: number;
+764:    defaultHeartbeatThrottleIntervalMs: number;
+30: *   be cancelled in either of the following ways:
+39: * - An Activity sends a heartbeat with `Context.current().heartbeat()` and the heartbeat details can't be converted by
+45: * {@link Context#cancellationSignal | Context.cancellationSignal.reason}.
+49: * 1. `await` on {@link Context.cancelled | `Context.current().cancelled`} or
+52: *    {@link Context.cancellationSignal | `Context.current().cancellationSignal`} to a library that supports it.
+67: *       // simple utility to sleep in activity for given interval or throw if Activity is cancelled
+71: *       heartbeat(progress);
+75: *       log.warn('Fake progress activity cancelled', { message: err.message });
+86: * Context.current().cancellationSignal })`.
+90: * import { cancellationSignal, heartbeat } from '@temporalio/activity';
+94: *   const response = await fetch(url, { signal: cancellationSignal() as FetchAbortSignal });
+109: *     heartbeat(bytesRead / contentLength);
+289:    readonly cancelled: Promise<never>;
+304:    readonly cancellationSignal: AbortSignal;
+339:    protected readonly _cancellationDetails: {
+366:    cancelled: Promise<never>, 
+381:    cancellationSignal: AbortSignal, 
+416:    _cancellationDetails: {
+430:     * Calling `heartbeat()` from a Local Activity has no effect.
+437:     * :warning: Cancellation is not propagated from this function, use {@link cancelled} or {@link cancellationSignal} to
+common/lib/activity-cancellation-details.d.ts:13:export declare class ActivityCancellationDetails {
+common/lib/activity-cancellation-details.d.ts-14-    readonly notFound: boolean;
+common/lib/activity-cancellation-details.d.ts-15-    readonly cancelRequested: boolean;
+common/lib/activity-cancellation-details.d.ts-16-    readonly paused: boolean;
+common/lib/activity-cancellation-details.d.ts-17-    readonly timedOut: boolean;
+common/lib/activity-cancellation-details.d.ts-18-    readonly workerShutdown: boolean;
+common/lib/activity-cancellation-details.d.ts-19-    readonly reset: boolean;
+common/lib/activity-cancellation-details.d.ts-20-    constructor(options?: ActivityCancellationDetailsOptions);
+common/lib/activity-cancellation-details.d.ts-21-    static fromProto(proto: coresdk.activity_task.IActivityCancellationDetails | null | undefined): ActivityCancellationDetails;
+common/lib/activity-cancellation-details.d.ts-22-}

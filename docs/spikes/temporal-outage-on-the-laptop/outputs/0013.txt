@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 0013's output, masked as it was captured.
+{"role":"service","run":"svc0","keeper":{"pid":10180,"lstart":"Mon Nov 30 03:21:54 2026"},"child":{"pid":10320,"lstart":"Mon Nov 30 03:21:54 2026","startedAt":"2026-11-30T03:21:54.249Z"}}

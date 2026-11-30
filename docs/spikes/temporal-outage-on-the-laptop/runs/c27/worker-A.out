@@ -1,0 +1,2 @@
+ABOUTME: #1536 counted run c27: worker-A's stdout and stderr, from its keeper.
+2026-11-30T04:33:20.675Z [keeper] child 36259 exited code=null signal=SIGKILL

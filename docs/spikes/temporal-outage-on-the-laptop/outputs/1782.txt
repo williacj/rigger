@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1782's output, masked as it was captured.
+     165 /Users/cjwilliams/rigger-spike-archive/1536/tables.md

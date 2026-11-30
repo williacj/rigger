@@ -1,0 +1,10 @@
+ABOUTME: #1536 command-record entry 1382's output, masked as it was captured.
+Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused
+  Namespace: rgr1536
+  TLS: false
+
+  Connection checks for 127.0.0.1:17250
+    - DNS lookup skipped: address uses an IP literal
+    ✗ TCP connection refused: nothing is listening at 127.0.0.1:17250
+
+  Nothing is listening at 127.0.0.1:17250 — verify the address and that the server is running.

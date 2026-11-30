@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1607's output, masked as it was captured.
+{"probe":"rgr1536-c42-probeB-1796025435113","queue":"B","completed":true,"result":{"worker":"B","at":"2026-11-30T07:57:15.132Z"},"afterMs":25}

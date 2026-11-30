@@ -1,0 +1,6 @@
+ABOUTME: #1536 command-record entry 1788's output, masked as it was captured.
+7.9M	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs
+{"ev": "OMITTED", "by": "publish.py", "window": ["2026-11-30T04:36:15.882000Z", "2026-11-30T05:32:17.179000Z"], "counts": {"call-start": 9717, "in outage window: tcp-accept": 8925, "in outage window: h2-session": 8925, "in outage window: call:PollActivityTaskQueue": 1655, "in outage window: h2-upstream-error": 8925, "in outage window: h2-upstream-close": 8925, "in outage window: h2-session-close": 8925, "in outage window: tcp-inner-close": 8925, "in outage window: tcp-close": 8925, "in outage window: call:GetSystemInfo": 3262, "in outage window: call:RecordActivityTaskHeartbeat": 3587, "in out
+276K	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs/c28/worker-A.jsonl
+304K	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs/c28/standin-A-1.log
+660K	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs/c28/relay.jsonl

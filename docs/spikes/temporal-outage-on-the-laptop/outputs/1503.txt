@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 1503's output, masked as it was captured.
+{"role":"relay","run":"c39","keeper":{"pid":39095,"lstart":"Mon Nov 30 07:49:52 2026"},"child":{"pid":39112,"lstart":"Mon Nov 30 07:49:53 2026","startedAt":"2026-11-30T07:49:53.032Z"}}

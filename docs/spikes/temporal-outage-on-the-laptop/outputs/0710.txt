@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 0710's output, masked as it was captured.
+{"t":"2026-11-30T04:02:37.083Z","ev":"signal-check","target":69475,"targetStart":"Mon Nov 30 04:00:24 2026","signal":"SIGTERM","why":"teardown c15","inRecord":true,"recordRole":"worker-W","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:00:24 2026","stat":"S"}}
+{"t":"2026-11-30T04:02:37.083Z","ev":"signal-sent","target":69475,"targetStart":"Mon Nov 30 04:00:24 2026","signal":"SIGTERM","why":"teardown c15","inRecord":true,"recordRole":"worker-W","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:00:24 2026","stat":"S"}}

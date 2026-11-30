@@ -1,0 +1,8 @@
+// ABOUTME: #1536's checked signal from the command line: reads the process record and the target's ps entry,
+// prints both, and sends the signal only to a recorded pid alive with its recorded start time.
+// Usage: node sig.mjs <pid> "<lstart>" <SIGNAL> <why>
+import { checkedSignal } from './common.mjs';
+const [pid, lstart, sig, ...why] = process.argv.slice(2);
+const log = (ev, f) => { console.log(JSON.stringify({ t: new Date().toISOString(), ev, ...f })); };
+const r = checkedSignal(Number(pid), lstart, sig, log, why.join(' '));
+process.exitCode = r.sent ? 0 : 1;

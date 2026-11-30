@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 0355's output, masked as it was captured.
+{"t":"2026-11-30T03:42:29.948Z","ev":"signal-check","target":93959,"targetStart":"Mon Nov 30 03:41:18 2026","signal":"SIGKILL","why":"S1: O1, the Service is killed","inRecord":true,"recordRole":"service","read":{"matchesRecord":true,"lstart":"Mon Nov 30 03:41:18 2026","stat":"S"}}
+{"t":"2026-11-30T03:42:29.949Z","ev":"signal-sent","target":93959,"targetStart":"Mon Nov 30 03:41:18 2026","signal":"SIGKILL","why":"S1: O1, the Service is killed","inRecord":true,"recordRole":"service","read":{"matchesRecord":true,"lstart":"Mon Nov 30 03:41:18 2026","stat":"S"}}

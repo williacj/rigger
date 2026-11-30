@@ -1,0 +1,45 @@
+ABOUTME: #1536 command-record entry 0009's output, masked as it was captured.
+runtime-logger.d.ts
+runtime-logger.js
+runtime-logger.js.map
+runtime-metrics.d.ts
+runtime-metrics.js
+runtime-metrics.js.map
+runtime-options.d.ts
+runtime-options.js
+runtime-options.js.map
+runtime.d.ts
+runtime.js
+runtime.js.map
+9: * These are mostly about logging and telemetry configuration.
+17:     * By default, the Runtime's logger outputs everything to stderr, filtering out
+25:     * to log messages emitted from the TS side of the SDK. See {@link TelemetryOptions.logging} on
+26:     * how to turn on forwarding of native logs to the TS logger.
+48:    shutdownSignals?: NodeJS.Signals[];
+52:     * A string in the env filter format specified here:
+57:     * @deprecated Use `logging.filter` instead
+72:     * _independently of `RuntimeOptions.logger`_. To enable forwarding of those log messages to the
+73:     * TS side logger, add the `forward` property to the `logging` object.
+81:     *     logging: {
+82:     *       filter: { core: 'INFO', other: 'WARN' },
+83:     *       forward: {},
+89:     * Note that when log forwarding is enabled, all log messages sent to the runtime logger are
+98:    logging?: LogExporterConfig;
+113: * @see {@link TelemetryOptions.logging}
+119:     * This can be specified either as an (env filter format)[https://docs.rs/tracing-subscriber/0.2.20/tracing_subscriber/struct.EnvFilter.html]
+122:     * Note that if log forwarding is enabled, then the configured {@link Runtime.logger}
+123:     * may apply further filtering on top of this.
+127:     * If `logging.filter` is missing, the following legacy values (if present) will be used instead (in the given order):
+128:     * - {@link ForwardLogger.forward.level} => `makeTelemetryFilterString({ core: level, other: level })`
+130:     * - Default value of `makeTelemetryFilterString({ core: 'WARN', other: 'ERROR'})`
+135:    filter?: string | CoreLogFilterOptions;
+152:    forward: {
+154:         * What level, if any, logs should be forwarded from core at
+156:         * @deprecated Use {@link TelemetryOptions.logging.filter} instead
+345:    shutdownSignals: NodeJS.Signals[];
+359: * A helper to build a filter string for use in `RuntimeOptions.telemetryOptions.tracingFilter`.
+362: * `RuntimeOptions.telemetryOptions.logging.filter`. This function may however still be useful
+365:export declare function makeTelemetryFilterString(options: CoreLogFilterOptions): string;
+339:    protected readonly _cancellationDetails: {
+416:    _cancellationDetails: {
+464:    get cancellationDetails(): ActivityCancellationDetails | undefined;

@@ -1,0 +1,116 @@
+{
+ "cell": "N1",
+ "run": "c01",
+ "align": "after",
+ "steps": {
+  "pre": {
+   "lock": "0257",
+   "closedAll": "0258",
+   "earlierGone": "0259",
+   "serviceAlive": "0260",
+   "clock": "0261",
+   "clockOut": "realtime=1796009955.370010 uptime_raw=1516654.295799",
+   "load": "0262",
+   "load1": 4.37
+  },
+  "procs": {
+   "relay": {
+    "pid": 76797,
+    "lstart": "Mon Nov 30 03:39:16 2026",
+    "startedAt": "2026-11-30T03:39:16.079Z",
+    "keeper": {
+     "pid": 76777,
+     "lstart": "Mon Nov 30 03:39:15 2026"
+    },
+    "entry": "0263"
+   },
+   "W": {
+    "pid": 76961,
+    "lstart": "Mon Nov 30 03:39:16 2026",
+    "startedAt": "2026-11-30T03:39:16.630Z",
+    "keeper": {
+     "pid": 76940,
+     "lstart": "Mon Nov 30 03:39:16 2026"
+    },
+    "entry": "0264"
+   },
+   "B": {
+    "pid": 77120,
+    "lstart": "Mon Nov 30 03:39:17 2026",
+    "startedAt": "2026-11-30T03:39:17.108Z",
+    "keeper": {
+     "pid": 77103,
+     "lstart": "Mon Nov 30 03:39:17 2026"
+    },
+    "entry": "0265"
+   },
+   "A": {
+    "pid": 77285,
+    "lstart": "Mon Nov 30 03:39:17 2026",
+    "startedAt": "2026-11-30T03:39:17.605Z",
+    "keeper": {
+     "pid": 77265,
+     "lstart": "Mon Nov 30 03:39:17 2026"
+    },
+    "entry": "0266"
+   }
+  },
+  "workflow": {
+   "entry": "0267",
+   "started": "rgr1536-c01",
+   "runId": "01a22a89-1b90-7591-a08c-0240a817e2df",
+   "input": {
+    "run": "c01",
+    "cell": "N1",
+    "routing": "same",
+    "selfEnd": false,
+    "hbTimeoutMs": 20000,
+    "qA": "rgr1536-A",
+    "qB": "rgr1536-B"
+   }
+  },
+  "standin1": {
+   "t": "2026-11-30T03:39:18.438Z",
+   "ev": "standin-started",
+   "src": "worker-A",
+   "pid": 77455,
+   "wf": "rgr1536-c01",
+   "wfRun": "01a22a89-1b90-7591-a08c-0240a817e2df",
+   "attempt": 1,
+   "activityId": "1",
+   "queue": "A",
+   "lstart": "Mon Nov 30 03:39:18 2026"
+  },
+  "cancelRequest": {
+   "entry": "0268",
+   "at": "2026-11-30T03:39:28.957Z"
+  },
+  "last": {
+   "clock": "0269",
+   "clockOut": "realtime=1796009971.787222 uptime_raw=1516670.712942",
+   "load": "0270",
+   "load1": 4.37,
+   "wallS": 16.41721200942993,
+   "uptimeRawS": 16.417143000056967,
+   "diffS": 0.00006900937296450138,
+   "aliveSnapshot": "0271"
+  },
+  "closed": {
+   "entry": "0273",
+   "describe": {
+    "wf": "rgr1536-c01",
+    "runId": "01a22a89-1b90-7591-a08c-0240a817e2df",
+    "status": "COMPLETED",
+    "start": "2026-11-30T03:39:18.288Z",
+    "close": "2026-11-30T03:39:31.471Z",
+    "historyLength": 16,
+    "pendingActivities": []
+   }
+  },
+  "teardown": {
+   "leftovers": "0278",
+   "final": "0280",
+   "finalCode": 0
+  }
+ }
+}

@@ -1,0 +1,5 @@
+ABOUTME: #1536 command-record entry 1809's output, masked as it was captured.
+{ 25.38 9.90 4.77 }
+lock-absent
+
+added 3 packages in 571ms

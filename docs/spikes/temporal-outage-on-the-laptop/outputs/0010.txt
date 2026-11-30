@@ -1,0 +1,14 @@
+ABOUTME: #1536 command-record entry 0010's output, masked as it was captured.
+realtime=1796008590.206188 uptime_raw=1515289.140404 monotonic_raw=1603320.724491
+     CLOCK_MONOTONIC_RAW
+			clock that increments monotonically, tracking the time
+			since an arbitrary point like CLOCK_MONOTONIC.
+			However, this clock is unaffected by frequency or time
+--
+     CLOCK_MONOTONIC_RAW_APPROX
+			like CLOCK_MONOTONIC_RAW, but reads a value cached by
+			the system at context switch.  This can be read
+			faster, but at a loss of accuracy as it may return
+			values that are milliseconds old.
+--
+     CLOCK_UPTIME_RAW	clock that increments monotonically, in the same

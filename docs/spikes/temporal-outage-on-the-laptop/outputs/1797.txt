@@ -1,0 +1,9 @@
+ABOUTME: #1536 command-record entry 1797's output, masked as it was captured.
+~/.config/temporalio: spike-named entries written since entry 0001: 0
+~/.temporalio: spike-named entries written since entry 0001: 0
+~/Library/Application Support/temporalio: spike-named entries written since entry 0001: 0
+~/Library/Caches/temporalio: spike-named entries written since entry 0001: 0
+~/.npm: spike-named entries written since entry 0001: 0
+/tmp: spike-named entries written since entry 0001: 0
+<user temp dir>: spike-named entries written since entry 0001: 0
+<user cache dir>: spike-named entries written since entry 0001: 0

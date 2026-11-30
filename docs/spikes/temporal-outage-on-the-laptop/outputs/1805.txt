@@ -1,0 +1,6 @@
+ABOUTME: #1536 command-record entry 1805's output, masked as it was captured.
+
+added 3 packages in 617ms
+acorn
+saxes
+xmlchars

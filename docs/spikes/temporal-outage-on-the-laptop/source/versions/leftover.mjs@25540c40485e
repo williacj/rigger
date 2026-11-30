@@ -1,0 +1,29 @@
+// ABOUTME: #1536's rule 3 leftover check. Prints the count of live processes whose argv carries the run tag (from a
+// pgrep count, no listing), then each recorded process's pid, start time and exit: the exit its keeper or
+// supervisor recorded, or else whether a liveness read finds it now. Helpers (ps reads and recorder calls) are counted.
+// Usage: node leftover.mjs
+import { spawnSync } from 'node:child_process';
+import { TAG, readProcessRecord, aliveCheck, recordProcess, isoNow } from './common.mjs';
+
+const t0 = Date.now();
+const pg = spawnSync('/bin/sh', ['-c', `/usr/bin/pgrep -f -- '${TAG}' | /usr/bin/wc -l`], { encoding: 'utf8' });
+recordProcess({ kind: 'helper', role: 'pgrep count', pid: pg.pid, ppid: process.pid, start: isoNow(t0), startSource: 'spawner clock', exit: pg.status, ended: isoNow() });
+// pgrep -f also matches the shell running this pipeline, whose own argv carries the tag; that one is subtracted.
+const raw = Number(pg.stdout.trim());
+console.log(`live processes whose argv carries ${TAG}: ${raw - 1} (pgrep count ${raw}, less the counting shell itself)`);
+const rec = readProcessRecord();
+const exits = rec.filter((e) => e.kind === 'exit');
+const procs = new Map();
+for (const e of rec) if ((e.kind === 'process' || e.kind === 'process-start') && e.lstart) procs.set(`${e.pid}|${e.lstart}`, e);
+let helpers = 0, helpersWithExit = 0;
+for (const e of rec) if (e.kind === 'helper') { helpers += 1; if (e.exit !== undefined && e.exit !== null) helpersWithExit += 1; }
+let alive = 0;
+console.log('pid | start | role | run | exit');
+for (const p of procs.values()) {
+  const x = exits.find((e) => e.pid === p.pid && (e.lstart === p.lstart || !e.lstart));
+  let exit;
+  if (x) exit = `code=${x.exit.code} signal=${x.exit.signal} at ${x.at} (${x.by})`;
+  else { const a = aliveCheck(p.pid, p.lstart, 'leftover check'); if (a.alive) alive += 1; exit = a.alive ? 'ALIVE' : 'gone, no exit status recorded (not a child of a recorder when it ended)'; }
+  console.log(`${p.pid} | ${p.lstart} | ${p.role} | ${p.run} | ${exit}`);
+}
+console.log(`recorded processes=${procs.size} alive=${alive}; helper processes=${helpers}, each with its exit status recorded=${helpersWithExit}`);

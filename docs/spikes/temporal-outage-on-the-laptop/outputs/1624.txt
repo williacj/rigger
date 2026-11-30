@@ -1,0 +1,3 @@
+ABOUTME: #1536 command-record entry 1624's output, masked as it was captured.
+{"t":"2026-11-30T07:59:11.595Z","ev":"run-begin","cell":"L9","run":"c43","outage":"O2b","span":"long","selfEnd":false,"routing":"same"}
+{"t":"2026-11-30T08:01:30.402Z","ev":"run-end","cell":"L9","run":"c43","final":0}

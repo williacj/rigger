@@ -1,0 +1,163 @@
+{
+ "cell": "L1",
+ "run": "c12",
+ "align": "after",
+ "steps": {
+  "pre": {
+   "lock": "0593",
+   "closedAll": "0594",
+   "earlierGone": "0595",
+   "serviceAlive": "0596",
+   "clock": "0597",
+   "clockOut": "realtime=1796010805.417988 uptime_raw=1517504.338793",
+   "load": "0598",
+   "load1": 2.32
+  },
+  "procs": {
+   "relay": {
+    "pid": 55133,
+    "lstart": "Mon Nov 30 03:53:26 2026",
+    "startedAt": "2026-11-30T03:53:26.103Z",
+    "keeper": {
+     "pid": 55116,
+     "lstart": "Mon Nov 30 03:53:26 2026"
+    },
+    "entry": "0599"
+   },
+   "W": {
+    "pid": 55275,
+    "lstart": "Mon Nov 30 03:53:26 2026",
+    "startedAt": "2026-11-30T03:53:26.634Z",
+    "keeper": {
+     "pid": 55258,
+     "lstart": "Mon Nov 30 03:53:26 2026"
+    },
+    "entry": "0600"
+   },
+   "B": {
+    "pid": 55419,
+    "lstart": "Mon Nov 30 03:53:27 2026",
+    "startedAt": "2026-11-30T03:53:27.140Z",
+    "keeper": {
+     "pid": 55402,
+     "lstart": "Mon Nov 30 03:53:27 2026"
+    },
+    "entry": "0601"
+   },
+   "A": {
+    "pid": 55562,
+    "lstart": "Mon Nov 30 03:53:27 2026",
+    "startedAt": "2026-11-30T03:53:27.622Z",
+    "keeper": {
+     "pid": 55545,
+     "lstart": "Mon Nov 30 03:53:27 2026"
+    },
+    "entry": "0602"
+   }
+  },
+  "workflow": {
+   "entry": "0603",
+   "started": "rgr1536-c12",
+   "runId": "01a22a96-13c2-7138-8069-d8cc2e3872eb",
+   "input": {
+    "run": "c12",
+    "cell": "L1",
+    "routing": "same",
+    "selfEnd": false,
+    "hbTimeoutMs": 20000,
+    "qA": "rgr1536-A",
+    "qB": "rgr1536-B"
+   }
+  },
+  "standin1": {
+   "t": "2026-11-30T03:53:28.387Z",
+   "ev": "standin-started",
+   "src": "worker-A",
+   "pid": 55718,
+   "wf": "rgr1536-c12",
+   "wfRun": "01a22a96-13c2-7138-8069-d8cc2e3872eb",
+   "attempt": 1,
+   "activityId": "1",
+   "queue": "A",
+   "lstart": "Mon Nov 30 03:53:28 2026"
+  },
+  "outageStart": {
+   "entry": "0604",
+   "at": "2026-11-30T03:53:42.362Z"
+  },
+  "alignment": {
+   "align": "after",
+   "lastRecordedHeartbeat": "2026-11-30T03:53:41.409Z",
+   "period": 4002,
+   "offsetMs": 953
+  },
+  "outageEnd": {
+   "kind": "restart",
+   "launchEntry": "0605",
+   "readyEntry": "0606",
+   "at": "2026-11-30T03:54:53.133Z",
+   "service": {
+    "pid": 56272,
+    "lstart": "Mon Nov 30 03:54:52 2026",
+    "startedAt": "2026-11-30T03:54:52.808Z",
+    "keeper": {
+     "pid": 56269,
+     "lstart": "Mon Nov 30 03:54:52 2026"
+    },
+    "entry": "0605",
+    "readyEntry": "0606",
+    "readyAt": "2026-11-30T03:54:53.133Z"
+   }
+  },
+  "describeAfterRestart": {
+   "entry": "0607",
+   "describe": {
+    "wf": "rgr1536-c12",
+    "runId": "01a22a96-13c2-7138-8069-d8cc2e3872eb",
+    "status": "RUNNING",
+    "start": "2026-11-30T03:53:28.258Z",
+    "close": null,
+    "historyLength": 5,
+    "pendingActivities": [
+     {
+      "activityId": "1",
+      "state": 1,
+      "attempt": 2,
+      "lastStarted": null,
+      "lastHeartbeat": "2026-11-30T03:53:41.404Z",
+      "scheduled": "2026-11-30T03:54:53.849Z",
+      "lastWorkerIdentity": "1536/worker-A/laptop",
+      "lastFailure": "activity Heartbeat timeout"
+     }
+    ]
+   }
+  },
+  "last": {
+   "clock": "0608",
+   "clockOut": "realtime=1796010933.842147 uptime_raw=1517632.762379",
+   "load": "0609",
+   "load1": 2.55,
+   "wallS": 128.4241590499878,
+   "uptimeRawS": 128.42358599998988,
+   "diffS": 0.0005730499979108572,
+   "aliveSnapshot": "0610"
+  },
+  "closed": {
+   "entry": "0613",
+   "describe": {
+    "wf": "rgr1536-c12",
+    "runId": "01a22a96-13c2-7138-8069-d8cc2e3872eb",
+    "status": "COMPLETED",
+    "start": "2026-11-30T03:53:28.258Z",
+    "close": "2026-11-30T03:55:39.066Z",
+    "historyLength": 16,
+    "pendingActivities": []
+   }
+  },
+  "teardown": {
+   "leftovers": "0618",
+   "final": "0620",
+   "finalCode": 0
+  }
+ }
+}

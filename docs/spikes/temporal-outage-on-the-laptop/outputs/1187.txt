@@ -1,0 +1,86 @@
+ABOUTME: #1536 command-record entry 1187's output, masked as it was captured.
+### Pre-run and counting evidence
+
+| Run | Cell | Describe of every earlier workflow | Earlier processes gone | Load before (entry: value) | Load after (entry: value) | Clock spans (entries: wall / uptime-raw, difference) |
+| --- | --- | --- | --- | --- | --- | --- |
+| c01 | N1 | 0258 | 0259 | 0262: 4.37 | 0270: 4.37 | 0261, 0269: 16.417 s / 16.417 s, 0.0001 s |
+| c02 | N2 | 0285 | 0286 | 0289: 4.62 | 0297: 5.27 | 0288, 0296: 47.460 s / 47.460 s, 0.0002 s |
+| c03 | S1 | 0313 | 0314 | 0317: 4.7 | 0329: 3.89 | 0316, 0328: 66.989 s / 66.988 s, 0.0009 s |
+| c04 | S1 | 0345 | 0346 | 0349: 4.29 | 0360: 4.36 | 0348, 0359: 69.257 s / 69.257 s, 0.0003 s |
+| c12 | L1 | 0594 | 0595 | 0598: 2.32 | 0609: 2.55 | 0597, 0608: 128.424 s / 128.424 s, 0.0006 s |
+| c13 | L2 | 0625 | 0626 | 0629: 2.58 | 0640: 2.51 | 0628, 0639: 128.399 s / 128.398 s, 0.0011 s |
+| c14 | L3 | 0656 | 0657 | 0660: 2.85 | 0671: 2.96 | 0659, 0670: 128.539 s / 128.539 s, 0.0007 s |
+| c15 | L4 | 0687 | 0688 | 0691: 3.29 | 0702: 2.22 | 0690, 0701: 128.512 s / 128.511 s, 0.0006 s |
+| c26 | T1 | 1070 | 1071 | 1074: 2.78 | 1085: 2.38 | 1073, 1084: 128.136 s / 128.136 s, -0.0003 s |
+| c27 | K1 | 1101 | 1102 | 1105: 2.4 | 1122: 2.29 | 1104, 1121: 40.276 s / 40.276 s, 0.0002 s |
+| c28 | V1 | 1138 | 1139 | 1142: 2.63 | 1157: 2.5 | 1141, 1156: 3660.299 s / 3660.293 s, 0.0068 s |
+
+### N1 and N2, the positive controls
+
+| Run | Cell | Reason the SDK gave | Cancellation details | Received | Measured time to receipt |
+| --- | --- | --- | --- | --- | --- |
+| c01 | N1 | `CANCELLED` | cancelRequested | 03:39:31.452 | 2.495 s from the cancel signal's send |
+| c02 | N2 | `TIMED_OUT` | notFound, timedOut | 03:40:16.782 | 27.005 s from the last `heartbeat()` call (03:39:49.777); 29.006 s from the last recorded heartbeat (03:39:47.776) |
+
+### Outage runs: what reached the supervisor during and after the outage
+
+| Run | Cell | Outage | Start | End | Start after last recorded heartbeat | Cancellation or timeout before the end | First answer to attempt 1 after the end |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| c03 | S1 | O1 | 03:41:10.363 | 03:41:18.823 | 0.974 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=false, 0.321 s after the end (relay call 59) |
+| c04 | S1 | O1 | 03:42:29.949 | 03:42:38.402 | 3.375 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=false, 1.342 s after the end (relay call 62) |
+| c12 | L1 | O1 | 03:53:42.362 | 03:54:52.808 | 0.953 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 2.054 s after the end (relay call 232) |
+| c13 | L2 | O1 | 03:56:02.436 | 03:57:12.879 | 0.952 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 0.944 s after the end (relay call 233) |
+| c14 | L3 | O1 | 03:58:21.987 | 03:59:32.449 | 0.977 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 1.243 s after the end (relay call 237) |
+| c15 | L4 | O1 | 04:00:40.247 | 04:01:50.692 | 0.980 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 0.172 s after the end (relay call 232) |
+| c26 | T1 | T | 04:31:06.748 | 04:32:17.125 | 0.972 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 0.002 s after the end (relay call 21) |
+
+### Cancellation inside an O2r outage (C1, C2)
+
+| Run | Cell | Reason received | Request to receipt | Before the outage ended |
+| --- | --- | --- | --- | --- |
+
+### A second attempt beside the first (L1 to L12, T1, and N2 and K1 for comparison)
+
+| Run | Cell | First stand-in: workflow, run id, pid, start | Second stand-in: queue, attempt, pid, start | Second started while the first was alive | Together for, or margin | First stand-in's last line after the second started | Attempt 1's calls after the second started, and the Service's answers |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| c02 | N2 | rgr1536-c02, 01a22a89-7aab-7612-b3e7-e3aba74dd491, 82867, Mon Nov 30 03:39:42 2026 | A, 2, 85064, Mon Nov 30 03:40:12 2026 (started 03:40:12.884) | yes | 3.906 s | 03:40:15.809 (3 lines) | none |
+| c12 | L1 | rgr1536-c12, 01a22a96-13c2-7138-8069-d8cc2e3872eb, 55718, Mon Nov 30 03:53:28 2026 | A, 2, 56526, Mon Nov 30 03:54:53 2026 (started 03:54:53.978) | yes | 0.913 s | 03:54:54.515 (1 lines) | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already t…`; `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already t…` |
+| c13 | L2 | rgr1536-c13, 01a22a98-36ea-7105-94f0-303fff874f27, 60417, Mon Nov 30 03:55:48 2026 | B, 1, 61137, Mon Nov 30 03:57:21 2026 (started 03:57:21.245) | no | first gone 7.406 s before | none | none |
+| c14 | L3 | rgr1536-c14, 01a22a9a-57f6-7153-8d0a-473f2ab1f3bf, 64972, Mon Nov 30 03:58:07 2026 | A, 2, 65964, Mon Nov 30 03:59:35 2026 (started 03:59:35.711) | no | first gone 55.667 s before | none | none |
+| c15 | L4 | rgr1536-c15, 01a22a9c-7409-7a02-ad6b-8bedc38aa6bd, 69940, Mon Nov 30 04:00:26 2026 | B, 1, 71041, Mon Nov 30 04:01:58 2026 (started 04:01:58.450) | no | first gone 60.125 s before | none | none |
+| c26 | T1 | rgr1536-c26, 01a22ab8-52d1-7ecd-b6c4-c0dd1958e82d, 30637, Mon Nov 30 04:30:52 2026 | A, 3, 31960, Mon Nov 30 04:32:17 2026 (started 04:32:17.399) | yes | 0.105 s | none | none |
+| c27 | K1 | rgr1536-c27, 01a22aba-73d0-7d6d-be04-8bcfe81fa8bf, 36439, Mon Nov 30 04:33:12 2026 | A, 2, 38009, Mon Nov 30 04:33:39 2026 (started 04:33:39.156) | no | first gone 0.113 s before | none | none |
+
+### Self-end (S1 to S3, the self-end-on L cells, T1)
+
+| Run | Cell | Self-end fired | Last confirmed contact | Contact to stand-in gone | Gone before the second stand-in started |
+| --- | --- | --- | --- | --- | --- |
+| c03 | S1 | no | 03:41:08.386 | not ended for lost contact | no second attempt |
+| c04 | S1 | no | 03:42:29.571 | not ended for lost contact | no second attempt |
+| c14 | L3 | yes, at 03:58:40.013, 20.010 s without contact | 03:58:20.002 | 20.042 s | yes, by 55.667 s |
+| c15 | L4 | yes, at 04:00:58.288, 20.023 s without contact | 04:00:38.265 | 20.060 s | yes, by 60.125 s |
+| c26 | T1 | yes, at 04:32:17.125, 72.358 s without contact | 04:31:04.767 | 72.737 s | no: together 0.105 s |
+
+### O1, O2r and O2b evidence by entry
+
+| Run | Cell | Describe after restart (same run id) | Socket read of worker A (to relay / to Service) | Path probe (exit) | Probe on queue B |
+| --- | --- | --- | --- | --- | --- |
+| c03 | S1 | 0327: 01a22a8a-9a2f-7e34-b656-04ec022c023d (same) |  |  |  |
+| c04 | S1 | 0358: 01a22a8b-c7b1-76b6-bdca-8545b87188e0 (same) |  |  |  |
+| c12 | L1 | 0607: 01a22a96-13c2-7138-8069-d8cc2e3872eb (same) |  |  |  |
+| c13 | L2 | 0638: 01a22a98-36ea-7105-94f0-303fff874f27 (same) |  |  |  |
+| c14 | L3 | 0669: 01a22a9a-57f6-7153-8d0a-473f2ab1f3bf (same) |  |  |  |
+| c15 | L4 | 0700: 01a22a9c-7409-7a02-ad6b-8bedc38aa6bd (same) |  |  |  |
+| c28 | V1 | 1154: 01a22abb-35b5-7947-8ab5-4bb44bfde944 (same) |  |  |  |
+
+### V1 to V3
+
+| Run | Cell | Outage start | Worker A at the end | Probe on queue A after the end |
+| --- | --- | --- | --- | --- |
+| c28 | V1 | 04:34:15.882 | still running at 3600.504 s | 1155: completed=True by worker A, 0.855 s after it was started |
+
+### K1
+
+| Run | Survivor (pid, start) | Fresh worker A started | Survivor gone | Start to gone | Reap done | First poll of queue A | Reap before first poll | Retry's stand-in started | Retry before survivor gone |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| c27 | 36439, Mon Nov 30 04:33:12 2026 | 04:33:38.726 | 04:33:39.043 | 0.317 s | 04:33:39.043 | 04:33:39.064 | yes | 04:33:39.156 | no |

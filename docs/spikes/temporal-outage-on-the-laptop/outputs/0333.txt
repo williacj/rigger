@@ -1,0 +1,2 @@
+ABOUTME: #1536 command-record entry 0333's output, masked as it was captured.
+{"wf":"rgr1536-c03","runId":"01a22a8a-9a2f-7e34-b656-04ec022c023d","status":"COMPLETED","start":"2026-11-30T03:40:56.239Z","close":"2026-11-30T03:42:03.193Z","historyLength":16,"pendingActivities":[]}

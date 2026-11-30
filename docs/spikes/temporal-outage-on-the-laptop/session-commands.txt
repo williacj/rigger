@@ -1,0 +1,69 @@
+ABOUTME: #1536's commands the recorder did not run, in order, each bounded by the command-record entries around it.
+Their millisecond times were never captured and cannot be recovered; the report lists this as a defect.
+
+Paths are as run. P is docs/spikes/temporal-outage-on-the-laptop/, S is spikes/1536-spike-engineer/, A is the archive.
+"Read" means the command printed its output to the maker only; no output of these commands is published.
+
+Before entry 0001 (2026-11-30T03:12:53.530Z)
+- gh issue view 1536 --comments; gh issue view 1536 --json title,body,comments,state > card1536.json; python3 printing it   (read the card)
+- gh api repos/williacj/rigger/issues/comments/{7264466817,7267110861,7267466229,7087640218}   (read the rulings)
+- git status; git log --oneline -3; awk over docs/host-bootstrap.md   (worktree state, rule text)
+- ls docs/spikes and its subdirectories; head .gitignore; sed over docs/spikes/temporal-dispatch-under-failure.md;
+  head of two earlier spikes' records; gh issue view 1474 and 1461; grep and head over the track's research notes   (reading)
+- test -e A; test -e S; test -e the suite-slot lock   (existence checks, three words of output)
+- chmod +x S/src/rec.sh   (same shell call as entry 0001, just before it)
+
+Between 0003 and 0004
+- rm P/outputs/0003.txt; printf '### 0003 note ...' >> P/command-record.txt   (withdrawal, accepted by the owner's ruling)
+Between 0004 and 0005
+- gh issue comment 1536 --body-file intent1.md   (1536#issuecomment-7267698539)
+Between 0005 and 0006
+- cat > S/package.json   (three-line package manifest)
+Between 0021 and 0023
+- cat A/out/0021.txt A/out/0020.txt; node -e rewriting S/state/service.json to add "run":"svc0"; cat >> A/session-commands.txt
+Between 0047 and 0048
+- ls, grep, tail and python3 over A/runs/d002/   (reading a dry run)
+- python3 editing S/src/relay.mjs and S/src/activities.mjs; perl editing S/src/run.mjs
+Between 0076 and 0077, and 0105 and 0106
+- python3 over A/runs/d003/ and A/runs/d004/ history; perl editing S/src/workflows.mjs
+Between 0134 and 0253 (after each dry run d005 to d009)
+- python3 S/src/brief.py A/runs/dNNN and grep over its output   (reading dry runs)
+- grep over A/runs/d006/relay.jsonl and worker-A.jsonl
+- for f in S/src/*: shasum; grep -n over S/src/*   (line numbers and hashes for the How-it-was-measured comment)
+- gh issue comment 1536 --body-file hiwm.md   (1536#issuecomment-7268077473); echo >> A/session-commands.txt
+Between 0253 and 1782 (during the counted batches)
+- tail and grep over A/batch.jsonl, repeatedly   (progress)
+- python3 reading A/out/0295.txt, A/out/1027.txt, A/out/1252.txt   (reading analysis output)
+- python3 and perl editing S/src/analyze.mjs, S/src/run.mjs, S/src/batch.mjs; chmod +x S/src/idcheck.sh
+- grep over A/runs/c21/, c28/, c29/, c30/ logs   (reading)
+- grep over docs/spec/requirements.md, docs/spec/decisions.md, ARCHITECTURE.md; head doc-references.json; ls docs/journal   (reading)
+- gh api repos/williacj/rigger/issues/comments/{7268077473,7267698539} --jq created_at   (posting times)
+Between 1788 and 1789
+- du, find and ls over P/; git count-objects -vH   (size of the published set)
+- python3 writing S/state/private-map.json
+Between 1797 and 1798
+- rm P/outputs/1795.txt; printf '### 1795 note ...' >> P/command-record.txt; echo >> A/session-commands.txt
+After 1802
+- cat >> P/command-record.txt (the 0002 and 1802 notes); perl editing that note
+- python3 reading P/runs/*/summary.json into A/index.md (the run index); python3 putting A/index.md and A/tables.md into the report and P/tables.md.txt
+- grep over P/runs and P/outputs for signal-refused and signal-skipped lines (none)
+- python3 editing doc-references.json; node scripts/doc-reference-check.mjs; perl editing the report's links
+- python3 -I S/src/headers.py P   (the last header pass, run outside the recorder so that no later output lacks a header)
+- node scripts/aboutme-header-check.mjs and the name scan of P, repeated by hand before commit
+- perl replacing a tool install prefix in entry 1801's command text with <tool-prefix>; printf of the 1801 note
+- gh issue comment 1536 --body-file intent2.txt   (stated intent for npm ci, 1536#issuecomment-7279880250; before entry 1805)
+- the suite-slot npm test run (exit 1: no node_modules in the worktree; output kept in A as npm-test-1.txt), escalated as ambiguous
+After 1805
+- python3 editing the report's install table; python3 -I S/src/headers.py P
+- the suite-slot npm test run; git add, git commit (the hook runs the suite); rm -rf node_modules in the worktree root, and a read showing it gone
+After the privacy check of 43092fd5
+- python3 masking entry 0002's controls and rewriting its note (originals copied to A as private item P35); python3 splitting two files into parts; python3 and git add editing the report
+- node over .githooks/refuse-private-content.mjs's rowsIn, rows C1 to C3 only, over the commit's files (C5 needs the private list, which the maker never opens)
+- git commit, refused by the hook: the suite failed for want of node_modules (removed after 43092fd5); entry 1806 ran npm ci again
+- git commit again with the hook; rm -rf node_modules in the worktree root, and a read showing it gone
+After 64a0875b
+- python3 withdrawing entries 0015, 1183 to 1784's lsof outputs from P/outputs as private item P36, quoting their data lines in the report, and adding a note to P/command-record.txt
+- node over .githooks/refuse-private-content.mjs's rowsIn, rows C1 to C3, over the commit's files; npm ci (recorded entry); git commit with the hook; rm -rf node_modules
+- git commit refused by the hook: one known flake (test/loop.test.mjs:5566 and test/verb-facts.test.mjs:220); rm -rf node_modules; entry 1808 read the load and ran npm ci; one retry of the commit on a quiet host
+After c4ddcd4e
+- git reset --soft 4330b4f2, so that the branch holds one commit whose history carries none of what the privacy re-check found; entry 1809 read the load and ran npm ci; git commit with the hook; rm -rf node_modules
