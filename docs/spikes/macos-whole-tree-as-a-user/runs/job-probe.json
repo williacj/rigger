@@ -1,0 +1,7 @@
+{
+ "run": "job-probe",
+ "files": {
+  "err.txt": "",
+  "out.txt": "{\"pid\":12244,\"ppidIsLaunchd\":true,\"ref\":12229,\"read\":[40,40],\"sameResourceCoalition\":false,\"sameJetsamCoalition\":false,\"responsibleIsSelf\":true,\"responsibleIsRef\":false,\"sameResponsibleAsRef\":false}\n"
+ }
+}
