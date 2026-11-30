@@ -1312,8 +1312,9 @@ This decision adds no requirement row.
 4. For each published release, this repository's release workflow opens one promotion card and one
    pull request:
    - the card is an issue carrying the `promotion` kind's label and the acceptance rule 6 names;
-   - the pull request comes from the branch the topic rule names for that card, and moves each pin
-     that is behind the tagged commit, and nothing else.
+   - the pull request comes from the branch the topic rule names for that card. It moves each pin
+     that is behind the tagged commit, and adds the card's journal entry the workflow generates. It
+     changes nothing else.
 
    The workflow opens neither where any of these holds:
    - no pin is behind the tagged commit;
@@ -1405,6 +1406,11 @@ change needed it, such as one to the lists' form ("The required check on the for
 back would run code older than `main` already runs, and the check could refuse the lists. Requiring
 `main` to reach the tagged commit keeps every move to a commit the default branch reaches (`D35`
 rule 6, Reversed by).
+
+Rule 4 lets the pull request carry one file beside the pins: the journal entry `AGENTS.md`,
+"Version control", requires of the work that produced it. Without it, no promotion pull request could
+satisfy both that rule and this one. The workflow generates the entry, and the owner reads it with
+the pins before marking.
 
 A published release adds to `D35` rule 6's trigger for the check's pin, and replaces none of it. A
 change to the check's code or to the lists' form still moves the pin in its own merge. Replacing

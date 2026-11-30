@@ -15,7 +15,7 @@ at `origin/main` `4330b4f25e93719aee116d23b04301c798b563a2`.
 | What makes a release published | `D36` rule 1 | the forge holds a release object for its tag, neither draft nor prerelease |
 | Whether the installed engine shares the boundary | `D36` rule 2, `D7` rule 1 | yes, promoted to the release's tagged commit; the owner reinstalls it |
 | How the boundary relates to `D35` rule 6's trigger | `D36` notes, `D35` rule 6 and notes | it adds to the trigger and replaces none of it |
-| The promotion card, its kind and its acceptance's author | `D36` rules 4 and 6 | one card per release, kind `promotion`, the owner its only judge and the author of its fixed acceptance |
+| The promotion card, its kind and its acceptance's author | `D36` rules 4 and 6 | one card per release, kind `promotion`, the owner its only judge and the author of its fixed acceptance; its pull request moves the pins that are behind and adds the journal entry the workflow generates, and nothing else |
 | The credential, and what reaches it | `D36` rule 7, `D35` rule 3 | a dedicated release App, its key in a `release` environment admitting only `v*` tags, reaching only one mint step |
 | Which commit the forge reads a release-triggered workflow from | `D36` notes | the release's tagged commit, citing GitHub's Workflows and Events pages |
 
