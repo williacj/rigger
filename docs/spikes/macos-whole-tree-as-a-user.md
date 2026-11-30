@@ -514,7 +514,7 @@ The other failures and departures:
    rigger-ae, 2026-11-29):
    - P1 holds the first command record, at mode 0700;
    - s002 started this record, carried s001 with the name as `<host>`, and showed the first record gone
-     from `spikes/`;
+     from the spike's gitignored working directory, which no clone holds;
    - later steps ran `uname -srvm`, and the runner masks the name in every output it writes
      (`docs/spikes/macos-whole-tree-as-a-user/source/src/mask.mjs`).
 2. **The owner's numeric uid was captured**, in Rigger's `lsof -u` argv in the process record, and in
@@ -617,7 +617,7 @@ transcript or log.
 |---|---|---|
 | launchd jobs `com.williacj.rigger.spike1501.<tag>`, made with `launchctl submit` in the user's GUI domain: one probe (s022), one per run of `job`, one per voided run of `job+coal`, and the two failed measurements | [1501#7267144462](https://github.com/williacj/rigger/issues/1501#issuecomment-7267144462), posted at 02:35:50Z (s021), before the first submission at 02:35:55Z (s022) | yes. Each was removed at its run's end and shown gone with `launchctl print` exiting 113. s032 removed the stopped chain's jobs |
 | launchd jobs with the same labels, loaded with `launchctl bootstrap` from a property list in the run's own directory, `KeepAlive` false: one per counted `job+coal` run, and s102 and s103 | [1501#7279628346](https://github.com/williacj/rigger/issues/1501#issuecomment-7279628346), posted at 13:17:24Z (s097), before the first bootstrap | yes. Each was removed with `launchctl bootout` at its run's end and shown gone with `launchctl print` exiting 113 |
-| the repository's locked development dependencies, installed with `npm ci` into this worktree's gitignored node_modules (s129), npm's cache in `spikes/`, so the commit hook's suite could load | [1501#7282034437](https://github.com/williacj/rigger/issues/1501#issuecomment-7282034437), posted at 14:51Z (s128), before s129 | no: node_modules stays in the worktree, gitignored, until the worktree is removed |
+| the repository's locked development dependencies, installed with `npm ci` into this worktree's gitignored node_modules (s129), npm's cache in the spike's gitignored working directory, so the commit hook's suite could load | [1501#7282034437](https://github.com/williacj/rigger/issues/1501#issuecomment-7282034437), posted at 14:51Z (s128), before s129 | no: node_modules stays in the worktree, gitignored, until the worktree is removed |
 
 `find ~/Library/LaunchAgents -name '*spike1501*'` printed nothing before and after each launchd series
 (s022, s082, s112, and each launchd series step). Nothing else was installed or configured. The
@@ -632,7 +632,7 @@ worktree rather than installing Rigger from npm.
 | the package-commit record under this worktree's src/ | written by the package's prepack | yes, within s004 and s099 |
 | `~/rigger-spike-archive/1501/` | the archive, mode 0700 | no: kept for the owner, as rigger-ae directed |
 | `~/Library/LaunchAgents` | nothing (see above) | — |
-| the default temporary directory | nothing: `go` pointed `TMPDIR`, npm's cache and clang's module cache into `spikes/`, and s112 found no file of those tools there newer than the spike's start | — |
+| the default temporary directory | nothing: `go` pointed `TMPDIR`, npm's cache and clang's module cache into the spike's gitignored working directory, and s112 found no file of those tools there newer than the spike's start | — |
 
 ### The process record, and processes not recorded at their start
 
