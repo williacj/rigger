@@ -14,8 +14,10 @@ The report is [`docs/spikes/temporal-service-on-the-mini.md`](../spikes/temporal
   - The heartbeat timeout was 20 s and the outages were 12 s. The SDK throttles heartbeats to 80 % of the timeout, which
     explains why only some stops trip it. That explanation is a premise, not a measurement.
   - E3's fencing of stale attempts is needed for maintenance, not only for host moves.
-- **The Service restarts in under a second once started.** A restart's real cost was about 2 s. An upgrade's two schema
-  steps cost no downtime on a small namespace.
+- **The Service restarts in under a second once started.** A restart's real cost was about 2 s.
+- **The upgrade measured less than it seemed to.** The schema steps ran before U1's workflows existed. So the spike saw
+  what an upgrade's binary swap costs, and nothing about what a migration does to workflows already in flight. That
+  measurement is owed to a later card.
 - **The Service's own prerequisites bit twice.**
   - The PostgreSQL visibility schema needs the `btree_gin` extension from `contrib`.
   - The Service rejects LibreSSL's default EC certificates: explicit curve parameters, and SHA-1 signatures.

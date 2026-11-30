@@ -6,9 +6,14 @@ restore by two methods, an upgrade with a schema change, and a restart, measured
 ## The answer
 
 Run on the mini with PostgreSQL 16 as its storage, the Temporal Service kept every workflow through a logical backup and
-restore (B1-L), a physical backup and restore (B1-C), an upgrade from v1.30.9 to v1.31.5 with both schema changes (U1), and
-a restart (R1). Each restored or restarted Service answered for every workflow by id, under the run id it had before, and
-listed every one. Every workflow then completed.
+restore (B1-L), a physical backup and restore (B1-C), and a restart (R1). It also kept every workflow through the binary
+swap of an upgrade from v1.30.9 to v1.31.5 (U1). Each restored or restarted Service answered for every workflow by id,
+under the run id it had before, and listed every one. Every workflow then completed.
+
+**U1 did not observe the schema migration with workflows present.** Both schema updates ran from 17:39:53.355 to
+17:39:54.638 (entries 0252 and 0253). U1's workflows were started after that, from 17:39:58.86 (entries 0261 to 0263).
+So whether a schema migration loses or disturbs workflows that exist while it runs was not measured. What U1 measured is
+the stop of v1.30.9 on the updated schema and the start of v1.31.5, with WA and WT in flight.
 
 The reboot (P1) and every launchd daemon item were not run. The owner ruled that this run takes no administrator step: no
 sudo, no launchd daemons, no firewall change and no reboot
@@ -20,7 +25,7 @@ What each case cost, measured on a namespace holding a few dozen workflows:
 | Case | Unavailable to the probe | What an in-flight card lost |
 |---|---|---|
 | R1, restart (10 s hold) | 12.241 s (entry 0149) | Nothing recorded. In the counted run the activity's first attempt survived. In the abandoned run 2 a second attempt started while the first ran. |
-| U1, v1.30.9 to v1.31.5 (10 s hold) | 12.538 s (entry 0270) | A second attempt of the in-flight activity started while the first attempt's agent was alive. |
+| U1, binary swap from v1.30.9 to v1.31.5 after both schema updates (10 s hold) | 12.538 s (entry 0270) | A second attempt of the in-flight activity started while the first attempt's agent was alive. The schema migration ran before the workflows existed, so its effect on them was not observed. |
 | B1-L, `pg_dump` and `pg_restore` | 5.176 s (entry 0191) | Every event recorded after the backup. WT's timer firing and completion were undone and done again. WA's first attempt was refused and a second started while the first attempt's agent was alive. |
 | B1-C, `pg_basebackup` | 3.777 s (entry 0232) | The same as B1-L. |
 | P1-plain, P1-auth | not run | not run (owner ruling above) |
@@ -114,24 +119,29 @@ The choices were posted before the first counted case:
 
 ## The cases
 
-The table gives each counted run's figures. Every time is UTC on 2026-11-30.
+The table gives each run's figures that reached its stop: the four counted runs and R1 run 2, abandoned at its last load reading. R1 run 1 was abandoned at its first reading and started no workflow. Every time is UTC on 2026-11-30. R1 run 2's figures come from its captures, which stay private item p7; only the values are quoted.
 
-| | R1 run 3 | U1 run 1 | B1-L run 1 | B1-C run 1 |
-|---|---|---|---|---|
-| Load before, laptop / mini | 9.50 (0136) / 1.41 (0137) | 2.49 (0250) / 1.77 (0251), then 2.49 (0256) / 1.95 (0257) | 5.48 (0167) / 1.82 (0168) | 2.76 (0209) / 1.98 (0210) |
-| Load after, laptop / mini | 5.60 (0161) / 1.85 (0162) | 2.34 (0282) / 1.84 (0283) | 1.93 (0203) / 1.49 (0204) | 2.16 (0244) / 1.79 (0245) |
-| Sleep check, laptop / mini | 0.001 / 0.001 s (0163) | 0.001 / 0.003 s (0284) | 0.002 / 0.002 s (0205) | 0.004 / 0.004 s (0246) |
-| CI jobs at start / overlapping | 0 (0135) / 0 (0159) | 0 (0249, 0255) / 0 (0280) | 0 (0166) / 0 (0201) | 0 (0208) / 0 (0242) |
-| WT `TimerStarted`, due | 17:20:18.939134, 45 s, due 17:21:03.939 (0144) | 17:39:59.238049, 45 s, due 17:40:44.238 (0264) | 17:23:44.433767, 40 s, due 17:24:24.433 (0175) | 17:31:51.673761, 40 s, due 17:32:31.673 (0217) |
-| Last ok before / first ok after | 17:20:59.130 / 17:21:11.371 (0149) | 17:40:40.375 / 17:40:52.913 (0270) | 17:24:45.646 / 17:24:50.822 (0191) | 17:32:54.080 / 17:32:57.857 (0232) |
-| Unavailable | 12.241 s | 12.538 s | 5.176 s | 3.777 s |
-| Start command to first ok (derived) | 0.824 s (0148 at 17:21:10.547) | 0.554 s (0269 at 17:40:52.359) | 0.529 s (0190 at 17:24:50.293) | 0.240 s (0231 at 17:32:57.617) |
-| Old Service exit, new Service start | 97477 out 17:21:00.437; 97805 in 17:21:10 | 98815 out 17:40:41.700; 99268 in 17:40:52 | 97805 out 17:24:47.101; 98313 in 17:24:50 | 98313 out 17:32:55.335; 98815 in 17:32:57 |
-| Worker pid and start, first / last reading | 89280, 17:07:36 (0138 / 0160) | 89280, 17:07:36 (0258 / 0281) | 89280, 17:07:36 (0169 / 0202) | 89280, 17:07:36 (0211 / 0243) |
+| | R1 run 2 (abandoned) | R1 run 3 | U1 run 1 | B1-L run 1 | B1-C run 1 |
+|---|---|---|---|---|---|
+| Load before, laptop / mini | 11.43 (0106) / 2.03 (0107) | 9.50 (0136) / 1.41 (0137) | 2.49 (0250) / 1.77 (0251), then 2.49 (0256) / 1.95 (0257) | 5.48 (0167) / 1.82 (0168) | 2.76 (0209) / 1.98 (0210) |
+| Load after, laptop / mini | 29.34 (0131), above 15, so the run was abandoned; the mini's end reading was never taken | 5.60 (0161) / 1.85 (0162) | 2.34 (0282) / 1.84 (0283) | 1.93 (0203) / 1.49 (0204) | 2.16 (0244) / 1.79 (0245) |
+| Sleep check, laptop / mini | not run: the run was abandoned before it | 0.001 / 0.001 s (0163) | 0.001 / 0.003 s (0284) | 0.002 / 0.002 s (0205) | 0.004 / 0.004 s (0246) |
+| CI jobs at start / overlapping | 0 (0105) / 0: the listing at 0129 failed, and its rerun at 0132 found only a skipped `nightly` job that never had a runner | 0 (0135) / 0 (0159) | 0 (0249, 0255) / 0 (0280) | 0 (0166) / 0 (0201) | 0 (0208) / 0 (0242) |
+| WT `TimerStarted`, due | 17:10:00.071716, 45 s, due 17:10:45.071 (0114) | 17:20:18.939134, 45 s, due 17:21:03.939 (0144) | 17:39:59.238049, 45 s, due 17:40:44.238 (0264) | 17:23:44.433767, 40 s, due 17:24:24.433 (0175) | 17:31:51.673761, 40 s, due 17:32:31.673 (0217) |
+| Last ok before / first ok after | 17:10:42.555 / 17:10:54.766 (0119) | 17:20:59.130 / 17:21:11.371 (0149) | 17:40:40.375 / 17:40:52.913 (0270) | 17:24:45.646 / 17:24:50.822 (0191) | 17:32:54.080 / 17:32:57.857 (0232) |
+| Unavailable | 12.211 s (0119) | 12.241 s | 12.538 s | 5.176 s | 3.777 s |
+| Start command to first ok (derived) | 0.971 s (0118 at 17:10:53.795) | 0.824 s (0148 at 17:21:10.547) | 0.554 s (0269 at 17:40:52.359) | 0.529 s (0190 at 17:24:50.293) | 0.240 s (0231 at 17:32:57.617) |
+| Old Service exit, new Service start | 97137 out 17:10:43.739 (0117); 97477 in 17:10:54 (0118) | 97477 out 17:21:00.437; 97805 in 17:21:10 | 98815 out 17:40:41.700; 99268 in 17:40:52 | 97805 out 17:24:47.101; 98313 in 17:24:50 | 98313 out 17:32:55.335; 98815 in 17:32:57 |
+| Worker pid and start, first / last reading | 89280, 17:07:36 (0108 / 0130) | 89280, 17:07:36 (0138 / 0160) | 89280, 17:07:36 (0258 / 0281) | 89280, 17:07:36 (0169 / 0202) | 89280, 17:07:36 (0211 / 0243) |
 
-In every run WT's timer fell inside the unavailable span. In B1 it fell between the backup's last command (0178 ended
-17:23:45.689; 0220 ended 17:31:53.017) and the restore's first (0185 at 17:24:47.626; 0227 at 17:32:55.834). Every load
-reading was at or below 15. No sleep was seen.
+WT's timer was due under two conditions, one per kind of case:
+
+- **R1 and U1 (both R1 runs, and U1 run 1).** The timer fell inside the unavailable span.
+- **B1.** The timer fell between the backup's last command (0178 ended 17:23:45.689; 0220 ended 17:31:53.017) and the
+  restore's first (0185 at 17:24:47.626; 0227 at 17:32:55.834). So it fired while the original Service still served,
+  before its stop, as the card's B1 setup asks. It did not fall inside B1's unavailable span.
+
+In the counted runs, every load reading was at or below 15, and no sleep was seen.
 
 ### R1, restart
 
@@ -283,8 +293,9 @@ quoted answer above carries no identity.
     start command to an answer.
   - Possibly its supervisor's attempt. Outages near the throttle window let the heartbeat timeout fire, and Temporal then
     starts a second attempt while the first agent runs. It happened in one restart of two.
-- **U1, upgrade.** The same as R1: 12.5 s here, and a second attempt in its one run. The schema steps cost no downtime on
-  a namespace this small.
+- **U1, upgrade.** For the binary swap, the same as R1: 12.5 s here, and a second attempt in its one run. The schema
+  steps ran before U1's workflows existed. So the spike measured no downtime from them, and observed nothing about what a
+  migration does to workflows in flight.
 - **B1-L and B1-C, restore.**
   - Everything after the backup. A workflow that finished after the backup is reopened at the backup's state and runs its
     remaining steps again.
@@ -305,11 +316,12 @@ restored every workflow. B1-C is preferred for three reasons:
 - **A path to a smaller loss window.** The physical method is the one that extends to WAL archiving and point-in-time
   recovery, which is the only way to shrink the window in which work after the backup is lost.
 
-The restore speeds measured here, 3.8 s against 5.2 s unavailable, are on databases of under 6 MB and do not decide it.
-That is judgment.
+The restore speeds measured here, 3.8 s against 5.2 s unavailable, do not decide it. The backups that produced them were
+small: a 5328298-byte compressed base archive (0220), and dumps of 67825 and 44321 bytes (0178). No database size was
+read. That is judgment.
 
-**Hosting: the mini can host the Service for E3, on two conditions.** A restart or a one-minor upgrade there costs seconds
-and keeps every workflow. Running the Service alongside the self-hosted runner's jobs was not measured: every case here
+**Hosting: the mini can host the Service for E3, on two conditions.** A restart, or an upgrade's binary swap, costs
+seconds there and kept every workflow. A schema migration with workflows present was not measured. Running the Service alongside the self-hosted runner's jobs was not measured: every case here
 ran with no CI job on the mini.
 
 1. **E3 must fence stale attempts before it relies on the Service.** In four of five runs a stop or restore produced a
@@ -443,7 +455,7 @@ ran with no CI job on the mini.
 | Run | Why | Private id |
 |---|---|---|
 | R1 run 1 | Abandoned at its first reading: laptop load 26.55 (entry 0102), before any workflow started | p6 |
-| R1 run 2 | Abandoned at its last reading: laptop load 29.34 at 17:16:03Z. Everything else in it ran, and its figures are quoted only where an item asks for every run | p7 |
+| R1 run 2 | Abandoned at its last reading: laptop load 29.34 at 17:16:03Z. Everything else in it ran, and its figures are in the cases table | p7 |
 
 The setup also failed three times before the cases, and none of these was a case run:
 
@@ -461,27 +473,68 @@ The setup also failed three times before the cases, and none of these was a case
   only the SSH alias.
   - Fixed: from entry 0088. The check was rerun with the Service up (0096).
   - Under the owner's ruling (relayed by rigger-ae), capture 0080 is kept unedited as private item p5.
-- **Earlier versions of five scripts were not kept.** `docs/spikes/temporal-service-on-the-mini/source/` holds the scripts as they last ran.
-  - `rec`: gained `TZ=UTC` from 0052, the mini host mask from 0088, and the mini-raw mode from 0032.
-  - `mask`: mini mode from 0042, resolved host from 0088.
-  - `make-certs`: named-curve keys from 0057, SHA-256 from 0065.
-  - `spawn`: its own session from 0061.
-  - `setup`: launchd steps removed before the first mini command.
-  - The earlier texts cannot be produced after the fact. They are listed under the standing rule at
-    [1453#7087640218](https://github.com/williacj/rigger/issues/1453#issuecomment-7087640218).
-- **Commands outside the recorder.**
-  - Before the record began (entry 0001), the spike read the repository: `ls`, `git status`, `grep`, `sed` and `wc` of
-    files in this worktree, and the card through the forge. The last are forge reads.
-  - Four later commands ran outside it, and are noted where they ran: 0010, 0021, 0028 and 0303. Two more are noted as
-    0030 and 0294.
-- **Process-record lines written late.**
-  - The exit lines for the two failed Service starts (96423 and 96495) were written after later mini entries, at their
-    first look.
-  - The tunnel loop's start (18567) was printed at spawn (capture 0060), but entered by hand before entry 0061, because
-    0060's recorder was stopped.
-  - The PostgreSQL server's own children, forked by the postmaster, are counted at each start ("postmaster children now:
-    5") but not recorded one by one.
-  - The SSH forward's remote side, started by `sshd` on the mini, is not recorded.
+- **Earlier versions of scripts were not kept.** `docs/spikes/temporal-service-on-the-mini/source/` holds each script as
+  it last ran. Every earlier version that ran, and the entries it ran in:
+
+  | Script | Earlier version, and the entries it ran in | What changed, and from which entry |
+  |---|---|---|
+  | `rec` | v1: 0002 to 0020. v2: 0022 to 0028. v3: 0029 to 0051. v4: 0052 to 0080 | Process-record ingestion and PostgreSQL's environment on the mini, from 0022. The `mini-raw` mode and the plain `mini` host label, from 0029. `TZ=UTC` on both hosts, from 0052. The SSH alias passed to the laptop-side mask, from 0081. Entry 0001 did not run through `rec`: it ran directly, and its record line was written by hand with the time `date -u` printed |
+  | `mask` (laptop, and its copy on the mini) | v1: 0002 to 0014, with the alias placeholder `<mini-ssh>`. v2: 0015 to 0041 on the laptop, and on the mini from its copy at 0034 to 0041 | The alias placeholder `<host>`, from 0015. The mini mode taken from the `mini` label, from 0042 (defect 1). The alias's resolved host name masked, from 0081 on the laptop and from 0089 on the mini (defect 2) |
+  | `outside-check` | v1: 0022, checking `~/.npm/_cacache` and printing "N matching". v2: 0023, an edit that broke its syntax, so it printed only the error | The changed-since counts and the `~/.npm`, `~/.pgpass` and `~/.psql_history` paths, from 0024 |
+  | `make-certs` | v1: 0017. v2: 0057 | Named-curve keys, from 0057. SHA-256 signatures, from 0065 |
+  | `spawn` | v1: 0060 | Its own session for the process and its masking process, from 0061 |
+  | `case` | v1: 0100 and 0104. v2: 0134 to 0207 | Stand-in run lengths of 150 s and 360 s, from 0134. U1's load readings before the schema step, from 0248 |
+  | `ci-jobs-span` | v1: 0129, which failed. v2: 0132 | Skipped jobs that never had a runner left out, from 0159 |
+  | `lstop` | v1: 0084, which matched the worker's self-record line and so refused to signal | Matching on the launcher's line only, from 0085 |
+  | `docs/spikes/temporal-service-on-the-mini/source/mini/run-temporal.sh` (mini) | v1: 0055 | `TZ=UTC`, from its copy at 0052, first run at 0059 |
+  | `docs/spikes/temporal-service-on-the-mini/source/app/worker.js` | v1: worker 81397, started at 0070 | Closing its connection and exiting after `run()` returns, from worker 89280 at 0095 |
+  | `docs/spikes/temporal-service-on-the-mini/source/app/common.js`, `docs/spikes/temporal-service-on-the-mini/source/app/activities.js`, `docs/spikes/temporal-service-on-the-mini/source/app/standin.js` | v1: loaded once, without running an activity, by 0020 | Logs written into the archive, before their first run at 0069 |
+
+  `setup` and every other script ran in a single version.
+
+  The earlier texts cannot be produced after the fact, so this is an unrecoverable gap, listed under the standing rule at
+  [1453#7087640218](https://github.com/williacj/rigger/issues/1453#issuecomment-7087640218). Its effect on evidence: for
+  each entry above, the command record holds the command but not the text of the script version it ran.
+- **Commands outside the recorder.** Besides the noted entries (0010, 0021, 0028, 0030, 0294 and 0303), the spike ran
+  these laptop commands outside the recorder, without a record of their exact text or time. None ran on the mini or
+  connected to it. This is an unrecoverable gap under the same standing rule.
+  - **Before entry 0001.** Reads of this worktree (`ls`, `git status`, `grep`, `sed`, `wc`), and forge reads of the cards
+    and comments.
+  - **Tests of the spike's own helpers.**
+    - bin/mask on sample lines, four times.
+    - bin/utcnow, bin/t and bin/probe-span on a scratch file.
+    - A `perl` clock test.
+    - bin/state twice: once refused for permissions, and once printing the laptop's load.
+    - `bash -n` syntax checks.
+  - **Reads of local tools and files.**
+    - `which jq python3`, `python3 --version`, `which temporal node`, `node --version`, and the CLI's `--help` (noted as
+      0021).
+    - Reads of the downloaded Temporal source with `sed` and `grep`, and of the fetched upgrade page.
+    - `ssh -G` of the alias, which reads the local SSH configuration only.
+  - **Lookups of the spike's own processes.** `ps` of the tunnel loop 18567 and its SSH 18605, after the task that started
+    them was stopped.
+  - **Waits.** Background loops of bin/ci-check, which are forge reads; the first is noted as 0030. `sysctl -n
+    vm.loadavg` loops before commit retries.
+  - **After the window.**
+    - Reads of the archive and the published set with `cat`, `grep`, `awk` and `jq`.
+    - The scripts that built the published set.
+    - `npm ci`, `npm test` through the suite slot, `git` and `gh pr` commands, and `shasum` checks.
+- **Process-record lines written late, or not written.**
+  - **Exit lines.** The exit lines for the two failed Service starts (96423 and 96495) were written after later mini
+    entries, at their first look.
+  - **The probe's self-record.** Probe 81264's self-record (start 17:04:30.766) was written at 17:04:31.002, after entry
+    0070 began at 17:04:30.970. Its launcher's line, written at 17:04:30.866 during entry 0069, was on time.
+  - **The tunnel loop.** The tunnel loop's start (18567) was printed at spawn (capture 0060), but entered by hand before
+    entry 0061, because 0060's recorder was stopped.
+  - **`spawn`'s masking processes.** For each process `spawn` started (the tunnel loops, the probes, the workers and the
+    laptop's `caffeinate`), `spawn` also started a long-running masking process through process substitution, which wrote
+    that process's output into its log. None of these masking processes is in the process record.
+  - **PostgreSQL's children.** The PostgreSQL server's own children, forked by the postmaster, are counted at each start
+    ("postmaster children now: 5") but not recorded one by one.
+  - **The SSH forward's remote side.** It was started by `sshd` on the mini and is not recorded.
+
+  These cannot be recorded after the fact, so this is an unrecoverable gap under the same standing rule. The process
+  record's claim covers the lines it holds. It does not cover these.
 
 ## Items unmet
 
@@ -503,9 +556,9 @@ The setup also failed three times before the cases, and none of these was a case
 | p2 | 4 |
 | p3 | 7, 42 |
 | p4 | none; setup |
-| p5 | 9 (superseded by entry 0096) |
+| p5 | none (entry 0096 supersedes it for item 9) |
 | p6 | 37 |
-| p7 | 12, 29, 30, 37 |
-| p8 | 40, 47 |
+| p7 | 12, 13, 22, 29, 30, 37 |
+| p8 | 40 |
 
 No file in the archive was found to be an agent session's transcript or log, so rule 7 set none aside.
