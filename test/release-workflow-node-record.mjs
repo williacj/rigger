@@ -1,6 +1,6 @@
 // ABOUTME: Loaded by the release workflow tests' stand-in `node` before a step's program, it records
-// each module the program loads from a file, each network request and each process it starts, and
-// refuses the last two, so a test reads what an inline program did. With no record path it does nothing.
+// each module the program loads from a file, each network request, process and evaluation of text it
+// makes, and refuses the last three, so a test reads what an inline program did. With no record path it does nothing.
 
 import { appendFileSync } from 'node:fs';
 import Module, { register, syncBuiltinESMExports } from 'node:module';
@@ -38,6 +38,11 @@ if (log) {
   for (const [module, names] of [[net, ['connect', 'createConnection']], [tls, ['connect']]]) {
     for (const name of names) module[name] = (...args) => refuse('a connection', JSON.stringify(args[0]));
   }
+  // Text evaluated as code, by the routes a program reaches it: `eval`, and the `vm` module.
+  const vm = process.getBuiltinModule('node:vm');
+  globalThis.eval = (text) => refuse('evaluated text', String(text).slice(0, 120));
+  for (const name of ['runInThisContext', 'runInNewContext', 'runInContext', 'compileFunction']) vm[name] = () => refuse('evaluated text', `vm.${name}`);
+  vm.Script = function refusedScript() { refuse('evaluated text', 'vm.Script'); };
   // Processes.
   for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) {
     childProcess[name] = (...args) => refuse('a process', String(args[0]));

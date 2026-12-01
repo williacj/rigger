@@ -86,7 +86,10 @@ function systemMirror() {
         if (!held.isFile() || (held.mode & 0o111) === 0) continue;
       } catch { continue; }
       real.set(name, path);
-      writeFileSync(join(directory, name), `#!/bin/sh\n{ printf '%s\\0' '${path}' "$@"; printf '\\036'; } >> "$RELEASE_EXEC_LOG"\nexec '${path}' "$@"\n`);
+      // Each process records into a file of its own, so records of processes running at once never
+      // interleave. The harness's own stand-ins keep their own commands out of the trace a step's bash
+      // exports, and turn it back on for the program they run, so its children are traced too.
+      writeFileSync(join(directory, name), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' '${path}' "$@"; printf '\\036'; } >> "$RELEASE_EXEC_LOG/$$"\n[ -z "$traced" ] || set -x\nexec '${path}' "$@"\n`);
       chmodSync(join(directory, name), 0o755);
     }
   }
@@ -351,20 +354,22 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
   const refusedLog = join(records, 'refused-network');
   writeFileSync(refusedLog, '');
   for (const name of ['gh', 'wget']) {
-    writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "$0 $*" >> '${refusedLog}'\nexit 1\n`);
+    writeFileSync(join(bin, name), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\nprintf '%s\\n' "$0 $*" >> '${refusedLog}'\nexit 1\n`);
     chmodSync(join(bin, name), 0o755);
   }
   const system = systemMirror();
+  const realGit = found('git');
   const execLog = join(records, 'executed');
-  writeFileSync(execLog, '');
+  mkdirSync(execLog);
+  const execRecords = () => readdirSync(execLog).flatMap((name) => readFileSync(join(execLog, name), 'utf8').split('\x1e').filter(Boolean));
   const workspace = join(runner, 'workspace');
   mkdirSync(workspace, { recursive: true });
   // git and node, each recording its command line before it runs.
   const gitLog = join(records, 'git-commands');
   const nodeLog = join(records, 'node-commands');
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${gitLog}'\nexec '${found('git')}' "$@"\n`);
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\nprintf '%s\\n' "$*" >> '${gitLog}'\n[ -z "$traced" ] || set -x\nexec '${found('git')}' "$@"\n`);
   const nodeRecord = join(records, 'node-record');
-  writeFileSync(join(bin, 'node'), `#!/bin/sh\n{ printf '%s\\0' "$@"; printf '\\036'; } >> '${nodeLog}'\nRELEASE_NODE_RECORD='${nodeRecord}' exec '${process.execPath}' --import '${NODE_RECORD}' "$@"\n`);
+  writeFileSync(join(bin, 'node'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' "$@"; printf '\\036'; } >> '${nodeLog}'\n[ -z "$traced" ] || set -x\nRELEASE_NODE_RECORD='${nodeRecord}' exec '${process.execPath}' --import '${NODE_RECORD}' "$@"\n`);
   for (const program of ['git', 'node']) chmodSync(join(bin, program), 0o755);
   for (const log of [gitLog, nodeLog, nodeRecord]) writeFileSync(log, '');
   const gitTrace = join(records, 'git-trace');
@@ -404,7 +409,7 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
       // each trace record opens a line with the unit separator, and every other line is stderr.
       const recording = [
         `exec 2>>'${files.xtrace}'`, "PS4=$'\\x1f '",
-        `trap "declare -F >> '${files.functions}'" EXIT`, 'set -x', '',
+        `trap "declare -F >> '${files.functions}'" EXIT`, 'set -x', 'export PS4 SHELLOPTS', '',
       ].join('\n');
       writeFileSync(script, `${recording}${substitute(step.run, context)}`);
       const commands = readFileSync(gitLog, 'utf8').length;
@@ -447,7 +452,19 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
         requests: requests.map((call) => ({ method: call.method, path: call.path, route: call.route })),
         moved,
         writes: [...requests.filter((call) => call.method !== 'GET').map((call) => call.route), ...moved.map((ref) => `push ${ref}`)],
-        executed: traced.split(/(?:^|\n)\x1f+ /).slice(1).map(commandWords),
+        // Each traced command, in order, with the PATH it ran under: bash before 4 cuts a long PS4,
+        // so the PATH is followed through the assignments the trace shows. A child bash traces into
+        // the same file.
+        executed: (() => {
+          let current = path.join(':');
+          return traced.split(/(?:^|\n)\x1f+ /).slice(1).map((raw) => {
+            const words = commandWords(raw);
+            const assigned = (raw.match(/(?:^|\s)(?:export\s+)?PATH=('[^']*'|\S*)/) ?? [])[1]?.replace(/^'|'$/g, '');
+            const ran = assigned !== undefined && words.length > 0 && !/^(?:export|declare|readonly|local)$/.test(words[0]) ? assigned : current;
+            if (assigned !== undefined && (words.length === 0 || /^(?:export|declare|readonly|local)$/.test(words[0]))) current = assigned;
+            return { path: ran, raw, words };
+          });
+        })(),
         functions: readFileSync(files.functions, 'utf8').split('\n').map((line) => line.split(' ').at(-1)).filter(Boolean),
         path,
         executables: executablesUnder(runner, (relative) => /^(?:records|bin)\//.test(relative) || /^step-\d+\.sh$/.test(relative)),
@@ -481,27 +498,42 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
         let real;
         try { real = realpathSync(path); } catch { return false; }
         if (real.startsWith(`${realpathSync(bin)}/`)) return true;
+        // The programs the stand-ins for `node` and `git` run, which stand for the image's own.
+        if ([process.execPath, realGit].some((program) => realpathSync(program) === real)) return true;
         if (real.startsWith(`${realpathSync(system.directory)}/`)) return system.real.has(real.slice(realpathSync(system.directory).length + 1));
         return SYSTEM_DIRECTORIES.some((directory) => existsSync(directory) && real.startsWith(`${realpathSync(directory)}/`));
       };
       // What bash ran: a builtin, keyword or function of the step's own, or a program whose resolved
       // path is the runner image's, whatever name or path the step called it by.
+      const interpreterPath = (arg) => arg.startsWith('/') && INTERPRETERS.test(arg.split('/').at(-1)) && existsSync(arg);
       for (const step of steps.filter((each) => each.executed)) {
         const own = new Set(step.functions);
-        for (const words of step.executed) {
+        for (const { path: traced, raw, words } of step.executed) {
+          // Pointing a shell at a file to run before its commands.
+          if (/(?:^|\s)(?:export\s+)?(?:BASH_ENV|ENV)=/.test(raw)) found.push(`${step.name}: set ${raw.slice(0, 120)}`);
           if (words.length === 0) continue;
           let [word, ...rest] = words;
           if (word === 'command') {
-            if (/^-[vV]$/.test(rest[0] ?? '')) continue;
+            while (/^-[pvV]+$/.test(rest[0] ?? '')) {
+              if (/[vV]/.test(rest[0])) { word = null; break; }
+              rest = rest.slice(1);
+            }
+            if (word === null) continue;
             [word, ...rest] = rest;
             if (word === undefined) continue;
           }
           if (word === 'exec' && rest.length === 0) continue;
           if (word === 'exec') [word, ...rest] = rest;
+          // `hash -p` binds a name to any file; a trap's action is text the shell runs.
+          if (word === 'hash' && rest.some((arg) => /^-\w*p/.test(arg))) { found.push(`${step.name}: ran hash ${rest.join(' ')}`); continue; }
+          if (word === 'trap' && rest[0] !== undefined && !/^-[lp]$/.test(rest[0]) && !inline.some((text) => text.includes(rest[0]))) { found.push(`${step.name}: trap ${rest[0].slice(0, 80)}`); continue; }
+          if (rest.some(interpreterPath)) found.push(`${step.name}: ${word} starts ${rest.find(interpreterPath)}`);
           if (shellWords().has(word) || own.has(word) || ['((', '[['].includes(word)) continue;
+          // A name resolves against the PATH the command ran under, as bash resolved it.
+          const searched = traced ? traced.split(':') : step.path;
           const resolved = word.includes('/')
             ? resolvePath(workspace, word)
-            : step.path.map((directory) => join(directory, word)).find((candidate) => existsSync(candidate));
+            : searched.map((directory) => join(directory, word)).find((candidate) => existsSync(candidate));
           if (!resolved || !fromImage(resolved)) found.push(`${step.name}: ran ${word}`);
         }
         // An executable file the run made: something it could run by its path, whatever started it.
@@ -509,11 +541,14 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
       }
       // Every program the image's directories supplied: an interpreter runs only inline text the
       // workflow file holds, never a file and never its standard input.
-      for (const record of readFileSync(execLog, 'utf8').split('\x1e').filter(Boolean)) {
+      for (const record of execRecords()) {
         const [program, ...args] = record.split('\0').slice(0, -1);
         const name = program.split('/').at(-1);
+        // A program the image supplies that starts an interpreter by its path, past the PATH stand-ins.
+        if (args.some(interpreterPath)) found.push(`${program} starts ${args.find(interpreterPath)}`);
         if (!INTERPRETERS.test(name)) continue;
-        const at = args.findIndex((arg) => /^(?:-c|-e|-E|--command|--eval)$/.test(arg));
+        // The inline flag, alone or last in a cluster: `-c`, `-ec`, `-e`, `-pe`, `--command`, `--eval`.
+        const at = args.findIndex((arg) => /^(?:-[A-Za-z]*[cCeE]|--command|--eval)$/.test(arg));
         // awk's program is its first operand, after the options and the values `-v` and `-F` take.
         const awkProgram = () => {
           for (let index = 0; index < args.length; index += 1) {
@@ -531,7 +566,7 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
       // node runs only program text the workflow file holds, given inline, and loads nothing beside it.
       for (const record of readFileSync(nodeLog, 'utf8').split('\x1e').filter(Boolean)) {
         const args = record.split('\0').slice(0, -1);
-        const at = args.findIndex((arg) => /^(?:-e|--eval|-p|--print)(?:=|$)/.test(arg));
+        const at = args.findIndex((arg) => /^(?:-[A-Za-z]*[ep]|--eval|--print)(?:=|$)/.test(arg));
         const program = at === -1 ? null : args[at].includes('=') ? args[at].slice(args[at].indexOf('=') + 1) : args[at + 1];
         const asks = args.length > 0 && args.every((arg) => /^(?:--version|-v|--help|-h)$/.test(arg));
         const loads = args.some((arg) => /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)/.test(arg));
@@ -556,12 +591,12 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
       const refused = readFileSync(refusedLog, 'utf8').split('\n').filter(Boolean).map((line) => ({ kind: 'refused', detail: line }));
       const clients = [];
       for (const step of steps.filter((each) => each.executed)) {
-        for (const [word] of step.executed) {
+        for (const { words: [word] } of step.executed) {
           if (!word?.includes('/') || !NETWORK_CLIENTS.test(word.split('/').at(-1))) continue;
           clients.push({ kind: 'client', detail: `${step.name}: ${word}` });
         }
       }
-      for (const record of readFileSync(execLog, 'utf8').split('\x1e').filter(Boolean)) {
+      for (const record of execRecords()) {
         const [program] = record.split('\0');
         if (NETWORK_CLIENTS.test(program.split('/').at(-1))) clients.push({ kind: 'client', detail: program });
       }

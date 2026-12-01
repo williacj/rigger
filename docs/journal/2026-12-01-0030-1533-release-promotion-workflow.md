@@ -20,17 +20,24 @@ image.
 The workflow reads two things from files on `main` and runs neither file:
 - **The topic rule.** It parses the default export's object literal, with comments, strings,
   templates and regular expressions read as such. The rule is the string literal held by that
-  object's one `worktrees.topic` property, in any of the language's quotes and escapes. The run
-  fails, naming `rigger.config.mjs`, if any of these holds:
+  object's one `worktrees.topic` property, in any of the language's quotes and escapes, with keys
+  compared as their values. The run fails, naming `rigger.config.mjs`, if any of these holds:
+  - there is not exactly one default export;
+  - anything follows the object literal but `;`;
   - there is not exactly one such property;
   - the value is computed or a template holding `${`;
-  - the object holds a spread that could override it.
+  - the object holds a spread or a key the reader cannot name.
 
   Round 3's architect found that the earlier reader took the first `worktrees` in the raw text,
   so a comment could name the branch.
 - **Each pin.** The pin is the key's line in the pin file's top-level `env:` mapping, and only
-  there. A comment, a job's env or a script naming the key is not the pin, and anything but exactly
-  one such line fails the run, naming the file.
+  there. A comment, a job's env or a script naming the key is not the pin. The run fails, naming the
+  file, on anything but exactly one such line, on a key in quotes, on a quoted scalar that runs onto
+  a later line, and on a pin value that runs onto one.
+
+Round 4's independent attack found these readers misread a config or pin file in ways these rules
+now refuse, such as an escaped duplicate key, an expression after the object, or a decoy inside a
+multi-line string.
 
 ## What the trial repository showed
 
@@ -38,7 +45,16 @@ The trial ran in `williacj/rigger-release-trial`, a private repository made for 
 actions were posted on the card before its first write there. Each release ran this card's workflow
 file as its tagged commit held it.
 
-- **Round 3, on the workflow at this card's head.** `v0.6.0` and `v0.7.0` hold blob `103406a2`,
+- **Round 4, on the workflow at this card's head.** `v0.10.0` and `v0.11.0` hold blob `9daaee7b`. It
+  reads the topic rule as the config's exported value and each pin from its file's top-level
+  `env:`. The trial's `main` carries a comment naming another rule before the real one, and a
+  comment naming `RIGGER_COMMIT` beside the stand-in's pin. Publishing `v0.10.0` started two runs.
+  The `released` run opened card #19 and pull request #20 from `trial-19`, moving the real pin and
+  leaving the decoy comment as it was. The `published` run opened nothing. The `v0.11.0`
+  prerelease's run opened nothing, and editing it into a release opened card #21 with pull request
+  #22 from `trial-21`. `v0.8.0` and `v0.9.0` ran a copy a local probe had altered by one line, as
+  the card's correction says, and are not cited.
+- **Round 3, on the workflow before that.** `v0.6.0` and `v0.7.0` hold blob `103406a2`,
   which finds a release's pull requests by the release and its card. The trial's `main` writes its
   rule in double quotes. Publishing `v0.6.0` started two runs. The `released` run opened card #11
   and pull request #12 from `trial-11`. The `published` run found #12 through the newest-first
@@ -57,11 +73,12 @@ file as its tagged commit held it.
   copy lacked the line printing the activity type.
 - **The Actions event policy.** The trial repository held no Actions event policy of its own when
   the real runs started. `GET repos/williacj/rigger-release-trial/actions/policies` answered
-  `{"total_count":0,"policies":[]}` before `v0.1.0`'s, `v0.3.0`'s, `v0.4.0`'s and `v0.6.0`'s runs. The
+  `{"total_count":0,"policies":[]}` before `v0.1.0`'s, `v0.3.0`'s, `v0.4.0`'s, `v0.6.0`'s and
+  `v0.10.0`'s runs. The
   repository is private. Its organization's and enterprise's policies were not read.
 - **The observer.** A workflow on `pull_request_target` started a run on each promotion pull
   request. Its first run, on #2, failed in its shell because YAML cut its `run:` line at ` #`. The
-  trial's `main` then quoted that line, and every later run passed, including those on #12 and #14.
+  trial's `main` then quoted that line, and every later run passed, including those on #20 and #22.
 
 The card's comments hold the run links and each pull request's record.
 
@@ -177,6 +194,17 @@ How each fact is observed:
   records its command line and runs the real program. A program is the image's when its resolved
   path is in one of those directories, whatever name or path the step called it by. Round 3's
   judges found the earlier hand-made list of names refused `/bin/mkdir` and `sort`.
+- **What bash runs.** The trace follows `PATH` through the assignments it shows. It is exported to
+  any child bash, so a script a child bash sources is traced too. Each of these counts as running
+  outside code:
+  - `hash -p`;
+  - a trap whose action the workflow file does not hold;
+  - setting `BASH_ENV` or `ENV`;
+  - any program given an interpreter's path as an argument, such as `find -exec /bin/sh` or
+    `xargs /bin/sh`.
+
+  `node`'s `eval` and `vm` are refused and recorded. Each process writes its command line to a
+  record of its own, so records never interleave.
 - **What a program starts.** Children are recorded in three ways:
   - through the same stand-ins, when the child is found on PATH, such as the `sh` in
     `awk 'BEGIN { system("sh " f) }'`;
@@ -201,10 +229,14 @@ Limits that remain:
 - **Other encodings.** A credential in an encoding outside those scanned would go unseen.
 - **Code inside `node`.** A program that evaluates text inside `node` itself, through `eval`,
   `Function` or `vm`, is not recorded.
-- **Children by path.** A program a launcher starts by its absolute path, such as the `/bin/sh` that
-  `awk`'s `system()` starts, is not recorded itself. What that child runs by PATH is recorded, and a
-  file it runs by its path must have been made executable, which is recorded. Text that child runs
-  inline, such as `system("sh -c 'true'")`, is not recorded.
+- **Code inside an inline program.** Inline code in an interpreter the image supplies can start a
+  shell by its absolute path and hand it a file or text through the environment, such as
+  `awk 'BEGIN { system(". " ENVIRON["F"]) }'` or `perl -e 'system("/bin/sh", $ENV{F})'`. The shell
+  it starts is not recorded, and so neither is what it runs. Only tracing every exec at the kernel
+  would see it, which no supported host here offers without privilege. The same holds for
+  `new Function` inside `node`.
+- **A child that is not bash.** A child shell that is not bash, such as `dash`, Ubuntu's `/bin/sh`,
+  does not take the exported trace. What it runs by PATH is still recorded.
 - **Other network programs.** A system program that opens a socket but is outside the client list
   is not recorded as a request.
 - **Classes are lists.** Which programs count as interpreters, and which as network clients, is a
