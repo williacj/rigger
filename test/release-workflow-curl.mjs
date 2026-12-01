@@ -13,6 +13,9 @@ import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { join } from 'node:path';
 
+/** The creation time the forge gives its `number`th issue or pull request: one second apart, in order. */
+export const createdAt = (number) => new Date(Date.UTC(2026, 10, 1) + number * 1000).toISOString().replace('.000', '');
+
 /** Answers one run of the stand-in `curl` with `args`, from and into the state at `statePath`. */
 export function main(statePath, args) {
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
@@ -26,8 +29,11 @@ export function main(statePath, args) {
   const headers = {};
   // Each option in its short, long, attached and `=` spellings; a cluster of short flags; and the
   // flags that change nothing here (`-L`, `--retry`). Any other argument is refused.
-  const LONG = { '--request': '-X', '--header': '-H', '--output': '-o', '--write-out': '-w', '--data': '-d', '--data-raw': '-d', '--data-binary': '-d', '--retry': 'retry', '--max-time': 'retry', '--connect-timeout': 'retry' };
-  const FLAGS = { '--silent': 's', '--show-error': 'S', '--fail': 'f', '--fail-with-body': 'f', '--location': 'L' };
+  const LONG = {
+    '--request': '-X', '--header': '-H', '--output': '-o', '--write-out': '-w', '--data': '-d', '--data-raw': '-d', '--data-binary': '-d',
+    '--url': 'url', '--user-agent': 'retry', '-A': 'retry', '--retry': 'retry', '--max-time': 'retry', '--connect-timeout': 'retry',
+  };
+  const FLAGS = { '--silent': 's', '--show-error': 'S', '--fail': 'f', '--fail-with-body': 'f', '--location': 'L', '--no-progress-meter': 's' };
   for (let at = 0; at < args.length; at += 1) {
     let word = args[at];
     let value = null;
@@ -35,6 +41,12 @@ export function main(statePath, args) {
     if (equals) [, word, value] = equals;
     if (FLAGS[word]) word = `-${FLAGS[word]}`;
     if (LONG[word]) word = LONG[word];
+    // A cluster of flags may end in one option that takes a value: `-sSo FILE`.
+    const cluster = /^-([sSfL]+)([XHowdA])$/.exec(word);
+    if (cluster) {
+      fail ||= cluster[1].includes('f');
+      word = cluster[2] === 'A' ? 'retry' : `-${cluster[2]}`;
+    }
     const attached = /^-([XHowd])(.+)$/s.exec(word);
     if (attached) [, word, value] = [null, `-${attached[1]}`, attached[2]];
     const take = () => value ?? args[(at += 1)];
@@ -43,6 +55,7 @@ export function main(statePath, args) {
     else if (word === '-w') format = take();
     else if (word === '-X') method = take().toUpperCase();
     else if (word === 'retry') take();
+    else if (word === 'url') url = take();
     else if (word === '-H') {
       const header = take();
       headers[header.slice(0, header.indexOf(':')).toLowerCase()] = header.slice(header.indexOf(':') + 1).trim();
@@ -56,10 +69,14 @@ export function main(statePath, args) {
     }
   }
   method ??= data === null ? 'GET' : 'POST';
-  if (!url?.startsWith(`${state.api}/`)) {
-    process.stderr.write(`the stand-in curl does not model the URL ${url}\n`);
+  /** Records a request this stand-in refuses to answer, so a test sees every request a step made. */
+  const unanswered = (why) => {
+    state.calls.push({ route: null, method, path: url, authorization: headers.authorization ?? null, body: data });
+    writeFileSync(statePath, JSON.stringify(state));
+    process.stderr.write(`the stand-in curl does not model ${why}\n`);
     process.exit(2);
-  }
+  };
+  if (!url?.startsWith(`${state.api}/`)) unanswered(`the URL ${url}`);
   const address = new URL(url);
   const path = address.pathname;
   const query = Object.fromEntries(address.searchParams);
@@ -95,19 +112,26 @@ export function main(statePath, args) {
       const per = Number(query.per_page ?? 30);
       const page = Number(query.page ?? 1);
       const labelled = state.issues.filter((issue) => (query.labels ?? '').split(',').every((name) => name === '' || issue.labels.some((label) => label.name === name)));
-      const listed = labelled.filter((issue) => (query.state ?? 'open') === 'all' || issue.state === (query.state ?? 'open')).sort((a, b) => b.number - a.number);
+      const listed = labelled.filter((issue) => (query.state ?? 'open') === 'all' || issue.state === (query.state ?? 'open')).sort((a, b) => b.number - a.number)
+        .map((issue) => ({ created_at: createdAt(issue.number), ...issue }));
       return ['cards', { status: 200, json: listed.slice((page - 1) * per, page * per) }];
     }
     // "Create an issue": 201 with the issue.
     if (method === 'POST' && path === `${repo}/issues`) {
-      const issue = { number: state.next, title: body.title, body: body.body, state: 'open', labels: (body.labels ?? []).map((name) => ({ name })) };
+      const issue = { number: state.next, title: body.title, body: body.body, state: 'open', labels: (body.labels ?? []).map((name) => ({ name })), created_at: createdAt(state.next) };
       return ['card', { status: 201, json: issue }, () => { state.next += 1; state.issues.push(issue); }];
     }
-    // "List pull requests": `head` filters by `user:ref-name`.
+    // "List pull requests": `head` filters by `user:ref-name`; `sort=created`, the default, orders by
+    // creation, and `direction` defaults to `desc` for it; `per_page` and `page` page the result.
     if (method === 'GET' && path === `${repo}/pulls`) {
       const [, ref] = (query.head ?? '').split(':');
+      const per = Number(query.per_page ?? 30);
+      const page = Number(query.page ?? 1);
       const listed = state.pulls.filter((pull) => (query.state ?? 'open') === 'all' || pull.state === (query.state ?? 'open')).filter((pull) => !query.head || pull.head.ref === ref);
-      return ['pulls', { status: 200, json: listed }];
+      const ordered = [...listed].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.number - b.number));
+      if (query.sort && query.sort !== 'created') throw new Error(`the stand-in curl does not model sort=${query.sort}`);
+      if ((query.direction ?? 'desc') === 'desc') ordered.reverse();
+      return ['pulls', { status: 200, json: ordered.slice((page - 1) * per, page * per) }];
     }
     // "Create a pull request": 422 where the head branch does not exist, or an open pull request
     // already has that head and base.
@@ -115,17 +139,14 @@ export function main(statePath, args) {
       const held = spawnSync('git', ['-C', state.bare, 'rev-parse', '--verify', '--quiet', `refs/heads/${body.head}`], { encoding: 'utf8', env: gitEnvironment() });
       if (held.status !== 0) return ['pull', { status: 422, json: { message: 'Validation Failed', errors: [{ field: 'head', code: 'invalid' }] } }];
       if (state.pulls.some((pull) => pull.state === 'open' && pull.head.ref === body.head && pull.base.ref === body.base)) return ['pull', { status: 422, json: { message: 'Validation Failed', errors: [{ message: `A pull request already exists for ${body.head}.` }] } }];
-      const pull = { number: state.next, title: body.title, body: body.body, state: 'open', merged_at: null, auto_merge: null, head: { ref: body.head, sha: held.stdout.trim() }, base: { ref: body.base } };
+      const pull = { number: state.next, title: body.title, body: body.body, state: 'open', merged_at: null, auto_merge: null, head: { ref: body.head, sha: held.stdout.trim() }, base: { ref: body.base }, created_at: createdAt(state.next) };
       return ['pull', { status: 201, json: pull }, () => { state.next += 1; state.pulls.push(pull); }];
     }
     return [null, null];
   }
 
   const [name, answer, apply] = route();
-  if (name === null) {
-    process.stderr.write(`the stand-in curl does not model ${method} ${path}\n`);
-    process.exit(2);
-  }
+  if (name === null) unanswered(`${method} ${path}`);
   const refused = state.refuse[name];
   const given = refused ? { status: refused, json: { message: 'refused by the test' } } : answer;
   if (!refused) apply?.();

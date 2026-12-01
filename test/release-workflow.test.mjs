@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { acceptanceItems, checkAcceptanceForm } from '../src/workflow/form-check.mjs';
@@ -53,9 +53,44 @@ function changesOf(world, pull) {
 /** What the step that failed printed: the log of the write or read that failed. */
 const failedOutput = (run) => run.steps.filter((step) => step.status > 0).map((step) => `${step.stdout}${step.stderr}`).join('');
 
-/** Every `.git/config` under `directory`, at any depth. */
-const gitConfigsUnder = (directory) => readdirSync(directory, { recursive: true }).map(String)
-  .filter((path) => path.split('/').slice(-2).join('/') === '.git/config').map((path) => join(directory, path));
+/**
+ * The parts of a journal entry that speak of the pin `key`: from each place it names the pin to the
+ * next place it names the other pin, or to its end. A pin's own values are read there, whatever the
+ * layout: a row, a sentence, or a heading and the lines under it.
+ */
+function aboutPin(entry, key) {
+  const other = Object.keys(PINS).find((each) => each !== key);
+  return [...entry.matchAll(new RegExp(key, 'g'))].map(({ index }) => {
+    const next = entry.indexOf(other, index);
+    return entry.slice(index, next === -1 ? entry.length : next);
+  });
+}
+
+/** Whether `part` gives `old` as a pin's old value and `now` as its new one: both, the old first. */
+const recordsMove = (part, old, now) => part.includes(old) && part.includes(now) && part.indexOf(old) < part.lastIndexOf(now);
+
+/** A run whose two pins were behind the tagged commit at different commits, `P` and `O`, and its journal entry. */
+function distinctOldPins() {
+  const world = standardWorld({ pins: { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'O' } });
+  const run = runRelease(world);
+  const [pull] = promotions(world).pulls;
+  assert.ok(pull, run.log);
+  const changes = changesOf(world, pull);
+  const [[, path]] = changes.journal;
+  return { world, run, entry: changes.fileAt(changes.head, path) };
+}
+
+/**
+ * This repository's `rigger.config.mjs` with only its topic rule's value changed to `topic`: the
+ * one string literal, in whatever quotes it is written, whose value is the rule the config exports.
+ */
+function withTopic(topic) {
+  const config = readFileSync(new URL('../rigger.config.mjs', import.meta.url), 'utf8');
+  const escaped = topicBranch('{number}').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const literal = new RegExp(`(\\btopic\\s*:\\s*)(['"\`])${escaped}\\2`, 'g');
+  assert.equal([...config.matchAll(literal)].length, 1, 'the premise: the config writes its topic rule once');
+  return config.replace(literal, `$1${JSON.stringify(topic)}`);
+}
 
 /** A new world in which a published release with both pins behind has run once. */
 function bothBehind() {
@@ -67,15 +102,111 @@ function bothBehind() {
 
 // What a run writes and leaves.
 
+/**
+ * A run of every outcome the workflow has, each in a world of its own: a promotion opened, each
+ * reason to open none, each refusal of a read or a write, and a rerun that recovers. Answers each
+ * outcome's world and runs.
+ */
+function everyOutcome() {
+  const outcome = (name, build, act) => {
+    const world = build();
+    return { name, world, runs: act(world) };
+  };
+  const once = (world) => [runRelease(world)];
+  const refusing = (route) => () => {
+    const world = standardWorld();
+    changeForge(world, (state) => { state.refuse[route] = 403; });
+    return world;
+  };
+  return [
+    outcome('both pins behind', () => standardWorld(), once),
+    outcome('no pin behind', () => standardWorld({ pins: { RIGGER_COMMIT: 'T', SELF_HOSTING_COMMIT: 'A' } }), once),
+    outcome('a prerelease', () => standardWorld({ release: { prerelease: true } }), once),
+    outcome('a tag naming another version', () => standardWorld({ tag: 'v0.1.2', version: '0.1.1' }), once),
+    outcome('a pull request the owner closed', () => standardWorld(), (world) => {
+      const first = runRelease(world);
+      changeForge(world, (state) => { state.pulls[0].state = 'closed'; });
+      return [first, runRelease(world)];
+    }),
+    outcome('a leftover card and branch', () => standardWorld(), (world) => {
+      changeForge(world, (state) => { state.refuse.pull = 422; });
+      const first = runRelease(world);
+      changeForge(world, (state) => { delete state.refuse.pull; });
+      return [first, runRelease(world)];
+    }),
+    outcome('the cards unreadable', refusing('cards'), once),
+    outcome('the mint refused', refusing('mint'), once),
+    outcome('the card refused', refusing('card'), once),
+    outcome('the push refused', () => {
+      const world = standardWorld();
+      refusePushes(world);
+      return world;
+    }, once),
+    outcome('the config naming no topic rule', () => {
+      const world = standardWorld();
+      commit(world, 'C', { 'rigger.config.mjs': 'export default {};\n' });
+      publishMain(world);
+      return world;
+    }, once),
+  ];
+}
+
+/** The requests the workflow may make of the forge's REST side, each as its method and route. */
+const ALLOWED_REQUESTS = ['GET release', 'GET installation', 'POST mint', 'GET cards', 'POST card', 'GET pulls', 'POST pull'];
+
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('a run that pushed leaves no credential in the git configuration of the repository it pushed from', () => {
-  const both = bothBehind();
-  const token = forgeState(both.world).token;
-  for (const path of gitConfigsUnder(both.run.runner)) {
-    const config = readFileSync(path, 'utf8');
-    assert.doesNotMatch(config, /extraheader|AUTHORIZATION|x-access-token/i, config);
-    assert.ok(!config.includes(token) && !config.includes(Buffer.from(`x-access-token:${token}`).toString('base64')), config);
+test('across every outcome, each request a run makes of the forge reads the release, its cards, its pull requests or the App\'s installation, mints the token, or opens the card or the pull request, so it posts no status and merges nothing', () => {
+  for (const { name, runs } of everyOutcome()) {
+    for (const run of runs) {
+      for (const step of run.steps.filter((each) => each.requests)) {
+        for (const request of step.requests) assert.ok(ALLOWED_REQUESTS.includes(`${request.method} ${request.route}`), `${name}: ${step.name}: ${request.method} ${request.path}`);
+      }
+      assert.deepEqual(run.nodeRequests, [], `${name}: requests made through node`);
+    }
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('across every outcome, the only branch a run moves on the forge is its own promotion branch, and never main', () => {
+  for (const { name, world, runs } of everyOutcome()) {
+    const branches = cardsFor(world, forgeState(world).releases[1001].tag_name).map((card) => `refs/heads/${topicBranch(card.number)}`);
+    for (const run of runs) {
+      for (const step of run.steps.filter((each) => each.moved)) {
+        for (const ref of step.moved) assert.ok(branches.includes(ref), `${name}: ${step.name} moved ${ref}`);
+      }
+    }
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('across every outcome, a run executes only the shell\'s own commands, the functions its steps define and the runner image\'s programs on inline text, and nothing a file or a download holds', () => {
+  for (const { name, runs } of everyOutcome()) {
+    for (const run of runs) assert.deepEqual(run.foreign, [], name);
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('across every outcome, no env file, path file, git configuration or other file a run leaves holds the minted token, the private key or a credential made from either', () => {
+  for (const { name, world, runs } of everyOutcome()) {
+    const { token } = forgeState(world);
+    // Each value as written, and in the encodings a credential is carried in: base64 in both
+    // alphabets, with and without padding, of the token alone and as basic auth's pair; hex; and
+    // percent-encoding.
+    const encodings = (value) => {
+      const base64 = Buffer.from(value).toString('base64');
+      return [value, base64, base64.replace(/=+$/, ''), Buffer.from(value).toString('base64url'), Buffer.from(value).toString('hex'), encodeURIComponent(value)];
+    };
+    const secrets = [...encodings(token), ...encodings(`x-access-token:${token}`), ...world.privateKey.trim().split('\n').slice(1, -1)];
+    for (const run of runs) {
+      for (const { path, text } of run.persisted) {
+        for (const secret of secrets) assert.ok(!text.includes(secret), `${name}: ${path} holds a credential`);
+        assert.doesNotMatch(text, /extraheader|x-access-token/i, `${name}: ${path}`);
+      }
+    }
   }
 });
 
@@ -114,16 +245,6 @@ test('each step handed the minted token pushes the promotion branch, opens the c
     else assert.deepEqual(spends, [], step.name);
   }
   assert.deepEqual(both.run.steps.flatMap((step) => step.writes ?? []).filter((write) => write !== 'mint').sort(), ['card', 'pull', branch].sort());
-});
-
-// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('a run merges no pull request and turns on no automatic merge', () => {
-  const both = bothBehind();
-  const kinds = new Set(forgeState(both.world).calls.map((call) => `${call.method} ${call.route}`));
-  assert.ok(![...kinds].some((kind) => /merge/i.test(kind)), [...kinds].join(', '));
-  assert.equal(both.pull.merged_at, null);
-  assert.equal(both.pull.auto_merge, null);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -245,9 +366,7 @@ test('a promotion\'s pull request comes from the branch the topic rule in rigger
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('where main\'s config changes only its topic rule, the promotion\'s branch, and a rerun\'s recovery, follow the rule at main', () => {
   const world = standardWorld();
-  const config = readFileSync(new URL('../rigger.config.mjs', import.meta.url), 'utf8');
-  assert.equal(config.split("topic: 'rigger-{number}'").length, 2, 'the premise: the config names the rule once');
-  commit(world, 'C', { 'rigger.config.mjs': config.replace("topic: 'rigger-{number}'", "topic: 'promotion-{number}'") });
+  commit(world, 'C', { 'rigger.config.mjs': withTopic('promotion-{number}') });
   publishMain(world);
   changeForge(world, (state) => { state.refuse.pull = 422; });
   const first = runRelease(world);
@@ -260,6 +379,23 @@ test('where main\'s config changes only its topic rule, the promotion\'s branch,
   const pulls = forgeState(world).pulls;
   assert.deepEqual(pulls.map((pull) => pull.head.ref), [`promotion-${card.number}`]);
   assert.equal(cardsFor(world, 'v0.1.1').length, 1);
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('given the owner closed a release\'s promotion pull request unmerged and main\'s topic rule then changed, running again opens nothing and its log names the closed pull request', () => {
+  const world = standardWorld();
+  runRelease(world);
+  const [pull] = forgeState(world).pulls;
+  changeForge(world, (state) => { state.pulls[0].state = 'closed'; });
+  commit(world, 'C', { 'rigger.config.mjs': withTopic('promotion-{number}') });
+  publishMain(world);
+  const before = forgeState(world);
+  const run = runRelease(world);
+  assert.equal(run.failed, false, run.log);
+  assert.deepEqual([forgeState(world).issues, forgeState(world).pulls], [before.issues, before.pulls]);
+  assert.ok(!gitIn(world.bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/').includes('promotion-'), run.log);
+  assert.match(run.log, new RegExp(`#${pull.number}\\b`));
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -287,27 +423,26 @@ test('a promotion\'s journal entry is named as AGENTS.md, "Version control", req
 test('a promotion\'s journal entry opens with an ABOUTME: header', () => {
   const both = bothBehind();
   const [[, path]] = both.changes.journal;
-  assert.match(both.changes.fileAt(both.changes.head, path).split('\n')[0], /^ABOUTME: \S/);
+  // The plain form or the HTML comment form, each of which AGENTS.md admits for Markdown.
+  assert.match(both.changes.fileAt(both.changes.head, path).split('\n')[0], /^(?:<!--\s*)?ABOUTME: \S/);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('a promotion\'s journal entry records each moved pin\'s old value', () => {
-  const both = bothBehind();
-  const [[, path]] = both.changes.journal;
-  const entry = both.changes.fileAt(both.changes.head, path);
-  for (const key of Object.keys(PINS)) assert.ok(entry.includes(key), entry);
-  assert.ok(entry.includes(both.world.commits.P), entry);
+  const { entry, world } = distinctOldPins();
+  for (const [key, old] of [['RIGGER_COMMIT', world.commits.P], ['SELF_HOSTING_COMMIT', world.commits.O]]) {
+    assert.ok(aboutPin(entry, key).some((part) => part.includes(old) && recordsMove(part, old, world.commits.T)), `${key}: ${old}\n${entry}`);
+  }
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('a promotion\'s journal entry records each moved pin\'s new value', () => {
-  const both = bothBehind();
-  const [[, path]] = both.changes.journal;
-  const entry = both.changes.fileAt(both.changes.head, path);
-  for (const key of Object.keys(PINS)) assert.ok(entry.includes(key), entry);
-  assert.ok(entry.includes(both.world.commits.T), entry);
+  const { entry, world } = distinctOldPins();
+  for (const [key, old] of [['RIGGER_COMMIT', world.commits.P], ['SELF_HOSTING_COMMIT', world.commits.O]]) {
+    assert.ok(aboutPin(entry, key).some((part) => part.includes(world.commits.T) && recordsMove(part, old, world.commits.T)), `${key}\n${entry}`);
+  }
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -501,13 +636,13 @@ test('given an earlier run left some but not all of its writes, running again le
   // A card alone, where the push was refused; a card and its branch, where the pull request was.
   for (const leftover of ['push', 'pull']) {
     const world = standardWorld();
-    if (leftover === 'push') writeHook(world, 'exit 1');
+    if (leftover === 'push') refusePushes(world);
     else changeForge(world, (state) => { state.refuse.pull = 422; });
     const first = runRelease(world);
     assert.equal(first.failed, true, first.log);
     assert.equal(promotions(world).open.length, 1, first.log);
     assert.equal(branchExists(world, topicBranch(promotions(world).open[0].number)), leftover === 'pull');
-    if (leftover === 'push') writeHook(world, 'exit 0');
+    if (leftover === 'push') refusePushes(world, false);
     else changeForge(world, (state) => { delete state.refuse.pull; });
     const run = runRelease(world);
     assert.equal(run.failed, false, run.log);
@@ -565,11 +700,13 @@ test('given a read of the release\'s existing promotion cards or pull requests f
 
 // Refusals of the forge.
 
-/** Gives the forge's git side a pre-receive hook running `script`. */
-function writeHook(world, script) {
-  const hook = join(world.bare, 'hooks', 'pre-receive');
-  writeFileSync(hook, `#!/bin/sh\n${script}\n`);
-  chmodSync(hook, 0o755);
+/**
+ * Makes the forge's git side refuse, or again accept, every push that creates or moves a branch: a
+ * branch's lock file cannot be made in a directory no one may write. No hook runs, so the run's own
+ * trace shows only what the run started.
+ */
+function refusePushes(world, refuse = true) {
+  chmodSync(join(world.bare, 'refs', 'heads'), refuse ? 0o555 : 0o755);
 }
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -589,7 +726,7 @@ test('given the forge refuses minting the release App\'s token, the run fails an
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('given the forge refuses the push of the promotion branch, the run fails and its log names the push', () => {
   const world = standardWorld();
-  writeHook(world, 'exit 1');
+  refusePushes(world);
   const run = runRelease(world);
   assert.equal(run.failed, true, run.log);
   assert.match(failedOutput(run), /\bpush/i, run.log);

@@ -123,12 +123,21 @@ jobs:
           [ -s "${dir}/moved" ] || none "no pin is behind the tagged commit ${tagged}"
 
           # The branch a card's pull request comes from is the one the topic rule in the config at
-          # main names for it. The config is read as text, never run.
+          # main names for it. The config is read as text, never run: the rule's value is the
+          # string literal it is written as, in any of the language's quotes and escapes.
           topic="$(node -e '
             const text = require("fs").readFileSync(process.argv[1], "utf8");
-            const found = /\bworktrees\s*:\s*\{[^}]*?\btopic\s*:\s*(["\x27`])([^"\x27`]*)\1/.exec(text);
-            if (!found || !found[2].includes("{number}")) process.exit(1);
-            process.stdout.write(found[2]);
+            const found = /\bworktrees\s*:\s*\{[^}]*?\btopic\s*:\s*(["\x27`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/.exec(text);
+            if (!found || (found[1] === "`" && found[2].includes("${"))) process.exit(1);
+            const escapes = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
+            const value = found[2].replace(/\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|[\s\S]))/g, (_, braced, four, two, other) => {
+              const code = braced ?? four ?? two;
+              if (code) return String.fromCodePoint(parseInt(code, 16));
+              if (/^(?:\r\n|[\n\r\u2028\u2029])$/.test(other)) return "";
+              return escapes[other] ?? other;
+            });
+            if (!value.includes("{number}")) process.exit(1);
+            process.stdout.write(value);
           ' "${repo}/rigger.config.mjs" 2>/dev/null)" || fail "rigger.config.mjs at main ${base} names no worktrees.topic holding {number}"
           printf '%s' "${topic}" > "${dir}/topic"
           echo "the topic rule at main is ${topic}"
@@ -148,28 +157,58 @@ jobs:
                 const tokens = issue.title.split(/\s+/);
                 return tokens.includes(tag) && tokens.every((token) => token === tag || !/^v[0-9]/.test(token));
               });
-              fs.appendFileSync(out, cards.map((issue) => `${issue.number}\t${issue.state}\n`).join(""));
+              fs.appendFileSync(out, cards.map((issue) => `${issue.number}\t${issue.state}\t${issue.created_at}\n`).join(""));
               process.stdout.write(String(listed.length));
             ' "${dir}/body" "${tag}" "${dir}/cards")"
             [ "${count}" -ge 100 ] || break
             page=$((page + 1))
           done
-          card="$(sort -n "${dir}/cards" | awk -F '\t' '$2 == "open" { print $1; exit }')"
-          closed="$(sort -n "${dir}/cards" | awk -F '\t' '$2 == "closed" { print $1; exit }')"
+          # The lowest-numbered open card, else the lowest-numbered closed one, and the earliest
+          # creation time among the release's cards.
+          read -r card closed since <<< "$(node -e '
+            const cards = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)
+              .map((line) => line.split("\t")).map(([number, state, created]) => ({ number: Number(number), state, created }));
+            const lowest = (state) => cards.filter((each) => each.state === state).sort((a, b) => a.number - b.number)[0]?.number ?? "-";
+            const since = cards.map((each) => each.created).sort()[0] ?? "-";
+            process.stdout.write(`${lowest("open")} ${lowest("closed")} ${since}`);
+          ' "${dir}/cards")"
+          [ "${card}" != - ] || card=""
+          [ "${closed}" != - ] || closed=""
           : > "${dir}/card"
           : > "${dir}/seen"
           if [ -n "${card}${closed}" ]; then
             number="${card:-${closed}}"
             branch="${topic//\{number\}/${number}}"
-            get "the promotion pull requests from ${branch}" "repos/${GITHUB_REPOSITORY}/pulls?state=all&head=${GITHUB_REPOSITORY%%/*}%3A${branch}&per_page=100"
-            read_ok "the promotion pull requests from ${branch}"
-            node -e '
-              const listed = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-              for (const pull of listed) console.log(`${pull.state === "open" ? "open" : pull.merged_at ? "merged" : "refused"} ${pull.number}`);
-            ' "${dir}/body" > "${dir}/pulls"
-            open="$(awk '$1 == "open" { print $2; exit }' "${dir}/pulls")"
-            refused="$(awk '$1 == "refused" { print $2; exit }' "${dir}/pulls")"
-            merged="$(awk '$1 == "merged" { print $2; exit }' "${dir}/pulls")"
+            # The release's pull requests, found by the release and its card rather than by a branch
+            # name, which a changed topic rule would no longer give: every pull request opened since
+            # the earliest of the release's cards whose title carries the tag, or whose body closes
+            # one of its cards.
+            : > "${dir}/pulls"
+            page=1
+            while :; do
+              get "the promotion pull requests" "repos/${GITHUB_REPOSITORY}/pulls?state=all&sort=created&direction=desc&per_page=100&page=${page}"
+              read_ok "the promotion pull requests"
+              more="$(node -e '
+                const fs = require("fs");
+                const [file, tag, cards, since, out] = process.argv.slice(1);
+                const listed = JSON.parse(fs.readFileSync(file, "utf8"));
+                const numbers = fs.readFileSync(cards, "utf8").split("\n").filter(Boolean).map((line) => line.split("\t")[0]);
+                const closes = new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#(?:${numbers.join("|")})\\b`, "i");
+                for (const pull of listed.filter((each) => each.created_at >= since)) {
+                  const tokens = String(pull.title).split(/\s+/);
+                  const titled = tokens.includes(tag) && tokens.every((token) => token === tag || !/^v[0-9]/.test(token));
+                  if (titled || closes.test(String(pull.body ?? ""))) {
+                    fs.appendFileSync(out, `${pull.state === "open" ? "open" : pull.merged_at ? "merged" : "refused"} ${pull.number}\n`);
+                  }
+                }
+                process.stdout.write(listed.length >= 100 && listed.at(-1).created_at >= since ? "true" : "false");
+              ' "${dir}/body" "${tag}" "${dir}/cards" "${since}" "${dir}/pulls")"
+              [ "${more}" = true ] || break
+              page=$((page + 1))
+            done
+            open="$(grep '^open ' "${dir}/pulls" | head -n 1 | cut -d ' ' -f 2 || true)"
+            refused="$(grep '^refused ' "${dir}/pulls" | head -n 1 | cut -d ' ' -f 2 || true)"
+            merged="$(grep '^merged ' "${dir}/pulls" | head -n 1 | cut -d ' ' -f 2 || true)"
             [ -z "${open}" ] || none "promotion pull request #${open} for ${tag} is already open, from card #${number}"
             [ -z "${refused}" ] || none "the owner closed promotion pull request #${refused} for ${tag} unmerged"
             [ -z "${merged}" ] || none "promotion pull request #${merged} for ${tag} has already merged"

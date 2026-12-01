@@ -1,15 +1,13 @@
-// ABOUTME: Reads this repository's release workflow file as the forge would: its trigger, its token's
-// scopes, where the App's key and token can reach, what it may run and write, its concurrency group
-// and the fixed acceptance it holds. Each assertion reads a fact the card prescribes from the parsed
-// file, never a spelling; release-workflow.test.mjs runs the steps against a stand-in forge.
+// ABOUTME: Reads what this repository's release workflow declares and no run can show: its trigger,
+// its token's scopes, its environment, where the secrets context is reached, no actions, container or
+// services, its concurrency group and the fixed acceptance. What its steps do is proved by running
+// them, in release-workflow.test.mjs.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { acceptanceItems, checkAcceptanceForm } from '../src/workflow/form-check.mjs';
-import {
-  FIXED, RUNNER_PROGRAMS, SHELL_WORDS, codeOf, commandsOf, environmentOf, functionsOf, jobsOf, releaseJob, releaseWorkflow, substitute,
-} from './release-workflow-world.mjs';
+import { FIXED, environmentOf, jobsOf, releaseJob, releaseWorkflow, substitute } from './release-workflow-world.mjs';
 
 const workflow = releaseWorkflow();
 const job = releaseJob(workflow);
@@ -23,10 +21,6 @@ const expressionsIn = (value, key) => {
 };
 /** Whether any expression `value` holds matches `pattern`. */
 const reaches = (value, pattern) => expressionsIn(value).some((expression) => pattern.test(expression));
-/** A step's script with its comment lines dropped. */
-const scriptOf = (step) => codeOf(step.run ?? '');
-/** The commands a step runs whose first word is `program`. */
-const running = (step, program) => commandsOf(step.run ?? '').filter((words) => words[0] === program);
 /** The workflow with its jobs' steps left out: what every step of a job would inherit. */
 const aboveTheSteps = () => {
   const { jobs, ...top } = workflow;
@@ -48,7 +42,8 @@ test('the workflow lists the release activity types it runs on: published, and r
 });
 
 test('the workflow\'s permissions grant its GITHUB_TOKEN read scopes only, at the top level and in every job', () => {
-  for (const [where, permissions] of [['top level', workflow.permissions], ...jobsOf(workflow).map((each) => [each.id, each.permissions])]) {
+  // A job that declares none takes the top level's, as the forge gives it.
+  for (const [where, permissions] of [['top level', workflow.permissions], ...jobsOf(workflow).map((each) => [each.id, each.permissions ?? workflow.permissions])]) {
     if (permissions === 'read-all') continue;
     assert.ok(permissions && typeof permissions === 'object' && Object.keys(permissions).length > 0, `${where} declares no permissions`);
     for (const [scope, granted] of Object.entries(permissions)) assert.ok(['read', 'none'].includes(granted), `${where}: ${scope}: ${granted}`);
@@ -69,78 +64,13 @@ test('no step but the release job\'s mint step references the secrets context in
   assert.ok(!reaches(aboveTheSteps(), SECRETS), 'a value above the steps reaches the secrets context');
 });
 
-test('the minted token is referenced only by the steps that push the promotion branch, open the promotion card and open the promotion pull request', () => {
-  // The minting step is the one handed the key. No step's outputs reach above the steps, and at most
-  // three steps after the mint read its outputs; release-workflow.test.mjs shows each step handed
-  // the token is one that pushes the branch, opens the card or opens the pull request.
-  const minting = job.steps.findIndex((step) => reaches(step, SECRETS));
-  assert.notEqual(minting, -1, 'no step is handed the key');
-  const { id } = job.steps[minting];
-  assert.ok(id, 'the minting step has no id, so no later step can read its token');
-  const reads = new RegExp(`\\bsteps\\s*(?:\\.\\s*${id}\\b|\\[\\s*['"]${id}['"])|toJSON\\(\\s*steps\\s*\\)`);
-  const holders = job.steps.map((step, at) => ({ step, at })).filter(({ step }) => reaches(step, reads));
-  assert.ok(holders.length <= 3, holders.map(({ step }) => step.name).join(', '));
-  assert.ok(holders.every(({ at }) => at > minting), 'a step before the mint reads its outputs');
-  assert.ok(!reaches(aboveTheSteps(), /\bsteps\b/), 'a value above the steps reads a step\'s outputs');
-});
-
-test('no step writes the minted token or the private key to $GITHUB_ENV, $GITHUB_PATH or the git configuration', () => {
-  // A write to either file is a redirection to it; to git's configuration, `git config` or a write
-  // to a configuration file. `git -c` sets a value for one command and writes nothing.
-  for (const { step } of allSteps()) {
-    assert.doesNotMatch(scriptOf(step), />>?\s*["']?\$\{?GITHUB_(?:ENV|PATH)\b|\btee\b[^\n]*GITHUB_(?:ENV|PATH)/, step.name);
-    assert.doesNotMatch(scriptOf(step), />>?\s*["']?[^\s"']*(?:gitconfig|\.git\/config)\b/, step.name);
-    for (const words of running(step, 'git')) {
-      const subcommand = words.slice(1).find((word, at, rest) => !word.startsWith('-') && !['-C', '-c'].includes(rest[at - 1]));
-      assert.notEqual(subcommand, 'config', `${step.name}: ${words.join(' ')}`);
-    }
-  }
-});
-
 test('no step of the release job has a uses: key', () => {
   for (const step of job.steps) assert.equal(step.uses, undefined, step.name);
-});
-
-test('every command a step of the release job runs is inline or a program the runner image provides, and none installs, downloads or runs a file', () => {
-  // Every run in release-workflow.test.mjs has nothing else on PATH, and a stand-in curl that
-  // refuses any URL outside the forge's API, so a step calling anything else fails there too.
-  const allowed = new Set([...RUNNER_PROGRAMS, ...SHELL_WORDS]);
-  for (const step of job.steps) {
-    const own = functionsOf(step.run);
-    for (const words of commandsOf(step.run)) assert.ok(allowed.has(words[0]) || own.includes(words[0]), `${step.name}: ${words.join(' ')}`);
-    // node runs only the program text it is given inline, and loads nothing beside it.
-    for (const words of running(step, 'node')) {
-      assert.ok(words.some((word) => /^(?:-e|--eval|-p|--print)(?:=|$)/.test(word)), `${step.name}: ${words.join(' ')}`);
-      assert.ok(!words.some((word) => /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)|^\d*</.test(word)), `${step.name}: ${words.join(' ')}`);
-    }
-    // git runs no hook, alias or helper a value names.
-    for (const words of running(step, 'git')) assert.doesNotMatch(words.join(' '), /core\.(?:hooksPath|fsmonitor|sshCommand|pager|editor)\b|\balias\./, `${step.name}: ${words.join(' ')}`);
-  }
 });
 
 test('the release job declares no container: and no services:', () => {
   assert.equal(job.container, undefined);
   assert.equal(job.services, undefined);
-});
-
-test('the workflow posts no commit status', () => {
-  for (const { step } of allSteps()) assert.doesNotMatch(`${scriptOf(step)}\n${JSON.stringify(step.env ?? {})}`, /\/statuses\b|\/check-runs\b|\/check-suites\b/, step.name);
-});
-
-test('the workflow merges no pull request and turns on no pull request\'s automatic merge', () => {
-  for (const step of job.steps) assert.doesNotMatch(scriptOf(step), /\/merge\b|merge_method|auto_merge|enablePullRequestAutoMerge|\/graphql\b/, step.name);
-});
-
-test('every write the release workflow makes to the forge is one of: pushing the promotion branch, opening the promotion card, and opening the promotion pull request', () => {
-  // The job token reads only (the permissions test above), so a write needs the minted token, which
-  // release-workflow.test.mjs shows each step that holds it spends on one of the three. No step
-  // asks for an update, a replacement or a deletion, or pushes a deletion, every branch or a tag.
-  for (const step of job.steps) {
-    for (const line of scriptOf(step).split('\n').filter((each) => /\bcurl\b/.test(each))) assert.doesNotMatch(line, /(?:-X|--request)[\s=]*["']?(?:PATCH|PUT|DELETE)\b/i, `${step.name}: ${line}`);
-    for (const words of running(step, 'git').filter((each) => each.includes('push'))) {
-      assert.ok(!words.some((word) => /^(?:--delete|--mirror|--all|--tags|-d|--prune)$|^\+?:/.test(word)), `${step.name}: ${words.join(' ')}`);
-    }
-  }
 });
 
 test('the fixed acceptance the workflow holds, decoded from its YAML, equals the card\'s fixed acceptance', () => {

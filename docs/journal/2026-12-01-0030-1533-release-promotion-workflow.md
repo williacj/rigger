@@ -59,9 +59,16 @@ file. Each runs under `bash --noprofile --norc -eo pipefail`, the runner's spell
 `shell: bash`. PATH holds only the runner-image programs the workflow may call and a stand-in
 `curl`. The forge's git side is a bare repository served over `file://`. The stand-in `curl`,
 `test/release-workflow-curl.mjs`, answers the forge's REST side from a state file, following
-GitHub's REST documentation cited at each route. It refuses any URL outside the forge's API, and it
-verifies the App's JWT against the test's key. For each step the runner records what the step was
-handed, the key or the token, and which forge writes it made.
+GitHub's REST documentation cited at each route. It records every request, answers none outside
+the forge's API, and verifies the App's JWT against the test's key.
+
+For each step the runner records:
+- what the step was handed, the key or the token;
+- every request it made and every branch tip it moved;
+- every simple command bash executed, from bash's `xtrace` put before the step's text;
+- each `node` command line, and every program git started (`GIT_TRACE`);
+- what it wrote to its `$GITHUB_ENV` and `$GITHUB_PATH` files, which the runner then applies to later
+  steps as the forge does.
 
 ### What each test depends on
 
@@ -82,58 +89,92 @@ decision on the fixed acceptance itself. The decisions' own deterministic proofs
 restate its title is not refused". The card's "Requirements" section reads `R-CARD-41` as gaining
 no case, and these tests add none to `R-CARD-8` or `R-CARD-12`, so neither declares `// proves`.
 
-### The file's assertions, and the item each serves
+### What the file is read for, and what runs prove
 
-Round 1's judges found three assertions that read a spelling rather than a fact: the order of the
-activity types, the literal masking command, and a count of textual token references. An
-independent reviewer then tried behaviour-preserving edits against the file and found more, such as
-comments and log text tripping word searches, `node --eval`, the object form of `environment:` and a
-`format()` group. It also found three real breaks that passed, such as `node < file`. The file now
-reads the parsed workflow:
+Three rounds of judging found assertions that read the workflow's text instead of what it does.
+Round 1 found the order of the activity types, the literal masking command, and a count of token
+references. Round 2 found word searches over scripts and command lines: an `echo` naming
+`/statuses`, `node --version`, a read-only `git config --get-regexp`, and the quotes of the config's
+topic rule. Searching a script cannot tell a command that does a thing from text that mentions it.
+So every prohibition on what a step does is now proved by running the steps and reading what they
+did:
+- the requests made of the forge;
+- the branch tips moved;
+- the commands bash executed, after expansion;
+- each `node` command line;
+- the programs git started;
+- what was written to the env and path files and to git's configuration.
 
-- the expressions (`${{ … }}` and `if:`) where a context can be reached;
-- the commands a script runs, read by `commandsOf` in `test/release-workflow-world.mjs`, with
-  comments and quoted text set aside;
-- never a step's name, id or env variable's name, a comment or a log message.
+The file is read only for what no run can show. Each such read uses the parsed YAML or the forge's
+evaluated value, never a script's words:
 
-A fact only a run shows, such as the masking, is proved by running the step. What remains, by the
-card's acceptance item:
-
-| Assertion | Item |
+| Read from the parsed file | Item |
 |---|---|
 | `on:` has exactly one key, `release` | the release event is the only trigger |
 | the set of `on.release.types` is `published` and `released`, in any order | the activity types are listed |
-| every permission, at the top level and in each job, is `read` or `none`, or `read-all` | read scopes only |
+| every permission, at the top level and in each job, is `read` or `none`, or `read-all`; a job that declares none takes the top level's | read scopes only |
 | exactly one job names `release`, as a name or an object's `name` | one job names `release` |
-| at most one step's expressions reach `secrets`, it is in the release job, and no expression above the steps does | only the mint step references `secrets` |
-| the steps whose expressions read the minting step's outputs number at most three and come after it, and no expression above the steps reads `steps` | the token reaches only three steps |
-| no step redirects to `$GITHUB_ENV`, `$GITHUB_PATH` or a git configuration file, or runs `git config` | no token or key in those places |
+| at most one step's `${{ }}` and `if:` expressions reach `secrets`, it is in the release job, and none above the steps does | only the mint step references `secrets` |
 | no step of the release job has `uses:` | no `uses:` |
-| each command's first word is a runner-image program, a shell builtin or a function its script defines | inline code or runner programs only |
-| `node` runs only inline text, with no preload and nothing on its standard input, and `git` is given no hook, alias or helper | nothing installed, downloaded or run from a file |
 | the release job has no `container:` and no `services:` | no container or services |
-| no step's script or env names a `statuses`, `check-runs` or `check-suites` endpoint | no commit status |
-| no step's script names a merge endpoint, `auto_merge`, `enablePullRequestAutoMerge` or GraphQL | no merge, no automatic merge |
-| no `curl` asks for `PATCH`, `PUT` or `DELETE`, and no `git push` deletes, mirrors, pushes every branch or pushes tags | writes only push, card and pull request |
 | some value the parsed file holds equals the fixed acceptance | the fixed acceptance decoded from the YAML |
-| the group that applies, evaluated for one release's two events, is one; for four releases, four | one group per release, never cancelled |
+| the group that applies, evaluated as the forge evaluates it for one release's two events, is one; for four releases, four | one group per release, never cancelled |
 
-The runtime half of three items is in the host file:
-- "the one step handed the App's private key is the step that mints the token";
-- "each step handed the minted token pushes the promotion branch, opens the card or opens the pull
-  request, and only such steps do";
-- "the step that mints the token masks it in the run's log before any later step runs, and no step
-  prints it unmasked".
+The host file proves the rest by running the steps. Four tests run every outcome the workflow has,
+each in its own world:
+- a promotion opened;
+- each reason to open none;
+- each refused read or write;
+- a rerun that recovers.
 
-The same reviewer found host assertions bound to spellings, and these now read facts instead:
-- the scratch path of the run's repository;
-- the parent commit as the base;
-- a single first step as the one that reads `main`;
-- the journal's table columns;
-- the log's exact sentences, where the card asks only that the log names a fact.
+Across them:
 
-The runner now reads the condition and expression forms the forge does, any `shell: bash` level,
-and curl's long and attached options. Its PATH holds the runner image's text tools.
+| What every run did | Item |
+|---|---|
+| each request to the forge reads the release, its cards, its pull requests or the App's installation, mints the token, or opens the card or the pull request; `node` made none | no commit status; no merge or automatic merge; writes only the push, the card and the pull request |
+| the only ref created, moved or deleted on the forge is the release's own promotion branch: no tag, no deletion, never `main` | writes only the push, the card and the pull request; no merge |
+| every command bash executed is a builtin or keyword, a function the step defined, or a runner program; `node` ran only program text the workflow file holds, and loaded no module from a file, started no process and reached no network; git started only its own programs | inline code or runner programs only; nothing installed, downloaded or run from a file |
+| no file the run left, its home and git configuration, its env and path files or its temporary files, holds the token, the key or a credential made from either in a usual encoding | no token or key in those places |
+
+Other run-based tests cover three more items:
+- the one step handed the key is the step that mints the token;
+- each step handed the token spends it on the push, the card or the pull request;
+- the minting step masks the token before any later step runs, and no step prints it unmasked.
+
+The config's topic rule is read as the string literal's value, in any of the language's quotes and
+escapes. A template literal holding `${` is refused, since its value would need the file run.
+
+How each fact is observed:
+- **Requests.** The stand-in `curl` records every request it is asked for, answered or not.
+- **`node`.** `node` runs with `test/release-workflow-node-record.mjs` loaded first. It records, and
+  refuses, every request, connection and process a program makes. It also records every module the
+  program loads from a file.
+- **Refs.** The forge's refs are compared whole before and after each step, tags and deletions
+  included.
+- **Credentials.** Every file under the run's directory is scanned for the token and the key: as
+  written, in base64 in both alphabets, in hex and percent-encoded, and as basic auth's pair.
+- **Programs on PATH.** `awk`, `sed` and `sort` are off the runners' PATH, because each can start a
+  program the trace cannot see. The workflow no longer uses them.
+- **A refused push.** The fixture makes the forge refuse a push by leaving the branch directory
+  unwritable, so no hook runs on either side.
+
+An independent reviewer attacked these tests with behaviour-preserving edits and with real breaks.
+What it found is fixed, as recorded on the card.
+
+Limits that remain:
+- **Unseen paths.** A run proves only what its scenarios execute. The scenarios cover every outcome
+  the workflow names, but a prohibited command on a path none of them takes would go unseen.
+- **Other encodings.** A credential in an encoding outside those scanned would go unseen.
+- **Code inside `node`.** A program that evaluates text inside `node` itself, through `eval`,
+  `Function` or `vm`, is not recorded.
+
+### The journal entry's values, pin by pin
+
+Round 2's judge found that the journal tests checked each value anywhere in the entry, so a value
+missing for one pin went unseen. Both pins had the same old value, and the tagged commit appears in
+the entry's prose. The fixture now gives the two pins different old commits. Each test reads, for
+each pin, only the lines and paragraphs that name that pin and not the other, whatever the layout,
+and looks for that pin's own old or new value there.
 
 ### What the host tests cover
 
@@ -143,8 +184,10 @@ and curl's long and attached options. Its PATH holds the runner image's text too
   whose config names no rule;
 - the diff, and the journal entry's name, header, tag and each pin's old and new value;
 - each state in the card's contract table, from "no pin behind" to three releases at once;
-- where the key and the token reach, the mask, and no credential left in git's configuration;
-- the forge writes a run makes, and the token each uses.
+- where the key and the token reach, the mask, and, across every outcome, the requests made, the
+  branches moved, the commands executed and nothing persisted;
+- a closed pull request found by its release and card, not its branch, so a rerun after the topic
+  rule changed still opens nothing.
 
 Two runs of one release are serialized by the concurrency group, which the deterministic file
 proves is shared by a release's runs and by no two releases. The host test runs both finishing
