@@ -403,6 +403,11 @@ test('inline CI worker admits exactly major 26 and restores the fixture Node ver
   assert.ok(policyJobs.length > 0, 'the workflow runs the inline policy');
   for (const [name, job] of policyJobs) {
     const installed = job.steps.find((step) => step.uses === 'actions/setup-node@v5').with['node-version'];
+    if (name === 'full_host' || name === 'nightly') {
+      assert.equal(installed, '26.13.1', name + ' installs the exact Node whose npm the host check vets');
+      assert.equal(installed.split('.')[0], ciNodeMajor, name + ' installs the shared fixture major');
+      continue;
+    }
     const majors = installed === '${{ matrix.node }}' ? job.strategy.matrix.node : [installed];
     assert.deepEqual(majors, [ciNodeMajor], name + ' installs the shared fixture major');
   }

@@ -1,0 +1,7 @@
+#!/bin/bash
+# ABOUTME: Estimates the mini's clock offset from the laptop's: a mini UTC reading taken between two laptop readings.
+S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+for i in 1 2 3; do
+  a=$($S/bin/utcnow); m=$(ssh -o BatchMode=yes "$MINI_SSH" '1463-spike-engineer/bin/utcnow'); b=$($S/bin/utcnow)
+  python3 -I -c 'import sys; a,m,b=[float(x) for x in sys.argv[1:]]; print("laptop %.3f mini %.3f laptop %.3f round_trip_ms %.0f offset_ms(mini-mid) %.0f" % (a,m,b,(b-a)*1000,(m-(a+b)/2)*1000))' "$($S/bin/t epoch $a)" "$($S/bin/t epoch $m)" "$($S/bin/t epoch $b)"
+done

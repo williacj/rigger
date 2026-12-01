@@ -1,0 +1,20 @@
+#!/bin/bash
+# ABOUTME: Creates one empty PostgreSQL cluster under data/<name> with scram-sha-256 for every role and loopback-only
+# listening, and shows that it is empty. Usage: pg-init <name>
+set -eu
+D="$(cd "$(dirname "$0")/.." && pwd)"
+n=$1; dir=$D/data/$n
+[ ! -e "$dir" ] || { echo "pg-init: $dir exists"; exit 2; }
+mkdir -p $D/data
+$D/pg/bin/initdb -D "$dir" -U spikeadmin --auth=scram-sha-256 --pwfile=$D/secrets/admin.pw -E UTF8 --locale=C | grep -E 'Success|creating directory|fixing|ok$' | head -5
+cat >> "$dir/postgresql.conf" <<CONF
+# spike #1463
+listen_addresses = '127.0.0.1'
+port = 15432
+unix_socket_directories = '$D/tmp'
+log_line_prefix = '%m [%p] '
+log_timezone = 'UTC'
+timezone = 'UTC'
+logging_collector = off
+CONF
+grep -v -E '^\s*(#|$)' "$dir/pg_hba.conf"

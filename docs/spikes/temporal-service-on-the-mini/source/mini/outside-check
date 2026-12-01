@@ -1,0 +1,13 @@
+#!/bin/bash
+# ABOUTME: "Files outside" check: for each path the card lists, counts entries matching the spike's names and entries
+# changed since the spike began, without listing them. Usage: outside-check <laptop|mini>
+pat='1463|spike1463|temporal|postgres|PGSQL|pg_|temporalio'
+since=${SINCE:-2026-11-30 03:16:00 UTC}
+for d in "$HOME/Library/LaunchAgents" /Library/LaunchDaemons /tmp "$HOME/.config/temporalio" "$HOME/.npm" "$HOME/.temporalio" "$HOME/.pgpass" "$HOME/.psql_history"; do
+  if [ -e "$d" ]; then
+    n=$(ls -A "$d" 2>/dev/null | grep -c -i -E "$pat")
+    m=$(find "$d" -maxdepth 1 -mindepth 1 -newermt "$since" 2>/dev/null | wc -l | tr -d ' ')
+    echo "$d: $n matching names, $m entries changed since $since"
+  else echo "$d: absent"; fi
+done
+echo "spike xdg dir holds: $(ls -A "$(dirname "$0")/../xdg" 2>/dev/null | tr '\n' ' ')"

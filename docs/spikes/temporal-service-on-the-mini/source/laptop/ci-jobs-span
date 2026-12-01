@@ -1,0 +1,14 @@
+#!/bin/bash
+# ABOUTME: Lists every job that ran on a self-hosted runner and overlapped a UTC span, runner names replaced by a placeholder.
+# Usage: ci-jobs-span <from-iso> <to-iso>
+set -u
+unset XDG_CONFIG_HOME
+REPO=williacj/rigger
+from=$1 to=$2
+since=$(date -u -j -v-3H -f %Y-%m-%dT%H:%M:%S "${from%%.*}" +%Y-%m-%dT%H:%M:%SZ)
+n=0
+for r in $(gh api "repos/$REPO/actions/runs?created=>=$since&per_page=100" --jq '.workflow_runs[].id'); do
+  out=$(gh api "repos/$REPO/actions/runs/$r/jobs?per_page=100" | jq -r --arg f "$from" --arg t "$to" '.jobs[] | select((.labels | index("self-hosted")) != null) | select(.started_at != null and .runner_name != null) | select(.started_at <= $t and ((.completed_at // "9999") >= $f)) | [.id, .name, .status, (.conclusion // "-"), .started_at, (.completed_at // "-"), (if .runner_name then "<runner>" else "-" end)] | @tsv')
+  [ -n "$out" ] && { echo "$out" | sed "s/^/run $r\t/"; n=$((n + $(echo "$out" | wc -l))); }
+done
+echo "self-hosted jobs overlapping $from .. $to: $n"

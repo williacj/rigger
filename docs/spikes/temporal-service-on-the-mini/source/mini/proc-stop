@@ -1,0 +1,14 @@
+#!/bin/bash
+# ABOUTME: Stops one recorded process: checks pid and start time from run/<name>.proc, sends TERM, waits for it to
+# exit (bound in seconds), and prints its exit's process-record line. Usage: proc-stop <name> <bound>
+D="$(cd "$(dirname "$0")/.." && pwd)"
+name=$1 bound=${2:-120}
+read -r pid start < $D/run/$name.proc
+$D/bin/sigpid "$pid" "$start" TERM || exit $?
+end=$(( $(date +%s) + bound ))
+while kill -0 "$pid" 2>/dev/null; do
+  [ "$(date +%s)" -gt "$end" ] && { echo "$name pid $pid still alive after ${bound}s"; exit 1; }
+  sleep 0.1
+done
+t=$($D/bin/utcnow); echo "$name pid $pid exited by $t"
+printf 'PROCREC\tmini\t%s\t-\t%s\texit\t%s exited (seen gone)\t%s\n' $pid $start $name "$t"

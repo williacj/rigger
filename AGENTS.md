@@ -194,26 +194,26 @@ marker is.
 
 ## Self-hosting
 
-Rigger builds Rigger, so two rules have teeth here. **Never run Rigger from this checkout**
-(`R-SAFE-5`). The engine runs from a tarball installed outside the source tree, because an
-agent it dispatches can delete the runtime it is running under. `npm link` does not satisfy
-this, and the worktree root belongs outside both the checkout and the package. **No maker is
-dispatched for a card that changes a path listed below** (`D35` rule 5), whoever dispatches it.
-Each takes effect on merge: the forge, the hooks, the engine or its makers read it from the
-repository or the default branch. "Review and merge" says how one merges.
+**Never run Rigger from this checkout** (`R-SAFE-5`). The engine runs from a tarball installed
+outside the source tree, because an agent it dispatches can delete the runtime it runs under.
+`npm link` does not satisfy this, and the worktree root belongs outside the checkout and the
+package. **No maker is dispatched for a card that changes a path listed below** (`D35` rule 5),
+whoever dispatches it. Each takes effect on merge, except the release workflow, which needs the
+owner's marker but takes effect at a release whose tagged commit carries it (`D36`). The forge,
+hooks, engine or makers read the rest from the repository or default branch. "Review and merge"
+says how one merges.
 
 The source of the next version is not listed: `src/`, `templates/`, `scripts/gate-check.mjs`,
 and `.github/scripts/` other than `.github/scripts/check-test-list-growth.mjs` and
 `.github/scripts/self-hosted-job-guard.cjs`.
 It takes effect only when the installed tarball is reinstalled (`R-SAFE-5`) or a pin moves
-(`D35` rule 6). A maker may be dispatched for it, and it merges on its judges alone.
+(`D35` rule 6). After v0, a published release opens the pull request moving each pin behind its
+tagged commit (`D36`). A maker may be dispatched for it, and it merges on its judges alone.
 
 ### Paths needing the owner's marker
 
-Any workflow can reach the App's key that posts `self-hosting`, and the check runs its code from
-the commit its workflow pins, so a merge here can change the enforcer at once (`D35` rules 6 and
-7; `ARCHITECTURE.md`, "The gate"). Moving either pin, the gate's or the check's, is such a
-merge:
+A merge here can change the enforcer at once (`D35` rules 6 and 7; `ARCHITECTURE.md`, "The
+gate"). Moving the gate's pin or the check's is such a merge:
 
 - The workflows: `.github/workflows/`. Any of them can reach the App's key that posts
   `self-hosting`, and the enforcer's own, `.github/workflows/self-hosting.yml`, pins the check's
