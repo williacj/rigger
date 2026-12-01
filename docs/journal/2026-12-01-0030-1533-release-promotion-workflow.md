@@ -296,3 +296,12 @@ The card's comments hold each round's receipts.
 | One pin's old value is printed as `MISSING` | the entry loses that pin's old value | records each moved pin's old value |
 | One pin's new value is printed as `MISSING` | the entry loses that pin's new value | records each moved pin's new value |
 | The topic reader takes single quotes only | a double-quoted rule is not read | `main`'s config changes only its topic rule |
+
+Round 4's receipts are against `6287e0bb`. Each mutation below is killed:
+- one pin's old value printed as `MISSING`, which fails only the old-value test;
+- one pin's new value printed as `MISSING`, which fails only the new-value test;
+- line comments read as code by the topic reader, which fails the topic-rule test with its decoys;
+- the pin reader searching the whole file, which fails the pin-decoy test.
+
+One mutation survived. Dropping only the pin reader's indent check leaves the reader stopping at the
+end of the top-level `env:` block, so the job's decoy is never reached.
