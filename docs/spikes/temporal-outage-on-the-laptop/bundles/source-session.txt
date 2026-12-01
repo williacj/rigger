@@ -1,0 +1,575 @@
+ABOUTME: #1536 evidence bundle (texts the session ran outside the recorder, and two input files it built). Each member is a '##### member <path> bytes=<n> sha256=<hex>' line, then exactly n bytes of that file, then a newline; source/versions/bundle.py@* extracts it.
+##### member source/spike/package.json bytes=279 sha256=6b3e4f20295701b355e34650dc6143ac21340dcb9fac1b6c8bfb4c40e0839c3c
+{
+  "name": "spike-1536",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@temporalio/activity": "^1.27.0",
+    "@temporalio/client": "^1.27.0",
+    "@temporalio/common": "^1.27.0",
+    "@temporalio/worker": "^1.27.0",
+    "@temporalio/workflow": "^1.27.0"
+  }
+}
+
+##### member source/spike/state/private-map.json bytes=1169 sha256=92ed3f2aaf414ff6dc4d23e1f1d234467071ce928531889fe4c8c3838a1064ec
+{
+ "P3": {
+  "runs": [
+   "d001"
+  ]
+ },
+ "P4": {
+  "runs": [
+   "d002"
+  ]
+ },
+ "P5": {
+  "runs": [
+   "d003"
+  ]
+ },
+ "P6": {
+  "runs": [
+   "d004"
+  ]
+ },
+ "P7": {
+  "runs": [
+   "d005"
+  ]
+ },
+ "P8": {
+  "runs": [
+   "d006"
+  ]
+ },
+ "P9": {
+  "runs": [
+   "d007"
+  ]
+ },
+ "P10": {
+  "runs": [
+   "d008"
+  ]
+ },
+ "P11": {
+  "runs": [
+   "d009"
+  ]
+ },
+ "P12": {
+  "runs": [
+   "c19"
+  ]
+ },
+ "P13": {
+  "runs": [
+   "c05"
+  ]
+ },
+ "P14": {
+  "runs": [
+   "c06"
+  ]
+ },
+ "P15": {
+  "runs": [
+   "c07"
+  ]
+ },
+ "P16": {
+  "runs": [
+   "c08"
+  ]
+ },
+ "P17": {
+  "runs": [
+   "c09"
+  ]
+ },
+ "P18": {
+  "runs": [
+   "c10"
+  ]
+ },
+ "P19": {
+  "runs": [
+   "c11"
+  ]
+ },
+ "P20": {
+  "runs": [
+   "c16"
+  ]
+ },
+ "P21": {
+  "runs": [
+   "c17"
+  ]
+ },
+ "P22": {
+  "runs": [
+   "c18"
+  ]
+ },
+ "P23": {
+  "runs": [
+   "c19r1"
+  ]
+ },
+ "P24": {
+  "runs": [
+   "c20"
+  ]
+ },
+ "P25": {
+  "runs": [
+   "c21"
+  ]
+ },
+ "P26": {
+  "runs": [
+   "c22"
+  ]
+ },
+ "P27": {
+  "runs": [
+   "c23"
+  ]
+ },
+ "P28": {
+  "runs": [
+   "c24"
+  ]
+ },
+ "P29": {
+  "runs": [
+   "c25"
+  ]
+ },
+ "P30": {
+  "runs": [],
+  "extra": [
+   "0295",
+   "0320",
+   "0421",
+   "1027",
+   "1149",
+   "1150"
+  ]
+ }
+}
+##### member source/versions/check_sources.py@88fb70268ddf bytes=2990 sha256=88fb70268ddf09b93b5cfaf38d1282bea396f39b0c9eeea419e0accf52cf0f1c
+# ABOUTME: #1536's check that every script or input file the session ran or built, as the command record and
+# session-commands.txt name it, has its exact text in the published set. Prints counts and any gaps.
+# Usage: python3 -I check_sources.py
+import hashlib, os, re, subprocess, sys
+
+WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
+SRC = WT + '/spikes/1536-spike-engineer/src'
+
+members = {}
+for b in os.listdir(P + '/bundles'):
+    data = open(f'{P}/bundles/{b}', 'rb').read()
+    for m in re.finditer(rb'^##### member (\S+) bytes=(\d+) sha256=([0-9a-f]+)\n', data, re.M):
+        members[m.group(1).decode()] = m.group(3).decode()
+
+commands = []
+for line in open(P + '/command-record.txt'):
+    if line.startswith('command '): commands.append(line[8:])
+for line in open(P + '/session-commands.txt'):
+    if line.startswith('- ') or re.match(r'^\d{4}-', line): commands.append(line)
+
+SCRIPT = re.compile(r'(?<![\w/.-])(?:S/)?(?:src/)?([A-Za-z_][\w-]*\.(?:mjs|py|sh|pl))\b')
+REPO = re.compile(r'(?<![\w/])((?:scripts|\.githooks|test)/[\w.-]+\.mjs)')
+INPUTS = {'package.json': 'source/spike/package.json', 'private-map.json': 'source/spike/state/private-map.json'}
+named_scripts, named_repo, named_inputs = set(), set(), set()
+for c in commands:
+    for m in SCRIPT.finditer(c):
+        if os.path.exists(os.path.join(SRC, m.group(1))): named_scripts.add(m.group(1))
+    for m in REPO.finditer(c): named_repo.add(m.group(1))
+    for k in INPUTS:
+        if k in c: named_inputs.add(k)
+named_scripts.add('check_sources.py')
+
+gaps = []
+versions_found = 0
+for s in sorted(named_scripts):
+    vs = [k for k in members if k.startswith(f'source/versions/{s}@')]
+    cur = hashlib.sha256(open(os.path.join(SRC, s), 'rb').read()).hexdigest()
+    if not vs: gaps.append(f'{s}: no published text')
+    elif not any(members[k] == cur for k in vs): gaps.append(f'{s}: its last text is not published')
+    versions_found += len(vs)
+sweep = [k for k in members if k.startswith('source/versions/sweep.py@')]
+if len(sweep) != 3: gaps.append(f'sweep.py: {len(sweep)} published texts for its 3 runs')
+head = subprocess.run(['git', '-C', WT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+for r in sorted(named_repo):
+    ok = subprocess.run(['git', '-C', WT, 'cat-file', '-e', f'HEAD:{r}'], capture_output=True).returncode == 0
+    if not ok: gaps.append(f'{r}: not in the repository at {head[:8]}')
+for k in sorted(named_inputs):
+    if INPUTS[k] not in members: gaps.append(f'{k}: not published')
+print('commands checked', len(commands))
+print('spike scripts named', len(named_scripts), 'published texts of them', versions_found)
+print('repository scripts named', len(named_repo), 'all in the repository at HEAD:', not any('repository' in g for g in gaps))
+print('input files named', len(named_inputs), sorted(named_inputs))
+print('gaps', len(gaps))
+for g in gaps: print('  ', g)
+sys.exit(1 if gaps else 0)
+
+##### member source/versions/check_sources.py@b0cf2ea96ce8 bytes=3295 sha256=b0cf2ea96ce8b19dce5b4a5bfd779248d56108009044cfbbf98a640c073690aa
+# ABOUTME: #1536's check that every script or input file the session ran or built, as the command record and
+# session-commands.txt name it, has its exact text in the published set. Prints counts and any gaps.
+# Usage: python3 -I check_sources.py
+import hashlib, os, re, subprocess, sys
+
+WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
+SRC = WT + '/spikes/1536-spike-engineer/src'
+
+members = {}
+for b in os.listdir(P + '/bundles'):
+    data = open(f'{P}/bundles/{b}', 'rb').read()
+    for m in re.finditer(rb'^##### member (\S+) bytes=(\d+) sha256=([0-9a-f]+)\n', data, re.M):
+        members[m.group(1).decode()] = m.group(3).decode()
+
+commands = []
+for line in open(P + '/command-record.txt'):
+    if line.startswith('command '): commands.append(line[8:])
+for line in open(P + '/session-commands.txt'):
+    if line.startswith('- ') or re.match(r'^\d{4}-', line): commands.append(line)
+
+SCRIPT = re.compile(r'(?<![\w/.-])(?:S/)?(?:src/)?([A-Za-z_][\w-]*\.(?:mjs|py|sh|pl))\b')
+REPO = re.compile(r'(?<![\w/])((?:scripts|\.githooks|test)/[\w.-]+\.mjs)')
+INPUTS = {'package.json': 'source/spike/package.json', 'private-map.json': 'source/spike/state/private-map.json'}
+named_scripts, named_repo, named_inputs = set(), set(), set()
+for c in commands:
+    for m in SCRIPT.finditer(c):
+        if os.path.exists(os.path.join(SRC, m.group(1))): named_scripts.add(m.group(1))
+    for m in REPO.finditer(c): named_repo.add(m.group(1))
+    for k in INPUTS:
+        if k in c: named_inputs.add(k)
+named_scripts.add('check_sources.py')
+# Scripts the spike's own code started (worker, relay, stand-in and the rest) are named by no command; check them all.
+all_scripts = set(f for f in os.listdir(SRC) if re.search(r'\.(mjs|py|sh|pl)$', f))
+named_scripts |= all_scripts
+
+gaps = []
+versions_found = 0
+for s in sorted(named_scripts):
+    vs = [k for k in members if k.startswith(f'source/versions/{s}@')]
+    cur = hashlib.sha256(open(os.path.join(SRC, s), 'rb').read()).hexdigest()
+    if not vs: gaps.append(f'{s}: no published text')
+    elif not any(members[k] == cur for k in vs): gaps.append(f'{s}: its last text is not published')
+    versions_found += len(vs)
+sweep = [k for k in members if k.startswith('source/versions/sweep.py@')]
+if len(sweep) != 3: gaps.append(f'sweep.py: {len(sweep)} published texts for its 3 runs')
+head = subprocess.run(['git', '-C', WT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+for r in sorted(named_repo):
+    ok = subprocess.run(['git', '-C', WT, 'cat-file', '-e', f'HEAD:{r}'], capture_output=True).returncode == 0
+    if not ok: gaps.append(f'{r}: not in the repository at {head[:8]}')
+for k in sorted(named_inputs):
+    if INPUTS[k] not in members: gaps.append(f'{k}: not published')
+print('commands checked', len(commands))
+print('spike scripts checked (named by a command, or in src/)', len(named_scripts), 'of which in src/', len(all_scripts), 'published texts of them', versions_found)
+print('repository scripts named', len(named_repo), 'all in the repository at HEAD:', not any('repository' in g for g in gaps))
+print('input files named', len(named_inputs), sorted(named_inputs))
+print('gaps', len(gaps))
+for g in gaps: print('  ', g)
+sys.exit(1 if gaps else 0)
+
+##### member source/versions/sweep.py@c469b29934fe bytes=5335 sha256=c469b29934feb34597266d45ee53f213073b5c48a473dab6e6a787b602a5f857
+# ABOUTME: #1536's private-item sweep. Classifies every capture in the archive as published (a bundle member or a
+# published copy) or as exactly one private item P<n>, and checks that every P id has a source and is in the report.
+# Prints counts only. Usage: python3 -I sweep.py
+import json, os, re, sys
+
+A = '/Users/cjwilliams/rigger-spike-archive/1536'
+WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
+R = open(P + '.md').read()
+pmap = json.load(open(WT + '/spikes/1536-spike-engineer/state/private-map.json'))
+
+published = set()
+for b in os.listdir(P + '/bundles'):
+    for line in open(P + '/bundles/' + b, 'rb'):
+        m = re.match(rb'^##### member (\S+) bytes=', line)
+        if m: published.add(m.group(1).decode())
+
+# Entries whose output the command record marks private, and entries withdrawn after capture.
+cr = open(P + '/command-record.txt').read()
+marked = set(re.findall(r'output private \(archive out/(\d{4})\.txt\)', cr))
+
+ids = {}  # P id -> list of sources
+def add(pid, src): ids.setdefault(pid, []).append(src)
+entry_of = {}
+for pid, spec in pmap.items():  # P3..P30: the uncounted runs' entries and the withdrawn analyses
+    for e in spec.get('entries', []) or []: entry_of.setdefault(e, []).append(pid)
+# private-map.json records runs, not entries, for P3..P29; the withdraw step printed their entries, so re-derive them.
+parent, cmd = {}, {}
+cur = None
+for line in cr.splitlines():
+    m = re.match(r'^### (\d{4})$', line)
+    if m: cur = m.group(1); continue
+    if cur and line.startswith('parent '): parent[cur] = line.split()[1]
+    if cur and line.startswith('command '): cmd[cur] = line[8:]
+kids = {}
+for e, p_ in parent.items(): kids.setdefault(p_, []).append(e)
+def below(e): return [e] + [x for k in kids.get(e, []) for x in below(k)]
+for pid, spec in pmap.items():
+    for run in spec.get('runs', []):
+        for e, c in cmd.items():
+            m = re.search(r'node src/run\.mjs \S+ (\S+)', c)
+            if m and m.group(1) == run:
+                for x in below(e): entry_of.setdefault(x, []).append(pid)
+    for x in spec.get('extra', []): entry_of.setdefault(x, []).append(pid)
+fixed = {'0001': 'P1', '0003': 'P2', '1786': 'P31', '1795': 'P32', '1796': 'P33', '1800': 'P34', '1801': 'P34', '1812': 'P37', '1811': 'P38'}
+for e, pid in fixed.items(): entry_of.setdefault(e, []).append(pid)
+for e in '0015 1183 1217 1251 1284 1316 1348 1380 1412 1444 1476 1508 1540 1572 1604 1636 1668 1700 1732 1764 1784'.split():
+    entry_of.setdefault(e, []).append('P36')
+
+bad = []
+n_pub = n_priv = 0
+for f in sorted(os.listdir(A + '/out')):
+    e = f[:4]
+    pub = ('outputs/' + f) in published
+    pids = sorted(set(entry_of.get(e, [])))
+    if pub and pids: bad.append(f'out/{f}: published and {pids}')
+    elif not pub and len(pids) != 1: bad.append(f'out/{f}: published={pub} ids={pids}')
+    elif pub: n_pub += 1
+    else: n_priv += 1; add(pids[0], 'out/' + f)
+    if e in marked and pub: bad.append(f'out/{f}: marked private but published')
+
+# Every other archive capture.
+counted = 'c01 c02 c03 c04 c12 c13 c14 c15 c26 c27 c28 c29 c30 c31 c32 c33 c34 c35 c36 c37 c38 c39 c40 c41 c42 c43 c44 c45 c46 c47'.split()
+run_pid = {r: pid for pid, spec in pmap.items() for r in spec.get('runs', [])}
+for run in sorted(os.listdir(A + '/runs')):
+    for f in sorted(os.listdir(f'{A}/runs/{run}')):
+        if f.startswith('service-') or run == 'svc0': add('P39', f'runs/{run}/{f}')
+        elif run in counted: add('P40', f'runs/{run}/{f}')
+        elif run in run_pid: add(run_pid[run], f'runs/{run}/{f}')
+        else: bad.append(f'runs/{run}/{f}: no id')
+other = {'mask-terms': 'P41', 'batch.jsonl': 'P42', 'seq': 'P44', 'src-hashes': 'P44', 'session-commands.txt': 'P44',
+         'analysis-c01-c27.jsonl': 'P44', 'analysis-partial.jsonl': 'P44',
+         'analysis-counted.jsonl': 'published', 'tables.md': 'published', 'index.md': 'published'}
+for f in sorted(os.listdir(A)):
+    if f in ('out', 'runs'): continue
+    if f == 'private-p35': [add('P35', f'private-p35/{x}') for x in os.listdir(A + '/private-p35')]; continue
+    if re.match(r'^sweep-\d+\.txt$', f): add('P44', f); continue
+    if re.match(r'^(commit-\d+|commit-gate|npm-test-\d+|push-\d+)\.txt$', f): add('P43', f); continue
+    k = other.get(f)
+    if k is None: bad.append(f'{f}: no id')
+    elif k != 'published': add(k, f)
+
+listed = set(re.findall(r'^\| (P\d+)(?: to (P\d+))? \|', R, re.M))
+in_report = set()
+for a, b in listed:
+    lo = int(a[1:]); hi = int(b[1:]) if b else lo
+    in_report |= {f'P{i}' for i in range(lo, hi + 1)}
+want = {f'P{i}' for i in range(1, 45)}
+print('archive outputs: published', n_pub, 'private', n_priv)
+print('P ids with sources', len(ids), 'missing sources', sorted(want - set(ids), key=lambda x: int(x[1:])))
+print('P ids in report index', len(in_report), 'missing from index', sorted(want - in_report, key=lambda x: int(x[1:])), 'extra', sorted(in_report - want))
+print('sources per id', {k: len(v) for k, v in sorted(ids.items(), key=lambda kv: int(kv[0][1:]))})
+print('entries marked "output private"', len(marked), 'each in one id:', all(len(set(entry_of.get(e, []))) == 1 for e in marked))
+print('violations', len(bad))
+for b in bad[:20]: print('  ', b)
+sys.exit(1 if bad or want - set(ids) or want - in_report else 0)
+
+##### member source/versions/sweep.py@dbfb68967ea4 bytes=5253 sha256=dbfb68967ea49ab56c39996a6a6a77b4031446793301871e6cdd027530a1afd0
+# ABOUTME: #1536's private-item sweep. Classifies every capture in the archive as published (a bundle member or a
+# published copy) or as exactly one private item P<n>, and checks that every P id has a source and is in the report.
+# Prints counts only. Usage: python3 -I sweep.py
+import json, os, re, sys
+
+A = '/Users/cjwilliams/rigger-spike-archive/1536'
+WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
+R = open(P + '.md').read()
+pmap = json.load(open(WT + '/spikes/1536-spike-engineer/state/private-map.json'))
+
+published = set()
+for b in os.listdir(P + '/bundles'):
+    for line in open(P + '/bundles/' + b, 'rb'):
+        m = re.match(rb'^##### member (\S+) bytes=', line)
+        if m: published.add(m.group(1).decode())
+
+# Entries whose output the command record marks private, and entries withdrawn after capture.
+cr = open(P + '/command-record.txt').read()
+marked = set(re.findall(r'output private \(archive out/(\d{4})\.txt\)', cr))
+
+ids = {}  # P id -> list of sources
+def add(pid, src): ids.setdefault(pid, []).append(src)
+entry_of = {}
+for pid, spec in pmap.items():  # P3..P30: the uncounted runs' entries and the withdrawn analyses
+    for e in spec.get('entries', []) or []: entry_of.setdefault(e, []).append(pid)
+# private-map.json records runs, not entries, for P3..P29; the withdraw step printed their entries, so re-derive them.
+parent, cmd = {}, {}
+cur = None
+for line in cr.splitlines():
+    m = re.match(r'^### (\d{4})$', line)
+    if m: cur = m.group(1); continue
+    if cur and line.startswith('parent '): parent[cur] = line.split()[1]
+    if cur and line.startswith('command '): cmd[cur] = line[8:]
+kids = {}
+for e, p_ in parent.items(): kids.setdefault(p_, []).append(e)
+def below(e): return [e] + [x for k in kids.get(e, []) for x in below(k)]
+for pid, spec in pmap.items():
+    for run in spec.get('runs', []):
+        for e, c in cmd.items():
+            m = re.search(r'node src/run\.mjs \S+ (\S+)', c)
+            if m and m.group(1) == run:
+                for x in below(e): entry_of.setdefault(x, []).append(pid)
+    for x in spec.get('extra', []): entry_of.setdefault(x, []).append(pid)
+fixed = {'0001': 'P1', '0003': 'P2', '1786': 'P31', '1795': 'P32', '1796': 'P33', '1800': 'P34', '1801': 'P34', '1812': 'P37', '1811': 'P38'}
+for e, pid in fixed.items(): entry_of.setdefault(e, []).append(pid)
+for e in '0015 1183 1217 1251 1284 1316 1348 1380 1412 1444 1476 1508 1540 1572 1604 1636 1668 1700 1732 1764 1784'.split():
+    entry_of.setdefault(e, []).append('P36')
+
+bad = []
+n_pub = n_priv = 0
+for f in sorted(os.listdir(A + '/out')):
+    e = f[:4]
+    pub = ('outputs/' + f) in published
+    pids = sorted(set(entry_of.get(e, [])))
+    if pub and pids: bad.append(f'out/{f}: published and {pids}')
+    elif not pub and len(pids) != 1: bad.append(f'out/{f}: published={pub} ids={pids}')
+    elif pub: n_pub += 1
+    else: n_priv += 1; add(pids[0], 'out/' + f)
+    if e in marked and pub: bad.append(f'out/{f}: marked private but published')
+
+# Every other archive capture.
+counted = 'c01 c02 c03 c04 c12 c13 c14 c15 c26 c27 c28 c29 c30 c31 c32 c33 c34 c35 c36 c37 c38 c39 c40 c41 c42 c43 c44 c45 c46 c47'.split()
+run_pid = {r: pid for pid, spec in pmap.items() for r in spec.get('runs', [])}
+for run in sorted(os.listdir(A + '/runs')):
+    for f in sorted(os.listdir(f'{A}/runs/{run}')):
+        if f.startswith('service-'): add('P39', f'runs/{run}/{f}')
+        elif run in counted: add('P40', f'runs/{run}/{f}')
+        elif run in run_pid: add(run_pid[run], f'runs/{run}/{f}')
+        else: bad.append(f'runs/{run}/{f}: no id')
+other = {'mask-terms': 'P41', 'batch.jsonl': 'P42', 'seq': 'P44', 'src-hashes': 'P44', 'session-commands.txt': 'P44',
+         'analysis-c01-c27.jsonl': 'P44', 'analysis-partial.jsonl': 'P44',
+         'analysis-counted.jsonl': 'published', 'tables.md': 'published', 'index.md': 'published'}
+for f in sorted(os.listdir(A)):
+    if f in ('out', 'runs'): continue
+    if f == 'private-p35': [add('P35', f'private-p35/{x}') for x in os.listdir(A + '/private-p35')]; continue
+    if re.match(r'^(commit-\d+|commit-gate|npm-test-\d+|push-\d+)\.txt$', f): add('P43', f); continue
+    k = other.get(f)
+    if k is None: bad.append(f'{f}: no id')
+    elif k != 'published': add(k, f)
+
+listed = set(re.findall(r'^\| (P\d+)(?: to (P\d+))? \|', R, re.M))
+in_report = set()
+for a, b in listed:
+    lo = int(a[1:]); hi = int(b[1:]) if b else lo
+    in_report |= {f'P{i}' for i in range(lo, hi + 1)}
+want = {f'P{i}' for i in range(1, 45)}
+print('archive outputs: published', n_pub, 'private', n_priv)
+print('P ids with sources', len(ids), 'missing sources', sorted(want - set(ids), key=lambda x: int(x[1:])))
+print('P ids in report index', len(in_report), 'missing from index', sorted(want - in_report, key=lambda x: int(x[1:])), 'extra', sorted(in_report - want))
+print('sources per id', {k: len(v) for k, v in sorted(ids.items(), key=lambda kv: int(kv[0][1:]))})
+print('entries marked "output private"', len(marked), 'each in one id:', all(len(set(entry_of.get(e, []))) == 1 for e in marked))
+print('violations', len(bad))
+for b in bad[:20]: print('  ', b)
+sys.exit(1 if bad or want - set(ids) or want - in_report else 0)
+
+##### member source/versions/sweep.py@ec3719d50924 bytes=5270 sha256=ec3719d509240c773353256fc3e9c1b66f2070254c45ddfd0f23cde191734b22
+# ABOUTME: #1536's private-item sweep. Classifies every capture in the archive as published (a bundle member or a
+# published copy) or as exactly one private item P<n>, and checks that every P id has a source and is in the report.
+# Prints counts only. Usage: python3 -I sweep.py
+import json, os, re, sys
+
+A = '/Users/cjwilliams/rigger-spike-archive/1536'
+WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
+R = open(P + '.md').read()
+pmap = json.load(open(WT + '/spikes/1536-spike-engineer/state/private-map.json'))
+
+published = set()
+for b in os.listdir(P + '/bundles'):
+    for line in open(P + '/bundles/' + b, 'rb'):
+        m = re.match(rb'^##### member (\S+) bytes=', line)
+        if m: published.add(m.group(1).decode())
+
+# Entries whose output the command record marks private, and entries withdrawn after capture.
+cr = open(P + '/command-record.txt').read()
+marked = set(re.findall(r'output private \(archive out/(\d{4})\.txt\)', cr))
+
+ids = {}  # P id -> list of sources
+def add(pid, src): ids.setdefault(pid, []).append(src)
+entry_of = {}
+for pid, spec in pmap.items():  # P3..P30: the uncounted runs' entries and the withdrawn analyses
+    for e in spec.get('entries', []) or []: entry_of.setdefault(e, []).append(pid)
+# private-map.json records runs, not entries, for P3..P29; the withdraw step printed their entries, so re-derive them.
+parent, cmd = {}, {}
+cur = None
+for line in cr.splitlines():
+    m = re.match(r'^### (\d{4})$', line)
+    if m: cur = m.group(1); continue
+    if cur and line.startswith('parent '): parent[cur] = line.split()[1]
+    if cur and line.startswith('command '): cmd[cur] = line[8:]
+kids = {}
+for e, p_ in parent.items(): kids.setdefault(p_, []).append(e)
+def below(e): return [e] + [x for k in kids.get(e, []) for x in below(k)]
+for pid, spec in pmap.items():
+    for run in spec.get('runs', []):
+        for e, c in cmd.items():
+            m = re.search(r'node src/run\.mjs \S+ (\S+)', c)
+            if m and m.group(1) == run:
+                for x in below(e): entry_of.setdefault(x, []).append(pid)
+    for x in spec.get('extra', []): entry_of.setdefault(x, []).append(pid)
+fixed = {'0001': 'P1', '0003': 'P2', '1786': 'P31', '1795': 'P32', '1796': 'P33', '1800': 'P34', '1801': 'P34', '1812': 'P37', '1811': 'P38'}
+for e, pid in fixed.items(): entry_of.setdefault(e, []).append(pid)
+for e in '0015 1183 1217 1251 1284 1316 1348 1380 1412 1444 1476 1508 1540 1572 1604 1636 1668 1700 1732 1764 1784'.split():
+    entry_of.setdefault(e, []).append('P36')
+
+bad = []
+n_pub = n_priv = 0
+for f in sorted(os.listdir(A + '/out')):
+    e = f[:4]
+    pub = ('outputs/' + f) in published
+    pids = sorted(set(entry_of.get(e, [])))
+    if pub and pids: bad.append(f'out/{f}: published and {pids}')
+    elif not pub and len(pids) != 1: bad.append(f'out/{f}: published={pub} ids={pids}')
+    elif pub: n_pub += 1
+    else: n_priv += 1; add(pids[0], 'out/' + f)
+    if e in marked and pub: bad.append(f'out/{f}: marked private but published')
+
+# Every other archive capture.
+counted = 'c01 c02 c03 c04 c12 c13 c14 c15 c26 c27 c28 c29 c30 c31 c32 c33 c34 c35 c36 c37 c38 c39 c40 c41 c42 c43 c44 c45 c46 c47'.split()
+run_pid = {r: pid for pid, spec in pmap.items() for r in spec.get('runs', [])}
+for run in sorted(os.listdir(A + '/runs')):
+    for f in sorted(os.listdir(f'{A}/runs/{run}')):
+        if f.startswith('service-') or run == 'svc0': add('P39', f'runs/{run}/{f}')
+        elif run in counted: add('P40', f'runs/{run}/{f}')
+        elif run in run_pid: add(run_pid[run], f'runs/{run}/{f}')
+        else: bad.append(f'runs/{run}/{f}: no id')
+other = {'mask-terms': 'P41', 'batch.jsonl': 'P42', 'seq': 'P44', 'src-hashes': 'P44', 'session-commands.txt': 'P44',
+         'analysis-c01-c27.jsonl': 'P44', 'analysis-partial.jsonl': 'P44',
+         'analysis-counted.jsonl': 'published', 'tables.md': 'published', 'index.md': 'published'}
+for f in sorted(os.listdir(A)):
+    if f in ('out', 'runs'): continue
+    if f == 'private-p35': [add('P35', f'private-p35/{x}') for x in os.listdir(A + '/private-p35')]; continue
+    if re.match(r'^(commit-\d+|commit-gate|npm-test-\d+|push-\d+)\.txt$', f): add('P43', f); continue
+    k = other.get(f)
+    if k is None: bad.append(f'{f}: no id')
+    elif k != 'published': add(k, f)
+
+listed = set(re.findall(r'^\| (P\d+)(?: to (P\d+))? \|', R, re.M))
+in_report = set()
+for a, b in listed:
+    lo = int(a[1:]); hi = int(b[1:]) if b else lo
+    in_report |= {f'P{i}' for i in range(lo, hi + 1)}
+want = {f'P{i}' for i in range(1, 45)}
+print('archive outputs: published', n_pub, 'private', n_priv)
+print('P ids with sources', len(ids), 'missing sources', sorted(want - set(ids), key=lambda x: int(x[1:])))
+print('P ids in report index', len(in_report), 'missing from index', sorted(want - in_report, key=lambda x: int(x[1:])), 'extra', sorted(in_report - want))
+print('sources per id', {k: len(v) for k, v in sorted(ids.items(), key=lambda kv: int(kv[0][1:]))})
+print('entries marked "output private"', len(marked), 'each in one id:', all(len(set(entry_of.get(e, []))) == 1 for e in marked))
+print('violations', len(bad))
+for b in bad[:20]: print('  ', b)
+sys.exit(1 if bad or want - set(ids) or want - in_report else 0)
+

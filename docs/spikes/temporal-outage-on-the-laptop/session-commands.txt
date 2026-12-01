@@ -76,3 +76,5 @@ After b6eb913c
 - python3 correcting the report's stand-in log disclosure; npm ci outside the recorder; git commit with the hook; rm -rf node_modules
 After cdbb6c23 (#1547 round 2, F6)
 - python3 editing the report's private-item index (P38 to P44) and adding its source table; python3 -I S/src/sweep.py, outside the recorder, outputs kept in A as sweep-1.txt and sweep-2.txt; editing the PR draft's private-item range; npm ci; load-gated git commit with the hook; rm -rf node_modules
+After 9019d136 (#1547 round 3, F7)
+- python3 reconstructing sweep.py's first two texts by reversing its two in-place edits; writing check_sources.py and running it (python3 -I S/src/check_sources.py) three times, outputs in A as check-sources-1.txt and check-sources-2.txt; reconstructing its first text the same way; python3 packing S/stage into bundles/source-session.txt with bundle.py's pack; editing the report and the PR draft; npm ci; load-gated git commit with the hook; rm -rf node_modules

@@ -733,11 +733,12 @@ temporal 67651 cjwilliams   30u  IPv4 0x2fe12c4dbe5064e9      0t0  TCP 127.0.0.1
 
 GitHub refuses a pull request's file list once it passes 300 files, and the repository's required `self-hosting`
 check reads that list. So the per-entry outputs, the per-run logs and the source versions are bundled losslessly
-into 41 text files under `docs/spikes/temporal-outage-on-the-laptop/bundles/`:
+into 42 text files under `docs/spikes/temporal-outage-on-the-laptop/bundles/`:
 
 - `outputs-<first>-<last>.txt`: the published command-record outputs, by entry range, four bundles;
 - `run-<run>.txt`: one counted run's logs, history and summary. V1 is in six parts (`docs/spikes/temporal-outage-on-the-laptop/bundles/run-c28-01.txt` to `docs/spikes/temporal-outage-on-the-laptop/bundles/run-c28-06.txt`) and V2 in two;
 - `docs/spikes/temporal-outage-on-the-laptop/bundles/source-versions.txt`: every version of every source file a command ran.
+- `docs/spikes/temporal-outage-on-the-laptop/bundles/source-session.txt`: the texts the session ran outside the recorder, which the recorder never captured, and two input files it built. See "Source texts run outside the recorder" below.
 
 **How a bundle is built.** Each bundle opens with one `ABOUTME` line. Each member then follows as one line,
 `##### member <path> bytes=<n> sha256=<hex>`, then exactly n bytes of the original file and one newline. The path is
@@ -749,6 +750,41 @@ Extracting all 41 bundles reproduced the 1,440 earlier files exactly (`diff -r`,
 bundle.py versions the recorder captured while bundling). Every bundle is under 490,000 bytes. This was entry
 1812, and its output is private item P37, a list of bundle names and sizes. The command record, the session
 commands, the process-record parts, `docs/spikes/temporal-outage-on-the-laptop/analysis.jsonl` and `docs/spikes/temporal-outage-on-the-laptop/tables.md.txt` stay as separate files.
+
+### Source texts run outside the recorder
+
+The recorder copies each source file's text as it changes, but only when a recorded command runs. Some scripts
+ran only outside the recorder, so `docs/spikes/temporal-outage-on-the-laptop/bundles/source-session.txt` publishes them:
+
+- **sweep.py, all three texts, one per run:**
+  - `@dbfb68967ea4` ran first. It found the `svc0` driver log with no id.
+  - `@ec3719d50924` ran second. It found its own output with no id.
+  - `@c469b29934fe` ran third, with 0 violations.
+
+  The first two are **reconstructed**. I edited the file in place between runs, so they were rebuilt by reversing
+  those two edits exactly. The third is the file as it ran.
+- **check_sources.py, both texts:**
+  - `@88fb70268ddf` ran first and is reconstructed the same way.
+  - The second text ran last and is the file as it ran.
+- **Two input files the session built:** the spike directory's `package.json`, which `npm install` read, and
+  state/private-map.json, which withdraw.py and sweep.py read.
+
+Nothing in these texts was masked, because none holds a private value.
+
+**What check_sources.py checks.** It reads all 1,862 commands in the command record and session-commands.txt.
+It collects every spike script a command names, every script in the spike's `src/` (including those the spike's
+own code started, such as the worker, relay and stand-in), every repository script a command names, and both
+input files. It then checks that each has its exact text in the published set.
+
+Its counts, from its last run:
+
+- 25 spike scripts checked, with 45 published texts among them;
+- 5 repository scripts named, all in the repository at the commit;
+- 2 input files named;
+- gaps: 0.
+
+**What it does not cover.** Inline `python3 -` and `node -e` programs typed into a command are commands, not
+files, and session-commands.txt describes them rather than quoting them.
 
 ### Files split for the repository's size limit
 
@@ -895,7 +931,7 @@ This is not the index above; it names each item's source, so that each archived 
 | P44 | the recorder's entry counter and source-hash list, the archive's working copy of the session-commands list, two interim analysis files, and the sweep's own outputs |
 
 A sweep over the archive checked the mapping mechanically. It was run outside the recorder, so as not to add a
-loose output, and its script stays in the spike's throwaway directory. Its counts:
+loose output. Its three texts are published in `docs/spikes/temporal-outage-on-the-laptop/bundles/source-session.txt`. Its counts:
 
 - of the 1,812 archived entry outputs, 1,019 are published as bundle members and 793 are private, each in exactly
   one id;
