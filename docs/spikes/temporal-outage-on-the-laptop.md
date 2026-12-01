@@ -857,8 +857,53 @@ No file was set aside under rule 7.
 | P33 | the list of files written outside the spike's own directories |
 | P34 | the pull request's text and files hold no private content |
 | P35 | the command record holds every command the spike ran (entry 0002 as it ran) |
-| P37 | none; the bundling run's summary of bundle names and sizes |
 | P36 | the Service's socket reads show every port on loopback; worker A's socket read before each O2r and O2b outage shows its connections going to the relay only |
+| P37 | none; the bundling run's summary of bundle names and sizes |
+| P38 | none; the failed first bundling run's output |
+| P39 | none; the Service's own logs, never published |
+| P40 | the counted runs' figures, as the untrimmed originals of the published logs |
+| P41 | the captures were masked as they were made (the mask's terms) |
+| P42 | the counting rules: the batch's gate waits and counted or repeated decisions |
+| P43 | deterministic verification passed before each commit and push (the hook and suite outputs) |
+| P44 | none; the recorder's own state and working lists |
+
+### Where each private item comes from
+
+This is not the index above; it names each item's source, so that each archived capture maps to one id.
+
+| Id | Source in the archive |
+|---|---|
+| P1 | entry 0001's output |
+| P2 | entry 0003's output |
+| P3 to P11 | the full outputs and run directories of dry runs d001 to d009, one id each |
+| P12 | run c19's |
+| P13 to P29 | runs c05 to c11, c16 to c18, c19r1 and c20 to c25, one id each, in that order |
+| P30 | entries 0295, 0320, 0421, 1027, 1149 and 1150's outputs |
+| P31 | entry 1786's output |
+| P32 | entry 1795's output |
+| P33 | entry 1796's output |
+| P34 | entries 1800 and 1801's outputs |
+| P35 | the command-record line and output of entry 0002 before its controls were masked |
+| P36 | the 21 socket-read outputs listed under "Socket reads, quoted without their header line" |
+| P37 | entry 1812's output |
+| P38 | entry 1811's output, the bundling run that stopped on an oversized member before removing anything |
+| P39 | the Service's logs, kept beside each run that started a Service, and the first Service start's driver log |
+| P40 | the counted runs' captured files, of which the bundles publish trimmed copies |
+| P41 | the mask's terms file |
+| P42 | the batch log |
+| P43 | the outputs of the suite runs, the commit hooks, the pushes and the commit gate's load readings |
+| P44 | the recorder's entry counter and source-hash list, the archive's working copy of the session-commands list, two interim analysis files, and the sweep's own outputs |
+
+A sweep over the archive checked the mapping mechanically. It was run outside the recorder, so as not to add a
+loose output, and its script stays in the spike's throwaway directory. Its counts:
+
+- of the 1,812 archived entry outputs, 1,019 are published as bundle members and 793 are private, each in exactly
+  one id;
+- each of the 7 entries the command record marks `output private` (0001, 1786, 1796, 1800, 1801, 1811, 1812) is
+  in exactly one id;
+- every other archived capture is either a published copy or in exactly one id;
+- all 44 ids have at least one source, and all 44 are in the index above;
+- violations: 0.
 
 ## Disclosures
 

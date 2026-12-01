@@ -74,3 +74,5 @@ After 68fc8d43 (the 300-file limit)
 - python3 editing the report's references and adding its layout section; npm ci outside the recorder, so that no loose output appears; git commit with the hook; rm -rf node_modules
 After b6eb913c
 - python3 correcting the report's stand-in log disclosure; npm ci outside the recorder; git commit with the hook; rm -rf node_modules
+After cdbb6c23 (#1547 round 2, F6)
+- python3 editing the report's private-item index (P38 to P44) and adding its source table; python3 -I S/src/sweep.py, outside the recorder, outputs kept in A as sweep-1.txt and sweep-2.txt; editing the PR draft's private-item range; npm ci; load-gated git commit with the hook; rm -rf node_modules
