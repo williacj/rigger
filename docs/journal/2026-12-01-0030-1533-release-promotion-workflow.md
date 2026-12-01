@@ -62,7 +62,17 @@ The trial ran in `williacj/rigger-release-trial`, a private repository made for 
 actions were posted on the card before its first write there. Each release ran this card's workflow
 file as its tagged commit held it.
 
-- **Round 4, on the workflow at this card's head.** `v0.10.0` and `v0.11.0` hold blob `9daaee7b`. It
+- **Round 5, on the workflow at this card's head.**
+  - **The file.** `v0.12.0`, `v0.13.0-rc.A` and `v0.13.0-rC.a` hold blob `c34169b7`. Its
+    concurrency group is keyed on the release's id.
+  - **`v0.12.0`.** Publishing it opened card #23 and pull request #24 from `trial-23`. The second
+    run found them.
+  - **The two `v0.13.0` releases,** whose tags differ only in case, were published back to back.
+    - Their `published` runs overlapped, so the forge held them in different groups.
+    - Each opened its own card and pull request: #25 with #27, and #26 with #28.
+    - Each release's `released` run waited for its `published` run, then opened nothing.
+    - No run was cancelled.
+- **Round 4, on the workflow before that.** `v0.10.0` and `v0.11.0` hold blob `9daaee7b`. It
   reads the topic rule as the config's exported value and each pin from its file's top-level
   `env:`. The trial's `main` carries a comment naming another rule before the real one, and a
   comment naming `RIGGER_COMMIT` beside the stand-in's pin. Publishing `v0.10.0` started two runs.
@@ -287,19 +297,20 @@ Limits that remain:
 
 Round 2's judge found that the journal tests checked each value anywhere in the entry, so a value
 missing for one pin went unseen. Both pins had the same old value, and the tagged commit appears in
-the entry's prose. The fixture now gives the two pins different old commits. Each test reads, for
-each pin, the part of the entry from where it names that pin to where it next names the other,
-whatever the layout:
-- the old-value test needs that pin's old value there, with no new value before it;
-- the new-value test needs the new value there, with no old value after it.
+the entry's prose. The fixture now gives the two pins different old commits.
 
-Round 3's judges found the two tests had shared one predicate. Now a missing old value fails only
-the first test, a missing new value fails only the second, and a swapped pair fails both.
+Round 3's judges found the two tests had shared one predicate. Round 4's reviewer found both still
+read old and new by position, so swapping the two columns with their headers failed them. Each
+test now reads the values the entry labels as that pin's:
+- in a table, the column whose header labels it old or new, such as `Old value` or `Before`;
+- in a line, the value after such a label.
 
-Round 4's reviewer found both tests still read old and new by position, so swapping the two
-columns with their headers failed them. Each test now reads the value its label names: in a table,
-the column whose header says "old" or "new"; in a line, a value after a label saying one. A row or
-line belongs to the pin it names, or, naming neither, to the pin the nearest line above it names.
+A row or line belongs to the pin it names, by key or by file, and not the other; one naming neither
+belongs to the pin the nearest line above names, and a heading naming neither ends that. A key is
+matched whole, so `RIGGER_COMMIT_X` is not `RIGGER_COMMIT`. The old-value test needs every value
+labelled old for the pin to be its old commit, and at least one; the new-value test likewise. A
+missing old value fails only the first test, a missing new value only the second, and a swapped
+pair both.
 
 ### What the host tests cover
 
@@ -358,3 +369,19 @@ Round 4's receipts are against `6287e0bb`. Each mutation below is killed:
 
 One mutation survived. Dropping only the pin reader's indent check leaves the reader stopping at the
 end of the top-level `env:` block, so the job's decoy is never reached.
+
+Round 5's receipts are against `3d50e911`. Each mutation below is killed, by the test named:
+- the topic reader taking tokens after the object's `;`, ending a line comment only at a line feed,
+  or reading a slash after `}` as a regular expression: the test of configs whose literal rule the
+  module does not export;
+- the concurrency group keyed on the tag again: the file test's group comparison, and the
+  three-releases host test, whose forge queue then loses a release;
+- the pin reader allowing anchors, aliases, tags and merge keys, or reading `KEY:value` as a key:
+  the test of pin files YAML may read otherwise;
+- one pin's old value, or new value, printed as `MISSING`: only that value's journal test;
+- `tclsh --version` fed a program on its input, a `node` spawn through `ChildProcess`, `awk` with
+  its program file attached to `-f`, or `/bin/bash` run on a file by its path: the command test.
+
+Two behaviour-preserving edits pass every test they ran, as they should:
+- swapping the journal's `Old value` and `New value` columns together with their headers;
+- adding `perl -v > /dev/null` to a step.
