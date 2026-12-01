@@ -14,7 +14,7 @@ E5 adds nothing, because the adapter's escalation exception already answers it.
 
 `gh api` stays out. A Claude Code allow rule matches a prefix, so any `gh api` rule also admits the same command with a write flag added. E3, the one read that needed it, is a git ref, and `git fetch` reaches that.
 
-The exact-list test in `test/init.test.mjs` names the eighteen entries. It was red against the fifteen entries at `5e685261` before the settings changed. Only the title line and the list lines, which the card's grant class names, changed.
+The exact-list test in `test/init.test.mjs` names the eighteen entries. It was red against the fifteen entries at `5e685261` before the settings changed. Only its list lines changed, within the card's grant class. Its title stays as it was at `5e685261`, so the change adds no test.
 
 The first full `npm test` in the new worktree failed 74 tests, all because the worktree had no `node_modules`. After `npm ci`, every test passed. A fresh worktree needs `npm ci` before its first suite run.
 
