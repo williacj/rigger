@@ -14,4 +14,6 @@ The 60 s bound is a judgment, not a measurement. Its premises are the record's 5
 
 Adding rows changes `docs/derived/test-matrix.md`, which the card's "Lands in" does not name. Leaving it stale fails `npm run matrix:check`, so it was regenerated.
 
+The first review round found three things. The copied `R-WORK-67` table repeated two concrete historical records that the card does not predeclare, so the copies now state each case generically. The escape row of `### R-STATE-41` would have excused a descendant a read had already shown, so it is now limited to one no read showed, and a new row keeps every duty `R-STATE-29` owes a shown one. Draft B asked for proof of rows that only draft C's reads can reach, so the rows "after the failure stood" moved to C. Draft A also named a kind that dispatches the pm, so it now names `structure`.
+
 The first attempt at this card could not fetch the record; #1551 allowed `git fetch`, and this dispatch fetched it into `FETCH_HEAD` without writing a ref.
