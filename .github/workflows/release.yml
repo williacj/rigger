@@ -30,9 +30,10 @@ jobs:
       issues: read
       pull-requests: read
     # One release's runs wait for each other, so a second run reads what the first one opened.
-    # Two releases share no group.
+    # Two releases share no group: the group is keyed on the release's numeric id, which the forge's
+    # case-insensitive comparison of group names cannot merge, as it could merge two tags.
     concurrency:
-      group: release-promotion-${{ github.event.release.tag_name }}
+      group: release-promotion-${{ github.event.release.id }}
       cancel-in-progress: false
     defaults:
       run:
@@ -92,11 +93,17 @@ jobs:
             node -e '
               const fs = require("fs");
               const [file, key, moved] = process.argv.slice(1);
-              const lines = fs.readFileSync(file, "utf8").split("\n");
+              const text = fs.readFileSync(file, "utf8");
+              const lines = text.split("\n");
               const Q = String.fromCharCode(39);
+              // Lines as this reader splits them, and indentation it can measure: no carriage return, which
+              // YAML also reads as a line break, no tab in an indent, and no byte order mark.
+              if (/\r/.test(text) || text.startsWith(String.fromCharCode(0xfeff)) || lines.some((line) => /^ *\t/.test(line))) process.exit(1);
               const content = (line) => line.trim() !== "" && !line.trimStart().startsWith("#");
-              // The forms this reader does not follow, which fail it rather than misread it: a key in quotes or
-              // a scalar in quotes that runs onto a later line, anywhere in the file.
+              // The forms this reader does not follow, which fail it rather than misread it, anywhere outside a
+              // block scalar: a key in quotes or an explicit `?` key; a scalar in quotes that runs onto a later
+              // line; and an anchor, an alias, a tag or a merge key, each of which can give a mapping a value
+              // its own line does not show.
               const unclosed = (line) => {
                 const value = /^\s*(?:-\s+)?[^\s:#][^:#]*:\s+(.*)$/.exec(line)?.[1] ?? "";
                 if (value.startsWith("\"")) return !/^"(?:[^"\\]|\\.)*"\s*(?:#.*)?$/.test(value);
@@ -110,8 +117,12 @@ jobs:
                 const depth = line.length - line.trimStart().length;
                 if (scalar !== null && depth > scalar) continue;
                 scalar = /:\s*[|>][-+0-9]*\s*(?:#.*)?$/.test(line) ? depth : null;
-                if (/^\s*(?:-\s+)?["\x27]/.test(line) || unclosed(line)) process.exit(1);
+                if (/^\s*(?:-\s+)?["\x27?]/.test(line) || unclosed(line)) process.exit(1);
+                if (/^\s*(?:-\s+)?<<\s*:|:\s+[&*!]|^\s*-\s+[&*!]/.test(line)) process.exit(1);
               }
+              // One document: no directive and no document marker, since a second document could hold another
+              // `env:`.
+              if (lines.some((line) => /^%|^(?:---|\.\.\.)(?:\s|$)/.test(line))) process.exit(1);
               const tops = lines.flatMap((line, index) => (/^env\s*:\s*(?:#.*)?$/.test(line) ? [index] : []));
               if (tops.length !== 1) process.exit(1);
               let indent = null;
@@ -123,7 +134,8 @@ jobs:
                 if (depth === 0) break;
                 indent ??= depth;
                 if (depth !== indent) continue;
-                const name = /^\s*([^:\s]+)\s*:(.*)$/.exec(line);
+                // A key ends at a colon followed by a space or the line end; `KEY:value` is one plain scalar.
+                const name = /^\s*([^:\s]+)\s*:(\s.*|)$/.exec(line);
                 if (name && name[1] === key) found.push({ index, rest: name[2] });
               }
               if (found.length !== 1) process.exit(1);
@@ -134,6 +146,8 @@ jobs:
               const quoted = new RegExp(`^(${Q}|")([^${Q}"]*)\\1\\s*(?:#.*)?$`).exec(rest);
               const value = quoted ? quoted[2] : rest.replace(/\s+#.*$/, "");
               if (!/^[0-9a-f]{40}$/.test(value)) process.exit(1);
+              // Unquoted, digits alone or around one `e` are a number to YAML, not this text.
+              if (!quoted && /^[0-9]+(?:e[0-9]+)?$/.test(value)) process.exit(1);
               if (moved) {
                 const line = lines[found[0].index];
                 const colon = line.indexOf(":");
@@ -171,13 +185,13 @@ jobs:
           # their values. Anything else fails the run: a second default export, anything after the
           # object literal, a computed value, a spread, or a key the reader cannot name.
           topic="$(node -e '
-            const text = require("fs").readFileSync(process.argv[1], "utf8");
+            // node drops a leading byte order mark, then a hashbang line.
+            const text = require("fs").readFileSync(process.argv[1], "utf8").replace(/^\uFEFF/, "");
             const Q = "\x27";
             const tokens = [];
-            const regexAfter = new Set(["(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return", "typeof", "case", "=>", "+", "-", "*", "%", "<", ">", "~", "^", "void", "await", "yield", "delete", "new", "in", "of", "instanceof", "else", "do", "throw"]);
-            const significant = () => tokens.length === 0 ? "(" : tokens[tokens.length - 1].v;
-            let i = text.startsWith("#!") ? Math.max(text.indexOf("\n"), 0) : 0;
-            if (text.startsWith("#!") && text.indexOf("\n") === -1) i = text.length;
+            // Each character JavaScript ends a line at.
+            const lineEnd = (from) => { const rest = text.slice(from).search(/[\n\r\u2028\u2029]/); return rest === -1 ? text.length : from + rest; };
+            let i = text.startsWith("#!") ? lineEnd(0) : 0;
             const fail = () => process.exit(1);
             function template() {
               let value = "";
@@ -185,6 +199,8 @@ jobs:
               i += 1;
               while (i < text.length && text[i] !== "`") {
                 if (text[i] === "\\") { value += text.slice(i, i + 2); i += 2; continue; }
+                // A template reads a raw line break as a line feed, whatever its bytes.
+                if (/[\r\u2028\u2029]/.test(text[i])) fail();
                 if (text.startsWith("${", i)) { plain = false; i += 2; scan(1); continue; }
                 value += text[i]; i += 1;
               }
@@ -197,23 +213,19 @@ jobs:
               while (i < text.length) {
                 const c = text[i];
                 if (/\s/.test(c)) { i += 1; continue; }
-                if (text.startsWith("//", i)) { const end = text.indexOf("\n", i); i = end === -1 ? text.length : end; continue; }
+                if (text.startsWith("//", i)) { i = lineEnd(i); continue; }
                 if (text.startsWith("/*", i)) { const end = text.indexOf("*/", i + 2); if (end === -1) fail(); i = end + 2; continue; }
                 if (c === "\"" || c === Q) {
                   let j = i + 1;
-                  while (j < text.length && text[j] !== c) { if (text[j] === "\n") fail(); j += text[j] === "\\" ? 2 : 1; }
+                  while (j < text.length && text[j] !== c) { if (/[\n\r]/.test(text[j])) fail(); j += text[j] === "\\" ? 2 : 1; }
                   if (j >= text.length) fail();
                   if (!stopAtBrace) tokens.push({ t: "string", q: c, raw: text.slice(i + 1, j), plain: true, v: "str" });
                   i = j + 1; continue;
                 }
                 if (c === "`") { const token = template(); if (!stopAtBrace) tokens.push({ ...token, v: "str" }); continue; }
-                if (c === "/" && regexAfter.has(significant())) {
-                  let j = i + 1; let inClass = false;
-                  while (j < text.length && (inClass || text[j] !== "/")) { if (text[j] === "\n") fail(); if (text[j] === "\\") j += 1; else if (text[j] === "[") inClass = true; else if (text[j] === "]") inClass = false; j += 1; }
-                  j += 1; while (/[a-z]/i.test(text[j] ?? "")) j += 1;
-                  if (!stopAtBrace) tokens.push({ t: "regex", v: "regex" });
-                  i = j; continue;
-                }
+                // A slash that opens no comment is a division or a regular expression, which only a
+                // full parse tells apart, so the reader takes neither.
+                if (c === "/") fail();
                 const word = /^[A-Za-z_$][\w$]*|^\d[\w.]*|^=>|^\.\.\./.exec(text.slice(i));
                 if (word) { if (!stopAtBrace) tokens.push({ t: "word", v: word[0] }); i += word[0].length; continue; }
                 if (stopAtBrace) { if (c === "{") depth += 1; if (c === "}") { if (depth === 0) { i += 1; return; } depth -= 1; } i += 1; continue; }
@@ -256,9 +268,8 @@ jobs:
               return props;
             }
             const top = object();
-            if (at < tokens.length && !(tokens[at].v === ";" && tokens.slice(at + 1).every((token) => token.v !== "default"))) {
-              if (tokens[at].v !== ";") fail();
-            }
+            // Nothing after the object can change what it exports: only a `;` may follow it, then the end.
+            if (!(at === tokens.length || (tokens[at].v === ";" && at + 1 === tokens.length))) fail();
             const worktrees = top.filter((prop) => prop.name === "worktrees" || prop.name === null);
             if (worktrees.length !== 1 || !worktrees[0].object) fail();
             const topics = worktrees[0].object.filter((prop) => prop.name === "topic" || prop.name === null);
@@ -267,6 +278,8 @@ jobs:
             if (!value.includes("{number}")) fail();
             process.stdout.write(value);
             function unescape(raw) {
+              // A module is strict code, where a legacy octal escape, or `\8` or `\9`, does not load.
+              if (/(?:^|[^\\])(?:\\\\)*\\(?:[1-9]|0\d)/.test(raw)) fail();
               const escapes = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
               return raw.replace(/\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|[\s\S]))/g, (_, braced, four, two, other) => {
               const code = braced ?? four ?? two;

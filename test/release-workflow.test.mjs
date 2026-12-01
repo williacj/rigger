@@ -4,15 +4,18 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { acceptanceItems, checkAcceptanceForm } from '../src/workflow/form-check.mjs';
 import {
   FIXED, PINS, addRelease, branchExists, cardsFor, changeForge, commit, forgeState,
-  pinFile, publishMain, pullsFor, runRelease, standardWorld, startRun, topicBranch,
+  pinFile, publishMain, pullsFor, releaseJob, releaseWorkflow, runRelease, standardWorld, startRun, substitute, topicBranch,
 } from './release-workflow-world.mjs';
 import { gitIn } from './git-repository.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The release's open promotion cards and the open pull requests from their branches. */
 function promotions(world, tag = 'v0.1.1') {
@@ -54,23 +57,51 @@ function changesOf(world, pull) {
 const failedOutput = (run) => run.steps.filter((step) => step.status > 0).map((step) => `${step.stdout}${step.stderr}`).join('');
 
 /**
- * The parts of a journal entry that speak of the pin `key`: from each place it names the pin to the
- * next place it names the other pin, or to its end. A pin's own values are read there, whatever the
- * layout: a row, a sentence, or a heading and the lines under it.
+ * The values a journal entry labels as the pin `key`'s old and new ones, whatever their order:
+ * - in a table, by the columns whose header labels them old or new;
+ * - in a line, by the value after a label saying old or new, as in `old value: <sha>` or
+ *   `before <sha>, after <sha>`.
+ * A row or line is the pin's when it names the pin, by its key or its file, and not the other.
+ * One naming neither belongs to the pin the nearest line above it names, as under a heading;
+ * a heading naming neither ends that.
  */
-function aboutPin(entry, key) {
-  const other = Object.keys(PINS).find((each) => each !== key);
-  return [...entry.matchAll(new RegExp(key, 'g'))].map(({ index }) => {
-    const next = entry.indexOf(other, index);
-    return entry.slice(index, next === -1 ? entry.length : next);
-  });
+function labelledValues(entry, key) {
+  const names = Object.fromEntries(Object.entries(PINS).map(([each, file]) => [each, [new RegExp(`(?<![A-Za-z0-9_])${each}(?![A-Za-z0-9_])`), file]]));
+  const naming = (line) => Object.keys(names).filter((each) => names[each].some((name) => (typeof name === 'string' ? line.includes(name) : name.test(line))));
+  const found = { old: [], new: [] };
+  const LABELS = { old: /^(?:old|before|previous|was|from)$/i, new: /^(?:new|after|now|to|becomes)$/i };
+  const labelOf = (text) => {
+    const words = text.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    const kinds = Object.keys(LABELS).filter((kind) => words.some((word) => LABELS[kind].test(word)));
+    return kinds.length === 1 ? kinds[0] : null;
+  };
+  const valueOf = (cell) => cell.match(/[0-9a-f]{40}/)?.[0] ?? cell.replace(/`/g, '').trim();
+  const cells = (line) => line.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim());
+  let context = null;
+  let header = null;
+  for (const line of entry.split('\n')) {
+    const named = naming(line);
+    const owner = named.length === 1 ? named[0] : named.length === 0 ? context : null;
+    if (!line.trim().startsWith('|')) {
+      header = null;
+      if (named.length > 0 || /^#/.test(line)) context = named.length === 1 ? named[0] : null;
+      if (owner !== key) continue;
+      // Each label, then the first value after it and before the next label.
+      let label = null;
+      for (const [word] of line.matchAll(/(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])|[A-Za-z]+/g)) {
+        if (/^[0-9a-f]{40}$/.test(word)) { if (label) found[label].push(word); label = null; }
+        else if (labelOf(word)) label = labelOf(word);
+      }
+      continue;
+    }
+    const row = cells(line);
+    if (header === null) { header = row; continue; }
+    if (row.every((cell) => /^:?-+:?$/.test(cell))) continue;
+    if (owner !== key) continue;
+    header.forEach((title, at) => { if (labelOf(title)) found[labelOf(title)].push(valueOf(row[at] ?? '')); });
+  }
+  return found;
 }
-
-/** Whether `part` gives `value` with nothing it names as `other` before it, as an old value is given. */
-const givesFirst = (part, value, other) => part.includes(value) && !(part.includes(other) && part.indexOf(other) < part.indexOf(value));
-
-/** Whether `part` gives `value` with nothing it names as `other` after it, as a new value is given. */
-const givesLast = (part, value, other) => part.includes(value) && !(part.includes(other) && part.lastIndexOf(other) > part.lastIndexOf(value));
 
 /** A run whose two pins were behind the tagged commit at different commits, `P` and `O`, and its journal entry. */
 function distinctOldPins() {
@@ -406,6 +437,35 @@ test('given the owner closed a release\'s promotion pull request unmerged and ma
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('where main\'s config holds a topic rule literal its module does not export, no promotion comes from a branch the exported rule does not name, and a run that opens none names rigger.config.mjs', () => {
+  const literal = withTopic('literal-{number}');
+  const closing = literal.lastIndexOf('};');
+  assert.notEqual(closing, -1, 'the premise: the config ends its object with `};`');
+  const before = literal.slice(0, closing);
+  const forms = [
+    ['a statement after the object', `${literal}import exported from './rigger.config.mjs';\nexported.worktrees.topic = 'promotion-{number}';\n`],
+    ['a line comment a carriage return ends', `${before}  // a note\r worktrees: { topic: 'promotion-{number}' },\n};\n`],
+    ['a division after a brace', `${before}  spare: 0 + {} / 1, worktrees: { topic: 'promotion-{number}' }, other: 1 / 1,\n};\n`],
+  ];
+  for (const [form, config] of forms) {
+    const world = standardWorld();
+    // The rule the module really exports, read by importing it.
+    const directory = temporaryDirectory('rigger-release-config-');
+    writeFileSync(join(directory, 'rigger.config.mjs'), config);
+    const exported = spawnSync(process.execPath, ['--input-type=module', '-e', `const { default: config } = await import(${JSON.stringify(pathToFileURL(join(directory, 'rigger.config.mjs')).href)}); process.stdout.write(config.worktrees.topic);`], { encoding: 'utf8', env: {} });
+    assert.equal(exported.stdout, 'promotion-{number}', `the premise: ${form} changes the export\n${exported.stderr}`);
+    commit(world, 'C', { 'rigger.config.mjs': config });
+    publishMain(world);
+    const run = runRelease(world);
+    const { pulls } = promotions(world);
+    const named = cardsFor(world, 'v0.1.1').map((card) => exported.stdout.replace('{number}', card.number));
+    for (const pull of pulls) assert.ok(named.includes(pull.head.ref), `${form}: ${pull.head.ref}\n${run.log}`);
+    if (pulls.length === 0) assert.ok(failedOutput(run).includes('rigger.config.mjs'), `${form}\n${run.log}`);
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('given main\'s config names no topic rule, the run fails, its log names rigger.config.mjs, and it opens nothing', () => {
   const world = standardWorld();
   commit(world, 'C', { 'rigger.config.mjs': 'export default {};\n' });
@@ -438,8 +498,8 @@ test('a promotion\'s journal entry opens with an ABOUTME: header', () => {
 test('a promotion\'s journal entry records each moved pin\'s old value', () => {
   const { entry, world } = distinctOldPins();
   for (const [key, old] of [['RIGGER_COMMIT', world.commits.P], ['SELF_HOSTING_COMMIT', world.commits.O]]) {
-    // The pin's old value, given before any new value it gives.
-    assert.ok(aboutPin(entry, key).some((part) => givesFirst(part, old, world.commits.T)), `${key}: ${old}\n${entry}`);
+    // The value the entry labels as the pin's old one, in whatever column or line order it gives it.
+    assert.deepEqual([...new Set(labelledValues(entry, key).old)], [old], `${key}\n${entry}`);
   }
 });
 
@@ -448,8 +508,8 @@ test('a promotion\'s journal entry records each moved pin\'s old value', () => {
 test('a promotion\'s journal entry records each moved pin\'s new value', () => {
   const { entry, world } = distinctOldPins();
   for (const [key, old] of [['RIGGER_COMMIT', world.commits.P], ['SELF_HOSTING_COMMIT', world.commits.O]]) {
-    // The pin's new value, given after any old value it gives.
-    assert.ok(aboutPin(entry, key).some((part) => givesLast(part, world.commits.T, old)), `${key}\n${entry}`);
+    // The value the entry labels as the pin's new one, in whatever column or line order it gives it.
+    assert.deepEqual([...new Set(labelledValues(entry, key).new)], [world.commits.T], `${key}\n${entry}`);
   }
 });
 
@@ -507,6 +567,31 @@ test('given main\'s pin file names a pin\'s key again, in a comment and in a job
   const head = gitIn(world.bare, 'show', `refs/heads/${pull.head.ref}:${PINS.RIGGER_COMMIT}`);
   assert.equal(head, text.replace(`  RIGGER_COMMIT: ${world.commits.P}`, `  RIGGER_COMMIT: ${world.commits.T}`));
   assert.equal(head.split(decoy).length, 3, 'the decoys are left as they were');
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('given main\'s pin file in a form whose value YAML may read otherwise than its pin line shows, the run fails, its log names the file, and it opens nothing', () => {
+  const pin = (world) => pinFile('RIGGER_COMMIT', world.commits.P);
+  const forms = [
+    ['a second document holding another value', (world, text) => `${text}---\nenv:\n  RIGGER_COMMIT: ${world.commits.A}\n`],
+    ['a merge key in the top-level env', (world, text) => text.replace(/^env:\n/m, `env:\n  <<: { RIGGER_COMMIT: ${world.commits.A} }\n`)],
+    ['the top-level env anchored and aliased', (world, text) => text.replace(/^env:\n/m, 'env: &pins\n').replace(/^jobs:\n/m, 'aliased: *pins\njobs:\n')],
+    ['a tag on the pin', (world, text) => text.replace(`RIGGER_COMMIT: ${world.commits.P}`, `RIGGER_COMMIT: !!str ${world.commits.P}`)],
+    // YAML reads `KEY:value` as one plain string, not a key and its value.
+    ['the key joined to its value by a colon alone', (world, text) => text.replace(`RIGGER_COMMIT: ${world.commits.P}`, `RIGGER_COMMIT:${world.commits.P}`)],
+  ];
+  for (const [form, change] of forms) {
+    const world = standardWorld();
+    const text = change(world, pin(world));
+    assert.notEqual(text, pin(world), `the premise: ${form} changes the file`);
+    commit(world, 'D', { [PINS.RIGGER_COMMIT]: text });
+    publishMain(world);
+    const run = runRelease(world);
+    assert.equal(run.failed, true, `${form}\n${run.log}`);
+    assert.ok(failedOutput(run).includes(PINS.RIGGER_COMMIT), `${form}\n${run.log}`);
+    assertNothingOpened(world, `${form}\n${run.log}`);
+  }
 });
 
 // What opens nothing.
@@ -803,12 +888,15 @@ test('given a merge to main moves a pin after the run reads it and before it pus
 });
 
 /**
- * A world whose `main` reaches three releases, `v0.1.1` at `T`, `v0.1.2` at `U` and `v0.1.3` at
- * `V`, with both pins behind all three.
+ * A world whose `main` reaches three releases, at `T`, `U` and `V`, with both pins behind all
+ * three: `v0.1.1`, `v0.1.2` and `v0.1.3`, or the `versions` given.
  */
-function threeReleases() {
-  const world = standardWorld();
-  for (const [name, version, id] of [['U', '0.1.2', 1002], ['V', '0.1.3', 1003]]) {
+function threeReleases(versions = ['0.1.1', '0.1.2', '0.1.3']) {
+  const world = standardWorld({ tag: `v${versions[0]}`, version: versions[0] });
+  // Refs kept in one table rather than one file each, so tags differing only in case stay
+  // distinct on a file system that compares names without case, as they are on the forge.
+  for (const repository of [world.source, world.bare]) gitIn(repository, 'refs', 'migrate', '--ref-format=reftable');
+  for (const [name, version, id] of [['U', versions[1], 1002], ['V', versions[2], 1003]]) {
     commit(world, name, { 'package.json': `${JSON.stringify({ name: 'widgets', version }, null, 2)}\n` });
     gitIn(world.source, 'tag', `v${version}`, world.commits[name]);
     addRelease(world, { id, tag: `v${version}` });
@@ -863,11 +951,25 @@ test('given two releases\' runs overlapping, in either finishing order, each rel
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('given three releases published while the first one\'s run is in progress, each release has exactly one promotion card once every run has ended', () => {
-  const world = threeReleases();
-  const first = startRun(world, { id: 1001 });
-  first.untilFetched();
-  const later = [1002, 1003].map((id) => runRelease(world, { id }));
-  first.finish();
-  for (const run of [first, ...later]) assert.equal(run.failed, false, run.log);
-  for (const tag of ['v0.1.1', 'v0.1.2', 'v0.1.3']) assertOnePromotion(world, tag, first.log);
+  // As the forge queues runs (Workflow syntax, `concurrency`): it compares group names without
+  // regard to case; a run whose group has one running waits, replacing any run already waiting
+  // there, which then never runs; a run whose group has none running starts.
+  const { concurrency } = releaseJob(releaseWorkflow());
+  const groupOf = (id, tag) => substitute(concurrency.group, { github: { event_name: 'release', event: { action: 'published', release: { id, tag_name: tag } } } }).toLowerCase();
+  for (const versions of [['0.1.1', '0.1.2', '0.1.3'], ['0.2.0-rc.A', '0.2.0-rC.a', '0.2.0-RC.A']]) {
+    const world = threeReleases(versions);
+    const tags = versions.map((version) => `v${version}`);
+    const first = startRun(world, { id: 1001 });
+    first.untilFetched();
+    const waiting = new Map();
+    const later = [];
+    for (const [id, tag] of [[1002, tags[1]], [1003, tags[2]]]) {
+      if (groupOf(id, tag) === groupOf(1001, tags[0])) waiting.set(groupOf(id, tag), id);
+      else later.push(runRelease(world, { id }));
+    }
+    first.finish();
+    for (const id of waiting.values()) later.push(runRelease(world, { id }));
+    for (const run of [first, ...later]) assert.equal(run.failed, false, run.log);
+    for (const tag of tags) assertOnePromotion(world, tag, [first, ...later].map((run) => run.log).join(''));
+  }
 });

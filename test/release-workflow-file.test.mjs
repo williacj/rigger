@@ -81,14 +81,19 @@ test('each release\'s runs share one concurrency group, never cancelled in progr
   const held = job.concurrency ?? workflow.concurrency;
   assert.ok(held, 'no concurrency group');
   const expression = typeof held === 'string' ? held : held.group;
-  const context = (tag, action) => ({
-    github: { workflow: workflow.name, event_name: 'release', ref: `refs/tags/${tag}`, ref_name: tag, event: { action, release: { tag_name: tag } } },
-  });
+  // Each release as the forge describes it: its own numeric id and its tag.
+  const releases = [[1001, 'v0.1.1'], [1002, 'v0.1.2'], [1003, 'v0.1.3'], [1004, 'v0.1.10'], [1005, 'v0.2.0-rc.A'], [1006, 'v0.2.0-rC.a'], [1007, 'v0.2.0-RC.A']];
+  const context = (tag, action) => {
+    const [id] = releases.find(([, each]) => each === tag);
+    return { github: { workflow: workflow.name, event_name: 'release', ref: `refs/tags/${tag}`, ref_name: tag, event: { action, release: { id, tag_name: tag } } } };
+  };
   const cancel = typeof held === 'string' ? undefined : held['cancel-in-progress'];
   assert.ok(cancel === undefined || substitute(cancel, context('v0.1.1', 'published')) === 'false', `cancel-in-progress: ${cancel}`);
   const group = (tag, action) => substitute(expression, context(tag, action));
   assert.equal(group('v0.1.1', 'published'), group('v0.1.1', 'released'));
-  const groups = ['v0.1.1', 'v0.1.2', 'v0.1.3', 'v0.1.10'].map((tag) => group(tag, 'published'));
+  // The forge compares group names without regard to case (Workflow syntax, `concurrency`), so
+  // tags differing only in case must still name different groups.
+  const groups = releases.map(([, tag]) => group(tag, 'published').toLowerCase());
   assert.equal(new Set(groups).size, groups.length, groups.join(', '));
 });
 

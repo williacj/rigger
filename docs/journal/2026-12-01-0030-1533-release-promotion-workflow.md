@@ -23,21 +23,38 @@ The workflow reads two things from files on `main` and runs neither file:
   object's one `worktrees.topic` property, in any of the language's quotes and escapes, with keys
   compared as their values. The run fails, naming `rigger.config.mjs`, if any of these holds:
   - there is not exactly one default export;
-  - anything follows the object literal but `;`;
+  - anything follows the object literal but one `;` and the end of the file, since a later
+    statement can change what the module exports;
   - there is not exactly one such property;
   - the value is computed or a template holding `${`;
-  - the object holds a spread or a key the reader cannot name.
+  - the object holds a spread or a key the reader cannot name;
+  - a slash outside a comment or a string, since only a full parse tells a division from a
+    regular expression;
+  - a raw carriage return or line separator in a template, or a legacy octal escape in a string.
+
+  It ends a line comment or a hashbang at each character JavaScript ends a line at, and drops a
+  leading byte order mark, as `node` does.
 
   Round 3's architect found that the earlier reader took the first `worktrees` in the raw text,
   so a comment could name the branch.
 - **Each pin.** The pin is the key's line in the pin file's top-level `env:` mapping, and only
   there. A comment, a job's env or a script naming the key is not the pin. The run fails, naming the
-  file, on anything but exactly one such line, on a key in quotes, on a quoted scalar that runs onto
-  a later line, and on a pin value that runs onto one.
+  file, on any of these:
+  - anything but exactly one such line;
+  - a key in quotes;
+  - a quoted scalar that runs onto a later line, or a pin value that runs onto one;
+  - a carriage return, a tab in an indent, a byte order mark, or an explicit `?` key;
+  - a pin value YAML reads as a number, unquoted digits alone or around one `e`;
+  - a directive or a document marker, since a second document could hold another `env:`;
+  - an anchor, an alias, a tag or a merge key outside a block scalar, since each can give the
+    mapping a value its line does not show.
 
 Round 4's independent attack found these readers misread a config or pin file in ways these rules
 now refuse, such as an escaped duplicate key, an expression after the object, or a decoy inside a
-multi-line string.
+multi-line string. Round 5's found more: a line comment ended by a carriage return, a division
+read as a regular expression, and, in a pin file, `KEY:value` with no space, which YAML reads as
+one string. The rules above refuse each. Each reader was compared with `node`'s own import of the
+config, and the pin reader with the `yaml` package's parse of the file.
 
 ## What the trial repository showed
 
@@ -157,7 +174,7 @@ evaluated value, never a script's words:
 | no step of the release job has `uses:` | no `uses:` |
 | the release job has no `container:` and no `services:` | no container or services |
 | some value the parsed file holds equals the fixed acceptance | the fixed acceptance decoded from the YAML |
-| the group that applies, evaluated as the forge evaluates it for one release's two events, is one; for four releases, four | one group per release, never cancelled |
+| the group that applies, evaluated as the forge evaluates it for one release's two events, is one; for seven releases, three of whose tags differ only in case, seven, compared without case as the forge compares them | one group per release, never cancelled |
 
 The host file proves the rest by running the steps. Four tests run every outcome the workflow has,
 each in its own world:
@@ -199,22 +216,43 @@ How each fact is observed:
   outside code:
   - `hash -p`;
   - a trap whose action the workflow file does not hold;
-  - setting `BASH_ENV` or `ENV`;
+  - setting a variable that has a shell, an interpreter or the loader run code it names first,
+    such as `BASH_ENV`, `PERL5OPT`, `PYTHONPATH`, `NODE_OPTIONS` or `LD_PRELOAD`, in a step or
+    through `env`;
+  - an interpreter run by its path, judged as below;
   - any program given an interpreter's path as an argument, such as `find -exec /bin/sh` or
     `xargs /bin/sh`.
 
-  `node`'s `eval` and `vm` are refused and recorded. Each process writes its command line to a
-  record of its own, so records never interleave.
+  Each process writes its command line to a record of its own, so records never interleave.
+- **Inside `node`.** The recorder loaded before each program refuses and records each of these,
+  as measured by running each call under it at this card's head:
+  - text evaluated as code: `eval`, direct or indirect; `vm`'s `Script`, `runInThisContext`,
+    `runInNewContext`, `runInContext` and `compileFunction`; each function constructor, by its
+    global name and as a function's `constructor`; a module compiled from text no file holds; a
+    module from a `data:` or other non-file URL; a worker; the inspector; compiled WebAssembly;
+  - a process: each `child_process` function, its `ChildProcess` class, `process.execve`, a
+    native addon, and the internal bindings;
+  - the network: `fetch`, `http` and `https`, `net` and `tls` connections and sockets, `dgram`,
+    name lookups and `WebSocket`;
+  - code `NODE_OPTIONS` loaded first, which it cannot refuse, only record.
+
+  It records, without refusing, each module loaded from a file.
 - **What a program starts.** Children are recorded in three ways:
   - through the same stand-ins, when the child is found on PATH, such as the `sh` in
     `awk 'BEGIN { system("sh " f) }'`;
   - through `GIT_TRACE`, for git;
   - through the `node` recorder.
 
-  An interpreter (a shell, `python`, `perl`, `awk` and the like) may run only inline text the
-  workflow file holds. A file it is handed, its standard input, or text from elsewhere counts as
-  running outside code. A file the run made executable counts too, because that is how a program
-  runs one by its path, as `awk`'s `system(f)` would.
+  An interpreter (a shell, `python`, `perl`, `awk` and the like), and `node`, may run only an inline
+  program the workflow file holds whole between two single quotes. For an interpreter, a file it
+  is handed, a file operand under the runner's directory, its standard input, or other text counts
+  as running outside code. `node`'s operands are the files its program reads, and the recorder
+  inside it sees what it loads. A file the run made executable counts too, because that is how a program
+  runs one by its path, as `awk`'s `system(f)` would. An interpreter given only flags that report
+  on itself, such as `perl -v` or `python3 --version`, runs no program and counts as the image's;
+  the flags are listed per interpreter from its manual. `tclsh` and `expect` have none: the
+  attack measured `tclsh --version` reading commands from its input and `expect --version`
+  running a file of that name.
 - **Other network clients.** `gh` and `wget` are refused stand-ins, and a network client run by its
   path, such as `/usr/bin/curl`, is recorded, so a request that bypasses the forge's stand-in shows.
 - **A refused push.** The fixture makes the forge refuse a push by leaving the branch directory
@@ -227,20 +265,23 @@ Limits that remain:
 - **Unseen paths.** A run proves only what its scenarios execute. The scenarios cover every outcome
   the workflow names, but a prohibited command on a path none of them takes would go unseen.
 - **Other encodings.** A credential in an encoding outside those scanned would go unseen.
-- **Code inside `node`.** A program that evaluates text inside `node` itself, through `eval`,
-  `Function` or `vm`, is not recorded.
+- **Code inside `node`.** Only the routes listed above are refused. A route into evaluation or
+  the network that `node` offers beyond them would go unrecorded.
 - **Code inside an inline program.** Inline code in an interpreter the image supplies can start a
   shell by its absolute path and hand it a file or text through the environment, such as
   `awk 'BEGIN { system(". " ENVIRON["F"]) }'` or `perl -e 'system("/bin/sh", $ENV{F})'`. The shell
   it starts is not recorded, and so neither is what it runs. Only tracing every exec at the kernel
-  would see it, which no supported host here offers without privilege. The same holds for
-  `new Function` inside `node`.
+  would see it, which no supported host here offers without privilege.
 - **A child that is not bash.** A child shell that is not bash, such as `dash`, Ubuntu's `/bin/sh`,
   does not take the exported trace. What it runs by PATH is still recorded.
 - **Other network programs.** A system program that opens a socket but is outside the client list
   is not recorded as a request.
 - **Classes are lists.** Which programs count as interpreters, and which as network clients, is a
   named list; a program outside it is judged only by its origin.
+- **A data file is not told from a program file.** An interpreter given its inline program and a
+  file under the runner's directory to read as data counts as running outside code, because what
+  the program does with the file is not read. The workflow runs no interpreter but `node`, and
+  hands `node` only JSON it wrote.
 
 ### The journal entry's values, pin by pin
 
@@ -254,6 +295,11 @@ whatever the layout:
 
 Round 3's judges found the two tests had shared one predicate. Now a missing old value fails only
 the first test, a missing new value fails only the second, and a swapped pair fails both.
+
+Round 4's reviewer found both tests still read old and new by position, so swapping the two
+columns with their headers failed them. Each test now reads the value its label names: in a table,
+the column whose header says "old" or "new"; in a line, a value after a label saying one. A row or
+line belongs to the pin it names, or, naming neither, to the pin the nearest line above it names.
 
 ### What the host tests cover
 
@@ -273,6 +319,13 @@ Two runs of one release are serialized by the concurrency group, which the deter
 proves is shared by a release's runs and by no two releases. The host test runs both finishing
 orders. Two releases' runs share no group, so their steps are interleaved, step by step, in both
 orders.
+
+The group is keyed on the release's numeric id, not its tag. Round 4's reviewer found that the
+forge compares group names without case, so tags differing only in case, such as `v0.2.0-rc.A`
+and `v0.2.0-rC.a`, shared one group, and a third such release replaced the second's waiting run.
+The deterministic test compares groups as the forge does. The three-releases host test queues runs
+as the forge does, a waiting run replaced by the next in its group, and runs it with tags differing
+only in case as well as with plain ones.
 
 ## What a mutation showed
 

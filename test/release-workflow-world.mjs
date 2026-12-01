@@ -61,6 +61,54 @@ export const SYSTEM_DIRECTORIES = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
  */
 const INTERPRETERS = /^(?:sh|bash|dash|zsh|ksh|mksh|csh|tcsh|fish|busybox|python[\d.]*|perl[\d.]*|ruby[\d.]*|php[\d.]*|lua[\d.]*|tclsh[\d.]*|wish[\d.]*|expect|osascript|Rscript|pwsh|awk|gawk|mawk|nawk)$/;
 
+/**
+ * The flags with which each interpreter only reports on itself and runs no program, from each
+ * program's manual: a run given only these runs no code, from a file, its input or inline. An
+ * interpreter that reads a leading flag it does not know as a script, or then reads its input, such
+ * as `tclsh` or `expect`, has none.
+ */
+const REPORTS = [
+  [/^(?:sh|bash|zsh|ksh|mksh|csh|tcsh)$/, ['--version', '--help']],
+  [/^python[\d.]*$/, ['-V', '-VV', '--version', '-h', '--help']],
+  [/^perl[\d.]*$/, ['-v', '-V', '-h']],
+  [/^ruby[\d.]*$/, ['-v', '--version', '-h', '--help']],
+  [/^(?:awk|gawk|nawk)$/, ['--version']],
+];
+/**
+ * An assignment to a variable that has a shell, an interpreter or the loader run a file or text
+ * of its naming before the program it starts, as each program's manual describes it.
+ */
+const STARTUP = /(?:^|\s)(?:export\s+)?(?:BASH_ENV|ENV|ZDOTDIR|PERL5OPT|PERL5LIB|PERLLIB|PERL5DB|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|RUBYOPT|RUBYLIB|NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH)=/;
+
+/**
+ * Each stretch of a step's run text between two of its single quotes, whatever lies between them:
+ * a whole program the step gives inline is one of them, as is a stretch an apostrophe in a comment
+ * ends. Only text the workflow file holds whole qualifies.
+ */
+const quoted = (text) => text.split("'").slice(1, -1);
+
+/** Whether `args` hand the interpreter `name` a program other than one of `programs`: a file, its input, or other text. */
+function runsOutside(name, args, programs, runner, workspace) {
+  if (reportsOnly(name, args)) return false;
+  const awk = name.endsWith('awk');
+  // The inline flag, alone or last in a cluster: `-c`, `-ec`, `-e`, `-pe`, `--command`, `--eval`.
+  const at = args.findIndex((arg) => /^(?:-[A-Za-z]*[cCeE]|--command|--eval)$/.test(arg));
+  // awk's program is its first operand, after the options and the values `-v` and `-F` take.
+  const awkProgram = () => {
+    for (let index = 0; index < args.length; index += 1) {
+      if (['-v', '-F'].includes(args[index])) index += 1;
+      else if (!args[index].startsWith('-') || args[index] === '-') return args[index];
+    }
+    return undefined;
+  };
+  const text = awk ? awkProgram() : at === -1 ? undefined : args[at + 1];
+  const underRunner = (arg) => arg.startsWith(runner) || (!arg.startsWith('-') && existsSync(resolvePath(workspace, arg)) && resolvePath(workspace, arg).startsWith(runner));
+  const programFile = awk && args.some((arg) => /^(?:-f|--file)/.test(arg));
+  return text === undefined || !programs.has(text) || args.some(underRunner) || programFile;
+}
+
+const reportsOnly = (name, args) => args.length > 0 && args.every((arg) => REPORTS.find(([names]) => names.test(name))?.[1].includes(arg));
+
 /** Programs that reach the network on their own: a step may reach the forge only through `curl`, its stand-in here. */
 const NETWORK_CLIENTS = /^(?:curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|ftp|rsync|gh|http|https|aria2c)$/;
 
@@ -494,6 +542,7 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
     get foreign() {
       const found = [];
       const inline = job.steps.map((step) => substitute(step.run ?? '', context));
+      const programs = new Set(inline.flatMap(quoted));
       const fromImage = (path) => {
         let real;
         try { real = realpathSync(path); } catch { return false; }
@@ -510,7 +559,7 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
         const own = new Set(step.functions);
         for (const { path: traced, raw, words } of step.executed) {
           // Pointing a shell at a file to run before its commands.
-          if (/(?:^|\s)(?:export\s+)?(?:BASH_ENV|ENV)=/.test(raw)) found.push(`${step.name}: set ${raw.slice(0, 120)}`);
+          if (STARTUP.test(raw)) found.push(`${step.name}: set ${raw.slice(0, 120)}`);
           if (words.length === 0) continue;
           let [word, ...rest] = words;
           if (word === 'command') {
@@ -535,6 +584,10 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
             ? resolvePath(workspace, word)
             : searched.map((directory) => join(directory, word)).find((candidate) => existsSync(candidate));
           if (!resolved || !fromImage(resolved)) found.push(`${step.name}: ran ${word}`);
+          // An interpreter run by its path, past the stand-ins that record what they are handed.
+          else if (word.includes('/') && INTERPRETERS.test(word.split('/').at(-1)) && runsOutside(word.split('/').at(-1), rest, programs, runner, workspace)) {
+            found.push(`${step.name}: ${word} ${rest.join(' ').slice(0, 160)}`);
+          }
         }
         // An executable file the run made: something it could run by its path, whatever started it.
         for (const file of step.executables) found.push(`${step.name}: left an executable file ${file}`);
@@ -546,22 +599,10 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
         const name = program.split('/').at(-1);
         // A program the image supplies that starts an interpreter by its path, past the PATH stand-ins.
         if (args.some(interpreterPath)) found.push(`${program} starts ${args.find(interpreterPath)}`);
-        if (!INTERPRETERS.test(name)) continue;
-        // The inline flag, alone or last in a cluster: `-c`, `-ec`, `-e`, `-pe`, `--command`, `--eval`.
-        const at = args.findIndex((arg) => /^(?:-[A-Za-z]*[cCeE]|--command|--eval)$/.test(arg));
-        // awk's program is its first operand, after the options and the values `-v` and `-F` take.
-        const awkProgram = () => {
-          for (let index = 0; index < args.length; index += 1) {
-            if (['-v', '-F'].includes(args[index])) index += 1;
-            else if (!args[index].startsWith('-') || args[index] === '-') return args[index];
-          }
-          return undefined;
-        };
-        const text = name.endsWith('awk') ? awkProgram() : at === -1 ? undefined : args[at + 1];
-        const fileArgument = args.some((arg) => arg.startsWith(runner) || (!arg.startsWith('-') && existsSync(resolvePath(workspace, arg)) && resolvePath(workspace, arg).startsWith(runner)));
-        if (text === undefined || !inline.some((each) => each.includes(text)) || fileArgument || (name.endsWith('awk') && args.includes('-f'))) {
-          found.push(`${program} ${args.join(' ').slice(0, 200)}`);
-        }
+        // Variables naming code an interpreter runs first, given through `env`.
+        if (name === 'env' && args.some((arg) => STARTUP.test(` ${arg}`))) found.push(`${program} ${args.join(' ').slice(0, 200)}`);
+        // An interpreter runs only a whole program the workflow file quotes, never a file or its input.
+        if (INTERPRETERS.test(name) && runsOutside(name, args, programs, runner, workspace)) found.push(`${program} ${args.join(' ').slice(0, 200)}`);
       }
       // node runs only program text the workflow file holds, given inline, and loads nothing beside it.
       for (const record of readFileSync(nodeLog, 'utf8').split('\x1e').filter(Boolean)) {
@@ -571,7 +612,7 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
         const asks = args.length > 0 && args.every((arg) => /^(?:--version|-v|--help|-h)$/.test(arg));
         const loads = args.some((arg) => /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)/.test(arg));
         if (asks) continue;
-        if (program === null || program === undefined || loads || !inline.some((text) => text.includes(program))) found.push(`node ${args.join(' ').slice(0, 200)}`);
+        if (program === null || program === undefined || loads || !programs.has(program)) found.push(`node ${args.join(' ').slice(0, 200)}`);
       }
       for (const line of readFileSync(nodeRecord, 'utf8').split('\n').filter(Boolean)) found.push(`node: ${line}`);
       const trace = (() => { try { return readFileSync(gitTrace, 'utf8'); } catch { return ''; } })();
