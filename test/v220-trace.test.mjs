@@ -1,0 +1,73 @@
+// ABOUTME: Checks the V220 diagnostic record: its load averages at start and end, each subtest's
+// wall time by name, nulls where the test timed out, and a single emission.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import { v220Trace } from './v220-trace.mjs';
+
+const PREFIX = 'V220 trace: ';
+
+/** A stand-in for node:test's context: runs each subtest at once, and aborts its signal on `abort`. */
+function contextOf() {
+  const controller = new AbortController();
+  return { signal: controller.signal, abort: () => controller.abort(), test: async (name, fn) => { await fn(); } };
+}
+
+function capture(t) {
+  const clock = { time: 0, load: [1, 2, 3] };
+  const written = [];
+  // Controlled millisecond readings: https://nodejs.org/api/perf_hooks.html#performancenow
+  t.mock.method(performance, 'now', () => clock.time);
+  // Node returns [1, 5, 15]-minute averages: https://nodejs.org/api/os.html#osloadavg
+  t.mock.method(os, 'loadavg', () => clock.load);
+  // An unbuffered capture stays below highWaterMark: https://nodejs.org/api/stream.html#buffering
+  t.mock.method(process.stderr, 'write', (text) => { written.push(text); return true; });
+  return { clock, written };
+}
+
+const parsed = (line) => {
+  assert.ok(line.startsWith(PREFIX), line);
+  assert.ok(line.endsWith('\n'), line);
+  return JSON.parse(line.slice(PREFIX.length));
+};
+
+test('V220 trace records the loads at start and end and each subtest\'s wall time, once, on a run that ends', async (t) => {
+  const { clock, written } = capture(t);
+  const context = contextOf();
+  v220Trace.start(context);
+  clock.time = 100;
+  await context.test('attempt / success', () => { clock.time = 1600; });
+  clock.time = 1700;
+  await context.test('attempt / comment', () => { clock.time = 4200; });
+  clock.load = [7, 8, 9];
+  v220Trace.ended();
+  v220Trace.ended();
+  assert.equal(written.length, 1);
+  assert.deepEqual(parsed(written[0]), {
+    load1: 1, load5: 2, load15: 3, endLoad1: 7, endLoad5: 8, endLoad15: 9,
+    subtests: { 'attempt / success': 1500, 'attempt / comment': 2500 },
+  });
+});
+
+test('V220 trace writes nulls for the end load and an unfinished subtest when the test times out', async (t) => {
+  const { clock, written } = capture(t);
+  const context = contextOf();
+  v220Trace.start(context);
+  await context.test('attempt / success', () => { clock.time = 900; });
+  clock.load = [7, 8, 9];
+  await context.test('attempt / comment', () => { context.abort(); });
+  v220Trace.ended();
+  assert.equal(written.length, 1);
+  assert.deepEqual(parsed(written[0]), {
+    load1: 1, load5: 2, load15: 3, endLoad1: null, endLoad5: null, endLoad15: null,
+    subtests: { 'attempt / success': 900, 'attempt / comment': null },
+  });
+});
+
+test('V220 trace still answers a subtest\'s outcome and its failure to the runner', async (t) => {
+  capture(t);
+  const context = contextOf();
+  v220Trace.start(context);
+  await assert.rejects(context.test('judges / label', () => { throw new Error('the subtest failed'); }), /the subtest failed/);
+  v220Trace.ended();
+});
