@@ -1,6 +1,0 @@
-{"ABOUTME:": "#1536 counted run c15: the driver's log."}
-{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {}}
-{"t":"2026-11-30T04:00:21.371Z","ev":"run-begin","cell":"L4","run":"c15","outage":"O1","span":"long","selfEnd":true,"routing":"move"}
-{"t":"2026-11-30T04:01:50.737Z","ev":"service-launched","cell":"L4","run":"c15","pid":70726,"lstart":"Mon Nov 30 04:01:50 2026","startedAt":"2026-11-30T04:01:50.692Z","keeper":{"pid":70723,"lstart":"Mon Nov 30 04:01:50 2026"},"entry":"0698"}
-{"t":"2026-11-30T04:01:51.034Z","ev":"service-ready","cell":"L4","run":"c15","entry":"0699","at":"2026-11-30T04:01:51.027Z"}
-{"t":"2026-11-30T04:02:39.213Z","ev":"run-end","cell":"L4","run":"c15","final":0}

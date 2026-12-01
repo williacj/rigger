@@ -1,2 +1,0 @@
-ABOUTME: #1536 command-record entry 1644's output, masked as it was captured.
-{"wf":"rgr1536-c43","runId":"01a22b77-1f87-75ef-b6e9-d2d83bbb313c","status":"RUNNING","start":"2026-11-30T07:59:16.871Z","close":null,"historyLength":5,"pendingActivities":[{"activityId":"1","state":2,"attempt":4,"lastStarted":"2026-11-30T08:00:41.427Z","lastHeartbeat":"2026-11-30T08:01:22.540Z","scheduled":"2026-11-30T08:00:37.039Z","lastWorkerIdentity":"1536/worker-A/laptop","lastFailure":"activity Heartbeat timeout"}]}

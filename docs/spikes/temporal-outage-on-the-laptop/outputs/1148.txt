@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 1148's output, masked as it was captured.
-{"t":"2026-11-30T04:34:15.882Z","ev":"signal-check","target":70726,"targetStart":"Mon Nov 30 04:01:50 2026","signal":"SIGKILL","why":"V1: O1, the Service is killed","inRecord":true,"recordRole":"service","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:01:50 2026","stat":"S"}}
-{"t":"2026-11-30T04:34:15.882Z","ev":"signal-sent","target":70726,"targetStart":"Mon Nov 30 04:01:50 2026","signal":"SIGKILL","why":"V1: O1, the Service is killed","inRecord":true,"recordRole":"service","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:01:50 2026","stat":"S"}}

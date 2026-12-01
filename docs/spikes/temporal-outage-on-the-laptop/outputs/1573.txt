@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 1573's output, masked as it was captured.
-{"t":"2026-11-30T07:54:49.766Z","ev":"signal-check","target":49208,"targetStart":"Mon Nov 30 07:54:33 2026","signal":"SIGUSR1","why":"L8: O2r","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:54:33 2026","stat":"S"}}
-{"t":"2026-11-30T07:54:49.767Z","ev":"signal-sent","target":49208,"targetStart":"Mon Nov 30 07:54:33 2026","signal":"SIGUSR1","why":"L8: O2r","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:54:33 2026","stat":"S"}}

@@ -1,2 +1,0 @@
-ABOUTME: #1536 command-record entry 1597's output, masked as it was captured.
-realtime=1796025413.311417 uptime_raw=1532112.229264

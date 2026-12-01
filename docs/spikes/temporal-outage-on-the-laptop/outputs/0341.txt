@@ -1,2 +1,0 @@
-ABOUTME: #1536 command-record entry 0341's output, masked as it was captured.
-suite-slot-lock-absent

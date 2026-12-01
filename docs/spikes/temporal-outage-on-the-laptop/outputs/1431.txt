@@ -1,2 +1,0 @@
-ABOUTME: #1536 command-record entry 1431's output, masked as it was captured.
-{ 3.01 2.57 2.62 }

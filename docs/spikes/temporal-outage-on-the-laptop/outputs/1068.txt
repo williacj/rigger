@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 1068's output, masked as it was captured.
-{"t":"2026-11-30T04:30:47.687Z","ev":"run-begin","cell":"T1","run":"c26","outage":"T","span":"long","selfEnd":true,"routing":"same"}
-{"t":"2026-11-30T04:33:06.251Z","ev":"run-end","cell":"T1","run":"c26","final":0}

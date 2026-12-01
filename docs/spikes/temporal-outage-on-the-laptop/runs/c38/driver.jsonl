@@ -1,4 +1,0 @@
-{"ABOUTME:": "#1536 counted run c38: the driver's log."}
-{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {}}
-{"t":"2026-11-30T07:47:32.691Z","ev":"run-begin","cell":"L5","run":"c38","outage":"O2r","span":"long","selfEnd":false,"routing":"same"}
-{"t":"2026-11-30T07:49:49.214Z","ev":"run-end","cell":"L5","run":"c38","final":0}

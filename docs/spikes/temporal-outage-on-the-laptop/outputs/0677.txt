@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 0677's output, masked as it was captured.
-{"t":"2026-11-30T04:00:17.664Z","ev":"signal-check","target":64816,"targetStart":"Mon Nov 30 03:58:07 2026","signal":"SIGTERM","why":"teardown c14","inRecord":true,"recordRole":"worker-A","read":{"matchesRecord":true,"lstart":"Mon Nov 30 03:58:07 2026","stat":"S"}}
-{"t":"2026-11-30T04:00:17.664Z","ev":"signal-sent","target":64816,"targetStart":"Mon Nov 30 03:58:07 2026","signal":"SIGTERM","why":"teardown c14","inRecord":true,"recordRole":"worker-A","read":{"matchesRecord":true,"lstart":"Mon Nov 30 03:58:07 2026","stat":"S"}}

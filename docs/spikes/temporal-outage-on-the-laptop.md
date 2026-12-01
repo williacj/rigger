@@ -63,7 +63,7 @@ own namespace, `rgr1536`. Each workflow's id is `rgr1536-<run>`.
 
 ## Hosts and versions
 
-Each value is quoted from command-record entry 1783 ([`docs/spikes/temporal-outage-on-the-laptop/outputs/1783.txt`](temporal-outage-on-the-laptop/outputs/1783.txt)).
+Each value is quoted from command-record entry 1783 (`docs/spikes/temporal-outage-on-the-laptop/bundles/outputs-1723-1810.txt`, member outputs/1783.txt).
 
 | What | Value |
 |---|---|
@@ -101,7 +101,7 @@ The choices were posted on the card before the first counted run, at
 [1536#issuecomment-7268077473](https://github.com/williacj/rigger/issues/1536#issuecomment-7268077473), at
 03:39:05Z. The first counted run's driver entry, 0256, started at 03:39:13.411Z. Each source file is cited as
 `file@<12 hex of sha256>`. Each version a command ran is in
-`docs/spikes/temporal-outage-on-the-laptop/source/versions/`, and the command record names the version at
+`docs/spikes/temporal-outage-on-the-laptop/bundles/source-versions.txt`, and the command record names the version at
 the first entry that ran it.
 
 ### The supervisor's timing
@@ -180,7 +180,7 @@ full output is a private item.
 ## The runs
 
 Every figure in these tables comes from the published logs of the run it sits beside, in
-`docs/spikes/temporal-outage-on-the-laptop/runs/<run>/`. Each log was written by a process whose launch entry and pid
+`docs/spikes/temporal-outage-on-the-laptop/bundles/run-<run>.txt` (V1 and V2 span several numbered parts). Each log was written by a process whose launch entry and pid
 are in that run's summary.json and in the process record. The figures were derived by analyze.mjs into
 [`docs/spikes/temporal-outage-on-the-laptop/analysis.jsonl`](temporal-outage-on-the-laptop/analysis.jsonl).
 
@@ -400,7 +400,7 @@ are in that run's summary.json and in the process record. The figures were deriv
   connection when the restore closed it, unanswered.
 - **The Service kept each workflow's run id across an O1 restart.** See the O1 table. Under V1, worker A opened
   8 925 connections through the relay between 2 min after the outage's start and 2 min before its end. The
-  `OMITTED` line at the top of `docs/spikes/temporal-outage-on-the-laptop/runs/c28/relay-part01.jsonl` counts them. It was polling again within a second of the restart.
+  `OMITTED` line at the top of `docs/spikes/temporal-outage-on-the-laptop/bundles/run-c28-02.txt` (member runs/c28/relay-part01.jsonl) counts them. It was polling again within a second of the restart.
 - **Second attempts also overlapped in V1 and V2,** by 1.956 s and 1.041 s. The card asks for no figure there. Both
   are in `docs/spikes/temporal-outage-on-the-laptop/analysis.jsonl`.
 
@@ -532,7 +532,7 @@ These are proposals for the owner. This pull request changes none of them.
 [`docs/spikes/temporal-outage-on-the-laptop/command-record.txt`](temporal-outage-on-the-laptop/command-record.txt) holds every
 command the recorder ran, in order, entries 0001 to the last, each with its UTC start and end to the ms, its parent
 entry and its exit. Each entry also names the version of every source file that changed since the entry before it.
-Each published output is in `docs/spikes/temporal-outage-on-the-laptop/outputs/<entry>.txt`, masked as it was
+Each published output is in `docs/spikes/temporal-outage-on-the-laptop/bundles/outputs-<first>-<last>.txt`, as member outputs/<entry>.txt, masked as it was
 captured. An entry marked `output private` has its output in the archive only.
 
 - **The first entry, 0001,** is the read-only read of the laptop's application firewall state:
@@ -729,6 +729,27 @@ temporal 67651 cjwilliams   29u  IPv4 0x3926f17c4e854f11      0t0  TCP 127.0.0.1
 temporal 67651 cjwilliams   30u  IPv4 0x2fe12c4dbe5064e9      0t0  TCP 127.0.0.1:58040->127.0.0.1:52588 (ESTABLISHED)
 ```
 
+### Layout of the published set
+
+GitHub refuses a pull request's file list once it passes 300 files, and the repository's required `self-hosting`
+check reads that list. So the per-entry outputs, the per-run logs and the source versions are bundled losslessly
+into 41 text files under `docs/spikes/temporal-outage-on-the-laptop/bundles/`:
+
+- `outputs-<first>-<last>.txt`: the published command-record outputs, by entry range, four bundles;
+- `run-<run>.txt`: one counted run's logs, history and summary. V1 is in six parts (`docs/spikes/temporal-outage-on-the-laptop/bundles/run-c28-01.txt` to `docs/spikes/temporal-outage-on-the-laptop/bundles/run-c28-06.txt`) and V2 in two;
+- `docs/spikes/temporal-outage-on-the-laptop/bundles/source-versions.txt`: every version of every source file a command ran.
+
+**How a bundle is built.** Each bundle opens with one `ABOUTME` line. Each member then follows as one line,
+`##### member <path> bytes=<n> sha256=<hex>`, then exactly n bytes of the original file and one newline. The path is
+the member's original path inside the published set. The extractor is bundle.py, a member of
+`docs/spikes/temporal-outage-on-the-laptop/bundles/source-versions.txt`; run `python3 -I bundle.py --extract <bundle> <dir>`. It checks every member's sha256.
+
+**Evidence that it is lossless.** Before removing any original, the bundler checked each member byte for byte.
+Extracting all 41 bundles reproduced the 1,440 earlier files exactly (`diff -r`, exit 1 only for the two new
+bundle.py versions the recorder captured while bundling). Every bundle is under 490,000 bytes. This was entry
+1812, and its output is private item P37, a list of bundle names and sizes. The command record, the session
+commands, the process-record parts, `docs/spikes/temporal-outage-on-the-laptop/analysis.jsonl` and `docs/spikes/temporal-outage-on-the-laptop/tables.md.txt` stay as separate files.
+
 ### Files split for the repository's size limit
 
 The process record (6 632 651 bytes) and run c28's relay log (673 291 bytes) were over the repository's 500,000-byte
@@ -739,7 +760,7 @@ part. The sha256 of each file before the split is:
 | File | sha256 before the split | Parts |
 |---|---|---|
 | the process record | `dee4d152d0700bca09ce02304f49f3066c971aa8883be990de84659b6824b41f` | `docs/spikes/temporal-outage-on-the-laptop/process-record-part01.jsonl` to `docs/spikes/temporal-outage-on-the-laptop/process-record-part14.jsonl` |
-| run c28's relay log | `a6eb20c3d5dc1b6bf6dbbe7dbcbde241dbd8c85becb81d0d5c65566d0d6b656a` | `docs/spikes/temporal-outage-on-the-laptop/runs/c28/relay-part01.jsonl` and `docs/spikes/temporal-outage-on-the-laptop/runs/c28/relay-part02.jsonl` |
+| run c28's relay log | `a6eb20c3d5dc1b6bf6dbbe7dbcbde241dbd8c85becb81d0d5c65566d0d6b656a` | members runs/c28/relay-part01.jsonl and runs/c28/relay-part02.jsonl, in `docs/spikes/temporal-outage-on-the-laptop/bundles/run-c28-02.txt` and `docs/spikes/temporal-outage-on-the-laptop/bundles/run-c28-03.txt` |
 
 The parts, without their headers and joined in order, are the file's lines after its own header line.
 
@@ -756,7 +777,7 @@ No signal went to a target outside the record. No `signal-refused` line appears 
 
 ### Identity
 
-Entry 1785 ran idcheck.sh (`docs/spikes/temporal-outage-on-the-laptop/source/versions/idcheck.sh@f69597fba533`) over all 382 history and log files of
+Entry 1785 ran idcheck.sh (member source/versions/idcheck.sh@f69597fba533 of `docs/spikes/temporal-outage-on-the-laptop/bundles/source-versions.txt`) over all 382 history and log files of
 the 30 counted runs, before any was copied into the published set:
 
 ```text
@@ -836,6 +857,7 @@ No file was set aside under rule 7.
 | P33 | the list of files written outside the spike's own directories |
 | P34 | the pull request's text and files hold no private content |
 | P35 | the command record holds every command the spike ran (entry 0002 as it ran) |
+| P37 | none; the bundling run's summary of bundle names and sizes |
 | P36 | the Service's socket reads show every port on loopback; worker A's socket read before each O2r and O2b outage shows its connections going to the relay only |
 
 ## Disclosures

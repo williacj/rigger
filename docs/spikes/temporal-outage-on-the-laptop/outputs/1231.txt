@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 1231's output, masked as it was captured.
-{"t":"2026-11-30T07:37:24.412Z","ev":"signal-check","target":87964,"targetStart":"Mon Nov 30 06:36:21 2026","signal":"SIGTERM","why":"teardown c30","inRecord":true,"recordRole":"worker-B","read":{"matchesRecord":true,"lstart":"Mon Nov 30 06:36:21 2026","stat":"S"}}
-{"t":"2026-11-30T07:37:24.413Z","ev":"signal-sent","target":87964,"targetStart":"Mon Nov 30 06:36:21 2026","signal":"SIGTERM","why":"teardown c30","inRecord":true,"recordRole":"worker-B","read":{"matchesRecord":true,"lstart":"Mon Nov 30 06:36:21 2026","stat":"S"}}

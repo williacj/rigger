@@ -1,2 +1,0 @@
-ABOUTME: #1536 command-record entry 1250's output, masked as it was captured.
-{"started":"rgr1536-c31","runId":"01a22b63-5f88-71b1-83ad-172302a04264","input":{"run":"c31","cell":"S2","routing":"same","selfEnd":true,"hbTimeoutMs":20000,"qA":"rgr1536-A","qB":"rgr1536-B"}}

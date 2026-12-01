@@ -12709,3 +12709,21 @@ command cd /Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer && npm 
 ### 1810 end
 exit 0
 end 2026-11-30T22:29:25.826Z
+### 1811
+start 2026-11-30T23:58:32.042Z
+parent -
+source changed: bundle.py@c45c0f28ace8
+command python3 -I src/bundle.py /Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop
+output private (archive out/1811.txt)
+### 1811 end
+exit 1
+end 2026-11-30T23:58:32.144Z
+### 1812
+start 2026-11-30T23:58:39.447Z
+parent -
+source changed: bundle.py@c000c73a4bdf
+command python3 -I src/bundle.py /Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop
+output private (archive out/1812.txt)
+### 1812 end
+exit 0
+end 2026-11-30T23:58:39.654Z

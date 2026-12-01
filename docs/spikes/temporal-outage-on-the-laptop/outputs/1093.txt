@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 1093's output, masked as it was captured.
-{"t":"2026-11-30T04:33:04.111Z","ev":"signal-check","target":30174,"targetStart":"Mon Nov 30 04:30:50 2026","signal":"SIGTERM","why":"teardown c26","inRecord":true,"recordRole":"worker-W","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:30:50 2026","stat":"S"}}
-{"t":"2026-11-30T04:33:04.111Z","ev":"signal-sent","target":30174,"targetStart":"Mon Nov 30 04:30:50 2026","signal":"SIGTERM","why":"teardown c26","inRecord":true,"recordRole":"worker-W","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:30:50 2026","stat":"S"}}

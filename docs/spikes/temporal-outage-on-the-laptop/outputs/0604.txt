@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 0604's output, masked as it was captured.
-{"t":"2026-11-30T03:53:42.362Z","ev":"signal-check","target":6720,"targetStart":"Mon Nov 30 03:42:38 2026","signal":"SIGKILL","why":"L1: O1, the Service is killed","inRecord":true,"recordRole":"service","read":{"matchesRecord":true,"lstart":"Mon Nov 30 03:42:38 2026","stat":"S"}}
-{"t":"2026-11-30T03:53:42.362Z","ev":"signal-sent","target":6720,"targetStart":"Mon Nov 30 03:42:38 2026","signal":"SIGKILL","why":"L1: O1, the Service is killed","inRecord":true,"recordRole":"service","read":{"matchesRecord":true,"lstart":"Mon Nov 30 03:42:38 2026","stat":"S"}}

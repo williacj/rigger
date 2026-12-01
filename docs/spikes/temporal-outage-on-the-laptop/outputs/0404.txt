@@ -1,2 +1,0 @@
-ABOUTME: #1536 command-record entry 0404's output, masked as it was captured.
-{ 2.92 4.25 6.51 }

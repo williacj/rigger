@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 1810's output, masked as it was captured.
-
-added 3 packages in 227ms

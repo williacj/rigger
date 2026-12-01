@@ -1,2 +1,0 @@
-ABOUTME: #1536 command-record entry 1350's output, masked as it was captured.
-Error: program interrupted

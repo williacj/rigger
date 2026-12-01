@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 1701's output, masked as it was captured.
-{"t":"2026-11-30T08:04:07.413Z","ev":"signal-check","target":69560,"targetStart":"Mon Nov 30 08:03:50 2026","signal":"SIGUSR2","why":"L11: O2b","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 08:03:50 2026","stat":"S"}}
-{"t":"2026-11-30T08:04:07.414Z","ev":"signal-sent","target":69560,"targetStart":"Mon Nov 30 08:03:50 2026","signal":"SIGUSR2","why":"L11: O2b","inRecord":true,"recordRole":"relay","read":{"matchesRecord":true,"lstart":"Mon Nov 30 08:03:50 2026","stat":"S"}}

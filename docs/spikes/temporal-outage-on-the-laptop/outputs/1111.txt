@@ -1,3 +1,0 @@
-ABOUTME: #1536 command-record entry 1111's output, masked as it was captured.
-{"t":"2026-11-30T04:33:20.670Z","ev":"signal-check","target":36259,"targetStart":"Mon Nov 30 04:33:11 2026","signal":"SIGKILL","why":"K1: kill -9 worker A while its stand-in runs","inRecord":true,"recordRole":"worker-A","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:33:11 2026","stat":"S"}}
-{"t":"2026-11-30T04:33:20.671Z","ev":"signal-sent","target":36259,"targetStart":"Mon Nov 30 04:33:11 2026","signal":"SIGKILL","why":"K1: kill -9 worker A while its stand-in runs","inRecord":true,"recordRole":"worker-A","read":{"matchesRecord":true,"lstart":"Mon Nov 30 04:33:11 2026","stat":"S"}}

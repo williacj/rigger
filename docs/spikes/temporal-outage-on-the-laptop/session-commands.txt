@@ -69,3 +69,6 @@ After c4ddcd4e
 - git reset --soft 4330b4f2, so that the branch holds one commit whose history carries none of what the privacy re-check found; entry 1809 read the load and ran npm ci; git commit with the hook; rm -rf node_modules
 After #1547 round 1 (needs revision)
 - python3 editing the report (Q3 and Q4 as one paragraph each, the conditional margin, the measured short-outage interval, the final helper count, the stand-in log disclosure); python3 computing C - R, e and helper counts from P; git add -f of the 50 standin-*.log files; npm ci (recorded entry); git commit with the hook; rm -rf node_modules
+After 68fc8d43 (the 300-file limit)
+- cp -R of P/outputs, P/runs and P/source to S/verify/before; entries 1811 (failed: a member over the first bundle limit, no original removed) and 1812 ran bundle.py; rm -rf P/bundles between them; bundle.py --extract of every bundle into S/verify/after and diff -r against S/verify/before
+- python3 editing the report's references and adding its layout section; npm ci outside the recorder, so that no loose output appears; git commit with the hook; rm -rf node_modules

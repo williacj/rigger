@@ -1,7 +1,0 @@
-ABOUTME: #1536 command-record entry 1799's output, masked as it was captured.
-files=1452
-host-name matches: 0
-uid-token lines: 0  (stand-in tick counters excluded: 2)
-paths outside home or the spike: 2
-home paths outside the worktree, the archive and the spike: 2
-<host> placeholders: 4  <uid> placeholders: 6  <addr> placeholders: 8
