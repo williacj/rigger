@@ -23,7 +23,14 @@ The trial ran in `williacj/rigger-release-trial`, a private repository made for 
 actions were posted on the card before its first write there. Each release ran this card's workflow
 file as its tagged commit held it.
 
-- **Round 2, on the workflow at this card's head.** `v0.4.0` and `v0.5.0` hold the revised
+- **Round 3, on the workflow at this card's head.** `v0.6.0` and `v0.7.0` hold blob `103406a2`,
+  which finds a release's pull requests by the release and its card. The trial's `main` writes its
+  rule in double quotes. Publishing `v0.6.0` started two runs. The `released` run opened card #11
+  and pull request #12 from `trial-11`. The `published` run found #12 through the newest-first
+  listing and opened nothing. The `v0.7.0` prerelease's run opened nothing, and editing it into a
+  release opened card #13 and pull request #14 from `trial-13`. No pull request was closed there,
+  so the refusal path rests on the controlled tests.
+- **Round 2, on the workflow before that.** `v0.4.0` and `v0.5.0` hold that round's
   `release.yml` (blob `ed39cd29`), and the trial's `main` holds a `rigger.config.mjs` naming
   `trial-{number}`. Publishing `v0.4.0` started two runs. The `published` run opened card #7 and
   pull request #8 from `trial-7`. The `released` run opened nothing, naming #8 as already open.
@@ -35,11 +42,11 @@ file as its tagged commit held it.
   copy lacked the line printing the activity type.
 - **The Actions event policy.** The trial repository held no Actions event policy of its own when
   the real runs started. `GET repos/williacj/rigger-release-trial/actions/policies` answered
-  `{"total_count":0,"policies":[]}` before `v0.1.0`'s, `v0.3.0`'s and `v0.4.0`'s runs. The
+  `{"total_count":0,"policies":[]}` before `v0.1.0`'s, `v0.3.0`'s, `v0.4.0`'s and `v0.6.0`'s runs. The
   repository is private. Its organization's and enterprise's policies were not read.
 - **The observer.** A workflow on `pull_request_target` started a run on each promotion pull
   request. Its first run, on #2, failed in its shell because YAML cut its `run:` line at ` #`. The
-  trial's `main` then quoted that line, and every later run passed, including those on #8 and #10.
+  trial's `main` then quoted that line, and every later run passed, including those on #12 and #14.
 
 The card's comments hold the run links and each pull request's record.
 
@@ -196,19 +203,23 @@ orders.
 
 ## What a mutation showed
 
-Each row is one `npm run mutation:receipt` run against `1fb9ae35`, replacing one anchor that
+Each row is one `npm run mutation:receipt` run against `49cb3584`, replacing one anchor that
 occurs once in `.github/workflows/release.yml`. Each receipt reads `"mutated": true` and
 `"status": "killed"`, with the named test failing on its own assertion and the restored run green.
-The card's comments hold each receipt's summary, and round 1's against `c5302e6f`.
+The card's comments hold each round's receipts.
 
 | Mutation | What it did | The test that failed |
 |---|---|---|
 | The prerelease check compares with `never` | a prerelease is promoted | a release event for a prerelease opens nothing |
 | A card matches on its title holding the tag anywhere | `v0.1.10`'s card is taken for `v0.1.1`'s | a card whose tag contains another release's tag |
-| The closed pull request's check is `true` | a refused promotion is opened again | the owner closed the pull request unmerged |
+| The closed pull request's check is `true` | a refused promotion is opened again | the owner closed the pull request unmerged, with and without a changed topic rule |
 | A leftover open card is not reused | a second card opens | a leftover of some but not all writes |
 | The version check is `true` | a tag naming another version is promoted | the tag is not `v` followed by the version |
 | Behind means only "not the tagged commit" | a pin ahead on `main` is moved back | `main` holds a pin ahead of the tagged commit |
 | The concurrency group drops the tag | every release shares one group | one group per release (deterministic) |
 | The mint step no longer masks the token | the token reaches the log unmasked | the minting step masks it before any later step runs |
 | A new card's branch is `rigger-<card>` whatever the rule | the branch ignores `main`'s topic rule | `main`'s config changes only its topic rule |
+| The pull requests are listed by the topic branch | a refusal is lost once the rule changes | the owner closed the pull request and the rule then changed |
+| One pin's old value is printed as `MISSING` | the entry loses that pin's old value | records each moved pin's old value |
+| One pin's new value is printed as `MISSING` | the entry loses that pin's new value | records each moved pin's new value |
+| The topic reader takes single quotes only | a double-quoted rule is not read | `main`'s config changes only its topic rule |
