@@ -19,28 +19,27 @@ calls only `git`, `curl`, `openssl`, `node` and coreutils from the runner image.
 
 ## What the trial repository showed
 
-The trial ran in `williacj/rigger-release-trial`, a private repository made for it. The actions
-were posted on the card before the first write there. Each release ran this card's workflow file as
-its tagged commit held it. From `v0.2.0` on, that file is the one at this card's head. `v0.1.0`'s
-copy lacked only the line that prints the activity type.
+The trial ran in `williacj/rigger-release-trial`, a private repository made for it. Each round's
+actions were posted on the card before its first write there. Each release ran this card's workflow
+file as its tagged commit held it.
 
-- **The activity types one publish started.** Publishing `v0.3.0` as a release started two runs of
-  the workflow: one for `released` and one for `published`, both printed by the runs themselves.
-  The concurrency group ran them one after the other: the `released` run opened card #5 and pull
-  request #6, and the `published` run then opened nothing, naming #6 as already open. Publishing
-  `v0.1.0` also started two runs, the second opening nothing.
-- **A prerelease and its edit.** Publishing `v0.2.0` as a prerelease started one run, for
-  `published`, which opened nothing because the release is a prerelease. Editing it to be a release
-  started one run, for `released`, which opened card #3 and pull request #4.
+- **Round 2, on the workflow at this card's head.** `v0.4.0` and `v0.5.0` hold the revised
+  `release.yml` (blob `ed39cd29`), and the trial's `main` holds a `rigger.config.mjs` naming
+  `trial-{number}`. Publishing `v0.4.0` started two runs. The `published` run opened card #7 and
+  pull request #8 from `trial-7`. The `released` run opened nothing, naming #8 as already open.
+  Publishing `v0.5.0` as a prerelease started one run, for `published`, which opened nothing.
+  Editing it to be a release started one, for `released`, which opened card #9 and pull request #10
+  from `trial-9`. In round 2, `published` ran first; in round 1's `v0.3.0`, `released` did.
+- **Round 1, on the workflow before the topic-rule fix.** `v0.1.0` to `v0.3.0` showed the same
+  activity types and outcomes: cards #1, #3 and #5, and pull requests #2, #4 and #6. Its `v0.1.0`
+  copy lacked the line printing the activity type.
 - **The Actions event policy.** The trial repository held no Actions event policy of its own when
   the real runs started. `GET repos/williacj/rigger-release-trial/actions/policies` answered
-  `{"total_count":0,"policies":[]}` at 2026-12-01 00:14 UTC, before `v0.1.0`'s runs, and at 00:26
-  UTC, before `v0.3.0`'s. The repository is private. Its organization's and enterprise's policies
-  were not read.
+  `{"total_count":0,"policies":[]}` before `v0.1.0`'s, `v0.3.0`'s and `v0.4.0`'s runs. The
+  repository is private. Its organization's and enterprise's policies were not read.
 - **The observer.** A workflow on `pull_request_target` started a run on each promotion pull
   request. Its first run, on #2, failed in its shell because YAML cut its `run:` line at ` #`. The
-  trial's `main` then quoted that line, and its runs on #4 and #6 passed. The run still started on
-  #2, which is what the card asks.
+  trial's `main` then quoted that line, and every later run passed, including those on #8 and #10.
 
 The card's comments hold the run links and each pull request's record.
 
@@ -154,10 +153,10 @@ orders.
 
 ## What a mutation showed
 
-Each row is one `npm run mutation:receipt` run against `c5302e6f`, replacing one anchor that
+Each row is one `npm run mutation:receipt` run against `1fb9ae35`, replacing one anchor that
 occurs once in `.github/workflows/release.yml`. Each receipt reads `"mutated": true` and
 `"status": "killed"`, with the named test failing on its own assertion and the restored run green.
-The card's comments hold each receipt's summary.
+The card's comments hold each receipt's summary, and round 1's against `c5302e6f`.
 
 | Mutation | What it did | The test that failed |
 |---|---|---|
@@ -168,4 +167,5 @@ The card's comments hold each receipt's summary.
 | The version check is `true` | a tag naming another version is promoted | the tag is not `v` followed by the version |
 | Behind means only "not the tagged commit" | a pin ahead on `main` is moved back | `main` holds a pin ahead of the tagged commit |
 | The concurrency group drops the tag | every release shares one group | one group per release (deterministic) |
-| The mint step no longer masks the token | the token is handed on unmasked | the token is masked before it is handed on (deterministic) |
+| The mint step no longer masks the token | the token reaches the log unmasked | the minting step masks it before any later step runs |
+| A new card's branch is `rigger-<card>` whatever the rule | the branch ignores `main`'s topic rule | `main`'s config changes only its topic rule |
