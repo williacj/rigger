@@ -882,5 +882,5 @@ No file was set aside under rule 7.
   - **What stays:** each published log's first lines count what was left out, and the full logs are in the archive.
   - **Headers:** each published file other than .json received one `ABOUTME` line, so that the repository's
     header check passes.
-- **The stand-in logs were left out at first.** The repository's `.gitignore` excludes `*.log`, so the first head published none of the 50 `standin-*.log` files, which the first-line and last-line figures rest on. They are now added with `git add -f`, unchanged from the copies the privacy check of the earlier head read, apart from their `ABOUTME` line. Nothing was rerun.
+- **The stand-in logs were left out at first.** The repository's `.gitignore` excludes `*.log`, so the first head published none of the 50 `standin-*.log` files, which the first-line and last-line figures rest on. They were first published in commit 68fc8d43, added with `git add -f`, and are unchanged from the archived originals except for their `ABOUTME` line. Nothing was rerun.
 - **Incidental findings:** none filed. The defects hit on the way were the spike's own harness, fixed in it.

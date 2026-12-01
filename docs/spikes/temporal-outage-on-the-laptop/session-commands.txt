@@ -72,3 +72,5 @@ After #1547 round 1 (needs revision)
 After 68fc8d43 (the 300-file limit)
 - cp -R of P/outputs, P/runs and P/source to S/verify/before; entries 1811 (failed: a member over the first bundle limit, no original removed) and 1812 ran bundle.py; rm -rf P/bundles between them; bundle.py --extract of every bundle into S/verify/after and diff -r against S/verify/before
 - python3 editing the report's references and adding its layout section; npm ci outside the recorder, so that no loose output appears; git commit with the hook; rm -rf node_modules
+After b6eb913c
+- python3 correcting the report's stand-in log disclosure; npm ci outside the recorder; git commit with the hook; rm -rf node_modules
