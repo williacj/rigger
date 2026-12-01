@@ -40,7 +40,7 @@ heartbeat throttle; the bound is under "Recommendation". It narrows the overlap 
 why. The fence that #1474 designs is still needed. "What would reverse this" follows the recommendation.
 
 This report hands over evidence. It changes no code, requirement, recorded decision or `ARCHITECTURE.md` section.
-The throwaway work lived in the gitignored `spikes/1536-spike-engineer/` directory of the maker's worktree. None of
+The throwaway work lived in the spike's gitignored working directory in the maker's worktree. None of
 it is in this pull request, except the published copies of its source texts.
 
 ## What ran
@@ -847,8 +847,8 @@ line gives the time.
 | Install | Stated-intent comment, made before it | Made at | Removed at |
 |---|---|---|---|
 | Temporal command-line tool v1.10.1 (darwin arm64 release asset, checksum verified), into spikes/1536-spike-engineer/bin/ | [1536#issuecomment-7267698539](https://github.com/williacj/rigger/issues/1536#issuecomment-7267698539), 03:13:31Z | entry 0005, 03:13:38.987Z | entry 1794 |
-| `@temporalio/{client,worker,workflow,activity,common}@1.27.0` and their dependencies, into spikes/1536-spike-engineer/node_modules/, with npm's cache in `spikes/1536-spike-engineer/npm-cache/` | the same comment | entry 0006, 03:13:50.224Z | entry 1794 |
-| The repository's own pinned devDependencies (`acorn@8.18.0`, `saxes@6.0.0`, and `xmlchars` with them), by `npm ci` in the worktree root, with npm's cache in `spikes/1536-spike-engineer/npm-cache/`, so that `npm test` could run. Allowed by rigger-ae's answer to an `ambiguous` escalation; it adds nothing to the measurements | [1536#issuecomment-7279880250](https://github.com/williacj/rigger/issues/1536#issuecomment-7279880250) | entry 1805, and again at entries 1806 to 1810, each before a commit whose hook needed it | removed after the commit; see the note below |
+| `@temporalio/{client,worker,workflow,activity,common}@1.27.0` and their dependencies, into the spike's gitignored working directory, with npm's cache there too | the same comment | entry 0006, 03:13:50.224Z | entry 1794 |
+| The repository's own pinned devDependencies (`acorn@8.18.0`, `saxes@6.0.0`, and `xmlchars` with them), by `npm ci` in the worktree root, with npm's cache in the spike's gitignored working directory, so that `npm test` could run. Allowed by rigger-ae's answer to an `ambiguous` escalation; it adds nothing to the measurements | [1536#issuecomment-7279880250](https://github.com/williacj/rigger/issues/1536#issuecomment-7279880250) | entry 1805, and again at entries 1806 to 1810, each before a commit whose hook needed it | removed after the commit; see the note below |
 
 - **`node_modules` in the worktree root** is removed once the commit hook's suite has passed. That removal comes after this report's commit, so its record is in `docs/spikes/temporal-outage-on-the-laptop/session-commands.txt` and the hand-off, not in this table.
 - **The Service** was ended by a checked `SIGTERM` (entry 1792). Its keeper recorded exit code 0 (entry 1793).
@@ -858,7 +858,7 @@ line gives the time.
   - Entry 1797 counted spike-named files written since entry 0001 in eight candidate locations: `~/.config/temporalio`,
     `~/.temporalio`, `~/Library/Application Support/temporalio`, `~/Library/Caches/temporalio`, `~/.npm`, `/tmp`,
     the user temporary directory and the user cache directory. It found 0 in each.
-  - The spike's own directories are `spikes/1536-spike-engineer/`, this published set, and the archive
+  - The spike's own directories are its gitignored working directory, this published set, and the archive
     `~/rigger-spike-archive/1536/`.
   - **A listed, unrecoverable gap:** entries 0004 and 0005 ran `gh`, which may write its own state file. The same
     tool served the session's GitHub calls throughout, so no read can tell such a write by those entries apart.

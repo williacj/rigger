@@ -80,3 +80,5 @@ After 9019d136 (#1547 round 3, F7)
 - python3 reconstructing sweep.py's first two texts by reversing its two in-place edits; writing check_sources.py and running it (python3 -I S/src/check_sources.py) three times, outputs in A as check-sources-1.txt and check-sources-2.txt; reconstructing its first text the same way; python3 packing S/stage into bundles/source-session.txt with bundle.py's pack; editing the report and the PR draft; npm ci; load-gated git commit with the hook; rm -rf node_modules
 After dc9fd9a7 (#1547 round 4, F8)
 - python3 computing the O2b runs' time from the last recorded heartbeat to the local timeout from P/analysis.jsonl (not published: the report's own figures were used instead); python3 editing the journal's claims and the PR draft's; the slot commit through S/commit-gated.sh; rm -rf node_modules
+After 65f20440 (#1547 round 5, F9)
+- python3 rewording the report's four backticked spike-directory paths; a scan of every backticked path-like span in the report and journal against git ls-files; the slot commit through S/commit-gated.sh; a fresh local clone at the new head, its three named tests, and its removal
