@@ -4,7 +4,7 @@
 
 import { generateKeyPairSync } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -40,21 +40,35 @@ export const FIXED = `${[
 /** Each job of `workflow`, with its id. */
 export const jobsOf = (workflow) => Object.entries(workflow.jobs).map(([id, job]) => ({ id, ...job }));
 
+/** The environment `job` names, in either form the forge reads: a name, or an object with one. */
+export const environmentOf = (job) => (typeof job.environment === 'string' ? job.environment : job.environment?.name);
+
 /** The one job of `workflow` that names the `release` environment. */
-export const releaseJob = (workflow) => jobsOf(workflow).find((job) => job.environment === 'release');
+export const releaseJob = (workflow) => jobsOf(workflow).find((job) => environmentOf(job) === 'release');
 
 /**
- * The programs a step may find on PATH, and nothing else: each is on GitHub's `ubuntu-latest`
- * image (actions/runner-images, "Ubuntu 24.04", Installed Software, and the base system's
- * coreutils), so a step that runs anything else fails here, as it would run code the image does
- * not provide. `curl` is the stand-in below.
+ * The programs a step may run, and nothing else on PATH: each is on GitHub's `ubuntu-latest` image
+ * (actions/runner-images, "Ubuntu 24.04", Installed Software, and the base system's coreutils), and
+ * none runs a file it is handed as code. A step that runs anything else fails here, as it would run
+ * code the image does not provide. `curl` is the stand-in below; a program this host lacks is left
+ * off PATH, so a step using it fails here rather than passing.
  */
-export const RUNNER_PROGRAMS = ['git', 'node', 'openssl', 'date', 'cat', 'tr', 'mkdir', 'sort', 'awk', 'cut'];
+export const RUNNER_PROGRAMS = [
+  'git', 'node', 'openssl', 'curl', 'jq', 'sed', 'grep', 'awk', 'cut', 'tr', 'sort', 'uniq', 'head', 'tail', 'wc', 'cat',
+  'date', 'mkdir', 'mktemp', 'rm', 'cp', 'mv', 'ls', 'base64', 'basename', 'dirname', 'tee',
+];
 
-/** Where this host's PATH finds `program`, refusing one it does not find. */
-function found(program) {
+/** The shell builtins and keywords a step's script may use as a command. */
+export const SHELL_WORDS = [
+  'if', 'then', 'else', 'elif', 'fi', 'for', 'while', 'until', 'do', 'done', 'case', 'esac', 'in', '{', '}', '!', '[', '[[', 'test',
+  'echo', 'printf', 'read', 'set', 'exit', 'return', 'local', 'export', 'unset', 'shift', 'true', 'false', ':', 'break',
+  'continue', 'cd', 'wait', 'declare', 'readonly',
+];
+
+/** Where this host's PATH finds `program`, refusing one it does not find unless `required` is false. */
+function found(program, required = true) {
   const path = spawnSync('/bin/sh', ['-c', `command -v ${program}`], { encoding: 'utf8' }).stdout.trim();
-  if (!path) throw new Error(`${program} is not on this host`);
+  if (!path && required) throw new Error(`${program} is not on this host`);
   return path;
 }
 
@@ -137,7 +151,7 @@ export function publishMain(world) {
 }
 
 /**
- * The standard history: `P`, then `T` at `version`, its own copy of each pin naming `P`, tagged
+ * The standard history: `P`, holding this repository's `rigger.config.mjs`, then `T` at `version`, its own copy of each pin naming `P`, tagged
  * `tag`; then `A`, a commit after `T`; then `M` on `main`, setting each pin to the commit `pins`
  * names for it (`P`, `T` or `A`) or to a literal value. Answers the world with its commits named.
  */
@@ -145,7 +159,10 @@ export function standardWorld({ pins = { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT
   const zero = '0'.repeat(40);
   const manifest = (at) => `${JSON.stringify({ name: 'widgets', version: at }, null, 2)}\n`;
   const pinned = (values) => Object.fromEntries(Object.keys(PINS).map((key) => [PINS[key], pinFile(key, values[key])]));
-  const world = createWorld({ 'package.json': manifest('0.1.0'), 'README.md': 'widgets\n', ...pinned({ RIGGER_COMMIT: zero, SELF_HOSTING_COMMIT: zero }) });
+  const world = createWorld({
+    'package.json': manifest('0.1.0'), 'README.md': 'widgets\n', 'rigger.config.mjs': readFileSync(join(ROOT, 'rigger.config.mjs'), 'utf8'),
+    ...pinned({ RIGGER_COMMIT: zero, SELF_HOSTING_COMMIT: zero }),
+  });
   commit(world, 'T', { 'package.json': manifest(version), ...pinned({ RIGGER_COMMIT: world.commits.P, SELF_HOSTING_COMMIT: world.commits.P }) });
   gitIn(world.source, 'tag', tag, world.commits.T);
   commit(world, 'A', { 'README.md': 'widgets, after the release\n' });
@@ -176,29 +193,76 @@ function contextOf(world, release, outputs) {
 }
 
 /**
- * The value of an expression of the forms the release workflow writes: a property path from the
- * context, read as the forge does, where a missing step output is the empty string. Any other
- * form is refused, so a workflow written past what this runner reads fails here.
+ * The value of an expression as the forge reads one, in the forms a workflow like this one writes:
+ * a literal, a property path in dot or quoted-bracket form, `format()`, `success()`, `always()`,
+ * `==`, `!=` and `&&`. A missing step output is the empty string. Any other form is refused, so a
+ * workflow written past what this runner reads fails here rather than passing.
  */
 export function evaluate(expression, context) {
-  const path = expression.trim();
-  if (!/^[A-Za-z_][\w-]*(?:\.[\w-]+)+$/.test(path)) throw new Error(`the runner does not read the expression ${expression}`);
-  const [head, ...rest] = path.split('.');
+  const text = expression.trim();
+  const and = splitTop(text, '&&');
+  if (and.length > 1) return and.every((part) => truthy(evaluate(part, context)));
+  for (const operator of ['==', '!=']) {
+    const sides = splitTop(text, operator);
+    if (sides.length === 2) {
+      const equal = String(evaluate(sides[0], context)).toLowerCase() === String(evaluate(sides[1], context)).toLowerCase();
+      return operator === '==' ? equal : !equal;
+    }
+  }
+  if (/^(?:true|false)$/.test(text)) return text === 'true';
+  if (/^-?\d+(?:\.\d+)?$/.test(text)) return Number(text);
+  if (/^'(?:[^']|'')*'$/.test(text)) return text.slice(1, -1).replaceAll("''", "'");
+  if (text === 'success()') return !context.failed;
+  if (text === 'always()') return true;
+  const format = /^format\((.*)\)$/s.exec(text);
+  if (format) {
+    const [template, ...values] = splitTop(format[1], ',').map((part) => evaluate(part, context));
+    return String(template).replace(/\{(\d+)\}/g, (_, at) => String(values[Number(at)] ?? ''));
+  }
+  if (!/^[A-Za-z_][\w-]*(?:\.[\w-]+|\[\s*'[^']*'\s*\])+$/.test(text)) throw new Error(`the runner does not read the expression ${expression}`);
+  const [head, ...rest] = [...text.matchAll(/([A-Za-z_][\w-]*)|\[\s*'([^']*)'\s*\]/g)].map((part) => part[1] ?? part[2]);
   let value = context[head];
   for (const key of rest) value = value?.[key];
   if (head === 'steps') return value ?? '';
-  if (value === undefined) throw new Error(`the context holds no ${path}`);
-  return String(value);
+  if (value === undefined) throw new Error(`the context holds no ${text}`);
+  return value;
 }
 
-/** `text` with each `${{ … }}` replaced by its value. */
-export const substitute = (text, context) => text.replace(/\$\{\{([^}]*)\}\}/g, (_, expression) => evaluate(expression, context));
+/** `text` split at each `separator` that sits outside quotes and parentheses. */
+function splitTop(text, separator) {
+  const parts = [];
+  let depth = 0;
+  let quoted = false;
+  let from = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    const character = text[at];
+    if (character === "'") quoted = !quoted;
+    else if (!quoted && character === '(') depth += 1;
+    else if (!quoted && character === ')') depth -= 1;
+    else if (!quoted && depth === 0 && text.startsWith(separator, at)) {
+      parts.push(text.slice(from, at));
+      from = at + separator.length;
+      at = from - 1;
+    }
+  }
+  parts.push(text.slice(from));
+  return parts;
+}
 
-/** Whether a step's `if:` holds, of the one form the workflow writes: `<path> == '<literal>'`. */
+/** Whether a value counts as true where the forge reads a condition. */
+const truthy = (value) => value !== false && value !== '' && value !== 0 && value !== null && value !== undefined;
+
+/** `text` with each `${{ … }}` replaced by its value. */
+export const substitute = (text, context) => text.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, expression) => String(evaluate(expression, context)));
+
+/**
+ * Whether a step's `if:` holds, as the forge reads one: with or without `${{ }}`, and with
+ * `success()` around it where it names no status function itself.
+ */
 function holds(condition, context) {
-  const compared = /^(.+?) == '([^']*)'$/.exec(condition.trim());
-  if (!compared) throw new Error(`the runner does not read the condition ${condition}`);
-  return evaluate(compared[1], context) === compared[2];
+  const text = condition.trim().replace(/^\$\{\{([\s\S]*)\}\}$/, '$1');
+  const status = /\b(?:success|always|failure|cancelled)\(\)/.test(text);
+  return truthy(evaluate(status ? text : `success() && ${text}`, context));
 }
 
 /** The outputs a step wrote to `$GITHUB_OUTPUT`, in its `name=value` and heredoc forms. */
@@ -228,13 +292,20 @@ function outputsOf(text) {
 export function startRun(world, { id = 1001, action = 'published' } = {}) {
   const workflow = releaseWorkflow();
   const job = releaseJob(workflow);
-  if (job.defaults?.run?.shell !== 'bash') throw new Error('the release job does not run its steps under shell: bash');
   const runner = temporaryDirectory('rigger-release-runner-');
   const bin = join(runner, 'bin');
   const temp = join(runner, 'temp');
   for (const directory of [bin, temp, join(runner, 'home'), join(runner, 'tmp')]) mkdirSync(directory, { recursive: true });
-  for (const program of RUNNER_PROGRAMS) symlinkSync(program === 'node' ? process.execPath : found(program), join(bin, program));
+  for (const program of RUNNER_PROGRAMS.filter((each) => !['curl', 'git'].includes(each))) {
+    const path = program === 'node' ? process.execPath : found(program, false);
+    if (path) symlinkSync(path, join(bin, program));
+  }
   installCurl(bin, world.statePath);
+  // git, recording each command line it runs, so a test can tell which step read the forge's main.
+  const gitLog = join(runner, 'git-commands');
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${gitLog}'\nexec '${found('git')}' "$@"\n`);
+  chmodSync(join(bin, 'git'), 0o755);
+  writeFileSync(gitLog, '');
   const gitConfig = join(runner, 'gitconfig');
   writeFileSync(gitConfig, '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
   const release = forgeState(world).releases[id] ?? { id, tag_name: 'v0.0.0', draft: false, prerelease: false };
@@ -252,7 +323,8 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
     step() {
       const step = job.steps[next];
       next += 1;
-      if (failed || (step.if !== undefined && !holds(step.if, context))) {
+      context.failed = failed;
+      if (step.if === undefined ? failed : !holds(step.if, context)) {
         steps.push({ name: step.name, id: step.id, skipped: true });
         return;
       }
@@ -261,7 +333,12 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
       const output = join(runner, `output-${next}`);
       writeFileSync(output, '');
       const script = join(runner, `step-${next}.sh`);
-      writeFileSync(script, step.run);
+      const calls = forgeState(world).calls.length;
+      const refs = gitIn(world.bare, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/');
+      const shell = step.shell ?? job.defaults?.run?.shell ?? workflow.defaults?.run?.shell;
+      if (shell !== 'bash') throw new Error(`the step ${step.name} does not run under shell: bash`);
+      writeFileSync(script, substitute(step.run, context));
+      const commands = readFileSync(gitLog, 'utf8').length;
       const ran = spawnSync(found('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', script], {
         encoding: 'utf8',
         env: {
@@ -276,11 +353,30 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
       });
       if (ran.error) throw ran.error;
       if (step.id) outputs[step.id] = { outputs: outputsOf(readFileSync(output, 'utf8')) };
-      steps.push({ name: step.name, id: step.id, status: ran.status, stdout: ran.stdout, stderr: ran.stderr });
+      const after = gitIn(world.bare, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/');
+      const values = Object.values(env);
+      steps.push({
+        name: step.name, id: step.id, status: ran.status, stdout: ran.stdout, stderr: ran.stderr,
+        // What the step was handed, and what it wrote to the forge: its REST writes, and each branch
+        // whose tip it moved.
+        holdsToken: values.some((value) => value.includes(world.state.token)),
+        fetched: readFileSync(gitLog, 'utf8').slice(commands).split('\n').some((line) => line.split(' ').includes('fetch')),
+        holdsKey: values.some((value) => value.includes(world.privateKey.trim().split('\n')[1])),
+        writes: [
+          ...forgeState(world).calls.slice(calls).filter((call) => call.method !== 'GET').map((call) => call.route),
+          ...after.split('\n').filter((line) => line && !refs.split('\n').includes(line)).map((line) => `push ${line.split(' ')[0]}`),
+        ],
+      });
       if (ran.status !== 0) failed = true;
     },
     finish() {
       while (!run.done) run.step();
+      return run;
+    },
+    /** Runs steps until one has fetched from the forge's git side: until the run has read `main`. */
+    untilFetched() {
+      while (!run.done && !steps.some((each) => each.fetched)) run.step();
+      if (!steps.some((each) => each.fetched)) throw new Error(`no step fetched:\n${run.log}`);
       return run;
     },
     /** Everything the run's steps printed, in order. */
@@ -303,3 +399,71 @@ export const pullsFor = (world, cards) => forgeState(world).pulls.filter((pull) 
 
 /** Whether the forge's git side holds the branch `name`. */
 export const branchExists = (world, name) => gitIn(world.bare, 'for-each-ref', `refs/heads/${name}`).trim() !== '';
+
+/** A step script's lines, its comment lines dropped. */
+export const codeOf = (script) => script.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
+
+/**
+ * The simple commands a step script runs, each as its words, read as the shell reads them closely
+ * enough for a check: comment lines dropped, quoted text read as the one word `Q` but each command
+ * substitution inside it kept, arithmetic `$(( ))` dropped, lines joined at a trailing backslash, and the
+ * commands split at `;`, `&`, `|`, parentheses, newlines, `then`, `do` and `else`, with leading
+ * assignments, redirections, `!` and openers taken off.
+ */
+export function commandsOf(script) {
+  const text = codeOf(script).replace(/\\\n/g, ' ');
+  // Each frame is a quote or a command substitution; a substitution's text is read as commands of
+  // its own, and stands in the command around it as the one word `Q`.
+  const pieces = [''];
+  const stack = [];
+  const write = (more) => {
+    const frame = stack.findLast((each) => typeof each === 'object');
+    if (frame) frame.text += more;
+    else pieces[0] += more;
+  };
+  const word = () => write(/Q$/.test((stack.findLast((each) => typeof each === 'object') ?? { text: pieces[0] }).text) ? '' : 'Q');
+  for (let at = 0; at < text.length; at += 1) {
+    const character = text[at];
+    const top = stack.at(-1);
+    if (top !== "'" && text.startsWith('$((', at)) {
+      let depth = 0;
+      for (; at < text.length; at += 1) {
+        if (text[at] === '(') depth += 1;
+        else if (text[at] === ')' && (depth -= 1) === 0) break;
+      }
+      if (top !== '"') write('0');
+    } else if (top === "'") {
+      if (character === "'") stack.pop();
+    } else if (top !== '"' && (character === "'" || character === '"')) {
+      word();
+      stack.push(character);
+    } else if (character === '\\') {
+      at += 1;
+      if (top !== '"') write(text[at] ?? '');
+    } else if (text.startsWith('$(', at)) {
+      if (top !== '"') word();
+      stack.push({ text: '' });
+      at += 1;
+    } else if (typeof top === 'object' && character === ')') {
+      pieces.push(stack.pop().text);
+    } else if (top === '"') {
+      if (character === '"') stack.pop();
+    } else {
+      write(character);
+    }
+  }
+  return pieces.flatMap((piece) => piece.split(/[;&|()\n]|\b(?:then|do|else)\b/))
+    .map((segment) => segment.trim().split(/\s+/).filter(Boolean))
+    .map((words) => {
+      for (;;) {
+        if (/^\d*[<>]+&?$/.test(words[0] ?? '')) words.splice(0, 2);
+        else if (/^[A-Za-z_]\w*=|^\d*[<>]/.test(words[0] ?? '') || ['!', 'if', 'elif', 'while', 'until', '{', '}'].includes(words[0])) words.shift();
+        else break;
+      }
+      return words;
+    })
+    .filter((words) => words.length > 0);
+}
+
+/** The names of the shell functions a step script defines. */
+export const functionsOf = (script) => [...codeOf(script).matchAll(/^\s*([A-Za-z_][\w-]*)\s*\(\)\s*\{/gm)].map((found) => found[1]);

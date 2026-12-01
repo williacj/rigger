@@ -24,19 +24,32 @@ export function main(statePath, args) {
   let data = null;
   let url = null;
   const headers = {};
+  // Each option in its short, long, attached and `=` spellings; a cluster of short flags; and the
+  // flags that change nothing here (`-L`, `--retry`). Any other argument is refused.
+  const LONG = { '--request': '-X', '--header': '-H', '--output': '-o', '--write-out': '-w', '--data': '-d', '--data-raw': '-d', '--data-binary': '-d', '--retry': 'retry', '--max-time': 'retry', '--connect-timeout': 'retry' };
+  const FLAGS = { '--silent': 's', '--show-error': 'S', '--fail': 'f', '--fail-with-body': 'f', '--location': 'L' };
   for (let at = 0; at < args.length; at += 1) {
-    const word = args[at];
-    if (/^-[sSf]+$/.test(word)) fail ||= word.includes('f');
-    else if (word === '-o') out = args[(at += 1)];
-    else if (word === '-w') format = args[(at += 1)];
-    else if (word === '-X') method = args[(at += 1)];
+    let word = args[at];
+    let value = null;
+    const equals = /^(--[\w-]+)=(.*)$/s.exec(word);
+    if (equals) [, word, value] = equals;
+    if (FLAGS[word]) word = `-${FLAGS[word]}`;
+    if (LONG[word]) word = LONG[word];
+    const attached = /^-([XHowd])(.+)$/s.exec(word);
+    if (attached) [, word, value] = [null, `-${attached[1]}`, attached[2]];
+    const take = () => value ?? args[(at += 1)];
+    if (/^-[sSfL]+$/.test(word)) fail ||= word.includes('f');
+    else if (word === '-o') out = take();
+    else if (word === '-w') format = take();
+    else if (word === '-X') method = take().toUpperCase();
+    else if (word === 'retry') take();
     else if (word === '-H') {
-      const header = args[(at += 1)];
+      const header = take();
       headers[header.slice(0, header.indexOf(':')).toLowerCase()] = header.slice(header.indexOf(':') + 1).trim();
-    } else if (word === '-d' || word === '--data-binary') {
-      const given = args[(at += 1)];
+    } else if (word === '-d') {
+      const given = take();
       data = given.startsWith('@') ? readFileSync(given.slice(1), 'utf8') : given;
-    } else if (word.startsWith('https://')) url = word;
+    } else if (/^https?:\/\//.test(word)) url = word;
     else {
       process.stderr.write(`the stand-in curl does not model the argument ${word}\n`);
       process.exit(2);
@@ -127,11 +140,12 @@ export function main(statePath, args) {
   if (out) writeFileSync(out, text);
   else process.stdout.write(text);
   if (format !== null) {
-    if (format !== '%{http_code}') {
+    // Only `%{http_code}` among curl's variables, with `\n` and `\t` as curl writes them.
+    if (/%\{(?!http_code\})/.test(format)) {
       process.stderr.write(`the stand-in curl does not model the format ${format}\n`);
       process.exit(2);
     }
-    process.stdout.write(String(given.status));
+    process.stdout.write(format.replaceAll('%{http_code}', String(given.status)).replaceAll('\\n', '\n').replaceAll('\\t', '\t'));
   }
 }
 
