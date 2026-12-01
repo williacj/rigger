@@ -1,0 +1,12 @@
+#!/bin/bash
+# ABOUTME: Starts PostgreSQL on the active data directory with its own pg_ctl, as a plain process of the spike's, and
+# prints the postmaster's process-record line.
+D="$(cd "$(dirname "$0")/.." && pwd)"
+echo "$($D/bin/utcnow) pg_ctl start on data/current -> $(readlink $D/data/current)"
+$D/pg/bin/pg_ctl start -D $D/data/current -l $D/logs/postgres.log -w -t 60 || exit 1
+pid=$(head -1 $D/data/current/postmaster.pid)
+st=$(TZ=UTC ps -o lstart= -p $pid); ppid=$(ps -o ppid= -p $pid | tr -d ' ')
+start=$(TZ=UTC date -j -f '%a %b %d %T %Y' "$st" +%FT%TZ)
+printf '%s\t%s\n' $pid $start > $D/run/postgres.proc
+printf 'PROCREC\tmini\t%s\t%s\t%s\tstart\tpostgres (postmaster, data %s)\t%s\n' $pid "$ppid" "$start" "$(readlink $D/data/current)" "$($D/bin/utcnow)"
+echo "postmaster children now: $(pgrep -P $pid | wc -l | tr -d ' ')"

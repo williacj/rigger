@@ -1,0 +1,17 @@
+#!/bin/bash
+# ABOUTME: Reads from the forge every job queued or in progress on a self-hosted runner, runner names replaced by
+# a placeholder inside the command, and prints their count. Exit 0 only on a count of zero.
+set -u
+unset XDG_CONFIG_HOME
+REPO=williacj/rigger
+runs=$(for st in queued in_progress waiting pending requested; do
+  gh api "repos/$REPO/actions/runs?status=$st&per_page=100" --jq '.workflow_runs[] | .id'; done | sort -u)
+n=0; active=0
+for r in $runs; do
+  active=$((active+1))
+  out=$(gh api "repos/$REPO/actions/runs/$r/jobs?per_page=100" --jq '.jobs[] | select(.status != "completed") | select((.labels | index("self-hosted")) != null) | [.id, .name, .status, .created_at, (.started_at // "-"), (if .runner_name then "<runner>" else "-" end)] | @tsv')
+  if [ -n "$out" ]; then echo "$out" | sed "s/^/run $r\t/"; n=$((n + $(printf '%s\n' "$out" | wc -l))); fi
+done
+echo "active runs (any workflow): $active"
+echo "self-hosted jobs queued or in progress: $n"
+[ "$n" -eq 0 ]

@@ -1,0 +1,107 @@
+# ABOUTME: Spike #1463's Temporal Server configuration on the mini: PostgreSQL storage, every port on loopback, mTLS frontend.
+log:
+  stdout: true
+  level: info
+
+persistence:
+  defaultStore: pg-default
+  visibilityStore: pg-visibility
+  numHistoryShards: 4
+  datastores:
+    pg-default:
+      sql:
+        pluginName: "postgres12"
+        databaseName: "temporal"
+        connectAddr: "127.0.0.1:15432"
+        connectProtocol: "tcp"
+        user: "temporal"
+        password: "@PW@"
+        maxConns: 20
+        maxIdleConns: 20
+        maxConnLifetime: "1h"
+    pg-visibility:
+      sql:
+        pluginName: "postgres12"
+        databaseName: "temporal_visibility"
+        connectAddr: "127.0.0.1:15432"
+        connectProtocol: "tcp"
+        user: "temporal"
+        password: "@PW@"
+        maxConns: 10
+        maxIdleConns: 10
+        maxConnLifetime: "1h"
+
+global:
+  membership:
+    maxJoinDuration: 30s
+    broadcastAddress: "127.0.0.1"
+  tls:
+    frontend:
+      server:
+        certFile: "@D@/certs/server.pem"
+        keyFile: "@D@/certs/server.key"
+        requireClientAuth: true
+        clientCaFiles: ["@D@/certs/ca.pem"]
+      client:
+        serverName: "localhost"
+        rootCaFiles: ["@D@/certs/ca.pem"]
+    systemWorker:
+      certFile: "@D@/certs/sysworker.pem"
+      keyFile: "@D@/certs/sysworker.key"
+      client:
+        serverName: "localhost"
+        rootCaFiles: ["@D@/certs/ca.pem"]
+
+services:
+  frontend:
+    rpc:
+      grpcPort: 17233
+      membershipPort: 16933
+      bindOnLocalHost: true
+  history:
+    rpc:
+      grpcPort: 17234
+      membershipPort: 16934
+      bindOnLocalHost: true
+  matching:
+    rpc:
+      grpcPort: 17235
+      membershipPort: 16935
+      bindOnLocalHost: true
+  worker:
+    rpc:
+      grpcPort: 17239
+      membershipPort: 16939
+      bindOnLocalHost: true
+
+clusterMetadata:
+  enableGlobalNamespace: false
+  failoverVersionIncrement: 10
+  masterClusterName: "active"
+  currentClusterName: "active"
+  clusterInformation:
+    active:
+      enabled: true
+      initialFailoverVersion: 1
+      rpcName: "frontend"
+      rpcAddress: "localhost:17233"
+
+dcRedirectionPolicy:
+  policy: "noop"
+
+archival:
+  history:
+    state: "disabled"
+  visibility:
+    state: "disabled"
+
+namespaceDefaults:
+  archival:
+    history:
+      state: "disabled"
+    visibility:
+      state: "disabled"
+
+dynamicConfigClient:
+  filepath: "@D@/temporal/dynamicconfig.yaml"
+  pollInterval: "10s"

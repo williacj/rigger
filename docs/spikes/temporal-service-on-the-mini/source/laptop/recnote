@@ -1,0 +1,7 @@
+#!/bin/bash
+# ABOUTME: Appends to the command record a command that ran outside the recorder, with its reason.
+# Usage: recnote <host> <id> '<command>' '<note>'
+S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+seq=$(printf '%04d' $(( $(wc -l < $S/command-record.tsv) + 1 )))
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$seq" "$($S/bin/utcnow)" "-" "$1" "$2" "$3   # NOTE: $4" >> $S/command-record.tsv
+echo "[$seq noted]"

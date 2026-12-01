@@ -1,0 +1,13 @@
+#!/bin/bash
+# ABOUTME: Starts one long-running laptop process in its own session, its output masked into the archive's logs, and
+# prints its process-record line at once. Usage: spawn <name> '<command>'
+name=$1 cmd=$2
+S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+L=/Users/cjwilliams/rigger-spike-archive/1463/logs
+DET='use POSIX qw(setsid); setsid(); exec @ARGV or die "exec: $!"'
+nohup perl -e "$DET" /bin/bash -c "exec $cmd" \
+  > >(MASK_EXTRA="${MINI_SSH:-}" exec perl -e "$DET" $S/bin/mask laptop >> $L/$name.log 2>/dev/null) 2>&1 < /dev/null &
+pid=$!
+sleep 0.2
+st=$(TZ=UTC ps -o lstart= -p $pid | sed 's/ *$//'); ppid=$(ps -o ppid= -p $pid | tr -d ' ')
+printf 'PROCREC\tlaptop\t%s\t%s\t%s\tstart\t%s\t%s\n' $pid "$ppid" "$(TZ=UTC date -j -f '%a %b %d %T %Y' "$st" +%FT%TZ)" "$name" "$($S/bin/utcnow)"

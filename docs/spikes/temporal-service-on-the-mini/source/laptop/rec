@@ -1,0 +1,34 @@
+#!/bin/bash
+# ABOUTME: Runs one command on the laptop or the mini, appends it to the command record, and keeps
+# its masked output in the private archive. Usage: rec [-p] <laptop|mini> <id> '<command>'
+# -p keeps the output private: archive only, never printed.
+set -u
+S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+A=/Users/cjwilliams/rigger-spike-archive/1463/captures
+MD='1463-spike-engineer'
+priv=0; if [ "$1" = "-p" ]; then priv=1; shift; fi
+host=$1 id=$2 cmd=$3
+umask 077
+lock=$S/.reclock; until mkdir "$lock" 2>/dev/null; do perl -e 'select(undef,undef,undef,0.05)'; done
+seq=$(( $(wc -l < $S/command-record.tsv) + 1 )); seq=$(printf '%04d' $seq)
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$seq" "$($S/bin/utcnow)" "-" "${host%-raw}" "$id" "$( [ "$host" = mini-raw ] && echo "[raw] " )$cmd" >> $S/command-record.tsv
+rmdir "$lock"
+out=$A/$seq-${host%-raw}-$id.txt
+if [ "$host" = laptop ]; then
+  ( cd $S && export TZ=UTC TMPDIR=$S/tmp XDG_CONFIG_HOME=$S/xdg npm_config_cache=$S/npm-cache PGHOST=$S/tmp; bash -c "$cmd" ) 2>&1 | MASK_EXTRA="${MINI_SSH:-}" $S/bin/mask laptop > "$out"
+  rc=${PIPESTATUS[0]}
+elif [ "$host" = mini-raw ]; then
+  : "${MINI_SSH:?MINI_SSH unset}"
+  ssh -o BatchMode=yes -o ConnectTimeout=10 "$MINI_SSH" "/bin/bash -c $(printf %q "$cmd")" 2>&1 | MASK_EXTRA="$MINI_SSH" $S/bin/mask laptop > "$out"
+  rc=${PIPESTATUS[0]}
+elif [ "$host" = mini ]; then
+  : "${MINI_SSH:?MINI_SSH unset}"
+  rs="cd \$HOME/$MD && export TZ=UTC TMPDIR=\$HOME/$MD/tmp XDG_CONFIG_HOME=\$HOME/$MD/xdg npm_config_cache=\$HOME/$MD/npm-cache PGHOST=\$HOME/$MD/tmp PGPORT=15432 PGUSER=spikeadmin PGDATABASE=postgres PGPASSFILE=\$HOME/$MD/secrets/pgpass PATH=\$HOME/$MD/bin:\$HOME/$MD/pg/bin:\$PATH && umask 077 && { $cmd ; } 2>&1 | ./bin/mask mini | tee captures/$seq-mini-$id.txt; exit \${PIPESTATUS[0]}"
+  ssh -o BatchMode=yes -o ConnectTimeout=10 "$MINI_SSH" "/bin/bash -c $(printf %q "$rs")" 2>&1 | MASK_EXTRA="$MINI_SSH" $S/bin/mask laptop > "$out"
+  rc=${PIPESTATUS[0]}
+else echo "unknown host $host" >&2; exit 2; fi
+end=$($S/bin/utcnow)
+grep '^PROCREC' "$out" | cut -f2- >> $S/process-record.tsv
+printf '%s\t%s\t%s\t%s\n' "$seq" "$end" "$rc" "$(shasum -a 256 "$out" | cut -c1-16)" >> $S/command-ends.tsv
+if [ $priv = 1 ]; then echo "[$seq $host $id rc=$rc private: archive only]"; else echo "[$seq $host $id rc=$rc]"; cat "$out"; fi
+exit $rc
