@@ -763,25 +763,43 @@ ran only outside the recorder, so `docs/spikes/temporal-outage-on-the-laptop/bun
 
   The first two are **reconstructed**. I edited the file in place between runs, so they were rebuilt by reversing
   those two edits exactly. The third is the file as it ran.
-- **check_sources.py, both texts:**
-  - `@88fb70268ddf` ran first and is reconstructed the same way.
-  - The second text ran last and is the file as it ran.
+- **check_sources.py, all four texts, in the order they ran:**
+  - `@88fb70268ddf` ran once (round 3). It is reconstructed by reversing an in-place edit.
+  - `@b0cf2ea96ce8` ran twice (round 3), as the file was then.
+  - `@270eee7e3535` ran once (round 6). It is reconstructed by reversing the edit that fixed its extension boundary;
+    it read names ending in jsonl as js.
+  - `@4d44077c9408` ran twice (round 6), the second time for the published result below. It is the file as it ran.
+- **commit-gated.sh,** the spike directory's script that ran each load-gated commit inside the suite slot. It ran
+  unchanged at each of those commits, and is published as it ran.
 - **Two input files the session built:** the spike directory's `package.json`, which `npm install` read, and
   state/private-map.json, which withdraw.py and sweep.py read.
 
 Nothing in these texts was masked, because none holds a private value.
 
-**What check_sources.py checks.** It reads all 1,862 commands in the command record and session-commands.txt.
-It collects every spike script a command names, every script in the spike's `src/` (including those the spike's
-own code started, such as the worker, relay and stand-in), every repository script a command names, and both
-input files. It then checks that each has its exact text in the published set.
+**What check_sources.py checks.** It reads all 1,866 commands in the command record and session-commands.txt,
+including this round's. It checks two things:
+
+- **Named and present scripts:** every spike script a command names, and every script in the spike's `src/`
+  (including those the spike's own code started, such as the worker, relay and stand-in), has its exact text
+  published.
+- **Executed scripts:** every name a command executes, after `node`, `python3`, `perl`, `bash` or `sh`, or
+  invoked directly as a shell-script path, resolves to a published text, wherever it lives. That means a published text of
+  a spike script, a published member for a file in the spike directory, or a blob in the repository's history. A
+  name that resolves to none is a gap. It is never skipped.
+
+The round-5 text skipped a name it could not find in `src/`, which is how commit-gated.sh went unpublished.
 
 Its counts, from its last run:
 
-- 25 spike scripts checked, with 45 published texts among them;
+- 25 spike scripts checked, with 47 published texts among them;
 - 5 repository scripts named, all in the repository at the commit;
 - 2 input files named;
+- 26 executed script names: 23 resolve to spike `src/` texts, 1 to a published spike-directory file
+  (commit-gated.sh), and 2 to the repository's history (the suite-slot script and the repository's own checks);
 - gaps: 0.
+
+No new helper script was written after that run. Every later step is a plain command that session-commands.txt
+records.
 
 **What it does not cover.** Inline `python3 -` and `node -e` programs typed into a command are commands, not
 files, and session-commands.txt describes them rather than quoting them.

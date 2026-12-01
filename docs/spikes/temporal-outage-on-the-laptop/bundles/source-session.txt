@@ -1,4 +1,17 @@
-ABOUTME: #1536 evidence bundle (texts the session ran outside the recorder, and two input files it built). Each member is a '##### member <path> bytes=<n> sha256=<hex>' line, then exactly n bytes of that file, then a newline; source/versions/bundle.py@* extracts it.
+ABOUTME: #1536 evidence bundle (texts the session ran outside the recorder, and input files it built). Each member is a '##### member <path> bytes=<n> sha256=<hex>' line, then exactly n bytes of that file, then a newline; source/versions/bundle.py@* extracts it.
+##### member source/spike/commit-gated.sh bytes=687 sha256=115d66e6607e697c88f0f791f75f317f830a24eb3a576711c1ee0820c56f0b24
+#!/bin/bash
+# ABOUTME: #1536's gated commit, run inside the suite slot: waits until the one-minute load is below 10, logging each
+# reading, then commits the staged change with the hook. Usage: commit-gated.sh <attempt> <message-file>
+A=/Users/cjwilliams/rigger-spike-archive/1536
+cd /Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer || exit 99
+while [ "$(sysctl -n vm.loadavg | awk '{print ($2<10)}')" != 1 ]; do
+  echo "in slot, waiting: load $(sysctl -n vm.loadavg) $(date -u +%T)" >> "$A/commit-gate.txt"
+  perl -e 'select(undef,undef,undef,60)'
+done
+echo "attempt $1 starts $(date -u +%T) load $(sysctl -n vm.loadavg)" >> "$A/commit-gate.txt"
+exec git commit -q -F "$2"
+
 ##### member source/spike/package.json bytes=279 sha256=6b3e4f20295701b355e34650dc6143ac21340dcb9fac1b6c8bfb4c40e0839c3c
 {
   "name": "spike-1536",
@@ -162,6 +175,198 @@ ABOUTME: #1536 evidence bundle (texts the session ran outside the recorder, and 
   ]
  }
 }
+##### member source/versions/check_sources.py@270eee7e3535 bytes=5876 sha256=270eee7e353534a2c9d0cee9544846e9659bf623b1cffdea634a95a87e0d2b20
+# ABOUTME: #1536's check that every script or input file the session ran or built, as the command record and
+# session-commands.txt name it, has its exact text in the published set. Prints counts and any gaps.
+# Usage: python3 -I check_sources.py
+import hashlib, os, re, subprocess, sys
+
+WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
+SRC = WT + '/spikes/1536-spike-engineer/src'
+
+members = {}
+for b in os.listdir(P + '/bundles'):
+    data = open(f'{P}/bundles/{b}', 'rb').read()
+    for m in re.finditer(rb'^##### member (\S+) bytes=(\d+) sha256=([0-9a-f]+)\n', data, re.M):
+        members[m.group(1).decode()] = m.group(3).decode()
+
+commands = []
+for line in open(P + '/command-record.txt'):
+    if line.startswith('command '): commands.append(line[8:])
+for line in open(P + '/session-commands.txt'):
+    if line.startswith('- ') or re.match(r'^\d{4}-', line): commands.append(line)
+
+SCRIPT = re.compile(r'(?<![\w/.-])(?:S/)?(?:src/)?([A-Za-z_][\w-]*\.(?:mjs|py|sh|pl))\b')
+REPO = re.compile(r'(?<![\w/])((?:scripts|\.githooks|test)/[\w.-]+\.mjs)')
+INPUTS = {'package.json': 'source/spike/package.json', 'private-map.json': 'source/spike/state/private-map.json'}
+named_scripts, named_repo, named_inputs = set(), set(), set()
+for c in commands:
+    for m in SCRIPT.finditer(c):
+        if os.path.exists(os.path.join(SRC, m.group(1))): named_scripts.add(m.group(1))
+    for m in REPO.finditer(c): named_repo.add(m.group(1))
+    for k in INPUTS:
+        if k in c: named_inputs.add(k)
+named_scripts.add('check_sources.py')
+# Scripts the spike's own code started (worker, relay, stand-in and the rest) are named by no command; check them all.
+all_scripts = set(f for f in os.listdir(SRC) if re.search(r'\.(mjs|py|sh|pl)$', f))
+named_scripts |= all_scripts
+
+gaps = []
+# Every script a command executes, wherever it lives. A name that resolves to no published text is a gap; nothing
+# is skipped for not being found.
+SPIKE = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer'
+MAIN = '/Users/cjwilliams/GitHub/rigger'
+RUN = re.compile(r'(?:\bnode(?:\s+--test|\s+--check|\s+--input-type=module)?|\bpython3(?:\s+-I)?(?:\s+-W\s+\w+)?|\bperl|\bbash|(?<![\w-])sh)\s+((?:[^\s\'"|;&<>()]+\.(?:mjs|js|py|pl|sh)\s*)+)')
+DIRECT = re.compile(r'(?:^|[\s;&(|])((?:~|/|\.{0,2}/|src/|S/|spikes/)[^\s\'"|;&<>()]*\.sh)\b')
+def blob_in_history(path):
+    h = subprocess.run(['git', '-C', WT, 'hash-object', path], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(['git', '-C', WT, 'cat-file', '-e', h], capture_output=True).returncode == 0
+executed = {}
+for c in commands:
+    names = [n for m in RUN.finditer(c) for n in m.group(1).split()] + [m.group(1) for m in DIRECT.finditer(c)]
+    for n in names:
+        executed.setdefault(n, 0); executed[n] += 1
+resolved = {}
+for n in sorted(executed):
+    raw = n.replace('~', '/Users/cjwilliams')
+    base = os.path.basename(raw)
+    if raw.startswith(('S/', 'src/', 'spikes/1536-spike-engineer/src/')) or (os.sep not in raw.strip('./') and os.path.exists(os.path.join(SRC, base))):
+        if os.path.exists(os.path.join(SRC, base)): resolved[n] = 'spike src'; continue
+    cand = [raw if raw.startswith('/') else os.path.join(SPIKE, raw.replace('S/', '', 1)), os.path.join(SPIKE, raw)]
+    hit = next((x for x in cand if os.path.isfile(x) and x.startswith(SPIKE + '/') and '/src/' not in x), None)
+    if hit:
+        rel = 'source/spike/' + os.path.relpath(hit, SPIKE)
+        cur = hashlib.sha256(open(hit, 'rb').read()).hexdigest()
+        vs = [k for k in members if k == rel or k.startswith(rel + '@')]
+        if any(members[k] == cur for k in vs): resolved[n] = 'spike file, published'; continue
+        gaps.append(f'{n}: spike file with no published text'); resolved[n] = 'GAP'; continue
+    repo = None
+    if raw.startswith(MAIN + '/'): repo = os.path.join(MAIN, raw[len(MAIN) + 1:])
+    elif raw.startswith(WT + '/'): repo = raw
+    elif os.path.isfile(os.path.join(WT, raw)): repo = os.path.join(WT, raw)
+    if repo and os.path.isfile(repo) and blob_in_history(repo): resolved[n] = 'repository history'; continue
+    gaps.append(f'{n}: resolves to no published text'); resolved[n] = 'GAP'
+versions_found = 0
+for s in sorted(named_scripts):
+    vs = [k for k in members if k.startswith(f'source/versions/{s}@')]
+    cur = hashlib.sha256(open(os.path.join(SRC, s), 'rb').read()).hexdigest()
+    if not vs: gaps.append(f'{s}: no published text')
+    elif not any(members[k] == cur for k in vs): gaps.append(f'{s}: its last text is not published')
+    versions_found += len(vs)
+sweep = [k for k in members if k.startswith('source/versions/sweep.py@')]
+if len(sweep) != 3: gaps.append(f'sweep.py: {len(sweep)} published texts for its 3 runs')
+head = subprocess.run(['git', '-C', WT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+for r in sorted(named_repo):
+    ok = subprocess.run(['git', '-C', WT, 'cat-file', '-e', f'HEAD:{r}'], capture_output=True).returncode == 0
+    if not ok: gaps.append(f'{r}: not in the repository at {head[:8]}')
+for k in sorted(named_inputs):
+    if INPUTS[k] not in members: gaps.append(f'{k}: not published')
+print('commands checked', len(commands))
+print('spike scripts checked (named by a command, or in src/)', len(named_scripts), 'of which in src/', len(all_scripts), 'published texts of them', versions_found)
+print('repository scripts named', len(named_repo), 'all in the repository at HEAD:', not any('repository' in g for g in gaps))
+print('input files named', len(named_inputs), sorted(named_inputs))
+print('executed script names', len(executed), 'by resolution', {k: sum(1 for v in resolved.values() if v == k) for k in sorted(set(resolved.values()))})
+print('gaps', len(gaps))
+for g in gaps: print('  ', g)
+sys.exit(1 if gaps else 0)
+
+##### member source/versions/check_sources.py@4d44077c9408 bytes=5892 sha256=4d44077c94083ad4d2ddec47615b3ca0b976bf3d2b5456ae63225157784449f4
+# ABOUTME: #1536's check that every script or input file the session ran or built, as the command record and
+# session-commands.txt name it, has its exact text in the published set. Prints counts and any gaps.
+# Usage: python3 -I check_sources.py
+import hashlib, os, re, subprocess, sys
+
+WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
+SRC = WT + '/spikes/1536-spike-engineer/src'
+
+members = {}
+for b in os.listdir(P + '/bundles'):
+    data = open(f'{P}/bundles/{b}', 'rb').read()
+    for m in re.finditer(rb'^##### member (\S+) bytes=(\d+) sha256=([0-9a-f]+)\n', data, re.M):
+        members[m.group(1).decode()] = m.group(3).decode()
+
+commands = []
+for line in open(P + '/command-record.txt'):
+    if line.startswith('command '): commands.append(line[8:])
+for line in open(P + '/session-commands.txt'):
+    if line.startswith('- ') or re.match(r'^\d{4}-', line): commands.append(line)
+
+SCRIPT = re.compile(r'(?<![\w/.-])(?:S/)?(?:src/)?([A-Za-z_][\w-]*\.(?:mjs|py|sh|pl))\b')
+REPO = re.compile(r'(?<![\w/])((?:scripts|\.githooks|test)/[\w.-]+\.mjs)')
+INPUTS = {'package.json': 'source/spike/package.json', 'private-map.json': 'source/spike/state/private-map.json'}
+named_scripts, named_repo, named_inputs = set(), set(), set()
+for c in commands:
+    for m in SCRIPT.finditer(c):
+        if os.path.exists(os.path.join(SRC, m.group(1))): named_scripts.add(m.group(1))
+    for m in REPO.finditer(c): named_repo.add(m.group(1))
+    for k in INPUTS:
+        if k in c: named_inputs.add(k)
+named_scripts.add('check_sources.py')
+# Scripts the spike's own code started (worker, relay, stand-in and the rest) are named by no command; check them all.
+all_scripts = set(f for f in os.listdir(SRC) if re.search(r'\.(mjs|py|sh|pl)$', f))
+named_scripts |= all_scripts
+
+gaps = []
+# Every script a command executes, wherever it lives. A name that resolves to no published text is a gap; nothing
+# is skipped for not being found.
+SPIKE = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer'
+MAIN = '/Users/cjwilliams/GitHub/rigger'
+RUN = re.compile(r'(?:\bnode(?:\s+--test|\s+--check|\s+--input-type=module)?|\bpython3(?:\s+-I)?(?:\s+-W\s+\w+)?|\bperl|\bbash|(?<![\w-])sh)\s+((?:[^\s\'"|;&<>()]+\.(?:mjs|js|py|pl|sh)(?![\w.])\s*)+)')
+DIRECT = re.compile(r'(?:^|[\s;&(|])((?:~|/|\.{0,2}/|src/|S/|spikes/)[^\s\'"|;&<>()]*\.sh)(?![\w.])')
+def blob_in_history(path):
+    h = subprocess.run(['git', '-C', WT, 'hash-object', path], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(['git', '-C', WT, 'cat-file', '-e', h], capture_output=True).returncode == 0
+executed = {}
+for c in commands:
+    names = [n for m in RUN.finditer(c) for n in m.group(1).split()] + [m.group(1) for m in DIRECT.finditer(c)]
+    for n in names:
+        executed.setdefault(n, 0); executed[n] += 1
+resolved = {}
+for n in sorted(executed):
+    raw = n.replace('~', '/Users/cjwilliams')
+    base = os.path.basename(raw)
+    if raw.startswith(('S/', 'src/', 'spikes/1536-spike-engineer/src/')) or (os.sep not in raw.strip('./') and os.path.exists(os.path.join(SRC, base))):
+        if os.path.exists(os.path.join(SRC, base)): resolved[n] = 'spike src'; continue
+    cand = [raw if raw.startswith('/') else os.path.join(SPIKE, raw.replace('S/', '', 1)), os.path.join(SPIKE, raw)]
+    hit = next((x for x in cand if os.path.isfile(x) and x.startswith(SPIKE + '/') and '/src/' not in x), None)
+    if hit:
+        rel = 'source/spike/' + os.path.relpath(hit, SPIKE)
+        cur = hashlib.sha256(open(hit, 'rb').read()).hexdigest()
+        vs = [k for k in members if k == rel or k.startswith(rel + '@')]
+        if any(members[k] == cur for k in vs): resolved[n] = 'spike file, published'; continue
+        gaps.append(f'{n}: spike file with no published text'); resolved[n] = 'GAP'; continue
+    repo = None
+    if raw.startswith(MAIN + '/'): repo = os.path.join(MAIN, raw[len(MAIN) + 1:])
+    elif raw.startswith(WT + '/'): repo = raw
+    elif os.path.isfile(os.path.join(WT, raw)): repo = os.path.join(WT, raw)
+    if repo and os.path.isfile(repo) and blob_in_history(repo): resolved[n] = 'repository history'; continue
+    gaps.append(f'{n}: resolves to no published text'); resolved[n] = 'GAP'
+versions_found = 0
+for s in sorted(named_scripts):
+    vs = [k for k in members if k.startswith(f'source/versions/{s}@')]
+    cur = hashlib.sha256(open(os.path.join(SRC, s), 'rb').read()).hexdigest()
+    if not vs: gaps.append(f'{s}: no published text')
+    elif not any(members[k] == cur for k in vs): gaps.append(f'{s}: its last text is not published')
+    versions_found += len(vs)
+sweep = [k for k in members if k.startswith('source/versions/sweep.py@')]
+if len(sweep) != 3: gaps.append(f'sweep.py: {len(sweep)} published texts for its 3 runs')
+head = subprocess.run(['git', '-C', WT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+for r in sorted(named_repo):
+    ok = subprocess.run(['git', '-C', WT, 'cat-file', '-e', f'HEAD:{r}'], capture_output=True).returncode == 0
+    if not ok: gaps.append(f'{r}: not in the repository at {head[:8]}')
+for k in sorted(named_inputs):
+    if INPUTS[k] not in members: gaps.append(f'{k}: not published')
+print('commands checked', len(commands))
+print('spike scripts checked (named by a command, or in src/)', len(named_scripts), 'of which in src/', len(all_scripts), 'published texts of them', versions_found)
+print('repository scripts named', len(named_repo), 'all in the repository at HEAD:', not any('repository' in g for g in gaps))
+print('input files named', len(named_inputs), sorted(named_inputs))
+print('executed script names', len(executed), 'by resolution', {k: sum(1 for v in resolved.values() if v == k) for k in sorted(set(resolved.values()))})
+print('gaps', len(gaps))
+for g in gaps: print('  ', g)
+sys.exit(1 if gaps else 0)
+
 ##### member source/versions/check_sources.py@88fb70268ddf bytes=2990 sha256=88fb70268ddf09b93b5cfaf38d1282bea396f39b0c9eeea419e0accf52cf0f1c
 # ABOUTME: #1536's check that every script or input file the session ran or built, as the command record and
 # session-commands.txt name it, has its exact text in the published set. Prints counts and any gaps.
