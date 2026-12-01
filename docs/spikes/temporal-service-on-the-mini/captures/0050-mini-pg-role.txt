@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0050-mini-pg-role.txt: the masked output of command-record entry 0050.
-spikeadmin|t|t|t
-temporal|t|t|f

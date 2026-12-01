@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0148-mini-r1-r3-svc-start.txt: the masked output of command-record entry 0148.
-2026-11-30T17:21:10.838Z starting Service v1.30.9
-Warning: Ignoring 4 extraneous characters in date string (    )
-PROCREC	mini	97805	97800	2026-11-30T17:21:10Z	start	temporal	2026-11-30T17:21:10.860Z

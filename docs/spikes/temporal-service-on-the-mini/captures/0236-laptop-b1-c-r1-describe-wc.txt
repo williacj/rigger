@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0236-laptop-b1-c-r1-describe-wc.txt: the masked output of command-record entry 0236.
-{"workflowId":"b1-c-r1-wc","runId":"01a22d83-54aa-7c38-b9a1-fdbbcd67f267","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED","closeTime":"2026-11-30T17:31:51.371178Z","historyLength":"5"}

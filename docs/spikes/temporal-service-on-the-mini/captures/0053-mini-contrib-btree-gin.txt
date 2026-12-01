@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0053-mini-contrib-btree-gin.txt: the masked output of command-record entry 0053.
-/usr/bin/install -c -m 644 ./btree_gin--1.0.sql ./btree_gin--1.0--1.1.sql ./btree_gin--1.1--1.2.sql ./btree_gin--1.2--1.3.sql  '<mini-home>/1463-spike-engineer/pg/share/postgresql/extension/'
-5

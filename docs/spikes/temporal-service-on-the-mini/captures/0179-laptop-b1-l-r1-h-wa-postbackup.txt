@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0179-laptop-b1-l-r1-h-wa-postbackup.txt: the masked output of command-record entry 0179.
-wa postbackup events=5 last=5 EVENT_TYPE_ACTIVITY_TASK_SCHEDULED

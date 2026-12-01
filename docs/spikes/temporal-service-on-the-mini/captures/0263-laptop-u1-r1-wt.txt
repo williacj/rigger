@@ -1,8 +1,0 @@
-ABOUTME: Card #1463 capture 0263-laptop-u1-r1-wt.txt: the masked output of command-record entry 0263.
-{
-  "workflowId": "u1-r1-wt",
-  "runId": "01a22d8a-c65b-7007-9bc4-4b0eb3a65e8c",
-  "type": "wt",
-  "namespace": "spike-1463",
-  "taskQueue": "spike-1463"
-}

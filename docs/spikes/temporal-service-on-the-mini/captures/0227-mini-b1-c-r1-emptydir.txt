@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0227-mini-b1-c-r1-emptydir.txt: the masked output of command-record entry 0227.
-entries in data/b1-c-r1 before restore: 0

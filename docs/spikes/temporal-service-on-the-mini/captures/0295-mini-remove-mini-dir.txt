@@ -1,5 +1,0 @@
-ABOUTME: Card #1463 capture 0295-mini-remove-mini-dir.txt: the masked output of command-record entry 0295.
-spike directory absent
-processes matching 1463-spike-engineer|spike1463|spike-1463|temporal-server|pg/bin/postgres: 0
-plists matching spike1463: 0
-15432:0 17233:0 17234:0 17235:0 16933:0 16934:0 16935:0 16939:0 

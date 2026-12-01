@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0023-laptop-outside-before2.txt: the masked output of command-record entry 0023.
-bin/outside-check: line 6: syntax error near unexpected token `)'
-bin/outside-check: line 6: `  if [ -e "$d" ]; then n=$(ls -A "$d" 2>/dev/null | grep -c -i -E "$pat"); m=$(find "$d" -maxdepth 1 -mindepth 1 -newermt "${SINCE:-2026-11-30 03:16:00 UTC}" 2>/dev/null | wc -l | tr -d " "); echo "$d: $n matching names, $m entries changed since ${SINCE:-2026-11-30 03:16:00 UTC}"| grep -c -i -E "$pat"); echo "$d: $n matching"; else echo "$d: absent"; fi'

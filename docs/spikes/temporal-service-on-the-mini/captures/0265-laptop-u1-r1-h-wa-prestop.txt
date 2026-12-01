@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0265-laptop-u1-r1-h-wa-prestop.txt: the masked output of command-record entry 0265.
-wa prestop events=5 last=5 EVENT_TYPE_ACTIVITY_TASK_SCHEDULED

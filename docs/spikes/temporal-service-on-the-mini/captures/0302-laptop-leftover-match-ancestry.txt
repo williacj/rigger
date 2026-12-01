@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0302-laptop-leftover-match-ancestry.txt: the masked output of command-record entry 0302.
-match <outside>: NOT an ancestor

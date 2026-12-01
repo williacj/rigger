@@ -1,5 +1,0 @@
-ABOUTME: Card #1463 capture 0232-laptop-b1-c-r1-probe-back.txt: the masked output of command-record entry 0232.
-LAST_OK_BEFORE	2026-11-30T17:32:54.066Z	2026-11-30T17:32:54.080Z	ok
-FIRST_FAIL	2026-11-30T17:32:54.566Z	2026-11-30T17:32:56.193Z	err	4	Deadline exceeded after 0.000s,waiting for metadata filters	CHANGE
-FIRST_OK_AFTER	2026-11-30T17:32:57.857Z	2026-11-30T17:32:58.394Z	ok	CHANGE
-unavailable_s	3.777

@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0243-laptop-b1-c-r1-worker-end.txt: the masked output of command-record entry 0243.
-89280 Mon Nov 30 17:07:36 2026    

@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0155-laptop-r1-r3-h-wa-final.txt: the masked output of command-record entry 0155.
-wa final events=11 last=11 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED

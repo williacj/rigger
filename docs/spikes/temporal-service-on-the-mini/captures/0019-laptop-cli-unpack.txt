@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0019-laptop-cli-unpack.txt: the masked output of command-record entry 0019.
-LICENSE
-temporal
-temporal version 1.10.1 (Server 1.32.2, UI 2.56.4)

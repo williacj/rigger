@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0098-laptop-clock-offset.txt: the masked output of command-record entry 0098.
-laptop 1796058473.442 mini 1796058473.636 laptop 1796058473.651 round_trip_ms 209 offset_ms(mini-mid) 89
-laptop 1796058473.908 mini 1796058474.103 laptop 1796058474.128 round_trip_ms 220 offset_ms(mini-mid) 85
-laptop 1796058474.480 mini 1796058474.662 laptop 1796058474.675 round_trip_ms 195 offset_ms(mini-mid) 85

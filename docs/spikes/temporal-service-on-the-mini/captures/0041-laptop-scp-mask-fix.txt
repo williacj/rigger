@@ -1,1 +1,0 @@
-ABOUTME: Card #1463 capture 0041-laptop-scp-mask-fix.txt: the masked output of command-record entry 0041.

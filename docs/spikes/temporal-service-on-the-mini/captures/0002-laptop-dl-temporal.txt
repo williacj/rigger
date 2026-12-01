@@ -1,5 +1,0 @@
-ABOUTME: Card #1463 capture 0002-laptop-dl-temporal.txt: the masked output of command-record entry 0002.
-temporal_1.30.9_darwin_arm64.tar.gz: OK
-4f996e9afcecca2ebcddd7a2f99ac80d76c9a6e07b2035b79bfa6351ff808201  src.tar.gz
-temporal_1.31.5_darwin_arm64.tar.gz: OK
-fe617f45fc0269db91f894142982e3504ec634cff548c12dc77b55a40da79c7c  src.tar.gz

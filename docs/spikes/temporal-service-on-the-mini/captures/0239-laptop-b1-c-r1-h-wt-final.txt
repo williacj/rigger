@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0239-laptop-b1-c-r1-h-wt-final.txt: the masked output of command-record entry 0239.
-wt final events=10 last=10 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED

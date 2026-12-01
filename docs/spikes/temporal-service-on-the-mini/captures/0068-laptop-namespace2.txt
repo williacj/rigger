@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0068-laptop-namespace2.txt: the masked output of command-record entry 0068.
-Namespace spike-1463 successfully registered.
-{"name":"spike-1463","state":"NAMESPACE_STATE_REGISTERED"}

@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0172-laptop-b1-l-r1-wc.txt: the masked output of command-record entry 0172.
-{"runId":"01a22d7b-e57c-73e0-b9f3-46b4d7004347","status":"COMPLETED"}

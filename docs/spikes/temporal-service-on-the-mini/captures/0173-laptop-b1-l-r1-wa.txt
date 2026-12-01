@@ -1,8 +1,0 @@
-ABOUTME: Card #1463 capture 0173-laptop-b1-l-r1-wa.txt: the masked output of command-record entry 0173.
-{
-  "workflowId": "b1-l-r1-wa",
-  "runId": "01a22d7b-e61a-7649-bee7-87389783fb7d",
-  "type": "wa",
-  "namespace": "spike-1463",
-  "taskQueue": "spike-1463"
-}

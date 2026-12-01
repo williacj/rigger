@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0275-laptop-u1-r1-list.txt: the masked output of command-record entry 0275.
-{"workflowId":"u1-r1-wa","runId":"01a22d8a-c5c2-7887-a95e-00f17d41e651","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
-{"workflowId":"u1-r1-wt","runId":"01a22d8a-c65b-7007-9bc4-4b0eb3a65e8c","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
-{"workflowId":"u1-r1-wc","runId":"01a22d8a-c50d-7868-9a4e-36a12035ca1a","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}

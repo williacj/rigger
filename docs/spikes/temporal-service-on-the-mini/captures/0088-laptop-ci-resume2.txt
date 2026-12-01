@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0088-laptop-ci-resume2.txt: the masked output of command-record entry 0088.
-active runs (any workflow): 0
-self-hosted jobs queued or in progress: 0

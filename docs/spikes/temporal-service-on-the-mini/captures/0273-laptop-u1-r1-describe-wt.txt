@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0273-laptop-u1-r1-describe-wt.txt: the masked output of command-record entry 0273.
-{"workflowId":"u1-r1-wt","runId":"01a22d8a-c65b-7007-9bc4-4b0eb3a65e8c","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED","closeTime":"2026-11-30T17:40:55.377433Z","historyLength":"10"}

@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0188-mini-b1-l-r1-createdb.txt: the masked output of command-record entry 0188.
-temporal user tables before restore: 0
-temporal_visibility user tables before restore: 0

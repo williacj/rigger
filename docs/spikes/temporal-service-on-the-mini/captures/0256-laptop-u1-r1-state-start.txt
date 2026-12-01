@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0256-laptop-u1-r1-state-start.txt: the masked output of command-record entry 0256.
-STATE	2026-11-30T17:39:57.300Z	load1=2.49	loadavg={ 2.49 2.56 6.70 }	uptime_raw=1567096.173	realtime=1796060397.301

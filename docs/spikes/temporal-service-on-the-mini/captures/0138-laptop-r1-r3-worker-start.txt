@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0138-laptop-r1-r3-worker-start.txt: the masked output of command-record entry 0138.
-89280 Mon Nov 30 17:07:36 2026    

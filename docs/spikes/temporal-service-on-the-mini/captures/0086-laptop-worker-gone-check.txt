@@ -1,6 +1,0 @@
-ABOUTME: Card #1463 capture 0086-laptop-worker-gone-check.txt: the masked output of command-record entry 0086.
-worker 81397 alive
-2026-11-30T17:05:44.123Z	INFO	Worker state changed	{"sdkComponent":"worker","taskQueue":"spike-1463","state":"DRAINED"}
-2026-11-30T17:05:44.123Z	INFO	Worker state changed	{"sdkComponent":"worker","taskQueue":"spike-1463","state":"STOPPED"}
-2026-11-30T17:05:44.121Z	INFO	Initiated shutdown	{"sdkComponent":"core","target":"temporalio_sdk_core::worker","namespace":"spike-1463","taskQueue":"spike-1463"
-2026-11-30T17:05:44.121Z	INFO	Workflow shutdown is done	{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream"}

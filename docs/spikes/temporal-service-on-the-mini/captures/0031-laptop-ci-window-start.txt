@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0031-laptop-ci-window-start.txt: the masked output of command-record entry 0031.
-active runs (any workflow): 0
-self-hosted jobs queued or in progress: 0

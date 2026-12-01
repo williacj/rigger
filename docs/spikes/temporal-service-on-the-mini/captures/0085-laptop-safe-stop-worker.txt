@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0085-laptop-safe-stop-worker.txt: the masked output of command-record entry 0085.
-Warning: Ignoring 4 extraneous characters in date string (    )
-sigpid: pid 81397 start 2026-11-30T17:04:30Z matches; kill -TERM at 2026-11-30T17:05:44.119Z
-worker 81397 still alive

@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0005-laptop-npm-view.txt: the masked output of command-record entry 0005.
-npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
-npm notice To update run: npm install -g npm@12.2.3
-npm notice

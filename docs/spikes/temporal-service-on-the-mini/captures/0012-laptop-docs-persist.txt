@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0012-laptop-docs-persist.txt: the masked output of command-record entry 0012.
-Mon Nov 30 03:20:49 UTC 2026
-28: With Temporal Server version 1.20 and later, advanced Visibility features are available on SQL databases like MySQL (version 8.0.17 and later), PostgreSQL (version 12 and later), SQLite (v3.31.0 and later), and Elasticsearch. 
-34: PostgreSQL 13.18, 14.15, 15.10 and 16.6 

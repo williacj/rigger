@@ -17,8 +17,10 @@ the stop of v1.30.9 on the updated schema and the start of v1.31.5, with WA and 
 
 The reboot (P1) and every launchd daemon item were not run. The owner ruled that this run takes no administrator step: no
 sudo, no launchd daemons, no firewall change and no reboot
-([1463#7279476888](https://github.com/williacj/rigger/issues/1463#issuecomment-7279476888)). PostgreSQL and the Service
-therefore ran as plain processes the spike started in its own directory on the mini.
+([1463#7279476888](https://github.com/williacj/rigger/issues/1463#issuecomment-7279476888)). The eight acceptance items that need those steps
+(the authenticated restart's command, the daemons booted out at each window's end, and the six P1 items) moved to #1552
+under the owner's ruling at [1463#7295556268](https://github.com/williacj/rigger/issues/1463#issuecomment-7295556268).
+PostgreSQL and the Service therefore ran as plain processes the spike started in its own directory on the mini.
 
 What each case cost, measured on a namespace holding a few dozen workflows:
 
@@ -28,7 +30,7 @@ What each case cost, measured on a namespace holding a few dozen workflows:
 | U1, binary swap from v1.30.9 to v1.31.5 after both schema updates (10 s hold) | 12.538 s (entry 0270) | A second attempt of the in-flight activity started while the first attempt's agent was alive. The schema migration ran before the workflows existed, so its effect on them was not observed. |
 | B1-L, `pg_dump` and `pg_restore` | 5.176 s (entry 0191) | Every event recorded after the backup. WT's timer firing and completion were undone and done again. WA's first attempt was refused and a second started while the first attempt's agent was alive. |
 | B1-C, `pg_basebackup` | 3.777 s (entry 0232) | The same as B1-L. |
-| P1-plain, P1-auth | not run | not run (owner ruling above) |
+| P1-plain, P1-auth | not run; moved to #1552 | not run (owner ruling above) |
 
 **The decisive finding is the second attempt.** In four of the five runs that reached their stop, Temporal started a second
 attempt of the supervisor activity while the first attempt's stand-in agent was still alive. In those runs both lived
@@ -435,8 +437,12 @@ ran with no CI job on the mini.
 
 - **Command record:** `docs/spikes/temporal-service-on-the-mini/command-record.txt`. Entries are in start order. A case
   driver's own entry (0100, 0104, 0134, 0165, 0207 and 0248) starts before, and ends after, the entries it ran. Its text
-  holds every command except those noted. The sources are in `docs/spikes/temporal-service-on-the-mini/source/`, and the masked outputs in `docs/spikes/temporal-service-on-the-mini/captures/`, named by
-  entry.
+  holds every command except those noted. The sources are in `docs/spikes/temporal-service-on-the-mini/source/`, and the masked outputs are bundled by entry number into four files:
+  `docs/spikes/temporal-service-on-the-mini/captures-0000-0099.txt`, `docs/spikes/temporal-service-on-the-mini/captures-0100-0199.txt`,
+  `docs/spikes/temporal-service-on-the-mini/captures-0200-0299.txt` and `docs/spikes/temporal-service-on-the-mini/captures-0300-0399.txt`.
+  Each section of a bundle is one original capture, under a header giving its file name (`<entry>-<host>-<id>.txt`),
+  its byte count and its sha256, followed by exactly those bytes. "Capture NNNN" in this report names entry NNNN's section.
+  The bundling keeps the pull request under the forge's 300-file diff limit.
 - **Process record:** `docs/spikes/temporal-service-on-the-mini/process-record.txt`. Each line carries its host. Lines
   from the mini were written as the command that started or ended the process returned, before the next entry on that
   host.
@@ -536,17 +542,25 @@ The setup also failed three times before the cases, and none of these was a case
   These cannot be recorded after the fact, so this is an unrecoverable gap under the same standing rule. The process
   record's claim covers the lines it holds. It does not cover these.
 
-## Items unmet
+## Items moved, and one item's gap
 
-- **Unmet by the owner's ruling** ([1463#7279476888](https://github.com/williacj/rigger/issues/1463#issuecomment-7279476888)):
-  P1 and the daemons were not run because the administrator steps were not approved in this run.
-  - The items about daemons booted out between windows, and about each authenticated restart's command.
-  - The six P1 items: reboot to first answer, no command during the reboot, the console reading, the links for each
+- **Moved to #1552.** Under the owner's ruling at
+  [1463#7295556268](https://github.com/williacj/rigger/issues/1463#issuecomment-7295556268), eight acceptance items moved
+  to #1552, unchanged in wording. #1463's acceptance is now 39 items, and the item numbers in this report are that list's.
+  The eight items cover:
+  - the authenticated restart's command;
+  - the daemons booted out at each window's end;
+  - the six P1 items: reboot to first answer, no command during the reboot, the console reading, the links for each
     reboot, the cell's result, and what started each process.
-- **Unmet by the card's design.** For WA, the item asks that the export immediately before the stop end at a higher event
-  id than the one after the backup. In both B1 runs WA's last event id is 5 in all three exports. Temporal writes no
-  history event for an activity in flight: heartbeats are not events, and `ActivityTaskStarted` is written when the
-  attempt closes. WT meets it in both runs (5, 5, 10).
+
+  What did not run in this window: no reboot, no authenticated restart, no launchd daemon and no administrator step,
+  because the owner approved none in this run
+  ([1463#7279476888](https://github.com/williacj/rigger/issues/1463#issuecomment-7279476888)). P1 and the launchd
+  daemons are #1552's to measure.
+- **WA's history in B1, a gap by the card's design.** The item asks that the export immediately before the stop end at a
+  higher event id than the one after the backup. In both B1 runs WA's last event id is 5 in all three exports. Temporal
+  writes no history event for an activity in flight: heartbeats are not events, and `ActivityTaskStarted` is written
+  when the attempt closes. WT meets it in both runs (5, 5, 10).
 
 ## Private items
 
@@ -554,11 +568,11 @@ The setup also failed three times before the cases, and none of these was a case
 |---|---|
 | p1 | 4 |
 | p2 | 4 |
-| p3 | 7, 42 |
+| p3 | 5, 34 |
 | p4 | none; setup |
-| p5 | none (entry 0096 supersedes it for item 9) |
-| p6 | 37 |
-| p7 | 12, 13, 22, 29, 30, 37 |
-| p8 | 40 |
+| p5 | none (entry 0096 supersedes it for item 7) |
+| p6 | 29 |
+| p7 | 10, 11, 20, 21, 22, 29 |
+| p8 | 32 |
 
 No file in the archive was found to be an agent session's transcript or log, so rule 7 set none aside.

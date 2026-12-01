@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0254-mini-u1-r1-schema-versions.txt: the masked output of command-record entry 0254.
-temporal: 1.19|1.0
-temporal_visibility: 1.14|0.1

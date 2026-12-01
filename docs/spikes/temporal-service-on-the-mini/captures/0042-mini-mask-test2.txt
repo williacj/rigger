@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0042-mini-mask-test2.txt: the masked output of command-record entry 0042.
-home=<mini-home> user=<mini-user>
-leftover mask mspawn outside-check pg-init pg-start pg-stop pg-wait proc-stop render run-temporal.sh secrets-init sigpid state svc-start utcnow 

@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0278-laptop-u1-r1-h-wc-final.txt: the masked output of command-record entry 0278.
-wc final events=5 last=5 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED

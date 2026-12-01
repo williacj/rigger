@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0025-laptop-npm-changed.txt: the masked output of command-record entry 0025.
-1
-       0
-      12

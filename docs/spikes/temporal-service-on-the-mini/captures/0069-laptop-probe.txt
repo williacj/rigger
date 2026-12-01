@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0069-laptop-probe.txt: the masked output of command-record entry 0069.
-PROCREC	laptop	81264	81257	2026-11-30T17:04:30Z	start	probe	2026-11-30T17:04:30.866Z

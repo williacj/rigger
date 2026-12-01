@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0076-mini-refuse-mini-plaintext.txt: the masked output of command-record entry 0076.
-    ✗ server expects TLS, but the CLI is connecting without it
-
-  The server requires TLS. Retry with --tls.

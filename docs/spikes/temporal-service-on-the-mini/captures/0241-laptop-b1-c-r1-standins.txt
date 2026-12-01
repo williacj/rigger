@@ -1,8 +1,0 @@
-ABOUTME: Card #1463 capture 0241-laptop-b1-c-r1-standins.txt: the masked output of command-record entry 0241.
-laptop	53686	89280	2026-11-30T17:31:51.641Z	start	standin b1-c-r1-a1 run=360s	2026-11-30T17:31:51.656Z
-laptop	54279	89280	2026-11-30T17:32:59.119Z	start	standin b1-c-r1-a2 run=360s	2026-11-30T17:32:59.133Z
-2026-11-30T17:31:51.569Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a1 spawned stand-in pid=53686
-2026-11-30T17:32:58.371Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a1 cancelled: CancelledFailure: NOT_FOUND
-2026-11-30T17:32:59.041Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a2 spawned stand-in pid=54279
-2026-11-30T17:37:52.176Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a1 stand-in pid=53686 exited 0
-2026-11-30T17:38:59.703Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a2 stand-in pid=54279 exited 0

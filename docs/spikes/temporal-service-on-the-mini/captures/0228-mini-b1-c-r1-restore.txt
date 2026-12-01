@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0228-mini-b1-c-r1-restore.txt: the masked output of command-record entry 0228.
-b1-c-r1
-entries in data/b1-c-r1 after restore: 24

@@ -1,5 +1,0 @@
-ABOUTME: Card #1463 capture 0045-mini-pg-version.txt: the masked output of command-record entry 0045.
-postgres (PostgreSQL) 16.16
-psql (PostgreSQL) 16.16
-pg_dump (PostgreSQL) 16.16
-pg_basebackup (PostgreSQL) 16.16

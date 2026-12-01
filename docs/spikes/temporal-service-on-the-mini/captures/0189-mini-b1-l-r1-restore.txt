@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0189-mini-b1-l-r1-restore.txt: the masked output of command-record entry 0189.
-temporal user tables after restore: 39
-temporal_visibility user tables after restore: 3

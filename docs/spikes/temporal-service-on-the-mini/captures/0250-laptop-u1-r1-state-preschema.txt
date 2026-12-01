@@ -1,2 +1,0 @@
-ABOUTME: Card #1463 capture 0250-laptop-u1-r1-state-preschema.txt: the masked output of command-record entry 0250.
-STATE	2026-11-30T17:39:52.944Z	load1=2.49	loadavg={ 2.49 2.56 6.70 }	uptime_raw=1567091.816	realtime=1796060392.945

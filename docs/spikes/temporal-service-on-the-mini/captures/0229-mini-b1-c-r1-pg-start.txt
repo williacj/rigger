@@ -1,8 +1,0 @@
-ABOUTME: Card #1463 capture 0229-mini-b1-c-r1-pg-start.txt: the masked output of command-record entry 0229.
-2026-11-30T17:32:57.012Z pg_ctl start on data/current -> b1-c-r1
-waiting for server to start.... done
-server started
-Warning: Ignoring 4 extraneous characters in date string (    )
-PROCREC	mini	98737	1	2026-11-30T17:32:57Z	start	postgres (postmaster, data b1-c-r1)	2026-11-30T17:32:57.153Z
-postmaster children now: 5
-pg ready at 2026-11-30T17:32:57.191Z after 1 tries

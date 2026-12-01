@@ -1,4 +1,0 @@
-ABOUTME: Card #1463 capture 0003-laptop-dl-cli.txt: the masked output of command-record entry 0003.
-checksums.txt
-temporal_cli_1.10.1_darwin_arm64.tar.gz
-temporal_cli_1.10.1_darwin_arm64.tar.gz: OK

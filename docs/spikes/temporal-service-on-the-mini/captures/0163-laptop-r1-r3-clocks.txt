@@ -1,3 +1,0 @@
-ABOUTME: Card #1463 capture 0163-laptop-r1-r3-clocks.txt: the masked output of command-record entry 0163.
-laptop: wall 191.045 s, uptime_raw 191.044 s, difference 0.001 s -> ok
-mini: wall 190.987 s, uptime_raw 190.986 s, difference 0.001 s -> ok

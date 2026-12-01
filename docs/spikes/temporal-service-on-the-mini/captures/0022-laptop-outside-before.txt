@@ -1,8 +1,0 @@
-ABOUTME: Card #1463 capture 0022-laptop-outside-before.txt: the masked output of command-record entry 0022.
-/Users/cjwilliams/Library/LaunchAgents: 0 matching
-/Library/LaunchDaemons: 0 matching
-/tmp: 0 matching
-/Users/cjwilliams/.config/temporalio: absent
-/Users/cjwilliams/.npm/_cacache: 0 matching
-/Users/cjwilliams/.temporalio: absent
-xdg dir in spike: 
