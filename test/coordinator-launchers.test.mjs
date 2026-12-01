@@ -111,141 +111,56 @@ test('codex-judge.sh writes a prompt naming suite-slot.sh by the absolute path o
   assertToolingClean();
 });
 
-/** Within one sentence: any text short of the mark `blockText` puts where a sentence ends. */
-const SAME_SENTENCE = '[^\u00b6]*';
-const within = (...parts) => new RegExp(parts.join(SAME_SENTENCE), 'i');
-const PUBLISH = String.raw`\b(?:publish|push|post)\w*`;
+/** The lines around a prompt's host-private rule (card #1530, "The rule's markers and terms"). */
+const RULE_OPENS = '<!-- rule: host-private -->';
+const RULE_CLOSES = '<!-- /rule: host-private -->';
 
-/**
- * What the host-private rule must say (card #1530, "Terms" and "Acceptance"), each as the words
- * that name it, in any inflection. They are read in one block's text with its line breaks,
- * indentation and inline markup set aside, so no label, markup, wrapping or sentence order
- * decides. Precedence is read with its direction: the rule holds over the brief, not the reverse.
- */
-const PRIVACY_RULE = [
-  ['forbids publishing', [new RegExp([
-    within(String.raw`(?:\b(?:never|not|no|none|nothing|must not|forbid\w*|prohibit\w*)\b|n['’]t\b)`, PUBLISH).source,
-    within(PUBLISH, String.raw`\b(?:forbidden|prohibited|not allowed|barred)\b`).source,
-    within(String.raw`\bkeep\b`, String.raw`\bout of\b`, PUBLISH).source,
-  ].join('|'), 'i')]],
-  ['class 1, a home path in any spelling', [/\bhome (?:directory|directories|folders?)\b|\buser'?s home\b/i, /~/, /\$HOME/, /\blaunchers?\b|substitut|filled in/i]],
-  ['class 2, a process id', [/process id|\bpids?\b/i]],
-  ['class 3, a terminal device name', [/\bterminal|\btty\b|\bttys\b/i]],
-  ['class 4, the host\'s name', [/\bhost(?:'s|’s)?\s*names?\b|\bname of the host\b|\b(?:machine|computer)(?:'s|’s)? name\b/i]],
-  ['class 5, a login or user name', [/\blogins?\b|\buser\s*names?\b|\buser'?s name\b|\baccount names?\b/i]],
-  ['class 6, a network address', [/network address|\bIP\b|\bMAC address/i]],
-  ['class 7, a hardware serial number or UUID', [/\bserial/i, /\bUUIDs?\b/i]],
-  ['what publishing covers', [/\bcommit/i, /\bjournal/i, /pull requests?|\bPRs?\b/i, /\btitles?\b|\bbody\b|\bbodies\b/i, /\bissues?\b/i, /\bcomments?\b/i, /\bverdicts?\b/i]],
-  ['quoted output', [/\bquot|\bcit(?:e|ing)\b|\bpast(?:e|ing)\b|\binclud/i, /\boutputs?\b/i, /\b(?:remov|replac|redact|scrub|strip|mask)/i]],
-  ['what may be published', [/load averages?/i, /\bdurations?\b/i, /\bversions?\b/i]],
-  ['precedence', [new RegExp([
-    within(String.raw`\b(?:this rule|it)\b`, String.raw`\b(?:holds over|overrides|override|supersedes|takes precedence over|prevails over|wins over|outranks)\b`, String.raw`\bbriefs?\b`).source,
-    within(String.raw`\bwhatever\b`, String.raw`\bbriefs?\b`).source,
-    within(String.raw`\bbriefs?\b`, String.raw`\b(?:never|cannot|can't|do not|does not|don't|doesn't)\s+(?:override|outrank|supersede)`).source,
-  ].join('|'), 'i'), /\bnotes?\b/i]],
+/** What the host-private rule must contain, each as card #1530's "The rule's markers and terms" prescribes it. */
+const HOST_PRIVATE_TERMS = [
+  'never publish',
+  'an absolute path under a home directory',
+  'in any spelling',
+  'a process id',
+  'a terminal device name',
+  "the host's name",
+  'a login or user name on the host',
+  'a network address of the host',
+  'a hardware serial number or hardware UUID of the host',
+  'remove or replace',
+  'load average',
+  'duration',
+  'version',
+  'holds over any brief or note',
 ];
 
-const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
-const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
-const OPENS_BLOCK = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}(?:\s|$)|```|~~~)/;
+/** Text compared as the card's terms are: without regard to case, each run of whitespace one space. */
+const asTerm = (text) => text.replace(/\s+/g, ' ').toLowerCase();
 
-/**
- * The blocks of `lines`, each as its range [from, to] and the range of its own text, `own`, that
- * excludes the items nested in it. A block is a paragraph, a run of non-blank lines that starts
- * the text, or follows a blank line or a heading, opens no list item, heading or fence, and runs
- * until a line does; or a list item, from its marker line to its
- * last line by Markdown's list rules: a following line indented past the marker, across blank
- * lines, or a lazy continuation that directly follows and opens no block. A nested item is a block
- * of its own as well as part of its parent's.
- */
-function blocks(lines) {
-  const found = [];
-  const blank = (at) => lines[at].trim() === '';
-  const indent = (at) => lines[at].length - lines[at].trimStart().length;
-  for (let at = 0; at < lines.length; at += 1) {
-    if (blank(at)) continue;
-    if (!LIST_ITEM.test(lines[at])) {
-      if (OPENS_BLOCK.test(lines[at]) || (at > 0 && !blank(at - 1) && !HEADING.test(lines[at - 1]))) continue;
-      let end = at;
-      while (end + 1 < lines.length && !blank(end + 1) && !OPENS_BLOCK.test(lines[end + 1])) end += 1;
-      found.push({ range: [at, end], own: [at, end] });
-      continue;
-    }
-    let end = at;
-    let own = null;
-    for (let next = at + 1; next < lines.length; next += 1) {
-      if (blank(next)) continue;
-      const deeper = indent(next) > indent(at);
-      const lazy = next === end + 1 && !OPENS_BLOCK.test(lines[next]);
-      if (!deeper && !lazy) break;
-      if (own === null && deeper && LIST_ITEM.test(lines[next])) own = end;
-      end = next;
-    }
-    found.push({ range: [at, end], own: [at, own ?? end] });
-  }
-  return found;
-}
+/** The index of the line that is `marker` alone, from `from` on, or -1. */
+const markerLine = (lines, marker, from = 0) => lines.findIndex((line, at) => at >= from && line.trim() === marker);
 
-/**
- * A range's words: its lines joined, with inline markup and runs of whitespace set aside, and each
- * full stop that ends a sentence, one before a capital or the end, marked with a pilcrow.
- */
-const blockText = (lines, [from, to]) => lines.slice(from, to + 1).join(' ').replace(/[*_`]/g, '').replace(/\s+/g, ' ')
-  .replace(/\.(?=\s+[A-Z]|\s*$)/g, '\u00b6');
-
-/**
- * What of `PRIVACY_RULE` a block does not say, by name, and whether its own text, without the
- * items nested in it, does not forbid publishing.
- */
-const unsaid = (lines, { range, own }) => [
-  ...PRIVACY_RULE.filter(([, tokens]) => tokens.some((token) => !token.test(blockText(lines, range)))).map(([what]) => what),
-  ...(PRIVACY_RULE[0][1][0].test(blockText(lines, own)) ? [] : ['forbids publishing in its own text']),
-];
-
-/**
- * The host-private rules of `lines`, as ranges: the smallest blocks that each say all of
- * `PRIVACY_RULE` and forbid publishing in their own text, so a parent item holding the rule's
- * prohibition can list the classes in nested items, but an unrelated parent cannot lend a nested
- * rule what it lacks.
- */
-function privacyRules(lines) {
-  const whole = blocks(lines).filter((block) => unsaid(lines, block).length === 0).map(({ range }) => range);
-  const inside = ([from, to], [f, t]) => from <= f && t <= to && (from !== f || to !== t);
-  return whole.filter((block) => !whole.some((other) => inside(block, other)));
-}
-
-/**
- * `lines` without the host-private rule's lines: its block, a heading whose section holds nothing
- * but the rule, which labels it, and the blank lines after a rule that opens after a blank line or
- * a heading, which a rule written as a paragraph of its own brings with it.
- */
-const withoutPrivacyRule = (lines) => {
-  const drop = new Set();
-  const heading = (at) => HEADING.test(lines[at]);
-  const nonBlank = (at, step) => {
-    while (at >= 0 && at < lines.length && lines[at].trim() === '') at += step;
-    return at;
-  };
-  for (let [from, to] of privacyRules(lines)) {
-    const above = nonBlank(from - 1, -1);
-    const below = nonBlank(to + 1, 1);
-    if (above >= 0 && heading(above) && (below >= lines.length || heading(below))) from = above;
-    for (let at = from; at <= to; at += 1) drop.add(at);
-    if (from > 0 && lines[from - 1].trim() !== '' && !heading(from - 1)) continue;
-    for (let at = to + 1; at < below; at += 1) drop.add(at);
-  }
-  return lines.filter((_, at) => !drop.has(at));
+/** `lines` without the host-private rule: its opening marker line, its closing marker line and the lines between. */
+const withoutHostPrivateRule = (lines) => {
+  const from = markerLine(lines, RULE_OPENS);
+  const to = from < 0 ? -1 : markerLine(lines, RULE_CLOSES, from + 1);
+  return to < 0 ? lines : [...lines.slice(0, from), ...lines.slice(to + 1)];
 };
 
-/** The prompt holds the host-private rule in exactly one block of its own that says all `PRIVACY_RULE` asks. */
-function assertPrivacyRule(prompt) {
+/**
+ * The prompt holds each of the host-private rule's markers exactly once, alone on its line, the
+ * opening one first, and the lines between them contain every prescribed term.
+ */
+function assertHostPrivateRule(prompt) {
   const lines = prompt.split('\n');
-  const rules = privacyRules(lines);
-  if (rules.length === 0) {
-    const nearest = blocks(lines).map((block) => unsaid(lines, block)).sort((a, b) => a.length - b.length)[0];
-    assert.deepEqual(nearest, [], 'no block of the prompt says the whole host-private rule; the nearest leaves unsaid');
+  for (const marker of [RULE_OPENS, RULE_CLOSES]) {
+    assert.equal(prompt.split(marker).length - 1, 1, `the prompt holds ${marker} exactly once`);
+    assert.notEqual(markerLine(lines, marker), -1, `${marker} stands alone on its line`);
   }
-  assert.equal(rules.length, 1, 'the prompt holds the host-private rule in one block of its own');
+  const from = markerLine(lines, RULE_OPENS);
+  const to = markerLine(lines, RULE_CLOSES);
+  assert.ok(from < to, `${RULE_OPENS} comes before ${RULE_CLOSES}`);
+  const rule = asTerm(lines.slice(from + 1, to).join(' '));
+  assert.deepEqual(HOST_PRIVATE_TERMS.filter((term) => !rule.includes(asTerm(term))), [], 'the host-private rule lacks these prescribed terms');
 }
 
 // D29 reason: wiring; the real codex-maker.sh fills the maker prompt with sed and hands it to the
@@ -257,7 +172,7 @@ test('codex-maker.sh, with MAKER_NOTE unset, hands codex a prompt holding the ho
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(w.env.MAKER_NOTE, undefined);
-  assertPrivacyRule(codexCalls(w)[0].stdin);
+  assertHostPrivateRule(codexCalls(w)[0].stdin);
   assertToolingClean();
 });
 
@@ -270,7 +185,7 @@ test('codex-judge.sh, with JUDGE_NOTE unset, hands codex a prompt holding the ho
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(w.env.JUDGE_NOTE, undefined);
-  assertPrivacyRule(codexCalls(w)[0].stdin);
+  assertHostPrivateRule(codexCalls(w)[0].stdin);
   assertToolingClean();
 });
 
@@ -532,7 +447,8 @@ function movedCopy(dir) {
 /**
  * The rebuilt source copy, launchers and prompts, each checked against the manifest's sha256 first.
  * The comparison below sets aside only the header, the slot line, each prompt's host-private rule
- * and the judge prompt's lines `placed` names; in the source wrapper line it rewrites caffeinate -i to caffeinate -dims,
+ * with its two marker lines, and the judge prompt's lines `placed` names; in the source wrapper
+ * line it rewrites caffeinate -i to caffeinate -dims,
  * keeping every other byte in the comparison.
  */
 function sourceCopy(dir) {
@@ -581,7 +497,7 @@ function invocation(w, copy, launch) {
   const result = run(w, join(tools, launch.name), launch.args(env.CODEX_LOG_DIR, tools), { env });
   assert.equal(result.status, 0, `${copy} ${launch.name}: ${result.stderr}`);
   const generic = (text) => text.replaceAll(tools, '<TOOLS>').replaceAll(home, '<HOME>');
-  const kept = (stdin) => placed(withoutPrivacyRule(stdin.split('\n')).filter((line) => !line.startsWith('<!-- ABOUTME:') && !line.includes('**Load and the slot:**')).map((line) => copy === 'source' && line.includes('Wrap every suite run') ? line.replaceAll('caffeinate -i', 'caffeinate -dims') : line).join('\n')).replace(/\n*$/, '');
+  const kept = (stdin) => placed(withoutHostPrivateRule(stdin.split('\n')).filter((line) => !line.startsWith('<!-- ABOUTME:') && !line.includes('**Load and the slot:**')).map((line) => copy === 'source' && line.includes('Wrap every suite run') ? line.replaceAll('caffeinate -i', 'caffeinate -dims') : line).join('\n')).replace(/\n*$/, '');
   return codexCalls({ stub }).map((call) => ({
     args: withoutSnapshotFlags(call.args).map(generic),
     cwd: generic(call.cwd),
