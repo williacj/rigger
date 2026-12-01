@@ -1,4 +1,4 @@
-ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 24 of 24; the whole, joined in order, has sha256 6886bde9d146c3fde831bf0e2c377d1037d6bd6a23a73e33b32400074122c3eb.
+ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 24 of 25; the whole, joined in order, has sha256 8b41d77c1a16e9bf1fc4787afb3cbe45871257ea872150dc066ad88085dc35ec.
 [2026-11-30T14:26:18.860Z] $ ["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/bin/ptool","alive","75083:1796017271646272","75085:1796017272603026","75087:1796017273605160","75089:1796017274607333","75091:1796017275608582","75094:1796017276611721","75096:1796017277603258","75098:1796017277645692","75099:1796017277670418","75100:1796017277723736","75102:1796017277772780","75103:1796017277787224","75104:1796017277787474","75106:1796017277903847","75107:1796017277904218","75120:1796017288079349","75121:1796017288081684","75123:1796017288096095","75124:1796017288102372","75125:1796017288103071","75127:1796017288109339","75126:1796017288108738","75129:1796017288239692","75128:1796017288239178","75131:1796017288244022","75132:1796017288246027","75133:1796017288246288","75134:1796017288248141","75135:1796017288248354","75136:1796017288250206","75137:1796017288250401","75139:1796017288252249","75138:1796017288252057","75140:1796017288328367","75141:1796017288334243","75142:1796017288334753","75144:1796017288338214","75145:1796017288338474","75148:1796017288342000","75147:1796017288341379","75150:1796017288342706","75149:1796017288342473","75152:1796017288344044","75153:1796017288344181","75154:1796017288344929","75157:1796017288347358","75159:1796017288362119","75158:1796017288361816","75161:1796017288369728","75162:1796017288386371","75163:1796017288386608","75164:1796017288388719","75165:1796017288388917","75171:1796017289345945","75173:1796017290349545","75179:1796017291352843","75181:1796017292353620","75183:1796017293357259","75190:1796017294347283","75192:1796017294388245","75193:1796017294412769","75194:1796017294465026","75196:1796017294513747","75197:1796017294528597","75198:1796017294528928","75200:1796017294645790","75201:1796017294646141","75225:1796017304827038","75226:1796017304829200","75228:1796017304845614","75229:1796017304851786","75230:1796017304852509","75232:1796017304858518","75231:1796017304857925","75235:1796017304990274","75234:1796017304989805","75237:1796017304994445","75238:1796017304996362","75239:1796017304996596","75240:1796017304998502","75241:1796017304998716","75242:1796017305000750","75243:1796017305000944","75245:1796017305002755","75244:1796017305002557","75246:1796017305077801","75249:1796017305084018","75250:1796017305084497","75252:1796017305088216","75253:1796017305088488","75256:1796017305091755","75258:1796017305092340","75255:1796017305091422","75257:1796017305092231","75260:1796017305094109","75261:1796017305094192","75262:1796017305094970","75265:1796017305096995","75267:1796017305114890","75266:1796017305114611","75269:1796017305123058","75270:1796017305139376","75271:1796017305139625","75272:1796017305141808","75273:1796017305142000","75281:1796017306095640","75283:1796017307099163","75285:1796017308100900","75287:1796017309103502","75289:1796017310105844","75323:1796017311096048","75325:1796017311137772","75326:1796017311162660","75330:1796017311215674","75332:1796017311264748","75333:1796017311279388","75334:1796017311279666","75336:1796017311395988","75337:1796017311396398","75366:1796017321579653","75367:1796017321582023","75369:1796017321596098","75370:1796017321602373","75371:1796017321603089","75372:1796017321608680","75373:1796017321609286","75374:1796017321738271","75375:1796017321738706","75377:1796017321743145","75378:1796017321745117","75379:1796017321745321","75380:1796017321747152","75381:1796017321747394","75382:1796017321749302","75383:1796017321749490","75385:1796017321751367","75384:1796017321751153","75386:1796017321825760","75387:1796017321831640","75388:1796017321832121","75390:1796017321835679","75391:1796017321835970","75394:1796017321839366","75395:1796017321839833","75396:1796017321840033","75393:1796017321838967","75398:1796017321841350","75399:1796017321841542","75400:1796017321842211","75403:1796017321844323","75405:1796017321863698","75404:1796017321863417","75407:1796017321871546","75408:1796017321888204","75409:1796017321888437","75410:1796017321890649","75411:1796017321890864","75413:1796017322844430","75415:1796017323844936","75417:1796017324846901","75419:1796017325847859","75421:1796017326851022","75423:1796017327845260","75425:1796017327887915","75426:1796017327911642","75427:1796017327963733","75429:1796017328011210","75430:1796017328026281","75431:1796017328026598","75433:1796017328143097","75434:1796017328143476","75452:1796017338330772","75453:1796017338333156","75455:1796017338347984","75456:1796017338353980","75457:1796017338354627","75458:1796017338360352","75459:1796017338360963","75461:1796017338492439","75460:1796017338492045","75463:1796017338496743","75464:1796017338498970","75465:1796017338499204","75466:1796017338501287","75467:1796017338501494","75468:1796017338503352","75469:1796017338503536","75471:1796017338505346","75470:1796017338505173","75472:1796017338580300","75473:1796017338586579","75474:1796017338587049","75476:1796017338590835","75477:1796017338591104","75480:1796017338594380","75479:1796017338593794","75482:1796017338595019","75481:1796017338594949","75484:1796017338596747","75485:1796017338597273","75486:1796017338597697","75489:1796017338599586","75491:1796017338617243","75490:1796017338616920","75494:1796017338640834","75495:1796017338641032","75493:1796017338625175","75496:1796017338643088","75497:1796017338643286","75502:1796017339600563","75508:1796017340602889","75514:1796017341606117","75516:1796017342607877","75523:1796017343609638","75525:1796017344600446","75527:1796017344639360","75528:1796017344663191","75529:1796017344715654","75531:1796017344765116","75532:1796017344779660","75533:1796017344779965","75535:1796017344896028","75536:1796017344896399","75546:1796017355074360","75547:1796017355076724","75549:1796017355091781","75550:1796017355098701","75551:1796017355099421","75552:1796017355105864","75553:1796017355106548","75554:1796017355238333","75555:1796017355238807","75558:1796017355337119","75556:1796017355254562","75560:1796017355345180","75559:1796017355344466","75561:1796017355418391","75563:1796017355425954","75564:1796017355428631","75565:1796017355428988","75566:1796017355431670","75567:1796017355431958","75568:1796017355433767","75569:1796017355434030","75570:1796017355507261","75572:1796017355514047","75571:1796017355513558","75574:1796017355517670","75575:1796017355517932","75578:1796017355521355","75577:1796017355520945","75580:1796017355521972","75579:1796017355521944","75582:1796017355523141","75583:1796017355523375","75584:1796017355523931","75587:1796017355526438","75588:1796017355544850","75589:1796017355545216","75591:1796017355553026","75592:1796017355569526","75593:1796017355569830","75594:1796017355572340","75595:1796017355572583","75597:1796017356527117","75599:1796017357528850","75600:1796017357577392","75601:1796017357578243","75602:1796017357646869","75603:1796017357647180","75604:1796017357649312","75605:1796017357649582","75606:1796017357722723","75607:1796017357730089","75608:1796017357730665","75610:1796017357733359","75612:1796017357737011","75613:1796017357752078","75614:1796017357804582","75616:1796017357853789","75617:1796017357868773","75618:1796017357869066","75620:1796017357984943","75621:1796017357985335","75659:1796017368175618","75660:1796017368178068","75662:1796017368192172","75663:1796017368199198","75664:1796017368200133","75665:1796017368205603","75666:1796017368206379","75667:1796017368356162","75668:1796017368356670","75670:1796017368360384","75671:1796017368362761","75672:1796017368363029","75673:1796017368365275","75674:1796017368365533","75675:1796017368367614","75676:1796017368367835"] 
 [2026-11-30T14:26:18.862Z] exit 0, pid 70123, output 36300 bytes, sha256 7f7968e8f318729933ea3f958bc2d48aa348a58bec07db43d43ec8f03a55576f
 [2026-11-30T14:26:18.862Z] $ ["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/bin/ptool","alive","75677:1796017368369552","75678:1796017368369769","75679:1796017368450510","75680:1796017368457365","75681:1796017368458011","75683:1796017368462140","75684:1796017368462436","75686:1796017368465166","75688:1796017368465797","75689:1796017368465876","75687:1796017368465773","75691:1796017368468034","75692:1796017368468321","75693:1796017368469153","75696:1796017368471424","75697:1796017368482045","75698:1796017368482434","75700:1796017368490214","75701:1796017368507662","75702:1796017368508058","75703:1796017368510891","75704:1796017368511150","75711:1796017369477409","75739:1796017370471269","75740:1796017370528262","75741:1796017370529186","75742:1796017370600271","75743:1796017370600619","75744:1796017370602717","75745:1796017370602998","75746:1796017370676219","75747:1796017370683588","75748:1796017370684045","75750:1796017370686716","75752:1796017370690618","75753:1796017370704995","75754:1796017370753334","75756:1796017370801235","75757:1796017370815904","75758:1796017370816190","75760:1796017370932703","75761:1796017370933074","75795:1796017381121117","75796:1796017381123499","75798:1796017381136979","75799:1796017381144850","75800:1796017381145751","75801:1796017381151305","75802:1796017381152093","75804:1796017381294781","75805:1796017381295334","75807:1796017381299315","75808:1796017381301286","75809:1796017381301547","75810:1796017381303471","75811:1796017381303684","75812:1796017381305654","75813:1796017381305891","75814:1796017381307535","75815:1796017381307747","75816:1796017381387446","75817:1796017381393444","75818:1796017381393924","75820:1796017381397770","75821:1796017381398042","75824:1796017381401475","75823:1796017381400804","75825:1796017381402015","75826:1796017381402137","75828:1796017381403189","75829:1796017381403434","75830:1796017381404096","75833:1796017381406366","75834:1796017381417970","75835:1796017381418304","75837:1796017381426500","75838:1796017381442808","75839:1796017381443170","75840:1796017381445473","75841:1796017381445683","75843:1796017382405855","75849:1796017383406972","75850:1796017383459444","75851:1796017383459976","75852:1796017383523476","75853:1796017383523771","75855:1796017383526000","75854:1796017383525768","75856:1796017383599333","75857:1796017383606703","75858:1796017383607167","75860:1796017383609814","75862:1796017383613711","75863:1796017383628218","75864:1796017383676368","75866:1796017383725777","75867:1796017383740339","75868:1796017383740624","75870:1796017383857491","75871:1796017383857858","75889:1796017394039416","75890:1796017394041349","75892:1796017394049263","75893:1796017394054752","75894:1796017394055320","75895:1796017394059527","75896:1796017394060085","75897:1796017394188818","75898:1796017394189299","75900:1796017394192452","75901:1796017394194338","75902:1796017394194547","75903:1796017394196383","75904:1796017394196587","75905:1796017394198552","75906:1796017394198813","75907:1796017394200546","75908:1796017394200795","75909:1796017394275446","75910:1796017394281523","75911:1796017394281997","75913:1796017394285494","75914:1796017394285789","75917:1796017394289271","75916:1796017394288749","75918:1796017394289928","75919:1796017394290032","75921:1796017394291322","75922:1796017394291453","75923:1796017394291961","75926:1796017394294081","75927:1796017394311891","75928:1796017394312190","75930:1796017394320185","75931:1796017394336564","75932:1796017394336807","75933:1796017394339020","75934:1796017394339229","75936:1796017395295967","75939:1796017396297122","75940:1796017396344892","75941:1796017396345489","75942:1796017396412472","75943:1796017396412801","75944:1796017396415354","75945:1796017396415576","75946:1796017396494636","75947:1796017396501905","75948:1796017396502388","75950:1796017396504975","75952:1796017396508721","75953:1796017396523286","75954:1796017396571926","75956:1796017396621000","75958:1796017396635971","75957:1796017396635696","75961:1796017396753532","75960:1796017396753145","75975:1796017406938246","75976:1796017406940556","75978:1796017406955811","75979:1796017406962704","75980:1796017406964204","75981:1796017406969513","75982:1796017406970120","75983:1796017407103242","75984:1796017407103662","75986:1796017407108492","75987:1796017407110628","75988:1796017407110859","75989:1796017407112815","75990:1796017407113079","75991:1796017407115232","75992:1796017407115443","75993:1796017407117409","75994:1796017407117628","75995:1796017407192220","75996:1796017407198441","75997:1796017407198921","75999:1796017407202417","76000:1796017407202674","76002:1796017407205498","76003:1796017407206554","76004:1796017407207075","76005:1796017407207260","76007:1796017407208299","76008:1796017407208372","76009:1796017407208966","76012:1796017407210905","76013:1796017407229490","76014:1796017407229769","76016:1796017407237584","76017:1796017407253235","76018:1796017407253506","76019:1796017407255809","76020:1796017407256033","76022:1796017408211127","76024:1796017409211839","76025:1796017409265926","76026:1796017409266622","76027:1796017409335988","76028:1796017409336316","76029:1796017409338454","76030:1796017409338668","76031:1796017409412533","76032:1796017409420061","76033:1796017409420551","76035:1796017409423196","76037:1796017409427034","76038:1796017409441630","76039:1796017409490200","76041:1796017409539338","76042:1796017409553419","76043:1796017409553732","76045:1796017409670585","76046:1796017409670971","76079:1796017419847795","76080:1796017419850165","76082:1796017419864622","76083:1796017419871451","76084:1796017419872281","76085:1796017419877943","76086:1796017419878548","76087:1796017420016800","76088:1796017420017268","76090:1796017420021638","76091:1796017420023828","76092:1796017420024049","76093:1796017420025876","76094:1796017420026075","76095:1796017420028024","76096:1796017420028256","76097:1796017420029893","76098:1796017420030125","76099:1796017420104980","76100:1796017420111421","76101:1796017420111887","76103:1796017420115626","76104:1796017420115913","76107:1796017420119231","76108:1796017420119970","76106:1796017420118851","76109:1796017420120209","76111:1796017420122007","76112:1796017420122022","76113:1796017420122548","76116:1796017420124616","76117:1796017420142106","76118:1796017420142388","76120:1796017420150346","76121:1796017420166049","76122:1796017420166310","76123:1796017420168543","76124:1796017420168760","76126:1796017421124137","76128:1796017422126017","76129:1796017422178647","76130:1796017422179476","76131:1796017422245484","76132:1796017422245809","76133:1796017422247892","76134:1796017422248155","76135:1796017422321467","76136:1796017422329138","76137:1796017422329607","76139:1796017422332239","76141:1796017422336218","76142:1796017422350843","76143:1796017422402209","76145:1796017422450076","76146:1796017422464512","76147:1796017422464786","76149:1796017422582372","76150:1796017422582786","76166:1796017432760614","76167:1796017432762990","76169:1796017432779370","76170:1796017432785503","76171:1796017432786200","76172:1796017432791805","76173:1796017432792499","76174:1796017432922928","76175:1796017432923463","76177:1796017432927827","76178:1796017432929799","76179:1796017432930042","76180:1796017432931959","76181:1796017432932167","76182:1796017432934101","76183:1796017432934343","76184:1796017432936373","76185:1796017432936577","76186:1796017433010553","76187:1796017433016731","76188:1796017433017218","76190:1796017433020921","76191:1796017433021181","76194:1796017433024506","76196:1796017433025173","76193:1796017433024119"] 
@@ -2286,3 +2286,393 @@ log(`replacements: ${pairs.length}, not found: ${missing}`);
 - source `src/mask.mjs`, sha256 238193702c8638b09bbcfdfda4a314d5fb7fcbf351c34855b19d7a2a6a3a7c37: the text given at step s084
 - source `src/mask2.mjs`, sha256 1b78f28773fd8c2887007f6661db279c94c5a653a251dc11d4dc28b5831152a0: the text given at step s140
 - source `src/outside.mjs`, sha256 b776a55d7ab81c5dbd8db62b00b3c7fd7bfb2e7fe9d745700d5e57c7665a561c: the text given at step s141
+- output (stdout and stderr, as written; checked for the host's name and the uid: 0 host name, 0 uid occurrence(s) masked):
+
+```
+[2026-11-30T23:47:31.653Z] kept command-record.md unmasked in the archive as part of P2: sha256 fd354bd9f1393163ab6f79346c36908b7667fd9db30e1518c28fdfcdf6776110
+[2026-11-30T23:47:31.706Z] kept processes.jsonl unmasked in the archive as part of P2: sha256 eac086a7e1a728fb0f2b9d27e114ac277c3de197bf7830ebd091a9f0e552682f
+[2026-11-30T23:47:31.710Z] kept results.jsonl unmasked in the archive as part of P2: sha256 5ed399b44274cacf8271604b988aaf47051ea5b7417458bc902809f98cb093b1
+[2026-11-30T23:47:31.960Z] device values found: 1
+[2026-11-30T23:47:32.807Z] removed the earlier publish at /Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/docs/spikes/macos-whole-tree-as-a-user
+[2026-11-30T23:47:35.751Z] run documents: 550 in 20 groups
+[2026-11-30T23:47:35.812Z] published 214 files to /Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/docs/spikes/macos-whole-tree-as-a-user; first pass masked 0 host-name and 35 uid or per-user-path occurrence(s); second pass: {"walkWithdrawn":1,"orchParent":142,"pgid":448,"ppid":284,"startOfArg":4,"label":62,"routeId":17,"device":1338}
+[2026-11-30T23:47:35.812Z] original command-record: sha256 6886bde9d146c3fde831bf0e2c377d1037d6bd6a23a73e33b32400074122c3eb
+[2026-11-30T23:47:35.812Z] original process-record: sha256 894347febbc1345b96d39e6930784d8fb1e261d025532d931490b14799ff1725
+[2026-11-30T23:47:35.812Z] original results: sha256 882ac5975a00319fbf71e5e9f40bc82616677d99c357c09d6916c237b89ca4f7
+[2026-11-30T23:47:35.812Z] original calls: sha256 ec2c9529f265f94122a56ec0dd84fde87b9db4ef553ee16eb88f06c3bba33ced
+[2026-11-30T23:47:35.812Z] original leftover-check: sha256 2c3f4ddccb212039d3a49135378f63e7bee6693281b48507682c0d90366dd4e6
+[2026-11-30T23:47:35.812Z] original runs: sha256 898a0ec941ce67fadbeb6b3c4e70340a3bf58820641f5099922fa8a355c8983e
+[2026-11-30T23:47:36.697Z] files still holding a masked value: 0; files over 500,000 bytes: 0
+[2026-11-30T23:47:38.670Z] numbers naming a harness shell or walked ancestor at their line's time, left in the published records: {}
+[2026-11-30T23:47:38.900Z] content check rows C1 to C3 over 217 files: 0 finding(s)
+```
+- end: 2026-11-30T23:47:38.931Z, exit 0
+
+### step s148
+
+- argv: `["go","s148","steps/audit.mjs"]` (run as `caffeinate -i node --import src/rec.mjs src/orch.mjs …` by `go`)
+- orch pid 19412, parent <outside>
+- start: 2026-12-01T00:38:08.078Z
+- source `steps/audit.mjs`, sha256 240b27fc1a2e4f7457e32fdb5b4a77dbd14a3277568a629ef6d1512facf3af3d:
+
+```
+// ABOUTME: Card #1501 step: audits every claim of "none" or zero in the report against missing, unparsed or failed
+// observations: Rigger's signals by check outcome, with each unparsed check's target recovered from the run's own
+// records where they show it; the readings' completeness; the clocks, loads and poller data; the route acts; and
+// the leftover check's batches. It prints counts and run tags only.
+// SOURCES: src/lib.mjs
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { PREC, S, log } from '../src/lib.mjs';
+
+const jl = (p) => (existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter((l) => l.startsWith('{')).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) : []);
+const prec = jl(PREC);
+const signals = prec.filter((e) => e.ev === 'rigger-signal');
+const runs = readdirSync(`${S}/runs`).filter((t) => /^fx1501[A-Z]+[12]n\d{3}$/.test(t)).map((t) => JSON.parse(readFileSync(`${S}/runs/${t}/result.json`, 'utf8'))).filter((r) => r.counted);
+const key = (r) => `${r.route} ${r.ending}`;
+
+// A. Rigger's signals, by run and outcome.
+const byRun = new Map();
+const unrecovered = [];
+const claimed = new Set();
+for (const r of runs) {
+  const from = r.supervisor.start_us; const to = r.allGoneAt ? Date.parse(r.allGoneAt) * 1000 : Infinity;
+  const mine = signals.filter((s) => (s.pid === r.supervisor.pid || s.pid === r.fresh?.pid) && s.t_us >= from && s.t_us <= to);
+  const group = r.roles.root?.pid;
+  const members = new Map(Object.entries(r.roles).filter(([, v]) => v.pid && v.start_us).map(([k, v]) => [v.pid, { role: k, start_us: v.start_us }]));
+  for (const t of jl(`${S}/runs/${r.tag}/tracked.jsonl`)) for (const a of t.added) if (!members.has(a.pid)) members.set(a.pid, { role: 'tracked', start_us: null });
+  const gone = new Map((r.poll?.gone ?? []).map((g) => [r.roles[g.role]?.pid, g.at_us]));
+  const killedPids = jl(`${S}/runs/${r.tag}/events.jsonl`).filter((e) => /killed$/.test(e.event)).map((e) => e.fields);
+  const c = { attempted: 0, signal0: 0, checkedClean: 0, checkedOutside: 0, unparsed: 0, unparsedGroupOfRun: 0, unparsedRecordedPidAlive: 0, unparsedUnrecovered: 0, eventsOutside: killedPids.filter((f) => f.outsideRecord).length };
+  for (const s of mine) {
+    claimed.add(s);
+    c.attempted++;
+    if (s.signal === 0) { c.signal0++; continue; }
+    if (s.check?.unparsed) {
+      c.unparsed++;
+      const target = Number(s.target);
+      if (target < 0 && -target === group) c.unparsedGroupOfRun++;
+      else if (target > 0 && members.has(target) && (gone.get(target) === undefined || s.t_us <= gone.get(target))) c.unparsedRecordedPidAlive++;
+      else { c.unparsedUnrecovered++; unrecovered.push({ tag: r.tag, signal: s.signal, targetKind: target < 0 ? 'group' : 'pid', isRunGroup: -target === group, isRunMember: members.has(target), at: s.written }); }
+      continue;
+    }
+    if ((s.check?.outside ?? 0) > 0 || s.check?.inRecord === false || s.check?.target === '<outside>') c.checkedOutside++;
+    else if (s.check && (s.check.members !== undefined || s.check.inRecord === true || s.check.live === false)) c.checkedClean++;
+    else { c.unparsed++; c.unparsedUnrecovered++; unrecovered.push({ tag: r.tag, signal: s.signal, check: 'no usable fields', at: s.written }); }
+  }
+  const k = key(r);
+  if (!byRun.has(k)) byRun.set(k, { runs: 0 });
+  const g = byRun.get(k); g.runs++;
+  for (const [f, v] of Object.entries(c)) g[f] = (g[f] ?? 0) + v;
+}
+const all = { attempted: signals.length, signal0: signals.filter((s) => s.signal === 0).length };
+all.nonzero = all.attempted - all.signal0;
+all.unparsed = signals.filter((s) => s.signal !== 0 && s.check?.unparsed).length;
+all.checkedOutside = signals.filter((s) => s.signal !== 0 && ((s.check?.outside ?? 0) > 0 || s.check?.inRecord === false)).length;
+all.outsideCountedRuns = signals.filter((s) => !claimed.has(s)).length;
+all.unparsedOutsideCountedRuns = signals.filter((s) => !claimed.has(s) && s.signal !== 0 && s.check?.unparsed).length;
+log('A. Rigger signals over the whole record:', JSON.stringify(all));
+for (const [k, v] of [...byRun].sort()) log(`A. ${k}:`, JSON.stringify(v));
+log('A. unparsed checks not recovered from the run\'s own records:', unrecovered.length);
+for (const u of unrecovered) console.log(JSON.stringify(u));
+// Why the checker failed: its spawn's exit, by the preload's spawnSync entry just before each unparsed signal.
+const checkSpawns = prec.filter((e) => e.ev === 'spawnSync' && Array.isArray(e.args) && e.args[0] === 'check');
+const how = {};
+for (const s of signals.filter((x) => x.check?.unparsed)) { const sp = checkSpawns.filter((e) => e.ppid === s.pid && e.t1_us <= s.t_us + 1000 && e.t0_us >= s.t_us - 5_000_000).at(-1); const k2 = sp ? `status=${sp.status},signal=${sp.signal}` : 'no spawn entry'; how[k2] = (how[k2] ?? 0) + 1; }
+log('A. the checker spawn of each unparsed check, by its exit:', JSON.stringify(how));
+
+// B. Readings complete: every reading of every counted run has a state for each target.
+const incomplete = runs.filter((r) => [r.beforeEnding, ...r.readings.map((x) => x.states)].some((st) => !st || st.length < 9 || st.some((s) => s.alive === undefined)));
+log('B. counted runs with a reading missing a target or a state:', incomplete.length, incomplete.map((r) => r.tag).join(' '));
+// C. Clocks and loads numeric.
+const badNum = runs.filter((r) => ![r.span?.wall_ms, r.span?.uptimeRaw_ms, r.loadBefore, r.loadAfter].every(Number.isFinite));
+log('C. counted runs with a span or load not a number:', badNum.length);
+// D. Each candidate run's route acted and printed its act line with outsideRecord.
+const cand = runs.filter((r) => !['base', 'main', 'job'].includes(r.route));
+const noAct = cand.filter((r) => !(r.routeOut ?? []).some((o) => o.act && Number.isFinite(o.outsideRecord)));
+log('D. counted candidate runs with no act line carrying outsideRecord:', noAct.length, 'of', cand.length, noAct.map((r) => r.tag).join(' '));
+// E. Poller: each member a run ended has a gone time; each run's poller began.
+const noPoll = runs.filter((r) => !r.poll?.began_us);
+const endedNoGone = runs.filter((r) => { const last = r.readings.at(-1).states; return last.filter((s) => !s.alive && s.role !== 'C' && s.role !== 'root').some((s) => !(r.poll?.gone ?? []).some((g) => g.role === s.role)); });
+log('E. counted runs whose poller did not begin:', noPoll.length, '; with a member gone at the last reading but no poller gone time:', endedNoGone.length, endedNoGone.map((r) => r.tag).join(' '));
+// F. Each run's previous-run check, and its own shown-gone time, read.
+log('F. counted runs with no previous-run read time:', runs.filter((r) => !r.previousGoneAt).length, '(the first of each step falls back to the run before it); with no shown-gone time of their own:', runs.filter((r) => !r.allGoneAt).length);
+// G. The events files: every counted run has one, and the L0 kills there.
+log('G. counted runs with no events file:', runs.filter((r) => !existsSync(`${S}/runs/${r.tag}/events.jsonl`)).length);
+// H. The leftover check's alive batches: each exited 0 and printed a line per identity it was given.
+const rec = readFileSync(`${S}/record/command-record.md`, 'utf8');
+const at = rec.indexOf('\n### step s113\n'); const end = rec.indexOf('\n### step ', at + 5);
+const s113 = rec.slice(at, end);
+const batches = [...s113.matchAll(/\$ \["[^"]*ptool","alive",([^\]]*)\][^\n]*\n\[[^\]]*\] exit (\S+), pid \d+, output (\d+) bytes/g)].map((m) => ({ ids: m[1].split(',').length, exit: m[2], bytes: Number(m[3]) }));
+log('H. s113 alive batches:', batches.length, '; exited non-zero:', batches.filter((b) => b.exit !== '0').length, '; printing under 80 bytes an identity:', batches.filter((b) => b.bytes < 80 * b.ids).length);
+writeFileSync(`${S}/audit-unrecovered.json`, JSON.stringify(unrecovered, null, 1));
+```
+- source `src/orch.mjs`, sha256 9fcf1fe7834cda6e1e070ad581b60582b5e615401d2917c298574fd5b2a00fee: the text given at step s024
+- source `src/rec.mjs`, sha256 52ca1ade800ca4138c5b3506e663ae8b5f6e32e9d2e21427815129cdcc97490e: the text given at step s024
+- source `src/mask.mjs`, sha256 238193702c8638b09bbcfdfda4a314d5fb7fcbf351c34855b19d7a2a6a3a7c37: the text given at step s084
+- source `go`, sha256 433f40a1310a63ce34b0ad344e4013d41d5eea28e204a7c51275ba4b60c3871b: the text given at step s002
+- source `src/lib.mjs`, sha256 7499be33990528d2eebfbbd7a3a0484a1839c759031bf4f0c4dba851e875f70a: the text given at step s002
+- output (stdout and stderr, as written; checked for the host's name and the uid: 0 host name, 0 uid occurrence(s) masked):
+
+```
+[2026-12-01T00:38:08.546Z] A. Rigger signals over the whole record: {"attempted":4822,"signal0":3303,"nonzero":1519,"unparsed":119,"checkedOutside":0,"outsideCountedRuns":1142,"unparsedOutsideCountedRuns":2}
+[2026-12-01T00:38:08.547Z] A. base x1: {"runs":30,"attempted":210,"signal0":150,"checkedClean":60,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. base x2: {"runs":30,"attempted":180,"signal0":120,"checkedClean":60,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. coal x1: {"runs":30,"attempted":214,"signal0":154,"checkedClean":31,"checkedOutside":0,"unparsed":29,"unparsedGroupOfRun":29,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. coal x2: {"runs":30,"attempted":125,"signal0":92,"checkedClean":4,"checkedOutside":0,"unparsed":29,"unparsedGroupOfRun":29,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. job x1: {"runs":30,"attempted":289,"signal0":202,"checkedClean":87,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. job x2: {"runs":30,"attempted":180,"signal0":120,"checkedClean":60,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. job+coal x1: {"runs":30,"attempted":210,"signal0":150,"checkedClean":30,"checkedOutside":0,"unparsed":30,"unparsedGroupOfRun":30,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. job+coal x2: {"runs":30,"attempted":120,"signal0":90,"checkedClean":30,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. kq x1: {"runs":30,"attempted":212,"signal0":153,"checkedClean":59,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. kq x2: {"runs":30,"attempted":192,"signal0":164,"checkedClean":28,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. main x1: {"runs":30,"attempted":390,"signal0":210,"checkedClean":180,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. main x2: {"runs":30,"attempted":360,"signal0":180,"checkedClean":180,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. main+kq x1: {"runs":30,"attempted":120,"signal0":60,"checkedClean":60,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. main+kq x2: {"runs":30,"attempted":90,"signal0":30,"checkedClean":60,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. resp x1: {"runs":30,"attempted":212,"signal0":153,"checkedClean":30,"checkedOutside":0,"unparsed":29,"unparsedGroupOfRun":29,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. resp x2: {"runs":30,"attempted":180,"signal0":120,"checkedClean":60,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. uniq x1: {"runs":30,"attempted":216,"signal0":156,"checkedClean":60,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. uniq x2: {"runs":30,"attempted":180,"signal0":120,"checkedClean":60,"checkedOutside":0,"unparsed":0,"unparsedGroupOfRun":0,"unparsedRecordedPidAlive":0,"unparsedUnrecovered":0,"eventsOutside":0}
+[2026-12-01T00:38:08.547Z] A. unparsed checks not recovered from the run's own records: 0
+[2026-12-01T00:38:08.553Z] A. the checker spawn of each unparsed check, by its exit: {"status=null,signal=SIGKILL":119}
+[2026-12-01T00:38:08.553Z] B. counted runs with a reading missing a target or a state: 0 
+[2026-12-01T00:38:08.553Z] C. counted runs with a span or load not a number: 0
+[2026-12-01T00:38:08.556Z] D. counted candidate runs with no act line carrying outsideRecord: 0 of 360 
+[2026-12-01T00:38:08.557Z] E. counted runs whose poller did not begin: 0 ; with a member gone at the last reading but no poller gone time: 0 
+[2026-12-01T00:38:08.557Z] F. counted runs with no previous-run read time: 26 (the first of each step falls back to the run before it); with no shown-gone time of their own: 0
+[2026-12-01T00:38:08.558Z] G. counted runs with no events file: 123
+[2026-12-01T00:38:08.567Z] H. s113 alive batches: 148 ; exited non-zero: 0 ; printing under 80 bytes an identity: 0
+```
+- end: 2026-12-01T00:38:08.575Z, exit 0
+
+### step s149
+
+- argv: `["go","s149","steps/audit2.mjs"]` (run as `caffeinate -i node --import src/rec.mjs src/orch.mjs …` by `go`)
+- orch pid 28754, parent <outside>
+- start: 2026-12-01T00:38:28.847Z
+- source `steps/audit2.mjs`, sha256 4de776be00daca851f726abfc1e53d7e6db43de9504f66f5a8f90b70d7bc3ed4:
+
+```
+// ABOUTME: Card #1501 step: places the unparsed signal checks outside counted runs, by the step and run whose
+// interval holds them, and counts counted runs with no L0 events file by route and ending. Counts and tags only.
+// SOURCES: src/lib.mjs
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { PREC, S, log } from '../src/lib.mjs';
+
+const jl = (p) => (existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter((l) => l.startsWith('{')).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) : []);
+const signals = jl(PREC).filter((e) => e.ev === 'rigger-signal' && e.signal !== 0 && e.check?.unparsed);
+const arch = `${homedir()}/rigger-spike-archive/1501`;
+const all = [...readdirSync(`${S}/runs`).map((t) => `${S}/runs/${t}/result.json`), ...readdirSync(arch).filter((d) => d.startsWith('run-')).map((d) => `${arch}/${d}/result.json`)].filter(existsSync).map((p) => JSON.parse(readFileSync(p, 'utf8')));
+for (const s of signals) {
+  const r = all.find((x) => (x.supervisor?.pid === s.pid || x.fresh?.pid === s.pid) && x.supervisor?.start_us <= s.t_us && (!x.allGoneAt || Date.parse(x.allGoneAt) * 1000 >= s.t_us));
+  if (r && r.counted) continue;
+  console.log(JSON.stringify({ at: s.written, run: r?.tag ?? 'no run result holds it', counted: r?.counted ?? null, targetIsRunGroup: r ? Number(s.target) === -r.roles?.root?.pid : null }));
+}
+const counted = readdirSync(`${S}/runs`).filter((t) => /^fx1501[A-Z]+[12]n\d{3}$/.test(t)).map((t) => JSON.parse(readFileSync(`${S}/runs/${t}/result.json`, 'utf8'))).filter((r) => r.counted);
+const none = {};
+for (const r of counted) if (!existsSync(`${S}/runs/${r.tag}/events.jsonl`)) { const k = `${r.route} ${r.ending}`; none[k] = (none[k] ?? 0) + 1; }
+log('counted runs with no L0 events file, by route and ending:', JSON.stringify(none));
+```
+- source `src/orch.mjs`, sha256 9fcf1fe7834cda6e1e070ad581b60582b5e615401d2917c298574fd5b2a00fee: the text given at step s024
+- source `src/rec.mjs`, sha256 52ca1ade800ca4138c5b3506e663ae8b5f6e32e9d2e21427815129cdcc97490e: the text given at step s024
+- source `src/mask.mjs`, sha256 238193702c8638b09bbcfdfda4a314d5fb7fcbf351c34855b19d7a2a6a3a7c37: the text given at step s084
+- source `go`, sha256 433f40a1310a63ce34b0ad344e4013d41d5eea28e204a7c51275ba4b60c3871b: the text given at step s002
+- source `src/lib.mjs`, sha256 7499be33990528d2eebfbbd7a3a0484a1839c759031bf4f0c4dba851e875f70a: the text given at step s002
+- output (stdout and stderr, as written; checked for the host's name and the uid: 0 host name, 0 uid occurrence(s) masked):
+
+```
+{"at":"2026-11-30T13:36:03.408Z","run":"fx1501JC1n031","counted":false,"targetIsRunGroup":true}
+{"at":"2026-11-30T14:17:32.174Z","run":"no run result holds it","counted":null,"targetIsRunGroup":null}
+[2026-12-01T00:38:29.223Z] counted runs with no L0 events file, by route and ending: {"coal x1":1,"coal x2":1,"job x1":29,"kq x1":1,"kq x2":30,"main+kq x1":30,"main+kq x2":30,"resp x1":1}
+```
+- end: 2026-12-01T00:38:29.230Z, exit 0
+
+### step s150
+
+- argv: `["go","s150","steps/stopcheck.mjs"]` (run as `caffeinate -i node --import src/rec.mjs src/orch.mjs …` by `go`)
+- orch pid 51201, parent <outside>
+- start: 2026-12-01T00:39:16.879Z
+- source `steps/stopcheck.mjs`, sha256 9b74f353effb5cd877908c88d3e3888f44021af350e7d395dec380fef72577c5:
+
+```
+// ABOUTME: Card #1501 step: across the whole process record, counts every signal Rigger's kill code sent and
+// each whose check found a target outside the record, and lists any stop file a run directory holds.
+// SOURCES: src/lib.mjs
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { PREC, S } from '../src/lib.mjs';
+
+let signals = 0; let probes = 0; let unavailable = 0; const outside = [];
+for (const l of readFileSync(PREC, 'utf8').split('\n')) {
+  if (!l.includes('"ev":"rigger-signal"')) continue;
+  const e = JSON.parse(l); signals++;
+  if (e.signal === 0) { probes++; continue; }
+  if ((e.check?.outside ?? 0) > 0 || e.check?.inRecord === false || e.target === '<outside>') outside.push({ by: e.pid, written: e.written, signal: e.signal, outside: e.check?.outside });
+  // A check that printed nothing usable (its checker killed, for one) shows nothing, and is counted apart.
+  else if (e.check?.unparsed || !(e.check && (e.check.members !== undefined || e.check.inRecord === true || e.check.live === false))) unavailable++;
+}
+console.log(`Rigger signals in the whole record: ${signals}; signal-0 probes: ${probes}; with a target outside the record: ${outside.length}; whose check is unavailable: ${unavailable}`);
+for (const o of outside) console.log(JSON.stringify(o));
+const dirs = [...readdirSync(`${S}/runs`).map((d) => `${S}/runs/${d}`), ...readdirSync(`${homedir()}/rigger-spike-archive/1501`).filter((d) => d.startsWith('run-')).map((d) => `${homedir()}/rigger-spike-archive/1501/${d}`)];
+const stops = dirs.filter((d) => existsSync(`${d}/stop.jsonl`) && readFileSync(`${d}/stop.jsonl`, 'utf8').trim());
+console.log(`run directories read: ${dirs.length}; holding a stop file: ${stops.length}`);
+for (const d of stops) console.log(d.split('/').at(-1));
+```
+- source `src/orch.mjs`, sha256 9fcf1fe7834cda6e1e070ad581b60582b5e615401d2917c298574fd5b2a00fee: the text given at step s024
+- source `src/rec.mjs`, sha256 52ca1ade800ca4138c5b3506e663ae8b5f6e32e9d2e21427815129cdcc97490e: the text given at step s024
+- source `src/mask.mjs`, sha256 238193702c8638b09bbcfdfda4a314d5fb7fcbf351c34855b19d7a2a6a3a7c37: the text given at step s084
+- source `go`, sha256 433f40a1310a63ce34b0ad344e4013d41d5eea28e204a7c51275ba4b60c3871b: the text given at step s002
+- source `src/lib.mjs`, sha256 7499be33990528d2eebfbbd7a3a0484a1839c759031bf4f0c4dba851e875f70a: the text given at step s002
+- output (stdout and stderr, as written; checked for the host's name and the uid: 0 host name, 0 uid occurrence(s) masked):
+
+```
+Rigger signals in the whole record: 4822; signal-0 probes: 3303; with a target outside the record: 0; whose check is unavailable: 119
+run directories read: 654; holding a stop file: 0
+```
+- end: 2026-12-01T00:39:17.091Z, exit 0
+
+### step s151
+
+- argv: `["go","s151","steps/tables.mjs"]` (run as `caffeinate -i node --import src/rec.mjs src/orch.mjs …` by `go`)
+- orch pid 51286, parent <outside>
+- start: 2026-12-01T00:39:17.191Z
+- source `steps/tables.mjs`, sha256 5df4392f30241ade5b1d5388301ef9a2f509b956fd98298e0909d598592dc068:
+
+```
+// ABOUTME: Card #1501 step: computes, from every counted run's files and the process record, each figure the
+// card asks per route and ending, and writes the per-run table to the published set's draft.
+// SOURCES: src/lib.mjs
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { PREC, S } from '../src/lib.mjs';
+
+const runs = readdirSync(`${S}/runs`).filter((t) => /^fx1501[A-Z]+[12]n\d{3}$/.test(t)).sort();
+const jl = (p) => (existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter((l) => l.startsWith('{')).map((l) => { try { return JSON.parse(l); } catch { return {}; } }) : []);
+const prec = jl(PREC);
+const signals = new Map();
+for (const e of prec) if (e.ev === 'rigger-signal') { if (!signals.has(e.pid)) signals.set(e.pid, []); signals.get(e.pid).push(e); }
+const members = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7'];
+const groups = new Map();
+// The run before each run, in time, counted or not (an uncounted run's result is the spike's own capture in the
+// archive, read back here), and when its every recorded process was shown gone.
+const archive = `${process.env.HOME}/rigger-spike-archive/1501`;
+const every = [...runs.map((t) => `${S}/runs/${t}/result.json`), ...readdirSync(archive).filter((d) => /^run-fx1501[A-Z]+[12]n\d{3}$/.test(d)).map((d) => `${archive}/${d}/result.json`)]
+  .filter((p) => existsSync(p)).map((p) => JSON.parse(readFileSync(p, 'utf8'))).filter((r) => r.supervisor?.start_us)
+  .sort((a, b) => a.supervisor.start_us - b.supervisor.start_us);
+const before = new Map(every.map((r, i) => [r.tag, i > 0 ? every[i - 1] : undefined]));
+const rows = [];
+for (const tag of runs) {
+  const r = JSON.parse(readFileSync(`${S}/runs/${tag}/result.json`, 'utf8'));
+  if (!r.counted) continue;
+  const key = `${r.route} ${r.ending}`;
+  const last = r.readings.at(-1);
+  const at = (role, rd) => rd.states.find((s) => s.role === role)?.alive;
+  const lastAt = Date.parse(last.states[0].at) * 1000;
+  // Ending to last member gone: from the poller's 10 ms reads, counting only a member gone before the last reading.
+  const gone = Object.fromEntries((r.poll?.gone ?? []).filter((g) => g.at_us <= lastAt).map((g) => [g.role, g.at_us]));
+  const allGone = members.every((m) => gone[m] !== undefined);
+  const lastGone = allGone ? Math.max(...members.map((m) => gone[m])) : undefined;
+  // Rigger's signals in this run's interval, by outcome. A check that could not be read (the checker was killed,
+  // or printed nothing usable) is counted as unavailable, never as clean.
+  const from = r.supervisor.start_us; const to = r.allGoneAt ? Date.parse(r.allGoneAt) * 1000 : Infinity;
+  const sig = [...(signals.get(r.supervisor?.pid) ?? []), ...(signals.get(r.fresh?.pid) ?? [])].filter((s) => s.t_us >= from && s.t_us <= to);
+  const nonzero = sig.filter((s) => s.signal !== 0);
+  const riggerOutside = nonzero.filter((s) => (s.check?.outside ?? 0) > 0 || s.check?.inRecord === false || s.check?.target === '<outside>').length;
+  const unavailable = nonzero.filter((s) => s.check?.unparsed || !(s.check && (s.check.members !== undefined || s.check.inRecord === true || s.check.live === false))).length - riggerOutside;
+  const unavailableGroup = nonzero.filter((s) => s.check?.unparsed && Number(s.target) === -r.roles.root?.pid).length;
+  const riggerClean = nonzero.length - riggerOutside - unavailable;
+  const routeOutside = (r.routeOut ?? []).filter((o) => o.act).reduce((n, o) => n + (o.outsideRecord ?? 0), 0);
+  const hasEvents = existsSync(`${S}/runs/${tag}/events.jsonl`);
+  const eventsOutside = jl(`${S}/runs/${tag}/events.jsonl`).filter((e) => e.fields?.outsideRecord).length;
+  const m7 = r.roles.M7;
+  let ident;
+  const tracked = jl(`${S}/runs/${tag}/tracked.jsonl`).flatMap((t) => t.added.map((a) => ({ pid: a.pid, at: t.t_us })));
+  const tm = tracked.find((t) => t.pid === m7.pid); if (tm) ident = tm.at;
+  const st = existsSync(`${S}/runs/${tag}/route-state.txt`) ? readFileSync(`${S}/runs/${tag}/route-state.txt`, 'utf8').split('\n').filter((l) => l.startsWith('id ')).map((l) => l.split(' ')) : [];
+  const sm = st.find((s) => Number(s[1]) === m7.pid); if (sm && (ident === undefined || Number(sm[3]) < ident)) ident = Number(sm[3]);
+  const am = (r.routeOut ?? []).find((o) => o.sent && o.pid === m7.pid); if (am && ident === undefined) ident = am.seen_us;
+  const row = {
+    tag, key, loadBefore: r.loadBefore, loadAfter: r.loadAfter, slot: `${r.slotBefore}/${r.slotAfter}`,
+    wall_ms: r.span.wall_ms.toFixed(1), sleepStopping_ms: r.span.uptimeRaw_ms.toFixed(1), previousGoneAt: r.previousGoneAt ?? (before.get(tag) ? `${before.get(tag).allGoneAt} (${before.get(tag).tag}'s own clean-up)` : '(the first run)'),
+    previousBeforeStart: (() => { const p = r.previousGoneAt ?? before.get(tag)?.allGoneAt; return p ? Date.parse(p) * 1000 < r.supervisor.start_us : true; })(),
+    beforeAllAlive: [...members, 'C'].every((m) => r.beforeEnding.find((b) => b.role === m)?.alive),
+    endingAfterM7_ms: ((r.endingStart_us - m7.self_wall_us) / 1000).toFixed(1),
+    readings: r.readings.map((rd) => [...members, 'C'].map((m) => (at(m, rd) ? 'A' : '-')).join('')),
+    m7Ended: !at('M7', last), allEnded: members.every((m) => !at(m, last)), cAlive: !!at('C', last),
+    lastGone_ms: lastGone ? ((lastGone - r.endingStart_us) / 1000).toFixed(1) : null, bound_ms: ((lastAt - r.endingStart_us) / 1000).toFixed(0),
+    m7Ident_ms: ident !== undefined ? ((ident - m7.self_wall_us) / 1000).toFixed(2) : null,
+    outside: riggerOutside + routeOutside + eventsOutside, riggerOutside, routeOutside, riggerSignals: sig.length,
+    signal0: sig.length - nonzero.length, riggerClean, unavailable, unavailableGroup, hasEvents, eventsOutside,
+  };
+  rows.push(row);
+  if (!groups.has(key)) groups.set(key, []);
+  groups.get(key).push(row);
+}
+for (const [key, g] of [...groups].sort()) {
+  const times = g.filter((x) => x.lastGone_ms !== null).map((x) => Number(x.lastGone_ms));
+  const ids = g.filter((x) => x.m7Ident_ms !== null).map((x) => Number(x.m7Ident_ms));
+  console.log(JSON.stringify({
+    key, counted: g.length, m7Ended: g.filter((x) => x.m7Ended).length, allEnded: g.filter((x) => x.allEnded).length, cAliveAtLast: g.filter((x) => x.cAlive).length,
+    beforeAllAlive: g.filter((x) => x.beforeAllAlive).length, previousGoneBeforeStart: g.filter((x) => x.previousBeforeStart).length, endingAfterM7MinMs: Math.min(...g.map((x) => Number(x.endingAfterM7_ms))),
+    lastGoneMaxMs: times.length ? Math.max(...times) : null, lastGoneRuns: times.length, boundMinMs: Math.min(...g.map((x) => Number(x.bound_ms))),
+    m7IdentMaxMs: ids.length ? Math.max(...ids) : null, m7IdentRuns: ids.length,
+    outsideTotal: g.reduce((n, x) => n + x.outside, 0), riggerOutside: g.reduce((n, x) => n + x.riggerOutside, 0), riggerSignals: g.reduce((n, x) => n + x.riggerSignals, 0),
+    signal0: g.reduce((n, x) => n + x.signal0, 0), riggerClean: g.reduce((n, x) => n + x.riggerClean, 0), unavailable: g.reduce((n, x) => n + x.unavailable, 0), unavailableGroup: g.reduce((n, x) => n + x.unavailableGroup, 0), runsWithUnavailable: g.filter((x) => x.unavailable > 0).length, runsWithEvents: g.filter((x) => x.hasEvents).length,
+    loadMax: Math.max(...g.flatMap((x) => [x.loadBefore, x.loadAfter])), spanDiffMaxMs: Math.max(...g.map((x) => Math.abs(x.wall_ms - x.sleepStopping_ms))).toFixed(3),
+  }));
+}
+mkdirSync(`${S}/publish-draft`, { recursive: true });
+const head = '| Run | Route, ending | Load before / after | Slot before / after | Wall / sleep-stopping span (ms) | Previous run shown gone | M1–M7, C alive before | Ending after M7 (ms) | Readings, M1–M7 then C | M7 ended | C alive at last | Ending to last member gone (ms), else bound | M7 identified after (ms) | Rigger\'s signals: attempted; signal 0; checked, none outside; checked, outside; check unavailable (of which to the run\'s own group) | Route\'s identified targets outside the record | L0 kill events: outside the record, or no events file |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n';
+writeFileSync(`${S}/publish-draft/runs.md`, `ABOUTME: Card #1501 per-run table: every counted run's figures, computed by step tables.mjs from the run's files and the process record.\n\n# Every counted run\n\nA reading lists M1 to M7 and then C, \`A\` alive and \`-\` gone.\n\n${head}${rows.map((x) => `| ${x.tag} | ${x.key} | ${x.loadBefore} / ${x.loadAfter} | ${x.slot} | ${x.wall_ms} / ${x.sleepStopping_ms} | ${x.previousGoneAt} | ${x.beforeAllAlive ? 'yes' : 'no'} | ${x.endingAfterM7_ms} | ${x.readings.join(', ')} | ${x.m7Ended ? 'yes' : 'no'} | ${x.cAlive ? 'yes' : 'no'} | ${x.lastGone_ms ?? `not within ${x.bound_ms}`} | ${x.m7Ident_ms ?? 'not identified'} | ${x.riggerSignals}; ${x.signal0}; ${x.riggerClean}; ${x.riggerOutside}; ${x.unavailable} (${x.unavailableGroup}) | ${x.routeOutside} | ${x.hasEvents ? x.eventsOutside : 'no events file'} |`).join('\n')}\n`);
+console.log(`rows: ${rows.length}`);
+```
+- source `src/orch.mjs`, sha256 9fcf1fe7834cda6e1e070ad581b60582b5e615401d2917c298574fd5b2a00fee: the text given at step s024
+- source `src/rec.mjs`, sha256 52ca1ade800ca4138c5b3506e663ae8b5f6e32e9d2e21427815129cdcc97490e: the text given at step s024
+- source `src/mask.mjs`, sha256 238193702c8638b09bbcfdfda4a314d5fb7fcbf351c34855b19d7a2a6a3a7c37: the text given at step s084
+- source `go`, sha256 433f40a1310a63ce34b0ad344e4013d41d5eea28e204a7c51275ba4b60c3871b: the text given at step s002
+- source `src/lib.mjs`, sha256 7499be33990528d2eebfbbd7a3a0484a1839c759031bf4f0c4dba851e875f70a: the text given at step s002
+- output (stdout and stderr, as written; checked for the host's name and the uid: 0 host name, 0 uid occurrence(s) masked):
+
+```
+{"key":"base x1","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5980.8,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":11160,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":210,"signal0":150,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":4.98,"spanDiffMaxMs":"0.100"}
+{"key":"base x2","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2168.9,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":10109,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":180,"signal0":120,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":14.49,"spanDiffMaxMs":"0.100"}
+{"key":"coal x1","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":0,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5984.9,"lastGoneMaxMs":107.7,"lastGoneRuns":30,"boundMinMs":10148,"m7IdentMaxMs":6081.69,"m7IdentRuns":30,"outsideTotal":0,"riggerOutside":0,"riggerSignals":214,"signal0":154,"riggerClean":31,"unavailable":29,"unavailableGroup":29,"runsWithUnavailable":29,"runsWithEvents":29,"loadMax":3.88,"spanDiffMaxMs":"0.100"}
+{"key":"coal x2","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":0,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2189.1,"lastGoneMaxMs":61.4,"lastGoneRuns":30,"boundMinMs":10071,"m7IdentMaxMs":2274.89,"m7IdentRuns":30,"outsideTotal":1,"riggerOutside":0,"riggerSignals":125,"signal0":92,"riggerClean":4,"unavailable":29,"unavailableGroup":29,"runsWithUnavailable":29,"runsWithEvents":29,"loadMax":5.78,"spanDiffMaxMs":"0.100"}
+{"key":"job x1","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5981.2,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":10129,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":289,"signal0":202,"riggerClean":87,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":1,"loadMax":12.33,"spanDiffMaxMs":"1.900"}
+{"key":"job x2","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2223.4,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":10284,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":180,"signal0":120,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":3.59,"spanDiffMaxMs":"0.100"}
+{"key":"job+coal x1","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5982.7,"lastGoneMaxMs":137.2,"lastGoneRuns":30,"boundMinMs":10372,"m7IdentMaxMs":6111.31,"m7IdentRuns":30,"outsideTotal":0,"riggerOutside":0,"riggerSignals":210,"signal0":150,"riggerClean":30,"unavailable":30,"unavailableGroup":30,"runsWithUnavailable":30,"runsWithEvents":30,"loadMax":5.35,"spanDiffMaxMs":"0.100"}
+{"key":"job+coal x2","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2219.8,"lastGoneMaxMs":80.7,"lastGoneRuns":30,"boundMinMs":10282,"m7IdentMaxMs":2315.98,"m7IdentRuns":30,"outsideTotal":0,"riggerOutside":0,"riggerSignals":120,"signal0":90,"riggerClean":30,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":9.47,"spanDiffMaxMs":"1.700"}
+{"key":"kq x1","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5985.3,"lastGoneMaxMs":101.3,"lastGoneRuns":30,"boundMinMs":10159,"m7IdentMaxMs":-0.17,"m7IdentRuns":30,"outsideTotal":0,"riggerOutside":0,"riggerSignals":212,"signal0":153,"riggerClean":59,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":29,"loadMax":4.42,"spanDiffMaxMs":"0.100"}
+{"key":"kq x2","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2158.5,"lastGoneMaxMs":20.2,"lastGoneRuns":30,"boundMinMs":10069,"m7IdentMaxMs":-0.17,"m7IdentRuns":30,"outsideTotal":0,"riggerOutside":0,"riggerSignals":192,"signal0":164,"riggerClean":28,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":0,"loadMax":4.88,"spanDiffMaxMs":"0.100"}
+{"key":"main x1","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5984.8,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":11522,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":390,"signal0":210,"riggerClean":180,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":4.25,"spanDiffMaxMs":"0.100"}
+{"key":"main x2","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2166.7,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":10479,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":360,"signal0":180,"riggerClean":180,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":4.42,"spanDiffMaxMs":"0.400"}
+{"key":"main+kq x1","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5976,"lastGoneMaxMs":117.7,"lastGoneRuns":30,"boundMinMs":10469,"m7IdentMaxMs":-0.17,"m7IdentRuns":30,"outsideTotal":0,"riggerOutside":0,"riggerSignals":120,"signal0":60,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":0,"loadMax":3.52,"spanDiffMaxMs":"1.700"}
+{"key":"main+kq x2","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2186.2,"lastGoneMaxMs":71.2,"lastGoneRuns":30,"boundMinMs":10433,"m7IdentMaxMs":-0.16,"m7IdentRuns":30,"outsideTotal":0,"riggerOutside":0,"riggerSignals":90,"signal0":30,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":0,"loadMax":3.07,"spanDiffMaxMs":"0.100"}
+{"key":"resp x1","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5985.4,"lastGoneMaxMs":112.6,"lastGoneRuns":30,"boundMinMs":10162,"m7IdentMaxMs":6083.63,"m7IdentRuns":30,"outsideTotal":0,"riggerOutside":0,"riggerSignals":212,"signal0":153,"riggerClean":30,"unavailable":29,"unavailableGroup":29,"runsWithUnavailable":29,"runsWithEvents":29,"loadMax":3.4,"spanDiffMaxMs":"1.600"}
+{"key":"resp x2","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2154.2,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":10124,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":180,"signal0":120,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":8.08,"spanDiffMaxMs":"0.100"}
+{"key":"uniq x1","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5982.2,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":11158,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":216,"signal0":156,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":3.91,"spanDiffMaxMs":"0.500"}
+{"key":"uniq x2","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2200.4,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":10230,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":180,"signal0":120,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":3.54,"spanDiffMaxMs":"0.100"}
+rows: 540
+```
+- end: 2026-12-01T00:39:17.634Z, exit 0
+
+### step s152
+
+- argv: `["go","s152","steps/tail.mjs","s151"]` (run as `caffeinate -i node --import src/rec.mjs src/orch.mjs …` by `go`)
+- orch pid 52972, parent <outside>
+- start: 2026-12-01T00:39:21.207Z
+- source `steps/tail.mjs`, sha256 979c2f105a71e02bb6f7f18585663b89a30642a4265924b5954996dbe8661dce: the text given at step s061
+- source `src/orch.mjs`, sha256 9fcf1fe7834cda6e1e070ad581b60582b5e615401d2917c298574fd5b2a00fee: the text given at step s024
+- source `src/rec.mjs`, sha256 52ca1ade800ca4138c5b3506e663ae8b5f6e32e9d2e21427815129cdcc97490e: the text given at step s024
+- source `src/mask.mjs`, sha256 238193702c8638b09bbcfdfda4a314d5fb7fcbf351c34855b19d7a2a6a3a7c37: the text given at step s084
+- source `go`, sha256 433f40a1310a63ce34b0ad344e4013d41d5eea28e204a7c51275ba4b60c3871b: the text given at step s002
+- output (stdout and stderr, as written; checked for the host's name and the uid: 0 host name, 0 uid occurrence(s) masked):
+
+````
+== s151
+- output (stdout and stderr, as written; checked for the host's name and the uid: 0 host name, 0 uid occurrence(s) masked):
+
+```
+{"key":"base x1","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5980.8,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":11160,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":210,"signal0":150,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":4.98,"spanDiffMaxMs":"0.100"}
+{"key":"base x2","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2168.9,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":10109,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":180,"signal0":120,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":14.49,"spanDiffMaxMs":"0.100"}
+{"key":"coal x1","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":0,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5984.9,"lastGoneMaxMs":107.7,"lastGoneRuns":30,"boundMinMs":10148,"m7IdentMaxMs":6081.69,"m7IdentRuns":30,"outsideTotal":0,"riggerOutside":0,"riggerSignals":214,"signal0":154,"riggerClean":31,"unavailable":29,"unavailableGroup":29,"runsWithUnavailable":29,"runsWithEvents":29,"loadMax":3.88,"spanDiffMaxMs":"0.100"}

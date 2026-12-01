@@ -1,4 +1,4 @@
-ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 20 of 24; the whole, joined in order, has sha256 6886bde9d146c3fde831bf0e2c377d1037d6bd6a23a73e33b32400074122c3eb.
+ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 20 of 25; the whole, joined in order, has sha256 8b41d77c1a16e9bf1fc4787afb3cbe45871257ea872150dc066ad88085dc35ec.
 [2026-11-30T14:11:19.284Z] $ ["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/bin/ptool","kill","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","9","25946","1796047866755980"] 
 [2026-11-30T14:11:19.345Z] exit 0, pid 34365, output:
 {"at":"2026-11-30T14:11:19.344756Z","pid":25946,"read":{"start_us":1796047866755980,"status":2},"signal":9,"sentAt":"2026-11-30T14:11:19.344830Z","result":0,"errno":0}

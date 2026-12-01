@@ -1,4 +1,4 @@
-ABOUTME: Card #1501 process record: one JSON entry per line, for every process the spike recorded, masked. Part 26 of 77; the whole, joined in order, has sha256 894347febbc1345b96d39e6930784d8fb1e261d025532d931490b14799ff1725.
+ABOUTME: Card #1501 process record: one JSON entry per line, for every process the spike recorded, masked. Part 26 of 77; the whole, joined in order, has sha256 fdaec36c238959e1ee64188ef6ab75b1957889270b52f54de80086ca8bfa9458.
 {"pid":94660,"start_us":null,"ev":"exit","code":0,"signal":null,"written":"2026-11-30T04:09:14.575Z"}
 {"pid":94646,"start_us":1796011754530397,"ev":"start-read","role":"M1","tag":"fx1501B2n002","by":94631,"written":"2026-11-30T04:09:14.575Z"}
 {"pid":94647,"start_us":1796011754531219,"ev":"start-read","role":"M2","tag":"fx1501B2n002","by":94631,"written":"2026-11-30T04:09:14.575Z"}

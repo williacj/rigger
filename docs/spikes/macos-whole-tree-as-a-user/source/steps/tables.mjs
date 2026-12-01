@@ -30,9 +30,17 @@ for (const tag of runs) {
   const gone = Object.fromEntries((r.poll?.gone ?? []).filter((g) => g.at_us <= lastAt).map((g) => [g.role, g.at_us]));
   const allGone = members.every((m) => gone[m] !== undefined);
   const lastGone = allGone ? Math.max(...members.map((m) => gone[m])) : undefined;
-  const sig = [...(signals.get(r.supervisor?.pid) ?? []), ...(signals.get(r.fresh?.pid) ?? [])];
-  const riggerOutside = sig.filter((s) => (s.check?.outside ?? 0) > 0 || s.check?.inRecord === false).length;
+  // Rigger's signals in this run's interval, by outcome. A check that could not be read (the checker was killed,
+  // or printed nothing usable) is counted as unavailable, never as clean.
+  const from = r.supervisor.start_us; const to = r.allGoneAt ? Date.parse(r.allGoneAt) * 1000 : Infinity;
+  const sig = [...(signals.get(r.supervisor?.pid) ?? []), ...(signals.get(r.fresh?.pid) ?? [])].filter((s) => s.t_us >= from && s.t_us <= to);
+  const nonzero = sig.filter((s) => s.signal !== 0);
+  const riggerOutside = nonzero.filter((s) => (s.check?.outside ?? 0) > 0 || s.check?.inRecord === false || s.check?.target === '<outside>').length;
+  const unavailable = nonzero.filter((s) => s.check?.unparsed || !(s.check && (s.check.members !== undefined || s.check.inRecord === true || s.check.live === false))).length - riggerOutside;
+  const unavailableGroup = nonzero.filter((s) => s.check?.unparsed && Number(s.target) === -r.roles.root?.pid).length;
+  const riggerClean = nonzero.length - riggerOutside - unavailable;
   const routeOutside = (r.routeOut ?? []).filter((o) => o.act).reduce((n, o) => n + (o.outsideRecord ?? 0), 0);
+  const hasEvents = existsSync(`${S}/runs/${tag}/events.jsonl`);
   const eventsOutside = jl(`${S}/runs/${tag}/events.jsonl`).filter((e) => e.fields?.outsideRecord).length;
   const m7 = r.roles.M7;
   let ident;
@@ -52,6 +60,7 @@ for (const tag of runs) {
     lastGone_ms: lastGone ? ((lastGone - r.endingStart_us) / 1000).toFixed(1) : null, bound_ms: ((lastAt - r.endingStart_us) / 1000).toFixed(0),
     m7Ident_ms: ident !== undefined ? ((ident - m7.self_wall_us) / 1000).toFixed(2) : null,
     outside: riggerOutside + routeOutside + eventsOutside, riggerOutside, routeOutside, riggerSignals: sig.length,
+    signal0: sig.length - nonzero.length, riggerClean, unavailable, unavailableGroup, hasEvents, eventsOutside,
   };
   rows.push(row);
   if (!groups.has(key)) groups.set(key, []);
@@ -66,10 +75,11 @@ for (const [key, g] of [...groups].sort()) {
     lastGoneMaxMs: times.length ? Math.max(...times) : null, lastGoneRuns: times.length, boundMinMs: Math.min(...g.map((x) => Number(x.bound_ms))),
     m7IdentMaxMs: ids.length ? Math.max(...ids) : null, m7IdentRuns: ids.length,
     outsideTotal: g.reduce((n, x) => n + x.outside, 0), riggerOutside: g.reduce((n, x) => n + x.riggerOutside, 0), riggerSignals: g.reduce((n, x) => n + x.riggerSignals, 0),
+    signal0: g.reduce((n, x) => n + x.signal0, 0), riggerClean: g.reduce((n, x) => n + x.riggerClean, 0), unavailable: g.reduce((n, x) => n + x.unavailable, 0), unavailableGroup: g.reduce((n, x) => n + x.unavailableGroup, 0), runsWithUnavailable: g.filter((x) => x.unavailable > 0).length, runsWithEvents: g.filter((x) => x.hasEvents).length,
     loadMax: Math.max(...g.flatMap((x) => [x.loadBefore, x.loadAfter])), spanDiffMaxMs: Math.max(...g.map((x) => Math.abs(x.wall_ms - x.sleepStopping_ms))).toFixed(3),
   }));
 }
 mkdirSync(`${S}/publish-draft`, { recursive: true });
-const head = '| Run | Route, ending | Load before / after | Slot before / after | Wall / sleep-stopping span (ms) | Previous run shown gone | M1–M7, C alive before | Ending after M7 (ms) | Readings, M1–M7 then C | M7 ended | C alive at last | Ending to last member gone (ms), else bound | M7 identified after (ms) | Outside the record: Rigger / route |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n';
-writeFileSync(`${S}/publish-draft/runs.md`, `ABOUTME: Card #1501 per-run table: every counted run's figures, computed by step tables.mjs from the run's files and the process record.\n\n# Every counted run\n\nA reading lists M1 to M7 and then C, \`A\` alive and \`-\` gone.\n\n${head}${rows.map((x) => `| ${x.tag} | ${x.key} | ${x.loadBefore} / ${x.loadAfter} | ${x.slot} | ${x.wall_ms} / ${x.sleepStopping_ms} | ${x.previousGoneAt} | ${x.beforeAllAlive ? 'yes' : 'no'} | ${x.endingAfterM7_ms} | ${x.readings.join(', ')} | ${x.m7Ended ? 'yes' : 'no'} | ${x.cAlive ? 'yes' : 'no'} | ${x.lastGone_ms ?? `not within ${x.bound_ms}`} | ${x.m7Ident_ms ?? 'not identified'} | ${x.riggerOutside} / ${x.routeOutside} |`).join('\n')}\n`);
+const head = '| Run | Route, ending | Load before / after | Slot before / after | Wall / sleep-stopping span (ms) | Previous run shown gone | M1–M7, C alive before | Ending after M7 (ms) | Readings, M1–M7 then C | M7 ended | C alive at last | Ending to last member gone (ms), else bound | M7 identified after (ms) | Rigger\'s signals: attempted; signal 0; checked, none outside; checked, outside; check unavailable (of which to the run\'s own group) | Route\'s identified targets outside the record | L0 kill events: outside the record, or no events file |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n';
+writeFileSync(`${S}/publish-draft/runs.md`, `ABOUTME: Card #1501 per-run table: every counted run's figures, computed by step tables.mjs from the run's files and the process record.\n\n# Every counted run\n\nA reading lists M1 to M7 and then C, \`A\` alive and \`-\` gone.\n\n${head}${rows.map((x) => `| ${x.tag} | ${x.key} | ${x.loadBefore} / ${x.loadAfter} | ${x.slot} | ${x.wall_ms} / ${x.sleepStopping_ms} | ${x.previousGoneAt} | ${x.beforeAllAlive ? 'yes' : 'no'} | ${x.endingAfterM7_ms} | ${x.readings.join(', ')} | ${x.m7Ended ? 'yes' : 'no'} | ${x.cAlive ? 'yes' : 'no'} | ${x.lastGone_ms ?? `not within ${x.bound_ms}`} | ${x.m7Ident_ms ?? 'not identified'} | ${x.riggerSignals}; ${x.signal0}; ${x.riggerClean}; ${x.riggerOutside}; ${x.unavailable} (${x.unavailableGroup}) | ${x.routeOutside} | ${x.hasEvents ? x.eventsOutside : 'no events file'} |`).join('\n')}\n`);
 console.log(`rows: ${rows.length}`);

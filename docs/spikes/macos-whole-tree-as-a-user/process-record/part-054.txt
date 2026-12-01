@@ -1,4 +1,4 @@
-ABOUTME: Card #1501 process record: one JSON entry per line, for every process the spike recorded, masked. Part 54 of 77; the whole, joined in order, has sha256 894347febbc1345b96d39e6930784d8fb1e261d025532d931490b14799ff1725.
+ABOUTME: Card #1501 process record: one JSON entry per line, for every process the spike recorded, masked. Part 54 of 77; the whole, joined in order, has sha256 fdaec36c238959e1ee64188ef6ab75b1957889270b52f54de80086ca8bfa9458.
 {"pid":63449,"start_us":null,"ev":"spawn","ppid":60478,"cmd":"/bin/launchctl","args":["print","gui/<uid>/com.williacj.rigger.spike1501.fx1501J1n025"],"t0_us":1796016382425635,"t1_us":1796016382425876,"written":"2026-11-30T05:26:22.423Z"}
 {"pid":63450,"start_us":1796016382423888,"ev":"self","ppid":60478,"prog":"ptool","sub":"start-of","written":"2026-11-30T05:26:22.425043Z"}
 {"pid":63450,"start_us":1796016382423888,"ev":"exit","code":0,"written":"2026-11-30T05:26:22.425214Z"}

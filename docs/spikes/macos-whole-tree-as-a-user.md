@@ -29,8 +29,14 @@ routes and endings, 540 in all, made on the laptop on 2026-11-30.
   - A unique-parent poll at 20 ms missed M7.
   - The responsible process missed M7 at X2.
   - The resource coalition, without a job of its own, ended the control in every run.
-- **Rigger's kill code sent no signal to a pid outside the process record**, in any run or at any time.
-  The whole record holds 4,822 such signals and none reached outside it (s111).
+- **No check found a signal from Rigger's kill code reaching a pid outside the process record.**
+  - The record holds 4,822 calls in all (s150):
+    - 3,303 are signal-0 probes, which deliver no signal and are not checked;
+    - 1,400 were checked, and none reached outside the record;
+    - 119 could not be checked, because their checker was killed mid-read.
+  - 117 of the 119 are in counted runs. Each is the group kill of that run's own process group, which the
+    run's records show held only the spike's processes. That rests on a rule of the system, not on a read
+    taken at the kill ("Targets outside the record").
 
 I recommend `main+kq`, with the race measured before it ships, and `job+coal` as the fallback.
 "Recommendation" gives both, with what would reverse the choice. This report hands over evidence, and
@@ -80,21 +86,23 @@ Each run's JSON document holds its directory's files by name:
 - the route's route-state.txt and route-out.txt;
 - the self-records fixture.jsonl and control.jsonl.
 
-The published set was written by s147
+The published set was written by s153
 (`docs/spikes/macos-whole-tree-as-a-user/source/steps/publish.mjs`), the spike's last step. So the
-published command record ends with s147's start, and s147's own output is in the local record.
+published command record ends with s153's start, and s153's own output is in the local record.
 
 The published record also holds these steps:
 
 - s144, which only read back the processor-time steps' entries for the report's revision;
-- s145, a publish that s147 replaced;
-- s146, which rewrote this report's references for the bundled layout.
+- s145 and s147, publishes that s153 replaced;
+- s146, which rewrote this report's references for the bundled layout;
+- s148 to s152: the audit of zero and "none" claims, the recount of Rigger's signals, and the rebuilt per-run
+  table.
 
-s147 replaced the copies written earlier, from s119 to s145. It bundles the run documents by route and
+s153 replaced the copies written earlier, from s119 to s147. It bundles the run documents by route and
 ending, as the table above says, so that the pull request changes fewer than the 300 files the forge will
 diff. s143's copy held one file per run. The copy committed at 1ef3a095 is private item P107.
 
-**Every published file was masked by s147 in two passes.**
+**Every published file was masked by s153 in two passes.**
 
 - **The first pass** applies the owner's rulings in "What failed", items 1 to 3. It writes the laptop's
   host name as `<host>`, the owner's numeric uid as `<uid>`, and the per-user temporary directory as
@@ -112,14 +120,14 @@ diff. s143's copy held one file per run. The copy committed at 1ef3a095 is priva
   - the filesystem's device number is written `<device>`. Inode numbers of the spike's own directories are
     publishable, and stay.
 
-s147 ran three checks:
+s153 ran three checks:
 
 - **Masked values.** It found none of the masked values in any published file.
 - **Harness and ancestor pids.** It found no number, in any field or argument of a published record line,
   that names a harness shell or a walked ancestor at that line's time. The one exception is a `pid:start`
   argument, which names the spike's own process by its kernel start.
 - **Content rows.** The repository's content check rows C1 to C3
-  (`.githooks/refuse-private-content.mjs`'s `rowsIn`) found nothing in any of the 217 files the pull request adds
+  (`.githooks/refuse-private-content.mjs`'s `rowsIn`) found nothing in any of the 220 files the pull request adds
   or changes. That count covers the report, the journal entry and `doc-references.json`, read as they stood
   before this paragraph's final edits.
 
@@ -134,8 +142,8 @@ these sha256 values:
 
 | Whole | sha256 |
 |---|---|
-| command record | 6886bde9d146c3fde831bf0e2c377d1037d6bd6a23a73e33b32400074122c3eb |
-| process record | 894347febbc1345b96d39e6930784d8fb1e261d025532d931490b14799ff1725 |
+| command record | 8b41d77c1a16e9bf1fc4787afb3cbe45871257ea872150dc066ad88085dc35ec |
+| process record | fdaec36c238959e1ee64188ef6ab75b1957889270b52f54de80086ca8bfa9458 |
 | leftover check | 2c3f4ddccb212039d3a49135378f63e7bee6693281b48507682c0d90366dd4e6 |
 
 ## Hosts and versions
@@ -368,12 +376,69 @@ process the spike did not start.
 
 ### Targets outside the record
 
-runs.txt's last column gives, for each run, the targets outside the record. It counts two things: the
-route's own act line (`outsideRecord`), and the preload's check of each signal Rigger sent.
+runs.txt's last three columns give, for each run, the targets outside the record, from three sources:
 
-- **Rigger's kill code signalled no pid outside the record.** That holds in every counted run (s114) and
-  across the whole record (s111: 4,822 signals, none outside). No stop under the owner's grant arose, and
-  nothing was escalated under it.
+- the preload's check of each call to Rigger's signal function;
+- the route's own act line (`outsideRecord`);
+- L0's kill events, where L0 wrote any.
+
+**Every call to Rigger's signal function falls in one of four classes.** The checker is `ptool check`, which
+the preload runs immediately before each call (`docs/spikes/macos-whole-tree-as-a-user/source/src/rec.mjs`).
+s150 counted the classes over the whole record; s148 counted them per counted run, by each run's interval.
+
+| Route | Ending | Calls | Signal-0 probes (not checked, deliver nothing) | Checked: none outside | Checked: outside | Check unavailable: the checker was killed |
+|---|---|---|---|---|---|---|
+| base | X1 | 210 | 150 | 60 | 0 | 0 |
+| base | X2 | 180 | 120 | 60 | 0 | 0 |
+| main | X1 | 390 | 210 | 180 | 0 | 0 |
+| main | X2 | 360 | 180 | 180 | 0 | 0 |
+| kq | X1 | 212 | 153 | 59 | 0 | 0 |
+| kq | X2 | 192 | 164 | 28 | 0 | 0 |
+| main+kq | X1 | 120 | 60 | 60 | 0 | 0 |
+| main+kq | X2 | 90 | 30 | 60 | 0 | 0 |
+| uniq | X1 | 216 | 156 | 60 | 0 | 0 |
+| uniq | X2 | 180 | 120 | 60 | 0 | 0 |
+| resp | X1 | 212 | 153 | 30 | 0 | **29** |
+| resp | X2 | 180 | 120 | 60 | 0 | 0 |
+| coal | X1 | 214 | 154 | 31 | 0 | **29** |
+| coal | X2 | 125 | 92 | 4 | 0 | **29** |
+| job | X1 | 289 | 202 | 87 | 0 | 0 |
+| job | X2 | 180 | 120 | 60 | 0 | 0 |
+| job+coal | X1 | 210 | 150 | 30 | 0 | **30** |
+| job+coal | X2 | 120 | 90 | 30 | 0 | 0 |
+| **whole record** (s150) | | 4,822 | 3,303 | 1,400 | 0 | **119** |
+
+The whole record adds the uncounted runs, the trials and the measurements to the counted runs.
+
+**The 119 unavailable checks are a defect, listed under the standing ruling
+([1453#7087640218](https://github.com/williacj/rigger/issues/1453#issuecomment-7087640218)).**
+
+- **What happened.** Each checker spawn ended on SIGKILL before it printed, so its check is `{"unparsed":true}`
+  (s148: 119 of 119). The earlier tables and stop check read those missing fields as "none outside". The
+  per-run table, s150's stop check and this report now count them apart.
+- **Why the checker died.** A judgment: each death falls in a `resp`, `coal` or `job+coal` run. In those
+  runs, the route's act ends every recorded process in its label set that started after the leader. The
+  in-flight checker had recorded itself at its own start, so it was one of them.
+- **Where they fall.** 117 are in counted runs: `resp` X1 29, `coal` X1 29, `coal` X2 29 and `job+coal` X1
+  30. Of the other two, one is in the uncounted run fx1501JC1n031 and one in s103's processor-time
+  measurement.
+- **What the records recover.** All 117 in counted runs are the kill of that run's own process group: the
+  target is the negated group the run's `onGroup` recorded (s148). For each of them:
+  - the group's leader is the fixture's root, which `runCommand` started as a group and session of its own;
+  - by the system's rule, a process can join a group only within that group's session, and the session
+    holds only processes forked within it. So every member of that group was a descendant of the
+    fixture's root, which is the spike's own process;
+  - L0's kill events in those runs name no pid outside the record (the last column of `docs/spikes/macos-whole-tree-as-a-user/runs.txt`; one `coal` X1,
+    one `coal` X2 and one `resp` X1 run wrote no events file).
+
+  That the group held only the spike's processes at the instant of each of those 117 kills is a judgment,
+  on that rule. No read at the kill shows it.
+- **What stays unrecovered.** For the 117, a read of the group's members at the instant of each kill. For
+  the other 2, any target evidence beyond the target itself.
+- **What the "no stop" depends on.** The owner's grant made a signal outside the record a stop. That stop
+  could only fire on a check, so it could not fire on these 119. No check found a signal outside the
+  record, and no stop arose. Whether one of the 119 reached outside rests on the judgment above, and was
+  not observed.
 - **One candidate identified one process outside the record, and never signalled it**: `coal` at X2, in
   run fx1501C2n009. s116 found one of the spike's own `ptool start-of` reads running at that act. The
   preload records such a read only once it exits (`spawnSync`). That this read was the process counted is
@@ -530,7 +595,7 @@ The other failures and departures:
    keeps the unmasked records. After the ruling, the preload masks it as each entry is captured.
 3. **s082 captured the per-user temporary directory's path**, in a `find` argv. The owner ruled
    (2026-11-30) that the published set, the process record and the command record write it as
-   `<user-temp>`, and that P2 keeps the originals. s147's publish check fails on any occurrence left. It
+   `<user-temp>`, and that P2 keeps the originals. s153's publish check fails on any occurrence left. It
    found none.
 3a. **The independent privacy check failed head 1ef3a095, and its re-check failed 3192c4b8**, each before
    any push, and nothing was posted. The re-check's single finding is under "What ran, and where". The
@@ -552,11 +617,34 @@ The other failures and departures:
 
    "Processor time" gives the missing evidence, the bounds and the judgments, and the claims in "The answer"
    and "Recommendation" are bounded to match.
+3d. **An audit of every zero and "none" claim in this report.** After round 4 found the unavailable checks
+   above, s148 and s149 swept each count and "none" claim. The question for each was whether a missing,
+   unparsed or failed observation had been read as zero, false, "none" or "passed".
+
+   | Claim | What the audit found | Change |
+   |---|---|---|
+   | No signal from Rigger's kill code reached outside the record | 119 checks unavailable, read as clean | bounded, and the gap listed ("Targets outside the record") |
+   | Routes' identified targets outside the record | every counted candidate run printed an act line carrying `outsideRecord` (360 of 360) | none |
+   | L0's kill events name no pid outside the record | 123 counted runs wrote no events file: `job` X1 29, `kq` X2 30, `main+kq` X1 30, `main+kq` X2 30, and one each of `coal` X1, `coal` X2, `kq` X1 and `resp` X1 | the claim now covers only runs that wrote events; runs.txt says "no events file" |
+   | Survival at each reading | every reading of every counted run holds a state for each of its 9 targets | none |
+   | Spans and loads | every counted run's spans and loads are numbers | none |
+   | Ending to last member gone | every member gone at a last reading has a poller gone time, and every poller began | none |
+   | Previous run shown gone | 26 counted runs, the first of their steps, rely on the run before them, read at its own clean-up (runs.txt says which) | none: it was already stated |
+   | No recorded process alive at the leftover check | all 148 of s113's `alive` reads exited 0 and printed a line for each identity | none |
+   | `pgrep` matched 0 processes | each exited 1, its "no match" | none |
+   | Nothing in `~/Library/LaunchAgents` or the default temporary directory | each `find` exited 0 | none |
+   | No masked value, harness pid or C1–C3 row left | each check reads only the patterns it names | none: it already says what it reads |
+   | caffeinate held no assertion (s137) | rests on pmset's line format, which no kept line shows | bounded (item 3b) |
+   | `kq`'s events and `uniq`'s reads over the interval | not sampled | already bounded ("Processor time") |
+   | M7 "not identified" | the run's records hold no identification; a missing tracked or route-state file means the route recorded none | none |
+   | launchd started each job once | a job wrapper that failed to write would read as 0 starts, which fails the run | none |
 3b. **`caffeinate` did not hold its assertion while the steps ran.** `go` ends with `exec caffeinate -i
    … node …`, and caffeinate ran its utility in its own process: in all 130 steps, the orch's pid is the
    pid go recorded for itself (s136). s137 read `pmset -g assertions` inside its own process, kept only the
-   lines naming its orch's pid, and found none. So no step held caffeinate's power assertion once node was
-   running, and the card's "each run made under caffeinate" (acceptance item 25) is not met. What the
+   lines naming its orch's pid in pmset's form `pid N(`, and found none. That pmset names an assertion's
+   owner in that form is a judgment; no other line was kept to show it. So no step is shown to have held
+   caffeinate's power assertion once node was running, and the card's "each run made under caffeinate"
+   (acceptance item 25) is not met. What the
    command record shows is each run's step launched through `caffeinate -i`. The card's sleep rule did hold
    in every counted run: the wall clock and the sleep-stopping clock differed by at most 1.9 ms over a run
    (`docs/spikes/macos-whole-tree-as-a-user/runs.txt`), so no counted run spans a sleep. Meeting the item
