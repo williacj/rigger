@@ -89,3 +89,21 @@ Two runs of one release are serialized by the concurrency group, which the deter
 proves is shared by a release's runs and by no two releases. The host test runs both finishing
 orders. Two releases' runs share no group, so their steps are interleaved, step by step, in both
 orders.
+
+## What a mutation showed
+
+Each row is one `npm run mutation:receipt` run against `c5302e6f`, replacing one anchor that
+occurs once in `.github/workflows/release.yml`. Each receipt reads `"mutated": true` and
+`"status": "killed"`, with the named test failing on its own assertion and the restored run green.
+The card's comments hold each receipt's summary.
+
+| Mutation | What it did | The test that failed |
+|---|---|---|
+| The prerelease check compares with `never` | a prerelease is promoted | a release event for a prerelease opens nothing |
+| A card matches on its title holding the tag anywhere | `v0.1.10`'s card is taken for `v0.1.1`'s | a card whose tag contains another release's tag |
+| The closed pull request's check is `true` | a refused promotion is opened again | the owner closed the pull request unmerged |
+| A leftover open card is not reused | a second card opens | a leftover of some but not all writes |
+| The version check is `true` | a tag naming another version is promoted | the tag is not `v` followed by the version |
+| Behind means only "not the tagged commit" | a pin ahead on `main` is moved back | `main` holds a pin ahead of the tagged commit |
+| The concurrency group drops the tag | every release shares one group | one group per release (deterministic) |
+| The mint step no longer masks the token | the token is handed on unmasked | the token is masked before it is handed on (deterministic) |
