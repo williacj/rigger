@@ -1,0 +1,288 @@
+# ABOUTME: This repository's release workflow: on each published release, opens one promotion card
+# and one pull request moving each live pin that is behind the release's tagged commit, with the
+# release App's token, and never merges it (`D36`).
+
+# The forge runs this file as the release's tagged commit holds it, so a change here takes effect
+# at the first release whose tagged commit carries it. Each pin is read from `main`, never from
+# the tagged commit. Every step is inline: no step uses an action, and nothing runs but this file
+# and the programs the runner image provides.
+name: release-promotion
+
+# `published` starts a run for every publish, a prerelease's included; `released` starts one where
+# a prerelease is edited into a release. The first step rereads the release from the forge.
+on:
+  release:
+    types: [published, released]
+
+# The job token reads and never writes: every write is made with the release App's token alone.
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  promote:
+    name: Open the promotion for a published release
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    # One release's runs wait for each other, so a second run reads what the first one opened.
+    # Two releases share no group.
+    concurrency:
+      group: release-promotion-${{ github.event.release.tag_name }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Decide whether the release promotes a pin
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/promotion"
+          repo="${dir}/repo"
+          mkdir -p "${dir}"
+          none() { echo "Opens no promotion: $1"; echo "promote=false" >> "${GITHUB_OUTPUT}"; exit 0; }
+          fail() { echo "::error::$1"; exit 1; }
+          field() { node -e 'let v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); for (const k of process.argv[2].split(".")) v = v == null ? v : v[k]; process.stdout.write(v == null ? "" : String(v));' "$1" "$2"; }
+          get() {
+            status="$(curl -sS -o "${dir}/body" -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "${GITHUB_API_URL}/$2")" || fail "the read of $1 failed"
+          }
+          read_ok() { [ "${status}" = 200 ] || fail "the read of $1 failed: HTTP ${status}"; }
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | openssl base64 -A)"
+          echo "::add-mask::${auth}"
+          remote() { git -C "${repo}" -c "http.extraheader=AUTHORIZATION: basic ${auth}" "$@"; }
+
+          # The release as the forge holds it now, not as the event's payload held it.
+          release_id="$(field "${GITHUB_EVENT_PATH}" release.id)"
+          echo "this run's event: release, activity type $(field "${GITHUB_EVENT_PATH}" action), release ${release_id}"
+          get "release ${release_id}" "repos/${GITHUB_REPOSITORY}/releases/${release_id}"
+          [ "${status}" != 404 ] || none "the forge no longer holds release ${release_id}"
+          read_ok "release ${release_id}"
+          read -r tag draft prerelease <<< "$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(`${r.tag_name} ${r.draft} ${r.prerelease}`);' "${dir}/body")"
+          [ "${draft}" != true ] || none "release ${tag} is a draft"
+          [ "${prerelease}" != true ] || none "release ${tag} is a prerelease"
+          git check-ref-format "refs/tags/${tag}" || fail "the tag ${tag} is no ref name"
+
+          git init -q "${repo}"
+          remote fetch -q --no-tags "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "+refs/heads/main:refs/remotes/origin/main" "+refs/tags/${tag}:refs/tags/${tag}" || fail "the fetch of main and the tag ${tag} failed"
+          base="$(git -C "${repo}" rev-parse refs/remotes/origin/main)"
+          tagged="$(git -C "${repo}" rev-parse "refs/tags/${tag}^{commit}")"
+          echo "release ${tag} tags ${tagged}; main is at ${base}"
+
+          version="$(git -C "${repo}" show "${tagged}:package.json" | node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => { process.stdout.write(String(JSON.parse(s).version)); })')" || fail "package.json at the tagged commit ${tagged} could not be read"
+          [ "${tag}" = "v${version}" ] || none "the tag ${tag} is not v followed by the version ${version} in package.json at the tagged commit ${tagged}"
+          if git -C "${repo}" merge-base --is-ancestor "${tagged}" "${base}"; then :; else
+            [ $? = 1 ] || fail "whether main reaches the tagged commit ${tagged} could not be read"
+            none "main does not reach the tagged commit ${tagged}"
+          fi
+
+          # Each pin as main holds it. A pin moves only where it is behind the tagged commit: an
+          # ancestor of it, and not the commit itself.
+          git -C "${repo}" checkout -q --detach "${base}"
+          pin() {
+            node -e '
+              const fs = require("fs");
+              const [file, key, moved] = process.argv.slice(1);
+              const lines = fs.readFileSync(file, "utf8").split("\n");
+              const at = lines.flatMap((line, index) => (line.trimStart().startsWith(`${key}:`) ? [index] : []));
+              if (at.length !== 1) process.exit(1);
+              const value = lines[at[0]].slice(lines[at[0]].indexOf(":") + 1).trim().replace(/^(["\x27])(.*)\1$/, "$2");
+              if (!/^[0-9a-f]{40}$/.test(value)) process.exit(1);
+              if (moved) {
+                lines[at[0]] = lines[at[0]].replace(value, moved);
+                fs.writeFileSync(file, lines.join("\n"));
+              }
+              process.stdout.write(value);
+            ' "${repo}/$1" "$2" "${3:-}"
+          }
+          : > "${dir}/moved"
+          for pair in "RIGGER_COMMIT .github/workflows/rigger-gate.yml" "SELF_HOSTING_COMMIT .github/workflows/self-hosting.yml"; do
+            key="${pair%% *}"
+            file="${pair#* }"
+            old="$(pin "${file}" "${key}" 2>/dev/null)" || fail "${file} at main ${base} holds no ${key} line naming a full 40-hex SHA"
+            behind=false
+            if [ "${old}" != "${tagged}" ]; then
+              if git -C "${repo}" merge-base --is-ancestor "${old}" "${tagged}" 2>/dev/null; then behind=true; else
+                [ $? = 1 ] || fail "the ancestry of the pin ${key} in ${file}, ${old}, could not be read"
+              fi
+            fi
+            if [ "${behind}" = true ]; then
+              pin "${file}" "${key}" "${tagged}" > /dev/null
+              printf '%s\t%s\t%s\t%s\n' "${key}" "${file}" "${old}" "${tagged}" >> "${dir}/moved"
+              echo "${key} in ${file} is behind the tagged commit: ${old}"
+            else
+              echo "${key} in ${file} is not behind the tagged commit: ${old}"
+            fi
+          done
+          [ -s "${dir}/moved" ] || none "no pin is behind the tagged commit ${tagged}"
+
+          # The release's promotion card and pull request, where an earlier run opened them. A card
+          # carries the tag as one token of its title, and no other token naming a version.
+          : > "${dir}/cards"
+          page=1
+          while :; do
+            get "the promotion cards" "repos/${GITHUB_REPOSITORY}/issues?labels=type%3Apromotion&state=all&per_page=100&page=${page}"
+            read_ok "the promotion cards"
+            count="$(node -e '
+              const fs = require("fs");
+              const [file, tag, out] = process.argv.slice(1);
+              const listed = JSON.parse(fs.readFileSync(file, "utf8"));
+              const cards = listed.filter((issue) => !issue.pull_request).filter((issue) => {
+                const tokens = issue.title.split(/\s+/);
+                return tokens.includes(tag) && tokens.every((token) => token === tag || !/^v[0-9]/.test(token));
+              });
+              fs.appendFileSync(out, cards.map((issue) => `${issue.number}\t${issue.state}\n`).join(""));
+              process.stdout.write(String(listed.length));
+            ' "${dir}/body" "${tag}" "${dir}/cards")"
+            [ "${count}" -ge 100 ] || break
+            page=$((page + 1))
+          done
+          card="$(sort -n "${dir}/cards" | awk -F '\t' '$2 == "open" { print $1; exit }')"
+          closed="$(sort -n "${dir}/cards" | awk -F '\t' '$2 == "closed" { print $1; exit }')"
+          : > "${dir}/card"
+          : > "${dir}/seen"
+          if [ -n "${card}${closed}" ]; then
+            number="${card:-${closed}}"
+            branch="rigger-${number}"
+            get "the promotion pull requests from ${branch}" "repos/${GITHUB_REPOSITORY}/pulls?state=all&head=${GITHUB_REPOSITORY%%/*}%3A${branch}&per_page=100"
+            read_ok "the promotion pull requests from ${branch}"
+            node -e '
+              const listed = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+              for (const pull of listed) console.log(`${pull.state === "open" ? "open" : pull.merged_at ? "merged" : "refused"} ${pull.number}`);
+            ' "${dir}/body" > "${dir}/pulls"
+            open="$(awk '$1 == "open" { print $2; exit }' "${dir}/pulls")"
+            refused="$(awk '$1 == "refused" { print $2; exit }' "${dir}/pulls")"
+            merged="$(awk '$1 == "merged" { print $2; exit }' "${dir}/pulls")"
+            [ -z "${open}" ] || none "promotion pull request #${open} for ${tag} is already open, from card #${number}"
+            [ -z "${refused}" ] || none "the owner closed promotion pull request #${refused} for ${tag} unmerged"
+            [ -z "${merged}" ] || none "promotion pull request #${merged} for ${tag} has already merged"
+            [ -n "${card}" ] || none "the owner closed promotion card #${closed} for ${tag}"
+            seen="$(remote ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "refs/heads/${branch}")" || fail "the read of the branch ${branch} failed"
+            printf '%s' "${seen%%[[:space:]]*}" > "${dir}/seen"
+            printf '%s' "${card}" > "${dir}/card"
+            echo "promotion card #${card} for ${tag} is open with no pull request; this run opens its pull request"
+          fi
+          printf '%s' "${tag}" > "${dir}/tag"
+          printf '%s' "${tagged}" > "${dir}/tagged"
+          printf '%s' "${base}" > "${dir}/base"
+          echo "promote=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Mint the release App's token
+        id: mint
+        if: steps.decide.outputs.promote == 'true'
+        env:
+          RELEASE_APP_ID: ${{ vars.RELEASE_APP_ID }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::the mint of the release App's token failed: $1"; exit 1; }
+          b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          field() { node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => { process.stdout.write(String(JSON.parse(s)[process.argv[1]] ?? "")); })' "$1"; }
+          api() { curl -sSf -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "$@"; }
+          now="$(date +%s)"
+          header="$(printf '{"alg":"RS256","typ":"JWT"}' | b64)"
+          claims="$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${RELEASE_APP_ID}" | b64)"
+          signature="$(printf '%s.%s' "${header}" "${claims}" | openssl dgst -sha256 -sign <(printf '%s\n' "${RELEASE_APP_PRIVATE_KEY}") | b64)" || fail "the JWT could not be signed"
+          jwt="${header}.${claims}.${signature}"
+          echo "::add-mask::${jwt}"
+          installation="$(api -H "Authorization: Bearer ${jwt}" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/installation" | field id)" || fail "the read of the App's installation was refused"
+          token="$(api -X POST -H "Authorization: Bearer ${jwt}" "${GITHUB_API_URL}/app/installations/${installation}/access_tokens" -d "{\"repositories\":[\"${GITHUB_REPOSITORY#*/}\"],\"permissions\":{\"contents\":\"write\",\"issues\":\"write\",\"pull_requests\":\"write\",\"workflows\":\"write\"}}" | field token)" || fail "the forge refused the token"
+          [ -n "${token}" ] || fail "the forge answered no token"
+          echo "::add-mask::${token}"
+          echo "token=${token}" >> "${GITHUB_OUTPUT}"
+
+      - name: Open the promotion card
+        if: steps.decide.outputs.promote == 'true'
+        env:
+          TOKEN: ${{ steps.mint.outputs.token }}
+          ACCEPTANCE: |
+            ## Acceptance
+
+            - At the head, each pin line this pull request changes names, by its full SHA, the commit tagged by the release this card's title names.
+            - At this pull request's merge base with `main`, each pin this pull request changes names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).
+            - At this pull request's merge base with `main`, no pin this pull request leaves unchanged names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).
+            - `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml` and files added under `docs/journal/` (`D36` rule 4).
+            - `git diff --name-status` of the head against its merge base with `main` names exactly one file added under `docs/journal/` (`D36` rule 4).
+            - In `.github/workflows/rigger-gate.yml` and `.github/workflows/self-hosting.yml`, `git diff` of the head against its merge base with `main` changes no line but the `RIGGER_COMMIT` line and the `SELF_HOSTING_COMMIT` line.
+            - The journal entry this pull request adds records each changed pin's old value.
+            - The journal entry this pull request adds records each changed pin's new value.
+            - `main` reaches the commit tagged by the release this card's title names (`D36` rule 4).
+            - The tag of the release this card's title names is `v` followed by the `version` in `package.json` at its tagged commit (`D34` rules 2 and 3).
+            - The forge holds a release object for the tag this card's title names that is neither a draft nor a prerelease (`D36` rule 1).
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/promotion"
+          tag="$(cat "${dir}/tag")"
+          if [ -s "${dir}/card" ]; then
+            echo "promotion card #$(cat "${dir}/card") for ${tag} is already open"
+            exit 0
+          fi
+          TITLE="Promote the live pins to ${tag}" node -e '
+            process.stdout.write(JSON.stringify({ title: process.env.TITLE, body: process.env.ACCEPTANCE, labels: ["type:promotion"] }));
+          ' > "${dir}/card-request.json"
+          status="$(curl -sS -o "${dir}/card-answer.json" -w '%{http_code}' -X POST -H "Authorization: Bearer ${TOKEN}" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' --data-binary "@${dir}/card-request.json" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/issues")" || status=000
+          [ "${status}" = 201 ] || { echo "::error::opening the promotion card for ${tag} failed: HTTP ${status}"; exit 1; }
+          node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).number));' "${dir}/card-answer.json" > "${dir}/card"
+          echo "opened promotion card #$(cat "${dir}/card") for ${tag}"
+
+      - name: Push the promotion branch
+        if: steps.decide.outputs.promote == 'true'
+        env:
+          TOKEN: ${{ steps.mint.outputs.token }}
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/promotion"
+          repo="${dir}/repo"
+          tag="$(cat "${dir}/tag")"
+          tagged="$(cat "${dir}/tagged")"
+          base="$(cat "${dir}/base")"
+          card="$(cat "${dir}/card")"
+          branch="rigger-${card}"
+          slug="$(printf '%s' "${tag}" | tr -c 'A-Za-z0-9' '-')"
+          entry="docs/journal/$(date -u +%Y-%m-%d-%H%M)-${card}-promotion-to-${slug}.md"
+          mkdir -p "${repo}/docs/journal"
+          {
+            echo "ABOUTME: Promotion card ${card}: the release ${tag} moves each live pin behind its tagged commit to that commit."
+            echo
+            echo "# Card ${card}: promotion to ${tag}"
+            echo
+            echo "The release \`${tag}\` tags \`${tagged}\`. The release workflow opened card ${card} and this entry's"
+            echo "pull request, based on \`main\` at \`${base}\` (\`D36\` rule 4). It moves each pin below, and leaves"
+            echo "every other pin where it is."
+            echo
+            echo "| Pin | File | Old value | New value |"
+            echo "|---|---|---|---|"
+            while IFS="$(printf '\t')" read -r key file old new; do
+              echo "| \`${key}\` | \`${file}\` | \`${old}\` | \`${new}\` |"
+            done < "${dir}/moved"
+          } > "${repo}/${entry}"
+          git -C "${repo}" add -A
+          GIT_AUTHOR_NAME="Rigger release workflow" GIT_AUTHOR_EMAIL="noreply@github.com" GIT_COMMITTER_NAME="Rigger release workflow" GIT_COMMITTER_EMAIL="noreply@github.com" \
+            git -C "${repo}" commit -q -m "Promote the live pins to ${tag}" -m "Card #${card}: the release ${tag} tags ${tagged} (D36)."
+          auth="$(printf 'x-access-token:%s' "${TOKEN}" | openssl base64 -A)"
+          echo "::add-mask::${auth}"
+          git -C "${repo}" -c "http.extraheader=AUTHORIZATION: basic ${auth}" push -q "--force-with-lease=refs/heads/${branch}:$(cat "${dir}/seen")" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "HEAD:refs/heads/${branch}" \
+            || { echo "::error::the push of the promotion branch ${branch} was refused"; exit 1; }
+          echo "pushed ${branch} at $(git -C "${repo}" rev-parse HEAD), on main at ${base}, adding ${entry}"
+
+      - name: Open the promotion pull request
+        if: steps.decide.outputs.promote == 'true'
+        env:
+          TOKEN: ${{ steps.mint.outputs.token }}
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/promotion"
+          tag="$(cat "${dir}/tag")"
+          card="$(cat "${dir}/card")"
+          TITLE="Promote the live pins to ${tag}" HEAD="rigger-${card}" BODY="Closes #${card}" node -e '
+            process.stdout.write(JSON.stringify({ title: process.env.TITLE, head: process.env.HEAD, base: "main", body: process.env.BODY }));
+          ' > "${dir}/pull-request.json"
+          status="$(curl -sS -o "${dir}/pull-answer.json" -w '%{http_code}' -X POST -H "Authorization: Bearer ${TOKEN}" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' --data-binary "@${dir}/pull-request.json" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/pulls")" || status=000
+          [ "${status}" = 201 ] || { echo "::error::opening the promotion pull request for ${tag} failed: HTTP ${status}"; exit 1; }
+          echo "opened promotion pull request #$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).number));' "${dir}/pull-answer.json") for ${tag}, from rigger-${card}"
