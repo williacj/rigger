@@ -706,7 +706,7 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-node@v5
         with:
-          node-version: '26'
+          node-version: '26.13.1'
       - run: node --input-type=module -e "$CI_POLICY"
         id: host_source
         env:
@@ -1056,7 +1056,7 @@ jobs:
           ref: ${{ github.sha }}
       - uses: actions/setup-node@v5
         with:
-          node-version: '26'
+          node-version: '26.13.1'
       - run: node --input-type=module -e "$CI_POLICY"
         id: host_source
         env:

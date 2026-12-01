@@ -41,7 +41,8 @@ test('CI assigns portable candidate, selected macOS and protected-main regressio
   for (const name of ['plan', 'fast', 'full_ordinary', 'full_host', 'check', 'demo', 'nightly']) {
     const setup = ci.jobs[name].steps.find((step) => step.uses === 'actions/setup-node@v5');
     assert.ok(setup, name + ' has no setup-node step');
-    assert.equal(setup.with['node-version'], name === 'check' ? '${{ matrix.node }}' : '26');
+    const expected = name === 'check' ? '${{ matrix.node }}' : name === 'full_host' || name === 'nightly' ? '26.13.1' : '26';
+    assert.equal(setup.with['node-version'], expected, name);
   }
 });
 
