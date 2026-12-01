@@ -119,7 +119,8 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    - **L5.** The sink, for each line of the stream it reads back.
    - **The config.** `consumerConfig`, the one import of the consumer's code. Its default export
      can be any value, so `consumerConfig` hands on a plain-data copy, read once. The validator
-     and every layer read only that copy.
+     and every layer read only that copy. The config pin's text enters at the same entry point,
+     through the one parser "Extension points" names for it.
    - **The CLI.** Each verb, for its arguments and, for `verdict`, its standard input. Each module
      that reads the environment, for the variables it reads.
 
@@ -210,6 +211,7 @@ workaround.
 | Extension point | Declared by the consumer as | Read by | v0 |
 |---|---|---|---|
 | **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first | L0 for the repository, the board and the board's owner. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. |
+| **Config pin** | Whether the config in force is the live one or the one at a pinned commit, as the file `rigger.pin.json` beside the config, in the form given below the table (`D38`) | The verbs, for the config they read. The gate script, for the default branch's config, and the `verdict` verb and this repository's `self-hosting` check through it. Every layer reads only the config in force, as the config's entry point hands it on | After v0. Absent by default, so the config is read live |
 | **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, in the form given below the table | L2 for which kind selects a card, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
 | **Roles** | A name, an agent file in the consumer's repository, a provider, a default model tier, the card labels that select another tier, the card labels that select another provider, and the time its dispatch may run | L2 selects the role a card needs and the tier its labels select. L2 selects the provider its labels select. L3 dispatches it. L1 runs it through L0's provider adapter | Yes |
 | **Where provider assets live** | Nothing. A role names its agent file by path, so the directory is whatever the provider reads: Claude Code reads `.claude/` and `.mcp.json`, and a second adapter reads its own. The tools and connectors a dispatched agent may use are among those assets. `init` forks each template where its provider looks for it | L0, through the provider adapter, from the directory the dispatch runs in | Fixed by the provider |
@@ -359,6 +361,23 @@ count of the forge calls one poll makes, giving a figure that stays inside the f
 at a stated board size.
 
 The fenced shape above holds exactly what the validator offers at every commit.
+
+The config pin is no part of that shape, because a key in the config cannot choose which config is
+read (`D38` rule 4). It is one file at the top level of the consumer's repository, beside
+`rigger.config.mjs`, and it reads `{ "config": "<full SHA>" }`. `D38` rules 1 to 3 hold what it
+means, where each reader reads it, and when a reader refuses.
+
+One function in `src/config/` parses the pin's text, and both of its readers import it:
+
+- `consumerConfig`, for the verbs. It reads the pin in the checkout the verb runs in. Where the pin
+  is present, it reads `rigger.config.mjs` at the pinned commit with git, through L0's process
+  adapter, and imports that text in the checkout's place.
+- The gate script's read of the default branch's config. It reads the pin at the commit the run
+  reads at its start, and the pinned config through L0's read side. It hands that text to
+  `consumerConfig` as it hands the live config today.
+
+`rigger doctor`'s config check names the config it validated: the live one, or the commit the pin
+names. `rigger init` writes no pin.
 
 A provider adapter is the one place Rigger holds a fact about its agent CLI. That covers how
 `doctor` asks whether the CLI is signed in and where `init` forks its templates. It also covers
@@ -886,7 +905,8 @@ reads:
   branch even for another base;
 - the config from the default branch, at the commit the run reads at its start, whatever the pull
   request's base: a base branch other than the default one is not gated, and the config is code the
-  posting job runs before it mints the App's token;
+  posting job runs before it mints the App's token. Where that commit holds a config pin, the script
+  reads the config at the commit the pin names instead (`D38`);
 - the card's markers, its acceptance and its labels.
 
 The script hands the rule no required checks, because the forge enforces those itself. One run of
@@ -915,8 +935,9 @@ This repository's `self-hosting` check is its own and does not ship. Its script 
 in a value of its own (`D35` rule 6). An inline step fetches the tree at that commit, and the
 check runs from that tree with no install. It never runs from the default branch's tree, nor from
 the pull request's head. It takes the gate script's card resolution, mapping and config read from
-that tree. It reads the lists at the default-branch commit it read the config at, and reaches the
-forge through L0's read side alone.
+that tree, the read of the config pin included. It reads the lists at the default-branch commit it
+read the config at, or the pin where one is present, and reaches the forge through L0's read side
+alone.
 
 The check's code and the lists it reads therefore come from different commits. Where the lists
 take a form the pinned code cannot read, the check refuses, naming why. A pull request that
@@ -975,6 +996,8 @@ the gate's workflow, it is no layer, and like the "self-hosting" check, it does 
 forks no copy. The forge runs it from the release's tagged commit, so a change to it takes effect at
 the first release whose tagged commit carries it. It writes to the forge with the release App's
 token alone, and posts no status. The checks rule on the pull request it opens as on any other.
+Once this repository has adopted its config pin, the pull request also moves that pin when it is
+behind (`D38` rules 5 and 6).
 
 ### The engine's merge decision
 

@@ -75,6 +75,7 @@ reused.
 | D34 | A release tags the commit its milestone's exit run tested | Ratified |
 | D35 | The owner's marker guards the binding documents and its own enforcer | Ratified. Amended in #1534. |
 | D36 | After v0, a published release promotes the engine | Ratified |
+| D38 | A repository chooses whether its config is read live or at a pinned commit | Ratified |
 
 ## D1 — Redo over resume
 
@@ -1453,3 +1454,139 @@ session could not already reach, and Rigger accepts it as `D35` rule 2 accepts i
 
 This decision adds no requirement row. The release workflow is this repository's own and does not
 ship, as the "self-hosting" check is and does not.
+
+## D38 — A repository chooses whether its config is read live or at a pinned commit
+
+**Status:** Ratified.
+
+### Rule
+
+1. A consumer's repository pins its config by holding a config pin: the file `rigger.pin.json` at
+   the repository's top level, beside `rigger.config.mjs`. The file holds one JSON object, whose
+   one key, `config`, names a commit of that repository by its full SHA.
+   - Where the pin is present, the config in force is `rigger.config.mjs` at the commit it names.
+   - Where the pin is absent, the config in force is `rigger.config.mjs` where each reader reads it
+     without one. That is the live config, and it is the default.
+2. Every reader of the config reads the config in force, and reads the pin where it would read the
+   live config:
+   - the engine's verbs read the pin in the checkout they run in, and read the pinned config from
+     that checkout's own repository;
+   - the gate script reads the pin at the default branch's commit the run reads at its start, and
+     reads the pinned config through L0's read side;
+   - the `verdict` verb and this repository's "self-hosting" check take their read of the default
+     branch's config from the gate script;
+   - this repository's coordinator tooling, under `tools/coordinator/`, reads the pin as the verbs
+     do.
+
+   A reader added later reads the config in force, as these do. A test reading the file in its own
+   checkout is no reader, because it acts on nothing running.
+3. A reader refuses, naming why, where any of these holds:
+   - the pin is present but is not one JSON object whose only key is `config`;
+   - `config` is not a full SHA of 40 lowercase hexadecimal digits;
+   - the reader cannot read the commit the pin names;
+   - `rigger.config.mjs` is absent at that commit.
+
+   No reader then falls back to the live config. The engine fetches nothing to read a pinned
+   config, and the config validator still rules on the config it reads.
+4. The pin's presence alone chooses pinning. No key in `rigger.config.mjs` chooses it, and `rigger
+   init` writes no pin.
+5. In this repository the owner promotes a move of the pin by marking the pull request that moves
+   it, as for the "self-hosting" check's pin (`D35` rule 6). Once rule 6's last step merges, a
+   published release also moves the pin where it is behind the release's tagged commit, as `D36`
+   rules 2 and 3 move the workflows' pins.
+6. This repository adopts the pin in this order, and each step waits for the one before it:
+   1. the code that honours the pin merges, as source of the next version;
+   2. the installed engine, the gate's pin, the "self-hosting" check's pin and the main checkout
+      the coordinator's tooling runs from each reach a commit holding that code;
+   3. one pull request adds `rigger.pin.json`, naming a commit `main` reaches. In `AGENTS.md`'s
+      "Self-hosting" it lists `rigger.pin.json` as needing the owner's marker, in the place of
+      `rigger.config.mjs`. It names `rigger.config.mjs` among the source of the next version. It
+      records the change this brings to the live decisions holding `D35` rule 7 and `D36` rules 2,
+      4 and 5, as the register's preamble requires for a change to what a rule means.
+
+   Until step 3 merges, `rigger.config.mjs` stays where `AGENTS.md`'s "Self-hosting" lists it.
+
+**Reversed by:**
+
+- **Rule 1:** a second setting that needs pinning apart from the config, such as a role's agent
+  file, which shows one pin per file is the wrong grain; or a consumer other than this repository
+  asking to pin to a release rather than a commit.
+- **Rule 2:** a card the engine dispatched or merged under a pin the default branch had already
+  moved, which the gate then refused for that reason. The engine would then read the pin at the
+  default branch, as the gate does.
+- **Rule 3:** a refusal under this rule that blocked every merge, including the one moving the pin,
+  often enough that a fallback costs less than the owner's recovery.
+- **Rule 4:** a consumer that needs to pin in a repository where it cannot add a file beside the
+  config.
+- **Rule 5:** a change to the config that waited for a release long enough to block work the
+  owner wanted running, and that the owner's marked move did not answer.
+- **Rule 6:** a maker's change to `rigger.config.mjs` reaching a reader before step 3 merged, or a
+  reader that ignored the pin after it.
+
+### Notes
+
+The owner ruled on 2026-12-01 that pinning is configurable. Rigger running on Rigger is pinned to
+a version, and Rigger on another repository reads the latest config, so its owner iterates fast.
+The coordinator relayed the ruling for #1562.
+
+Today every reader reads the live config. The engine's verbs read the checkout's file through
+`consumerConfig`, and the gate script reads the default branch's file at its head. A merged config
+change therefore runs at once, so this repository marks it and dispatches no maker for it (`D35`
+rules 5 and 7). #1539 was worked by hand for that reason.
+
+Rule 1 puts the pin in a file of its own because a setting in the config cannot choose which
+config is read. A maker could unpin by editing the very file the pin protects. A separate file can
+need the owner's marker while the config does not, as the workflows' pins do for the gate's code
+(`D35` rule 6).
+
+Rule 1 gives the config a pin apart from the gate's. The gate's pin names a commit of Rigger, and
+for any other consumer that is not a commit of its own repository. One pin for both would also
+make every config move a move of the gate's code. The engine's verbs could not read the gate's pin
+either, which lives in a workflow's YAML.
+
+Rule 2 reads the pinned config as a git object at a commit of the consumer's repository, and never
+from the package. The package carries Rigger's files, never a consumer's, and `package.json`'s
+`files` names no config. Shipping the config inside the release would serve this repository alone,
+and would tie each config move to a release.
+
+Rule 2 has each reader read the pin where it reads the live config today, so the engine and the
+gate disagree only where they already can. The engine's checkout can lag the default branch, and
+that lag already separates the live config the engine reads from the one the gate reads. A pin
+moves only on a marked pull request, so the window is rarer than today's. `D7` rule 2 already has
+the owner run `rigger doctor` before an upgraded engine resumes.
+
+Rule 3 fails closed, as the gate does (`R-GATE-2`). A fallback to the live config would let an
+unreadable pin admit exactly the change the pin exists to hold back. A pinned config the gate
+refuses blocks every merge, the pull request that moves the pin included. A live config the pinned
+gate refuses does the same today, so the residual is not new. Pinning narrows it: the release that
+moves the pin also moves the validator, and the exit run tested the two together (`D7` rule 4).
+
+Rule 3 does not ask whether `main` reaches the pinned commit. The pin moves only on the owner's
+marker in this repository, and a release moves it only to a tagged commit `main` reaches (`D36`
+rule 4).
+
+Rule 4 leaves the default live, so `rigger init` and a consumer that never adds the file see no
+change. `rigger doctor`'s config check names the config it validated: the live one, or the commit
+the pin names.
+
+Rule 5 gives the config the check pin's two triggers. A release keeps the engine, the gate, the
+check and the config on one release. The owner's marked move lets a config change run between
+releases, so the config never waits on a release it does not need.
+
+Rule 5's release trigger waits for rule 6's last step, and so do the changes to `D35` and `D36`.
+`D35` rule 7 names the config among the marked paths, and `D36` names the pins a release moves and
+says the promotion changes nothing else. Both stay true until the pin exists, so this decision
+changes neither now. Step 3 records both changes, against whichever entries then hold those rules.
+#1560 may supersede `D35` first, and step 3 then follows it.
+
+Rule 2 names the coordinator's tooling because its sweep reads the checkout's config for `repo`
+and the topic rule (`tools/coordinator/sweep.mjs`). Left live, a merged config change would still
+reach running code in this repository.
+
+Rule 6 orders the adoption so that no reader runs the live config after the marker stops guarding
+it. Step 3's pull request changes `AGENTS.md`, so it merges only with the owner's marker (`D35`
+rule 7). The pin it adds is checked by the "self-hosting" check from that merge on.
+
+The structure this decision chooses lives in `ARCHITECTURE.md`, under "Extension points" and "The
+required check on the forge". The requirement rows it implies are the PM's to propose (`D18` rules
+3 and 7), and the pull request that proposed this decision names them.
