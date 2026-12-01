@@ -1383,7 +1383,8 @@ ship, as the "self-hosting" check is and does not.
    owner's marker. A maker may be dispatched for a card changing the paths it lists as merging on
    their judges alone, the source of the next version, or both. The rule carries one named
    residual: a maker's change to a judges-alone path can govern that maker's own later sessions in
-   its workspace before any judge rules.
+   its workspace before any judge rules. Where the coordinator's tooling launches the judges, a
+   change to `.claude/` can also govern those judges.
 6. The gate's code runs from Rigger at a pinned, promoted commit (`D7` rule 1). In this
    repository the "self-hosting" check's code runs from a commit its own workflow pins, which the
    owner promotes by marking the pull request that moves it. After v0, a published release also
@@ -1415,7 +1416,8 @@ them the ones rule 7 names.
 - **Rule 5:** a merge the checks admitted that a judge later shows the gate should have refused,
   or a maker's change to a path needing the owner's marker reaching `main`. So does a maker's
   session doing what the default branch's copy of a judges-alone path refuses, under that maker's
-  own change to that path.
+  own change to that path. So does a judge's verdict that followed review instructions the pull
+  request it judged had changed.
 - **Rule 6:** a fault in the live gate whose fix the promotion step delays long enough to block
   merges the fault refuses; or a move of the check's pin to a commit the default branch does not
   reach.
@@ -1432,9 +1434,17 @@ the owner ruled in PV-U3, item 1, on #1542.
 
 A judges-alone path takes effect on the merge its judges rule on. A pull request's CI already runs
 code from the pull request's own checkout for every path a maker may change, so a judges-alone path
-adds no reach before review. A judge's agent CLI runs in its directory's `main` worktree
-(`ARCHITECTURE.md`, "Failure model"), so a maker's change to a judges-alone path never governs the
-judges that rule on it.
+adds no reach before review.
+
+Where a judge runs decides whether the change reaches it. A judge the engine dispatches runs its
+agent CLI in its directory's `main` worktree (`ARCHITECTURE.md`, "Failure model"), so a maker's
+change to a judges-alone path never governs it. A judge the coordinator's tooling launches runs in
+a clone at the pull request's head (`tools/coordinator/codex-judge.sh`). It reads its role prompt
+and the review skill from `.claude/` there (`tools/coordinator/codex-judge-prompt.md`), so a
+change to either reaches the judges that rule on it. Rigger accepts that as part of rule 5's
+residual, because each of those judges reads the change in the diff it rules on. Moving those
+judges onto the default branch's copy is a change to `tools/coordinator/`, which rule 5 lets a
+maker make.
 
 The residual is the maker's own workspace. The hooks and the suite they run, the Claude Code
 configuration in `.claude/`, and the Codex declaration in `.codex/config.toml` are each read from
