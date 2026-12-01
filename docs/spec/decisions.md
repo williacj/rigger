@@ -1478,6 +1478,9 @@ ship, as the "self-hosting" check is and does not.
    - this repository's coordinator tooling, under `tools/coordinator/`, reads the pin as the verbs
      do.
 
+   The "self-hosting" check still reads the lists it rules by at the default branch's commit the
+   run reads at its start. Those lists never follow the pin.
+
    A reader added later reads the config in force, as these do. A test reading the file in its own
    checkout is no reader, because it acts on nothing running.
 3. A reader refuses, naming why, where any of these holds:
@@ -1509,8 +1512,8 @@ ship, as the "self-hosting" check is and does not.
 **Reversed by:**
 
 - **Rule 1:** a second setting that needs pinning apart from the config, such as a role's agent
-  file, which shows one pin per file is the wrong grain; or a consumer other than this repository
-  asking to pin to a release rather than a commit.
+  file. That shows one pin per file is the wrong grain. Or a consumer other than this repository
+  asks to pin to a release rather than a commit.
 - **Rule 2:** a card the engine dispatched or merged under a pin the default branch had already
   moved, which the gate then refused for that reason. The engine would then read the pin at the
   default branch, as the gate does.
@@ -1522,6 +1525,14 @@ ship, as the "self-hosting" check is and does not.
   owner wanted running, and that the owner's marked move did not answer.
 - **Rule 6:** a maker's change to `rigger.config.mjs` reaching a reader before step 3 merged, or a
   reader that ignored the pin after it.
+
+### Deferred, and what returns it
+
+| Deferred | Returns when |
+|---|---|
+| Recording the change to `D35` rule 7, which then names the pin in the config's place (rule 6) | The owner sees the pull request rule 6's third step names opened, after its second step holds. |
+| Recording the change to `D36` rules 2, 4 and 5, which then name the config pin among the pins a release moves (rules 5 and 6) | The owner sees the pull request rule 6's third step names opened, after its second step holds. |
+| A release moving the config pin (rule 5) | The first published release whose tagged commit's release workflow moves the config pin, after rule 6's third step merges. |
 
 ### Notes
 
@@ -1582,6 +1593,11 @@ changes neither now. Step 3 records both changes, against whichever entries then
 Rule 2 names the coordinator's tooling because its sweep reads the checkout's config for `repo`
 and the topic rule (`tools/coordinator/sweep.mjs`). Left live, a merged config change would still
 reach running code in this repository.
+
+Rule 2 keeps the check's lists off the pin, because a pinned commit can predate the adoption. At
+such a commit `AGENTS.md` still lists the config rather than the pin. Lists read there would let a
+later pull request move the pin unmarked, which is the change the pin exists to guard. The lists
+are what the owner marks, so they come from the default branch as today.
 
 Rule 6 orders the adoption so that no reader runs the live config after the marker stops guarding
 it. Step 3's pull request changes `AGENTS.md`, so it merges only with the owner's marker (`D35`

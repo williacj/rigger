@@ -935,9 +935,9 @@ This repository's `self-hosting` check is its own and does not ship. Its script 
 in a value of its own (`D35` rule 6). An inline step fetches the tree at that commit, and the
 check runs from that tree with no install. It never runs from the default branch's tree, nor from
 the pull request's head. It takes the gate script's card resolution, mapping and config read from
-that tree, the read of the config pin included. It reads the lists at the default-branch commit it
-read the config at, or the pin where one is present, and reaches the forge through L0's read side
-alone.
+that tree, the read of the config pin included. It reads the lists at the default-branch commit the
+run reads at its start, whether or not that commit holds a config pin, and reaches the forge
+through L0's read side alone. The lists never follow the pin (`D38` rule 2).
 
 The check's code and the lists it reads therefore come from different commits. Where the lists
 take a form the pinned code cannot read, the check refuses, naming why. A pull request that
