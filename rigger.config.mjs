@@ -71,6 +71,13 @@ export default {
       judges: [{ role: 'reviewer', provider: { claude: 'codex', codex: 'claude' } }],
       provisioning: ['npm-ci', 'vhs'],
     },
+    // A release's promotion card: the owner is its only judge, and `D35` rule 5 never dispatches
+    // its maker (`D36` rule 6).
+    promotion: {
+      select: { labels: ['type:promotion'] },
+      maker: 'engineer',
+      judges: ['owner'],
+    },
   },
   // A card carrying this label is an epic: no kind selects it, whatever else it carries, so Rigger
   // never pulls it (`R-SCHED-11`). No kind may select this label itself.

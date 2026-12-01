@@ -1,0 +1,7 @@
+#!/bin/bash
+# ABOUTME: Renders the spike's Temporal configuration from its template on the mini; prints no secret.
+set -eu
+D="$(cd "$(dirname "$0")/.." && pwd)"
+umask 077
+sed -e "s|@D@|$D|g" -e "s|@PW@|$(cat $D/secrets/temporal.pw)|g" $D/temporal/config.yaml.tmpl > $D/temporal/config.yaml
+echo "rendered config.yaml ($(wc -l < $D/temporal/config.yaml) lines)"

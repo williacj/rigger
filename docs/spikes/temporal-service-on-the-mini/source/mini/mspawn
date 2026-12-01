@@ -1,0 +1,11 @@
+#!/bin/bash
+# ABOUTME: Starts one long-running process on the mini in the background, detached from the SSH session, keeps its pid
+# and start time in run/<name>.proc, and prints its process-record line. Usage: mspawn <name> '<command>'
+D="$(cd "$(dirname "$0")/.." && pwd)"
+name=$1 cmd=$2
+nohup /bin/bash -c "exec $cmd" >> $D/logs/$name.log 2>&1 < /dev/null &
+pid=$!
+st=$(TZ=UTC ps -o lstart= -p $pid); ppid=$(ps -o ppid= -p $pid | tr -d ' ')
+start=$(TZ=UTC date -j -f '%a %b %d %T %Y' "$st" +%FT%TZ)
+printf '%s\t%s\n' $pid $start > $D/run/$name.proc
+printf 'PROCREC\tmini\t%s\t%s\t%s\tstart\t%s\t%s\n' $pid "$ppid" "$start" "$name" "$($D/bin/utcnow)"

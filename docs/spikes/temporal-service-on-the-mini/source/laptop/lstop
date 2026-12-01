@@ -1,0 +1,13 @@
+#!/bin/bash
+# ABOUTME: Stops the latest recorded laptop process of one name: checks its pid and start time against the process
+# record, sends TERM, waits for exit, and records the exit. Usage: lstop <name>
+S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+name=$1
+line=$(awk -F'\t' -v n="$name" '$1=="laptop" && $5=="start" && $6==n && $4 !~ /\./ {l=$2 "\t" $4} END{print l}' $S/process-record.tsv)
+pid=$(echo "$line" | cut -f1); start=$(echo "$line" | cut -f2)
+[ -n "$pid" ] || { echo "no recorded $name"; exit 1; }
+$S/mini/bin/sigpid "$pid" "$start" TERM || exit $?
+for i in $(seq 1 100); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+kill -0 "$pid" 2>/dev/null && { echo "$name $pid still alive"; exit 1; }
+t=$($S/bin/utcnow); echo "$name pid $pid exited by $t"
+printf 'PROCREC\tlaptop\t%s\t-\t%s\texit\t%s exited (seen gone)\t%s\n' "$pid" "$start" "$name" "$t"

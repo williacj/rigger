@@ -1,0 +1,654 @@
+ABOUTME: Card #1463 masked captures for command-record entries 0000 to 0099, bundled losslessly: each section is one
+original capture file, under a header line giving its name, byte count and sha256, followed by exactly those bytes.
+===== FILE 0002-laptop-dl-temporal.txt bytes=339 sha256=c4649fd92db7a4a5f9046fe615ddc95a02f6e4b4207669d791488285a8b7e4b2 =====
+ABOUTME: Card #1463 capture 0002-laptop-dl-temporal.txt: the masked output of command-record entry 0002.
+temporal_1.30.9_darwin_arm64.tar.gz: OK
+4f996e9afcecca2ebcddd7a2f99ac80d76c9a6e07b2035b79bfa6351ff808201  src.tar.gz
+temporal_1.31.5_darwin_arm64.tar.gz: OK
+fe617f45fc0269db91f894142982e3504ec634cff548c12dc77b55a40da79c7c  src.tar.gz
+===== FILE 0003-laptop-dl-cli.txt bytes=198 sha256=b5fc593dea2678efc0652449dd89f135054834dad329c4506146bd70836a2ba2 =====
+ABOUTME: Card #1463 capture 0003-laptop-dl-cli.txt: the masked output of command-record entry 0003.
+checksums.txt
+temporal_cli_1.10.1_darwin_arm64.tar.gz
+temporal_cli_1.10.1_darwin_arm64.tar.gz: OK
+===== FILE 0004-laptop-tar-list.txt bytes=2398 sha256=9af27e3abe1e78988e3f0479cdaece499fe5d65ecca2cae9907f153b2b77d2e0 =====
+ABOUTME: Card #1463 capture 0004-laptop-tar-list.txt: the masked output of command-record entry 0004.
+== 1.30.9
+config/development-cass-archival.yaml
+config/development-cass-es-custom.yaml
+config/development-cass-es-dual.yaml
+config/development-cass-es-fi.yaml
+config/development-cass-es.yaml
+config/development-cass-s3.yaml
+config/development-cluster-a.yaml
+config/development-cluster-b.yaml
+config/development-cluster-c.yaml
+config/development-mysql-es.yaml
+config/development-mysql8.yaml
+config/development-postgres-es.yaml
+config/development-postgres12.yaml
+config/development-sqlite-file.yaml
+config/development-sqlite.yaml
+config/development.yaml
+config/docker.yaml
+config/dynamicconfig/README.md
+config/dynamicconfig/development-cass.yaml
+config/dynamicconfig/development-sql.yaml
+config/dynamicconfig/development-xdc.yaml
+config/dynamicconfig/docker.yaml
+temporal-server
+temporal-cassandra-tool
+temporal-sql-tool
+temporal-elasticsearch-tool
+tdbg
+v1.30.9/src/schema/postgresql/v12/temporal/versioned: v1.0 v1.1 v1.10 v1.11 v1.12 v1.13 v1.14 v1.15 v1.16 v1.17 v1.18 v1.2 v1.3 v1.4 v1.5 v1.6 v1.7 v1.8 v1.9  v1.30.9/src/schema/postgresql/v12/visibility/versioned: v1.0 v1.1 v1.10 v1.11 v1.12 v1.13 v1.2 v1.3 v1.4 v1.5 v1.6 v1.7 v1.8 v1.9 
+== 1.31.5
+config/development-cass-archival.yaml
+config/development-cass-es-custom.yaml
+config/development-cass-es-dual.yaml
+config/development-cass-es-fi.yaml
+config/development-cass-es.yaml
+config/development-cass-s3.yaml
+config/development-cluster-a.yaml
+config/development-cluster-b.yaml
+config/development-cluster-c.yaml
+config/development-mysql-es.yaml
+config/development-mysql8.yaml
+config/development-postgres-es.yaml
+config/development-postgres12.yaml
+config/development-sqlite-file.yaml
+config/development-sqlite.yaml
+config/development.yaml
+config/docker.yaml
+config/dynamicconfig/README.md
+config/dynamicconfig/development-cass.yaml
+config/dynamicconfig/development-sql.yaml
+config/dynamicconfig/development-xdc.yaml
+config/dynamicconfig/docker.yaml
+temporal-server
+temporal-cassandra-tool
+temporal-sql-tool
+temporal-elasticsearch-tool
+tdbg
+v1.31.5/src/schema/postgresql/v12/temporal/versioned: v1.0 v1.1 v1.10 v1.11 v1.12 v1.13 v1.14 v1.15 v1.16 v1.17 v1.18 v1.19 v1.2 v1.3 v1.4 v1.5 v1.6 v1.7 v1.8 v1.9  v1.31.5/src/schema/postgresql/v12/visibility/versioned: v1.0 v1.1 v1.10 v1.11 v1.12 v1.13 v1.14 v1.2 v1.3 v1.4 v1.5 v1.6 v1.7 v1.8 v1.9 
+===== FILE 0005-laptop-npm-view.txt bytes=235 sha256=5d999262da1eaebb86c89e90d0fe38394448b775b9b39b1ea5a965cb08761152 =====
+ABOUTME: Card #1463 capture 0005-laptop-npm-view.txt: the masked output of command-record entry 0005.
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+===== FILE 0006-laptop-npm-view2.txt bytes=189 sha256=67fad38a433edc9538ed461ab26a84e7fd3a34be1a11db09d4aa9dc07424ceec =====
+ABOUTME: Card #1463 capture 0006-laptop-npm-view2.txt: the masked output of command-record entry 0006.
+1.27.0
+  "1.26.0": "2026-11-17T01:56:56.982Z",
+  "1.27.0": "2026-11-25T08:24:12.370Z"
+===== FILE 0007-laptop-npm-install.txt bytes=539 sha256=88e88b0be8de27242896c97bef14bcde9eca0ea75a70762fff8c8fd5592b0265 =====
+ABOUTME: Card #1463 capture 0007-laptop-npm-install.txt: the masked output of command-record entry 0007.
+npm warn install-scripts   @swc/core@1.16.22 (postinstall: node postinstall.js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+@temporalio/activity@1.26.0
+@temporalio/client@1.26.0
+@temporalio/common@1.26.0
+@temporalio/core-bridge@1.26.0
+@temporalio/nexus@1.26.0
+@temporalio/proto@1.26.0
+@temporalio/worker@1.26.0
+@temporalio/workflow@1.26.0
+===== FILE 0008-laptop-npm-undo.txt bytes=132 sha256=da78d3828d3d4a3c3c248cab7fc6c4eebb89d41215babf286845be3a14fbda85 =====
+ABOUTME: Card #1463 capture 0008-laptop-npm-undo.txt: the masked output of command-record entry 0008.
+app:
+package.json
+
+npm-cache:
+===== FILE 0009-laptop-src-flags.txt bytes=1260 sha256=78291f64f66f4bdbbc6f6976277a92c03c51fa3358e7b0e73ef6e5951f8c0c6e =====
+ABOUTME: Card #1463 capture 0009-laptop-src-flags.txt: the masked output of command-record entry 0009.
+42:			Name:    "root",
+49:			Name:    "config",
+56:			Name:    "env",
+63:			Name:    "zone",
+69:			Name:    "config-file",
+74:			Name:    "allow-no-auth",
+82:			Name:      "validate-dynamic-config",
+109:			Name:      "render-config",
+126:			Name:      "start",
+131:					Name:    "services",
+137:					Name:    "service",
+149:		// TLS, use the SystemWorker field. (Frontend.Client is accepted for backwards
+152:		// SystemWorker controls TLS setting for System Workers connecting to Frontend.
+153:		SystemWorker WorkerTLS `yaml:"systemWorker"`
+183:		// This value is ignored if `requireClientAuth` is not enabled. Cannot specify both ClientCAFiles and ClientCAData
+184:		ClientCAFiles []string `yaml:"clientCaFiles"`
+193:		RequireClientAuth bool `yaml:"requireClientAuth"`
+201:		ServerName string `yaml:"serverName"`
+209:		// You cannot specify both RootCAFiles and RootCAData
+210:		RootCAFiles []string `yaml:"rootCaFiles"`
+213:		// You cannot specify both RootCAFiles and RootCAData
+537:	// 3. Connect to an explicit endpoint using the SystemWorker (falling back to Frontend) TLS
+687:	return len(r.Client.RootCAFiles) > 0 || len(r.Client.RootCAData) > 0 ||
+===== FILE 0011-laptop-dl-pg.txt bytes=265 sha256=f3ab5d899b6fc5d30025690beee961d184485b20d69069409226b04ab0609e99 =====
+ABOUTME: Card #1463 capture 0011-laptop-dl-pg.txt: the masked output of command-record entry 0011.
+9d5cd8633043b75740d5d59749c6b7365e6aeb53c47098b1a5e80bb18f87881a  postgresql-16.16.tar.bz2
+postgresql-16.16.tar.bz2: OK
+last-modified: Mon, 09 Nov 2026 20:28:28 GMT
+===== FILE 0012-laptop-docs-persist.txt bytes=411 sha256=e867bed85db4d68a12a0bccd552a5c7c08de237c79090a8437c7fa44062e4d0d =====
+ABOUTME: Card #1463 capture 0012-laptop-docs-persist.txt: the masked output of command-record entry 0012.
+Mon Nov 30 03:20:49 UTC 2026
+28: With Temporal Server version 1.20 and later, advanced Visibility features are available on SQL databases like MySQL (version 8.0.17 and later), PostgreSQL (version 12 and later), SQLite (v3.31.0 and later), and Elasticsearch. 
+34: PostgreSQL 13.18, 14.15, 15.10 and 16.6 
+===== FILE 0013-laptop-post-intent.txt bytes=262 sha256=5bb4947cdb870098984f2eb9bae50d4e560018599207d4b62dd7cb6918ee2bf0 =====
+ABOUTME: Card #1463 capture 0013-laptop-post-intent.txt: the masked output of command-record entry 0013.
+To get started with GitHub CLI, please run:  gh auth login
+Alternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.
+===== FILE 0014-laptop-post-intent.txt bytes=176 sha256=05a403d5728f993e26139df856ba0dfef802c8d82135d7e7b3e822290f7ea9e1 =====
+ABOUTME: Card #1463 capture 0014-laptop-post-intent.txt: the masked output of command-record entry 0014.
+https://github.com/williacj/rigger/issues/1463#issuecomment-7267824325
+===== FILE 0015-laptop-ci-check-dry.txt bytes=178 sha256=e627690468c8165199cf0f000baf86a2b4d89c3c4b4b0855ad739e8bd7ae692f =====
+ABOUTME: Card #1463 capture 0015-laptop-ci-check-dry.txt: the masked output of command-record entry 0015.
+active runs (any workflow): 2
+self-hosted jobs queued or in progress: 0
+===== FILE 0016-laptop-ci-labels.txt bytes=1008 sha256=0a11a1da5e120c7188077f052fa36737c419833f461e280cb1d8f76e29bc1073 =====
+ABOUTME: Card #1463 capture 0016-laptop-ci-labels.txt: the masked output of command-record entry 0016.
+46346561764 CI pull_request in_progress
+plan	completed	ubuntu-latest	<runner>
+full_host	in_progress	macos-latest	<runner>
+fast	in_progress	ubuntu-latest	<runner>
+macOS smoke (26)	in_progress	macos-latest	<runner>
+full_ordinary	in_progress	macos-latest	<runner>
+cancel_superseded	completed	ubuntu-latest	<runner>
+demo	completed	macos-latest	<runner>
+nightly	completed	self-hosted,macOS,ARM64	-
+host-record	completed	ubuntu-latest	-
+46346547818 CI push in_progress
+plan	completed	ubuntu-latest	<runner>
+fast	in_progress	ubuntu-latest	<runner>
+macOS smoke (26)	completed	macos-latest	-
+demo	completed	macos-latest	-
+nightly	completed	self-hosted,macOS,ARM64	-
+cancel_superseded	completed	ubuntu-latest	-
+host-record	completed	ubuntu-latest	-
+full_host	completed	macos-latest	-
+full_ordinary	completed	macos-latest	-
+46346561764	in_progress		2026-11-30T03:21:29Z
+46346547818	in_progress		2026-11-30T03:21:22Z
+===== FILE 0017-laptop-make-certs.txt bytes=330 sha256=222effc1669281f4ed789278569aeb0080aacf70c8a450433db39bde42ca4289 =====
+ABOUTME: Card #1463 capture 0017-laptop-make-certs.txt: the masked output of command-record entry 0017.
+ca SHA256 Fingerprint=<mac>:FB:
+server SHA256 Fingerprint=<mac>:19:
+client SHA256 Fingerprint=<mac>:1A:
+sysworker SHA256 Fingerprint=<mac>:96:
+rogue SHA256 Fingerprint=<mac>:FA:
+server.pem: OK
+client.pem: OK
+sysworker.pem: OK
+===== FILE 0018-laptop-npm-install2.txt bytes=356 sha256=6e2f6702b24b7ad6003fcd12758c33d2afd987c427e82cc483856849ae1d4eef =====
+ABOUTME: Card #1463 capture 0018-laptop-npm-install2.txt: the masked output of command-record entry 0018.
+
+added 145 packages in 9s
+@temporalio/activity@1.26.0
+@temporalio/client@1.26.0
+@temporalio/common@1.26.0
+@temporalio/core-bridge@1.26.0
+@temporalio/nexus@1.26.0
+@temporalio/proto@1.26.0
+@temporalio/worker@1.26.0
+@temporalio/workflow@1.26.0
+v26.13.0
+===== FILE 0019-laptop-cli-unpack.txt bytes=172 sha256=4d15ca181f19863dae1bf0dc5e1936406edf83c595321ef61d844a65aec29ccc =====
+ABOUTME: Card #1463 capture 0019-laptop-cli-unpack.txt: the masked output of command-record entry 0019.
+LICENSE
+temporal
+temporal version 1.10.1 (Server 1.32.2, UI 2.56.4)
+===== FILE 0020-laptop-bundle-test.txt bytes=257 sha256=b9172a76f4c734e829f86bcde431bf56b3c1455143057ddbe1a67f167a8497bd =====
+ABOUTME: Card #1463 capture 0020-laptop-bundle-test.txt: the masked output of command-record entry 0020.
+webpack 5.113.0 compiled successfully in 213 ms
+2026-11-30T03:27:08.472Z [INFO] Workflow bundle created { size: '1.72MB' }
+bundle bytes 1803375
+load ok
+===== FILE 0022-laptop-outside-before.txt bytes=357 sha256=b625272cf7cb77858ed0bda8003d74470f3eea0dee6ce8c92f218980f937885c =====
+ABOUTME: Card #1463 capture 0022-laptop-outside-before.txt: the masked output of command-record entry 0022.
+/Users/cjwilliams/Library/LaunchAgents: 0 matching
+/Library/LaunchDaemons: 0 matching
+/tmp: 0 matching
+/Users/cjwilliams/.config/temporalio: absent
+/Users/cjwilliams/.npm/_cacache: 0 matching
+/Users/cjwilliams/.temporalio: absent
+xdg dir in spike: 
+===== FILE 0023-laptop-outside-before2.txt bytes=560 sha256=321a7c921706ccea7e313f157ac5302312d31c5f71f18c534f26e2b0803c1b44 =====
+ABOUTME: Card #1463 capture 0023-laptop-outside-before2.txt: the masked output of command-record entry 0023.
+bin/outside-check: line 6: syntax error near unexpected token `)'
+bin/outside-check: line 6: `  if [ -e "$d" ]; then n=$(ls -A "$d" 2>/dev/null | grep -c -i -E "$pat"); m=$(find "$d" -maxdepth 1 -mindepth 1 -newermt "${SINCE:-2026-11-30 03:16:00 UTC}" 2>/dev/null | wc -l | tr -d " "); echo "$d: $n matching names, $m entries changed since ${SINCE:-2026-11-30 03:16:00 UTC}"| grep -c -i -E "$pat"); echo "$d: $n matching"; else echo "$d: absent"; fi'
+===== FILE 0024-laptop-outside-before3.txt bytes=646 sha256=7597b72546e8260babcff43f0a1226b281a3253265445e9f2c2e188c2bf7883f =====
+ABOUTME: Card #1463 capture 0024-laptop-outside-before3.txt: the masked output of command-record entry 0024.
+/Users/cjwilliams/Library/LaunchAgents: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
+/Library/LaunchDaemons: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
+/tmp: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
+/Users/cjwilliams/.config/temporalio: absent
+/Users/cjwilliams/.npm: 0 matching names, 1 entries changed since 2026-11-30 03:16:00 UTC
+/Users/cjwilliams/.temporalio: absent
+/Users/cjwilliams/.pgpass: absent
+/Users/cjwilliams/.psql_history: absent
+spike xdg dir holds: 
+===== FILE 0025-laptop-npm-changed.txt bytes=125 sha256=1aaccf0e214f507a09ce157fc31a966046cd5d05ae122db9da74999eb5b534cb =====
+ABOUTME: Card #1463 capture 0025-laptop-npm-changed.txt: the masked output of command-record entry 0025.
+1
+       0
+      12
+===== FILE 0026-laptop-npm-logs-own.txt bytes=160 sha256=c296d3ae680a835fea4e6669827540737f89becb1d5bbd465195d65f31b7cd28 =====
+ABOUTME: Card #1463 capture 0026-laptop-npm-logs-own.txt: the masked output of command-record entry 0026.
+       2
+_cacache
+_logs
+_update-notifier-last-checked
+===== FILE 0027-laptop-docs-upgrade.txt bytes=815 sha256=575f3cf33853890b567c99f7c66290f09ab481e67a8b6f4888eb951a79b71698 =====
+ABOUTME: Card #1463 capture 0027-laptop-docs-upgrade.txt: the masked output of command-record entry 0027.
+Mon Nov 30 03:33:12 UTC 2026
+18: Upgrade one minor version at a time: 
+30: Before you start, read the release notes for every version on your
+47:order. Run it on every upgrade, before you roll out the binary. 
+116: Roll back one minor version at a time. Compatibility holds between adjacent minor versions. 
+132:progress. Tags: Temporal Service Self-hosting View this page on GitHub Was this page helpful? Previous Custom Search Attributes Next Archival How to upgrade the Temporal Server version Plan your upgrade path Before you upgrade Run the upgrade Upgrade Cassandra schema Upgrade Elasticsearch schema Upgrade PostgreSQL or MySQL schema PostgreSQL MySQL Verify the upgrade Roll back an upgrade Upgrade
+===== FILE 0029-laptop-ci-window-start.txt bytes=281 sha256=4c80379490f964645fc1e3a58c6d88f52bec749206191902caa9f1defa19fbfc =====
+ABOUTME: Card #1463 capture 0029-laptop-ci-window-start.txt: the masked output of command-record entry 0029.
+run 46423857334	141865790263	nightly	in_progress	2026-11-30T12:59:27Z	2026-11-30T12:59:28Z	<runner>
+active runs (any workflow): 1
+self-hosted jobs queued or in progress: 1
+===== FILE 0031-laptop-ci-window-start.txt bytes=181 sha256=ac196d60b5c1f1777f59d36c1d2c977cfe3c3e259a44c24c32115f94034a91fa =====
+ABOUTME: Card #1463 capture 0031-laptop-ci-window-start.txt: the masked output of command-record entry 0031.
+active runs (any workflow): 0
+self-hosted jobs queued or in progress: 0
+===== FILE 0033-mini-mkdir.txt bytes=106 sha256=797fad9b9789dc3254bbf3d44013f5fd12ce0d02b2c5468ce2fcaf3afb7488c7 =====
+ABOUTME: Card #1463 capture 0033-mini-mkdir.txt: the masked output of command-record entry 0033.
+      14
+===== FILE 0034-laptop-scp-files.txt bytes=103 sha256=698af4b1e11d8f1858fbc81c03ab170464a5e9dbfe8b4359371a5f12ec9a6077 =====
+ABOUTME: Card #1463 capture 0034-laptop-scp-files.txt: the masked output of command-record entry 0034.
+===== FILE 0035-laptop-scp-dl.txt bytes=100 sha256=ef5d3c0a0686bb5c150898a06cb91a53de735912c4c8019c0f3f9608c95eb8d2 =====
+ABOUTME: Card #1463 capture 0035-laptop-scp-dl.txt: the masked output of command-record entry 0035.
+===== FILE 0040-laptop-ci-resume.txt bytes=175 sha256=cbd0cf3edbe23d27ef34e7155a2d286db63ab520ff0173761df2eb4ab92549a4 =====
+ABOUTME: Card #1463 capture 0040-laptop-ci-resume.txt: the masked output of command-record entry 0040.
+active runs (any workflow): 0
+self-hosted jobs queued or in progress: 0
+===== FILE 0041-laptop-scp-mask-fix.txt bytes=106 sha256=379330d72a042516aeb491043c64bf10a089f82d11cfa5b777b7dd2a898ee938 =====
+ABOUTME: Card #1463 capture 0041-laptop-scp-mask-fix.txt: the masked output of command-record entry 0041.
+===== FILE 0042-mini-mask-test2.txt bytes=280 sha256=f5d45f330d48ababe833886fec05d480edf52b36db22ca1050b38569c24a769f =====
+ABOUTME: Card #1463 capture 0042-mini-mask-test2.txt: the masked output of command-record entry 0042.
+home=<mini-home> user=<mini-user>
+leftover mask mspawn outside-check pg-init pg-start pg-stop pg-wait proc-stop render run-temporal.sh secrets-init sigpid state svc-start utcnow 
+===== FILE 0043-mini-state-build.txt bytes=219 sha256=d766d7f54da0848121795da5f8760d2d69120adc89ee050fbc1b3a3db60678e8 =====
+ABOUTME: Card #1463 capture 0043-mini-state-build.txt: the masked output of command-record entry 0043.
+STATE	2026-11-30T16:56:40.620Z	load1=1.68	loadavg={ 1.68 1.68 1.67 }	uptime_raw=1652798.824	realtime=1796057800.623
+===== FILE 0044-mini-pg-build.txt bytes=652 sha256=2bd33b3e97cffa8e1022f4fe89d714fce38e9d1f33f585441b6257b58e5cc41e =====
+ABOUTME: Card #1463 capture 0044-mini-pg-build.txt: the masked output of command-record entry 0044.
+==> ../configure.log <==
+config.status: linking src/include/port/darwin.h to src/include/pg_config_os.h
+config.status: linking src/makefiles/Makefile.darwin to src/Makefile.port
+
+==> ../make.log <==
+/Library/Developer/CommandLineTools/usr/bin/make -C test/perl all
+make[2]: Nothing to be done for `all'.
+
+==> ../install.log <==
+/usr/bin/install -c -m 755 ./install-sh '<mini-home>/1463-spike-engineer/pg/lib/postgresql/pgxs/config/install-sh'
+/usr/bin/install -c -m 755 ./missing '<mini-home>/1463-spike-engineer/pg/lib/postgresql/pgxs/config/missing'
+===== FILE 0045-mini-pg-version.txt bytes=214 sha256=6c01b19dca99d33d718cb6b55e9544dee7a0639d2c6ef74f93a3386b8dd8c4b9 =====
+ABOUTME: Card #1463 capture 0045-mini-pg-version.txt: the masked output of command-record entry 0045.
+postgres (PostgreSQL) 16.16
+psql (PostgreSQL) 16.16
+pg_dump (PostgreSQL) 16.16
+pg_basebackup (PostgreSQL) 16.16
+===== FILE 0046-mini-temporal-unpack.txt bytes=238 sha256=f39723b29411a8a2122c6bc6cf51a019fdcfa245720d195987384dd533782ddf =====
+ABOUTME: Card #1463 capture 0046-mini-temporal-unpack.txt: the masked output of command-record entry 0046.
+temporal version 1.30.9
+v1.18
+v1.13
+temporal version 1.31.5
+v1.19
+v1.14
+v1.30.9
+temporal version 1.10.1 (Server 1.32.2, UI 2.56.4)
+===== FILE 0047-mini-secrets.txt bytes=208 sha256=c51adc9ac2d06146aaaacaad9eb844a07534ba2c928070233ad924509bc9154e =====
+ABOUTME: Card #1463 capture 0047-mini-secrets.txt: the masked output of command-record entry 0047.
+-rw------- 49 admin.pw
+-rw------- 372 pgpass
+-rw------- 49 temporal.pw
+rendered config.yaml (     107 lines)
+===== FILE 0048-mini-pg-init.txt bytes=781 sha256=f697895be1796c03f5bb641c561a6dbb58acf2405e312a2b8c0d15f7d89f17f4 =====
+ABOUTME: Card #1463 capture 0048-mini-pg-init.txt: the masked output of command-record entry 0048.
+creating directory <mini-home>/1463-spike-engineer/data/A ... ok
+creating subdirectories ... ok
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+local   all             all                                     scram-sha-256
+host    all             all             127.0.0.1/32            scram-sha-256
+host    all             all             ::1/128                 scram-sha-256
+local   replication     all                                     scram-sha-256
+host    replication     all             127.0.0.1/32            scram-sha-256
+host    replication     all             ::1/128                 scram-sha-256
+A
+===== FILE 0049-mini-pg-first-start.txt bytes=462 sha256=4e53d195e5ac4bb612b502971c9005bb0faa93c24364904ca3a5c4c3a06a4049 =====
+ABOUTME: Card #1463 capture 0049-mini-pg-first-start.txt: the masked output of command-record entry 0049.
+2026-11-30T16:57:42.099Z pg_ctl start on data/current -> A
+waiting for server to start.... done
+server started
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	96200	1	2026-11-30T16:57:42Z	start	postgres (postmaster, data A)	2026-11-30T16:57:42.398Z
+postmaster children now: 5
+pg ready at 2026-11-30T16:57:42.672Z after 1 tries
+===== FILE 0050-mini-pg-role.txt bytes=131 sha256=121065400d1aa18ba6e8b11154b83ee95770eaf666f5c191187f3d152135ce5e =====
+ABOUTME: Card #1463 capture 0050-mini-pg-role.txt: the masked output of command-record entry 0050.
+spikeadmin|t|t|t
+temporal|t|t|f
+===== FILE 0052-laptop-scp-run-temporal.txt bytes=110 sha256=e15a5143b6e4889074771481ee43ec8b9ae640a2145d8f5dcc4426f11ca736f2 =====
+ABOUTME: Card #1463 capture 0052-laptop-scp-run-temporal.txt: the masked output of command-record entry 0052.
+===== FILE 0053-mini-contrib-btree-gin.txt bytes=303 sha256=a8397501a4e1bc5347d78fa8ca447c2f253283e314afb62713d256de02457679 =====
+ABOUTME: Card #1463 capture 0053-mini-contrib-btree-gin.txt: the masked output of command-record entry 0053.
+/usr/bin/install -c -m 644 ./btree_gin--1.0.sql ./btree_gin--1.0--1.1.sql ./btree_gin--1.1--1.2.sql ./btree_gin--1.2--1.3.sql  '<mini-home>/1463-spike-engineer/pg/share/postgresql/extension/'
+5
+===== FILE 0054-mini-schema-visibility-retry.txt bytes=666 sha256=10e7b4dfb7845a0937b042b483bf661cde7efeea38d817ca61298da68d0023dc =====
+ABOUTME: Card #1463 capture 0054-mini-schema-visibility-retry.txt: the masked output of command-record entry 0054.
+2026-11-30T16:57:59.958Z	[35mDEBUG[0m	Schema updated from 1.10 to 1.11	{"logging-call-at": "/home/runner/work/temporal/temporal/tools/common/schema/updatetask.go:125"}
+2026-11-30T16:57:59.959Z	[35mDEBUG[0m	Schema updated from 1.11 to 1.12	{"logging-call-at": "/home/runner/work/temporal/temporal/tools/common/schema/updatetask.go:125"}
+2026-11-30T16:57:59.983Z	[35mDEBUG[0m	Schema updated from 1.12 to 1.13	{"logging-call-at": "/home/runner/work/temporal/temporal/tools/common/schema/updatetask.go:125"}
+temporal: 1.18
+temporal_visibility: 1.13
+===== FILE 0055-mini-svc-first-start.txt bytes=358 sha256=94f4938ae8f1e71a9654ee4b1d4517f56286f60acc21b25288d991044bba832a =====
+ABOUTME: Card #1463 capture 0055-mini-svc-first-start.txt: the masked output of command-record entry 0055.
+2026-11-30T16:58:03.399Z starting Service v1.30.9
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	96423	96419	2026-11-30T16:58:03Z	start	temporal	2026-11-30T16:58:03.507Z
+/bin/bash: line 0: kill: (96423) - No such process
+===== FILE 0056-mini-svc-log1.txt bytes=3100 sha256=c73ac7b673b22e6d90b17a8c92a177dfff0b6eb2da604535ce6ab8852f7d80ff =====
+ABOUTME: Card #1463 capture 0056-mini-svc-log1.txt: the masked output of command-record entry 0056.
+ome/runner/work/temporal/temporal/cmd/server/main.go:233\ngithub.com/urfave/cli/v2.(*Command).Run\n\t/home/runner/go/pkg/mod/github.com/urfave/cli/v2@v2.27.5/command.go:276\ngithub.com/urfave/cli/v2.(*Command).Run\n\t/home/runner/go/pkg/mod/github.com/urfave/cli/v2@v2.27.5/command.go:269\ngithub.com/urfave/cli/v2.(*App).RunContext\n\t/home/runner/go/pkg/mod/github.com/urfave/cli/v2@v2.27.5/app.go:333\ngithub.com/urfave/cli/v2.(*App).Run\n\t/home/runner/go/pkg/mod/github.com/urfave/cli/v2@v2.27.5/app.go:307\nmain.main\n\t/home/runner/work/temporal/temporal/cmd/server/main.go:30\nruntime.main\n\t/opt/hostedtoolcache/go/1.26.10/x64/src/runtime/proc.go:290"}
+Unable to create server. Error: could not build arguments for function "go.temporal.io/server/temporal".ServerLifetimeHooks (/home/runner/work/temporal/temporal/temporal/fx.go:880): failed to build *temporal.ServerImpl: could not build arguments for function "go.temporal.io/server/temporal".NewServerFxImpl (/home/runner/work/temporal/temporal/temporal/server_impl.go:54): could not build value group *temporal.ServicesMetadata[group="services"]: received non-nil error from function "go.temporal.io/server/temporal".HistoryServiceProvider (/home/runner/work/temporal/temporal/temporal/fx.go:474): could not build arguments for function "go.temporal.io/server/chasm/lib/scheduler".Register (/home/runner/work/temporal/temporal/chasm/lib/scheduler/fx.go:10): failed to build *scheduler.Library: could not build arguments for function "go.temporal.io/server/chasm/lib/scheduler".NewLibrary (/home/runner/work/temporal/temporal/chasm/lib/scheduler/library.go:23): failed to build *scheduler.InvokerExecuteTaskExecutor: could not build arguments for function "go.temporal.io/server/chasm/lib/scheduler".NewInvokerExecuteTaskExecutor (/home/runner/work/temporal/temporal/chasm/lib/scheduler/invoker_tasks.go:95): failed to build resource.HistoryClient: could not build arguments for function "go.temporal.io/server/common/resource".HistoryClientProvider (/home/runner/work/temporal/temporal/common/resource/fx.go:305): failed to build resource.HistoryRawClient: could not build arguments for function "go.temporal.io/server/common/resource".HistoryRawClientProvider (/home/runner/work/temporal/temporal/common/resource/fx.go:301): failed to build client.Bean: could not build arguments for function "go.temporal.io/server/common/resource".ClientBeanProvider (/home/runner/work/temporal/temporal/common/resource/fx.go:259): failed to build client.Factory: could not build arguments for function "go.temporal.io/server/common/resource".ClientFactoryProvider (/home/runner/work/temporal/temporal/common/resource/fx.go:236): failed to build common.RPCFactory: received non-nil error from function "go.temporal.io/server/common/resource".RPCFactoryProvider (/home/runner/work/temporal/temporal/common/resource/fx.go:389): unable to load TLS configuration: failed to load client ca: loading tls certificate failed: x509: invalid ECDSA parameters.
+===== FILE 0057-laptop-make-certs2.txt bytes=401 sha256=6bef78d0c8e3101bbf33bf7fa2a72c623c0da52fc5b323470af9ec1b595fdd72 =====
+ABOUTME: Card #1463 capture 0057-laptop-make-certs2.txt: the masked output of command-record entry 0057.
+ca:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+server:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+client:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+sysworker:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+rogue:  ASN1 OID: prime256v1  NIST CURVE: P-256 
+server.pem: OK
+client.pem: OK
+sysworker.pem: OK
+===== FILE 0058-laptop-scp-certs2.txt bytes=104 sha256=aa34c1ed9d7cf5cd26034d3335a58b086260537afe80f7bb6f322523ca01b143 =====
+ABOUTME: Card #1463 capture 0058-laptop-scp-certs2.txt: the masked output of command-record entry 0058.
+===== FILE 0059-mini-svc-start2.txt bytes=1250 sha256=38af76f6948a61e444c5de9d07b70ecd0374438ea1b9f982b176f22023a37f40 =====
+ABOUTME: Card #1463 capture 0059-mini-svc-start2.txt: the masked output of command-record entry 0059.
+2026-11-30T16:58:34.549Z starting Service v1.30.9
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	96495	96490	2026-11-30T16:58:34Z	start	temporal	2026-11-30T16:58:34.573Z
+Service pid 96495 alive 15 s after start
+270
+{"level":"error","ts":"2026-11-30T16:58:34.713Z","msg":"Queue reader unable to retrieve tasks","shard-id":2,"address":"127.0.0.1:17234","component":"timer-queue-processor","queue-reader-id":0,"error":"shard status unknown","logging-call-at":"/home/runner/work/temporal/temporal/service/history/queues
+{"level":"error","ts":"2026-11-30T16:58:34.713Z","msg":"Queue reader unable to retrieve tasks","shard-id":2,"address":"127.0.0.1:17234","component":"transfer-queue-processor","queue-reader-id":0,"error":"shard status unknown","logging-call-at":"/home/runner/work/temporal/temporal/service/history/que
+{"level":"error","ts":"2026-11-30T16:58:34.713Z","msg":"Queue reader unable to retrieve tasks","shard-id":2,"address":"127.0.0.1:17234","component":"outbound-queue-processor","queue-reader-id":0,"error":"shard status unknown","logging-call-at":"/home/runner/work/temporal/temporal/service/history/que
+===== FILE 0060-laptop-tunnel.txt bytes=250 sha256=bbcfd44e85feae803b91094f1824590704a0ce36f244837512f6293873777524 =====
+ABOUTME: Card #1463 capture 0060-laptop-tunnel.txt: the masked output of command-record entry 0060.
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	laptop	18567	18547	2026-11-30T16:58:54Z	start	tunnel	2026-11-30T16:58:54.501Z
+===== FILE 0061-laptop-tunnel2.txt bytes=187 sha256=5717af077ec5a0f1e8041140c2dcf12be08b9c1d387923b1e831a3cbcccd753b =====
+ABOUTME: Card #1463 capture 0061-laptop-tunnel2.txt: the masked output of command-record entry 0061.
+PROCREC	laptop	88590	88588	2026-11-30T17:02:23Z	start	tunnel	2026-11-30T17:02:23.796Z
+===== FILE 0062-laptop-namespace.txt bytes=1427 sha256=60941859c5bcf3a08958bbfb5239473e7ee140624a4f369e95d0a0c77cad78d8 =====
+ABOUTME: Card #1463 capture 0062-laptop-namespace.txt: the masked output of command-record entry 0062.
+Error: failed connecting to Temporal server at 127.0.0.1:17233: connection error: desc = "transport: authentication handshake failed: read tcp 127.0.0.1:49983->127.0.0.1:17233: read: connection reset by peer"
+  Namespace: spike-1463
+  TLS: true
+
+  Connection checks for 127.0.0.1:17233
+    - DNS lookup skipped: address uses an IP literal
+    ✓ TCP connection established
+    ✗ TLS handshake failed: read tcp 127.0.0.1:49984->127.0.0.1:17233: read: connection reset by peer
+    ? gRPC failure was not classified: connection error: desc = "transport: authentication handshake failed: read tcp 127.0.0.1:49983->127.0.0.1:17233: read: connection reset by peer"
+Error: failed connecting to Temporal server at 127.0.0.1:17233: connection error: desc = "transport: authentication handshake failed: read tcp 127.0.0.1:49995->127.0.0.1:17233: read: connection reset by peer"
+  Namespace: spike-1463
+  TLS: true
+
+  Connection checks for 127.0.0.1:17233
+    - DNS lookup skipped: address uses an IP literal
+    ✓ TCP connection established
+    ✗ TLS handshake failed: read tcp 127.0.0.1:49996->127.0.0.1:17233: read: connection reset by peer
+    ? gRPC failure was not classified: connection error: desc = "transport: authentication handshake failed: read tcp 127.0.0.1:49995->127.0.0.1:17233: read: connection reset by peer"
+===== FILE 0063-mini-svc-check.txt bytes=572 sha256=4bd1b52f37bbd488609d7813c2ab84c592dae6c4b86a129551f99172172d5721 =====
+ABOUTME: Card #1463 capture 0063-mini-svc-check.txt: the masked output of command-record entry 0063.
+/bin/bash: line 0: kill: (96495) - No such process
+Service 96495 gone
+sync.(*Once).doSlow\n\t/opt/hostedtoolcache/go/1.26.10/x64/src/sync/once.go:78\nsync.(*Once).Do\n\t/opt/hostedtoolcache/go/1.26.10/x64/src/sync/once.go:69\ngo.temporal.io/server/common/sdk.(*clientFactory).GetSystemClient\n\t/home/runner/work/temporal/temporal/common/sdk/factory.go:92\ngo.temporal.io/server/service/worker/scanner.(*Scanner).Start\n\t/home/runner/work/temporal/temporal/service/work
+===== FILE 0064-mini-svc-log2.txt bytes=1502 sha256=f61b765158397cd8f4f6bf2551d7b23f77ba9dd1aa5675590beb1a8cd18c0ee5 =====
+ABOUTME: Card #1463 capture 0064-mini-svc-log2.txt: the masked output of command-record entry 0064.
+Unable to create server. Error: could not build arguments for function "go.temporal.io/server/temporal".ServerLifetimeHooks (/home/runner/work/temporal/temporal/temporal/fx.go:880): failed to build *temporal.ServerImpl: could not build arguments for function "go.temporal.io/server/temporal".NewServerFxImpl (/home/runner/work/temporal/temporal/temporal/server_impl.go:54): could not build value group *temporal.ServicesMetadata[group="services"]: received non-nil error from function "go.temporal.io/server/temporal".HistoryServiceProvider (/home/runner/work/temporal/temporal/temporal/fx.go:474): could not build arguments for function "go.temporal.io/server/chasm/lib/scheduler".Register (/home/ru
+{"level":"fatal","ts":"2026-11-30T16:59:34.689Z","msg":"error creating sdk client","service":"worker","error":"failed reaching server: connection error: desc = \"transport: authentication handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority (possibly because of \\\"x509: cannot verify signature: insecure algorithm ECDSA-SHA1\\\" while trying to verify candidate authority certificate \\\"<subject-ca>\\\")\"","logging-call-at":"/home/runner/work/temporal/temporal/common/sdk/factory.go:109","stacktrace":"go.temporal.io/server/common/log.(*zapLogger).Fatal\n\t/home/runner/work/temporal/temporal/common/log/zap_logger.go:175\ngo.temporal.io/server/comm
+===== FILE 0065-laptop-make-certs3.txt bytes=601 sha256=c8c4a8c97a2aa2f90a7fd40a1dc04a39ed0fdbe969a92b21346b110ce890c4e8 =====
+ABOUTME: Card #1463 capture 0065-laptop-make-certs3.txt: the masked output of command-record entry 0065.
+ca:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+server:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+client:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+sysworker:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+rogue:  ASN1 OID: prime256v1  NIST CURVE: P-256  Signature Algorithm: ecdsa-with-SHA256 
+server.pem: OK
+client.pem: OK
+sysworker.pem: OK
+===== FILE 0066-laptop-scp-certs3.txt bytes=104 sha256=59553b402d7c1f0f8a32578585ab59d6b40cec3c34f28c6da730f277a3fb9054 =====
+ABOUTME: Card #1463 capture 0066-laptop-scp-certs3.txt: the masked output of command-record entry 0066.
+===== FILE 0067-mini-svc-start3.txt bytes=646 sha256=b2b99391a848bcfa170148f5d5d95a8db450a106980c6b28216f6031db3e56cb =====
+ABOUTME: Card #1463 capture 0067-mini-svc-start3.txt: the masked output of command-record entry 0067.
+2026-11-30T17:02:57.966Z starting Service v1.30.9
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	96694	96689	2026-11-30T17:02:57Z	start	temporal	2026-11-30T17:02:57.991Z
+Service pid 96694 alive 75 s after start
+1
+{"level":"fatal","ts":"2026-11-30T16:59:34.689Z","msg":"error creating sdk client","service":"worker","error":"failed reaching server: connection error: desc = \"transport: authentication handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority (possibly bec
+===== FILE 0068-laptop-namespace2.txt bytes=209 sha256=b5c4b6cdad468ebfc5b5106c6a8f3eeba8bc0491c42c505c4ca5f3a57807042f =====
+ABOUTME: Card #1463 capture 0068-laptop-namespace2.txt: the masked output of command-record entry 0068.
+Namespace spike-1463 successfully registered.
+{"name":"spike-1463","state":"NAMESPACE_STATE_REGISTERED"}
+===== FILE 0069-laptop-probe.txt bytes=184 sha256=46f14c877821d7e7648bb0b225aa0dd001f2c4fcdc3a635dfe1e08cbd1f37da9 =====
+ABOUTME: Card #1463 capture 0069-laptop-probe.txt: the masked output of command-record entry 0069.
+PROCREC	laptop	81264	81257	2026-11-30T17:04:30Z	start	probe	2026-11-30T17:04:30.866Z
+===== FILE 0070-laptop-worker.txt bytes=186 sha256=bd744f2017cb5026656ad1a0f3174fd91e8c9a94fc2a2f449b2767d9a9ce59f7 =====
+ABOUTME: Card #1463 capture 0070-laptop-worker.txt: the masked output of command-record entry 0070.
+PROCREC	laptop	81397	81395	2026-11-30T17:04:30Z	start	worker	2026-11-30T17:04:31.268Z
+===== FILE 0071-laptop-refuse-laptop-nocert.txt bytes=309 sha256=fc19440e9db086c1fefe4a4aed360ac9b1be5b04b515c8321743ed8044b429bc =====
+ABOUTME: Card #1463 capture 0071-laptop-refuse-laptop-nocert.txt: the masked output of command-record entry 0071.
+    ✗ TLS handshake failed: server requires mTLS, no valid client certificate was provided
+
+  The server requires client certificates (mTLS). Configure both --tls-cert-path and --tls-key-path.
+===== FILE 0072-laptop-refuse-laptop-roguecert.txt bytes=312 sha256=8b8245dc525d32ed119af1f5a48176a02c4482cc935f08adbd419779de33ae3d =====
+ABOUTME: Card #1463 capture 0072-laptop-refuse-laptop-roguecert.txt: the masked output of command-record entry 0072.
+    ✗ TLS handshake failed: server requires mTLS, no valid client certificate was provided
+
+  The server requires client certificates (mTLS). Configure both --tls-cert-path and --tls-key-path.
+===== FILE 0073-laptop-refuse-laptop-plaintext.txt bytes=228 sha256=5d211e64793f4ef945712011c0681e6d1854457ade78fafbeb55d757b78e1092 =====
+ABOUTME: Card #1463 capture 0073-laptop-refuse-laptop-plaintext.txt: the masked output of command-record entry 0073.
+    ✗ server expects TLS, but the CLI is connecting without it
+
+  The server requires TLS. Retry with --tls.
+===== FILE 0074-laptop-accept-laptop-cert.txt bytes=120 sha256=d27f44d1a03472b5f301ee9902160b1a910330cce530e263f07a8597a2c0ef39 =====
+ABOUTME: Card #1463 capture 0074-laptop-accept-laptop-cert.txt: the masked output of command-record entry 0074.
+SERVING
+===== FILE 0075-mini-refuse-mini-nocert.txt bytes=305 sha256=9d3f5178bbe40c26683f0213a4d1c7d55dc664fec637f63f3eb8a99cf52d3115 =====
+ABOUTME: Card #1463 capture 0075-mini-refuse-mini-nocert.txt: the masked output of command-record entry 0075.
+    ✗ TLS handshake failed: server requires mTLS, no valid client certificate was provided
+
+  The server requires client certificates (mTLS). Configure both --tls-cert-path and --tls-key-path.
+===== FILE 0076-mini-refuse-mini-plaintext.txt bytes=224 sha256=889514f376d2b90a5212f1b5817b2b48ca3f41f6e1b965da682a5d8e04c71de1 =====
+ABOUTME: Card #1463 capture 0076-mini-refuse-mini-plaintext.txt: the masked output of command-record entry 0076.
+    ✗ server expects TLS, but the CLI is connecting without it
+
+  The server requires TLS. Retry with --tls.
+===== FILE 0077-laptop-refuse-ports.txt bytes=331 sha256=f2beac7cfa81e603ffc1e12adb6440bafd23cff305b8535f15d095cbff7cfef7 =====
+ABOUTME: Card #1463 capture 0077-laptop-refuse-ports.txt: the masked output of command-record entry 0077.
+Pseudo-terminal will not be allocated because stdin is not a terminal.
+port 17233: rc=1
+port 17234: rc=1
+port 17235: rc=1
+port 17239: rc=1
+port 16933: rc=1
+port 16934: rc=1
+port 16935: rc=1
+port 16939: rc=1
+port 15432: rc=1
+===== FILE 0078-mini-listen-check.txt bytes=439 sha256=97c4ff44848f42dcbf54b2b75e8d93ca0b07385e4c9826c5c4a510d934b98eba =====
+ABOUTME: Card #1463 capture 0078-mini-listen-check.txt: the masked output of command-record entry 0078.
+port 17233 listeners: 127.0.0.1:17233 
+port 17234 listeners: 127.0.0.1:17234 
+port 17235 listeners: 127.0.0.1:17235 
+port 17239 listeners: 
+port 16933 listeners: 127.0.0.1:16933 
+port 16934 listeners: 127.0.0.1:16934 
+port 16935 listeners: 127.0.0.1:16935 
+port 16939 listeners: 127.0.0.1:16939 
+port 15432 listeners: 127.0.0.1:15432 
+===== FILE 0079-mini-refuse-pg-nocreds.txt bytes=589 sha256=ec27026e67b58e5fb0b209c94f1ccb6929b20c2cd01f937baddb2fb705cdb5c5 =====
+ABOUTME: Card #1463 capture 0079-mini-refuse-pg-nocreds.txt: the masked output of command-record entry 0079.
+WARNING: password file "/dev/null" is not a plain file
+psql: error: connection to server at "127.0.0.1", port 15432 failed: fe_sendauth: no password supplied
+WARNING: password file "/dev/null" is not a plain file
+psql: error: connection to server on socket "<mini-home>/1463-spike-engineer/tmp/.s.PGSQL.15432" failed: fe_sendauth: no password supplied
+psql: error: connection to server at "127.0.0.1", port 15432 failed: FATAL:  password authentication failed for user "temporal"
+===== FILE 0081-mini-safe-stop-svc.txt bytes=416 sha256=a755d611364bd52a301e7e016cdb393df99e30e4fb51fc245e0a051a5685accc =====
+ABOUTME: Card #1463 capture 0081-mini-safe-stop-svc.txt: the masked output of command-record entry 0081.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 96694 start 2026-11-30T17:02:57Z matches; kill -TERM at 2026-11-30T17:05:23.580Z
+temporal pid 96694 exited by 2026-11-30T17:05:24.737Z
+PROCREC	mini	96694	-	2026-11-30T17:02:57Z	exit	temporal exited (seen gone)	2026-11-30T17:05:24.737Z
+===== FILE 0082-mini-safe-stop-pg.txt bytes=316 sha256=3e74e502612dd483d9a3f34d27e7e20437d36689971137631035236e6f97d572 =====
+ABOUTME: Card #1463 capture 0082-mini-safe-stop-pg.txt: the masked output of command-record entry 0082.
+waiting for server to shut down.... done
+server stopped
+postmaster pid 96200 exited by 2026-11-30T17:05:25.297Z
+PROCREC	mini	96200	-	2026-11-30T16:57:42Z	exit	postgres exited (seen gone)	2026-11-30T17:05:25.297Z
+===== FILE 0083-laptop-safe-stop-laptop.txt bytes=1118 sha256=70bc8093931973287609bc04a51f85e4e03dd0382c1c3598e2e2771700ef05cb =====
+ABOUTME: Card #1463 capture 0083-laptop-safe-stop-laptop.txt: the masked output of command-record entry 0083.
+grep: invalid option -- P
+usage: grep [-abcdDEFGHhIiJLlMmnOopqRSsUVvwXxZz] [-A num] [-B num] [-C[num]]
+	[-e pattern] [-f file] [--binary-files=value] [--color=when]
+	[--context[=num]] [--directories=action] [--label] [--line-buffered]
+	[--null] [pattern] [file ...]
+ps: Invalid process id: TERM
+sigpid: pid TERM not running
+grep: invalid option -- P
+usage: grep [-abcdDEFGHhIiJLlMmnOopqRSsUVvwXxZz] [-A num] [-B num] [-C[num]]
+	[-e pattern] [-f file] [--binary-files=value] [--color=when]
+	[--context[=num]] [--directories=action] [--label] [--line-buffered]
+	[--null] [pattern] [file ...]
+ps: Invalid process id: TERM
+sigpid: pid TERM not running
+grep: invalid option -- P
+usage: grep [-abcdDEFGHhIiJLlMmnOopqRSsUVvwXxZz] [-A num] [-B num] [-C[num]]
+	[-e pattern] [-f file] [--binary-files=value] [--color=when]
+	[--context[=num]] [--directories=action] [--label] [--line-buffered]
+	[--null] [pattern] [file ...]
+ps: Invalid process id: TERM
+sigpid: pid TERM not running
+81264 alive
+81397 alive
+88590 alive
+===== FILE 0084-laptop-safe-stop-laptop2.txt bytes=944 sha256=a51ba62ec5ebc6caad1b04cf8124ac091c437ecfc149395ee9dfed01b1748f55 =====
+ABOUTME: Card #1463 capture 0084-laptop-safe-stop-laptop2.txt: the masked output of command-record entry 0084.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 81397 started 2026-11-30T17:04:30Z, record says 2026-11-30T17:04:31.099Z; no signal
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 81264 start 2026-11-30T17:04:30Z matches; kill -TERM at 2026-11-30T17:05:35.877Z
+probe pid 81264 exited by 2026-11-30T17:05:35.896Z
+PROCREC	laptop	81264	-	2026-11-30T17:04:30Z	exit	probe exited (seen gone)	2026-11-30T17:05:35.896Z
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 88597 start 2026-11-30T17:02:23Z matches; kill -TERM at 2026-11-30T17:05:35.958Z
+ssh forward pid 88597 exited by 2026-11-30T17:05:35.985Z
+PROCREC	laptop	88597	-	2026-11-30T17:02:23Z	exit	ssh forward exited (seen gone)	2026-11-30T17:05:35.985Z
+sigpid: pid 88590 not running
+tunnel loop gone
+===== FILE 0085-laptop-safe-stop-worker.txt bytes=292 sha256=d65faccec4885afbb543f604b32768460883100c834b1847c6d2c0b41f9041a7 =====
+ABOUTME: Card #1463 capture 0085-laptop-safe-stop-worker.txt: the masked output of command-record entry 0085.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 81397 start 2026-11-30T17:04:30Z matches; kill -TERM at 2026-11-30T17:05:44.119Z
+worker 81397 still alive
+===== FILE 0086-laptop-worker-gone-check.txt bytes=677 sha256=966953f9f78a8663b9e768ff35a22e5057d2f36c02f9eba1ddfc13bd50adc34b =====
+ABOUTME: Card #1463 capture 0086-laptop-worker-gone-check.txt: the masked output of command-record entry 0086.
+worker 81397 alive
+2026-11-30T17:05:44.123Z	INFO	Worker state changed	{"sdkComponent":"worker","taskQueue":"spike-1463","state":"DRAINED"}
+2026-11-30T17:05:44.123Z	INFO	Worker state changed	{"sdkComponent":"worker","taskQueue":"spike-1463","state":"STOPPED"}
+2026-11-30T17:05:44.121Z	INFO	Initiated shutdown	{"sdkComponent":"core","target":"temporalio_sdk_core::worker","namespace":"spike-1463","taskQueue":"spike-1463"
+2026-11-30T17:05:44.121Z	INFO	Workflow shutdown is done	{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream"}
+===== FILE 0087-laptop-worker-kill.txt bytes=427 sha256=bdc01cb8372b1a5c350daa8ceb337bce0e5ca033df6909c9cef68de90f0a370a =====
+ABOUTME: Card #1463 capture 0087-laptop-worker-kill.txt: the masked output of command-record entry 0087.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 81397 start 2026-11-30T17:04:30Z matches; kill -KILL at 2026-11-30T17:06:24.975Z
+worker 81397 gone by 2026-11-30T17:06:26.009Z
+PROCREC	laptop	81397	-	2026-11-30T17:04:30Z	exit	worker killed (KILL) after TERM left it idle	2026-11-30T17:06:26.009Z
+===== FILE 0088-laptop-ci-resume2.txt bytes=176 sha256=70b6721ceb7f073e28db8aa3be323ad157cb679d4f4d27370f6e8eb306120628 =====
+ABOUTME: Card #1463 capture 0088-laptop-ci-resume2.txt: the masked output of command-record entry 0088.
+active runs (any workflow): 0
+self-hosted jobs queued or in progress: 0
+===== FILE 0089-laptop-scp-mask-fix2.txt bytes=107 sha256=aa00d2d3e7de35c9c52fa1f46ebb03d7da948793499fd8ff9e326bc8a1d721bd =====
+ABOUTME: Card #1463 capture 0089-laptop-scp-mask-fix2.txt: the masked output of command-record entry 0089.
+===== FILE 0090-laptop-refuse-ports3.txt bytes=830 sha256=222b6b5bd841c37feb813c956e69c702c07dbe918b46e4fe1f2059800d0de042 =====
+ABOUTME: Card #1463 capture 0090-laptop-refuse-ports3.txt: the masked output of command-record entry 0090.
+target: <mini-host>
+Connection to <mini-host> port 22 [tcp/ssh] succeeded!
+nc: connectx to <mini-host> port 17233 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 17234 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 17235 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 17239 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16933 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16934 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16935 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16939 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 15432 (tcp) failed: Connection refused
+===== FILE 0091-mini-restart-pg.txt bytes=458 sha256=be1aa0b87a2ef813b6b4f62f2f97eaefa4c08a520d215361ff40e8594afc5c3f =====
+ABOUTME: Card #1463 capture 0091-mini-restart-pg.txt: the masked output of command-record entry 0091.
+2026-11-30T17:07:11.125Z pg_ctl start on data/current -> A
+waiting for server to start.... done
+server started
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	97080	1	2026-11-30T17:07:11Z	start	postgres (postmaster, data A)	2026-11-30T17:07:11.269Z
+postmaster children now: 5
+pg ready at 2026-11-30T17:07:11.311Z after 1 tries
+===== FILE 0092-mini-restart-svc.txt bytes=344 sha256=f155efdd2a22130a4f5e9c3d9b1572ba1d3cb67aa2413b03e3b077545798967b =====
+ABOUTME: Card #1463 capture 0092-mini-restart-svc.txt: the masked output of command-record entry 0092.
+2026-11-30T17:07:11.594Z starting Service v1.30.9
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	97137	97132	2026-11-30T17:07:11Z	start	temporal	2026-11-30T17:07:11.615Z
+Service pid 97137 alive 20 s after start
+===== FILE 0093-laptop-tunnel3.txt bytes=187 sha256=507298a03deea4c4acdfb445edfb497c4b930edec5a56226247292f62b271beb =====
+ABOUTME: Card #1463 capture 0093-laptop-tunnel3.txt: the masked output of command-record entry 0093.
+PROCREC	laptop	83260	83257	2026-11-30T17:07:31Z	start	tunnel	2026-11-30T17:07:31.998Z
+===== FILE 0094-laptop-probe2.txt bytes=185 sha256=299790d82903ff6a614e90e70361dc0297db4baeebe1830c6ff4ea358aad52a8 =====
+ABOUTME: Card #1463 capture 0094-laptop-probe2.txt: the masked output of command-record entry 0094.
+PROCREC	laptop	88895	88893	2026-11-30T17:07:36Z	start	probe	2026-11-30T17:07:36.329Z
+===== FILE 0095-laptop-worker2.txt bytes=187 sha256=34eeb0e12bc7aa2da02f3eb48625f375a09cc6f0e37b3011d04b00a297311a79 =====
+ABOUTME: Card #1463 capture 0095-laptop-worker2.txt: the masked output of command-record entry 0095.
+PROCREC	laptop	89280	89277	2026-11-30T17:07:36Z	start	worker	2026-11-30T17:07:36.716Z
+===== FILE 0096-laptop-refuse-ports4.txt bytes=830 sha256=2574e5101887578d23f8cc844ff0f8060d8eaa7b8a72e3e8d6a3e8714a1573fb =====
+ABOUTME: Card #1463 capture 0096-laptop-refuse-ports4.txt: the masked output of command-record entry 0096.
+target: <mini-host>
+Connection to <mini-host> port 22 [tcp/ssh] succeeded!
+nc: connectx to <mini-host> port 17233 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 17234 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 17235 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 17239 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16933 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16934 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16935 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 16939 (tcp) failed: Connection refused
+nc: connectx to <mini-host> port 15432 (tcp) failed: Connection refused
+===== FILE 0097-mini-listen-check2.txt bytes=440 sha256=b8ea9170ec430d4a09cc6fc82edeb9338d97b0239065241a58c3af99c9071141 =====
+ABOUTME: Card #1463 capture 0097-mini-listen-check2.txt: the masked output of command-record entry 0097.
+port 17233 listeners: 127.0.0.1:17233 
+port 17234 listeners: 127.0.0.1:17234 
+port 17235 listeners: 127.0.0.1:17235 
+port 17239 listeners: 
+port 16933 listeners: 127.0.0.1:16933 
+port 16934 listeners: 127.0.0.1:16934 
+port 16935 listeners: 127.0.0.1:16935 
+port 16939 listeners: 127.0.0.1:16939 
+port 15432 listeners: 127.0.0.1:15432 
+===== FILE 0098-laptop-clock-offset.txt bytes=421 sha256=d53a85cd3cd040b88a11f7d2a55939a6d1327d41ad195109932fdbc78954c5f8 =====
+ABOUTME: Card #1463 capture 0098-laptop-clock-offset.txt: the masked output of command-record entry 0098.
+laptop 1796058473.442 mini 1796058473.636 laptop 1796058473.651 round_trip_ms 209 offset_ms(mini-mid) 89
+laptop 1796058473.908 mini 1796058474.103 laptop 1796058474.128 round_trip_ms 220 offset_ms(mini-mid) 85
+laptop 1796058474.480 mini 1796058474.662 laptop 1796058474.675 round_trip_ms 195 offset_ms(mini-mid) 85
+===== FILE 0099-laptop-post-measured.txt bytes=178 sha256=4d2baf1c355f2a259b443791df57fd1fa20d0c35d89a9ac907d218a4cc175ff1 =====
+ABOUTME: Card #1463 capture 0099-laptop-post-measured.txt: the masked output of command-record entry 0099.
+https://github.com/williacj/rigger/issues/1463#issuecomment-7285767652

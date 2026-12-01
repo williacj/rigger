@@ -1,0 +1,11 @@
+{
+  "name": "spike-1463",
+  "private": true,
+  "dependencies": {
+    "@temporalio/activity": "^1.26.0",
+    "@temporalio/client": "^1.26.0",
+    "@temporalio/common": "^1.26.0",
+    "@temporalio/worker": "^1.26.0",
+    "@temporalio/workflow": "^1.26.0"
+  }
+}
