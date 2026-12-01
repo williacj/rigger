@@ -66,8 +66,11 @@ function aboutPin(entry, key) {
   });
 }
 
-/** Whether `part` gives `old` as a pin's old value and `now` as its new one: both, the old first. */
-const recordsMove = (part, old, now) => part.includes(old) && part.includes(now) && part.indexOf(old) < part.lastIndexOf(now);
+/** Whether `part` gives `value` with nothing it names as `other` before it, as an old value is given. */
+const givesFirst = (part, value, other) => part.includes(value) && !(part.includes(other) && part.indexOf(other) < part.indexOf(value));
+
+/** Whether `part` gives `value` with nothing it names as `other` after it, as a new value is given. */
+const givesLast = (part, value, other) => part.includes(value) && !(part.includes(other) && part.lastIndexOf(other) > part.lastIndexOf(value));
 
 /** A run whose two pins were behind the tagged commit at different commits, `P` and `O`, and its journal entry. */
 function distinctOldPins() {
@@ -162,7 +165,7 @@ test('across every outcome, each request a run makes of the forge reads the rele
       for (const step of run.steps.filter((each) => each.requests)) {
         for (const request of step.requests) assert.ok(ALLOWED_REQUESTS.includes(`${request.method} ${request.route}`), `${name}: ${step.name}: ${request.method} ${request.path}`);
       }
-      assert.deepEqual(run.nodeRequests, [], `${name}: requests made through node`);
+      assert.deepEqual(run.otherRequests, [], `${name}: requests made other than through the forge's stand-in curl`);
     }
   }
 });
@@ -364,9 +367,12 @@ test('a promotion\'s pull request comes from the branch the topic rule in rigger
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('where main\'s config changes only its topic rule, the promotion\'s branch, and a rerun\'s recovery, follow the rule at main', () => {
+test('where main\'s config changes only its topic rule, beside comments naming other rules, the promotion\'s branch, and a rerun\'s recovery, follow the rule main exports', () => {
   const world = standardWorld();
-  commit(world, 'C', { 'rigger.config.mjs': withTopic('promotion-{number}') });
+  // Decoys the exported value does not hold: a line comment and a block comment naming another rule.
+  const decoyed = withTopic('promotion-{number}').replace(/^(\s*)worktrees\s*:/m, "$1// Example: worktrees: { topic: 'example-{number}' }\n$1/* worktrees: { topic: \"block-{number}\" } */\n$&");
+  assert.match(decoyed, /example-\{number\}[\s\S]*block-\{number\}[\s\S]*promotion-\{number\}/, 'the premise: the decoys come before the rule');
+  commit(world, 'C', { 'rigger.config.mjs': decoyed });
   publishMain(world);
   changeForge(world, (state) => { state.refuse.pull = 422; });
   const first = runRelease(world);
@@ -432,7 +438,8 @@ test('a promotion\'s journal entry opens with an ABOUTME: header', () => {
 test('a promotion\'s journal entry records each moved pin\'s old value', () => {
   const { entry, world } = distinctOldPins();
   for (const [key, old] of [['RIGGER_COMMIT', world.commits.P], ['SELF_HOSTING_COMMIT', world.commits.O]]) {
-    assert.ok(aboutPin(entry, key).some((part) => part.includes(old) && recordsMove(part, old, world.commits.T)), `${key}: ${old}\n${entry}`);
+    // The pin's old value, given before any new value it gives.
+    assert.ok(aboutPin(entry, key).some((part) => givesFirst(part, old, world.commits.T)), `${key}: ${old}\n${entry}`);
   }
 });
 
@@ -441,7 +448,8 @@ test('a promotion\'s journal entry records each moved pin\'s old value', () => {
 test('a promotion\'s journal entry records each moved pin\'s new value', () => {
   const { entry, world } = distinctOldPins();
   for (const [key, old] of [['RIGGER_COMMIT', world.commits.P], ['SELF_HOSTING_COMMIT', world.commits.O]]) {
-    assert.ok(aboutPin(entry, key).some((part) => part.includes(world.commits.T) && recordsMove(part, old, world.commits.T)), `${key}\n${entry}`);
+    // The pin's new value, given after any old value it gives.
+    assert.ok(aboutPin(entry, key).some((part) => givesLast(part, world.commits.T, old)), `${key}\n${entry}`);
   }
 });
 
@@ -480,6 +488,25 @@ test('given main holds a pin ahead of the tagged commit while the tagged commit\
   const changes = changesOf(world, pulls[0]);
   assert.equal(changes.pinAt(changes.head, 'RIGGER_COMMIT'), world.commits.A);
   assert.ok(!changes.status.some(([, path]) => path === PINS.RIGGER_COMMIT), JSON.stringify(changes.status));
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('given main\'s pin file names a pin\'s key again, in a comment and in a job\'s env, the run reads and moves only the pin in the file\'s top-level env', () => {
+  const world = standardWorld();
+  const decoy = world.commits.A;
+  const text = pinFile('RIGGER_COMMIT', world.commits.P)
+    .replace(/^env:\n/m, `env:\n  # RIGGER_COMMIT: ${decoy}\n`)
+    .replace(/^jobs:\n/m, `jobs:\n  decoy:\n    env:\n      RIGGER_COMMIT: ${decoy}\n`);
+  assert.equal(text.split(decoy).length, 3, 'the premise: the file names the key twice beside its pin');
+  commit(world, 'D', { [PINS.RIGGER_COMMIT]: text });
+  publishMain(world);
+  const run = runRelease(world);
+  assert.equal(run.failed, false, run.log);
+  const [pull] = promotions(world).pulls;
+  const head = gitIn(world.bare, 'show', `refs/heads/${pull.head.ref}:${PINS.RIGGER_COMMIT}`);
+  assert.equal(head, text.replace(`  RIGGER_COMMIT: ${world.commits.P}`, `  RIGGER_COMMIT: ${world.commits.T}`));
+  assert.equal(head.split(decoy).length, 3, 'the decoys are left as they were');
 });
 
 // What opens nothing.

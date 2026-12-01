@@ -4,7 +4,8 @@
 
 import { generateKeyPairSync } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,18 +50,49 @@ export const environmentOf = (job) => (typeof job.environment === 'string' ? job
 export const releaseJob = (workflow) => jobsOf(workflow).find((job) => environmentOf(job) === 'release');
 
 /**
- * The programs a step may run, and nothing else on PATH: each is on GitHub's `ubuntu-latest` image
- * (actions/runner-images, "Ubuntu 24.04", Installed Software, and the base system's coreutils).
- * Each either cannot start another program, or is watched where it can: `git` through `GIT_TRACE`,
- * and `node` through `release-workflow-node-record.mjs`. Programs that can start one unseen, such as
- * `awk` (`system()`), `sed` (GNU's `e`), `sort` (`--compress-program`), `xargs`, `env` and `find`,
- * are left off. `curl` is the stand-in below; a program this host lacks is left off PATH, so a step
- * using it fails here rather than passing.
+ * The directories a runner image supplies its programs from, as every Linux and macOS host here
+ * has them. A program a step runs is the image's own where its resolved path is inside one of these.
  */
-export const RUNNER_PROGRAMS = [
-  'git', 'node', 'openssl', 'curl', 'jq', 'grep', 'cut', 'tr', 'uniq', 'head', 'tail', 'wc', 'cat',
-  'date', 'mkdir', 'mktemp', 'rm', 'cp', 'mv', 'ls', 'base64', 'basename', 'dirname', 'tee',
-];
+export const SYSTEM_DIRECTORIES = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+
+/**
+ * Programs that run, as code, a file or text they are handed: each may run only program text the
+ * workflow file holds inline, given with its inline flag, and never a file.
+ */
+const INTERPRETERS = /^(?:sh|bash|dash|zsh|ksh|mksh|csh|tcsh|fish|busybox|python[\d.]*|perl[\d.]*|ruby[\d.]*|php[\d.]*|lua[\d.]*|tclsh[\d.]*|wish[\d.]*|expect|osascript|Rscript|pwsh|awk|gawk|mawk|nawk)$/;
+
+/** Programs that reach the network on their own: a step may reach the forge only through `curl`, its stand-in here. */
+const NETWORK_CLIENTS = /^(?:curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|ftp|rsync|gh|http|https|aria2c)$/;
+
+/**
+ * Each program the system directories hold, by name, as the first of them on PATH would give it,
+ * with a stand-in for each that records its command line before running it: what a step's PATH
+ * holds after the stand-ins for `curl`, `git` and `node`.
+ */
+let mirror;
+function systemMirror() {
+  // A directory made in a test is removed when that test ends, so each test makes its own.
+  if (mirror && existsSync(mirror.directory)) return mirror;
+  const directory = temporaryDirectory('rigger-release-system-');
+  const real = new Map();
+  for (const system of SYSTEM_DIRECTORIES) {
+    let names = [];
+    try { names = readdirSync(system); } catch { continue; }
+    for (const name of names) {
+      if (real.has(name) || !/^[\w.+-]+$/.test(name)) continue;
+      const path = join(system, name);
+      try {
+        const held = statSync(path);
+        if (!held.isFile() || (held.mode & 0o111) === 0) continue;
+      } catch { continue; }
+      real.set(name, path);
+      writeFileSync(join(directory, name), `#!/bin/sh\n{ printf '%s\\0' '${path}' "$@"; printf '\\036'; } >> "$RELEASE_EXEC_LOG"\nexec '${path}' "$@"\n`);
+      chmodSync(join(directory, name), 0o755);
+    }
+  }
+  mirror = { directory, real };
+  return mirror;
+}
 
 /** Where this host's PATH finds `program`, refusing one it does not find unless `required` is false. */
 function found(program, required = true) {
@@ -296,8 +328,8 @@ const gitPrograms = () => (gitExecPath ??= spawnSync(found('git'), ['--exec-path
  * Starts a run of the release job for the event `action` on the release `id`, the payload carrying
  * the release as the forge held it then. Answers a run whose `step()` runs its next step as the
  * runner would, and `finish()` the rest. Steps run under `bash --noprofile --norc -eo pipefail`,
- * the runner's spelling of `shell: bash`, with nothing on PATH but `RUNNER_PROGRAMS` and the
- * stand-in `curl`, and with git reading no configuration but a runner's. Each step gets its own
+ * the runner's spelling of `shell: bash`, with PATH holding the stand-ins for `curl`, `git` and `node`
+ * and then every program the system directories supply, and with git reading no configuration but a runner's. Each step gets its own
  * `$GITHUB_OUTPUT`, `$GITHUB_ENV` and `$GITHUB_PATH` files, read back as the runner reads them.
  *
  * The run records what its steps did, not what their text says: every request to the forge, every
@@ -313,11 +345,20 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
   const temp = join(runner, 'temp');
   const records = join(runner, 'records');
   for (const directory of [bin, temp, records, join(runner, 'home'), join(runner, 'tmp')]) mkdirSync(directory, { recursive: true });
-  for (const program of RUNNER_PROGRAMS.filter((each) => !['curl', 'git', 'node'].includes(each))) {
-    const path = found(program, false);
-    if (path) symlinkSync(path, join(bin, program));
-  }
   installCurl(bin, world.statePath);
+  // The other programs that reach the network, refused and recorded: a request reaches the forge
+  // here only through the stand-in `curl`.
+  const refusedLog = join(records, 'refused-network');
+  writeFileSync(refusedLog, '');
+  for (const name of ['gh', 'wget']) {
+    writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "$0 $*" >> '${refusedLog}'\nexit 1\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+  const system = systemMirror();
+  const execLog = join(records, 'executed');
+  writeFileSync(execLog, '');
+  const workspace = join(runner, 'workspace');
+  mkdirSync(workspace, { recursive: true });
   // git and node, each recording its command line before it runs.
   const gitLog = join(records, 'git-commands');
   const nodeLog = join(records, 'node-commands');
@@ -367,10 +408,13 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
       ].join('\n');
       writeFileSync(script, `${recording}${substitute(step.run, context)}`);
       const commands = readFileSync(gitLog, 'utf8').length;
+      const path = [...added.path, bin, system.directory];
       const ran = spawnSync(found('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', script], {
         encoding: 'utf8',
+        cwd: workspace,
         env: {
-          PATH: [...added.path, bin].join(':'), HOME: join(runner, 'home'), TMPDIR: join(runner, 'tmp'), LANG: 'C.UTF-8',
+          RELEASE_EXEC_LOG: execLog, GITHUB_WORKSPACE: workspace,
+          PATH: path.join(':'), HOME: join(runner, 'home'), TMPDIR: join(runner, 'tmp'), LANG: 'C.UTF-8',
           GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TRACE: gitTrace,
           GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'release', GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: REPOSITORY, GITHUB_REPOSITORY_OWNER: OWNER, GITHUB_REF: `refs/tags/${release.tag_name}`,
@@ -405,6 +449,8 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
         writes: [...requests.filter((call) => call.method !== 'GET').map((call) => call.route), ...moved.map((ref) => `push ${ref}`)],
         executed: traced.split(/(?:^|\n)\x1f+ /).slice(1).map(commandWords),
         functions: readFileSync(files.functions, 'utf8').split('\n').map((line) => line.split(' ').at(-1)).filter(Boolean),
+        path,
+        executables: executablesUnder(runner, (relative) => /^(?:records|bin)\//.test(relative) || /^step-\d+\.sh$/.test(relative)),
         envFile: readFileSync(files.env, 'utf8'),
         pathFile: readFileSync(files.path, 'utf8'),
       });
@@ -430,26 +476,59 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
      */
     get foreign() {
       const found = [];
-      const programs = new Set(RUNNER_PROGRAMS);
-      const allowed = (word, own) => shellWords().has(word) || own.has(word) || programs.has(word) || ['((', '[['].includes(word);
+      const inline = job.steps.map((step) => substitute(step.run ?? '', context));
+      const fromImage = (path) => {
+        let real;
+        try { real = realpathSync(path); } catch { return false; }
+        if (real.startsWith(`${realpathSync(bin)}/`)) return true;
+        if (real.startsWith(`${realpathSync(system.directory)}/`)) return system.real.has(real.slice(realpathSync(system.directory).length + 1));
+        return SYSTEM_DIRECTORIES.some((directory) => existsSync(directory) && real.startsWith(`${realpathSync(directory)}/`));
+      };
+      // What bash ran: a builtin, keyword or function of the step's own, or a program whose resolved
+      // path is the runner image's, whatever name or path the step called it by.
       for (const step of steps.filter((each) => each.executed)) {
         const own = new Set(step.functions);
         for (const words of step.executed) {
           if (words.length === 0) continue;
-          const [word, ...rest] = words;
-          // `command` and `exec` are the shell's own only where they ask or redirect: `command -v`,
-          // and `exec` with redirections alone, which the trace shows with no word after it.
+          let [word, ...rest] = words;
           if (word === 'command') {
             if (/^-[vV]$/.test(rest[0] ?? '')) continue;
-            if (rest.length === 0 || !allowed(rest[0], own)) found.push(`${step.name}: ran command ${rest.join(' ')}`);
-            continue;
+            [word, ...rest] = rest;
+            if (word === undefined) continue;
           }
           if (word === 'exec' && rest.length === 0) continue;
-          if (!allowed(word, own)) found.push(`${step.name}: ran ${word}`);
+          if (word === 'exec') [word, ...rest] = rest;
+          if (shellWords().has(word) || own.has(word) || ['((', '[['].includes(word)) continue;
+          const resolved = word.includes('/')
+            ? resolvePath(workspace, word)
+            : step.path.map((directory) => join(directory, word)).find((candidate) => existsSync(candidate));
+          if (!resolved || !fromImage(resolved)) found.push(`${step.name}: ran ${word}`);
+        }
+        // An executable file the run made: something it could run by its path, whatever started it.
+        for (const file of step.executables) found.push(`${step.name}: left an executable file ${file}`);
+      }
+      // Every program the image's directories supplied: an interpreter runs only inline text the
+      // workflow file holds, never a file and never its standard input.
+      for (const record of readFileSync(execLog, 'utf8').split('\x1e').filter(Boolean)) {
+        const [program, ...args] = record.split('\0').slice(0, -1);
+        const name = program.split('/').at(-1);
+        if (!INTERPRETERS.test(name)) continue;
+        const at = args.findIndex((arg) => /^(?:-c|-e|-E|--command|--eval)$/.test(arg));
+        // awk's program is its first operand, after the options and the values `-v` and `-F` take.
+        const awkProgram = () => {
+          for (let index = 0; index < args.length; index += 1) {
+            if (['-v', '-F'].includes(args[index])) index += 1;
+            else if (!args[index].startsWith('-') || args[index] === '-') return args[index];
+          }
+          return undefined;
+        };
+        const text = name.endsWith('awk') ? awkProgram() : at === -1 ? undefined : args[at + 1];
+        const fileArgument = args.some((arg) => arg.startsWith(runner) || (!arg.startsWith('-') && existsSync(resolvePath(workspace, arg)) && resolvePath(workspace, arg).startsWith(runner)));
+        if (text === undefined || !inline.some((each) => each.includes(text)) || fileArgument || (name.endsWith('awk') && args.includes('-f'))) {
+          found.push(`${program} ${args.join(' ').slice(0, 200)}`);
         }
       }
       // node runs only program text the workflow file holds, given inline, and loads nothing beside it.
-      const inline = job.steps.map((step) => substitute(step.run ?? '', context));
       for (const record of readFileSync(nodeLog, 'utf8').split('\x1e').filter(Boolean)) {
         const args = record.split('\0').slice(0, -1);
         const at = args.findIndex((arg) => /^(?:-e|--eval|-p|--print)(?:=|$)/.test(arg));
@@ -468,9 +547,25 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
       }
       return found;
     },
-    /** Each request a step made through `node` rather than `curl`, which the forge's stand-in never saw. */
-    get nodeRequests() {
-      return readFileSync(nodeRecord, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.kind !== 'module');
+    /**
+     * Each request a step made other than through the stand-in `curl`: through `node`, through a
+     * refused stand-in such as `gh`, or through a network client the image supplies, run by its path.
+     */
+    get otherRequests() {
+      const viaNode = readFileSync(nodeRecord, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.kind !== 'module');
+      const refused = readFileSync(refusedLog, 'utf8').split('\n').filter(Boolean).map((line) => ({ kind: 'refused', detail: line }));
+      const clients = [];
+      for (const step of steps.filter((each) => each.executed)) {
+        for (const [word] of step.executed) {
+          if (!word?.includes('/') || !NETWORK_CLIENTS.test(word.split('/').at(-1))) continue;
+          clients.push({ kind: 'client', detail: `${step.name}: ${word}` });
+        }
+      }
+      for (const record of readFileSync(execLog, 'utf8').split('\x1e').filter(Boolean)) {
+        const [program] = record.split('\0');
+        if (NETWORK_CLIENTS.test(program.split('/').at(-1))) clients.push({ kind: 'client', detail: program });
+      }
+      return [...viaNode, ...refused, ...clients];
     },
     /**
      * Every file a run left, each with its path under the runner and its bytes, as latin1 text: the
@@ -489,6 +584,18 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
     },
   };
   return run;
+}
+
+/**
+ * Each file under `root` with an execute bit set, by its path under `root`, but those `skip` names
+ * and the sample hooks `git init` writes, which git never runs.
+ */
+function executablesUnder(root, skip) {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath ?? entry.path, entry.name).slice(root.length + 1))
+    .filter((relative) => !skip(relative) && !/\/\.git\/hooks\/[^/]+\.sample$/.test(`/${relative}`))
+    .filter((relative) => (statSync(join(root, relative)).mode & 0o111) !== 0);
 }
 
 /**

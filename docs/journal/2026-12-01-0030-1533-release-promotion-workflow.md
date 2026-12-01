@@ -11,11 +11,26 @@ this entry does not revise it. The work is hand work under `D35` rule 5, because
 the forge and fetches `main` and the tag with the job's read-only token. It then decides, opening
 nothing where `D36` rule 4 or rule 1 says so. Only after that do the mint, the card, the push of the
 branch and the pull request run, the last three with the minted token. The branch is the one the
-topic rule in `rigger.config.mjs` at the `main` the run read names for the card. The workflow reads
-that rule as text and never runs the file. A release's tagged copy of the workflow can be older than
-`main`'s config, so round 1's hardcoded `rigger-` prefix could name a branch the rule no longer
-names, which round 1's reviewer found. Every step is inline and
-calls only `git`, `curl`, `openssl`, `node` and coreutils from the runner image.
+topic rule in `rigger.config.mjs` at the `main` the run read names for the card. A release's tagged
+copy of the workflow can be older than `main`'s config, so round 1's hardcoded `rigger-` prefix could
+name a branch the rule no longer names, which round 1's reviewer found. Every step is inline, and it
+calls only `git`, `curl`, `openssl`, `node`, `grep`, `cut`, `head`, `tr` and `date` from the runner
+image.
+
+The workflow reads two things from files on `main` and runs neither file:
+- **The topic rule.** It parses the default export's object literal, with comments, strings,
+  templates and regular expressions read as such. The rule is the string literal held by that
+  object's one `worktrees.topic` property, in any of the language's quotes and escapes. The run
+  fails, naming `rigger.config.mjs`, if any of these holds:
+  - there is not exactly one such property;
+  - the value is computed or a template holding `${`;
+  - the object holds a spread that could override it.
+
+  Round 3's architect found that the earlier reader took the first `worktrees` in the raw text,
+  so a comment could name the branch.
+- **Each pin.** The pin is the key's line in the pin file's top-level `env:` mapping, and only
+  there. A comment, a job's env or a script naming the key is not the pin, and anything but exactly
+  one such line fails the run, naming the file.
 
 ## What the trial repository showed
 
@@ -140,16 +155,13 @@ Across them:
 |---|---|
 | each request to the forge reads the release, its cards, its pull requests or the App's installation, mints the token, or opens the card or the pull request; `node` made none | no commit status; no merge or automatic merge; writes only the push, the card and the pull request |
 | the only ref created, moved or deleted on the forge is the release's own promotion branch: no tag, no deletion, never `main` | writes only the push, the card and the pull request; no merge |
-| every command bash executed is a builtin or keyword, a function the step defined, or a runner program; `node` ran only program text the workflow file holds, and loaded no module from a file, started no process and reached no network; git started only its own programs | inline code or runner programs only; nothing installed, downloaded or run from a file |
+| every command bash executed is a builtin or keyword, a function the step defined, or a program whose resolved path is in the runner image's system directories, by whatever name or path it was called; no interpreter ran a file, its standard input or text the workflow file does not hold; the run made no file executable; `node` ran only program text the workflow file holds, and loaded no module from a file, started no process and reached no network; git started only its own programs | inline code or runner programs only; nothing installed, downloaded or run from a file |
 | no file the run left, its home and git configuration, its env and path files or its temporary files, holds the token, the key or a credential made from either in a usual encoding | no token or key in those places |
 
 Other run-based tests cover three more items:
 - the one step handed the key is the step that mints the token;
 - each step handed the token spends it on the push, the card or the pull request;
 - the minting step masks the token before any later step runs, and no step prints it unmasked.
-
-The config's topic rule is read as the string literal's value, in any of the language's quotes and
-escapes. A template literal holding `${` is refused, since its value would need the file run.
 
 How each fact is observed:
 - **Requests.** The stand-in `curl` records every request it is asked for, answered or not.
@@ -160,8 +172,23 @@ How each fact is observed:
   included.
 - **Credentials.** Every file under the run's directory is scanned for the token and the key: as
   written, in base64 in both alphabets, in hex and percent-encoded, and as basic auth's pair.
-- **Programs on PATH.** `awk`, `sed` and `sort` are off the runners' PATH, because each can start a
-  program the trace cannot see. The workflow no longer uses them.
+- **Programs, by origin.** A step's PATH holds the stand-ins for `curl`, `git` and `node`, then every
+  program in `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. Each is reached through a stand-in that
+  records its command line and runs the real program. A program is the image's when its resolved
+  path is in one of those directories, whatever name or path the step called it by. Round 3's
+  judges found the earlier hand-made list of names refused `/bin/mkdir` and `sort`.
+- **What a program starts.** Children are recorded in three ways:
+  - through the same stand-ins, when the child is found on PATH, such as the `sh` in
+    `awk 'BEGIN { system("sh " f) }'`;
+  - through `GIT_TRACE`, for git;
+  - through the `node` recorder.
+
+  An interpreter (a shell, `python`, `perl`, `awk` and the like) may run only inline text the
+  workflow file holds. A file it is handed, its standard input, or text from elsewhere counts as
+  running outside code. A file the run made executable counts too, because that is how a program
+  runs one by its path, as `awk`'s `system(f)` would.
+- **Other network clients.** `gh` and `wget` are refused stand-ins, and a network client run by its
+  path, such as `/usr/bin/curl`, is recorded, so a request that bypasses the forge's stand-in shows.
 - **A refused push.** The fixture makes the forge refuse a push by leaving the branch directory
   unwritable, so no hook runs on either side.
 
@@ -174,20 +201,34 @@ Limits that remain:
 - **Other encodings.** A credential in an encoding outside those scanned would go unseen.
 - **Code inside `node`.** A program that evaluates text inside `node` itself, through `eval`,
   `Function` or `vm`, is not recorded.
+- **Children by path.** A program a launcher starts by its absolute path, such as the `/bin/sh` that
+  `awk`'s `system()` starts, is not recorded itself. What that child runs by PATH is recorded, and a
+  file it runs by its path must have been made executable, which is recorded. Text that child runs
+  inline, such as `system("sh -c 'true'")`, is not recorded.
+- **Other network programs.** A system program that opens a socket but is outside the client list
+  is not recorded as a request.
+- **Classes are lists.** Which programs count as interpreters, and which as network clients, is a
+  named list; a program outside it is judged only by its origin.
 
 ### The journal entry's values, pin by pin
 
 Round 2's judge found that the journal tests checked each value anywhere in the entry, so a value
 missing for one pin went unseen. Both pins had the same old value, and the tagged commit appears in
 the entry's prose. The fixture now gives the two pins different old commits. Each test reads, for
-each pin, only the lines and paragraphs that name that pin and not the other, whatever the layout,
-and looks for that pin's own old or new value there.
+each pin, the part of the entry from where it names that pin to where it next names the other,
+whatever the layout:
+- the old-value test needs that pin's old value there, with no new value before it;
+- the new-value test needs the new value there, with no old value after it.
+
+Round 3's judges found the two tests had shared one predicate. Now a missing old value fails only
+the first test, a missing new value fails only the second, and a swapped pair fails both.
 
 ### What the host tests cover
 
 - the card, its label, body and title;
 - the pull request's branch, from the topic rule in `rigger.config.mjs` at the `main` the run read,
-  including a `main` whose rule names `promotion-{number}`, a recovery on that branch, and a `main`
+  including a `main` whose rule names `promotion-{number}` beside comments naming other rules, a
+  recovery on that branch, a pin file naming its key again in a comment and a job's env, and a `main`
   whose config names no rule;
 - the diff, and the journal entry's name, header, tag and each pin's old and new value;
 - each state in the card's contract table, from "no pin behind" to three releases at once;
