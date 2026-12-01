@@ -303,3 +303,103 @@ still use the owner's token (rule 3), so the ruleset still cannot tell the owner
 session's.
 
 This decision adds no requirement row.
+
+## D35 — The owner's marker guards the binding documents and its own enforcer
+
+**Status:** Superseded by D37.
+
+### Rule
+
+1. A judge's verdict, the owner's included, is a marker in the schema `ARCHITECTURE.md`'s "The
+   gate" names. The owner's marker carries the role `owner`.
+2. The gate cannot tell the owner's marker from one a session wrote with the owner's token, and
+   Rigger accepts that. The gate refuses an edited marker, and `report` flags an agent marker no
+   dispatch wrote. `report`'s detection has two edges:
+   - it reads only the markers L2 recorded in the state directory it reads;
+   - it never checks a marker of role `owner`.
+3. A dedicated GitHub App posts the gate's statuses, "rigger/gate" and "self-hosting". Its private
+   key is reachable only from the mint and post steps of each posting job: the gate workflow's,
+   and this repository's "self-hosting" check's. Both jobs run from `main` through the `gate`
+   environment, whose deployment-branch policy admits only the default branch. Agents keep the
+   owner's token for everything else. The design carries one named residual: it is not tested
+   against forging. A second App, the release App, opens the promotion pull request `D36` names.
+   Its key reaches neither posting job, and `D36` rule 7 bounds where it reaches.
+4. In this repository the owner ratifies a proposal by writing a sound owner marker on its pull
+   request. The entry binds from the merge.
+5. Once the gate's checks, "rigger/gate" and "self-hosting", are green, anyone may merge: the
+   engine's lane or a person. A pull request rule 7 names merges only under rule 7. No maker is
+   dispatched for a card changing a live-on-merge path; a maker may be dispatched for a card
+   changing only the source of the next version.
+6. The gate's code runs from Rigger at a pinned, promoted commit (`D7` rule 1). In this
+   repository the "self-hosting" check's code runs from a commit its own workflow pins, which the
+   owner promotes by marking the pull request that moves it. After v0, a published release also
+   promotes either pin that is behind its tagged commit (`D36`). Changing either pin changes that
+   live check.
+7. A pull request changing an authored document in `AGENTS.md`'s "What binds", or a path
+   `AGENTS.md`'s "Self-hosting" lists as needing the owner's marker, merges only with a sound owner
+   marker at its head. Those paths are the workflows, among them the one that runs this rule's
+   check and pins its code, and the config that check runs. This
+   repository's "self-hosting" check enforces it. Every other path merges on its judges alone.
+
+A live-on-merge path is one the forge, the hooks, the engine or its makers read from the
+repository or its default branch, so that a merge changes the running system. The source of the
+next version takes effect only when the installed tarball is reinstalled (`R-SAFE-5`) or the
+gate's pin moves (rule 6). `AGENTS.md`'s "Self-hosting" lists the live-on-merge paths, and among
+them the ones rule 7 names.
+
+**Reversed by:**
+
+- **Rule 1:** owner markers refused for their form often enough that another record of the
+  owner's verdict costs less than writing a marker.
+- **Rule 2:** a session's marker, written with the owner's token, that admitted a merge; or a
+  credential that lets the gate tell the owner's marker from a session's.
+- **Rule 3:** any run off `main` obtaining the App's secret, or a job on a ref other than the
+  default branch admitted to the `gate` environment. The residual returns if a later incident or
+  review shows a forging route.
+- **Rule 4:** an owner marker that proves to be a session's, or Rigger ceasing to ship the owner's
+  marker as a consumer's record of ratification.
+- **Rule 5:** a merge the checks admitted that a judge later shows the gate should have refused;
+  or a maker's change to a live-on-merge path reaching `main`, which would show the dispatch rule
+  needs a mechanism.
+- **Rule 6:** a fault in the live gate whose fix the promotion step delays long enough to block
+  merges the fault refuses; or a move of the check's pin to a commit the default branch does not
+  reach.
+- **Rule 7:** a change to a path that merged on its judges alone and stopped the "self-hosting"
+  check requiring a marker; or a record of the owner's verdict on these pull requests that no
+  session can write, which the check would read in the marker's place.
+
+### Notes
+
+This decision supersedes `D25`. Rules 1 to 4 are `D25`'s, unchanged and under the same numbers,
+and `D25`'s notes in `docs/spec/decisions-retired.md` hold their reasoning. Rules 5 and 7 narrow
+`D25`'s, as the owner ruled in M8-U9 on #1293, and rule 6 adds the check's own pin, as the owner
+ruled in M8-U10.
+
+Rule 7 keeps the marker where an unmarked change could remove the marker rule itself: the binding
+documents, `AGENTS.md`'s list among them, the workflows, and the config the check imports and runs
+as code. Any job on the default branch that names the `gate` environment receives the App's key
+(rule 3), so an unmarked change to any workflow could post "self-hosting" itself, as the owner
+ruled in M8-U12. The "self-hosting" check runs its code from a commit its own
+workflow pins (rule 6), so that code is source of the next version, and moving the pin is the
+change to the enforcer.
+Every other listed path changes what the gate or the engine runs under, and its judges rule on it as
+they rule on any other change.
+
+Rule 6 keeps the check's pin apart from the gate's. Each lives in its own workflow, so moving
+either needs the owner's marker (rule 7). The gate's pin moves on `D7` rule 1's boundary; the
+check's pin moves when the check's code or the lists' form must change, and the owner promotes it
+by marking that move. After v0 a published release also moves either pin that is behind it, and
+the owner promotes that move by marking it too (`D36`). Rule 6 still keeps a change under review
+from altering the check that rules on it.
+
+Rule 5's dispatch rule binds whoever dispatches: the engine's lane, the coordinator's tooling, or a
+person. No engine code reads the list, because a maker is dispatched before its diff exists. The
+architect ruled this placement on #1373 for M8-U9.
+
+The amendment adds the release App to rule 3 and the release boundary to rule 6, under the owner's
+ruling of 2026-11-29 on #1532, item 4. Neither changes what an earlier sentence of either rule
+means. Rule 3's key stays where it was, and agents keep the owner's token for every write the two
+Apps do not make. Rule 6's existing trigger still moves the check's pin, and the owner still
+promotes every move by marking it. `D36` holds the reasons, and what would reverse each part.
+
+This decision adds no requirement row.
