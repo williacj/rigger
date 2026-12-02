@@ -244,6 +244,8 @@ test('a step whose image interpreter runs a whole inline program over a data fil
   for (const [lines, program] of [
     ['          printf \'{print}\\n\' > "${dir}/report.awk"\n          awk -f "${dir}/report.awk" "${dir}/report-data" > /dev/null\n', /awk -f \S*report\.awk/],
     ['          printf \'print;\\n\' > "${dir}/report.pl"\n          perl "${dir}/report.pl" "${dir}/report-data" > /dev/null\n', /perl \S*report\.pl/],
+    // A module a flag loads before the inline program, from a file the run wrote.
+    ['          printf \'package report; 1;\\n\' > "${dir}/report.pm"\n          perl -I"${dir}" -Mreport -ne \'print\' "${dir}/report-data" > /dev/null\n', /perl -I\S* -Mreport/],
   ]) {
     const world = standardWorld();
     const run = runRelease(world, { workflow: withLines(lines) });
