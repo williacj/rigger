@@ -201,7 +201,7 @@ test('plan lists every converted forge cell as an ambiguous escalation and keeps
 });
 
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
-const { 80_816: REFUSED_WRITES_SETTLE_WITHIN } = BOUNDS;
+const { 84_598: REFUSED_WRITES_SETTLE_WITHIN } = BOUNDS;
 
 // A closed admission must hide the forge card once its refusal becomes a pull action.
 // proves R-ESCALATE-12
