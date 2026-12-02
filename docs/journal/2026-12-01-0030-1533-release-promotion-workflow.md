@@ -230,8 +230,8 @@ How each fact is observed:
     such as `BASH_ENV`, `PERL5OPT`, `PYTHONPATH`, `NODE_OPTIONS` or `LD_PRELOAD`, in a step or
     through `env`;
   - an interpreter run by its path, judged as below;
-  - any program given an interpreter's path as an argument, such as `find -exec /bin/sh` or
-    `xargs /bin/sh`.
+  - any program not the shell's own given an interpreter's path as an argument, such as
+    `find -exec /bin/sh` or `xargs /bin/sh`, since the recording cannot see whether it runs it.
 
   Each process writes its command line to a record of its own, so records never interleave.
 - **Inside `node`.** The recorder loaded before each program refuses and records each of these,
@@ -254,10 +254,16 @@ How each fact is observed:
   - through the `node` recorder.
 
   An interpreter (a shell, `python`, `perl`, `awk` and the like), and `node`, may run only an inline
-  program the workflow file holds whole between two single quotes. For an interpreter, a file it
-  is handed, a file operand under the runner's directory, its standard input, or other text counts
-  as running outside code. `node`'s operands are the files its program reads, and the recorder
-  inside it sees what it loads. A file the run made executable counts too, because that is how a program
+  program the workflow file holds whole between two single quotes. Each interpreter's command line
+  is read as its manual describes it, to find what it runs as code:
+  - its inline program;
+  - the first operand, which it runs as a script when it has no inline program;
+  - its standard input when it has neither;
+  - a file or module a flag loads, such as `awk -f`, `perl -M` or `python -m`.
+
+  Anything but the workflow's inline program counts as running outside code. The operands after
+  an inline program are what that program reads, so a data file is not code, wherever it lies. The
+  recorder inside `node` sees what `node` loads. A file the run made executable counts too, because that is how a program
   runs one by its path, as `awk`'s `system(f)` would. An interpreter given only flags that report
   on itself, such as `perl -v` or `python3 --version`, runs no program and counts as the image's;
   the flags are listed per interpreter from its manual. `tclsh` and `expect` have none: the
@@ -288,10 +294,9 @@ Limits that remain:
   is not recorded as a request.
 - **Classes are lists.** Which programs count as interpreters, and which as network clients, is a
   named list; a program outside it is judged only by its origin.
-- **A data file is not told from a program file.** An interpreter given its inline program and a
-  file under the runner's directory to read as data counts as running outside code, because what
-  the program does with the file is not read. The workflow runs no interpreter but `node`, and
-  hands `node` only JSON it wrote.
+- **What an inline program does with its data is not read.** An inline program the workflow holds
+  could itself run a data file it is handed, as `bash -c 'source "$1"'` would. Judging that means
+  reading the program, which the source review does, not the recording.
 
 ### The journal entry's values, pin by pin
 
@@ -385,3 +390,9 @@ Round 5's receipts are against `3d50e911`. Each mutation below is killed, by the
 Two behaviour-preserving edits pass every test they ran, as they should:
 - swapping the journal's `Old value` and `New value` columns together with their headers;
 - adding `perl -v > /dev/null` to a step.
+
+Round 5's reviewer found that the command test refused an image `awk` with its whole program
+inline reading a data file, because any operand under the runner's directory counted as code.
+Each interpreter's command line is now read for what it runs. A host test runs `awk` and
+`perl -ne` over a data file and passes, and runs `awk -f` and `perl` on a program file the run
+wrote and finds each.

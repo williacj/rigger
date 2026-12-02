@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 
 import { acceptanceItems, checkAcceptanceForm } from '../src/workflow/form-check.mjs';
 import {
-  FIXED, PINS, addRelease, branchExists, cardsFor, changeForge, commit, forgeState,
+  FIXED, PINS, RELEASE_WORKFLOW, addRelease, branchExists, cardsFor, changeForge, commit, forgeState,
   pinFile, publishMain, pullsFor, releaseJob, releaseWorkflow, runRelease, standardWorld, startRun, substitute, topicBranch,
 } from './release-workflow-world.mjs';
 import { gitIn } from './git-repository.mjs';
@@ -219,6 +219,35 @@ test('across every outcome, the only branch a run moves on the forge is its own 
 test('across every outcome, a run executes only the shell\'s own commands, the functions its steps define and the runner image\'s programs on inline text, and nothing a file or a download holds', () => {
   for (const { name, runs } of everyOutcome()) {
     for (const run of runs) assert.deepEqual(run.foreign, [], name);
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('a step whose image interpreter runs a whole inline program over a data file runs nothing foreign, and one whose interpreter runs a program from a file does', () => {
+  const text = readFileSync(RELEASE_WORKFLOW, 'utf8');
+  const anchor = '          mkdir -p "${dir}"\n';
+  assert.equal(text.split(anchor).length, 2, 'the premise: the decide step makes its directory once');
+  const data = '          printf \'%s\\n\' sample > "${dir}/report-data"\n';
+  const withLines = (lines) => text.replace(anchor, `${anchor}${data}${lines}`);
+  // The program is the workflow's own inline text; the file it is given is what it reads.
+  for (const lines of [
+    '          awk \'{print}\' "${dir}/report-data" > /dev/null\n',
+    '          perl -ne \'print\' "${dir}/report-data" > /dev/null\n',
+  ]) {
+    const world = standardWorld();
+    const run = runRelease(world, { workflow: withLines(lines) });
+    assert.equal(run.failed, false, run.log);
+    assert.deepEqual(run.foreign, [], lines);
+  }
+  // The program is a file the run wrote.
+  for (const [lines, program] of [
+    ['          printf \'{print}\\n\' > "${dir}/report.awk"\n          awk -f "${dir}/report.awk" "${dir}/report-data" > /dev/null\n', /awk -f \S*report\.awk/],
+    ['          printf \'print;\\n\' > "${dir}/report.pl"\n          perl "${dir}/report.pl" "${dir}/report-data" > /dev/null\n', /perl \S*report\.pl/],
+  ]) {
+    const world = standardWorld();
+    const run = runRelease(world, { workflow: withLines(lines) });
+    assert.ok(run.foreign.some((entry) => program.test(entry)), `${lines}\n${JSON.stringify(run.foreign)}`);
   }
 });
 

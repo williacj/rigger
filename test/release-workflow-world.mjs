@@ -87,24 +87,57 @@ const STARTUP = /(?:^|\s)(?:export\s+)?(?:BASH_ENV|ENV|ZDOTDIR|PERL5OPT|PERL5LIB
  */
 const quoted = (text) => text.split("'").slice(1, -1);
 
-/** Whether `args` hand the interpreter `name` a program other than one of `programs`: a file, its input, or other text. */
-function runsOutside(name, args, programs, runner, workspace) {
+/**
+ * How each interpreter's command line names its program, from each program's manual:
+ * - `inline`, a flag whose next argument is program text;
+ * - `values`, the flags whose next argument is a value, not an operand;
+ * - `loads`, a flag that has it run code from a file, a module or a startup script.
+ * After its options, a shell given `-c` takes its first operand as the program; awk takes its first
+ * operand as the program unless a flag loads one. Any other interpreter that is given no inline
+ * program runs its first operand as a script, or its input. Operands after the program are what
+ * the program reads, data, and run nothing themselves.
+ */
+const COMMAND_LINES = [
+  { names: /^(?:sh|bash|dash|zsh|ksh|mksh|busybox)$/, shell: true, values: ['-o', '+o', '-O', '+O'], loads: /^(?:--rcfile|--init-file|--login|-[A-Za-z]*[ils][A-Za-z]*)$/ },
+  { names: /^(?:csh|tcsh)$/, shell: true, values: [], loads: /^-[A-Za-z]*[ils][A-Za-z]*$/ },
+  { names: /^fish$/, inline: /^(?:-c|--command)$/, values: ['-C', '--init-command'], loads: /^(?:-C|--init-command|-i|--interactive|-l|--login)/ },
+  { names: /^python[\d.]*$/, inline: /^-[A-Za-z]*c$/, values: ['-W', '-X', '-Q'], loads: /^-[A-Za-z]*m/ },
+  { names: /^perl[\d.]*$/, inline: /^-[A-Za-z0-9]*[eE]$/, values: [], loads: /^-[A-Za-z0-9]*(?:[MmIdxS])/ },
+  { names: /^ruby[\d.]*$/, inline: /^-[A-Za-z]*e$/, values: [], loads: /^-[A-Za-z]*(?:[rIxS])/ },
+  { names: /^php[\d.]*$/, inline: /^-r$/, values: [], loads: /^-[fcdz]/ },
+  { names: /^lua[\d.]*$/, inline: /^-e$/, values: [], loads: /^-l/ },
+  { names: /^(?:awk|gawk|mawk|nawk)$/, awk: true, values: ['-v', '-F'], loads: /^(?:-f|--file|-E|--exec|-i|--include|-l|--load)/ },
+  { names: /^(?:expect|osascript|Rscript)$/, inline: /^(?:-c|-e)$/, values: [], loads: /^-[fb]/ },
+  { names: /^pwsh$/, inline: /^(?:-c|-Command)$/i, values: [], loads: /^-(?:f|File)/i },
+  { names: /^(?:tclsh[\d.]*|wish[\d.]*)$/, values: [], loads: /^/ },
+];
+
+/**
+ * Whether `args` have the interpreter `name` run code other than one of `programs`, the whole
+ * inline programs the workflow file holds: a script file, its input, a loaded file or module, or
+ * other text. What it reads as data, wherever that file lies, is not code it runs.
+ */
+function runsOutside(name, args, programs) {
   if (reportsOnly(name, args)) return false;
-  const awk = name.endsWith('awk');
-  // The inline flag, alone or last in a cluster: `-c`, `-ec`, `-e`, `-pe`, `--command`, `--eval`.
-  const at = args.findIndex((arg) => /^(?:-[A-Za-z]*[cCeE]|--command|--eval)$/.test(arg));
-  // awk's program is its first operand, after the options and the values `-v` and `-F` take.
-  const awkProgram = () => {
-    for (let index = 0; index < args.length; index += 1) {
-      if (['-v', '-F'].includes(args[index])) index += 1;
-      else if (!args[index].startsWith('-') || args[index] === '-') return args[index];
-    }
-    return undefined;
-  };
-  const text = awk ? awkProgram() : at === -1 ? undefined : args[at + 1];
-  const underRunner = (arg) => arg.startsWith(runner) || (!arg.startsWith('-') && existsSync(resolvePath(workspace, arg)) && resolvePath(workspace, arg).startsWith(runner));
-  const programFile = awk && args.some((arg) => /^(?:-f|--file)/.test(arg));
-  return text === undefined || !programs.has(text) || args.some(underRunner) || programFile;
+  const line = COMMAND_LINES.find((each) => each.names.test(name));
+  if (!line) return true;
+  const texts = [];
+  let operand = null;
+  let inlineFlag = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--') { operand = args[index + 1] ?? null; break; }
+    if (!/^[-+]./.test(arg)) { operand = arg; break; }
+    if (line.loads.test(arg)) return true;
+    if (line.values.includes(arg)) { index += 1; continue; }
+    if (line.shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(arg)) { inlineFlag = true; continue; }
+    if (line.inline?.test(arg)) { texts.push(args[index + 1]); index += 1; }
+  }
+  // A shell given `-c`, and awk, take the first operand as the program.
+  if ((line.shell && inlineFlag) || line.awk) texts.push(operand ?? undefined);
+  // Given no inline program, it runs its first operand as a script, or its input.
+  if (texts.length === 0) return true;
+  return texts.some((text) => text === undefined || !programs.has(text));
 }
 
 const reportsOnly = (name, args) => args.length > 0 && args.every((arg) => REPORTS.find(([names]) => names.test(name))?.[1].includes(arg));
@@ -377,7 +410,8 @@ const gitPrograms = () => (gitExecPath ??= spawnSync(found('git'), ['--exec-path
 
 /**
  * Starts a run of the release job for the event `action` on the release `id`, the payload carrying
- * the release as the forge held it then. Answers a run whose `step()` runs its next step as the
+ * the release as the forge held it then. The job is the one `workflow`, a workflow file's text,
+ * holds: this repository's release workflow unless a test gives a variant of it. Answers a run whose `step()` runs its next step as the
  * runner would, and `finish()` the rest. Steps run under `bash --noprofile --norc -eo pipefail`,
  * the runner's spelling of `shell: bash`, with PATH holding the stand-ins for `curl`, `git` and `node`
  * and then every program the system directories supply, and with git reading no configuration but a runner's. Each step gets its own
@@ -388,8 +422,8 @@ const gitPrograms = () => (gitExecPath ??= spawnSync(found('git'), ['--exec-path
  * command line, every program git started (`GIT_TRACE`), and every value written to the env and
  * path files. The script each step runs is its `run:` text with that recording put before it.
  */
-export function startRun(world, { id = 1001, action = 'published' } = {}) {
-  const workflow = releaseWorkflow();
+export function startRun(world, { id = 1001, action = 'published', workflow: text = readFileSync(RELEASE_WORKFLOW, 'utf8') } = {}) {
+  const workflow = parseWorkflow(text);
   const job = releaseJob(workflow);
   const runner = temporaryDirectory('rigger-release-runner-');
   const bin = join(runner, 'bin');
@@ -576,8 +610,10 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
           // `hash -p` binds a name to any file; a trap's action is text the shell runs.
           if (word === 'hash' && rest.some((arg) => /^-\w*p/.test(arg))) { found.push(`${step.name}: ran hash ${rest.join(' ')}`); continue; }
           if (word === 'trap' && rest[0] !== undefined && !/^-[lp]$/.test(rest[0]) && !inline.some((text) => text.includes(rest[0]))) { found.push(`${step.name}: trap ${rest[0].slice(0, 80)}`); continue; }
-          if (rest.some(interpreterPath)) found.push(`${step.name}: ${word} starts ${rest.find(interpreterPath)}`);
+          // The shell's own words and the step's functions run no operand as a program; what a function
+          // or `eval` runs is traced as its own command.
           if (shellWords().has(word) || own.has(word) || ['((', '[['].includes(word)) continue;
+          if (rest.some(interpreterPath)) found.push(`${step.name}: ${word} starts ${rest.find(interpreterPath)}`);
           // A name resolves against the PATH the command ran under, as bash resolved it.
           const searched = traced ? traced.split(':') : step.path;
           const resolved = word.includes('/')
@@ -585,7 +621,7 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
             : searched.map((directory) => join(directory, word)).find((candidate) => existsSync(candidate));
           if (!resolved || !fromImage(resolved)) found.push(`${step.name}: ran ${word}`);
           // An interpreter run by its path, past the stand-ins that record what they are handed.
-          else if (word.includes('/') && INTERPRETERS.test(word.split('/').at(-1)) && runsOutside(word.split('/').at(-1), rest, programs, runner, workspace)) {
+          else if (word.includes('/') && INTERPRETERS.test(word.split('/').at(-1)) && runsOutside(word.split('/').at(-1), rest, programs)) {
             found.push(`${step.name}: ${word} ${rest.join(' ').slice(0, 160)}`);
           }
         }
@@ -602,7 +638,7 @@ export function startRun(world, { id = 1001, action = 'published' } = {}) {
         // Variables naming code an interpreter runs first, given through `env`.
         if (name === 'env' && args.some((arg) => STARTUP.test(` ${arg}`))) found.push(`${program} ${args.join(' ').slice(0, 200)}`);
         // An interpreter runs only a whole program the workflow file quotes, never a file or its input.
-        if (INTERPRETERS.test(name) && runsOutside(name, args, programs, runner, workspace)) found.push(`${program} ${args.join(' ').slice(0, 200)}`);
+        if (INTERPRETERS.test(name) && runsOutside(name, args, programs)) found.push(`${program} ${args.join(' ').slice(0, 200)}`);
       }
       // node runs only program text the workflow file holds, given inline, and loads nothing beside it.
       for (const record of readFileSync(nodeLog, 'utf8').split('\x1e').filter(Boolean)) {
