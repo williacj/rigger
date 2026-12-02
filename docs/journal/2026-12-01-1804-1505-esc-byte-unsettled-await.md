@@ -83,3 +83,17 @@ and for the ESC-byte test:
 ## Harness diagnostic
 
 The forcing test carries no `// proves`. It tests the test harness's own preload: the check's child under mocked timers. No registered product requirement describes it, and the card claims none. The infrastructure behaviour is "a mocked pause in the check's child resolves". The semantic mutation that discriminates it is the one above, removing the logical tick. Its independent oracle is the kernel's `EPERM` answer, documented at `src/substrate/process.mjs:512-517`.
+
+## The guarded mutation receipt (item 9)
+
+`npm run mutation:receipt` at `0939f1da`, base `6aaa7aef`, same arguments as above, rerun in full. The receipt's own fields:
+
+- `mutated: true`, `status: "killed"`, `dependencyChanges: []`.
+- Anchor (check 1): `"    setImmediate(() => mock.timers.tick(delay));"`, expected 1, found 1.
+- Replacement landed (check 2): the receipt's `diff` is one hunk at `test/self-hosting-check.test.mjs:423`, `-    '    setImmediate(() => mock.timers.tick(delay));',` and `+    '    void delay;',`; its `readBack` shows `'    void delay;'` between `pending.then(…)` and `return pending;`.
+- Unmutated run: exit 0, one test, `…killed group still occupied, its pause a mocked one`: pass.
+- Mutant run (check 3): exit 1, not timed out, the same one test (the count the unmutated run reports, named a test and not the file): fail, `kind: "assertion"`, `AssertionError` `ERR_ASSERTION` at `test/self-hosting-check.test.mjs:467`, `actual: false`, `expected: true`, message "Warning: Detected unsettled top-level await at …/.github/scripts/self-hosting-check.mjs:338".
+- What the mutation did (check 4, the maker's): the pause's logical tick is gone, so the mocked `pause(1)` is never advanced and the child exits on the unsettled await, which is the wait named above.
+- Restoration (check 6): `preimageHash`, `beforeRunHash` and `afterRunHash` are all `a689f8d487013a5739b74b2fd82f90c396e778da181586d78712f89a97222673`; a `restored` run exited 0 with the same test passing; `git status` shows the file clean.
+
+`npm test` at the reviewed head's code (only this journal entry differs): 6384 tests, 6384 pass, 0 fail.
