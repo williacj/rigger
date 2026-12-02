@@ -73,6 +73,9 @@ test('V220 trace writes nulls for the end load and every subtest unfinished at t
   await context.test('attempt / success', () => { clock.time = 900; });
   clock.load = [7, 8, 9];
   await context.test('attempt / comment', () => { context.abort(); clock.time = 2000; });
+  // node:test runs a test's `after` hooks as the test ends, here at the timeout, while its body runs on.
+  v220Trace.testEnded();
+  assert.equal(written.length, 0, 'the record waits for the body\'s later subtest calls');
   await context.test('judges / success', () => { clock.time = 3000; });
   v220Trace.ended();
   v220Trace.ended();

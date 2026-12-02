@@ -24,7 +24,7 @@ export const v220Trace = {
    * Starts V220's record on `t`, its test context: each subtest `t.test` starts is named, and timed
    * from its body's start to its end unless `t`'s signal aborted first, as a timeout aborts it.
    * The record is written when `ended` is called, which V220's body does after its last subtest
-   * call, whether or not it timed out, or else after the file's tests.
+   * call, whether or not it timed out, or else as V220 ends (see `testEnded`).
    */
   start(t) {
     started = os.loadavg();
@@ -42,9 +42,18 @@ export const v220Trace = {
       }, ...rest);
     };
     t.signal.addEventListener('abort', () => { timedOut = true; }, { once: true });
-    after(() => report());
+    after(() => v220Trace.testEnded());
   },
   ended() {
     report();
+  },
+  /**
+   * What node:test's `after` hook calls as V220 ends. After a timeout V220's body runs on and calls
+   * its later subtests, so the record waits for `ended`, or for the process's exit if that never
+   * comes.
+   */
+  testEnded() {
+    if (timedOut) process.once('exit', report);
+    else report();
   },
 };
