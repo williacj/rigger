@@ -179,116 +179,106 @@ jobs:
           [ -s "${dir}/moved" ] || none "no pin is behind the tagged commit ${tagged}"
 
           # The branch a card's pull request comes from is the one the topic rule in the config at
-          # main names for it. The config is read, never run: its default export's object literal is
-          # parsed with comments, strings, templates and regular expressions read as such, and the
-          # rule is the string literal its one `worktrees.topic` property holds, keys compared as
-          # their values. Anything else fails the run: a second default export, anything after the
-          # object literal, a computed value, a spread, or a key the reader cannot name.
+          # main names for it. The config is read, never run, and is accepted only if the whole file
+          # matches this grammar; any other file fails the run before any write to the forge:
+          # - the file: a regular file at main, holding no byte order mark, no NUL, no U+2028 or
+          #   U+2029, and no backslash outside a comment;
+          # - trivia: spaces, tabs, line feeds and carriage returns; a `//` comment to the next line
+          #   feed or carriage return; a closed `/* */` comment;
+          # - the module: trivia, `export default`, a value, an optional `;`, trivia, and the end;
+          # - a value: a string in single or double quotes holding no backslash, no line break and
+          #   no quote of its own kind; an integer, `0` or `[1-9][0-9]*`; `true`, `false` or `null`;
+          #   an array of values; or an object; a trailing comma is allowed in arrays and objects;
+          # - an object: `key: value` pairs, each key an identifier `[A-Za-z_$][A-Za-z0-9_$]*` or a
+          #   string, no key twice in one object comparing a quoted key by its value, and no key
+          #   `__proto__`;
+          # - the rule: the top-level object's one `worktrees` key holds an object whose one `topic`
+          #   key holds a string containing `{number}`.
+          mode="$(git -C "${repo}" ls-tree "${base}" -- rigger.config.mjs | cut -d " " -f 1)"
+          [ "${mode}" = 100644 ] || fail "rigger.config.mjs at main ${base} is not a regular file"
           topic="$(node -e '
-            // node drops a leading byte order mark, then a hashbang line.
-            const text = require("fs").readFileSync(process.argv[1], "utf8").replace(/^\uFEFF/, "");
-            const Q = "\x27";
-            const tokens = [];
-            // Each character JavaScript ends a line at.
-            const lineEnd = (from) => { const rest = text.slice(from).search(/[\n\r\u2028\u2029]/); return rest === -1 ? text.length : from + rest; };
-            let i = text.startsWith("#!") ? lineEnd(0) : 0;
+            const text = require("fs").readFileSync(process.argv[1], "utf8");
             const fail = () => process.exit(1);
-            function template() {
-              let value = "";
-              let plain = true;
-              i += 1;
-              while (i < text.length && text[i] !== "`") {
-                if (text[i] === "\\") { value += text.slice(i, i + 2); i += 2; continue; }
-                // A template reads a raw line break as a line feed, whatever its bytes.
-                if (/[\r\u2028\u2029]/.test(text[i])) fail();
-                if (text.startsWith("${", i)) { plain = false; i += 2; scan(1); continue; }
-                value += text[i]; i += 1;
+            const Q = String.fromCharCode(39);
+            let at = 0;
+            if (/[\x00\uFEFF\u2028\u2029]/.test(text)) fail();
+            function trivia() {
+              for (;;) {
+                if (/[ \t\n\r]/.test(text[at] ?? "")) { at += 1; continue; }
+                if (text.startsWith("//", at)) { while (at < text.length && text[at] !== "\n" && text[at] !== "\r") at += 1; continue; }
+                if (text.startsWith("/*", at)) { const end = text.indexOf("*/", at + 2); if (end === -1) fail(); at = end + 2; continue; }
+                return;
               }
-              if (i >= text.length) fail();
-              i += 1;
-              return { t: "string", q: "`", raw: value, plain };
             }
-            function scan(stopAtBrace) {
-              let depth = 0;
-              while (i < text.length) {
-                const c = text[i];
-                if (/\s/.test(c)) { i += 1; continue; }
-                if (text.startsWith("//", i)) { i = lineEnd(i); continue; }
-                if (text.startsWith("/*", i)) { const end = text.indexOf("*/", i + 2); if (end === -1) fail(); i = end + 2; continue; }
-                if (c === "\"" || c === Q) {
-                  let j = i + 1;
-                  while (j < text.length && text[j] !== c) { if (/[\n\r]/.test(text[j])) fail(); j += text[j] === "\\" ? 2 : 1; }
-                  if (j >= text.length) fail();
-                  if (!stopAtBrace) tokens.push({ t: "string", q: c, raw: text.slice(i + 1, j), plain: true, v: "str" });
-                  i = j + 1; continue;
-                }
-                if (c === "`") { const token = template(); if (!stopAtBrace) tokens.push({ ...token, v: "str" }); continue; }
-                // A slash that opens no comment is a division or a regular expression, which only a
-                // full parse tells apart, so the reader takes neither.
-                if (c === "/") fail();
-                const word = /^[A-Za-z_$][\w$]*|^\d[\w.]*|^=>|^\.\.\./.exec(text.slice(i));
-                if (word) { if (!stopAtBrace) tokens.push({ t: "word", v: word[0] }); i += word[0].length; continue; }
-                if (stopAtBrace) { if (c === "{") depth += 1; if (c === "}") { if (depth === 0) { i += 1; return; } depth -= 1; } i += 1; continue; }
-                tokens.push({ t: "punct", v: c }); i += 1;
-              }
-              if (stopAtBrace) fail();
+            const identifierChar = (c) => /[A-Za-z0-9_$]/.test(c ?? "");
+            function word(w) {
+              if (!text.startsWith(w, at) || identifierChar(text[at + w.length])) return false;
+              at += w.length;
+              return true;
             }
-            scan(0);
-            // Exactly one default export, and it is an object literal standing alone: nothing but `;` after it.
-            const defaults = tokens.flatMap((token, k) => (token.v === "export" && tokens[k + 1]?.v === "default" ? [k] : []));
-            if (defaults.length !== 1) fail();
-            let at = defaults[0] + 2;
-            if (tokens[at]?.v !== "{") fail();
-            function skipValue() {
-              let depth = 0;
-              for (; at < tokens.length; at += 1) {
-                const v = tokens[at].t === "punct" ? tokens[at].v : null;
-                if (v === "{" || v === "[" || v === "(") depth += 1;
-                else if (v === "}" || v === "]" || v === ")") { if (depth === 0) return; depth -= 1; }
-                else if (v === "," && depth === 0) return;
+            function string() {
+              const quote = text[at];
+              if (quote !== "\"" && quote !== Q) return null;
+              const end = text.indexOf(quote, at + 1);
+              if (end === -1) fail();
+              const content = text.slice(at + 1, end);
+              if (/[\\\n\r]/.test(content)) fail();
+              at = end + 1;
+              return content;
+            }
+            function list(close, item) {
+              at += 1;
+              trivia();
+              while (text[at] !== close) {
+                item();
+                trivia();
+                if (text[at] === ",") { at += 1; trivia(); } else if (text[at] !== close) fail();
               }
+              at += 1;
+            }
+            function value() {
+              trivia();
+              if (text[at] === "{") return object();
+              if (text[at] === "[") { const items = []; list("]", () => items.push(value())); return items; }
+              const quoted = string();
+              if (quoted !== null) return quoted;
+              const integer = /^(?:0|[1-9][0-9]*)/.exec(text.slice(at));
+              if (integer) { at += integer[0].length; if (identifierChar(text[at])) fail(); return Number(integer[0]); }
+              for (const [name, literal] of [["true", true], ["false", false], ["null", null]]) if (word(name)) return literal;
               fail();
             }
             function object() {
-              const props = [];
-              at += 1;
-              while (tokens[at] && tokens[at].v !== "}") {
-                const key = tokens[at];
-                if ((key.t === "word" || key.t === "string") && tokens[at + 1]?.v === ":") {
-                  const name = key.t === "string" ? (key.plain ? unescape(key.raw) : null) : key.v;
-                  at += 2;
-                  const start = at;
-                  if (tokens[at]?.v === "{") { const inner = object(); props.push({ name, object: inner, start }); }
-                  else { skipValue(); props.push({ name, tokens: tokens.slice(start, at) }); }
-                } else { props.push({ name: null }); skipValue(); }
-                if (tokens[at]?.v === ",") at += 1;
-              }
-              if (!tokens[at]) fail();
-              at += 1;
-              return props;
+              const result = new Map();
+              list("}", () => {
+                let key = string();
+                if (key === null) {
+                  const name = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(text.slice(at));
+                  if (!name) fail();
+                  key = name[0];
+                  at += key.length;
+                }
+                if (key === "__proto__" || result.has(key)) fail();
+                trivia();
+                if (text[at] !== ":") fail();
+                at += 1;
+                result.set(key, value());
+              });
+              return result;
             }
-            const top = object();
-            // Nothing after the object can change what it exports: only a `;` may follow it, then the end.
-            if (!(at === tokens.length || (tokens[at].v === ";" && at + 1 === tokens.length))) fail();
-            const worktrees = top.filter((prop) => prop.name === "worktrees" || prop.name === null);
-            if (worktrees.length !== 1 || !worktrees[0].object) fail();
-            const topics = worktrees[0].object.filter((prop) => prop.name === "topic" || prop.name === null);
-            if (topics.length !== 1 || topics[0].tokens?.length !== 1 || topics[0].tokens[0].t !== "string" || !topics[0].tokens[0].plain) fail();
-            const value = unescape(topics[0].tokens[0].raw);
-            if (!value.includes("{number}")) fail();
-            process.stdout.write(value);
-            function unescape(raw) {
-              // A module is strict code, where a legacy octal escape, or `\8` or `\9`, does not load.
-              if (/(?:^|[^\\])(?:\\\\)*\\(?:[1-9]|0\d)/.test(raw)) fail();
-              const escapes = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
-              return raw.replace(/\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|[\s\S]))/g, (_, braced, four, two, other) => {
-              const code = braced ?? four ?? two;
-              if (code) return String.fromCodePoint(parseInt(code, 16));
-              if (["\r\n", "\n", "\r", String.fromCharCode(0x2028), String.fromCharCode(0x2029)].includes(other)) return "";
-              return escapes[other] ?? other;
-            });
-            }
-          ' "${repo}/rigger.config.mjs" 2>/dev/null)" || fail "rigger.config.mjs at main ${base} names no single worktrees.topic string holding {number}"
+            trivia();
+            if (!word("export")) fail();
+            const gap = at;
+            trivia();
+            if (at === gap || !word("default")) fail();
+            const top = value();
+            trivia();
+            if (text[at] === ";") { at += 1; trivia(); }
+            if (at !== text.length || !(top instanceof Map)) fail();
+            const worktrees = top.get("worktrees");
+            const topic = worktrees instanceof Map ? worktrees.get("topic") : undefined;
+            if (typeof topic !== "string" || !topic.includes("{number}")) fail();
+            process.stdout.write(topic);
+          ' "${repo}/rigger.config.mjs" 2>/dev/null)" || fail "rigger.config.mjs at main ${base} is not one data literal, in the grammar above, whose worktrees.topic is a string holding {number}"
           printf '%s' "${topic}" > "${dir}/topic"
           echo "the topic rule at main is ${topic}"
 

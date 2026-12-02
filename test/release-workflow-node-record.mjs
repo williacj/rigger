@@ -18,7 +18,7 @@ if (log) {
   };
 
   // Code loaded before this file, through the environment, which nothing here can refuse.
-  if (process.env.NODE_OPTIONS) record({ kind: 'preloaded code', detail: process.env.NODE_OPTIONS.slice(0, 120) });
+  if (process.env.NODE_OPTIONS) record({ kind: 'preloaded code', detail: process.env.NODE_OPTIONS });
 
   // Modules from files: CommonJS through its loader, and ES modules through a load hook. A module
   // compiled from text no file holds is evaluated text.
@@ -45,7 +45,7 @@ if (log) {
   registerHooks({
     load(url, context, next) {
       if (url.startsWith('file:')) record({ kind: 'module', detail: url });
-      else if (!url.startsWith('node:')) refuse('evaluated text', `a module from ${url.slice(0, 120)}`);
+      else if (!url.startsWith('node:')) refuse('evaluated text', `a module from ${url}`);
       return next(url, context);
     },
   });
@@ -70,19 +70,19 @@ if (log) {
 
   // Text evaluated as code: `eval`, the `vm` module, every function constructor by its global name
   // and as a function's `constructor`, a worker, the inspector, and compiled WebAssembly.
-  globalThis.eval = (text) => refuse('evaluated text', String(text).slice(0, 120));
+  globalThis.eval = (text) => refuse('evaluated text', String(text));
   for (const name of ['runInThisContext', 'runInNewContext', 'runInContext', 'compileFunction']) vm[name] = () => refuse('evaluated text', `vm.${name}`);
   vm.Script = function refusedScript() { refuse('evaluated text', 'vm.Script'); };
   const constructors = [Function, (async () => {}).constructor, function* generator() {}.constructor, async function* generator() {}.constructor];
   for (const original of constructors) {
     const refusing = new Proxy(original, {
-      apply: (_, __, args) => refuse('evaluated text', `${original.name} ${String(args.at(-1)).slice(0, 120)}`),
-      construct: (_, args) => refuse('evaluated text', `new ${original.name} ${String(args.at(-1)).slice(0, 120)}`),
+      apply: (_, __, args) => refuse('evaluated text', `${original.name} ${String(args.at(-1))}`),
+      construct: (_, args) => refuse('evaluated text', `new ${original.name} ${String(args.at(-1))}`),
     });
     Object.defineProperty(original.prototype, 'constructor', { value: refusing, writable: true, configurable: true });
     if (original === Function) globalThis.Function = refusing;
   }
-  workers.Worker = function refusedWorker(code) { refuse('a worker', String(code).slice(0, 120)); };
+  workers.Worker = function refusedWorker(code) { refuse('a worker', String(code)); };
   inspector.Session = function refusedSession() { refuse('evaluated text', 'inspector.Session'); };
   inspector.open = () => refuse('evaluated text', 'inspector.open');
   for (const name of ['compile', 'compileStreaming', 'instantiate', 'instantiateStreaming']) WebAssembly[name] = () => refuse('evaluated text', `WebAssembly.${name}`);

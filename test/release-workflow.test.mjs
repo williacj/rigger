@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -234,6 +234,9 @@ test('a step whose image interpreter runs a whole inline program over a data fil
   for (const lines of [
     '          awk \'{print}\' "${dir}/report-data" > /dev/null\n',
     '          perl -ne \'print\' "${dir}/report-data" > /dev/null\n',
+    // A directory to find modules in, which loads none, and words after Python's program, which are its arguments.
+    '          perl -I"${dir}" -ne \'print\' "${dir}/report-data" > /dev/null\n',
+    '          python3 -c \'pass\' -m report-data\n',
   ]) {
     const world = standardWorld();
     const run = runRelease(world, { workflow: withLines(lines) });
@@ -242,10 +245,14 @@ test('a step whose image interpreter runs a whole inline program over a data fil
   }
   // The program is a file the run wrote.
   for (const [lines, program] of [
-    ['          printf \'{print}\\n\' > "${dir}/report.awk"\n          awk -f "${dir}/report.awk" "${dir}/report-data" > /dev/null\n', /awk -f \S*report\.awk/],
-    ['          printf \'print;\\n\' > "${dir}/report.pl"\n          perl "${dir}/report.pl" "${dir}/report-data" > /dev/null\n', /perl \S*report\.pl/],
+    ['          printf \'{print}\\n\' > "${dir}/report.awk"\n          awk -f "${dir}/report.awk" "${dir}/report-data" > /dev/null\n', /awk -f .*report\.awk/],
+    ['          printf \'print;\\n\' > "${dir}/report.pl"\n          perl "${dir}/report.pl" "${dir}/report-data" > /dev/null\n', /perl .*report\.pl/],
+    // A second program attached to its flag, beside the workflow's own.
+    ['          perl -ne \'print\' \'-e;print 1\' "${dir}/report-data" > /dev/null\n', /perl -ne print -e;print 1/],
+    // A startup file in the run's home directory, which a shell runs before any inline program.
+    ['          printf \'echo started\\n\' > "${HOME}/.zshenv"\n', /left a file in its home directory: .*\.zshenv/],
     // A module a flag loads before the inline program, from a file the run wrote.
-    ['          printf \'package report; 1;\\n\' > "${dir}/report.pm"\n          perl -I"${dir}" -Mreport -ne \'print\' "${dir}/report-data" > /dev/null\n', /perl -I\S* -Mreport/],
+    ['          printf \'package report; 1;\\n\' > "${dir}/report.pm"\n          perl -I"${dir}" -Mreport -ne \'print\' "${dir}/report-data" > /dev/null\n', /perl -I.* -Mreport/],
   ]) {
     const world = standardWorld();
     const run = runRelease(world, { workflow: withLines(lines) });
@@ -466,33 +473,94 @@ test('given the owner closed a release\'s promotion pull request unmerged and ma
   assert.match(run.log, new RegExp(`#${pull.number}\\b`));
 });
 
+/**
+ * What a run makes of `config` as `main`'s `rigger.config.mjs`, or, with `link`, of `config` in
+ * another file that `rigger.config.mjs` links to: the run, the world, and the topic rule Node's own
+ * import of the config gives, read here in the test and never in the workflow, once the module's
+ * pending work has run.
+ */
+function topicRun(config, { link = false } = {}) {
+  const world = standardWorld();
+  const directory = temporaryDirectory('rigger-release-config-');
+  writeFileSync(join(directory, 'rigger.config.mjs'), config);
+  const url = pathToFileURL(join(directory, 'rigger.config.mjs')).href;
+  const imported = spawnSync(process.execPath, ['--input-type=module', '-e', `const { default: config } = await import(${JSON.stringify(url)}); await new Promise((settle) => setTimeout(settle, 0)); process.stdout.write(JSON.stringify(config?.worktrees?.topic ?? null));`], { encoding: 'utf8', env: {} });
+  const exported = imported.status === 0 ? JSON.parse(imported.stdout) : null;
+  if (link) {
+    rmSync(join(world.source, 'rigger.config.mjs'));
+    writeFileSync(join(world.source, 'linked.config.mjs'), config);
+    symlinkSync('linked.config.mjs', join(world.source, 'rigger.config.mjs'));
+    commit(world, 'C', {});
+  } else {
+    commit(world, 'C', { 'rigger.config.mjs': config });
+  }
+  publishMain(world);
+  return { world, run: runRelease(world), exported };
+}
+
+/** Asserts the run refused main's config: it failed, named the file, and opened no card, pull request or branch. */
+function assertRefusedConfig({ world, run }, form) {
+  assert.equal(run.failed, true, `${form}\n${run.log}`);
+  assert.ok(failedOutput(run).includes('rigger.config.mjs'), `${form}\n${run.log}`);
+  assertNothingOpened(world, `${form}\n${run.log}`);
+}
+
+/** Asserts the run opened its promotion from the branch Node's import of the config names for its card. */
+function assertFollowsImport({ world, run, exported }, form) {
+  assert.equal(typeof exported, 'string', `the premise: ${form} imports with a topic rule`);
+  const [card] = cardsFor(world, 'v0.1.1');
+  assert.ok(card, `${form}\n${run.log}`);
+  // Every pull request the forge holds, found by nothing the rule names.
+  assert.deepEqual(forgeState(world).pulls.map((pull) => pull.head.ref), [exported.replace('{number}', card.number)], `${form}\n${run.log}`);
+}
+
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('where main\'s config holds a topic rule literal its module does not export, no promotion comes from a branch the exported rule does not name, and a run that opens none names rigger.config.mjs', () => {
+test('for every config main holds, a run either refuses it, naming rigger.config.mjs and opening nothing, or opens its promotion from the branch Node\'s import of the config names', () => {
   const literal = withTopic('literal-{number}');
   const closing = literal.lastIndexOf('};');
   assert.notEqual(closing, -1, 'the premise: the config ends its object with `};`');
   const before = literal.slice(0, closing);
-  const forms = [
-    ['a statement after the object', `${literal}import exported from './rigger.config.mjs';\nexported.worktrees.topic = 'promotion-{number}';\n`],
+  const small = (worktrees) => `export default {\n  worktrees: ${worktrees},\n};\n`;
+  // Text outside the one data literal, or inside it, that can make the import differ from it.
+  const refused = [
+    ['a prefix that changes the export once the module has loaded', `import exported from './rigger.config.mjs';\nqueueMicrotask(() => { exported.worktrees.topic = 'promotion-{number}'; });\n${literal}`],
+    ['an import before the export', `import { readFileSync } from 'node:fs';\n${literal}`],
+    ['a declaration before the export', `const spare = 1;\n${literal}`],
+    ['an expression statement before the export', `globalThis.spare = 1;\n${literal}`],
+    ['a second export before the export', `export const spare = 1;\n${literal}`],
+    ['an import after the export', `${literal}import { readFileSync } from 'node:fs';\n`],
+    ['a declaration after the export', `${literal}const spare = 1;\n`],
+    ['a statement after the export that changes it', `${literal}import exported from './rigger.config.mjs';\nexported.worktrees.topic = 'promotion-{number}';\n`],
+    ['a second export after the export', `${literal}export const spare = 1;\n`],
+    ['a getter for the rule', small("{ get topic() { return 'promotion-{number}'; } }")],
+    ['a __proto__ key carrying worktrees', "export default {\n  __proto__: { worktrees: { topic: 'promotion-{number}' } },\n};\n"],
+    ['a quoted __proto__ key carrying worktrees', "export default {\n  '__proto__': { worktrees: { topic: 'promotion-{number}' } },\n};\n"],
+    ['a duplicate topic key', small("{ topic: 'literal-{number}', topic: 'promotion-{number}' }")],
+    ['a spread', small("{ ...{ topic: 'promotion-{number}' } }")],
+    ['a computed key', small("{ ['topic']: 'promotion-{number}' }")],
+    ['a shorthand topic', `const topic = 'promotion-{number}';\n${small('{ topic }')}`],
+    ['an identifier value', small('{ topic: undefined }')],
+    ['a call value', small("{ topic: String('promotion-{number}') }")],
+    ['a template value', small('{ topic: `promotion-{number}` }')],
+    ['an escaped key', small("{ 't\\u006fpic': 'promotion-{number}' }")],
+    ['an escaped string', small("{ topic: 'promotion-\\x7bnumber}' }")],
+    ['a NUL in the rule, which the step\'s shell would drop', small("{ topic: 'pro\u0000motion-{number}' }")],
     ['a line comment a carriage return ends', `${before}  // a note\r worktrees: { topic: 'promotion-{number}' },\n};\n`],
-    ['a division after a brace', `${before}  spare: 0 + {} / 1, worktrees: { topic: 'promotion-{number}' }, other: 1 / 1,\n};\n`],
+    ['a line comment a line separator ends', `${before}  // a note\u2028 worktrees: { topic: 'promotion-{number}' },\n};\n`],
+    ['a division after a brace', `${before}  spare: 0 + {} / 1, worktrees: { topic: 'promotion-{number}' },\n};\n`],
   ];
-  for (const [form, config] of forms) {
-    const world = standardWorld();
-    // The rule the module really exports, read by importing it.
-    const directory = temporaryDirectory('rigger-release-config-');
-    writeFileSync(join(directory, 'rigger.config.mjs'), config);
-    const exported = spawnSync(process.execPath, ['--input-type=module', '-e', `const { default: config } = await import(${JSON.stringify(pathToFileURL(join(directory, 'rigger.config.mjs')).href)}); process.stdout.write(config.worktrees.topic);`], { encoding: 'utf8', env: {} });
-    assert.equal(exported.stdout, 'promotion-{number}', `the premise: ${form} changes the export\n${exported.stderr}`);
-    commit(world, 'C', { 'rigger.config.mjs': config });
-    publishMain(world);
-    const run = runRelease(world);
-    const { pulls } = promotions(world);
-    const named = cardsFor(world, 'v0.1.1').map((card) => exported.stdout.replace('{number}', card.number));
-    for (const pull of pulls) assert.ok(named.includes(pull.head.ref), `${form}: ${pull.head.ref}\n${run.log}`);
-    if (pulls.length === 0) assert.ok(failedOutput(run).includes('rigger.config.mjs'), `${form}\n${run.log}`);
-  }
+  for (const [form, config] of refused) assertRefusedConfig(topicRun(config), form);
+  assertRefusedConfig(topicRun(withTopic('promotion-{number}'), { link: true }), 'a rigger.config.mjs that links to a config');
+  // Data literals alone, in the forms a config is written in.
+  const accepted = [
+    ['the config at this head', readFileSync(new URL('../rigger.config.mjs', import.meta.url), 'utf8')],
+    ['a commented-out example rule before the rule', withTopic('promotion-{number}').replace(/^(\s*)worktrees\s*:/m, "$1// worktrees: { topic: 'example-{number}' },\n$&")],
+    ['line endings of carriage return and line feed', withTopic('promotion-{number}').replace(/\n/g, '\r\n')],
+    ['trailing commas', "export default {\n  list: [1, 'two', true, null,],\n  worktrees: { topic: 'promotion-{number}', },\n}\n"],
+    ['comments in every gap', "/* a */ // b\nexport /* c */ default /* d */ { /* e */ worktrees /* f */ : /* g */ { topic /* h */ : /* i */ \"promotion-{number}\" /* j */ , } /* k */ } /* l */ ; // m"],
+  ];
+  for (const [form, config] of accepted) assertFollowsImport(topicRun(config), form);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.

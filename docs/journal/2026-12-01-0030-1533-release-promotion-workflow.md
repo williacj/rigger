@@ -18,25 +18,20 @@ calls only `git`, `curl`, `openssl`, `node`, `grep`, `cut`, `head`, `tr` and `da
 image.
 
 The workflow reads two things from files on `main` and runs neither file:
-- **The topic rule.** It parses the default export's object literal, with comments, strings,
-  templates and regular expressions read as such. The rule is the string literal held by that
-  object's one `worktrees.topic` property, in any of the language's quotes and escapes, with keys
-  compared as their values. The run fails, naming `rigger.config.mjs`, if any of these holds:
-  - there is not exactly one default export;
-  - anything follows the object literal but one `;` and the end of the file, since a later
-    statement can change what the module exports;
-  - there is not exactly one such property;
-  - the value is computed or a template holding `${`;
-  - the object holds a spread or a key the reader cannot name;
-  - a slash outside a comment or a string, since only a full parse tells a division from a
-    regular expression;
-  - a raw carriage return or line separator in a template, or a legacy octal escape in a string.
+- **The topic rule.** The whole of `rigger.config.mjs` must match a closed grammar, from its first
+  byte to its last: comments and white space, then `export default`, then one data literal, then
+  an optional `;`. The literal holds only quoted strings without backslashes or line breaks,
+  integers, `true`, `false`, `null`, arrays and objects. Object keys are identifiers or such
+  strings, none repeated and none `__proto__`. The file must be a regular file at `main`, with no
+  byte order mark and no U+2028 or U+2029. The rule is the string the top-level object's one
+  `worktrees` holds as its one `topic`, and it must contain `{number}`. Any other file fails the
+  run, naming `rigger.config.mjs` and `main`'s commit, before any write to the forge. The step's
+  comment states the grammar.
 
-  It ends a line comment or a hashbang at each character JavaScript ends a line at, and drops a
-  leading byte order mark, as `node` does.
-
-  Round 3's architect found that the earlier reader took the first `worktrees` in the raw text,
-  so a comment could name the branch.
+  Rounds 3, 4 and 6 each found text the earlier reader skipped that could change what the module
+  exports: a comment, a statement after the object, and a statement before it. The architect
+  ruled ([1533#issuecomment-7361432782](https://github.com/williacj/rigger/issues/1533#issuecomment-7361432782))
+  that the reader admit no module text outside the one literal, rather than patch each form.
 - **Each pin.** The pin is the key's line in the pin file's top-level `env:` mapping, and only
   there. A comment, a job's env or a script naming the key is not the pin. The run fails, naming the
   file, on any of these:
@@ -49,12 +44,10 @@ The workflow reads two things from files on `main` and runs neither file:
   - an anchor, an alias, a tag or a merge key outside a block scalar, since each can give the
     mapping a value its line does not show.
 
-Round 4's independent attack found these readers misread a config or pin file in ways these rules
-now refuse, such as an escaped duplicate key, an expression after the object, or a decoy inside a
-multi-line string. Round 5's found more: a line comment ended by a carriage return, a division
-read as a regular expression, and, in a pin file, `KEY:value` with no space, which YAML reads as
-one string. The rules above refuse each. Each reader was compared with `node`'s own import of the
-config, and the pin reader with the `yaml` package's parse of the file.
+Rounds 4 and 5's independent attacks found the pin reader misreading a decoy inside a
+multi-line string and `KEY:value` with no space, which YAML reads as one string. The rules above
+refuse each. The pin reader was compared with the `yaml` package's parse of each file, and the
+topic reader with `node`'s own import of each config.
 
 ## What the trial repository showed
 
@@ -254,15 +247,22 @@ How each fact is observed:
   - through the `node` recorder.
 
   An interpreter (a shell, `python`, `perl`, `awk` and the like), and `node`, may run only an inline
-  program the workflow file holds whole between two single quotes. Each interpreter's command line
-  is read as its manual describes it, to find what it runs as code:
-  - its inline program;
-  - the first operand, which it runs as a script when it has no inline program;
-  - its standard input when it has neither;
-  - a file or module a flag loads, such as `awk -f`, `perl -M` or `python -m`.
+  program the workflow file holds as a whole single-quoted word, read as bash reads its quotes.
+  Each interpreter's command line is read strictly, as its manual describes it:
+  - only options listed for that interpreter as running nothing are passed over, with the values
+    they take, attached or in the next argument;
+  - any other option counts as running code, whether it loads a file or module, as `awk -f`,
+    `perl -M` or `python -m` do, reads code from the input, as `python -i` does, or is a second
+    program attached to its flag;
+  - the program is its inline program, or, given none, its first operand or its input, which
+    count as running outside code.
 
-  Anything but the workflow's inline program counts as running outside code. The operands after
-  an inline program are what that program reads, so a data file is not code, wherever it lies. The
+  The operands after an inline program are what that program reads, so a data file is not code,
+  wherever it lies; `lua` and `expect` run an operand as a script even after one, so for them it
+  counts. A file the run leaves in its home directory counts too, because shells and interpreters
+  run startup files from there before an inline program, such as `.zshenv`, `.cshrc` or a Python
+  `.pth`. Its cache directories, `.cache` and macOS's `Library/Caches`, are passed over: macOS
+  Python writes its compiled modules there, and no startup file lives there. The
   recorder inside `node` sees what `node` loads. A file the run made executable counts too, because that is how a program
   runs one by its path, as `awk`'s `system(f)` would. An interpreter given only flags that report
   on itself, such as `perl -v` or `python3 --version`, runs no program and counts as the image's;
@@ -294,6 +294,10 @@ Limits that remain:
   is not recorded as a request.
 - **Classes are lists.** Which programs count as interpreters, and which as network clients, is a
   named list; a program outside it is judged only by its origin.
+- **Strict reading refuses some harmless forms.** An option no interpreter's list names, and a
+  module a flag loads even from the image's own library, such as `python3 -m json.tool`, count as
+  outside code: `-m` searches the current directory first, so the module run could be one the
+  run wrote. The workflow uses none of these.
 - **What an inline program does with its data is not read.** An inline program the workflow holds
   could itself run a data file it is handed, as `bash -c 'source "$1"'` would. Judging that means
   reading the program, which the source review does, not the recording.

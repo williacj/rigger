@@ -78,38 +78,84 @@ const REPORTS = [
  * An assignment to a variable that has a shell, an interpreter or the loader run a file or text
  * of its naming before the program it starts, as each program's manual describes it.
  */
-const STARTUP = /(?:^|\s)(?:export\s+)?(?:BASH_ENV|ENV|ZDOTDIR|PERL5OPT|PERL5LIB|PERLLIB|PERL5DB|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|RUBYOPT|RUBYLIB|NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH)=/;
+const STARTUP = /(?:^|\s)(?:export\s+)?(?:BASH_ENV|ENV|ZDOTDIR|PERL5OPT|PERL5LIB|PERLLIB|PERL5DB|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|PYTHONINSPECT|PYTHONUSERBASE|RUBYOPT|RUBYLIB|NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH)=/;
 
 /**
- * Each stretch of a step's run text between two of its single quotes, whatever lies between them:
- * a whole program the step gives inline is one of them, as is a stretch an apostrophe in a comment
- * ends. Only text the workflow file holds whole qualifies.
+ * The single-quoted words of a step's run text: each a whole program the step can give inline.
+ * Read as bash reads them: an apostrophe inside double quotes, after a backslash or in a comment
+ * opens no quoted word, and a command substitution, `$( )`, is read as commands again, even
+ * inside double quotes.
  */
-const quoted = (text) => text.split("'").slice(1, -1);
+function quoted(text) {
+  const words = [];
+  let at = 0;
+  const commands = (inside) => {
+    let depth = 0;
+    let wordStart = true;
+    while (at < text.length) {
+      const c = text[at];
+      if (inside && c === ')' && depth === 0) { at += 1; return; }
+      if (c === "'") {
+        const end = text.indexOf("'", at + 1);
+        if (end === -1) { at = text.length; return; }
+        words.push(text.slice(at + 1, end));
+        at = end + 1;
+      } else if (c === '"') {
+        at += 1;
+        while (at < text.length && text[at] !== '"') {
+          if (text[at] === '\\') at += 2;
+          else if (text.startsWith('$(', at)) { at += 2; commands(true); } else at += 1;
+        }
+        at += 1;
+      } else if (c === '\\') {
+        at += 2;
+      } else if (text.startsWith('$(', at)) {
+        at += 2;
+        commands(true);
+      } else if (c === '#' && wordStart) {
+        while (at < text.length && text[at] !== '\n') at += 1;
+        continue;
+      } else {
+        if (inside && c === '(') depth += 1;
+        if (inside && c === ')') depth -= 1;
+        at += 1;
+        wordStart = /[\s;&|()]/.test(c);
+        continue;
+      }
+      wordStart = false;
+    }
+  };
+  commands(false);
+  return words;
+}
 
 /**
- * How each interpreter's command line names its program, from each program's manual:
- * - `inline`, a flag whose next argument is program text;
- * - `values`, the flags whose next argument is a value, not an operand;
- * - `loads`, a flag that has it run code from a file, a module or a startup script.
- * After its options, a shell given `-c` takes its first operand as the program; awk takes its first
- * operand as the program unless a flag loads one. Any other interpreter that is given no inline
- * program runs its first operand as a script, or its input. Operands after the program are what
- * the program reads, data, and run nothing themselves.
+ * Each interpreter's command line, from its manual, read strictly: only the options listed here
+ * are known to run no code, and any other option counts as running code from elsewhere.
+ * - `flags`, the letters an option cluster may hold that run nothing; `values`, the letters whose
+ *   value is the next argument; `attached`, the letters whose value is the rest of the cluster,
+ *   `either` there or, given nothing after them, in the next argument, or `only` there;
+ * - `long`, the long options that run nothing; `longValues`, those that take the next argument;
+ * - `inline`, the letter, last in its cluster, whose next argument is the program; a shell's
+ *   `c` instead makes its first operand the program; awk's program is its first operand;
+ * - `ends`, whether options end at the program, the words after it being its arguments;
+ * - `operandsRun`, whether it runs an operand as a script even after an inline program.
+ * Files a run leaves in its home directory, where shells and interpreters find startup files, are
+ * judged separately.
  */
 const COMMAND_LINES = [
-  { names: /^(?:sh|bash|dash|zsh|ksh|mksh|busybox)$/, shell: true, values: ['-o', '+o', '-O', '+O'], loads: /^(?:--rcfile|--init-file|--login|-[A-Za-z]*[ils][A-Za-z]*)$/ },
-  { names: /^(?:csh|tcsh)$/, shell: true, values: [], loads: /^-[A-Za-z]*[ils][A-Za-z]*$/ },
-  { names: /^fish$/, inline: /^(?:-c|--command)$/, values: ['-C', '--init-command'], loads: /^(?:-C|--init-command|-i|--interactive|-l|--login)/ },
-  { names: /^python[\d.]*$/, inline: /^-[A-Za-z]*c$/, values: ['-W', '-X', '-Q'], loads: /^-[A-Za-z]*m/ },
-  { names: /^perl[\d.]*$/, inline: /^-[A-Za-z0-9]*[eE]$/, values: [], loads: /^-[A-Za-z0-9]*(?:[MmIdxS])/ },
-  { names: /^ruby[\d.]*$/, inline: /^-[A-Za-z]*e$/, values: [], loads: /^-[A-Za-z]*(?:[rIxS])/ },
-  { names: /^php[\d.]*$/, inline: /^-r$/, values: [], loads: /^-[fcdz]/ },
-  { names: /^lua[\d.]*$/, inline: /^-e$/, values: [], loads: /^-l/ },
-  { names: /^(?:awk|gawk|mawk|nawk)$/, awk: true, values: ['-v', '-F'], loads: /^(?:-f|--file|-E|--exec|-i|--include|-l|--load)/ },
-  { names: /^(?:expect|osascript|Rscript)$/, inline: /^(?:-c|-e)$/, values: [], loads: /^-[fb]/ },
-  { names: /^pwsh$/, inline: /^(?:-c|-Command)$/i, values: [], loads: /^-(?:f|File)/i },
-  { names: /^(?:tclsh[\d.]*|wish[\d.]*)$/, values: [], loads: /^/ },
+  { names: /^(?:sh|bash|dash|zsh|ksh|mksh|ash)$/, shell: true, flags: 'abeEfhHkmnptuvxBCPToO', values: 'oO', long: ['--noprofile', '--norc', '--posix'], longValues: [] },
+  { names: /^(?:csh|tcsh)$/, shell: true, flags: 'efvxVX', values: '', long: [], longValues: [] },
+  { names: /^fish$/, inline: 'c', flags: 'NPc', values: '', long: ['--no-config', '--private'], longValues: [] },
+  { names: /^python[\d.]*$/, inline: 'c', ends: true, flags: 'bBdEIOqsSuv', values: '', attached: { W: 'either', X: 'either' }, long: [], longValues: [] },
+  { names: /^perl[\d.]*$/, inline: 'eE', flags: 'nplawsTtWX', values: '', attached: { I: 'either', F: 'only', i: 'only', l: 'only', 0: 'only' }, long: [], longValues: [] },
+  { names: /^ruby[\d.]*$/, inline: 'e', flags: 'nplaswv', values: '', attached: { I: 'either', E: 'either', C: 'either', W: 'only' }, long: ['--disable-gems'], longValues: [], longPrefixes: ['--disable=', '--enable='] },
+  { names: /^php[\d.]*$/, inline: 'r', flags: 'nq', values: '', long: [], longValues: [] },
+  { names: /^lua[\d.]*$/, inline: 'e', flags: 'EW', values: '', long: [], longValues: [], operandsRun: true },
+  { names: /^(?:awk|gawk|mawk|nawk)$/, awk: true, flags: '', values: '', attached: { v: 'either', F: 'either' }, long: [], longValues: [] },
+  { names: /^osascript$/, inline: 'e', flags: '', values: '', long: [], longValues: [] },
+  { names: /^(?:expect|Rscript)$/, inline: 'ce', flags: '', values: '', long: [], longValues: [], operandsRun: true },
+  { names: /^pwsh$/, inline: '', flags: '', values: '', long: [], longValues: [], pwsh: true },
 ];
 
 /**
@@ -119,24 +165,59 @@ const COMMAND_LINES = [
  */
 function runsOutside(name, args, programs) {
   if (reportsOnly(name, args)) return false;
+  // `busybox` runs the applet its first argument names.
+  if (name === 'busybox') return args.length === 0 || !INTERPRETERS.test(args[0]) || args[0] === 'busybox' || runsOutside(args[0], args.slice(1), programs);
   const line = COMMAND_LINES.find((each) => each.names.test(name));
   if (!line) return true;
-  const texts = [];
-  let operand = null;
-  let inlineFlag = false;
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === '--') { operand = args[index + 1] ?? null; break; }
-    if (!/^[-+]./.test(arg)) { operand = arg; break; }
-    if (line.loads.test(arg)) return true;
-    if (line.values.includes(arg)) { index += 1; continue; }
-    if (line.shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(arg)) { inlineFlag = true; continue; }
-    if (line.inline?.test(arg)) { texts.push(args[index + 1]); index += 1; }
+  if (line.pwsh) {
+    // `-NoProfile`, `-NonInteractive` and `-NoLogo` run nothing; `-Command` ends the options with its program.
+    let index = 0;
+    while (/^-(?:NoProfile|NonInteractive|NoLogo)$/i.test(args[index] ?? '')) index += 1;
+    return !/^-(?:c|Command)$/i.test(args[index] ?? '') || !programs.has(args[index + 1]);
   }
+  const texts = [];
+  let inlineFlag = false;
+  let operands = [];
+  let index = 0;
+  for (; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--') { index += 1; break; }
+    if (!/^[-+]./.test(arg)) break;
+    if (arg.startsWith('--')) {
+      if (line.long.includes(arg) || line.longPrefixes?.some((prefix) => arg.startsWith(prefix))) continue;
+      if (line.longValues.includes(arg)) { index += 1; continue; }
+      return true;
+    }
+    // A cluster of single letters, each one that runs nothing, a value-taking letter taking the
+    // cluster's rest where its manual allows that, or the next argument.
+    const letters = arg.slice(1);
+    let takes = 0;
+    let program = false;
+    for (let at = 0; at < letters.length; at += 1) {
+      const letter = letters[at];
+      const last = at === letters.length - 1;
+      const attached = line.attached?.[letter];
+      if (attached && !last) break;
+      if (attached === 'only') continue;
+      if (attached === 'either' || line.values.includes(letter)) { takes += 1; continue; }
+      if (line.shell && letter === 'c') { inlineFlag = true; continue; }
+      if (line.inline?.includes(letter) && last) { program = true; continue; }
+      if (!line.flags.includes(letter)) return true;
+    }
+    if (program) {
+      texts.push(args[index + takes + 1]);
+      index += takes + 1;
+      if (line.ends) { index += 1; break; }
+      continue;
+    }
+    index += takes;
+  }
+  operands = args.slice(index);
   // A shell given `-c`, and awk, take the first operand as the program.
-  if ((line.shell && inlineFlag) || line.awk) texts.push(operand ?? undefined);
+  if ((line.shell && inlineFlag) || line.awk) texts.push(operands.shift());
   // Given no inline program, it runs its first operand as a script, or its input.
   if (texts.length === 0) return true;
+  if (line.operandsRun && operands.length > 0) return true;
   return texts.some((text) => text === undefined || !programs.has(text));
 }
 
@@ -593,7 +674,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         const own = new Set(step.functions);
         for (const { path: traced, raw, words } of step.executed) {
           // Pointing a shell at a file to run before its commands.
-          if (STARTUP.test(raw)) found.push(`${step.name}: set ${raw.slice(0, 120)}`);
+          if (STARTUP.test(raw)) found.push(`${step.name}: set ${raw}`);
           if (words.length === 0) continue;
           let [word, ...rest] = words;
           if (word === 'command') {
@@ -609,7 +690,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
           if (word === 'exec') [word, ...rest] = rest;
           // `hash -p` binds a name to any file; a trap's action is text the shell runs.
           if (word === 'hash' && rest.some((arg) => /^-\w*p/.test(arg))) { found.push(`${step.name}: ran hash ${rest.join(' ')}`); continue; }
-          if (word === 'trap' && rest[0] !== undefined && !/^-[lp]$/.test(rest[0]) && !inline.some((text) => text.includes(rest[0]))) { found.push(`${step.name}: trap ${rest[0].slice(0, 80)}`); continue; }
+          if (word === 'trap' && rest[0] !== undefined && !/^-[lp]$/.test(rest[0]) && !inline.some((text) => text.includes(rest[0]))) { found.push(`${step.name}: trap ${rest[0]}`); continue; }
           // The shell's own words and the step's functions run no operand as a program; what a function
           // or `eval` runs is traced as its own command.
           if (shellWords().has(word) || own.has(word) || ['((', '[['].includes(word)) continue;
@@ -622,7 +703,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
           if (!resolved || !fromImage(resolved)) found.push(`${step.name}: ran ${word}`);
           // An interpreter run by its path, past the stand-ins that record what they are handed.
           else if (word.includes('/') && INTERPRETERS.test(word.split('/').at(-1)) && runsOutside(word.split('/').at(-1), rest, programs)) {
-            found.push(`${step.name}: ${word} ${rest.join(' ').slice(0, 160)}`);
+            found.push(`${step.name}: ${word} ${rest.join(' ')}`);
           }
         }
         // An executable file the run made: something it could run by its path, whatever started it.
@@ -636,9 +717,9 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         // A program the image supplies that starts an interpreter by its path, past the PATH stand-ins.
         if (args.some(interpreterPath)) found.push(`${program} starts ${args.find(interpreterPath)}`);
         // Variables naming code an interpreter runs first, given through `env`.
-        if (name === 'env' && args.some((arg) => STARTUP.test(` ${arg}`))) found.push(`${program} ${args.join(' ').slice(0, 200)}`);
+        if (name === 'env' && args.some((arg) => STARTUP.test(` ${arg}`))) found.push(`${program} ${args.join(' ')}`);
         // An interpreter runs only a whole program the workflow file quotes, never a file or its input.
-        if (INTERPRETERS.test(name) && runsOutside(name, args, programs)) found.push(`${program} ${args.join(' ').slice(0, 200)}`);
+        if (INTERPRETERS.test(name) && runsOutside(name, args, programs)) found.push(`${program} ${args.join(' ')}`);
       }
       // node runs only program text the workflow file holds, given inline, and loads nothing beside it.
       for (const record of readFileSync(nodeLog, 'utf8').split('\x1e').filter(Boolean)) {
@@ -648,7 +729,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         const asks = args.length > 0 && args.every((arg) => /^(?:--version|-v|--help|-h)$/.test(arg));
         const loads = args.some((arg) => /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)/.test(arg));
         if (asks) continue;
-        if (program === null || program === undefined || loads || !programs.has(program)) found.push(`node ${args.join(' ').slice(0, 200)}`);
+        if (program === null || program === undefined || loads || !programs.has(program)) found.push(`node ${args.join(' ')}`);
       }
       for (const line of readFileSync(nodeRecord, 'utf8').split('\n').filter(Boolean)) found.push(`node: ${line}`);
       const trace = (() => { try { return readFileSync(gitTrace, 'utf8'); } catch { return ''; } })();
@@ -656,6 +737,14 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         // git's own programs and its transport to the forge.
         const own = started.startsWith(`${gitPrograms()}/`) || /^\/bin\/sh -c '?git-(?:upload|receive)-pack\b/.test(started);
         if (!own) found.push(`git started ${started}`);
+      }
+      // A file the run left in its home directory, where a shell or an interpreter finds the
+      // startup files it runs before an inline program, such as `.zshenv` or a Python `.pth`. The
+      // cache directories, where a program keeps what it derives from its own files, such as
+      // macOS Python's compiled modules, hold no startup file.
+      const caches = [join(runner, 'home', '.cache'), join(runner, 'home', 'Library', 'Caches')];
+      for (const entry of readdirSync(join(runner, 'home'), { recursive: true, withFileTypes: true }).filter((each) => !each.isDirectory() && !caches.some((cache) => `${each.parentPath}/`.startsWith(`${cache}/`)))) {
+        found.push(`left a file in its home directory: ${join(entry.parentPath, entry.name)}`);
       }
       return found;
     },
