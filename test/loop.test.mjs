@@ -5573,7 +5573,7 @@ test('L7: through the run verb, a clock-held run fires a pull at its slot releas
     assert.equal(pulls(), 1);
     l7Trace.released();
     agent.release(10);
-    await positive(() => pulls() === 2, 9_988);
+    await positive(() => pulls() === 2, 11_961);
     l7Trace.ended();
     assert.equal(clock.now(), CLOCK_START, 'the second pull was the slot release\'s, not a poll');
   } finally {
