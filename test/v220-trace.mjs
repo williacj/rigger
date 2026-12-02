@@ -8,9 +8,10 @@ const PREFIX = 'V220 trace: ';
 let started;
 let subtests;
 let reported;
+let timedOut;
 
 /** Writes the record once; a run that timed out has no end load and leaves unfinished subtests null. */
-function report(timedOut) {
+function report() {
   if (reported) return;
   reported = true;
   const [load1, load5, load15] = started;
@@ -20,14 +21,16 @@ function report(timedOut) {
 
 export const v220Trace = {
   /**
-   * Starts V220's record on `t`, its test context: each subtest `t.test` starts is timed by name
-   * from its body's start to its end, and the record is written when `t`'s signal aborts, as it
-   * does when the test times out, or when `ended` is called, or after the file's tests.
+   * Starts V220's record on `t`, its test context: each subtest `t.test` starts is named, and timed
+   * from its body's start to its end unless `t`'s signal aborted first, as a timeout aborts it.
+   * The record is written when `ended` is called, which V220's body does after its last subtest
+   * call, whether or not it timed out, or else after the file's tests.
    */
   start(t) {
     started = os.loadavg();
     subtests = {};
     reported = false;
+    timedOut = false;
     const own = subtests;
     const subtest = t.test;
     t.test = (name, fn, ...rest) => {
@@ -35,13 +38,13 @@ export const v220Trace = {
       return subtest.call(t, name, async (...args) => {
         const began = performance.now();
         try { return await fn(...args); }
-        finally { if (!reported) own[name] = performance.now() - began; }
+        finally { if (!reported && !timedOut) own[name] = performance.now() - began; }
       }, ...rest);
     };
-    t.signal.addEventListener('abort', () => report(true), { once: true });
-    after(() => report(false));
+    t.signal.addEventListener('abort', () => { timedOut = true; }, { once: true });
+    after(() => report());
   },
   ended() {
-    report(false);
+    report();
   },
 };
