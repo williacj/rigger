@@ -1413,11 +1413,12 @@ them the ones rule 7 names.
   review shows a forging route.
 - **Rule 4:** an owner marker that proves to be a session's, or Rigger ceasing to ship the owner's
   marker as a consumer's record of ratification.
-- **Rule 5:** a merge the checks admitted that a judge later shows the gate should have refused,
-  or a maker's change to a path needing the owner's marker reaching `main`. So does a maker's
-  session doing what the default branch's copy of a judges-alone path refuses, under that maker's
-  own change to that path. So does a judge's verdict that followed review instructions the pull
-  request it judged had changed.
+- **Rule 5:** any one of these events:
+  - a merge the checks admitted that a judge later shows the gate should have refused;
+  - a maker's change to a path needing the owner's marker reaching `main`;
+  - a maker's session doing what the default branch's copy of a judges-alone path refuses, under
+    that maker's own change to that path;
+  - a judge's verdict that followed review instructions the pull request it judged had changed.
 - **Rule 6:** a fault in the live gate whose fix the promotion step delays long enough to block
   merges the fault refuses; or a move of the check's pin to a commit the default branch does not
   reach.
