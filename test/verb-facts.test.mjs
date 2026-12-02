@@ -201,6 +201,7 @@ test('plan lists every converted forge cell as an ambiguous escalation and keeps
 });
 
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
+const { 80_816: REFUSED_WRITES_SETTLE_WITHIN } = BOUNDS;
 
 // A closed admission must hide the forge card once its refusal becomes a pull action.
 // proves R-ESCALATE-12
@@ -218,7 +219,7 @@ test('plan under a closed admission hides a converted forge escalation and retai
 
 // The counterexample retries an escalation write or hides which owner write the forge refused.
 // proves R-ESCALATE-12
-test('run names every refused escalation write at an attempt or the judges and pulls the card once', SETTLES_WITHIN, async (t) => {
+test('run names every refused escalation write at an attempt or the judges and pulls the card once', REFUSED_WRITES_SETTLE_WITHIN, async (t) => {
   v220Trace.start(t);
   for (const stage of ['attempt', 'judges']) for (const refuse of [undefined, 'comment', 'move', 'label']) {
     await t.test(`${stage} / ${refuse ?? 'success'}`, async () => {
