@@ -11,7 +11,7 @@ test('L7 trace excludes setup and teardown and records the start load once', (t)
   // Controlled millisecond readings: https://nodejs.org/api/perf_hooks.html#performancenow
   t.mock.method(performance, 'now', () => time);
   // Node returns [1, 5, 15]-minute averages: https://nodejs.org/api/os.html#osloadavg
-  t.mock.method(os, 'loadavg', () => [load, 0, 0]);
+  t.mock.method(os, 'loadavg', () => [load, load + 1, load + 2]);
   // An unbuffered capture stays below highWaterMark: https://nodejs.org/api/stream.html#buffering
   t.mock.method(process.stderr, 'write', (text) => { written.push(text); return true; });
   l7Trace.start();
@@ -24,5 +24,5 @@ test('L7 trace excludes setup and teardown and records the start load once', (t)
   l7Trace.ended();
   assert.equal(written.length, 1);
   assert.match(written[0], /^L7 trace: /);
-  assert.deepEqual(JSON.parse(written[0].slice('L7 trace: '.length)), { releaseToPullMs: 37.5, load1: 3.5 });
+  assert.deepEqual(JSON.parse(written[0].slice('L7 trace: '.length)), { releaseToPullMs: 37.5, load1: 3.5, load5: 4.5, load15: 5.5, endLoad1: 20, endLoad5: 21, endLoad15: 22 });
 });
