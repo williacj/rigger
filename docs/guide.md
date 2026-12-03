@@ -72,8 +72,100 @@ gives only the steps, and what to check after each.
    [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) declares them, and
    that the labels your kinds of work select by, in the form that table's "Kinds of work" row gives,
    exist in the repository.
-4. **Run [`rigger doctor`](../README.md#install-and-usage).** Check that every line it prints
+4. **Provision the gate** with the steps in [Provisioning the gate](#provisioning-the-gate). Check
+   that each step's command exited 0.
+5. **Run [`rigger doctor`](../README.md#install-and-usage).** Check that every line it prints
    passes. For a line that fails, see [Troubleshooting](#troubleshooting).
+
+### Provisioning the gate
+
+These steps provision the forge settings [`ARCHITECTURE.md`, "What the owner
+provisions"](../ARCHITECTURE.md#what-the-owner-provisions) lists. Two are done in GitHub's web UI,
+and each other step gives the command that does it. Run the commands in your repository's clone,
+replacing each placeholder:
+
+| Placeholder | What it stands for |
+|---|---|
+| `<owner>/<repo>` | your repository |
+| `<default-branch>` | your repository's default branch |
+| `<app-id>` | the gate App's id, shown on the App's settings page |
+| `<key-file>` | the private key file you generated for the gate App |
+
+Take the steps in this order. The forge runs the gate's workflow from the default branch, so the
+workflow must be there before the ruleset is added. A ruleset added first requires a check that
+nothing posts, and so blocks the pull request that would add the workflow.
+
+1. **Bring the workflow to the default branch.** Commit `.github/workflows/rigger-gate.yml`, as
+   `rigger init` wrote it, with the config, since the gate check reads the config from the default
+   branch. The workflow reaches the default branch through a pull request, because the `pre-push`
+   hook `rigger init` installs refuses a push to the default branch.
+
+   ```sh
+   git switch -c rigger-gate-workflow
+   git add .github/workflows/rigger-gate.yml rigger.config.mjs
+   git commit -m "Add Rigger's gate workflow and config"
+   git push -u origin rigger-gate-workflow
+   gh pr create --repo <owner>/<repo> --base <default-branch> --head rigger-gate-workflow --title "Add Rigger's gate workflow and config" --body "The gate workflow and config rigger init wrote."
+   gh pr merge rigger-gate-workflow --repo <owner>/<repo> --merge --delete-branch
+   ```
+
+2. **Create the gate App (GitHub's web UI).** Create a GitHub App owned by the account that owns
+   the repository, with the permissions [What the owner
+   provisions](../ARCHITECTURE.md#what-the-owner-provisions) names, no webhook, and installable
+   only on that account. Generate a private key for it into `<key-file>`, and note its id.
+3. **Install the gate App on the repository alone (GitHub's web UI).** On the App's install page,
+   choose only select repositories, and select only `<owner>/<repo>`.
+4. **Create the `gate` environment with `can_admins_bypass` false.**
+
+   ```sh
+   gh api -X PUT repos/<owner>/<repo>/environments/gate -F can_admins_bypass=false
+   ```
+
+5. **Give `gate` a deployment-branch policy admitting only the default branch.**
+
+   ```sh
+   gh api -X PUT repos/<owner>/<repo>/environments/gate -F can_admins_bypass=false -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/<owner>/<repo>/environments/gate/deployment-branch-policies -f name=<default-branch> -f type=branch
+   ```
+
+6. **Set the variable `GATE_APP_ID` in `gate`.**
+
+   ```sh
+   gh variable set GATE_APP_ID --repo <owner>/<repo> --env gate --body <app-id>
+   ```
+
+7. **Set the secret `GATE_APP_PRIVATE_KEY` in `gate`, from the App's key file.**
+
+   ```sh
+   gh secret set GATE_APP_PRIVATE_KEY --repo <owner>/<repo> --env gate < <key-file>
+   ```
+
+8. **Add a ruleset requiring "rigger/gate", pinned to the App's id.**
+
+   ```sh
+   gh api -X POST repos/<owner>/<repo>/rulesets --input - <<'EOF'
+   {"name": "rigger gate", "target": "branch", "enforcement": "active", "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}}, "rules": [{"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": false, "required_status_checks": [{"context": "rigger/gate", "integration_id": <app-id>}]}}]}
+   EOF
+   ```
+
+9. **In a public repository only, add the repository's own Actions event policy.** It covers the
+   gate's workflow and allows the events that workflow declares. Skip this step for a private
+   repository. [`rigger doctor`](../README.md#install-and-usage) judges only an event policy the
+   repository holds itself, not one its organization or enterprise holds. So in a public
+   repository an organization owns, a policy only the organization holds leaves the gate line
+   not asked.
+
+   ```sh
+   gh api -X POST repos/<owner>/<repo>/actions/policies -H 'X-GitHub-Api-Version: 2026-03-10' --input - <<'EOF'
+   {"name": "rigger gate events", "enforcement": "active", "conditions": {"workflow_path": {"include": [".github/workflows/rigger-gate.yml"], "exclude": []}}, "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request_target", "issue_comment", "issues"]}}]}
+   EOF
+   ```
+
+10. **Run [`rigger doctor`](../README.md#install-and-usage).** Check that its "gate check required"
+    line passes.
+
+A private repository needs a paid GitHub plan for the ruleset and the environment, as the README's
+[prerequisites](../README.md#prerequisites) say.
 
 ## Daily operation
 
@@ -192,6 +284,10 @@ writes the comment above only for an escalation that comes to you.
 What each verb does on one invocation is its line in [`README.md`](../README.md#install-and-usage),
 which the reference's [verbs](reference.md#verbs) links, not this page.
 
+On macOS, launchd supervises unattended runs: see [Installing the launchd
+job](../README.md#installing-the-launchd-job). On Linux, and on Windows under WSL2, the package ships
+no supervisor, so you start [`rigger run`](../README.md#install-and-usage) by hand.
+
 ### Running under launchd
 
 On macOS, install and load the job with the steps in [Installing the launchd
@@ -241,7 +337,7 @@ Where one fails, do this:
 | board columns | Make each column display name your config gives an option of the board's field that holds the columns, as the "Engine settings" row of [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) declares it. |
 | board priority field | Give the board the priority field and options your config declares, in the form the "Engine settings" row of [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) gives. |
 | board sharing | Remove from the board every issue or pull request of another repository. A board Rigger works holds none ([`R-WORK-8`](spec/requirements.md)). |
-| gate check required | Provision the forge settings [What the owner provisions](../ARCHITECTURE.md#what-the-owner-provisions) lists. |
+| gate check required | Provision the forge settings [What the owner provisions](../ARCHITECTURE.md#what-the-owner-provisions) lists, with the steps in [Provisioning the gate](#provisioning-the-gate). |
 | admission | The line reports admission open, closed or unreadable ([`R-SCHED-17`](spec/requirements.md)). A closed admission passes and names each closer; run [`rigger resume`](../README.md#install-and-usage) to reopen it ([`R-SCHED-23`](spec/requirements.md)). An unreadable one fails and names each path and cause: remove or repair each path, then run `rigger resume`, which changes nothing while a closer is unreadable ([`ARCHITECTURE.md`, "Failure model"](../ARCHITECTURE.md#failure-model)). |
 | launchd job | Check the loaded program path and exit timeout against [Installing the launchd job](../README.md#installing-the-launchd-job), then re-install the edited job with those steps. |
 
