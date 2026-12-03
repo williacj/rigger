@@ -234,6 +234,8 @@ test('a step whose image interpreter runs a whole inline program over a data fil
   for (const lines of [
     '          awk \'{print}\' "${dir}/report-data" > /dev/null\n',
     '          perl -ne \'print\' "${dir}/report-data" > /dev/null\n',
+    // A flag whose optional value is digits, before more flags in its cluster.
+    '          perl -lne \'print\' "${dir}/report-data" > /dev/null\n',
     // A directory to find modules in, which loads none, and words after Python's program, which are its arguments.
     '          perl -I"${dir}" -ne \'print\' "${dir}/report-data" > /dev/null\n',
     '          python3 -c \'pass\' -m report-data\n',
@@ -247,6 +249,9 @@ test('a step whose image interpreter runs a whole inline program over a data fil
   for (const [lines, program] of [
     ['          printf \'{print}\\n\' > "${dir}/report.awk"\n          awk -f "${dir}/report.awk" "${dir}/report-data" > /dev/null\n', /awk -f .*report\.awk/],
     ['          printf \'print;\\n\' > "${dir}/report.pl"\n          perl "${dir}/report.pl" "${dir}/report-data" > /dev/null\n', /perl .*report\.pl/],
+    // A script operand whose name starts with a sign, which only a shell reads as an option.
+    ['          printf \'print("from a file")\\n\' > +c\n          python3 +c \'pass\'\n', /python3 \+c pass/],
+    ['          printf \'print "from a file";\\n\' > +e\n          perl +e \'print\'\n', /perl \+e print/],
     // A second program attached to its flag, beside the workflow's own.
     ['          perl -ne \'print\' \'-e;print 1\' "${dir}/report-data" > /dev/null\n', /perl -ne print -e;print 1/],
     // A startup file in the run's home directory, which a shell runs before any inline program.
@@ -389,8 +394,18 @@ test('a promotion\'s pull request changes no line but the pin lines it moves, an
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('a promotion\'s card carries the label type:promotion', () => {
-  const both = bothBehind();
-  assert.deepEqual(both.card.labels.map((label) => label.name), ['type:promotion']);
+  // The label must be there; another beside it changes nothing the card is for.
+  const text = readFileSync(RELEASE_WORKFLOW, 'utf8');
+  const label = 'labels: ["type:promotion"]';
+  assert.equal(text.split(label).length, 2, 'the premise: the card step names its label once');
+  for (const workflow of [text, text.replace(label, 'labels: ["type:promotion", "documentation"]')]) {
+    const world = standardWorld();
+    const run = runRelease(world, { workflow });
+    // The card the run opened, found by its title, not by its label.
+    const cards = forgeState(world).issues.filter((issue) => issue.title.split(/\s+/).includes('v0.1.1'));
+    assert.equal(cards.length, 1, run.log);
+    assert.ok(cards[0].labels.map((each) => each.name).includes('type:promotion'), JSON.stringify(cards[0].labels));
+  }
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -505,13 +520,20 @@ function assertRefusedConfig({ world, run }, form) {
   assertNothingOpened(world, `${form}\n${run.log}`);
 }
 
-/** Asserts the run opened its promotion from the branch Node's import of the config names for its card. */
-function assertFollowsImport({ world, run, exported }, form) {
+/**
+ * Asserts the run opened its promotion from the branch Node's import of the config names for its
+ * card: the rule with each `{number}` replaced by the card's number, as the topic contract reads it
+ * (`src/execution/workspace.mjs`, `topicFor`), and, where the form gives one, the branch worked out
+ * by hand for it.
+ */
+function assertFollowsImport({ world, run, exported }, form, worked) {
   assert.equal(typeof exported, 'string', `the premise: ${form} imports with a topic rule`);
   const [card] = cardsFor(world, 'v0.1.1');
   assert.ok(card, `${form}\n${run.log}`);
+  const branch = exported.split('{number}').join(String(card.number));
+  if (worked) assert.equal(branch, worked(card.number), `the premise: ${form}'s branch, worked by hand`);
   // Every pull request the forge holds, found by nothing the rule names.
-  assert.deepEqual(forgeState(world).pulls.map((pull) => pull.head.ref), [exported.replace('{number}', card.number)], `${form}\n${run.log}`);
+  assert.deepEqual(forgeState(world).pulls.map((pull) => pull.head.ref), [branch], `${form}\n${run.log}`);
 }
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -556,9 +578,11 @@ test('for every config main holds, a run either refuses it, naming rigger.config
     ['a commented-out example rule before the rule', withTopic('promotion-{number}').replace(/^(\s*)worktrees\s*:/m, "$1// worktrees: { topic: 'example-{number}' },\n$&")],
     ['line endings of carriage return and line feed', withTopic('promotion-{number}').replace(/\n/g, '\r\n')],
     ['trailing commas', "export default {\n  list: [1, 'two', true, null,],\n  worktrees: { topic: 'promotion-{number}', },\n}\n"],
+    // Each `{number}` in the rule names the card, as the topic contract replaces every one.
+    ['repeated placeholders', "export default { worktrees: { topic: 'promotion-{number}-{number}' } };\n", (number) => `promotion-${number}-${number}`],
     ['comments in every gap', "/* a */ // b\nexport /* c */ default /* d */ { /* e */ worktrees /* f */ : /* g */ { topic /* h */ : /* i */ \"promotion-{number}\" /* j */ , } /* k */ } /* l */ ; // m"],
   ];
-  for (const [form, config] of accepted) assertFollowsImport(topicRun(config), form);
+  for (const [form, config, worked] of accepted) assertFollowsImport(topicRun(config), form, worked);
   for (const [form, config] of refused) assertRefusedConfig(topicRun(config), form);
   assertRefusedConfig(topicRun(withTopic('promotion-{number}'), { link: true }), 'a rigger.config.mjs that links to a config');
 });

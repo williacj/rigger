@@ -134,7 +134,10 @@ function quoted(text) {
  * are known to run no code, and any other option counts as running code from elsewhere.
  * - `flags`, the letters an option cluster may hold that run nothing; `values`, the letters whose
  *   value is the next argument; `attached`, the letters whose value is the rest of the cluster,
- *   `either` there or, given nothing after them, in the next argument, or `only` there;
+ *   `either` there or, given nothing after them, in the next argument, or `only` there, or whose
+ *   optional value is the digits that follow, `digits`, after which the cluster goes on;
+ * - `plus`, whether a word starting with `+` is an option, as only a shell reads it; for any other
+ *   interpreter it is an operand, such as a script file named `+c`;
  * - `long`, the long options that run nothing; `longValues`, those that take the next argument;
  * - `inline`, the letter, last in its cluster, whose next argument is the program; a shell's
  *   `c` instead makes its first operand the program; awk's program is its first operand;
@@ -144,12 +147,12 @@ function quoted(text) {
  * judged separately.
  */
 const COMMAND_LINES = [
-  { names: /^(?:sh|bash|dash|zsh|ksh|mksh|ash)$/, shell: true, flags: 'abeEfhHkmnptuvxBCPToO', values: 'oO', long: ['--noprofile', '--norc', '--posix'], longValues: [] },
+  { names: /^(?:sh|bash|dash|zsh|ksh|mksh|ash)$/, shell: true, plus: true, flags: 'abeEfhHkmnptuvxBCPToO', values: 'oO', long: ['--noprofile', '--norc', '--posix'], longValues: [] },
   { names: /^(?:csh|tcsh)$/, shell: true, flags: 'efvxVX', values: '', long: [], longValues: [] },
   { names: /^fish$/, inline: 'c', flags: 'NPc', values: '', long: ['--no-config', '--private'], longValues: [] },
   { names: /^python[\d.]*$/, inline: 'c', ends: true, flags: 'bBdEIOqsSuv', values: '', attached: { W: 'either', X: 'either' }, long: [], longValues: [] },
-  { names: /^perl[\d.]*$/, inline: 'eE', flags: 'nplawsTtWX', values: '', attached: { I: 'either', F: 'only', i: 'only', l: 'only', 0: 'only' }, long: [], longValues: [] },
-  { names: /^ruby[\d.]*$/, inline: 'e', flags: 'nplaswv', values: '', attached: { I: 'either', E: 'either', C: 'either', W: 'only' }, long: ['--disable-gems'], longValues: [], longPrefixes: ['--disable=', '--enable='] },
+  { names: /^perl[\d.]*$/, inline: 'eE', flags: 'nplawsTtWX', values: '', attached: { I: 'either', F: 'only', i: 'only', l: 'digits', 0: 'digits' }, long: [], longValues: [] },
+  { names: /^ruby[\d.]*$/, inline: 'e', flags: 'nplaswv', values: '', attached: { I: 'either', E: 'either', C: 'either', W: 'digits' }, long: ['--disable-gems'], longValues: [], longPrefixes: ['--disable=', '--enable='] },
   { names: /^php[\d.]*$/, inline: 'r', flags: 'nq', values: '', long: [], longValues: [] },
   { names: /^lua[\d.]*$/, inline: 'e', flags: 'EW', values: '', long: [], longValues: [], operandsRun: true },
   { names: /^(?:awk|gawk|mawk|nawk)$/, awk: true, flags: '', values: '', attached: { v: 'either', F: 'either' }, long: [], longValues: [] },
@@ -182,7 +185,7 @@ function runsOutside(name, args, programs) {
   for (; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--') { index += 1; break; }
-    if (!/^[-+]./.test(arg)) break;
+    if (!(line.plus ? /^[-+]./ : /^-./).test(arg)) break;
     if (arg.startsWith('--')) {
       if (line.long.includes(arg) || line.longPrefixes?.some((prefix) => arg.startsWith(prefix))) continue;
       if (line.longValues.includes(arg)) { index += 1; continue; }
@@ -197,6 +200,12 @@ function runsOutside(name, args, programs) {
       const letter = letters[at];
       const last = at === letters.length - 1;
       const attached = line.attached?.[letter];
+      // An optional numeric value: perl's `-l` and `-0`, octal, or `-0x` and hexadecimal; ruby's `-W` level.
+      if (attached === 'digits') {
+        const digits = /^(?:x[0-9A-Fa-f]*|[0-9]*)/.exec(letters.slice(at + 1))[0];
+        at += digits.length;
+        continue;
+      }
       if (attached && !last) break;
       if (attached === 'only') continue;
       if (attached === 'either' || line.values.includes(letter)) { takes += 1; continue; }
@@ -816,7 +825,7 @@ export const runRelease = (world, options) => startRun(world, options).finish();
 export const cardsFor = (world, tag) => forgeState(world).issues.filter((issue) => issue.labels.some((label) => label.name === 'type:promotion') && issue.title.split(/\s+/).includes(tag));
 
 /** The branch the topic rule in this repository's `rigger.config.mjs` names for card `number`. */
-export const topicBranch = (number) => rigger.worktrees.topic.replace('{number}', String(number));
+export const topicBranch = (number) => rigger.worktrees.topic.replaceAll('{number}', String(number));
 
 /** The pull requests the forge holds whose head is the topic branch of one of `cards`. */
 export const pullsFor = (world, cards) => forgeState(world).pulls.filter((pull) => cards.some((card) => pull.head.ref === topicBranch(card.number)));

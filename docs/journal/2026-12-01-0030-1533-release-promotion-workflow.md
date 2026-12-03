@@ -422,3 +422,16 @@ and words after Python's `-c` program refused, and the attack found a second pro
 to `perl -e`, `python -i`, value flags read as program flags, and startup files in the home
 directory. Every diagnostic is now kept whole, so no assertion depends on how long the runner's
 temporary path is.
+
+Round 8 fixed four test findings from round 7's judges, each placed in its existing invariant:
+- **Repeated placeholders.** The topic test replaced only the first `{number}` in the imported
+  rule, while the topic contract replaces each (`topicFor` in `src/execution/workspace.mjs`). It now
+  replaces each, checks a rule holding two against a branch worked out by hand, and the shared
+  helper that names a card's branch does the same.
+- **An optional numeric value.** The command reading took the rest of a cluster after perl's `-l`
+  as its value, losing the `n` and `e` of `-lne`. Perl's `-l` and `-0`, and ruby's `-W`, now take
+  only the digits after them, and the cluster goes on.
+- **A sign.** Every interpreter read a word starting with `+` as an option. Only a shell does;
+  Python and perl run a script named `+c` or `+e`, which now counts as outside code.
+- **The label.** The label test required `type:promotion` to be the card's only label. It now
+  requires the label to be there, and passes with another label beside it.
