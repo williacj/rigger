@@ -254,6 +254,7 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-29 | **gap** |
 | R-GATE-34 | **gap** |
 | R-GATE-35 | **gap** |
+| R-GATE-36 | **gap** |
 | R-GATE-16 | **gap** |
 | R-GATE-17 | **gap** |
 | R-GATE-18 | **gap** |
