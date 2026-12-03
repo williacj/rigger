@@ -842,9 +842,12 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   starts nothing after it until the owner starts the unit again. That is the role a `bootout`
   plays on macOS. A judgment, from `systemd.service(5)`, `Restart=`.
 - **The start limit.** The unit leaves `StartLimitIntervalSec` and `StartLimitBurst` at the
-  defaults, five starts in 10 s, and the limit counts the starts `Restart=` makes. A unit past it
-  is started no more, by `Restart=` or otherwise, until `systemctl --user reset-failed rigger.service`.
-  A judgment, from `systemd.unit(5)` and `systemd-system.conf(5)`.
+  defaults, five starts in 10 s, and the limit counts the starts `Restart=` makes. A unit that
+  reaches it is not restarted by `Restart=` any more, and nothing starts it of itself. A start the
+  owner makes once the interval has passed is permitted, and turns `Restart=` on again.
+  `systemctl --user reset-failed rigger.service` flushes the counter at once, so a start may follow
+  it within the interval. A judgment, from `systemd.unit(5)`, `StartLimitIntervalSec=`, and
+  `systemd-system.conf(5)`.
 - **When it starts.** The unit is wanted by the user manager's `default.target`, so it starts when
   the owner's user manager starts. With lingering, that manager starts at boot and stays after the
   owner logs out. A judgment, from `loginctl(1)`, `enable-linger`. That it runs with no session
@@ -859,15 +862,24 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   killed outright: the next start meets the groups it left, under `R-STATE-10`.
 - **Where it is unavailable.** systemd runs only under WSL2, and only where `/etc/wsl.conf` sets
   `systemd=true` under `[boot]`. A judgment, from Microsoft's "Advanced settings configuration in
-  WSL". Under WSL1, under WSL2 without it, and on a Linux host with no systemd user manager, no
-  supervisor exists. `rigger run` started by hand still runs there, as on any host.
+  WSL". No supervisor exists on any of these:
+  - WSL1;
+  - WSL2 without that setting;
+  - a Linux host with no systemd user manager.
+
+  `rigger run` started by hand still runs there, as on any host.
 - **What systemd does to a dispatch's processes at a stop.** The unit sets `KillMode=mixed`.
-  systemd sends `SIGTERM` to `rigger run` alone, whose exit cleanup ends each dispatch's process
-  group as on macOS. At `TimeoutStopSec`, systemd sends `SIGKILL` to every process left in the
-  unit's control group, dispatches' processes included. A judgment, from `systemd.kill(5)`,
-  `KillMode=`. Where `rigger run` exits on its own, systemd ends what its cleanup left in the
-  control group before the next start. A judgment, from `systemd.service(5)`, `ExecStop=`, and
-  unmeasured. A process that left the unit's control group escapes that `SIGKILL`.
+  systemd first sends `SIGTERM` to `rigger run` alone, whose exit cleanup ends each dispatch's
+  process group as on macOS. systemd then sends `SIGKILL` to every process left in the unit's
+  control group, dispatches' processes included, at whichever comes first:
+  - `rigger run` has exited;
+  - `TimeoutStopSec` has passed.
+
+  A process left behind therefore gets no time once `rigger run` has exited, and `rigger run`
+  gets at most `TimeoutStopSec`. A judgment, from `systemd.kill(5)`, `KillMode=`. systemd performs
+  the stop even where `rigger run` exited on its own, so the same `SIGKILL` follows each exit
+  before the next start. A judgment, from `systemd.service(5)`, `ExecStop=`, and unmeasured. A
+  process that left the unit's control group escapes that `SIGKILL`.
 - **`TimeoutStopSec` against the bound.** The unit sets `TimeoutStopSec` explicitly, to at least
   `EXIT_BOUND`, the bound the launchd part above sets out. It never leaves it at the user manager's
   default, 90 s, a judgment from `systemd-system.conf(5)`. No cap on it is documented, so the bound
@@ -883,11 +895,14 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   | Host state | What `doctor` prints |
   |---|---|
   | macOS | no line for the unit; the launchd check stands |
-  | Linux or WSL2, the unit enabled, lingering on, every check below passing | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | Linux or WSL2, where all of these hold: | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | — the unit is enabled; | |
+  | — lingering is on; | |
+  | — no row below names a fault. | |
   | Linux or WSL2, the unit loaded and not enabled, or lingering off | one line, which fails, naming which |
   | the unit's program inside the target (`R-SAFE-5`) | one line, which fails, as the launchd check fails it |
   | the unit's stop timeout below `EXIT_BOUND` | one line, which fails, naming both |
-  | the unit failed at the start limit | one line, which fails, naming the result and `reset-failed` |
+  | the unit failed at the start limit | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
   | the unit or lingering unreadable, for another reason | one line, which neither passes nor fails, naming why |
   | no `rigger.service` loaded, or no systemd user manager, as under WSL1 or WSL2 without systemd | no line, as with no launchd job |
   | any other platform | no line |

@@ -33,7 +33,8 @@ choice only the owner could make; the owner's marker ratifies it with the rest.
 - **`Restart=always` with `RestartSec`, over a timer unit.** One unit carries `D28` rule 2's
   spacing. `RestartSec`'s 100 ms default would restart a drained `run` at once.
 - **`KillMode=mixed`, over the default `control-group`.** Rigger's exit cleanup ends its groups
-  before systemd's `SIGKILL` reaches what is left. The default would signal every dispatch at once.
+  before systemd's `SIGKILL` reaches what is left, once `rigger run` exits or `TimeoutStopSec`
+  passes. The default would signal every dispatch at once.
 - **Logs to `~/.local/state/rigger/`, over the journal.** One place the owner reads, as on macOS.
 - **`doctor` prints no line with no systemd user manager**, as it prints none with no launchd job.
 
@@ -45,11 +46,15 @@ Requirement rows:
 
 - New rows for `doctor`'s systemd check, one for each row of the host-state table under
   `ARCHITECTURE.md`'s "The systemd user unit, on Linux and WSL2, experimentally":
-  - the check passes for an enabled unit with lingering on and no fault;
+  - the check passes where all of these hold:
+    - the unit is enabled;
+    - lingering is on;
+    - no other row names a fault;
   - it fails for a unit loaded and not enabled, or with lingering off, naming which;
   - it fails for a unit whose program lies inside the target (`R-SAFE-5`);
   - it fails for a stop timeout below `EXIT_BOUND`, naming both;
-  - it fails for a unit failed at the start limit, naming `reset-failed`;
+  - it fails for a unit failed at the start limit, naming that a start after the interval, or
+    `reset-failed`, lets it start again;
   - it neither passes nor fails where the unit or lingering cannot be read, naming why;
   - it prints no line with no `rigger.service` loaded or no systemd user manager;
   - it prints no line on any platform but Linux.

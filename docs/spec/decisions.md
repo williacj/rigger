@@ -1493,7 +1493,7 @@ the macOS supervisor, and this decision changes none of it.
   hand; or a measured restart that came sooner than `RestartSec` after `rigger run` exited.
 - **Rule 3:** a measured stop in which systemd signals a dispatch's process before Rigger's exit
   cleanup reaches it; or a measured stop after which a process of the unit's control group
-  outlives `TimeoutStopSec`.
+  outlives both `rigger run`'s exit and `TimeoutStopSec`.
 - **Rule 4:** the merge of a later decision superseding `D13` rule 1 under rule 5; or #1502
   reporting a route out of a Linux unit that Rigger cannot close, which withdraws the supervisor.
 - **Rule 5:** #1502 closing with no report for Linux, so that its condition can never hold. A
@@ -1534,12 +1534,15 @@ owner therefore sets it at installation, as `StartInterval` on macOS. A timer un
 same spacing in two units where one suffices, which is a judgment.
 
 The start limit counts every start, including those `Restart=` makes, and the defaults are five
-starts in 10 s. A unit that reaches it is started no more until `systemctl --user reset-failed`. A
+starts in 10 s. A unit that reaches it is not restarted by `Restart=` any more. A start the owner
+makes once the interval has passed is permitted, and turns `Restart=` on again. `systemctl --user
+reset-failed` flushes the counter at once, so a start may follow it within the interval. A
 `RestartSec` of at least 3 s makes at most four starts in any 10 s, so only starts made by hand
 reach the limit. That bound is arithmetic on the documented defaults, and is a judgment.
 
-Rule 3 keeps launchd's order at a stop. `KillMode=mixed` sends `SIGTERM` to `rigger run` alone,
-and the later `SIGKILL` to every process left in the unit's control group. Rigger's exit cleanup
+Rule 3 keeps launchd's order at a stop. `KillMode=mixed` sends `SIGTERM` to `rigger run` alone.
+It sends `SIGKILL` to every process left in the unit's control group once `rigger run` has
+exited, or once `TimeoutStopSec` has passed, whichever comes first. Rigger's exit cleanup
 therefore ends its dispatches' groups first, and systemd ends what survives it. The default,
 `control-group`, would signal every dispatch at the same moment as `rigger run`, racing that
 cleanup. `TimeoutStopSec` defaults to 90 s in the user manager, and the unit sets it explicitly,
