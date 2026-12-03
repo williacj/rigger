@@ -400,3 +400,25 @@ inline reading a data file, because any operand under the runner's directory cou
 Each interpreter's command line is now read for what it runs. A host test runs `awk` and
 `perl -ne` over a data file and passes, and runs `awk -f` and `perl` on a program file the run
 wrote and finds each.
+
+Round 7 replaced the topic reader with the whole-file recognizer the architect ruled for. The
+topic test now runs every config through the workflow and compares each accepted one with
+Node's own import of it, run in the test, never in the workflow. The accepted configs are the
+config at this head, a commented-out example rule, CRLF line endings, trailing commas, and
+comments in every gap. The refused configs, each naming the file and opening nothing, are:
+- round 6's prefix, which changes the export once the module has loaded;
+- an import, a declaration, an expression statement or a second export, before or after the export;
+- inside the literal: a getter, a `__proto__` key, a duplicate key, a spread, a computed key, a
+  shorthand, an identifier, a call, a template, an escaped key or string, and a NUL;
+- comments a carriage return or a line separator ends, and a division;
+- a `rigger.config.mjs` that is a symbolic link.
+
+The discriminating mutation re-admits statements before the export. The accepted controls still
+pass and round 6's prefix then fails on its assertion. The receipts on the card show it, and
+show the same for text after the literal and for a NUL.
+
+The same round read interpreter command lines strictly, after round 6's reviewer found `perl -I`
+and words after Python's `-c` program refused, and the attack found a second program attached
+to `perl -e`, `python -i`, value flags read as program flags, and startup files in the home
+directory. Every diagnostic is now kept whole, so no assertion depends on how long the runner's
+temporary path is.

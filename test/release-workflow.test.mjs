@@ -550,9 +550,7 @@ test('for every config main holds, a run either refuses it, naming rigger.config
     ['a line comment a line separator ends', `${before}  // a note\u2028 worktrees: { topic: 'promotion-{number}' },\n};\n`],
     ['a division after a brace', `${before}  spare: 0 + {} / 1, worktrees: { topic: 'promotion-{number}' },\n};\n`],
   ];
-  for (const [form, config] of refused) assertRefusedConfig(topicRun(config), form);
-  assertRefusedConfig(topicRun(withTopic('promotion-{number}'), { link: true }), 'a rigger.config.mjs that links to a config');
-  // Data literals alone, in the forms a config is written in.
+  // Data literals alone, in the forms a config is written in: each is read as Node imports it.
   const accepted = [
     ['the config at this head', readFileSync(new URL('../rigger.config.mjs', import.meta.url), 'utf8')],
     ['a commented-out example rule before the rule', withTopic('promotion-{number}').replace(/^(\s*)worktrees\s*:/m, "$1// worktrees: { topic: 'example-{number}' },\n$&")],
@@ -561,6 +559,8 @@ test('for every config main holds, a run either refuses it, naming rigger.config
     ['comments in every gap', "/* a */ // b\nexport /* c */ default /* d */ { /* e */ worktrees /* f */ : /* g */ { topic /* h */ : /* i */ \"promotion-{number}\" /* j */ , } /* k */ } /* l */ ; // m"],
   ];
   for (const [form, config] of accepted) assertFollowsImport(topicRun(config), form);
+  for (const [form, config] of refused) assertRefusedConfig(topicRun(config), form);
+  assertRefusedConfig(topicRun(withTopic('promotion-{number}'), { link: true }), 'a rigger.config.mjs that links to a config');
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
