@@ -90,12 +90,12 @@ Each is claimed by the change card cut from this proposal (`D17` rule 6.1).
 
 | Id | A test asserts |
 |---|---|
-| `R-INIT-1` | `init` with no starter, and `init --starter engineering`, each into an empty repository, write a `rigger.config.mjs`, and the two differ |
+| `R-INIT-1` | `init` with no starter, and `init --starter engineering`, each write a `rigger.config.mjs` into an empty repository, and the two differ; into a repository already holding one, each leaves it byte for byte |
 | `R-INIT-2` | after `init` with no starter into an empty repository, each of the six paths, and the agent file each declared role names, exists |
 | `R-INIT-3` | from a package recording a commit, `init` writes the gate's workflow; from one recording none, it writes none and its output names why |
 | `R-INIT-4` | the config `init` writes with no starter declares one key under `kinds` |
 | `R-INIT-5` | that config declares two roles, one its kind's `maker` and one among its `judges` |
-| `R-INIT-6` | in a repository holding only what `init` wrote, every provisioning step that config declares required exits 0, or it declares none |
+| `R-INIT-6` | the one kind in the config `init` writes with no starter into an empty repository has no `provisioning` key, or an empty list there. The assertion reads the declaration and never runs a step, so it fails on a kind naming any step, whether or not that step declares itself required |
 | `R-INIT-7` | after `init` with no starter into an empty repository, every agent file present belongs to the maker or a judge of the one kind |
 | `R-INIT-8` | after `init` with no starter into an empty repository, no skill `init --starter engineering` writes is present |
 | `R-INIT-9` | after `init --starter engineering` into an empty repository, each file `R-INIT-2` names, with its own config, each declared role's agent file and each skill the package ships exist |
@@ -106,12 +106,28 @@ Each is claimed by the change card cut from this proposal (`D17` rule 6.1).
 | `R-INIT-14` | `init --starter nonsense` leaves the repository's tree unchanged and its output names `nonsense` |
 | `R-INIT-15` | after `init` with each starter and none, no path outside the repository changed, and no launchd plist is present |
 
-## The test matrix falls outside "Lands in"
+## The test matrix
 
-The matrix holds one row per requirement, so the fifteen rows make it stale. A stale matrix reds
-the deterministic suite (`test/build-test-matrix.test.mjs`, "the committed matrix holds the ids the
-register holds"), so the pre-commit hook refuses the rows without it. CI's `check (26)`, which
-`main` requires, also runs `npm run matrix:check`. Earlier spec cards adding rows, such as #1426
-and #1506, named `docs/derived/test-matrix.md` in their scope; this card's does not. The commit
-carrying the rows therefore carries `npm run matrix`'s output too, fifteen `nothing yet` rows and
-nothing else. Only the card's author can add the path to "Lands in".
+The matrix holds one row per requirement, so the fifteen rows make it stale, and a stale matrix
+reds the deterministic suite (`test/build-test-matrix.test.mjs`) and CI's `check (26)`. The commit
+carrying the rows carries `npm run matrix`'s output too: fifteen `nothing yet` rows and nothing
+else. The card's author added `docs/derived/test-matrix.md` to "Lands in" on 2026-12-03
+([1574#7369699133](https://github.com/williacj/rigger/issues/1574#issuecomment-7369699133)).
+
+## Round 1: the example kind declares no provisioning
+
+The first draft of `R-INIT-6` barred only a required step needing a file `init` did not write.
+An optional step, such as today's `vhs` step, passed it, though the owner's ruling says the example
+kind declares no provisioning. Its planned test ran the steps and read success, so a step needing
+a file the host already held passed too. The judges on #1578 found both, and the author revised
+the acceptance ([1574#7389663162](https://github.com/williacj/rigger/issues/1574#issuecomment-7389663162)).
+
+`R-INIT-6` now carries the ruling whole: the example kind declares no provisioning step, required
+or optional. The assertion that claims it, given in the table above, reads the kind's declaration.
+It fails on a config whose example kind names any step, required or optional, and runs nothing,
+so what the host holds cannot pass it.
+
+Read across the other rows for the same fault: a row weaker than the ruling it carries, or an
+assertion that a violation can pass. `R-INIT-5` carries the ruling's one maker and one judge. The
+assertion for `R-INIT-1` only compared the two configs, and now also checks an existing config is
+left as it was. No other assertion runs a command and reads its success.

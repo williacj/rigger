@@ -1215,7 +1215,7 @@ Each failure is one of three classes:
 | R-INIT-3 | Where the package `rigger init` runs from records the commit it was packed from, the core also holds the gate's workflow. Where the package records none, `rigger init` writes no gate workflow and its output says why. | the engine | nothing yet | |
 | R-INIT-4 | The starter config `rigger init` writes with no starter named declares exactly one kind of work. | the starter config | nothing yet | |
 | R-INIT-5 | The starter config `rigger init` writes with no starter named declares two roles: the maker of its one kind of work, and one judge of that kind. | the starter config | nothing yet | |
-| R-INIT-6 | The starter config `rigger init` writes with no starter named declares no required provisioning step whose command needs a file that `rigger init` did not write. | the starter config | nothing yet | |
+| R-INIT-6 | The one kind of work in the starter config `rigger init` writes with no starter named declares no provisioning step, required or optional. | the starter config | nothing yet | |
 | R-INIT-7 | `rigger init` with no starter named writes no role's agent file other than those of the roles its starter config's one kind of work names. | the engine | nothing yet | |
 | R-INIT-8 | `rigger init` with no starter named writes none of the skills `rigger init --starter engineering` writes. So a repository that held none of them before holds none after. | the engine | nothing yet | |
 | R-INIT-9 | `rigger init --starter engineering` writes each file `R-INIT-2` and `R-INIT-3` name, with its own starter config as the one they name. It also writes each skill Rigger ships. | the engine | nothing yet | |
