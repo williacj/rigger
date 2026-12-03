@@ -828,18 +828,20 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | R-GATE-12 | — the variable `GATE_APP_ID` in `gate`, holding the App's id; | the engine | the test suite | |
 | R-GATE-13 | — the secret `GATE_APP_PRIVATE_KEY` in `gate`, holding the key file's content; | the engine | the test suite | |
 | R-GATE-14 | — a ruleset of its own requiring the context "rigger/gate" on the default branch, pinned to the App's id; | the engine | the test suite | |
-| R-GATE-28 | — every other rule requiring "rigger/gate" on the default branch, pinned to the App's id; | the engine | the test suite | |
-| R-GATE-15 | — in a public repository, an Actions event policy of the repository's own, with `enforcement: active`, that covers the gate's workflow and allows each event that workflow declares; | the engine | the test suite | |
-| R-GATE-29 | — in a public repository, no other Actions event policy of the repository's own covering the gate's workflow. | the engine | the test suite | |
+| R-GATE-15 | — in a public repository, an Actions event policy of the repository's own, with `enforcement: active`, that covers the gate's workflow and allows each event that workflow declares. | the engine | the test suite | |
+| R-GATE-28 | `rigger setup-gate` changes no ruleset and no Actions event policy that it did not write. | the engine | the test suite | |
+| R-GATE-29 | A run of `rigger setup-gate` that finds a conflict with the gate writes no setting, names each conflict it found, and exits non-zero. A conflict is either of these, in a ruleset or Actions event policy `rigger setup-gate` did not write: | the engine | the test suite | |
+| R-GATE-34 | — a rule requiring "rigger/gate" on the default branch, pinned to an integration other than the App's id, or to none; | the engine | the test suite | |
+| R-GATE-35 | — in a public repository, an active Actions event policy of the repository's own that covers the gate's workflow, or holds a wildcard pattern that may cover it, and does not allow each event that workflow declares. | the engine | the test suite | |
 | R-GATE-16 | Every run of `rigger setup-gate` names, in its output, the two steps it leaves to the owner: creating the gate App, and installing it on the repository. | the engine | the test suite | |
 | R-GATE-17 | Every run of `rigger setup-gate` says, in its output, that it cannot tell whether the App id it was given names an App installed on the repository. | the engine | the test suite | |
 | R-GATE-18 | `rigger doctor`'s gate line passes on a repository for which all of these hold: | the engine | the test suite | |
 | R-GATE-30 | — `rigger setup-gate` exited 0 on it; | the engine | the test suite | |
-| R-GATE-31 | — since that run, no setting `R-GATE-10` names has changed, nor has the repository's visibility or its default branch; | the engine | the test suite | |
+| R-GATE-31 | — since that run, no setting `R-GATE-10` names, ruleset or Actions event policy has changed, nor has the repository's visibility or its default branch; | the engine | the test suite | |
 | R-GATE-32 | — its default branch holds the gate's workflow; | the engine | the test suite | |
 | R-GATE-33 | — the App whose id that run was given is installed on it. | the engine | the test suite | |
-| R-GATE-19 | `rigger setup-gate` writes no rule requiring "rigger/gate", and changes none, unless in the same run it read the gate's workflow on the default branch. | the engine | the test suite | |
-| R-GATE-20 | `rigger setup-gate` writes no rule requiring "rigger/gate", and changes none, unless in the same run it made every setting `R-GATE-11` to `R-GATE-13`, `R-GATE-15` and `R-GATE-29` name hold for the repository's visibility. | the engine | the test suite | |
+| R-GATE-19 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it read the gate's workflow on the default branch. | the engine | the test suite | |
+| R-GATE-20 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it made every setting `R-GATE-11` to `R-GATE-13` and `R-GATE-15` name hold for the repository's visibility. | the engine | the test suite | |
 | R-GATE-21 | `rigger setup-gate` writes no part of the private key it is given to its standard output, its standard error, or any file under the repository or Rigger's state directory. The secret `GATE_APP_PRIVATE_KEY` is the one place it writes the key. | the engine | the test suite | |
 | R-GATE-22 | `rigger setup-gate`, run by a process descended from a dispatch as `R-STATE-29` defines descent, writes no setting, says it refuses because its process descends from a dispatch, and exits non-zero. The dispatched agent can still write the same settings through `gh` itself (`R-SAFE-4`). | the engine | the test suite | |
 | R-GATE-23 | `rigger setup-gate` writes no setting in a run whose input `### R-GATE-10 — The states setup-gate meets` marks refused. It names that input and why it refused it, and exits non-zero. | the engine | the test suite | |
@@ -855,27 +857,29 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | State | What `rigger setup-gate` does | Governing rows | Scope |
 |---|---|---|---|
 | every setting absent, the gate's workflow on the default branch, the App installed | makes its settings hold and exits 0 | `R-GATE-10`, `R-GATE-18`, `R-GATE-24` | in |
-| the gate's workflow not on the default branch, or a read of it that the forge refuses | makes its settings hold but `R-GATE-14` and `R-GATE-28`, names those as not holding and why, and exits non-zero | `R-GATE-19`, `R-GATE-24`, `R-GATE-26` | in |
+| the gate's workflow not on the default branch, or a read of it that the forge refuses | makes its settings hold but `R-GATE-14`, names that ruleset as not holding and why, and exits non-zero | `R-GATE-19`, `R-GATE-24`, `R-GATE-26` | in |
 | a setting already holding what the run makes hold | leaves it holding that, with no second ruleset or event policy of its own | `R-GATE-10`, `R-GATE-27` | in |
 | `gate` present with `can_admins_bypass` true, or with a deployment-branch policy admitting another branch or a tag | leaves `gate` as `R-GATE-11` names it | `R-GATE-11` | in |
 | `GATE_APP_ID` present, holding another value | leaves it holding the App id given | `R-GATE-12` | in |
 | `GATE_APP_PRIVATE_KEY` already present, its value unreadable | leaves it holding the key file's content | `R-GATE-13` | in |
 | a ruleset `rigger setup-gate` wrote in an earlier run, requiring "rigger/gate" pinned to another App | leaves that ruleset pinned to the App id given, and writes no second one | `R-GATE-14`, `R-GATE-27` | in |
-| a ruleset of the repository's own that `rigger setup-gate` did not write, with a rule requiring "rigger/gate" pinned to another App or to none | changes that rule's pin to the App id given, and leaves the rest of that ruleset unchanged | `R-GATE-10`, `R-GATE-28` | in |
-| a ruleset the repository inherits from its organization or enterprise, with a rule requiring "rigger/gate" pinned to another App or to none | makes its other settings hold, names that rule as not holding and why, and exits non-zero | `R-GATE-24`, `R-GATE-26`, `R-GATE-28` | in |
-| an Actions event policy of the repository's own that `rigger setup-gate` did not write, covering the gate's workflow | leaves that policy covering every workflow it covered but the gate's, and writes its own | `R-GATE-10`, `R-GATE-15`, `R-GATE-29` | in |
+| a ruleset of the repository's own that `rigger setup-gate` did not write, with a rule requiring "rigger/gate" pinned to another App or to none | a conflict: writes no setting, leaves that ruleset unchanged, names the rule, and exits non-zero | `R-GATE-28`, `R-GATE-29`, `R-GATE-34` | in |
+| a ruleset the repository inherits from its organization or enterprise, with a rule requiring "rigger/gate" pinned to another App or to none | a conflict: writes no setting, names the rule, and exits non-zero | `R-GATE-29`, `R-GATE-34` | in |
+| a ruleset `rigger setup-gate` did not write, with a rule requiring "rigger/gate" pinned to the App id given | no conflict: leaves that ruleset unchanged and makes its settings hold | `R-GATE-10`, `R-GATE-28` | in |
+| in a public repository, an active Actions event policy of the repository's own that `rigger setup-gate` did not write, covering the gate's workflow or holding a wildcard pattern, without allowing one of its events | a conflict: writes no setting, leaves that policy unchanged, names the policy, and exits non-zero | `R-GATE-28`, `R-GATE-29`, `R-GATE-35` | in |
+| in a public repository, an Actions event policy of the repository's own that `rigger setup-gate` did not write, and that allows each of the gate's events, covers none of its workflow, or is not active | no conflict: leaves that policy unchanged and makes its settings hold | `R-GATE-10`, `R-GATE-28` | in |
 | "rigger/gate" already required by classic branch protection | writes its ruleset and leaves the branch protection unchanged | `R-GATE-10`, `R-GATE-14` | in |
-| a private repository on a plan without rulesets or environments, the forge answering 403 | writes each setting the forge accepts, names each it refused with the forge's reason, writes no rule requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-26` | in |
-| a private repository | writes and changes no Actions event policy, and exits 0 where its other settings hold | `R-GATE-15`, `R-GATE-24`, `R-GATE-29` | in |
+| a private repository on a plan without rulesets or environments, the forge answering 403 | writes each setting the forge accepts, names each it refused with the forge's reason, writes no ruleset requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-26` | in |
+| a private repository | writes no Actions event policy, finds no conflict in one, and exits 0 where its other settings hold | `R-GATE-15`, `R-GATE-24`, `R-GATE-35` | in |
 | a public repository owned by an organization whose own policy covers the gate's workflow | writes the repository's own Actions event policy all the same | `R-GATE-15` | in |
 | `rigger.config.mjs` absent, or one Rigger cannot read or refuses | refused: writes no setting, names the config and why, and exits non-zero | `R-GATE-23` | in |
 | the key file named absent or unreadable | refused: writes no setting, names the file and why, and exits non-zero | `R-GATE-23` | in |
 | the App id given not decimal digits | refused: writes no setting, names the App id and why, and exits non-zero | `R-GATE-23` | in |
 | the App id given naming no App installed on the repository | makes its settings hold as for an installed App, and says it cannot tell whether the App is installed; `R-GATE-33` does not hold, so `R-GATE-18` does not apply | `R-GATE-17` | in |
-| a token that cannot write the repository's settings | writes each setting the forge accepts, names each it refused with the forge's reason, writes no rule requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-26` | in |
+| a token that cannot write the repository's settings | writes each setting the forge accepts, names each it refused with the forge's reason, writes no ruleset requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-26` | in |
 | a run that ended partway, through a refused write or a fault | a later run makes its settings hold again, as a run in the state the repository then holds, with no second ruleset or event policy of its own | `R-GATE-26`, `R-GATE-27` | in |
 | a run by a process descended from a dispatch | writes no setting, names why, and exits non-zero | `R-GATE-22` | in |
-| a setting `R-GATE-10` names, the repository's visibility or its default branch, changed after a run that exited 0 | — | — | out: `R-GATE-31` does not hold; a later run makes the settings hold for the repository as it then stands |
+| a setting `R-GATE-10` names, a ruleset, an Actions event policy, the repository's visibility or its default branch, changed after a run that exited 0 | — | — | out: `R-GATE-31` does not hold; a later run makes the settings hold for the repository as it then stands |
 | a read `rigger doctor` makes that the forge refuses | — | — | out: the line names the refused read, which is no setting `rigger setup-gate` makes hold |
 | two runs at once on one repository | — | — | out: one owner runs it by hand |
 | `internal` visibility | — | — | out: GitHub offers it only to enterprise organizations |
