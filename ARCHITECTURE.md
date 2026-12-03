@@ -110,7 +110,7 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    - **L0.** The forge adapter, for every answer `gh` gives on any of its sides. The process
      adapter, for each command's exit code and output, and for its reads of the process table.
      The workspace adapter and the push side, for what git answers. `src/substrate/launchd.mjs`,
-     for the loaded job. Each provider adapter, for the agent file it reads and what its CLI
+     for the loaded job, and `src/substrate/systemd.mjs`, for the loaded unit. Each provider adapter, for the agent file it reads and what its CLI
      answers.
    - **L1.** `src/execution/groups.mjs`, for the record of process groups.
    - **L2.** Each module that parses text the forge holds: `marker.mjs`, `escalation.mjs`, the
@@ -431,8 +431,9 @@ policy says.
 
 A clock trigger is declared where the clock declaration's `triggers` names at least one trigger. A
 clock declaration holding a `poll` and no trigger declares none. With no clock trigger declared,
-`run` ends once the board drains, and launchd's relaunch is what reads the board again ("How `run`
-is supervised", below). While a clock trigger is declared, `run` stays up after the board drains
+`run` ends once the board drains, and the supervisor's next start is what reads the board again:
+launchd's relaunch on macOS, or the systemd unit's restart on Linux and WSL2 ("Supervising `run`",
+below). While a clock trigger is declared, `run` stays up after the board drains
 and fires each trigger as it comes due. Under `once`, no clock trigger arms or fires, and nothing
 in the two subsections below applies (M7-U2 Q12 on #1009).
 
@@ -445,7 +446,8 @@ clock trigger declared.
 **The board poll.** While no claim is held, `run` polls the board every `poll` milliseconds. A
 poll is Pull's own read, not a fourth trigger kind:
 
-- It is how L3 sees a card ready and a slot free once launchd no longer relaunches `run`.
+- It is how L3 sees a card ready and a slot free once neither launchd nor the systemd unit starts
+  `run` again.
   `R-SCHED-6`'s three occasions are unchanged.
 - Each poll fires the pull trigger, and records the event a pull trigger records: `trigger`, with
   `trigger: 'pull'`.
@@ -489,7 +491,8 @@ fires").
 
 `run` ends on a hold's closer it could not save, rather than polling on. No pull claims a card
 after that failure, so a `run` that stayed up would poll and claim nothing for the rest of its
-life. Ending it lets launchd's next start read admission again. What would reverse it: a `run`
+life. Ending it lets the supervisor's next start, launchd's or the systemd unit's, read admission
+again. What would reverse it: a `run`
 that can read admission again and clear that failure itself.
 
 **Where `run`'s outcomes go.** With no clock trigger declared, `run` hands the verb what every card
@@ -506,9 +509,13 @@ answered once it ends. The verb prints it and picks the exit status. While a clo
 - The verb prints each hand-over as it prints a whole run with no clock trigger declared, and exits
   at none of them.
 - A `run` ended by a signal while its launchd job stays loaded runs L0's exit cleanup, which sets
-  the exit status ("Failure model"). launchd relaunches it at the job's next `StartInterval`.
+  the exit status ("Failure model"). launchd relaunches it at the job's next `StartInterval`. Under
+  the systemd unit, `Restart=` starts it again once `RestartSec` has passed, unless the owner
+  stopped the unit.
 - A `run` ended at a `bootout` runs the same exit cleanup. The `bootout` unloads the job, so nothing
-  relaunches `run` until the job is loaded again (`README.md`, "To unload the label").
+  relaunches `run` until the job is loaded again (`README.md`, "To unload the label"). A `run` ended
+  at `systemctl --user stop rigger.service` runs it too, and nothing starts `run` again until the
+  owner starts the unit.
 - A `run` ended on a hold's closer it could not save hands the verb what settled since the previous
   drain and was not yet handed, and the verb exits non-zero, as above.
 - A `run` ended on a sign hands the verb what settled since the previous drain and each sign, and
@@ -552,7 +559,8 @@ compared columns goes unseen.
 L3 sees only what each read shows. A card moved out of its column and back again between two of
 this run's reads therefore stays skipped, because a change undone before the next read is not
 seen. A skip that ends removes the card from the memory, and a later setting aside starts its
-entry afresh. A new `run`, as after launchd's relaunch, starts with no card set aside.
+entry afresh. A new `run`, as after launchd's relaunch or the systemd unit's restart, starts with
+no card set aside.
 
 `loop.mjs`'s `run` keeps the memory, in place of its set of excluded card numbers. For each card it
 keeps the card's number, its compared columns, and how many reads of the board had begun when it set
@@ -670,7 +678,8 @@ records the firing's start as `trigger` `{ trigger: 'clock', name, occurrence }`
 report in-process, with no L1 dispatch, no agent, no group and no slot. L3 records the outcome as
 `trigger.outcome` `{ name, occurrence, outcome: 'job' }`. L3 hands the verb the report L5 returned,
 unread, as one hand-over, and writes nothing to standard output itself. The verb prints the report
-as it prints each hand-over, and the LaunchAgent's log under `~/Library/Logs/rigger/` keeps it.
+as it prints each hand-over. The LaunchAgent's log under `~/Library/Logs/rigger/` keeps it on
+macOS, and the systemd unit's under `~/.local/state/rigger/` on Linux and WSL2.
 
 Where L5's `report` throws, as on a line of the stream that does not parse, L3 records the outcome
 as `trigger.outcome` `{ name, occurrence, outcome: 'failed' }`. It hands the verb the failure in
@@ -749,10 +758,16 @@ gate cannot tell apart").
 
 ### Supervising `run`
 
-Keeping the Rigger process alive across reboots is the OS scheduler's job. The launchd assets that
-do it are L0. A Windows equivalent arrives with native Windows, which is not in v0. On macOS the
-asset is one per-user LaunchAgent template under `templates/launchd/`, and `D28` records why. Spike
-#744's report measured launchd on the owner's host, and each cell named below is one of its cells:
+Keeping the Rigger process alive across reboots is the OS scheduler's job. The assets that do it
+are L0. On macOS the asset is one per-user LaunchAgent template under `templates/launchd/`, and
+`D28` records why. On Linux and WSL2 it is one systemd user unit template under
+`templates/systemd/`, which is experimental, and `D39` records why. A native Windows equivalent
+arrives with native Windows, which is not in v0.
+
+#### launchd, on macOS
+
+Spike #744's report measured launchd on the owner's host, and each cell named below is one of its
+cells:
 - **What `init` does.** `init` neither forks the template into the consumer's repository nor loads
   it. A plist carries host paths, and loading a job changes the host, which is the owner's act.
   `init` forks only the directories under `templates/` that have an asset destination.
@@ -803,6 +818,92 @@ asset is one per-user LaunchAgent template under `templates/launchd/`, and `D28`
 - **The Self-hosting list.** Neither the template nor the live plist in `~/Library/LaunchAgents`
   is a Self-hosting path. The live plist is a host file, not a repository path, and the template is
   not what the engine runs under.
+
+#### The systemd user unit, on Linux and WSL2, experimentally
+
+The unit is experimental, and Linux and WSL2 are no hosts Rigger supports (`D39` rule 4).
+**Whole-tree containment on Linux is unproven.** #1502 measures whether a real dispatch stays in
+its unit and ends with it, under epic #1454. Until it reports, containment on Linux is the process
+group and census it is on macOS, and the unit's control group adds only what the stop below adds.
+
+Each claim below carries its evidence. "Measured" names #1459's report, which ran on the WSL2
+machine, under Ubuntu 26.04.1 and systemd 259, through the spike's step runner. "A judgment" names
+the documentation it rests on, or says it rests on none. The unit is named `rigger.service`.
+
+- **What `init` does.** `init` neither forks the unit's template into the consumer's repository nor
+  enables it, as for the plist. A unit carries host paths, and enabling it and lingering change
+  the host, which is the owner's act.
+- **How `run` is supervised.** The unit's `ExecStart` runs the unchanged `rigger run` from the
+  installed package, as a service of the default type. `Restart=always` starts it again after
+  every exit, a clean one included, once `RestartSec` has passed. systemd never starts a second
+  instance of a running service, so no start comes while a run is in progress. A judgment, from
+  `systemd.service(5)`, `Restart=` and `RestartSec=`.
+- **A stop the owner makes.** `systemctl --user stop rigger.service` ends `run`, and `Restart=`
+  starts nothing after it until the owner starts the unit again. That is the role a `bootout`
+  plays on macOS. A judgment, from `systemd.service(5)`, `Restart=`.
+- **The start limit.** The unit leaves `StartLimitIntervalSec` and `StartLimitBurst` at the
+  defaults, five starts in 10 s, and the limit counts the starts `Restart=` makes. A unit past it
+  is started no more, by `Restart=` or otherwise, until `systemctl --user reset-failed rigger.service`.
+  A judgment, from `systemd.unit(5)` and `systemd-system.conf(5)`.
+- **When it starts.** The unit is wanted by the user manager's `default.target`, so it starts when
+  the owner's user manager starts. With lingering, that manager starts at boot and stays after the
+  owner logs out. A judgment, from `loginctl(1)`, `enable-linger`. That it runs with no session
+  open is measured ("RL"). Without lingering, the manager stops about 10 s after the owner's last
+  session closes, and systemd ends every process of its units. That is measured ("N2 under R0").
+- **When it starts under WSL2.** The unit starts when the distribution's user manager starts, not
+  at Windows boot. Microsoft's documentation names nothing that starts a distribution at boot, and
+  says systemd services do not keep it alive. Both are judgments. The distribution stopped 10 to 20
+  s after its last `wsl.exe` client exited, lingering or not, a judgment from three measured gaps
+  ("Whether WSL kept running"). The unit therefore runs only while a `wsl.exe` client keeps the
+  distribution up. A distribution's stop ends the unit's processes, and Rigger treats it as being
+  killed outright: the next start meets the groups it left, under `R-STATE-10`.
+- **Where it is unavailable.** systemd runs only under WSL2, and only where `/etc/wsl.conf` sets
+  `systemd=true` under `[boot]`. A judgment, from Microsoft's "Advanced settings configuration in
+  WSL". Under WSL1, under WSL2 without it, and on a Linux host with no systemd user manager, no
+  supervisor exists. `rigger run` started by hand still runs there, as on any host.
+- **What systemd does to a dispatch's processes at a stop.** The unit sets `KillMode=mixed`.
+  systemd sends `SIGTERM` to `rigger run` alone, whose exit cleanup ends each dispatch's process
+  group as on macOS. At `TimeoutStopSec`, systemd sends `SIGKILL` to every process left in the
+  unit's control group, dispatches' processes included. A judgment, from `systemd.kill(5)`,
+  `KillMode=`. Where `rigger run` exits on its own, systemd ends what its cleanup left in the
+  control group before the next start. A judgment, from `systemd.service(5)`, `ExecStop=`, and
+  unmeasured. A process that left the unit's control group escapes that `SIGKILL`.
+- **`TimeoutStopSec` against the bound.** The unit sets `TimeoutStopSec` explicitly, to at least
+  `EXIT_BOUND`, the bound the launchd part above sets out. It never leaves it at the user manager's
+  default, 90 s, a judgment from `systemd-system.conf(5)`. No cap on it is documented, so the bound
+  stays below launchd's 60 s for both supervisors.
+- **What L0 answers, and what `doctor` compares.** `doctor` reads the unit through an L0 module,
+  `src/substrate/systemd.mjs`, which spawns `systemctl --user` and `loginctl` only through the
+  process adapter. It answers only the unit's fields: its program, its stop timeout, whether it is
+  enabled, its state and result, and whether the user lingers. `doctor` compares the stop timeout
+  against `EXIT_BOUND`, as it compares launchd's.
+- **`doctor`'s check.** It runs only on Linux. Where `rigger.service` is loaded, `doctor` checks
+  what the table below gives, and fails the check on any fault it names.
+
+  | Host state | What `doctor` prints |
+  |---|---|
+  | macOS | no line for the unit; the launchd check stands |
+  | Linux or WSL2, the unit enabled, lingering on, every check below passing | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | Linux or WSL2, the unit loaded and not enabled, or lingering off | one line, which fails, naming which |
+  | the unit's program inside the target (`R-SAFE-5`) | one line, which fails, as the launchd check fails it |
+  | the unit's stop timeout below `EXIT_BOUND` | one line, which fails, naming both |
+  | the unit failed at the start limit | one line, which fails, naming the result and `reset-failed` |
+  | the unit or lingering unreadable, for another reason | one line, which neither passes nor fails, naming why |
+  | no `rigger.service` loaded, or no systemd user manager, as under WSL1 or WSL2 without systemd | no line, as with no launchd job |
+  | any other platform | no line |
+
+- **The environment.** The unit runs as the owner's user, under the user manager's environment.
+  That manager's `PATH` is the distribution's, not the owner's login shell's. A judgment, from
+  `systemd.exec(5)`, `$PATH`. The unit therefore sets `PATH` with `Environment=` to reach `node`,
+  `gh`, `claude` and `codex`, and names no host directory. Whether each is signed in under the unit
+  is unmeasured (`D39` rule 5).
+- **Logs.** The unit's standard output and standard error go by `StandardOutput=append:` and
+  `StandardError=append:` to files under `~/.local/state/rigger/`, outside `.rigger/` and outside
+  every checkout. The install steps make that directory, because systemd's documentation does not
+  say it makes a missing one. A judgment, from `systemd.exec(5)`, `StandardOutput=`.
+- **The Self-hosting list.** Neither the template under `templates/systemd/` nor the installed unit
+  under `~/.config/systemd/user/` is a Self-hosting path. The installed unit is a host file, not a
+  repository path, and the template is not what the engine runs under.
 
 ## The gate
 

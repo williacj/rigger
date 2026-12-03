@@ -75,6 +75,7 @@ reused.
 | D34 | A release tags the commit its milestone's exit run tested | Ratified |
 | D35 | The owner's marker guards the binding documents and its own enforcer | Ratified. Amended in #1534. |
 | D36 | After v0, a published release promotes the engine | Ratified |
+| D39 | On Linux and WSL2, an experimental systemd user unit restarts the engine | Ratified |
 
 ## D1 — Redo over resume
 
@@ -1453,3 +1454,115 @@ session could not already reach, and Rigger accepts it as `D35` rule 2 accepts i
 
 This decision adds no requirement row. The release workflow is this repository's own and does not
 ship, as the "self-hosting" check is and does not.
+
+## D39 — On Linux and WSL2, an experimental systemd user unit restarts the engine
+
+**Status:** Ratified.
+
+### Rule
+
+1. On Linux and on WSL2, a systemd user unit supervises Rigger's unattended runs, and lingering is
+   enabled for the owner's user. The unit runs as the owner's own user, with the owner's sign-ins.
+   It starts when that user's manager starts, which lingering makes the host's boot.
+2. The unit restarts the unchanged `rigger run` with `Restart=always` and a `RestartSec` the owner
+   sets, not with a timer unit. It leaves the start limit at systemd's defaults.
+3. The unit stops with `KillMode=mixed`, and with a `TimeoutStopSec` of at least the exit bound
+   that `ARCHITECTURE.md`'s "Supervising `run`" names.
+4. The supervisor is experimental. Linux and WSL2 do not become hosts Rigger supports, so none of
+   `R-WORK-42`, `R-WORK-50`, `R-WORK-53` and `R-ESCALATE-27` binds on them. macOS stays the only
+   host Rigger supports, and this decision falls within `D13` rule 1.
+5. The supervisor leaves experimental only through a later decision superseding `D13` rule 1. That
+   decision waits until all of these hold:
+   - #1502 reports that a real Claude Code dispatch and a real Codex dispatch on Linux each stay
+     in their unit and end with it, or names only routes out that Rigger closes without changing
+     the host;
+   - a test claiming each row rule 4 names passes on a Linux host and on a WSL2 host;
+   - a measurement on a Linux host shows the unit starting at boot under lingering, and starting
+     `rigger run` again after it exits;
+   - the same measurement shows `gh`, `claude` and `codex` each signed in under the unit.
+
+`ARCHITECTURE.md`'s "Supervising `run`" holds the structure that carries these rules. `D28` holds
+the macOS supervisor, and this decision changes none of it.
+
+**Reversed by:**
+
+- **Rule 1:** #1502 reporting that a dispatch leaves a user unit's control group by a route Rigger
+  cannot close, which favours the deferred system unit; or a host on which lingering does not keep
+  the user manager running with no session open.
+- **Rule 2:** `doctor` reporting a unit stopped at the start limit, where nobody started it by
+  hand; or a measured restart that came sooner than `RestartSec` after `rigger run` exited.
+- **Rule 3:** a measured stop in which systemd signals a dispatch's process before Rigger's exit
+  cleanup reaches it; or a measured stop after which a process of the unit's control group
+  outlives `TimeoutStopSec`.
+- **Rule 4:** the merge of a later decision superseding `D13` rule 1 under rule 5; or #1502
+  reporting a route out of a Linux unit that Rigger cannot close, which withdraws the supervisor.
+- **Rule 5:** #1502 closing with no report for Linux, so that its condition can never hold. A
+  card measuring the same question then takes its place.
+
+### Deferred, and what returns it
+
+| Deferred | Returns when |
+|---|---|
+| A system unit whose `User=` is the owner's user, with `Delegate=yes`, the route #1459's report recommends first. Under rule 1 the unit is the owner's user unit. | Rule 1 is reversed. |
+| A dedicated OS user, and a credential separate from the owner's, for the unit. Under rule 1 the unit runs with the owner's sign-ins. | `D35` rule 2 is reversed. |
+| Linux and WSL2 as hosts Rigger supports. Under rule 4 neither is one. | Every condition rule 5 lists holds. |
+
+### Notes
+
+The owner ruled on 2026-12-02, through the coordinator on #1575, that a systemd user unit with
+lingering ships as an experimental supervisor on Linux and WSL2. A first external user, on WSL2,
+wants unattended runs, and v0 ships launchd alone. `D28` is scoped to macOS, and its rule 1 starts
+the job at the owner's login, where lingering starts a user unit at boot. The choice therefore
+takes its own decision.
+
+Rule 4 falls within `D13` rule 1 because it adds no host Rigger supports. `D13` rule 1 makes macOS
+v0's only host, as a row of `### R-STATE-30 — Signs Rigger stops on` reads it. It also bars
+Windows-specific code before the WSL2 spike reports. A systemd unit is Linux's own, and under WSL2 it runs inside the Linux distribution, so
+it is no Windows-specific code. Making Linux or WSL2 a host Rigger supports would change what `D13`
+rule 1 means, so rule 5 promotes only through a decision superseding it. That reading is the
+architect's judgment, and the owner's marker ratifies it.
+
+Rule 1 takes the owner's user unit, which the owner ruled, over #1459's first recommendation, a
+system unit. The report names a user unit with lingering as its fallback, and measured it holding
+the same whole tree. The user unit keeps the engine on the account Rigger's sessions already act
+through (`D35` rule 3), as `D28` rule 1 does on macOS.
+
+Rule 2 keeps `D28` rule 2's spacing on another scheduler. `Restart=always` restarts the service
+after a clean exit too, and not after `systemctl stop`. `RestartSec` defaults to 100 ms, which
+would restart a drained `run` at once, the forge cost `D28`'s notes cite against `KeepAlive`. The
+owner therefore sets it at installation, as `StartInterval` on macOS. A timer unit would carry the
+same spacing in two units where one suffices, which is a judgment.
+
+The start limit counts every start, including those `Restart=` makes, and the defaults are five
+starts in 10 s. A unit that reaches it is started no more until `systemctl --user reset-failed`. A
+`RestartSec` of at least 3 s makes at most four starts in any 10 s, so only starts made by hand
+reach the limit. That bound is arithmetic on the documented defaults, and is a judgment.
+
+Rule 3 keeps launchd's order at a stop. `KillMode=mixed` sends `SIGTERM` to `rigger run` alone,
+and the later `SIGKILL` to every process left in the unit's control group. Rigger's exit cleanup
+therefore ends its dispatches' groups first, and systemd ends what survives it. The default,
+`control-group`, would signal every dispatch at the same moment as `rigger run`, racing that
+cleanup. `TimeoutStopSec` defaults to 90 s in the user manager, and the unit sets it explicitly,
+as the launchd template sets `ExitTimeOut`.
+
+Rule 4 names the four rows that read "each host Rigger supports". The row "a dispatch on another
+host" under `### R-STATE-30 — Signs Rigger stops on` cites `D13`, and stays out of scope on Linux and WSL2 for the same
+reason. Whole-tree containment on Linux is unproven until #1502 reports, under epic #1454.
+
+Each claim this decision makes about systemd and WSL, and its evidence:
+
+| Claim | Measured or a judgment | Evidence |
+|---|---|---|
+| With lingering, the user manager runs with no session open | measured | #1459's report, "RL", on the WSL2 machine: Ubuntu 26.04.1, systemd 259, kernel 6.18.58.1-microsoft-standard-WSL2, by the spike's step runner |
+| Without lingering, the user manager stops about 10 s after the last session closes, and systemd ends its units' processes | measured | #1459's report, "N2 under R0", on the same host and runner |
+| A WSL2 distribution stops 10 to 20 s after its last wsl.exe client exits, lingering or not | a judgment from three measured gaps | #1459's report, "Whether WSL kept running", on the same host and runner |
+| Lingering spawns the user manager at boot and keeps it after logouts | a judgment | `loginctl(1)`, `enable-linger` |
+| systemd services do not keep a WSL instance alive | a judgment | Microsoft's "Use systemd to manage Linux services with WSL" |
+| Nothing starts a WSL2 distribution at Windows boot | a judgment | Microsoft's WSL documentation names nothing that does |
+| systemd runs only under WSL2, enabled by `systemd=true` under `[boot]` in `/etc/wsl.conf` | a judgment | Microsoft's "Advanced settings configuration in WSL", "Boot settings" |
+| `Restart=always`, `RestartSec`, and the start limit behave as rule 2's notes say | a judgment | `systemd.service(5)`, `systemd.unit(5)` and `systemd-system.conf(5)` |
+| `KillMode=mixed` and `TimeoutStopSec` behave as rule 3's notes say | a judgment | `systemd.kill(5)`, `systemd.service(5)` and `systemd-system.conf(5)` |
+| `gh`, `claude` and `codex` stay signed in under a lingering user unit | a judgment, unmeasured | none; rule 5's last condition measures it |
+
+This decision adds no requirement row. The PM's spec card, filed once this decision is ratified,
+proposes the rows for `doctor`'s check and the `README.md` lines.
