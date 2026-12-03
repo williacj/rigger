@@ -249,10 +249,16 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-12 | **gap** |
 | R-GATE-13 | **gap** |
 | R-GATE-14 | **gap** |
+| R-GATE-28 | **gap** |
 | R-GATE-15 | **gap** |
+| R-GATE-29 | **gap** |
 | R-GATE-16 | **gap** |
 | R-GATE-17 | **gap** |
 | R-GATE-18 | **gap** |
+| R-GATE-30 | **gap** |
+| R-GATE-31 | **gap** |
+| R-GATE-32 | **gap** |
+| R-GATE-33 | **gap** |
 | R-GATE-19 | **gap** |
 | R-GATE-20 | **gap** |
 | R-GATE-21 | **gap** |
