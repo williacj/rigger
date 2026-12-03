@@ -4,7 +4,10 @@ lingering, supervises `rigger run` on Linux and WSL2, beside D28's launchd job.
 # #1575 — On Linux and WSL2, an experimental systemd user unit supervises `rigger run`
 
 This work is a proposal awaiting the owner's marker. Nothing in it binds until the owner's sound
-marker is written at its pull request's head and that pull request merges (`D35` rule 4).
+marker is written at its pull request's head and that pull request merges (`D37` rule 4).
+
+Citations of `D35` here and in `D39` now cite `D37`, which superseded it on main during review and
+keeps rules 1 to 4 unchanged under the same numbers.
 
 ## What was proposed
 

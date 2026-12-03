@@ -1518,7 +1518,7 @@ the macOS supervisor, and this decision changes none of it.
 | Deferred | Returns when |
 |---|---|
 | A system unit whose `User=` is the owner's user, with `Delegate=yes`, the route #1459's report recommends first. Under rule 1 the unit is the owner's user unit. | Rule 1 is reversed. |
-| A dedicated OS user, and a credential separate from the owner's, for the unit. Under rule 1 the unit runs with the owner's sign-ins. | `D35` rule 2 is reversed. |
+| A dedicated OS user, and a credential separate from the owner's, for the unit. Under rule 1 the unit runs with the owner's sign-ins. | `D37` rule 2 is reversed. |
 | Linux and WSL2 as hosts Rigger supports. Under rule 4 neither is one. | Every condition rule 5 lists holds. |
 
 ### Notes
@@ -1539,7 +1539,7 @@ architect's judgment, and the owner's marker ratifies it.
 Rule 1 takes the owner's user unit, which the owner ruled, over #1459's first recommendation, a
 system unit. The report names a user unit with lingering as its fallback, and measured it holding
 the same whole tree. The user unit keeps the engine on the account Rigger's sessions already act
-through (`D35` rule 3), as `D28` rule 1 does on macOS.
+through (`D37` rule 3), as `D28` rule 1 does on macOS.
 
 Rule 2 keeps `D28` rule 2's spacing on another scheduler. `Restart=always` restarts the service
 after a clean exit too, and not after `systemctl stop`. `RestartSec` defaults to 100 ms, which
