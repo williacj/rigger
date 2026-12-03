@@ -204,6 +204,11 @@ evidence that would bring it back.
 - The owner provisions the forge settings needed by the required check; see
   [What the owner provisions](ARCHITECTURE.md#what-the-owner-provisions). Run `rigger doctor` to
   check that setup.
+- In a private repository, the gate's ruleset and environment need a paid GitHub plan. Rulesets
+  need GitHub Pro, GitHub Team or GitHub Enterprise Cloud ([About
+  rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)).
+  Environments need GitHub Pro, GitHub Team or GitHub Enterprise ([REST API endpoints for
+  deployment environments](https://docs.github.com/en/rest/deployments/environments)).
 
 For repository development and testing, see the [macOS guide](docs/testing-macos.md) or the
 [experimental Windows/WSL guide](docs/testing-windows.md). Windows uses Ubuntu on WSL 2 for
