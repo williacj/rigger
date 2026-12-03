@@ -435,3 +435,22 @@ Round 8 fixed four test findings from round 7's judges, each placed in its exist
   Python and perl run a script named `+c` or `+e`, which now counts as outside code.
 - **The label.** The label test required `type:promotion` to be the card's only label. It now
   requires the label to be there, and passes with another label beside it.
+
+Round 8's independent attack found more of both classes, now fixed and each in its test:
+- **The workflow.** A rule the grammar admits but that names no branch, such as
+  `promotion {number}`, opened the card and then failed at the push, without naming the config.
+  The decide step now checks the rule gives a branch name before any write, and fails naming
+  `rigger.config.mjs`.
+- **Perl.** `-l` takes only octal digits, and `-0` takes `x` and hexadecimal only to the cluster's
+  end, so `-lxne` and `-0xne` read as perl reads them, its `-x` running a script. With `-n` or `-p`,
+  an operand that starts with a mode or a pipe, or ends with a pipe, runs a command. A program
+  that loads modules beside `-I` may load one the run wrote.
+- **Ruby, Python, the shells and pwsh.**
+  - Ruby's `-I` loads `rubygems.rb` from its directory at startup.
+  - Python's `-X pycache_prefix` loads compiled modules, and a `-W` category with a dot imports its
+    module.
+  - zsh's `-b` ends its options, and ksh's `-E` reads `$ENV`, so the shells' letters are listed
+    per shell.
+  - csh's `-c` takes the next argument whatever it looks like.
+  - pwsh's `-Command` takes every argument after it.
+  - `PYTHONPYCACHEPREFIX`, `PYTHONWARNINGS` and `LUA_INIT` join the startup variables.

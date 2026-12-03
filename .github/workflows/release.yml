@@ -279,6 +279,8 @@ jobs:
             if (typeof topic !== "string" || !topic.includes("{number}")) fail();
             process.stdout.write(topic);
           ' "${repo}/rigger.config.mjs" 2>/dev/null)" || fail "rigger.config.mjs at main ${base} is not one data literal, in the grammar above, whose worktrees.topic is a string holding {number}"
+          # The rule must give a branch name for every card, before anything is written to the forge.
+          git check-ref-format "refs/heads/${topic//\{number\}/1}" || fail "rigger.config.mjs at main ${base} gives the topic rule ${topic}, which names no branch"
           printf '%s' "${topic}" > "${dir}/topic"
           echo "the topic rule at main is ${topic}"
 

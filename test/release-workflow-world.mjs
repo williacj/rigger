@@ -78,7 +78,7 @@ const REPORTS = [
  * An assignment to a variable that has a shell, an interpreter or the loader run a file or text
  * of its naming before the program it starts, as each program's manual describes it.
  */
-const STARTUP = /(?:^|\s)(?:export\s+)?(?:BASH_ENV|ENV|ZDOTDIR|PERL5OPT|PERL5LIB|PERLLIB|PERL5DB|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|PYTHONINSPECT|PYTHONUSERBASE|RUBYOPT|RUBYLIB|NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH)=/;
+const STARTUP = /(?:^|\s)(?:export\s+)?(?:BASH_ENV|ENV|ZDOTDIR|PERL5OPT|PERL5LIB|PERLLIB|PERL5DB|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|PYTHONINSPECT|PYTHONUSERBASE|PYTHONPYCACHEPREFIX|PYTHONWARNINGS|LUA_INIT(?:_\d+_\d+)?|RUBYOPT|RUBYLIB|NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH)=/;
 
 /**
  * The single-quoted words of a step's run text: each a whole program the step can give inline.
@@ -147,16 +147,38 @@ function quoted(text) {
  * judged separately.
  */
 const COMMAND_LINES = [
-  { names: /^(?:sh|bash|dash|zsh|ksh|mksh|ash)$/, shell: true, plus: true, flags: 'abeEfhHkmnptuvxBCPToO', values: 'oO', long: ['--noprofile', '--norc', '--posix'], longValues: [] },
-  { names: /^(?:csh|tcsh)$/, shell: true, flags: 'efvxVX', values: '', long: [], longValues: [] },
-  { names: /^fish$/, inline: 'c', flags: 'NPc', values: '', long: ['--no-config', '--private'], longValues: [] },
-  { names: /^python[\d.]*$/, inline: 'c', ends: true, flags: 'bBdEIOqsSuv', values: '', attached: { W: 'either', X: 'either' }, long: [], longValues: [] },
-  { names: /^perl[\d.]*$/, inline: 'eE', flags: 'nplawsTtWX', values: '', attached: { I: 'either', F: 'only', i: 'only', l: 'digits', 0: 'digits' }, long: [], longValues: [] },
-  { names: /^ruby[\d.]*$/, inline: 'e', flags: 'nplaswv', values: '', attached: { I: 'either', E: 'either', C: 'either', W: 'digits' }, long: ['--disable-gems'], longValues: [], longPrefixes: ['--disable=', '--enable='] },
+  { names: /^(?:bash)$/, shell: true, plus: true, flags: 'aefnuvx', values: 'oO', long: ['--noprofile', '--norc', '--posix'], longValues: [] },
+  { names: /^(?:sh|dash|ksh|mksh|ash)$/, shell: true, plus: true, flags: 'aefnuvx', values: 'o', long: [], longValues: [] },
+  { names: /^zsh$/, shell: true, plus: true, flags: 'efnuvx', values: 'o', long: [], longValues: [] },
+  // csh's `-c` takes the next argument as its commands, whatever it looks like.
+  { names: /^(?:csh|tcsh)$/, inline: 'c', ends: true, flags: 'efvxVX', values: '', long: [], longValues: [] },
+  { names: /^fish$/, inline: 'c', flags: 'NP', values: '', long: ['--no-config', '--private'], longValues: [] },
+  {
+    names: /^python[\d.]*$/, inline: 'c', ends: true, flags: 'bBdEIOqsSuv', values: '', long: [], longValues: [],
+    // `-X` options that load nothing; and `-W` filters whose category is a built-in name, since a
+    // dotted category imports its module.
+    attached: { W: 'either', X: 'either' },
+    accepts: {
+      X: (value) => /^(?:importtime|dev|utf8(?:=[01])?|faulthandler|tracemalloc(?:=\d+)?|showrefcount|no_debug_ranges|warn_default_encoding|int_max_str_digits=\d+)$/.test(value),
+      W: (value) => /^[A-Za-z]*$/.test(value.split(':')[2] ?? ''),
+    },
+  },
+  {
+    names: /^perl[\d.]*$/, inline: 'eE', flags: 'nplawsTtWX', values: '', long: [], longValues: [],
+    // `-l` takes octal digits; `-0` octal digits, or `x` and hexadecimal digits to the cluster's end.
+    attached: { I: 'either', F: 'only', i: 'only', l: 'digits', 0: 'digits' },
+    digits: { l: /^[0-7]*/, 0: /^(?:x[0-9A-Fa-f]+$|[0-7]*)/ },
+    // With `-n` or `-p`, perl opens each operand as its two-argument `open` does, so one that starts
+    // with a mode or a pipe, or ends with a pipe, runs a command.
+    magicOperands: /^\s*(?:[<>|+]|-\s*$)|\|\s*$/,
+    // A directory to find modules in changes nothing for a program that loads none.
+    loadsModules: /\b(?:use|require|do|no)\b/,
+  },
+  { names: /^ruby[\d.]*$/, inline: 'e', flags: 'nplaswv', values: '', attached: { E: 'either', C: 'either', W: 'digits' }, digits: { W: /^[0-2]?/ }, long: ['--disable-gems'], longValues: [], longPrefixes: ['--disable=', '--enable='] },
   { names: /^php[\d.]*$/, inline: 'r', flags: 'nq', values: '', long: [], longValues: [] },
   { names: /^lua[\d.]*$/, inline: 'e', flags: 'EW', values: '', long: [], longValues: [], operandsRun: true },
   { names: /^(?:awk|gawk|mawk|nawk)$/, awk: true, flags: '', values: '', attached: { v: 'either', F: 'either' }, long: [], longValues: [] },
-  { names: /^osascript$/, inline: 'e', flags: '', values: '', long: [], longValues: [] },
+  { names: /^osascript$/, inline: 'e', flags: '', values: 'l', long: [], longValues: [] },
   { names: /^(?:expect|Rscript)$/, inline: 'ce', flags: '', values: '', long: [], longValues: [], operandsRun: true },
   { names: /^pwsh$/, inline: '', flags: '', values: '', long: [], longValues: [], pwsh: true },
 ];
@@ -173,15 +195,18 @@ function runsOutside(name, args, programs) {
   const line = COMMAND_LINES.find((each) => each.names.test(name));
   if (!line) return true;
   if (line.pwsh) {
-    // `-NoProfile`, `-NonInteractive` and `-NoLogo` run nothing; `-Command` ends the options with its program.
+    // `-NoProfile`, `-NonInteractive` and `-NoLogo` run nothing; every argument after `-Command`
+    // is its command, so the program must be the last one.
     let index = 0;
     while (/^-(?:NoProfile|NonInteractive|NoLogo)$/i.test(args[index] ?? '')) index += 1;
-    return !/^-(?:c|Command)$/i.test(args[index] ?? '') || !programs.has(args[index + 1]);
+    return !/^-(?:c|Command)$/i.test(args[index] ?? '') || args.length !== index + 2 || !programs.has(args[index + 1]);
   }
   const texts = [];
   let inlineFlag = false;
-  let operands = [];
+  let includes = false;
+  let reads = false;
   let index = 0;
+  const accepted = (letter, value) => !line.accepts?.[letter] || (value !== undefined && line.accepts[letter](value));
   for (; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--') { index += 1; break; }
@@ -194,40 +219,56 @@ function runsOutside(name, args, programs) {
     // A cluster of single letters, each one that runs nothing, a value-taking letter taking the
     // cluster's rest where its manual allows that, or the next argument.
     const letters = arg.slice(1);
-    let takes = 0;
     let program = false;
+    let next = 0;
     for (let at = 0; at < letters.length; at += 1) {
       const letter = letters[at];
       const last = at === letters.length - 1;
       const attached = line.attached?.[letter];
-      // An optional numeric value: perl's `-l` and `-0`, octal, or `-0x` and hexadecimal; ruby's `-W` level.
-      if (attached === 'digits') {
-        const digits = /^(?:x[0-9A-Fa-f]*|[0-9]*)/.exec(letters.slice(at + 1))[0];
-        at += digits.length;
+      if (letter === 'I') includes = true;
+      if (letter === 'n' || letter === 'p') reads = true;
+      if (attached === 'digits') { at += line.digits[letter].exec(letters.slice(at + 1))[0].length; continue; }
+      if (attached && !last) {
+        if (!accepted(letter, letters.slice(at + 1))) return true;
+        break;
+      }
+      if (attached === 'only') continue;
+      if (attached === 'either' || line.values.includes(letter)) {
+        next += 1;
+        if (!accepted(letter, args[index + next])) return true;
         continue;
       }
-      if (attached && !last) break;
-      if (attached === 'only') continue;
-      if (attached === 'either' || line.values.includes(letter)) { takes += 1; continue; }
       if (line.shell && letter === 'c') { inlineFlag = true; continue; }
-      if (line.inline?.includes(letter) && last) { program = true; continue; }
+      if (line.inline?.includes(letter)) {
+        // The program is the cluster's rest, or, given nothing after its letter, the next argument.
+        if (last) { program = true; continue; }
+        texts.push(letters.slice(at + 1));
+        if (line.ends) { index += 1; return finish(); }
+        break;
+      }
       if (!line.flags.includes(letter)) return true;
     }
     if (program) {
-      texts.push(args[index + takes + 1]);
-      index += takes + 1;
+      texts.push(args[index + next + 1]);
+      index += next + 1;
       if (line.ends) { index += 1; break; }
       continue;
     }
-    index += takes;
+    index += next;
   }
-  operands = args.slice(index);
-  // A shell given `-c`, and awk, take the first operand as the program.
-  if ((line.shell && inlineFlag) || line.awk) texts.push(operands.shift());
-  // Given no inline program, it runs its first operand as a script, or its input.
-  if (texts.length === 0) return true;
-  if (line.operandsRun && operands.length > 0) return true;
-  return texts.some((text) => text === undefined || !programs.has(text));
+  return finish();
+
+  function finish() {
+    const operands = args.slice(index);
+    // A shell given `-c`, and awk, take the first operand as the program.
+    if ((line.shell && inlineFlag) || line.awk) texts.push(operands.shift());
+    // Given no inline program, it runs its first operand as a script, or its input.
+    if (texts.length === 0) return true;
+    if (line.operandsRun && operands.length > 0) return true;
+    if (reads && line.magicOperands && operands.some((operand) => line.magicOperands.test(operand))) return true;
+    if (includes && line.loadsModules && texts.some((text) => line.loadsModules.test(text ?? ''))) return true;
+    return texts.some((text) => text === undefined || !programs.has(text));
+  }
 }
 
 const reportsOnly = (name, args) => args.length > 0 && args.every((arg) => REPORTS.find(([names]) => names.test(name))?.[1].includes(arg));

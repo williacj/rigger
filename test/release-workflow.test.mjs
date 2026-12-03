@@ -252,6 +252,12 @@ test('a step whose image interpreter runs a whole inline program over a data fil
     // A script operand whose name starts with a sign, which only a shell reads as an option.
     ['          printf \'print("from a file")\\n\' > +c\n          python3 +c \'pass\'\n', /python3 \+c pass/],
     ['          printf \'print "from a file";\\n\' > +e\n          perl +e \'print\'\n', /perl \+e print/],
+    // Perl's `-l` takes only octal digits, so the `x` after it is perl's `-x`, which runs the next argument as a script.
+    ['          perl -lxne \'print\'\n', /perl -lxne print/],
+    // With `-n`, perl opens an operand ending in a pipe as a command.
+    ['          perl -ne \'print\' \'echo piped|\'\n', /perl -ne print echo piped\|/],
+    // A Python option that loads compiled modules from a directory the run names.
+    ['          python3 -X pycache_prefix="${dir}" -c \'pass\'\n', /python3 -X pycache_prefix=.* -c pass/],
     // A second program attached to its flag, beside the workflow's own.
     ['          perl -ne \'print\' \'-e;print 1\' "${dir}/report-data" > /dev/null\n', /perl -ne print -e;print 1/],
     // A startup file in the run's home directory, which a shell runs before any inline program.
@@ -567,6 +573,7 @@ test('for every config main holds, a run either refuses it, naming rigger.config
     ['a template value', small('{ topic: `promotion-{number}` }')],
     ['an escaped key', small("{ 't\\u006fpic': 'promotion-{number}' }")],
     ['an escaped string', small("{ topic: 'promotion-\\x7bnumber}' }")],
+    ['a rule that names no branch', small("{ topic: 'promotion {number}' }")],
     ['a NUL in the rule, which the step\'s shell would drop', small("{ topic: 'pro\u0000motion-{number}' }")],
     ['a line comment a carriage return ends', `${before}  // a note\r worktrees: { topic: 'promotion-{number}' },\n};\n`],
     ['a line comment a line separator ends', `${before}  // a note\u2028 worktrees: { topic: 'promotion-{number}' },\n};\n`],
