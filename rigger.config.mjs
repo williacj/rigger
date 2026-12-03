@@ -15,7 +15,9 @@
 export default {
   repo: 'williacj/rigger',
   board: { project: 6, columns: { ready: 'Ready', coding: 'Coding', review: 'Review', owner: 'Owner', done: 'Done' }, priority: { field: 'Priority', options: ['High', 'Normal', 'Low'] } },
-  concurrency: 3,
+  // The value returns to 3 once #1528 and #1317 have both closed as completed. Until then the
+  // engine works one card at a time, under owner ruling PV-U6, item 3.
+  concurrency: 1,
   worktrees: { topic: 'rigger-{number}' },
   roles: {
     engineer: { agent: '.claude/agents/engineer.md', provider: 'claude', tier: 'standard', providerLabels: { 'maker:codex': 'codex' } },

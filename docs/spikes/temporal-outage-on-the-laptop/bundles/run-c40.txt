@@ -1,0 +1,988 @@
+ABOUTME: #1536 evidence bundle (counted run c40). Each member is a '##### member <path> bytes=<n> sha256=<hex>' line, then exactly n bytes of that file, then a newline; source/versions/bundle.py@* extracts it.
+##### member runs/c40/driver.jsonl bytes=342 sha256=e5c9d584d6f1793bf1c6a6666a0abb0825baab4340503c31796971a3989d9a64
+{"ABOUTME:": "#1536 counted run c40: the driver's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {}}
+{"t":"2026-11-30T07:52:10.772Z","ev":"run-begin","cell":"L7","run":"c40","outage":"O2r","span":"long","selfEnd":true,"routing":"same"}
+{"t":"2026-11-30T07:54:29.444Z","ev":"run-end","cell":"L7","run":"c40","final":0}
+
+##### member runs/c40/history-rgr1536-c40.json bytes=9484 sha256=b52aafbb2bfd0a3029a678ac01327a80931a39d9d5949d93ebbed8103514f19e
+{
+  "events": [
+    {
+      "eventId": "1",
+      "eventTime": "2026-11-30T07:52:15.973541Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+      "taskId": "10487048",
+      "workflowExecutionStartedEventAttributes": {
+        "workflowType": {
+          "name": "card"
+        },
+        "taskQueue": {
+          "name": "rgr1536-wf",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "input": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJydW4iOiJjNDAiLCJjZWxsIjoiTDciLCJyb3V0aW5nIjoic2FtZSIsInNlbGZFbmQiOnRydWUsImhiVGltZW91dE1zIjoyMDAwMCwicUEiOiJyZ3IxNTM2LUEiLCJxQiI6InJncjE1MzYtQiJ9"
+            }
+          ]
+        },
+        "workflowTaskTimeout": "10s",
+        "originalExecutionRunId": "01a22b70-b365-783d-92a8-927b44549e67",
+        "identity": "1536/client/laptop",
+        "firstExecutionRunId": "01a22b70-b365-783d-92a8-927b44549e67",
+        "attempt": 1,
+        "firstWorkflowTaskBackoff": "0s",
+        "header": {},
+        "workflowId": "rgr1536-c40"
+      }
+    },
+    {
+      "eventId": "2",
+      "eventTime": "2026-11-30T07:52:15.973579Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "taskId": "10487049",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "rgr1536-wf",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "3",
+      "eventTime": "2026-11-30T07:52:15.975681Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "taskId": "10487054",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "2",
+        "identity": "1536/worker-W/laptop",
+        "requestId": "91312f59-53d9-4063-967a-f8c96eb44bf3",
+        "historySizeBytes": "369",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        }
+      }
+    },
+    {
+      "eventId": "4",
+      "eventTime": "2026-11-30T07:52:16.001639Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "taskId": "10487058",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "2",
+        "startedEventId": "3",
+        "identity": "1536/worker-W/laptop",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        },
+        "sdkMetadata": {
+          "coreUsedFlags": [
+            2,
+            3,
+            1,
+            4
+          ],
+          "sdkName": "temporal-typescript",
+          "sdkVersion": "1.27.0"
+        },
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "5",
+      "eventTime": "2026-11-30T07:52:16.001668Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+      "taskId": "10487059",
+      "activityTaskScheduledEventAttributes": {
+        "activityId": "1",
+        "activityType": {
+          "name": "supervise"
+        },
+        "taskQueue": {
+          "name": "rgr1536-A",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "header": {},
+        "input": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJydW4iOiJjNDAiLCJjZWxsIjoiTDciLCJyb3V0aW5nIjoic2FtZSIsInNlbGZFbmQiOnRydWUsImhiVGltZW91dE1zIjoyMDAwMCwicUEiOiJyZ3IxNTM2LUEiLCJxQiI6InJncjE1MzYtQiIsInF1ZXVlIjoiQSJ9"
+            }
+          ]
+        },
+        "scheduleToCloseTimeout": "0s",
+        "scheduleToStartTimeout": "0s",
+        "startToCloseTimeout": "10800s",
+        "heartbeatTimeout": "20s",
+        "workflowTaskCompletedEventId": "4",
+        "retryPolicy": {
+          "initialInterval": "1s",
+          "backoffCoefficient": 2,
+          "maximumInterval": "100s"
+        }
+      }
+    },
+    {
+      "eventId": "6",
+      "eventTime": "2026-11-30T07:54:22.302355Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED",
+      "taskId": "10487123",
+      "workflowExecutionSignaledEventAttributes": {
+        "signalName": "cancel",
+        "input": {},
+        "identity": "1536/client/laptop",
+        "header": {},
+        "requestId": "edbb3832-44af-403b-94a6-0d054559738e"
+      }
+    },
+    {
+      "eventId": "7",
+      "eventTime": "2026-11-30T07:54:22.302361Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "taskId": "10487124",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "1536/worker-W/laptop-108790221f4047fdbc37ba0e5215befe",
+          "kind": "TASK_QUEUE_KIND_STICKY",
+          "normalName": "rgr1536-wf"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "8",
+      "eventTime": "2026-11-30T07:54:22.304533Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "taskId": "10487128",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "7",
+        "identity": "1536/worker-W/laptop",
+        "requestId": "dbbedc23-504d-412a-8222-e9672de2953e",
+        "historySizeBytes": "1194",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        }
+      }
+    },
+    {
+      "eventId": "9",
+      "eventTime": "2026-11-30T07:54:22.309125Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "taskId": "10487132",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "7",
+        "startedEventId": "8",
+        "identity": "1536/worker-W/laptop",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        },
+        "sdkMetadata": {
+          "langUsedFlags": [
+            2
+          ]
+        },
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "10",
+      "eventTime": "2026-11-30T07:54:22.309143Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_CANCEL_REQUESTED",
+      "taskId": "10487133",
+      "activityTaskCancelRequestedEventAttributes": {
+        "scheduledEventId": "5",
+        "workflowTaskCompletedEventId": "9"
+      }
+    },
+    {
+      "eventId": "11",
+      "eventTime": "2026-11-30T07:53:44.518698Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+      "taskId": "10487136",
+      "activityTaskStartedEventAttributes": {
+        "scheduledEventId": "5",
+        "identity": "1536/worker-A/laptop",
+        "requestId": "debd48d3-2b2c-4ab3-9fe2-13c663c243f4",
+        "attempt": 2,
+        "lastFailure": {
+          "message": "activity Heartbeat timeout",
+          "source": "Server",
+          "timeoutFailureInfo": {
+            "timeoutType": "TIMEOUT_TYPE_HEARTBEAT"
+          }
+        }
+      }
+    },
+    {
+      "eventId": "12",
+      "eventTime": "2026-11-30T07:54:25.691010Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_CANCELED",
+      "taskId": "10487137",
+      "activityTaskCanceledEventAttributes": {
+        "latestCancelRequestedEventId": "10",
+        "scheduledEventId": "5",
+        "startedEventId": "11",
+        "identity": "1536/worker-A/laptop"
+      }
+    },
+    {
+      "eventId": "13",
+      "eventTime": "2026-11-30T07:54:25.691019Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "taskId": "10487138",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "1536/worker-W/laptop-108790221f4047fdbc37ba0e5215befe",
+          "kind": "TASK_QUEUE_KIND_STICKY",
+          "normalName": "rgr1536-wf"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "14",
+      "eventTime": "2026-11-30T07:54:25.693398Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "taskId": "10487142",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "13",
+        "identity": "1536/worker-W/laptop",
+        "requestId": "239c4053-e9d8-4831-90e8-42cce5360405",
+        "historySizeBytes": "1864",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        }
+      }
+    },
+    {
+      "eventId": "15",
+      "eventTime": "2026-11-30T07:54:25.700934Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "taskId": "10487146",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "13",
+        "startedEventId": "14",
+        "identity": "1536/worker-W/laptop",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        },
+        "sdkMetadata": {},
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "16",
+      "eventTime": "2026-11-30T07:54:25.700956Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
+      "taskId": "10487147",
+      "workflowExecutionCompletedEventAttributes": {
+        "result": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJlbmRlZEFmdGVyQ2FuY2VsIjp0cnVlLCJjYW5jZWxsYXRpb24iOnRydWUsImVycm9yIjoiQWN0aXZpdHkgY2FuY2VsbGVkIiwiY2F1c2UiOiIifQ=="
+            }
+          ]
+        },
+        "workflowTaskCompletedEventId": "15"
+      }
+    }
+  ]
+}
+
+##### member runs/c40/relay.jsonl bytes=19009 sha256=2caab040cabf9c5d4df363e8210f23b73d81855073461186b5edcb3065d4e447
+{"ABOUTME:": "#1536 counted run c40: the relay's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {"call-start": 61}}
+{"t":"2026-11-30T07:52:13.772Z","ev":"h2-listening","src":"relay","port":17251}
+{"t":"2026-11-30T07:52:13.773Z","ev":"tcp-listening","src":"relay","port":17250}
+{"t":"2026-11-30T07:52:15.453Z","ev":"tcp-accept","src":"relay","pair":1,"mode":"pass","peerPort":53692}
+{"t":"2026-11-30T07:52:15.454Z","ev":"h2-session","src":"relay","sess":1}
+{"t":"2026-11-30T07:52:15.456Z","ev":"call","src":"relay","sess":1,"call":1,"method":"GetSystemInfo","reqStart":"2026-11-30T07:52:15.455Z","respHeadersAt":"2026-11-30T07:52:15.456Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:52:15.463Z","ev":"call","src":"relay","sess":1,"call":2,"method":"DescribeNamespace","reqStart":"2026-11-30T07:52:15.462Z","respHeadersAt":"2026-11-30T07:52:15.463Z","grpcStatus":"0","grpcMessage":"","reqBytes":34,"respBytes":152}
+{"t":"2026-11-30T07:52:16.005Z","ev":"call","src":"relay","sess":1,"call":7,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:52:15.470Z","respHeadersAt":"2026-11-30T07:52:16.005Z","grpcStatus":"0","grpcMessage":"","reqBytes":129,"respBytes":355,"task":true,"wf":["rgr1536-c40","rgr1536-A","rgr1536-B"]}
+{"t":"2026-11-30T07:52:17.118Z","ev":"call","src":"relay","sess":1,"call":9,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:52:17.110Z","respHeadersAt":"2026-11-30T07:52:17.117Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:52:18.106Z","ev":"call","src":"relay","sess":1,"call":10,"method":"GetSystemInfo","reqStart":"2026-11-30T07:52:18.103Z","respHeadersAt":"2026-11-30T07:52:18.106Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:52:20.105Z","ev":"call","src":"relay","sess":1,"call":11,"method":"GetSystemInfo","reqStart":"2026-11-30T07:52:20.101Z","respHeadersAt":"2026-11-30T07:52:20.104Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:52:21.120Z","ev":"call","src":"relay","sess":1,"call":12,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:52:21.111Z","respHeadersAt":"2026-11-30T07:52:21.119Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:52:22.107Z","ev":"call","src":"relay","sess":1,"call":13,"method":"GetSystemInfo","reqStart":"2026-11-30T07:52:22.104Z","respHeadersAt":"2026-11-30T07:52:22.106Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:52:24.110Z","ev":"call","src":"relay","sess":1,"call":14,"method":"GetSystemInfo","reqStart":"2026-11-30T07:52:24.106Z","respHeadersAt":"2026-11-30T07:52:24.109Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:52:25.122Z","ev":"call","src":"relay","sess":1,"call":15,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:52:25.113Z","respHeadersAt":"2026-11-30T07:52:25.121Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:52:26.110Z","ev":"call","src":"relay","sess":1,"call":16,"method":"GetSystemInfo","reqStart":"2026-11-30T07:52:26.107Z","respHeadersAt":"2026-11-30T07:52:26.109Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:52:28.114Z","ev":"call","src":"relay","sess":1,"call":17,"method":"GetSystemInfo","reqStart":"2026-11-30T07:52:28.110Z","respHeadersAt":"2026-11-30T07:52:28.113Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:52:29.125Z","ev":"call","src":"relay","sess":1,"call":18,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:52:29.115Z","respHeadersAt":"2026-11-30T07:52:29.124Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:52:30.110Z","ev":"call","src":"relay","sess":1,"call":19,"method":"GetSystemInfo","reqStart":"2026-11-30T07:52:30.109Z","respHeadersAt":"2026-11-30T07:52:30.110Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:52:30.119Z","ev":"cut","src":"relay","kind":"O2r","closedConnections":1}
+{"t":"2026-11-30T07:52:30.119Z","ev":"tcp-inner-close","src":"relay","pair":1}
+{"t":"2026-11-30T07:52:30.119Z","ev":"tcp-close","src":"relay","pair":1,"mode":"refuse"}
+{"t":"2026-11-30T07:52:30.120Z","ev":"call","src":"relay","sess":1,"call":3,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:52:15.470Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:52:30.120Z","ev":"call","src":"relay","sess":1,"call":4,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:52:15.470Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:52:30.120Z","ev":"call","src":"relay","sess":1,"call":5,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:52:15.470Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:52:30.120Z","ev":"call","src":"relay","sess":1,"call":6,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:52:15.470Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:52:30.120Z","ev":"call","src":"relay","sess":1,"call":8,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:52:16.006Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:52:30.120Z","ev":"h2-session-close","src":"relay","sess":1}
+{"t":"2026-11-30T07:52:30.120Z","ev":"h2-upstream-close","src":"relay","sess":1,"passedOn":true}
+{"t":"2026-11-30T07:53:40.510Z","ev":"restore","src":"relay","from":"refuse","connections":0}
+{"t":"2026-11-30T07:53:40.511Z","ev":"tcp-listening","src":"relay","port":17250}
+{"t":"2026-11-30T07:53:41.166Z","ev":"tcp-accept","src":"relay","pair":2,"mode":"pass","peerPort":53916}
+{"t":"2026-11-30T07:53:41.169Z","ev":"h2-session","src":"relay","sess":2}
+{"t":"2026-11-30T07:53:41.175Z","ev":"call","src":"relay","sess":2,"call":20,"method":"GetSystemInfo","reqStart":"2026-11-30T07:53:41.170Z","respHeadersAt":"2026-11-30T07:53:41.174Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:53:41.176Z","ev":"call","src":"relay","sess":2,"call":21,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:53:41.171Z","respHeadersAt":"2026-11-30T07:53:41.176Z","grpcStatus":"5","grpcMessage":"invalid activityID or activity already timed out or invoking workflow is completed","reqBytes":226,"respBytes":0,"hb":"rgr1536-c40/1"}
+{"t":"2026-11-30T07:53:44.520Z","ev":"call","src":"relay","sess":2,"call":22,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:53:44.516Z","respHeadersAt":"2026-11-30T07:53:44.520Z","grpcStatus":"0","grpcMessage":"","reqBytes":129,"respBytes":407,"task":true,"wf":["rgr1536-c40","rgr1536-A","rgr1536-B"]}
+{"t":"2026-11-30T07:53:45.621Z","ev":"call","src":"relay","sess":2,"call":24,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:53:45.612Z","respHeadersAt":"2026-11-30T07:53:45.620Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:53:46.613Z","ev":"call","src":"relay","sess":2,"call":25,"method":"GetSystemInfo","reqStart":"2026-11-30T07:53:46.609Z","respHeadersAt":"2026-11-30T07:53:46.612Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:53:48.615Z","ev":"call","src":"relay","sess":2,"call":29,"method":"GetSystemInfo","reqStart":"2026-11-30T07:53:48.612Z","respHeadersAt":"2026-11-30T07:53:48.615Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:53:49.623Z","ev":"call","src":"relay","sess":2,"call":30,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:53:49.614Z","respHeadersAt":"2026-11-30T07:53:49.622Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:53:50.617Z","ev":"call","src":"relay","sess":2,"call":32,"method":"GetSystemInfo","reqStart":"2026-11-30T07:53:50.613Z","respHeadersAt":"2026-11-30T07:53:50.616Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:53:52.618Z","ev":"call","src":"relay","sess":2,"call":33,"method":"GetSystemInfo","reqStart":"2026-11-30T07:53:52.614Z","respHeadersAt":"2026-11-30T07:53:52.617Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:53:53.626Z","ev":"call","src":"relay","sess":2,"call":34,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:53:53.616Z","respHeadersAt":"2026-11-30T07:53:53.625Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:53:54.618Z","ev":"call","src":"relay","sess":2,"call":35,"method":"GetSystemInfo","reqStart":"2026-11-30T07:53:54.615Z","respHeadersAt":"2026-11-30T07:53:54.617Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:53:56.617Z","ev":"call","src":"relay","sess":2,"call":36,"method":"GetSystemInfo","reqStart":"2026-11-30T07:53:56.616Z","respHeadersAt":"2026-11-30T07:53:56.617Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:53:57.628Z","ev":"call","src":"relay","sess":2,"call":37,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:53:57.620Z","respHeadersAt":"2026-11-30T07:53:57.628Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:53:58.622Z","ev":"call","src":"relay","sess":2,"call":38,"method":"GetSystemInfo","reqStart":"2026-11-30T07:53:58.619Z","respHeadersAt":"2026-11-30T07:53:58.621Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:00.624Z","ev":"call","src":"relay","sess":2,"call":39,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:00.621Z","respHeadersAt":"2026-11-30T07:54:00.623Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:01.631Z","ev":"call","src":"relay","sess":2,"call":40,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:54:01.623Z","respHeadersAt":"2026-11-30T07:54:01.631Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:54:02.624Z","ev":"call","src":"relay","sess":2,"call":41,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:02.621Z","respHeadersAt":"2026-11-30T07:54:02.624Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:04.626Z","ev":"call","src":"relay","sess":2,"call":42,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:04.623Z","respHeadersAt":"2026-11-30T07:54:04.625Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:05.635Z","ev":"call","src":"relay","sess":2,"call":43,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:54:05.626Z","respHeadersAt":"2026-11-30T07:54:05.634Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:54:06.627Z","ev":"call","src":"relay","sess":2,"call":44,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:06.624Z","respHeadersAt":"2026-11-30T07:54:06.626Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:08.629Z","ev":"call","src":"relay","sess":2,"call":45,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:08.626Z","respHeadersAt":"2026-11-30T07:54:08.628Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:09.638Z","ev":"call","src":"relay","sess":2,"call":46,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:54:09.629Z","respHeadersAt":"2026-11-30T07:54:09.638Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:54:10.631Z","ev":"call","src":"relay","sess":2,"call":47,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:10.628Z","respHeadersAt":"2026-11-30T07:54:10.631Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:12.631Z","ev":"call","src":"relay","sess":2,"call":48,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:12.629Z","respHeadersAt":"2026-11-30T07:54:12.631Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:13.641Z","ev":"call","src":"relay","sess":2,"call":49,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:54:13.632Z","respHeadersAt":"2026-11-30T07:54:13.640Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:54:14.633Z","ev":"call","src":"relay","sess":2,"call":50,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:14.630Z","respHeadersAt":"2026-11-30T07:54:14.633Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:15.472Z","ev":"call","src":"relay","sess":2,"call":51,"method":"RecordWorkerHeartbeat","reqStart":"2026-11-30T07:54:15.467Z","respHeadersAt":"2026-11-30T07:54:15.471Z","grpcStatus":"0","grpcMessage":"","reqBytes":346,"respBytes":5}
+{"t":"2026-11-30T07:54:16.633Z","ev":"call","src":"relay","sess":2,"call":52,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:16.630Z","respHeadersAt":"2026-11-30T07:54:16.632Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:17.642Z","ev":"call","src":"relay","sess":2,"call":53,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:54:17.634Z","respHeadersAt":"2026-11-30T07:54:17.642Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:54:18.635Z","ev":"call","src":"relay","sess":2,"call":54,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:18.632Z","respHeadersAt":"2026-11-30T07:54:18.635Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:20.633Z","ev":"call","src":"relay","sess":2,"call":55,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:20.632Z","respHeadersAt":"2026-11-30T07:54:20.633Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:21.637Z","ev":"call","src":"relay","sess":2,"call":56,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:54:21.636Z","respHeadersAt":"2026-11-30T07:54:21.637Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c40/2","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:54:22.635Z","ev":"call","src":"relay","sess":2,"call":57,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:22.634Z","respHeadersAt":"2026-11-30T07:54:22.635Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:24.641Z","ev":"call","src":"relay","sess":2,"call":58,"method":"GetSystemInfo","reqStart":"2026-11-30T07:54:24.638Z","respHeadersAt":"2026-11-30T07:54:24.641Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:54:25.646Z","ev":"call","src":"relay","sess":2,"call":59,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:54:25.637Z","respHeadersAt":"2026-11-30T07:54:25.645Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":31,"hb":"rgr1536-c40/2","resp":{"cancelRequested":true,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:54:25.693Z","ev":"call","src":"relay","sess":2,"call":60,"method":"RespondActivityTaskCanceled","reqStart":"2026-11-30T07:54:25.689Z","respHeadersAt":"2026-11-30T07:54:25.693Z","grpcStatus":"0","grpcMessage":"","reqBytes":198,"respBytes":5,"wf":["rgr1536-c40"]}
+{"t":"2026-11-30T07:54:26.473Z","ev":"call","src":"relay","sess":2,"call":28,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:53:48.328Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:54:26.474Z","ev":"call","src":"relay","sess":2,"call":31,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:53:50.190Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:54:26.474Z","ev":"call","src":"relay","sess":2,"call":26,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:53:47.562Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:54:26.474Z","ev":"call","src":"relay","sess":2,"call":23,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:53:44.521Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:54:26.474Z","ev":"call","src":"relay","sess":2,"call":27,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:53:48.162Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:54:26.475Z","ev":"call","src":"relay","sess":2,"call":61,"method":"ShutdownWorker","reqStart":"2026-11-30T07:54:26.474Z","respHeadersAt":"2026-11-30T07:54:26.475Z","grpcStatus":"0","grpcMessage":"","reqBytes":347,"respBytes":5}
+{"t":"2026-11-30T07:54:26.476Z","ev":"tcp-close","src":"relay","pair":2,"mode":"pass"}
+{"t":"2026-11-30T07:54:26.476Z","ev":"tcp-inner-close","src":"relay","pair":2}
+{"t":"2026-11-30T07:54:26.476Z","ev":"h2-session-close","src":"relay","sess":2}
+{"t":"2026-11-30T07:54:26.476Z","ev":"h2-upstream-close","src":"relay","sess":2,"passedOn":true}
+{"t":"2026-11-30T07:54:27.983Z","ev":"relay-exit","src":"relay","why":"SIGTERM"}
+
+##### member runs/c40/relay.out bytes=152 sha256=2acb96b1c1fec19b1c95ada033407ec78dd648c23dbf60d68c36b48c0858e343
+ABOUTME: #1536 counted run c40: the relay's stdout and stderr, from its keeper.
+2026-11-30T07:54:27.986Z [keeper] child 44165 exited code=0 signal=null
+
+##### member runs/c40/standin-A-1.log bytes=3005 sha256=ff66c1b4d935282b4778665164ff3f1637734d2d1eadc87b6c62e5dedb90d6f5
+ABOUTME: #1536 counted run c40: the stand-in's own log (standin-A-1.log).
+2026-11-30T07:52:16.085Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=1
+2026-11-30T07:52:17.087Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=2
+2026-11-30T07:52:18.089Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=3
+2026-11-30T07:52:19.091Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=4
+2026-11-30T07:52:20.091Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=5
+2026-11-30T07:52:21.094Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=6
+2026-11-30T07:52:22.096Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=7
+2026-11-30T07:52:23.096Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=8
+2026-11-30T07:52:24.097Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=9
+2026-11-30T07:52:25.100Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=10
+2026-11-30T07:52:26.103Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=11
+2026-11-30T07:52:27.106Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=12
+2026-11-30T07:52:28.109Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=13
+2026-11-30T07:52:29.111Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=14
+2026-11-30T07:52:30.113Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=15
+2026-11-30T07:52:31.113Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=16
+2026-11-30T07:52:32.115Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=17
+2026-11-30T07:52:33.117Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=18
+2026-11-30T07:52:34.118Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=19
+2026-11-30T07:52:35.120Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=20
+2026-11-30T07:52:36.121Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=21
+2026-11-30T07:52:37.122Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=22
+2026-11-30T07:52:38.123Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=23
+2026-11-30T07:52:39.125Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=24
+2026-11-30T07:52:40.126Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=25
+2026-11-30T07:52:41.128Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=26
+2026-11-30T07:52:42.130Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=27
+2026-11-30T07:52:43.133Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=28
+2026-11-30T07:52:44.135Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=29
+2026-11-30T07:52:45.137Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=30
+2026-11-30T07:52:46.139Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=31
+2026-11-30T07:52:47.141Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=32
+2026-11-30T07:52:48.143Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=33
+2026-11-30T07:52:49.144Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=34
+2026-11-30T07:52:50.146Z standin pid=44811 wf=rgr1536-c40 attempt=1 queue=A tick=35
+
+##### member runs/c40/standin-A-2.log bytes=3593 sha256=33b654d7ceb55c94578022eb37d69c1b39f73c65c8de3622e3b5b20081f89ba0
+ABOUTME: #1536 counted run c40: the stand-in's own log (standin-A-2.log).
+2026-11-30T07:53:44.603Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=1
+2026-11-30T07:53:45.605Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=2
+2026-11-30T07:53:46.607Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=3
+2026-11-30T07:53:47.609Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=4
+2026-11-30T07:53:48.611Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=5
+2026-11-30T07:53:49.613Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=6
+2026-11-30T07:53:50.616Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=7
+2026-11-30T07:53:51.617Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=8
+2026-11-30T07:53:52.617Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=9
+2026-11-30T07:53:53.619Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=10
+2026-11-30T07:53:54.619Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=11
+2026-11-30T07:53:55.621Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=12
+2026-11-30T07:53:56.623Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=13
+2026-11-30T07:53:57.624Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=14
+2026-11-30T07:53:58.626Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=15
+2026-11-30T07:53:59.628Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=16
+2026-11-30T07:54:00.631Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=17
+2026-11-30T07:54:01.632Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=18
+2026-11-30T07:54:02.634Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=19
+2026-11-30T07:54:03.636Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=20
+2026-11-30T07:54:04.639Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=21
+2026-11-30T07:54:05.641Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=22
+2026-11-30T07:54:06.644Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=23
+2026-11-30T07:54:07.645Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=24
+2026-11-30T07:54:08.647Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=25
+2026-11-30T07:54:09.649Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=26
+2026-11-30T07:54:10.651Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=27
+2026-11-30T07:54:11.653Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=28
+2026-11-30T07:54:12.655Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=29
+2026-11-30T07:54:13.658Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=30
+2026-11-30T07:54:14.659Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=31
+2026-11-30T07:54:15.661Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=32
+2026-11-30T07:54:16.664Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=33
+2026-11-30T07:54:17.667Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=34
+2026-11-30T07:54:18.668Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=35
+2026-11-30T07:54:19.669Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=36
+2026-11-30T07:54:20.671Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=37
+2026-11-30T07:54:21.673Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=38
+2026-11-30T07:54:22.675Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=39
+2026-11-30T07:54:23.676Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=40
+2026-11-30T07:54:24.679Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=41
+2026-11-30T07:54:25.680Z standin pid=45599 wf=rgr1536-c40 attempt=2 queue=A tick=42
+
+##### member runs/c40/summary.json bytes=3196 sha256=ae7ed6f9bb2a57113896f7ffa44b19f1458dc6b55e85351ea6f9cfbce4e9ac78
+{
+ "cell": "L7",
+ "run": "c40",
+ "align": "after",
+ "steps": {
+  "pre": {
+   "lock": "1529",
+   "closedAll": "1530",
+   "earlierGone": "1531",
+   "serviceAlive": "1532",
+   "clock": "1533",
+   "clockOut": "realtime=1796025132.985695 uptime_raw=1531831.903222",
+   "load": "1534",
+   "load1": 2.1
+  },
+  "procs": {
+   "relay": {
+    "pid": 44165,
+    "lstart": "Mon Nov 30 07:52:13 2026",
+    "startedAt": "2026-11-30T07:52:13.693Z",
+    "keeper": {
+     "pid": 44148,
+     "lstart": "Mon Nov 30 07:52:13 2026"
+    },
+    "entry": "1535"
+   },
+   "W": {
+    "pid": 44314,
+    "lstart": "Mon Nov 30 07:52:14 2026",
+    "startedAt": "2026-11-30T07:52:14.241Z",
+    "keeper": {
+     "pid": 44297,
+     "lstart": "Mon Nov 30 07:52:14 2026"
+    },
+    "entry": "1536"
+   },
+   "B": {
+    "pid": 44462,
+    "lstart": "Mon Nov 30 07:52:14 2026",
+    "startedAt": "2026-11-30T07:52:14.751Z",
+    "keeper": {
+     "pid": 44445,
+     "lstart": "Mon Nov 30 07:52:14 2026"
+    },
+    "entry": "1537"
+   },
+   "A": {
+    "pid": 44610,
+    "lstart": "Mon Nov 30 07:52:15 2026",
+    "startedAt": "2026-11-30T07:52:15.229Z",
+    "keeper": {
+     "pid": 44593,
+     "lstart": "Mon Nov 30 07:52:15 2026"
+    },
+    "entry": "1538"
+   }
+  },
+  "workflow": {
+   "entry": "1539",
+   "started": "rgr1536-c40",
+   "runId": "01a22b70-b365-783d-92a8-927b44549e67",
+   "input": {
+    "run": "c40",
+    "cell": "L7",
+    "routing": "same",
+    "selfEnd": true,
+    "hbTimeoutMs": 20000,
+    "qA": "rgr1536-A",
+    "qB": "rgr1536-B"
+   }
+  },
+  "standin1": {
+   "t": "2026-11-30T07:52:16.097Z",
+   "ev": "standin-started",
+   "src": "worker-A",
+   "pid": 44811,
+   "wf": "rgr1536-c40",
+   "wfRun": "01a22b70-b365-783d-92a8-927b44549e67",
+   "attempt": 1,
+   "activityId": "1",
+   "queue": "A",
+   "lstart": "Mon Nov 30 07:52:16 2026"
+  },
+  "socketsA": {
+   "entry": "1540",
+   "toRelay": 1,
+   "toService": 0
+  },
+  "outageStart": {
+   "entry": "1541",
+   "at": "2026-11-30T07:52:30.119Z"
+  },
+  "alignment": {
+   "align": "after",
+   "lastRecordedHeartbeat": "2026-11-30T07:52:29.125Z",
+   "period": 4002,
+   "offsetMs": 994
+  },
+  "probes": {
+   "pathProbe": {
+    "entry": "1542",
+    "code": 1
+   },
+   "probeB": {
+    "entry": "1543",
+    "code": 0,
+    "out": {
+     "probe": "rgr1536-c40-probeB-1796025152382",
+     "queue": "B",
+     "completed": true,
+     "result": {
+      "worker": "B",
+      "at": "2026-11-30T07:52:32.401Z"
+     },
+     "afterMs": 25
+    }
+   }
+  },
+  "outageEnd": {
+   "entry": "1544",
+   "at": "2026-11-30T07:53:40.510Z"
+  },
+  "last": {
+   "clock": "1545",
+   "clockOut": "realtime=1796025260.832401 uptime_raw=1531959.750074",
+   "load": "1546",
+   "load1": 2.36,
+   "wallS": 127.84670615196228,
+   "uptimeRawS": 127.84685200010426,
+   "diffS": -0.00014584814198315144,
+   "aliveSnapshot": "1547"
+  },
+  "closed": {
+   "entry": "1550",
+   "describe": {
+    "wf": "rgr1536-c40",
+    "runId": "01a22b70-b365-783d-92a8-927b44549e67",
+    "status": "COMPLETED",
+    "start": "2026-11-30T07:52:15.973Z",
+    "close": "2026-11-30T07:54:25.700Z",
+    "historyLength": 16,
+    "pendingActivities": []
+   }
+  },
+  "teardown": {
+   "leftovers": "1555",
+   "final": "1557",
+   "finalCode": 0
+  }
+ }
+}
+##### member runs/c40/worker-A.jsonl bytes=100694 sha256=43745c416fed0c0912403d25f4b4682f4bdb2c3f655ef5e9bce1a60d7767b326
+{"ABOUTME:": "#1536 counted run c40: worker-A's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {"hb-call": 124}}
+{"t":"2026-11-30T07:52:15.386Z","ev":"worker-starting","src":"worker-A","pid":44610,"identity":"1536/worker-A/laptop","node":"v26.13.0"}
+{"t":"2026-11-30T07:52:15.388Z","ev":"reap-start","src":"worker-A","pid":44610,"entries":64}
+{"t":"2026-11-30T07:52:15.452Z","ev":"reap-done","src":"worker-A","pid":44610,"at":"2026-11-30T07:52:15.452Z"}
+{"t":"2026-11-30T07:52:15.461Z","ev":"connected","src":"worker-A","pid":44610,"address":"127.0.0.1:17250"}
+{"t":"2026-11-30T07:52:15.468Z","ev":"worker-created","src":"worker-A","pid":44610,"taskQueue":"rgr1536-A"}
+{"t":"2026-11-30T07:52:15.591Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"Creating worker","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","options":{"namespace":"rgr1536","identity":"1536/worker-A/laptop","useVersioning":false,"shutdownGraceTime":"5s","enableNonLocalActivities":true,"stickyQueueScheduleToStartTimeout":"10s","maxHeartbeatThrottleInterval":4000,"defaultHeartbeatThrottleInterval":4000,"isolateExecutionTimeout":"5s","workflowThreadPoolSize":1,"maxCachedWorkflows":2339,"showStackTraceSources":false,"debugMode":false,"interceptors":{"client":{"workflow":[{}],"schedule":[],"activity":[{}]},"activity":[],"nexus":[],"workflowModules":[]},"nonStickyToStickyPollRatio":0.2,"sinks":{"__temporal_logger":{"trace":{},"debug":{},"info":{},"warn":{},"error":{}},"__temporal_metrics":{"addMetricCounterValue":{"callDuringReplay":false},"recordMetricHistogramValue":{"callDuringReplay":false},"setMetricGaugeValue":{"callDuringReplay":false}}},"connection":"<NativeConnection>","taskQueue":"rgr1536-A","activities":{},"plugins":[],"tuner":{"workflowTaskSlotSupplier":{"type":"fixed-size","numSlots":40},"activityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"localActivityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"nexusTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"resourceBasedTunerConfig":null},"reuseV8Context":true,"payloadCache":false,"shutdownGraceTimeMs":5000,"stickyQueueScheduleToStartTimeoutMs":10000,"isolateExecutionTimeoutMs":5000,"maxHeartbeatThrottleIntervalMs":4000,"defaultHeartbeatThrottleIntervalMs":4000,"loadedDataConverter":{"payloadConverter":{"converters":[{"encodingType":"binary/null"},{"encodingType":"binary/plain"},{"encodingType":"json/plain"}],"converterByEncoding":{}},"failureConverter":{"options":{"encodeCommonAttributes":false}},"payloadCodecs":[]}}},"sdkTime":"2026-11-30T07:52:15.462Z"}
+{"t":"2026-11-30T07:52:15.591Z","ev":"sdk","src":"worker-A","pid":44610,"level":"INFO","message":"Initializing worker","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker","taskQueue":"rgr1536-A","namespace":"rgr1536"},"sdkTime":"2026-11-30T07:52:15.462Z"}
+{"t":"2026-11-30T07:52:15.591Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"Server does not support the worker_commands capability","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::heartbeat"},"sdkTime":"2026-11-30T07:52:15.463Z"}
+{"t":"2026-11-30T07:52:15.591Z","ev":"sdk","src":"worker-A","pid":44610,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"RUNNING"},"sdkTime":"2026-11-30T07:52:15.468Z"}
+{"t":"2026-11-30T07:52:15.591Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"No workflows registered, not polling for workflow tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A"},"sdkTime":"2026-11-30T07:52:15.469Z"}
+{"t":"2026-11-30T07:52:15.591Z","ev":"sdk","src":"worker-A","pid":44610,"level":"INFO","message":"No Nexus services registered, not polling for Nexus tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A"},"sdkTime":"2026-11-30T07:52:15.469Z"}
+{"t":"2026-11-30T07:52:16.010Z","ev":"sup-start","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","taskQueue":"rgr1536-A","scheduledAt":"2026-11-30T07:52:16.001Z","startedAt":"2026-11-30T07:52:16.010Z","heartbeatTimeoutMs":20000,"selfEnd":true,"workerIdentity":"1536/worker-A/laptop"}
+{"t":"2026-11-30T07:52:16.097Z","ev":"standin-started","src":"worker-A","pid":44811,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","lstart":"Mon Nov 30 07:52:16 2026"}
+{"t":"2026-11-30T07:52:16.199Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"Activity started","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","isLocal":false,"attempt":1,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgBSgBMgExQglzdXBlcnZpc2VKCQgBEJeKgAUYAQ==","activityId":"1","activityType":"supervise","workflowId":"rgr1536-c40","workflowRunId":"01a22b70-b365-783d-92a8-927b44549e67","workflowType":"card"},"sdkTime":"2026-11-30T07:52:16.010Z"}
+{"t":"2026-11-30T07:52:18.112Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:18.100Z","sinceLastContactMs":2015}
+{"t":"2026-11-30T07:52:20.107Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:20.100Z","sinceLastContactMs":1995}
+{"t":"2026-11-30T07:52:22.108Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:22.102Z","sinceLastContactMs":2001}
+{"t":"2026-11-30T07:52:24.111Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:24.105Z","sinceLastContactMs":2003}
+{"t":"2026-11-30T07:52:26.111Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:26.105Z","sinceLastContactMs":2000}
+{"t":"2026-11-30T07:52:28.116Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:28.108Z","sinceLastContactMs":2005}
+{"t":"2026-11-30T07:52:30.110Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:30.109Z","sinceLastContactMs":1994}
+{"t":"2026-11-30T07:52:30.252Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call poll_activity_task_queue failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unknown, message: \"transport error\", source: Some(tonic::transport::Error(Transport, hyper::Error(Io, Custom { kind: BrokenPipe, error: \"stream closed because of a broken pipe\" }))) }"},"sdkTime":"2026-11-30T07:52:30.119Z"}
+{"t":"2026-11-30T07:52:30.252Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call poll_activity_task_queue failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unknown, message: \"transport error\", source: Some(tonic::transport::Error(Transport, hyper::Error(Io, Custom { kind: BrokenPipe, error: \"stream closed because of a broken pipe\" }))) }"},"sdkTime":"2026-11-30T07:52:30.119Z"}
+{"t":"2026-11-30T07:52:30.253Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call poll_activity_task_queue failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unknown, message: \"transport error\", source: Some(tonic::transport::Error(Transport, hyper::Error(Io, Custom { kind: BrokenPipe, error: \"stream closed because of a broken pipe\" }))) }"},"sdkTime":"2026-11-30T07:52:30.119Z"}
+{"t":"2026-11-30T07:52:30.253Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call poll_activity_task_queue failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unknown, message: \"transport error\", source: Some(tonic::transport::Error(Transport, hyper::Error(Io, Custom { kind: BrokenPipe, error: \"stream closed because of a broken pipe\" }))) }"},"sdkTime":"2026-11-30T07:52:30.119Z"}
+{"t":"2026-11-30T07:52:30.253Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call poll_activity_task_queue failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unknown, message: \"transport error\", source: Some(tonic::transport::Error(Transport, hyper::Error(Io, Custom { kind: BrokenPipe, error: \"stream closed because of a broken pipe\" }))) }"},"sdkTime":"2026-11-30T07:52:30.119Z"}
+{"t":"2026-11-30T07:52:32.286Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call get_system_info failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:32.112Z"}
+{"t":"2026-11-30T07:52:33.234Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:33.117Z"}
+{"t":"2026-11-30T07:52:33.403Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:33.221Z"}
+{"t":"2026-11-30T07:52:34.228Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:34.120Z"}
+{"t":"2026-11-30T07:52:34.318Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:34.214Z"}
+{"t":"2026-11-30T07:52:35.134Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:34.939Z"}
+{"t":"2026-11-30T07:52:35.540Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:35.434Z"}
+{"t":"2026-11-30T07:52:36.252Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:36.130Z"}
+{"t":"2026-11-30T07:52:36.253Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:36.137Z"}
+{"t":"2026-11-30T07:52:36.355Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:36.186Z"}
+{"t":"2026-11-30T07:52:36.660Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:36.502Z"}
+{"t":"2026-11-30T07:52:36.761Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:36.567Z"}
+{"t":"2026-11-30T07:52:36.965Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:36.770Z"}
+{"t":"2026-11-30T07:52:38.082Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:37.934Z"}
+{"t":"2026-11-30T07:52:38.387Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:38.278Z"}
+{"t":"2026-11-30T07:52:41.798Z","ev":"probe-fail","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:32.112Z","code":14,"error":"tcp connect error"}
+{"t":"2026-11-30T07:52:41.830Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:41.714Z"}
+{"t":"2026-11-30T07:52:41.932Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:41.797Z"}
+{"t":"2026-11-30T07:52:41.933Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:41.798Z"}
+{"t":"2026-11-30T07:52:42.236Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:42.064Z"}
+{"t":"2026-11-30T07:52:42.236Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call get_system_info failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:42.122Z"}
+{"t":"2026-11-30T07:52:42.640Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:42.472Z"}
+{"t":"2026-11-30T07:52:42.641Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:42.503Z"}
+{"t":"2026-11-30T07:52:42.946Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:42.765Z"}
+{"t":"2026-11-30T07:52:42.947Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Error when recording heartbeat: Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager"},"sdkTime":"2026-11-30T07:52:42.765Z"}
+{"t":"2026-11-30T07:52:42.947Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:42.766Z"}
+{"t":"2026-11-30T07:52:43.353Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:43.228Z"}
+{"t":"2026-11-30T07:52:43.958Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:43.797Z"}
+{"t":"2026-11-30T07:52:44.062Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:43.945Z"}
+{"t":"2026-11-30T07:52:44.876Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:44.683Z"}
+{"t":"2026-11-30T07:52:45.794Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:45.608Z"}
+{"t":"2026-11-30T07:52:46.500Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:46.373Z"}
+{"t":"2026-11-30T07:52:48.530Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:48.370Z"}
+{"t":"2026-11-30T07:52:48.531Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:48.385Z"}
+{"t":"2026-11-30T07:52:50.155Z","ev":"self-end","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","lastContact":"2026-11-30T07:52:30.110Z","lastContactSource":"probe","sinceMs":20045}
+{"t":"2026-11-30T07:52:50.156Z","ev":"standin-ending","src":"worker-A","pid":44811,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","why":"lost contact"}
+{"t":"2026-11-30T07:52:50.203Z","ev":"signal-check","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","target":44811,"targetStart":"Mon Nov 30 07:52:16 2026","signal":"SIGTERM","why":"lost contact","inRecord":true,"recordRole":"standin","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:52:16 2026","stat":"S"}}
+{"t":"2026-11-30T07:52:50.203Z","ev":"signal-sent","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","target":44811,"targetStart":"Mon Nov 30 07:52:16 2026","signal":"SIGTERM","why":"lost contact","inRecord":true,"recordRole":"standin","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:52:16 2026","stat":"S"}}
+{"t":"2026-11-30T07:52:50.205Z","ev":"standin-exit","src":"worker-A","pid":44811,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","code":null,"signal":"SIGTERM","at":"2026-11-30T07:52:50.205Z"}
+{"t":"2026-11-30T07:52:50.206Z","ev":"standin-gone","src":"worker-A","pid":44811,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","why":"lost contact","at":"2026-11-30T07:52:50.205Z"}
+{"t":"2026-11-30T07:52:50.713Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:50.553Z"}
+{"t":"2026-11-30T07:52:51.018Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:50.873Z"}
+{"t":"2026-11-30T07:52:51.120Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:50.932Z"}
+{"t":"2026-11-30T07:52:51.527Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:51.421Z"}
+{"t":"2026-11-30T07:52:51.933Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:51.747Z"}
+{"t":"2026-11-30T07:52:51.934Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Error when recording heartbeat: Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager"},"sdkTime":"2026-11-30T07:52:51.747Z"}
+{"t":"2026-11-30T07:52:51.935Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:51.749Z"}
+{"t":"2026-11-30T07:52:52.120Z","ev":"probe-fail","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:42.121Z","code":14,"error":"tcp connect error"}
+{"t":"2026-11-30T07:52:52.239Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:52.119Z"}
+{"t":"2026-11-30T07:52:52.239Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call get_system_info failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:52.128Z"}
+{"t":"2026-11-30T07:52:52.947Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:52.844Z"}
+{"t":"2026-11-30T07:52:53.049Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:52.882Z"}
+{"t":"2026-11-30T07:52:53.455Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:53.269Z"}
+{"t":"2026-11-30T07:52:53.760Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:53.581Z"}
+{"t":"2026-11-30T07:52:54.271Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:54.084Z"}
+{"t":"2026-11-30T07:52:55.288Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:55.145Z"}
+{"t":"2026-11-30T07:52:55.695Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:55.545Z"}
+{"t":"2026-11-30T07:52:57.526Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:57.343Z"}
+{"t":"2026-11-30T07:52:57.527Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Error when recording heartbeat: Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager"},"sdkTime":"2026-11-30T07:52:57.343Z"}
+{"t":"2026-11-30T07:52:57.528Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:57.344Z"}
+{"t":"2026-11-30T07:52:57.833Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:57.705Z"}
+{"t":"2026-11-30T07:52:58.443Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:58.292Z"}
+{"t":"2026-11-30T07:52:59.152Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:58.983Z"}
+{"t":"2026-11-30T07:52:59.863Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:52:59.701Z"}
+{"t":"2026-11-30T07:53:00.373Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:00.233Z"}
+{"t":"2026-11-30T07:53:00.373Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:00.270Z"}
+{"t":"2026-11-30T07:53:01.590Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:01.416Z"}
+{"t":"2026-11-30T07:53:01.949Z","ev":"probe-fail","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:52:52.127Z","code":14,"error":"tcp connect error"}
+{"t":"2026-11-30T07:53:02.097Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:01.949Z"}
+{"t":"2026-11-30T07:53:02.300Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call get_system_info failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:02.136Z"}
+{"t":"2026-11-30T07:53:02.453Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:02.304Z"}
+{"t":"2026-11-30T07:53:02.606Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:02.440Z"}
+{"t":"2026-11-30T07:53:03.318Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:03.134Z"}
+{"t":"2026-11-30T07:53:04.032Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:03.839Z"}
+{"t":"2026-11-30T07:53:04.337Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:04.159Z"}
+{"t":"2026-11-30T07:53:05.647Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:05.456Z"}
+{"t":"2026-11-30T07:53:06.256Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:06.097Z"}
+{"t":"2026-11-30T07:53:06.257Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Error when recording heartbeat: Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager"},"sdkTime":"2026-11-30T07:53:06.097Z"}
+{"t":"2026-11-30T07:53:06.257Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:06.098Z"}
+{"t":"2026-11-30T07:53:07.275Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:07.156Z"}
+{"t":"2026-11-30T07:53:08.101Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:08.000Z"}
+{"t":"2026-11-30T07:53:08.286Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:08.089Z"}
+{"t":"2026-11-30T07:53:08.695Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 10 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:08.497Z"}
+{"t":"2026-11-30T07:53:09.500Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:09.319Z"}
+{"t":"2026-11-30T07:53:11.128Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 10 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:11.021Z"}
+{"t":"2026-11-30T07:53:11.329Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 10 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:11.207Z"}
+{"t":"2026-11-30T07:53:11.632Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 10 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:11.501Z"}
+{"t":"2026-11-30T07:53:11.976Z","ev":"probe-fail","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:02.135Z","code":14,"error":"tcp connect error"}
+{"t":"2026-11-30T07:53:12.142Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:11.975Z"}
+{"t":"2026-11-30T07:53:12.143Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:12.036Z"}
+{"t":"2026-11-30T07:53:12.144Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Error when recording heartbeat: Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager"},"sdkTime":"2026-11-30T07:53:12.036Z"}
+{"t":"2026-11-30T07:53:12.144Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:12.037Z"}
+{"t":"2026-11-30T07:53:12.346Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call get_system_info failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:12.145Z"}
+{"t":"2026-11-30T07:53:13.259Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:13.142Z"}
+{"t":"2026-11-30T07:53:13.361Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:13.170Z"}
+{"t":"2026-11-30T07:53:14.277Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:14.085Z"}
+{"t":"2026-11-30T07:53:14.278Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:14.148Z"}
+{"t":"2026-11-30T07:53:15.601Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_worker_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:15.465Z"}
+{"t":"2026-11-30T07:53:15.906Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:15.734Z"}
+{"t":"2026-11-30T07:53:15.907Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 10 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:15.757Z"}
+{"t":"2026-11-30T07:53:15.907Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:15.765Z"}
+{"t":"2026-11-30T07:53:16.719Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_worker_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:16.520Z"}
+{"t":"2026-11-30T07:53:17.328Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 11 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:17.214Z"}
+{"t":"2026-11-30T07:53:17.633Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_worker_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:17.438Z"}
+{"t":"2026-11-30T07:53:18.042Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:17.907Z"}
+{"t":"2026-11-30T07:53:18.142Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:18.032Z"}
+{"t":"2026-11-30T07:53:18.856Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_worker_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:18.699Z"}
+{"t":"2026-11-30T07:53:19.669Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 11 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:19.555Z"}
+{"t":"2026-11-30T07:53:21.388Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_worker_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:21.244Z"}
+{"t":"2026-11-30T07:53:21.389Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Network error while sending worker heartbeat","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::heartbeat","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:21.245Z"}
+{"t":"2026-11-30T07:53:21.656Z","ev":"probe-fail","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:12.144Z","code":14,"error":"tcp connect error"}
+{"t":"2026-11-30T07:53:21.784Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:21.655Z"}
+{"t":"2026-11-30T07:53:21.896Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:21.772Z"}
+{"t":"2026-11-30T07:53:21.897Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Error when recording heartbeat: Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager"},"sdkTime":"2026-11-30T07:53:21.772Z"}
+{"t":"2026-11-30T07:53:21.898Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:21.774Z"}
+{"t":"2026-11-30T07:53:21.898Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 11 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:21.783Z"}
+{"t":"2026-11-30T07:53:22.301Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 11 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:22.121Z"}
+{"t":"2026-11-30T07:53:22.302Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call get_system_info failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:22.153Z"}
+{"t":"2026-11-30T07:53:23.015Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:22.885Z"}
+{"t":"2026-11-30T07:53:23.422Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:23.253Z"}
+{"t":"2026-11-30T07:53:23.929Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:23.828Z"}
+{"t":"2026-11-30T07:53:24.131Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:24.012Z"}
+{"t":"2026-11-30T07:53:25.552Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:25.378Z"}
+{"t":"2026-11-30T07:53:25.858Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:25.677Z"}
+{"t":"2026-11-30T07:53:27.276Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 11 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:27.161Z"}
+{"t":"2026-11-30T07:53:27.880Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:27.697Z"}
+{"t":"2026-11-30T07:53:27.880Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:27.773Z"}
+{"t":"2026-11-30T07:53:27.881Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Error when recording heartbeat: Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager"},"sdkTime":"2026-11-30T07:53:27.773Z"}
+{"t":"2026-11-30T07:53:27.881Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:27.775Z"}
+{"t":"2026-11-30T07:53:28.287Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 12 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:28.177Z"}
+{"t":"2026-11-30T07:53:29.099Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:28.939Z"}
+{"t":"2026-11-30T07:53:29.810Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:29.708Z"}
+{"t":"2026-11-30T07:53:30.930Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 12 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:30.759Z"}
+{"t":"2026-11-30T07:53:31.336Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:31.165Z"}
+{"t":"2026-11-30T07:53:31.461Z","ev":"probe-fail","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:22.153Z","code":14,"error":"tcp connect error"}
+{"t":"2026-11-30T07:53:31.642Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 9 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:31.461Z"}
+{"t":"2026-11-30T07:53:31.643Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 12 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:31.495Z"}
+{"t":"2026-11-30T07:53:32.356Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call get_system_info failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:32.161Z"}
+{"t":"2026-11-30T07:53:33.374Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:33.257Z"}
+{"t":"2026-11-30T07:53:33.680Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:33.515Z"}
+{"t":"2026-11-30T07:53:33.681Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Error when recording heartbeat: Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager"},"sdkTime":"2026-11-30T07:53:33.515Z"}
+{"t":"2026-11-30T07:53:33.682Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:33.517Z"}
+{"t":"2026-11-30T07:53:33.883Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 12 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:33.756Z"}
+{"t":"2026-11-30T07:53:34.289Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:34.151Z"}
+{"t":"2026-11-30T07:53:34.698Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:34.506Z"}
+{"t":"2026-11-30T07:53:35.614Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 6 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:35.438Z"}
+{"t":"2026-11-30T07:53:35.615Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:35.509Z"}
+{"t":"2026-11-30T07:53:36.931Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 7 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:36.812Z"}
+{"t":"2026-11-30T07:53:37.135Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 13 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:37.027Z"}
+{"t":"2026-11-30T07:53:37.238Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 12 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:37.036Z"}
+{"t":"2026-11-30T07:53:37.644Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call get_system_info retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:37.496Z"}
+{"t":"2026-11-30T07:53:39.376Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 13 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:39.257Z"}
+{"t":"2026-11-30T07:53:39.578Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 8 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:39.395Z"}
+{"t":"2026-11-30T07:53:39.579Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"Error when recording heartbeat: Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager"},"sdkTime":"2026-11-30T07:53:39.395Z"}
+{"t":"2026-11-30T07:53:39.579Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"gRPC call record_activity_task_heartbeat failed on first attempt","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:39.396Z"}
+{"t":"2026-11-30T07:53:40.494Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call poll_activity_task_queue retried 13 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:40.340Z"}
+{"t":"2026-11-30T07:53:40.597Z","ev":"sdk","src":"worker-A","pid":44610,"level":"WARN","message":"gRPC call record_activity_task_heartbeat retried 5 times","meta":{"sdkComponent":"core","target":"temporalio_client::retry","error":"Status { code: Unavailable, message: \"tcp connect error\", source: Some(tonic::transport::Error(Transport, ConnectError(ConnectError(\"tcp connect error\", 127.0.0.1:17250, Os { code: 61, kind: ConnectionRefused, message: \"Connection refused\" })))) }"},"sdkTime":"2026-11-30T07:53:40.494Z"}
+{"t":"2026-11-30T07:53:41.176Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:32.161Z","sinceLastContactMs":71066}
+{"t":"2026-11-30T07:53:41.181Z","ev":"cancel-received","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","at":"2026-11-30T07:53:41.181Z","name":"CancelledFailure","message":"NOT_FOUND","failureType":"CancelledFailure","details":{"notFound":true,"cancelRequested":false,"paused":false,"timedOut":false,"workerShutdown":false,"reset":false},"signalReason":"NOT_FOUND"}
+{"t":"2026-11-30T07:53:41.181Z","ev":"standin-already-gone","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","why":"cancellation delivered"}
+{"t":"2026-11-30T07:53:41.181Z","ev":"sup-throw","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":1,"activityId":"1","queue":"A","message":"NOT_FOUND"}
+{"t":"2026-11-30T07:53:41.309Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"Activity not found when recording heartbeat","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::activities::activity_heartbeat_manager","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgBSgBMgExQglzdXBlcnZpc2VKCQgBEJeKgAUYAQ=="},"sdkTime":"2026-11-30T07:53:41.177Z"}
+{"t":"2026-11-30T07:53:41.310Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"Activity completed as cancelled","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","isLocal":false,"attempt":1,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgBSgBMgExQglzdXBlcnZpc2VKCQgBEJeKgAUYAQ==","activityId":"1","activityType":"supervise","workflowId":"rgr1536-c40","workflowRunId":"01a22b70-b365-783d-92a8-927b44549e67","workflowType":"card","durationMs":85172},"sdkTime":"2026-11-30T07:53:41.182Z"}
+{"t":"2026-11-30T07:53:44.522Z","ev":"sup-start","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","taskQueue":"rgr1536-A","scheduledAt":"2026-11-30T07:52:16.001Z","startedAt":"2026-11-30T07:53:44.522Z","heartbeatTimeoutMs":20000,"selfEnd":true,"workerIdentity":"1536/worker-A/laptop"}
+{"t":"2026-11-30T07:53:44.607Z","ev":"standin-started","src":"worker-A","pid":45599,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","lstart":"Mon Nov 30 07:53:44 2026"}
+{"t":"2026-11-30T07:53:44.668Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"Activity started","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","isLocal":false,"attempt":2,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgBSgCMgExQglzdXBlcnZpc2VKCQgBEMSKgAUYAQ==","activityId":"1","activityType":"supervise","workflowId":"rgr1536-c40","workflowRunId":"01a22b70-b365-783d-92a8-927b44549e67","workflowType":"card"},"sdkTime":"2026-11-30T07:53:44.522Z"}
+{"t":"2026-11-30T07:53:46.614Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:46.608Z","sinceLastContactMs":2007}
+{"t":"2026-11-30T07:53:48.617Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:48.611Z","sinceLastContactMs":2003}
+{"t":"2026-11-30T07:53:50.618Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:50.612Z","sinceLastContactMs":2001}
+{"t":"2026-11-30T07:53:52.620Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:52.613Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:53:54.620Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:54.613Z","sinceLastContactMs":2000}
+{"t":"2026-11-30T07:53:56.618Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:56.615Z","sinceLastContactMs":1998}
+{"t":"2026-11-30T07:53:58.623Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:53:58.617Z","sinceLastContactMs":2005}
+{"t":"2026-11-30T07:54:00.625Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:00.619Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:54:02.625Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:02.619Z","sinceLastContactMs":2000}
+{"t":"2026-11-30T07:54:04.627Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:04.621Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:54:06.628Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:06.623Z","sinceLastContactMs":2001}
+{"t":"2026-11-30T07:54:08.630Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:08.625Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:54:10.632Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:10.627Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:54:12.632Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:12.628Z","sinceLastContactMs":2000}
+{"t":"2026-11-30T07:54:14.634Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:14.629Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:54:16.634Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:16.629Z","sinceLastContactMs":2000}
+{"t":"2026-11-30T07:54:18.636Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:18.631Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:54:20.633Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:20.632Z","sinceLastContactMs":1997}
+{"t":"2026-11-30T07:54:22.635Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:22.634Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:54:24.642Z","ev":"probe-ok","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:54:24.637Z","sinceLastContactMs":2007}
+{"t":"2026-11-30T07:54:25.649Z","ev":"cancel-received","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","at":"2026-11-30T07:54:25.649Z","name":"CancelledFailure","message":"CANCELLED","failureType":"CancelledFailure","details":{"notFound":false,"cancelRequested":true,"paused":false,"timedOut":false,"workerShutdown":false,"reset":false},"signalReason":"CANCELLED"}
+{"t":"2026-11-30T07:54:25.649Z","ev":"standin-ending","src":"worker-A","pid":45599,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","why":"cancellation delivered"}
+{"t":"2026-11-30T07:54:25.686Z","ev":"signal-check","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","target":45599,"targetStart":"Mon Nov 30 07:53:44 2026","signal":"SIGTERM","why":"cancellation delivered","inRecord":true,"recordRole":"standin","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:53:44 2026","stat":"S"}}
+{"t":"2026-11-30T07:54:25.686Z","ev":"signal-sent","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","target":45599,"targetStart":"Mon Nov 30 07:53:44 2026","signal":"SIGTERM","why":"cancellation delivered","inRecord":true,"recordRole":"standin","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:53:44 2026","stat":"S"}}
+{"t":"2026-11-30T07:54:25.688Z","ev":"standin-exit","src":"worker-A","pid":45599,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","code":null,"signal":"SIGTERM","at":"2026-11-30T07:54:25.688Z"}
+{"t":"2026-11-30T07:54:25.689Z","ev":"standin-gone","src":"worker-A","pid":45599,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","why":"cancellation delivered","at":"2026-11-30T07:54:25.688Z"}
+{"t":"2026-11-30T07:54:25.689Z","ev":"sup-throw","src":"worker-A","pid":44610,"wf":"rgr1536-c40","wfRun":"01a22b70-b365-783d-92a8-927b44549e67","attempt":2,"activityId":"1","queue":"A","message":"CANCELLED"}
+{"t":"2026-11-30T07:54:25.844Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"Activity completed as cancelled","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","isLocal":false,"attempt":2,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgBSgCMgExQglzdXBlcnZpc2VKCQgBEMSKgAUYAQ==","activityId":"1","activityType":"supervise","workflowId":"rgr1536-c40","workflowRunId":"01a22b70-b365-783d-92a8-927b44549e67","workflowType":"card","durationMs":41167},"sdkTime":"2026-11-30T07:54:25.689Z"}
+{"t":"2026-11-30T07:54:26.475Z","ev":"sdk","src":"worker-A","pid":44610,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"STOPPING"},"sdkTime":"2026-11-30T07:54:26.473Z"}
+{"t":"2026-11-30T07:54:26.475Z","ev":"sdk","src":"worker-A","pid":44610,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"DRAINING"},"sdkTime":"2026-11-30T07:54:26.473Z"}
+{"t":"2026-11-30T07:54:26.475Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"Activity Worker terminated","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A"},"sdkTime":"2026-11-30T07:54:26.473Z"}
+{"t":"2026-11-30T07:54:26.475Z","ev":"sdk","src":"worker-A","pid":44610,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"DRAINED"},"sdkTime":"2026-11-30T07:54:26.473Z"}
+{"t":"2026-11-30T07:54:26.475Z","ev":"sdk","src":"worker-A","pid":44610,"level":"DEBUG","message":"Heartbeats complete","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A"},"sdkTime":"2026-11-30T07:54:26.473Z"}
+{"t":"2026-11-30T07:54:26.475Z","ev":"sdk","src":"worker-A","pid":44610,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"STOPPED"},"sdkTime":"2026-11-30T07:54:26.473Z"}
+{"t":"2026-11-30T07:54:26.475Z","ev":"worker-run-ended","src":"worker-A","pid":44610,"ok":true,"afterMs":131007,"state":"STOPPED"}
+
+##### member runs/c40/worker-A.out bytes=151 sha256=1be834bc208cf47d69748340ddaa9acc1f50fa58e4dab865464bccdc8968fa55
+ABOUTME: #1536 counted run c40: worker-A's stdout and stderr, from its keeper.
+2026-11-30T07:54:26.481Z [keeper] child 44610 exited code=0 signal=null
+
+##### member runs/c40/worker-B.jsonl bytes=8970 sha256=118c62663784005d44d3ab97f7808bfd94e50b5d9a9576c8c963631581e6205b
+{"ABOUTME:": "#1536 counted run c40: worker-B's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {}}
+{"t":"2026-11-30T07:52:14.929Z","ev":"worker-starting","src":"worker-B","pid":44462,"identity":"1536/worker-B/laptop","node":"v26.13.0"}
+{"t":"2026-11-30T07:52:14.935Z","ev":"connected","src":"worker-B","pid":44462,"address":"127.0.0.1:17233"}
+{"t":"2026-11-30T07:52:14.942Z","ev":"worker-created","src":"worker-B","pid":44462,"taskQueue":"rgr1536-B"}
+{"t":"2026-11-30T07:52:15.132Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Creating worker","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","options":{"namespace":"rgr1536","identity":"1536/worker-B/laptop","useVersioning":false,"shutdownGraceTime":"5s","enableNonLocalActivities":true,"stickyQueueScheduleToStartTimeout":"10s","maxHeartbeatThrottleInterval":4000,"defaultHeartbeatThrottleInterval":4000,"isolateExecutionTimeout":"5s","workflowThreadPoolSize":1,"maxCachedWorkflows":2339,"showStackTraceSources":false,"debugMode":false,"interceptors":{"client":{"workflow":[{}],"schedule":[],"activity":[{}]},"activity":[],"nexus":[],"workflowModules":[]},"nonStickyToStickyPollRatio":0.2,"sinks":{"__temporal_logger":{"trace":{},"debug":{},"info":{},"warn":{},"error":{}},"__temporal_metrics":{"addMetricCounterValue":{"callDuringReplay":false},"recordMetricHistogramValue":{"callDuringReplay":false},"setMetricGaugeValue":{"callDuringReplay":false}}},"connection":"<NativeConnection>","taskQueue":"rgr1536-B","activities":{},"plugins":[],"tuner":{"workflowTaskSlotSupplier":{"type":"fixed-size","numSlots":40},"activityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"localActivityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"nexusTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"resourceBasedTunerConfig":null},"reuseV8Context":true,"payloadCache":false,"shutdownGraceTimeMs":5000,"stickyQueueScheduleToStartTimeoutMs":10000,"isolateExecutionTimeoutMs":5000,"maxHeartbeatThrottleIntervalMs":4000,"defaultHeartbeatThrottleIntervalMs":4000,"loadedDataConverter":{"payloadConverter":{"converters":[{"encodingType":"binary/null"},{"encodingType":"binary/plain"},{"encodingType":"json/plain"}],"converterByEncoding":{}},"failureConverter":{"options":{"encodeCommonAttributes":false}},"payloadCodecs":[]}}},"sdkTime":"2026-11-30T07:52:14.936Z"}
+{"t":"2026-11-30T07:52:15.132Z","ev":"sdk","src":"worker-B","pid":44462,"level":"INFO","message":"Initializing worker","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker","namespace":"rgr1536","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:52:14.937Z"}
+{"t":"2026-11-30T07:52:15.132Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Server does not support the worker_commands capability","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::heartbeat"},"sdkTime":"2026-11-30T07:52:14.937Z"}
+{"t":"2026-11-30T07:52:15.132Z","ev":"sdk","src":"worker-B","pid":44462,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"RUNNING"},"sdkTime":"2026-11-30T07:52:14.942Z"}
+{"t":"2026-11-30T07:52:15.132Z","ev":"sdk","src":"worker-B","pid":44462,"level":"WARN","message":"No workflows registered, not polling for workflow tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:52:14.943Z"}
+{"t":"2026-11-30T07:52:15.132Z","ev":"sdk","src":"worker-B","pid":44462,"level":"INFO","message":"No Nexus services registered, not polling for Nexus tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:52:14.943Z"}
+{"t":"2026-11-30T07:52:32.401Z","ev":"probe-activity","src":"worker-B","pid":44462,"queue":"rgr1536-B","wf":"rgr1536-c40-probeB-1796025152382","at":"2026-11-30T07:52:32.401Z","worker":"B"}
+{"t":"2026-11-30T07:52:32.521Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Activity started","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","isLocal":false,"attempt":1,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzQwLXByb2JlQi0xNzk2MDI1MTUyMzgyGiQwMWEyMmI3MC1mMzgyLTcxZjAtYWQzMS1kMDc0OGFhZjEyZjggBSgBMgExQgVwcm9iZUoJCAEQroqABRgB","activityId":"1","activityType":"probe","workflowId":"rgr1536-c40-probeB-1796025152382","workflowRunId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","workflowType":"probe"},"sdkTime":"2026-11-30T07:52:32.401Z"}
+{"t":"2026-11-30T07:52:32.521Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Activity completed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","isLocal":false,"attempt":1,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzQwLXByb2JlQi0xNzk2MDI1MTUyMzgyGiQwMWEyMmI3MC1mMzgyLTcxZjAtYWQzMS1kMDc0OGFhZjEyZjggBSgBMgExQgVwcm9iZUoJCAEQroqABRgB","activityId":"1","activityType":"probe","workflowId":"rgr1536-c40-probeB-1796025152382","workflowRunId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","workflowType":"probe","durationMs":0},"sdkTime":"2026-11-30T07:52:32.401Z"}
+{"t":"2026-11-30T07:53:07.305Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:53:07.182Z"}
+{"t":"2026-11-30T07:53:10.146Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:53:09.989Z"}
+{"t":"2026-11-30T07:53:10.555Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:53:10.419Z"}
+{"t":"2026-11-30T07:53:14.722Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:53:14.548Z"}
+{"t":"2026-11-30T07:53:24.898Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:53:24.733Z"}
+{"t":"2026-11-30T07:53:59.781Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:53:59.666Z"}
+{"t":"2026-11-30T07:54:03.848Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:54:03.657Z"}
+{"t":"2026-11-30T07:54:04.050Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:54:03.914Z"}
+{"t":"2026-11-30T07:54:06.996Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:54:06.828Z"}
+{"t":"2026-11-30T07:54:22.054Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:54:21.857Z"}
+{"t":"2026-11-30T07:54:26.851Z","ev":"sdk","src":"worker-B","pid":44462,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"STOPPING"},"sdkTime":"2026-11-30T07:54:26.850Z"}
+{"t":"2026-11-30T07:54:26.851Z","ev":"sdk","src":"worker-B","pid":44462,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"DRAINING"},"sdkTime":"2026-11-30T07:54:26.850Z"}
+{"t":"2026-11-30T07:54:26.851Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Activity Worker terminated","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:54:26.850Z"}
+{"t":"2026-11-30T07:54:26.851Z","ev":"sdk","src":"worker-B","pid":44462,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"DRAINED"},"sdkTime":"2026-11-30T07:54:26.851Z"}
+{"t":"2026-11-30T07:54:26.851Z","ev":"sdk","src":"worker-B","pid":44462,"level":"DEBUG","message":"Heartbeats complete","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:54:26.851Z"}
+{"t":"2026-11-30T07:54:26.852Z","ev":"sdk","src":"worker-B","pid":44462,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"STOPPED"},"sdkTime":"2026-11-30T07:54:26.851Z"}
+{"t":"2026-11-30T07:54:26.852Z","ev":"worker-run-ended","src":"worker-B","pid":44462,"ok":true,"afterMs":131910,"state":"STOPPED"}
+
+##### member runs/c40/worker-B.out bytes=151 sha256=76203d4420ad095c0b7fab0e657c5035d0f7cfb2523f9cc936f66f03faadd8fe
+ABOUTME: #1536 counted run c40: worker-B's stdout and stderr, from its keeper.
+2026-11-30T07:54:26.855Z [keeper] child 44462 exited code=0 signal=null
+
+##### member runs/c40/worker-W.jsonl bytes=43740 sha256=454a5dc8b0b073afee19596eaf355b650f000960c3de57801670805894ffb456
+{"ABOUTME:": "#1536 counted run c40: worker-W's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {}}
+{"t":"2026-11-30T07:52:14.458Z","ev":"worker-starting","src":"worker-W","pid":44314,"identity":"1536/worker-W/laptop","node":"v26.13.0"}
+{"t":"2026-11-30T07:52:14.464Z","ev":"connected","src":"worker-W","pid":44314,"address":"127.0.0.1:17233"}
+{"t":"2026-11-30T07:52:14.678Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Creating worker","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","options":{"namespace":"rgr1536","identity":"1536/worker-W/laptop","useVersioning":false,"shutdownGraceTime":"5s","enableNonLocalActivities":false,"stickyQueueScheduleToStartTimeout":"10s","maxHeartbeatThrottleInterval":4000,"defaultHeartbeatThrottleInterval":4000,"isolateExecutionTimeout":"5s","workflowThreadPoolSize":1,"maxCachedWorkflows":2339,"showStackTraceSources":false,"debugMode":false,"interceptors":{"client":{"workflow":[{}],"schedule":[],"activity":[{}]},"activity":[],"nexus":[],"workflowModules":[]},"nonStickyToStickyPollRatio":0.2,"sinks":{"__temporal_logger":{"trace":{},"debug":{},"info":{},"warn":{},"error":{}},"__temporal_metrics":{"addMetricCounterValue":{"callDuringReplay":false},"recordMetricHistogramValue":{"callDuringReplay":false},"setMetricGaugeValue":{"callDuringReplay":false}}},"connection":"<NativeConnection>","taskQueue":"rgr1536-wf","workflowsPath":"/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer/src/workflows.mjs","plugins":[],"tuner":{"workflowTaskSlotSupplier":{"type":"fixed-size","numSlots":40},"activityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"localActivityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"nexusTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"resourceBasedTunerConfig":null},"reuseV8Context":true,"payloadCache":false,"shutdownGraceTimeMs":5000,"stickyQueueScheduleToStartTimeoutMs":10000,"isolateExecutionTimeoutMs":5000,"maxHeartbeatThrottleIntervalMs":4000,"defaultHeartbeatThrottleIntervalMs":4000,"loadedDataConverter":{"payloadConverter":{"converters":[{"encodingType":"binary/null"},{"encodingType":"binary/plain"},{"encodingType":"json/plain"}],"converterByEncoding":{}},"failureConverter":{"options":{"encodeCommonAttributes":false}},"payloadCodecs":[]},"activities":{}}},"sdkTime":"2026-11-30T07:52:14.465Z"}
+{"t":"2026-11-30T07:52:15.001Z","ev":"worker-created","src":"worker-W","pid":44314,"taskQueue":"rgr1536-wf"}
+{"t":"2026-11-30T07:52:15.026Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"asset workflow-bundle-3b7c28dfde4af561a756.js 1.73 MiB [emitted] [immutable] (name: main)\nruntime modules 587 bytes 3 modules\nmodules by path ./node_modules/@temporalio/ 441 KiB\n  modules by path ./node_modules/@temporalio/common/lib/ 183 KiB 41 modules\n  modules by path ./node_modules/@temporalio/workflow/ 259 KiB 36 modules\nmodules by path ./node_modules/nexus-rpc/lib/ 22.3 KiB 13 modules\nmodules by path ./src/ 2.61 KiB\n  ./src/workflows-autogenerated-entrypoint.cjs 553 bytes [built] [code generated]\n  ./src/workflows.mjs 2.07 KiB [built] [code generated]\noptional modules 30 bytes [optional]\n  __temporal_custom_payload_converter (ignored) 15 bytes [optional] [built] [code generated]\n  __temporal_custom_failure_converter (ignored) 15 bytes [optional] [built] [code generated]\n./node_modules/long/umd/index.js 49.8 KiB [built] [code generated]\n./node_modules/ms/dist/index.cjs 2.07 KiB [built] [code generated]\nwebpack 5.113.0 compiled successfully in 238 ms","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:14.912Z"}
+{"t":"2026-11-30T07:52:15.026Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"Workflow bundle created","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","size":"1.73MB"},"sdkTime":"2026-11-30T07:52:14.913Z"}
+{"t":"2026-11-30T07:52:15.129Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"Initializing worker","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker","taskQueue":"rgr1536-wf","namespace":"rgr1536"},"sdkTime":"2026-11-30T07:52:14.995Z"}
+{"t":"2026-11-30T07:52:15.129Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"Activity polling is disabled for this worker","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker"},"sdkTime":"2026-11-30T07:52:14.995Z"}
+{"t":"2026-11-30T07:52:15.129Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Server does not support the worker_commands capability","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::heartbeat"},"sdkTime":"2026-11-30T07:52:14.996Z"}
+{"t":"2026-11-30T07:52:15.129Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"RUNNING"},"sdkTime":"2026-11-30T07:52:15.001Z"}
+{"t":"2026-11-30T07:52:15.129Z","ev":"sdk","src":"worker-W","pid":44314,"level":"WARN","message":"No activities registered, not polling for activity tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:15.002Z"}
+{"t":"2026-11-30T07:52:15.129Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"No Nexus services registered, not polling for Nexus tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:15.002Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","runId":"01a22b70-b365-783d-92a8-927b44549e67","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgAigBSgkIARCRioAFGAFQA2IMCK/WtNgGEOjrntED), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025135, tv_nsec: 975681000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40\", run_id: \"01a22b70-b365-783d-92a8-927b44549e67\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))"},"sdkTime":"2026-11-30T07:52:15.978Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","workflowId":"rgr1536-c40","runId":"01a22b70-b365-783d-92a8-927b44549e67","messages":"[]","hasLegacyQuery":"false","attempt":"1","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgAigBSgkIARCRioAFGAFQA2IMCK/WtNgGEOjrntED","update":"HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1))","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgAigBSgkIARCRioAFGAFQA2IMCK/WtNgGEOjrntED), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025135, tv_nsec: 975681000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40\", run_id: \"01a22b70-b365-783d-92a8-927b44549e67\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))"},"sdkTime":"2026-11-30T07:52:15.978Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Driven WF start","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::driven_workflow","runId":"01a22b70-b365-783d-92a8-927b44549e67","event":"HistoryEvent(id: 1, WorkflowExecutionStarted)","nextEvent":"Some(HistoryEvent { event_id: 2, event_time: Some(Timestamp { seconds: 1796025135, nanos: 973579000 }), event_type: WorkflowTaskScheduled, version: 0, task_id: 10487049, worker_may_ignore: false, user_metadata: None, links: [], principal: None, event_group_markers: [], attributes: Some(WorkflowTaskScheduledEventAttributes(WorkflowTaskScheduledEventAttributes { task_queue: Some(TaskQueue { name: \"rgr1536-wf\", kind: Normal, normal_name: \"\" }), start_to_close_timeout: Some(Duration { seconds: 10, nanos: 0 }), attempt: 1 })) })","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgAigBSgkIARCRioAFGAFQA2IMCK/WtNgGEOjrntED), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025135, tv_nsec: 975681000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40\", run_id: \"01a22b70-b365-783d-92a8-927b44549e67\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","workflowId":"rgr1536-c40"},"sdkTime":"2026-11-30T07:52:15.978Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b70-b365-783d-92a8-927b44549e67, is_replaying: false, jobs: InitializeWorkflow)","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:15.978Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Workflow started","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","namespace":"rgr1536","workflowId":"rgr1536-c40","runId":"01a22b70-b365-783d-92a8-927b44549e67","workflowType":"card"},"sdkTime":"2026-11-30T07:52:16.000Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","runId":"01a22b70-b365-783d-92a8-927b44549e67","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(ScheduleActivity(1, supervise) ))","taskQueue":"rgr1536-wf","inCmds":"[ScheduleActivity(1, supervise)]","workflowId":"rgr1536-c40"},"sdkTime":"2026-11-30T07:52:16.001Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","state":"ScheduleCommandCreated","machineName":"ActivityMachine","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c40","runId":"01a22b70-b365-783d-92a8-927b44549e67","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(ScheduleActivity(1, supervise) ))","commandType":"ScheduleActivityTask"},"sdkTime":"2026-11-30T07:52:16.001Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","workflowId":"rgr1536-c40","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(ScheduleActivity(1, supervise) ))","runId":"01a22b70-b365-783d-92a8-927b44549e67","commands":"[Cmd&Machine(ScheduleActivityTask)]","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:16.001Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","taskQueue":"rgr1536-wf","forceNewWft":false,"queryResponses":"[]","workflowId":"rgr1536-c40","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(ScheduleActivity(1, supervise) ))","commands":"[ScheduleActivityTask]","messages":"[]","runId":"01a22b70-b365-783d-92a8-927b44549e67"},"sdkTime":"2026-11-30T07:52:16.001Z"}
+{"t":"2026-11-30T07:52:16.148Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","runId":"01a22b70-b365-783d-92a8-927b44549e67","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c40","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(ScheduleActivity(1, supervise) ))"},"sdkTime":"2026-11-30T07:52:16.003Z"}
+{"t":"2026-11-30T07:52:32.514Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzQwLXByb2JlQi0xNzk2MDI1MTUyMzgyGiQwMWEyMmI3MC1mMzgyLTcxZjAtYWQzMS1kMDc0OGFhZjEyZjggAigBSgkIARCnioAFGAFQA2IMCMDWtNgGEMDvjLkB), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025152, tv_nsec: 388184000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40-probeB-1796025152382\", run_id: \"01a22b70-f382-71f0-ad31-d0748aaf12f8\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8"},"sdkTime":"2026-11-30T07:52:32.390Z"}
+{"t":"2026-11-30T07:52:32.514Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","attempt":"1","update":"HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1))","hasLegacyQuery":"false","workflowId":"rgr1536-c40-probeB-1796025152382","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzQwLXByb2JlQi0xNzk2MDI1MTUyMzgyGiQwMWEyMmI3MC1mMzgyLTcxZjAtYWQzMS1kMDc0OGFhZjEyZjggAigBSgkIARCnioAFGAFQA2IMCMDWtNgGEMDvjLkB), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025152, tv_nsec: 388184000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40-probeB-1796025152382\", run_id: \"01a22b70-f382-71f0-ad31-d0748aaf12f8\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzQwLXByb2JlQi0xNzk2MDI1MTUyMzgyGiQwMWEyMmI3MC1mMzgyLTcxZjAtYWQzMS1kMDc0OGFhZjEyZjggAigBSgkIARCnioAFGAFQA2IMCMDWtNgGEMDvjLkB","messages":"[]"},"sdkTime":"2026-11-30T07:52:32.390Z"}
+{"t":"2026-11-30T07:52:32.514Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Driven WF start","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::driven_workflow","nextEvent":"Some(HistoryEvent { event_id: 2, event_time: Some(Timestamp { seconds: 1796025152, nanos: 386174000 }), event_type: WorkflowTaskScheduled, version: 0, task_id: 10487071, worker_may_ignore: false, user_metadata: None, links: [], principal: None, event_group_markers: [], attributes: Some(WorkflowTaskScheduledEventAttributes(WorkflowTaskScheduledEventAttributes { task_queue: Some(TaskQueue { name: \"rgr1536-wf\", kind: Normal, normal_name: \"\" }), start_to_close_timeout: Some(Duration { seconds: 10, nanos: 0 }), attempt: 1 })) })","workflowId":"rgr1536-c40-probeB-1796025152382","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzQwLXByb2JlQi0xNzk2MDI1MTUyMzgyGiQwMWEyMmI3MC1mMzgyLTcxZjAtYWQzMS1kMDc0OGFhZjEyZjggAigBSgkIARCnioAFGAFQA2IMCMDWtNgGEMDvjLkB), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025152, tv_nsec: 388184000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40-probeB-1796025152382\", run_id: \"01a22b70-f382-71f0-ad31-d0748aaf12f8\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","event":"HistoryEvent(id: 1, WorkflowExecutionStarted)"},"sdkTime":"2026-11-30T07:52:32.390Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, is_replaying: false, jobs: InitializeWorkflow)","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:32.390Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Workflow started","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","namespace":"rgr1536","workflowId":"rgr1536-c40-probeB-1796025152382","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","workflowType":"probe"},"sdkTime":"2026-11-30T07:52:32.393Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c40-probeB-1796025152382","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(ScheduleActivity(1, probe) ))","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","inCmds":"[ScheduleActivity(1, probe)]"},"sdkTime":"2026-11-30T07:52:32.393Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","commandType":"ScheduleActivityTask","machineName":"ActivityMachine","workflowId":"rgr1536-c40-probeB-1796025152382","state":"ScheduleCommandCreated","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(ScheduleActivity(1, probe) ))","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:32.393Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","commands":"[Cmd&Machine(ScheduleActivityTask)]","workflowId":"rgr1536-c40-probeB-1796025152382","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(ScheduleActivity(1, probe) ))","taskQueue":"rgr1536-wf","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8"},"sdkTime":"2026-11-30T07:52:32.393Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","commands":"[ScheduleActivityTask]","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(ScheduleActivity(1, probe) ))","queryResponses":"[]","messages":"[]","workflowId":"rgr1536-c40-probeB-1796025152382","forceNewWft":false,"taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:32.393Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","workflowId":"rgr1536-c40-probeB-1796025152382","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(ScheduleActivity(1, probe) ))","taskQueue":"rgr1536-wf","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8"},"sdkTime":"2026-11-30T07:52:32.395Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzQwLXByb2JlQi0xNzk2MDI1MTUyMzgyGiQwMWEyMmI3MC1mMzgyLTcxZjAtYWQzMS1kMDc0OGFhZjEyZjggCCgBSgkIARC6ioAFGAFQCWIMCMDWtNgGEKju98AB), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025152, tv_nsec: 404617000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40-probeB-1796025152382\", run_id: \"01a22b70-f382-71f0-ad31-d0748aaf12f8\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 3, started_id: 9, length: 6, first_event_id: Some(4)), messages: [] }))"},"sdkTime":"2026-11-30T07:52:32.405Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","hasLegacyQuery":"false","update":"HistoryUpdate(previous_started_event_id: 3, started_id: 9, length: 6, first_event_id: Some(4))","messages":"[]","attempt":"1","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzQwLXByb2JlQi0xNzk2MDI1MTUyMzgyGiQwMWEyMmI3MC1mMzgyLTcxZjAtYWQzMS1kMDc0OGFhZjEyZjggCCgBSgkIARC6ioAFGAFQCWIMCMDWtNgGEKju98AB","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","workflowId":"rgr1536-c40-probeB-1796025152382","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzQwLXByb2JlQi0xNzk2MDI1MTUyMzgyGiQwMWEyMmI3MC1mMzgyLTcxZjAtYWQzMS1kMDc0OGFhZjEyZjggCCgBSgkIARC6ioAFGAFQCWIMCMDWtNgGEKju98AB), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025152, tv_nsec: 404617000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40-probeB-1796025152382\", run_id: \"01a22b70-f382-71f0-ad31-d0748aaf12f8\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 3, started_id: 9, length: 6, first_event_id: Some(4)), messages: [] }))"},"sdkTime":"2026-11-30T07:52:32.405Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, is_replaying: false, jobs: ResolveActivity(1, Completed))","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:32.406Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Workflow completed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","namespace":"rgr1536","workflowId":"rgr1536-c40-probeB-1796025152382","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","workflowType":"probe"},"sdkTime":"2026-11-30T07:52:32.408Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","workflowId":"rgr1536-c40-probeB-1796025152382","taskQueue":"rgr1536-wf","inCmds":"[CompleteWorkflowExecution]","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(CompleteWorkflowExecution ))","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8"},"sdkTime":"2026-11-30T07:52:32.408Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","machineName":"CompleteWorkflowMachine","state":"CompleteWorkflowCommandCreated","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","commandType":"CompleteWorkflowExecution","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(CompleteWorkflowExecution ))","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c40-probeB-1796025152382"},"sdkTime":"2026-11-30T07:52:32.408Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","workflowId":"rgr1536-c40-probeB-1796025152382","commands":"[Cmd&Machine(CompleteWorkflowExecution)]","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(CompleteWorkflowExecution ))","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:32.408Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","taskQueue":"rgr1536-wf","messages":"[]","workflowId":"rgr1536-c40-probeB-1796025152382","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","commands":"[CompleteWorkflowExecution]","forceNewWft":false,"queryResponses":"[]","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(CompleteWorkflowExecution ))"},"sdkTime":"2026-11-30T07:52:32.408Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(CompleteWorkflowExecution ))","taskQueue":"rgr1536-wf","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8","workflowId":"rgr1536-c40-probeB-1796025152382"},"sdkTime":"2026-11-30T07:52:32.409Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Eviction requested","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success(CompleteWorkflowExecution ))","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c40-probeB-1796025152382","reason":"Workflow completed","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8"},"sdkTime":"2026-11-30T07:52:32.409Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, is_replaying: false, jobs: RemoveFromCache)","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:52:32.409Z"}
+{"t":"2026-11-30T07:52:32.515Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Evicting run","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b70-f382-71f0-ad31-d0748aaf12f8, status: Success())","runId":"01a22b70-f382-71f0-ad31-d0748aaf12f8"},"sdkTime":"2026-11-30T07:52:32.410Z"}
+{"t":"2026-11-30T07:53:11.258Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:53:11.068Z"}
+{"t":"2026-11-30T07:53:12.680Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:53:12.560Z"}
+{"t":"2026-11-30T07:53:12.883Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:53:12.714Z"}
+{"t":"2026-11-30T07:53:25.591Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:53:25.406Z"}
+{"t":"2026-11-30T07:53:31.279Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:53:31.113Z"}
+{"t":"2026-11-30T07:54:04.023Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:54:03.879Z"}
+{"t":"2026-11-30T07:54:04.430Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:54:04.259Z"}
+{"t":"2026-11-30T07:54:07.893Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:54:07.764Z"}
+{"t":"2026-11-30T07:54:22.447Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","runId":"01a22b70-b365-783d-92a8-927b44549e67","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgBygBSgkIARDbioAFGAFQCGIMCK7XtNgGEIicm5EB), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025262, tv_nsec: 304533000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40\", run_id: \"01a22b70-b365-783d-92a8-927b44549e67\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 3, started_id: 8, length: 5, first_event_id: Some(4)), messages: [] }))"},"sdkTime":"2026-11-30T07:54:22.306Z"}
+{"t":"2026-11-30T07:54:22.447Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","runId":"01a22b70-b365-783d-92a8-927b44549e67","attempt":"1","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgBygBSgkIARDbioAFGAFQCGIMCK7XtNgGEIicm5EB","hasLegacyQuery":"false","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgBygBSgkIARDbioAFGAFQCGIMCK7XtNgGEIicm5EB), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025262, tv_nsec: 304533000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40\", run_id: \"01a22b70-b365-783d-92a8-927b44549e67\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 3, started_id: 8, length: 5, first_event_id: Some(4)), messages: [] }))","update":"HistoryUpdate(previous_started_event_id: 3, started_id: 8, length: 5, first_event_id: Some(4))","messages":"[]","workflowId":"rgr1536-c40"},"sdkTime":"2026-11-30T07:54:22.306Z"}
+{"t":"2026-11-30T07:54:22.447Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b70-b365-783d-92a8-927b44549e67, is_replaying: false, jobs: SignalWorkflow)","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:54:22.306Z"}
+{"t":"2026-11-30T07:54:22.447Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","inCmds":"[RequestCancelActivity(1)]","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c40","runId":"01a22b70-b365-783d-92a8-927b44549e67","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(RequestCancelActivity(1) ))"},"sdkTime":"2026-11-30T07:54:22.308Z"}
+{"t":"2026-11-30T07:54:22.447Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","state":"ScheduledActivityCancelCommandCreated","runId":"01a22b70-b365-783d-92a8-927b44549e67","machineName":"ActivityMachine","workflowId":"rgr1536-c40","taskQueue":"rgr1536-wf","commandType":"RequestCancelActivityTask","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(RequestCancelActivity(1) ))"},"sdkTime":"2026-11-30T07:54:22.308Z"}
+{"t":"2026-11-30T07:54:22.447Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","commands":"[Cmd&Machine(RequestCancelActivityTask)]","runId":"01a22b70-b365-783d-92a8-927b44549e67","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c40","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(RequestCancelActivity(1) ))"},"sdkTime":"2026-11-30T07:54:22.308Z"}
+{"t":"2026-11-30T07:54:22.447Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","commands":"[RequestCancelActivityTask]","taskQueue":"rgr1536-wf","messages":"[]","workflowId":"rgr1536-c40","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(RequestCancelActivity(1) ))","forceNewWft":false,"runId":"01a22b70-b365-783d-92a8-927b44549e67","queryResponses":"[]"},"sdkTime":"2026-11-30T07:54:22.308Z"}
+{"t":"2026-11-30T07:54:22.447Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","workflowId":"rgr1536-c40","runId":"01a22b70-b365-783d-92a8-927b44549e67","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(RequestCancelActivity(1) ))"},"sdkTime":"2026-11-30T07:54:22.310Z"}
+{"t":"2026-11-30T07:54:23.867Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:54:23.674Z"}
+{"t":"2026-11-30T07:54:25.797Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","runId":"01a22b70-b365-783d-92a8-927b44549e67","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgDSgBSgkIARDpioAFGAFQDmIMCLHXtNgGEPDT0coC), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025265, tv_nsec: 693398000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40\", run_id: \"01a22b70-b365-783d-92a8-927b44549e67\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 8, started_id: 14, length: 6, first_event_id: Some(9)), messages: [] }))"},"sdkTime":"2026-11-30T07:54:25.695Z"}
+{"t":"2026-11-30T07:54:25.797Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","workflowId":"rgr1536-c40","hasLegacyQuery":"false","update":"HistoryUpdate(previous_started_event_id: 8, started_id: 14, length: 6, first_event_id: Some(9))","runId":"01a22b70-b365-783d-92a8-927b44549e67","messages":"[]","attempt":"1","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgDSgBSgkIARDpioAFGAFQDmIMCLHXtNgGEPDT0coC), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796025265, tv_nsec: 693398000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c40\", run_id: \"01a22b70-b365-783d-92a8-927b44549e67\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 8, started_id: 14, length: 6, first_event_id: Some(9)), messages: [] }))","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzQwGiQwMWEyMmI3MC1iMzY1LTc4M2QtOTJhOC05MjdiNDQ1NDllNjcgDSgBSgkIARDpioAFGAFQDmIMCLHXtNgGEPDT0coC"},"sdkTime":"2026-11-30T07:54:25.695Z"}
+{"t":"2026-11-30T07:54:25.798Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","taskQueue":"rgr1536-wf","activation":"WorkflowActivation(run_id: 01a22b70-b365-783d-92a8-927b44549e67, is_replaying: false, jobs: ResolveActivity(1, Cancelled))"},"sdkTime":"2026-11-30T07:54:25.695Z"}
+{"t":"2026-11-30T07:54:25.897Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Workflow completed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","namespace":"rgr1536","workflowId":"rgr1536-c40","runId":"01a22b70-b365-783d-92a8-927b44549e67","workflowType":"card"},"sdkTime":"2026-11-30T07:54:25.700Z"}
+{"t":"2026-11-30T07:54:25.897Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","inCmds":"[CompleteWorkflowExecution]","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(CompleteWorkflowExecution ))","runId":"01a22b70-b365-783d-92a8-927b44549e67","workflowId":"rgr1536-c40"},"sdkTime":"2026-11-30T07:54:25.700Z"}
+{"t":"2026-11-30T07:54:25.897Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","runId":"01a22b70-b365-783d-92a8-927b44549e67","commandType":"CompleteWorkflowExecution","taskQueue":"rgr1536-wf","machineName":"CompleteWorkflowMachine","workflowId":"rgr1536-c40","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(CompleteWorkflowExecution ))","state":"CompleteWorkflowCommandCreated"},"sdkTime":"2026-11-30T07:54:25.700Z"}
+{"t":"2026-11-30T07:54:25.897Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(CompleteWorkflowExecution ))","workflowId":"rgr1536-c40","taskQueue":"rgr1536-wf","commands":"[Cmd&Machine(CompleteWorkflowExecution)]","runId":"01a22b70-b365-783d-92a8-927b44549e67"},"sdkTime":"2026-11-30T07:54:25.700Z"}
+{"t":"2026-11-30T07:54:25.897Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","queryResponses":"[]","forceNewWft":false,"runId":"01a22b70-b365-783d-92a8-927b44549e67","messages":"[]","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(CompleteWorkflowExecution ))","workflowId":"rgr1536-c40","commands":"[CompleteWorkflowExecution]","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:54:25.700Z"}
+{"t":"2026-11-30T07:54:25.897Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","workflowId":"rgr1536-c40","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(CompleteWorkflowExecution ))","taskQueue":"rgr1536-wf","runId":"01a22b70-b365-783d-92a8-927b44549e67"},"sdkTime":"2026-11-30T07:54:25.702Z"}
+{"t":"2026-11-30T07:54:25.897Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Eviction requested","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","workflowId":"rgr1536-c40","runId":"01a22b70-b365-783d-92a8-927b44549e67","reason":"Workflow completed","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success(CompleteWorkflowExecution ))","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:54:25.702Z"}
+{"t":"2026-11-30T07:54:25.897Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b70-b365-783d-92a8-927b44549e67, is_replaying: false, jobs: RemoveFromCache)","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:54:25.702Z"}
+{"t":"2026-11-30T07:54:25.897Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Evicting run","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b70-b365-783d-92a8-927b44549e67, status: Success())","runId":"01a22b70-b365-783d-92a8-927b44549e67"},"sdkTime":"2026-11-30T07:54:25.703Z"}
+{"t":"2026-11-30T07:54:27.239Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"STOPPING"},"sdkTime":"2026-11-30T07:54:27.237Z"}
+{"t":"2026-11-30T07:54:27.239Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"DRAINING"},"sdkTime":"2026-11-30T07:54:27.237Z"}
+{"t":"2026-11-30T07:54:27.239Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Workflow Worker terminated","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:54:27.237Z"}
+{"t":"2026-11-30T07:54:27.239Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"DRAINED"},"sdkTime":"2026-11-30T07:54:27.237Z"}
+{"t":"2026-11-30T07:54:27.239Z","ev":"sdk","src":"worker-W","pid":44314,"level":"DEBUG","message":"Heartbeats complete","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:54:27.237Z"}
+{"t":"2026-11-30T07:54:27.239Z","ev":"sdk","src":"worker-W","pid":44314,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"STOPPED"},"sdkTime":"2026-11-30T07:54:27.237Z"}
+{"t":"2026-11-30T07:54:27.239Z","ev":"worker-run-ended","src":"worker-W","pid":44314,"ok":true,"afterMs":132238,"state":"STOPPED"}
+
+##### member runs/c40/worker-W.out bytes=151 sha256=7092ff468426aadce51890a5dfb8d519dffef0e3b435cc7bf510979aa6f27ff0
+ABOUTME: #1536 counted run c40: worker-W's stdout and stderr, from its keeper.
+2026-11-30T07:54:27.246Z [keeper] child 44314 exited code=0 signal=null
+

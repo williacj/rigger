@@ -1001,6 +1001,7 @@ test('Rigger settings allow the measured maker edit and judge comment, and no ot
     'Bash(gh pr diff:*)',
     'Bash(gh pr view:*)',
     'Bash(gh pr comment:*)',
+    'Bash(gh pr edit:*)',
     'Edit(./**)',
   ]);
 });
