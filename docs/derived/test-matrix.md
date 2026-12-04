@@ -393,6 +393,16 @@ reports no gap of its own; the register carries the reason.
 | R-INIT-13 | nothing yet |
 | R-INIT-14 | nothing yet |
 | R-INIT-15 | nothing yet |
+| R-INIT-16 | nothing yet |
+| R-CONFIG-1 | **gap** |
+| R-CONFIG-2 | **gap** |
+| R-CONFIG-3 | **gap** |
+| R-CONFIG-4 | **gap** |
+| R-CONFIG-5 | **gap** |
+| R-CONFIG-6 | **gap** |
+| R-CONFIG-7 | **gap** |
+| R-CONFIG-8 | **gap** |
+| R-CONFIG-9 | **gap** |
 | R-OPTION-1 | `test/config-absent.test.mjs` Table O validator admits the minimal config with every optional key absent<br>`test/config-absent.test.mjs` Table O validator admits the full config with each optional key absent alone<br>`test/once.test.mjs` Table O minimal: once dispatches the maker and exits zero with only required config keys<br>`test/once.test.mjs` Table O O2 worktrees: once uses the default workspace root and topic<br>`test/once.test.mjs` Table O O2a worktrees.root: once uses the default root and the configured topic<br>`test/once.test.mjs` Table O O2b worktrees.topic: once uses the configured root and the default topic<br>`test/once.test.mjs` Table O O3 epicLabel: once selects a type:epic card by its kind alone<br>`test/once.test.mjs` Table O O4 provisioning: once runs no step when the top-level capability is absent<br>`test/once.test.mjs` Table O O5 escalate: once sends every maker escalation category to the owner<br>`test/once.test.mjs` Table O O6 telemetry: once writes its stream without pushing it<br>`test/once.test.mjs` Table O O6a telemetry.push: once writes its stream without pushing it<br>`test/once.test.mjs` Table O O10 board.owner: once reads the board owned by the repository owner<br>`test/once.test.mjs` Table O O11 board.priority: once chooses the older card despite its lower field value<br>`test/once.test.mjs` Table O O12 role.labels: once runs the maker at its declared tier<br>`test/once.test.mjs` Table O O12 role.timeout: once dispatches the maker for 14400000 milliseconds by default<br>`test/once.test.mjs` Table O O13 role.providerLabels: once runs the maker on its declared provider<br>`test/once.test.mjs` Table O O14 kind.rounds: once continues at two rounds and escalates at three<br>`test/once.test.mjs` Table O O15 kind.provisioning: once runs no step for the kind<br>`test/once.test.mjs` Table O O16 step.required: once proceeds after the undeclared requirement fails<br>`test/once.test.mjs` Table O O17 step.select: once runs the step without a matching card label<br>`test/once.test.mjs` Table O O17 step.cwd: once starts the step in the workspace itself<br>`test/once.test.mjs` Table O O17 step.timeout: once dispatches the step for 1800000 milliseconds by default<br>`test/run.test.mjs` Table O O1 concurrency: run holds three claims by default<br>`test/run.test.mjs` Table O O7 clock: run ends naturally at the board drain<br>`test/run.test.mjs` Table O O7a clock.triggers: run ends naturally at the board drain<br>`test/run.test.mjs` Table O O8a trigger.card: run fires the job without opening a card for it<br>`test/run.test.mjs` Table O O8b trigger.job: run opens the card without running a job for it<br>`test/run.test.mjs` Table O O9 card.author: run names the owner as the clock card author |
 
 ## Requirements claimed only by host tests
