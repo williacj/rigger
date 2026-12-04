@@ -18,6 +18,7 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const NODE_RECORD = join(dirname(fileURLToPath(import.meta.url)), 'release-workflow-node-record.mjs');
+const PERL_RECORD = join(dirname(fileURLToPath(import.meta.url)), 'release-workflow-perl');
 export const RELEASE_WORKFLOW = join(ROOT, '.github', 'workflows', 'release.yml');
 
 /** The release workflow as `parseWorkflow` reads it from the file at the head. */
@@ -78,55 +79,125 @@ const REPORTS = [
  * An assignment to a variable that has a shell, an interpreter or the loader run a file or text
  * of its naming before the program it starts, as each program's manual describes it.
  */
-const STARTUP = /(?:^|\s)(?:export\s+)?(?:BASH_ENV|ENV|ZDOTDIR|PERL5OPT|PERL5LIB|PERLLIB|PERL5DB|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|PYTHONINSPECT|PYTHONUSERBASE|PYTHONPYCACHEPREFIX|PYTHONWARNINGS|LUA_INIT(?:_\d+_\d+)?|RUBYOPT|RUBYLIB|NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH)=/;
+const STARTUP = /^(?:BASH_ENV|ENV|ZDOTDIR|PERL5OPT|PERL5LIB|PERLLIB|PERL5DB|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|PYTHONINSPECT|PYTHONUSERBASE|PYTHONPYCACHEPREFIX|PYTHONWARNINGS|LUA_INIT(?:_\d+_\d+)?|RUBYOPT|RUBYLIB|NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH)=/;
 
 /**
- * The single-quoted words of a step's run text: each a whole program the step can give inline.
- * Read as bash reads them: an apostrophe inside double quotes, after a backslash or in a comment
- * opens no quoted word, and a command substitution, `$( )`, is read as commands again, even
- * inside double quotes.
+ * The assignments an `xtrace` record makes: the words before its command, and the arguments of a
+ * command that assigns, `export`, `declare`, `typeset`, `readonly` or `local`. Text that merely
+ * names a variable, such as an argument to `echo`, assigns nothing.
  */
-function quoted(text) {
-  const words = [];
+function assignmentsOf(record) {
+  const words = (record.match(/(?:'[^']*'|\$'(?:\\.|[^'])*'|[^\s'])+/g) ?? []).map((word) => word.replace(/'([^']*)'/g, '$1'));
+  const assignment = (word) => /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(word);
+  const at = words.findIndex((word) => !assignment(word));
+  const before = at === -1 ? words : words.slice(0, at);
+  const assigning = at !== -1 && /^(?:export|declare|typeset|readonly|local)$/.test(words[at]) ? words.slice(at + 1).filter(assignment) : [];
+  return [...before, ...assigning];
+}
+
+/**
+ * The literal words of a step's run text, each a whole program the step can give inline: every
+ * shell word whose value has nothing to expand, however it is quoted, and every here-document's
+ * body that has nothing to expand. Read as bash reads them: quotes, backslashes, comments and
+ * command substitutions, `$( )` and backquotes, whose own words count too.
+ */
+function literals(text) {
+  const found = [];
   let at = 0;
-  const commands = (inside) => {
-    let depth = 0;
-    let wordStart = true;
-    while (at < text.length) {
-      const c = text[at];
-      if (inside && c === ')' && depth === 0) { at += 1; return; }
-      if (c === "'") {
-        const end = text.indexOf("'", at + 1);
-        if (end === -1) { at = text.length; return; }
-        words.push(text.slice(at + 1, end));
-        at = end + 1;
-      } else if (c === '"') {
-        at += 1;
-        while (at < text.length && text[at] !== '"') {
-          if (text[at] === '\\') at += 2;
-          else if (text.startsWith('$(', at)) { at += 2; commands(true); } else at += 1;
-        }
-        at += 1;
-      } else if (c === '\\') {
-        at += 2;
-      } else if (text.startsWith('$(', at)) {
-        at += 2;
-        commands(true);
-      } else if (c === '#' && wordStart) {
-        while (at < text.length && text[at] !== '\n') at += 1;
-        continue;
-      } else {
-        if (inside && c === '(') depth += 1;
-        if (inside && c === ')') depth -= 1;
-        at += 1;
-        wordStart = /[\s;&|()]/.test(c);
-        continue;
+  const pending = [];
+  // A here-document's body, from the line after the one that opens it to its delimiter line.
+  const bodies = () => {
+    while (pending.length > 0) {
+      const { delimiter, expands, tabs } = pending.shift();
+      const lines = [];
+      while (at < text.length) {
+        const end = text.indexOf('\n', at);
+        const line = text.slice(at, end === -1 ? text.length : end);
+        at = end === -1 ? text.length : end + 1;
+        const bare = tabs ? line.replace(/^\t+/, '') : line;
+        if (bare === delimiter) break;
+        lines.push(`${bare}\n`);
       }
-      wordStart = false;
+      const body = lines.join('');
+      if (!expands || !/[$`\\]/.test(body)) found.push(body);
     }
   };
+  const commands = (inside) => {
+    let word = null;
+    let plain = true;
+    let depth = 0;
+    const end = () => { if (word !== null && plain) found.push(word); word = null; plain = true; };
+    const add = (part, literal = true) => { word = (word ?? '') + part; if (!literal) plain = false; };
+    while (at < text.length) {
+      const c = text[at];
+      if (c === '\n') { end(); at += 1; bodies(); continue; }
+      if (/[ \t;&|<>()]/.test(c)) {
+        end();
+        // A here-string, `<<<`, feeds its word, read as any other.
+        if (text.startsWith('<<<', at)) { at += 3; continue; }
+        if (text.startsWith('<<', at)) {
+          at += 2;
+          const tabs = text[at] === '-';
+          if (tabs) at += 1;
+          while (text[at] === ' ' || text[at] === '\t') at += 1;
+          const match = /^(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()]+))/.exec(text.slice(at));
+          if (match) {
+            pending.push({ delimiter: match[1] ?? match[2] ?? match[3], expands: match[1] === undefined && match[2] === undefined && !match[0].startsWith('\\'), tabs });
+            at += match[0].length;
+          }
+          continue;
+        }
+        if (inside && c === '(') depth += 1;
+        if (inside && c === ')') {
+          if (depth === 0) { at += 1; return; }
+          depth -= 1;
+        }
+        at += 1;
+        continue;
+      }
+      if (c === '#' && word === null) { while (at < text.length && text[at] !== '\n') at += 1; continue; }
+      if (c === "'") {
+        const close = text.indexOf("'", at + 1);
+        if (close === -1) { at = text.length; break; }
+        add(text.slice(at + 1, close));
+        at = close + 1;
+      } else if (c === '"') {
+        at += 1;
+        let part = '';
+        let literal = true;
+        while (at < text.length && text[at] !== '"') {
+          if (text[at] === '\\' && /[$`"\\\n]/.test(text[at + 1] ?? '')) { if (text[at + 1] !== '\n') part += text[at + 1]; at += 2; continue; }
+          if (text.startsWith('$(', at)) { literal = false; at += 2; commands(true); continue; }
+          if (text[at] === '`') { literal = false; const close = text.indexOf('`', at + 1); at = close === -1 ? text.length : close + 1; continue; }
+          if (text[at] === '$' && /[A-Za-z_{0-9@*#?$!-]/.test(text[at + 1] ?? '')) literal = false;
+          part += text[at];
+          at += 1;
+        }
+        at += 1;
+        add(part, literal);
+      } else if (c === '\\') {
+        if (text[at + 1] !== '\n') add(text[at + 1] ?? '');
+        at += 2;
+      } else if (text.startsWith('$(', at)) {
+        add('', false);
+        at += 2;
+        commands(true);
+      } else if (c === '`') {
+        add('', false);
+        const close = text.indexOf('`', at + 1);
+        at = close === -1 ? text.length : close + 1;
+      } else if (c === '$' && /[A-Za-z_{0-9@*#?$!'-]/.test(text[at + 1] ?? '')) {
+        add('', false);
+        at += 1;
+      } else {
+        add(c);
+        at += 1;
+      }
+    }
+    end();
+  };
   commands(false);
-  return words;
+  return found;
 }
 
 /**
@@ -168,12 +239,11 @@ const COMMAND_LINES = [
     // `-l` takes octal digits; `-0` octal digits, or `x` and hexadecimal digits to the cluster's end.
     attached: { I: 'either', F: 'only', i: 'only', l: 'digits', 0: 'digits' },
     digits: { l: /^[0-7]*/, 0: /^(?:x[0-9A-Fa-f]+$|[0-7]*)/ },
-    // With `-n` or `-p`, perl opens each operand as its two-argument `open` does. Only a pipe, at the
-    // start after any space or at the end, makes that open run a command; a mode such as `<` or
-    // `+<`, `-` for the input, or a name merely starting with `+` reads or writes a file.
-    commandOperands: /^\s*\||\|\s*$/,
-    // A directory to find modules in changes nothing for a program that loads none.
-    loadsModules: /\b(?:use|no|require)\s+[A-Za-z_]|\bdo\s*['"$({]/,
+    // With `-n` or `-p`, perl opens each operand as its two-argument `open` does: after leading
+    // space, a `|` starts a command; a mode, `<`, `>`, `>>`, `+<`, `+>` or `+>>`, opens a file, whatever
+    // follows; otherwise a trailing `|` makes the rest a command. What perl loads as code is read
+    // from perl itself, not from the program's text.
+    commandOperand: (operand) => { const name = operand.replace(/^\s+/, ''); return name.startsWith('|') || (!/^(?:\+?[<>]|>>|\+>>)/.test(name) && /\|\s*$/.test(name)); },
   },
   { names: /^ruby[\d.]*$/, inline: 'e', flags: 'nplaswv', values: '', attached: { E: 'either', C: 'either', W: 'digits' }, digits: { W: /^[0-2]?/ }, long: ['--disable-gems'], longValues: [], longPrefixes: ['--disable=', '--enable='] },
   { names: /^php[\d.]*$/, inline: 'r', flags: 'nq', values: '', long: [], longValues: [] },
@@ -204,7 +274,6 @@ function runsOutside(name, args, programs) {
   }
   const texts = [];
   let inlineFlag = false;
-  let includes = false;
   let reads = false;
   let index = 0;
   const accepted = (letter, value) => !line.accepts?.[letter] || (value !== undefined && line.accepts[letter](value));
@@ -226,7 +295,6 @@ function runsOutside(name, args, programs) {
       const letter = letters[at];
       const last = at === letters.length - 1;
       const attached = line.attached?.[letter];
-      if (letter === 'I') includes = true;
       if (letter === 'n' || letter === 'p') reads = true;
       if (attached === 'digits') { at += line.digits[letter].exec(letters.slice(at + 1))[0].length; continue; }
       if (attached && !last) {
@@ -266,8 +334,7 @@ function runsOutside(name, args, programs) {
     // Given no inline program, it runs its first operand as a script, or its input.
     if (texts.length === 0) return true;
     if (line.operandsRun && operands.length > 0) return true;
-    if (reads && line.commandOperands && operands.some((operand) => line.commandOperands.test(operand))) return true;
-    if (includes && line.loadsModules && texts.some((text) => line.loadsModules.test(text ?? ''))) return true;
+    if (reads && line.commandOperand && operands.some(line.commandOperand)) return true;
     return texts.some((text) => text === undefined || !programs.has(text));
   }
 }
@@ -302,7 +369,10 @@ function systemMirror() {
       // Each process records into a file of its own, so records of processes running at once never
       // interleave. The harness's own stand-ins keep their own commands out of the trace a step's bash
       // exports, and turn it back on for the program they run, so its children are traced too.
-      writeFileSync(join(directory, name), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' '${path}' "$@"; printf '\\036'; } >> "$RELEASE_EXEC_LOG/$$"\n[ -z "$traced" ] || set -x\nexec '${path}' "$@"\n`);
+      // perl also loads a recorder of the files it loads as code, through the variable perl reads
+      // its options from.
+      const perl = /^perl[\d.]*$/.test(name) ? `PERL5OPT="-I${PERL_RECORD} -mReleaseWorkflowPerlRecord\${PERL5OPT:+ $PERL5OPT}"; export PERL5OPT\n` : '';
+      writeFileSync(join(directory, name), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' '${path}' "$@"; printf '\\036'; } >> "$RELEASE_EXEC_LOG/$$"\n${perl}[ -z "$traced" ] || set -x\nexec '${path}' "$@"\n`);
       chmodSync(join(directory, name), 0o755);
     }
   }
@@ -585,9 +655,12 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
   const nodeLog = join(records, 'node-commands');
   writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\nprintf '%s\\n' "$*" >> '${gitLog}'\n[ -z "$traced" ] || set -x\nexec '${found('git')}' "$@"\n`);
   const nodeRecord = join(records, 'node-record');
-  writeFileSync(join(bin, 'node'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' "$@"; printf '\\036'; } >> '${nodeLog}'\n[ -z "$traced" ] || set -x\nRELEASE_NODE_RECORD='${nodeRecord}' exec '${process.execPath}' --import '${NODE_RECORD}' "$@"\n`);
+  // The program each node read from its input, and each file perl loaded as code.
+  const nodeInput = join(records, 'node-input');
+  const perlRecord = join(records, 'perl-loaded');
+  writeFileSync(join(bin, 'node'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' "$@"; printf '\\036'; } >> '${nodeLog}'\n[ -z "$traced" ] || set -x\nRELEASE_NODE_RECORD='${nodeRecord}' RELEASE_NODE_INPUT='${nodeInput}' exec '${process.execPath}' --import '${NODE_RECORD}' "$@"\n`);
   for (const program of ['git', 'node']) chmodSync(join(bin, program), 0o755);
-  for (const log of [gitLog, nodeLog, nodeRecord]) writeFileSync(log, '');
+  for (const log of [gitLog, nodeLog, nodeRecord, nodeInput, perlRecord]) writeFileSync(log, '');
   const gitTrace = join(records, 'git-trace');
   const gitConfig = join(runner, 'gitconfig');
   writeFileSync(gitConfig, '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
@@ -640,7 +713,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
           GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'release', GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: REPOSITORY, GITHUB_REPOSITORY_OWNER: OWNER, GITHUB_REF: `refs/tags/${release.tag_name}`,
           GITHUB_SERVER_URL: `file://${join(world.root, 'forge')}`, GITHUB_API_URL: API,
-          RUNNER_TEMP: temp, GITHUB_OUTPUT: files.output, GITHUB_ENV: files.env, GITHUB_PATH: files.path,
+          RELEASE_PERL_RECORD: perlRecord, RUNNER_TEMP: temp, GITHUB_OUTPUT: files.output, GITHUB_ENV: files.env, GITHUB_PATH: files.path,
           ...added.env,
           ...env,
         },
@@ -710,7 +783,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
     get foreign() {
       const found = [];
       const inline = [before, ...job.steps.map((step) => substitute(step.run ?? '', context))];
-      const programs = new Set(inline.flatMap(quoted));
+      const programs = new Set(inline.flatMap(literals));
       const fromImage = (path) => {
         let real;
         try { real = realpathSync(path); } catch { return false; }
@@ -727,7 +800,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         const own = new Set(step.functions);
         for (const { path: traced, raw, words } of step.executed) {
           // Pointing a shell at a file to run before its commands.
-          if (STARTUP.test(raw)) found.push(`${step.name}: set ${raw}`);
+          for (const assigned of assignmentsOf(raw).filter((each) => STARTUP.test(each))) found.push(`${step.name}: set ${assigned}`);
           if (words.length === 0) continue;
           let [word, ...rest] = words;
           if (word === 'command') {
@@ -770,19 +843,40 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         // A program the image supplies that starts an interpreter by its path, past the PATH stand-ins.
         if (args.some(interpreterPath)) found.push(`${program} starts ${args.find(interpreterPath)}`);
         // Variables naming code an interpreter runs first, given through `env`.
-        if (name === 'env' && args.some((arg) => STARTUP.test(` ${arg}`))) found.push(`${program} ${args.join(' ')}`);
+        // Variables `env` sets for the program it starts: its arguments before that program.
+        if (name === 'env') {
+          const command = args.findIndex((arg) => !arg.startsWith('-') && !arg.includes('='));
+          const settings = (command === -1 ? args : args.slice(0, command)).filter((arg) => arg.includes('='));
+          for (const assigned of settings.filter((each) => STARTUP.test(each))) found.push(`${program} set ${assigned}`);
+        }
         // An interpreter runs only a whole program the workflow file quotes, never a file or its input.
         if (INTERPRETERS.test(name) && runsOutside(name, args, programs)) found.push(`${program} ${args.join(' ')}`);
       }
-      // node runs only program text the workflow file holds, given inline, and loads nothing beside it.
+      // node runs only program text the workflow file writes literally, on its command line or as
+      // its input, and loads nothing beside it.
       for (const record of readFileSync(nodeLog, 'utf8').split('\x1e').filter(Boolean)) {
-        const args = record.split('\0').slice(0, -1);
+        // `printf '%s\0'` with no arguments still prints one empty field.
+        const args = record === '\0' ? [] : record.split('\0').slice(0, -1);
         const at = args.findIndex((arg) => /^(?:-[A-Za-z]*[ep]|--eval|--print)(?:=|$)/.test(arg));
         const program = at === -1 ? null : args[at].includes('=') ? args[at].slice(args[at].indexOf('=') + 1) : args[at + 1];
         const asks = args.length > 0 && args.every((arg) => /^(?:--version|-v|--help|-h)$/.test(arg));
         const loads = args.some((arg) => /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)/.test(arg));
-        if (asks) continue;
+        // Given no program and no script, node runs its input, which the input record judges.
+        const input = program === null && args.every((arg) => arg.startsWith('-'));
+        if (asks || input) continue;
         if (program === null || program === undefined || loads || !programs.has(program)) found.push(`node ${args.join(' ')}`);
+      }
+      for (const line of readFileSync(nodeInput, 'utf8').split('\x1e').filter(Boolean)) {
+        if (!programs.has(line)) found.push(`node ran its input ${line}`);
+      }
+      // Each file perl loaded as code that lies in the run's own directories: one the run wrote or
+      // fetched, not one of perl's own.
+      for (const line of readFileSync(perlRecord, 'utf8').split('\n').filter(Boolean)) {
+        const [cwd, path] = line.split('\0');
+        const loaded = resolvePath(cwd, path);
+        let real = loaded;
+        try { real = realpathSync(loaded); } catch { /* recorded as perl named it */ }
+        if (real.startsWith(`${realpathSync(runner)}/`) || loaded.startsWith(`${runner}/`)) found.push(`perl loaded ${loaded}`);
       }
       for (const line of readFileSync(nodeRecord, 'utf8').split('\n').filter(Boolean)) found.push(`node: ${line}`);
       const trace = (() => { try { return readFileSync(gitTrace, 'utf8'); } catch { return ''; } })();

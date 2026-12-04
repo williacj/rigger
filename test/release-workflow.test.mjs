@@ -216,7 +216,7 @@ test('across every outcome, the only branch a run moves on the forge is its own 
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, a run executes only the shell\'s own commands, the functions its steps define and the runner image\'s programs on inline text, and nothing a file or a download holds', () => {
+test('across every outcome, a run executes only the shell\'s own commands, its steps\' functions and the runner image\'s programs, gives each interpreter only a program the workflow file writes literally, and leaves no file a program could run', () => {
   for (const { name, runs } of everyOutcome()) {
     for (const run of runs) assert.deepEqual(run.foreign, [], name);
   }
@@ -224,10 +224,11 @@ test('across every outcome, a run executes only the shell\'s own commands, the f
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('a step whose image interpreter runs a whole inline program over a data file runs nothing foreign, and one whose interpreter runs a program from a file does', () => {
+test('an image interpreter a step gives a literal program over a data file runs nothing outside the workflow, and one given a program from a file or from expanded text does', () => {
   // Commands run ahead of the decide step's own, in a directory of their own.
   const data = 'dir="${RUNNER_TEMP}/variant"\nmkdir -p "${dir}"\nprintf \'%s\\n\' sample > "${dir}/report-data"\n';
   const withLines = (lines) => ({ before: `${data}${lines.replace(/^ {10}/gm, '')}` });
+  const wrong = [];
   // The program is the workflow's own inline text; the file it is given is what it reads.
   for (const lines of [
     '          awk \'{print}\' "${dir}/report-data" > /dev/null\n',
@@ -239,13 +240,24 @@ test('a step whose image interpreter runs a whole inline program over a data fil
     // A directory to find modules in, which loads none, and words after Python's program, which are its arguments.
     '          perl -I"${dir}" -ne \'print\' "${dir}/report-data" > /dev/null\n',
     '          python3 -c \'pass\' -m report-data\n',
+    // The same literal programs in double quotes, with nothing in them to expand, and a heredoc.
+    '          perl -pe "s/[^A-Za-z0-9]/-/g" "${dir}/report-data" > /dev/null\n',
+    '          awk "{print}" "${dir}/report-data" > /dev/null\n',
+    '          node -e "process.stdout.write(String(1))" > /dev/null\n',
+    "          node <<'EOF' > /dev/null\n          process.stdout.write(String(1));\n          EOF\n",
+    // Text that names a startup variable without setting it.
+    '          echo "node runs with NODE_OPTIONS=${NODE_OPTIONS:-}" > /dev/null\n          echo "ENV=production" > /dev/null\n',
+    // A do-block and a string holding `no`, beside a directory to find modules in; a mode before a name ending in a pipe.
+    '          perl -I"${dir}" -ne \'do { print } if 1\' "${dir}/report-data" > /dev/null\n',
+    '          perl -I"${dir}" -ne \'print "no match\\n"\' "${dir}/report-data" > /dev/null\n',
+    '          printf \'%s\\n\' sample > "${dir}/x|"\n          perl -ne \'print\' "<${dir}/x|" > /dev/null\n',
   ]) {
     const world = standardWorld();
     const run = runRelease(world, withLines(lines));
-    assert.equal(run.failed, false, run.log);
-    assert.deepEqual(run.foreign, [], lines);
+    if (run.failed || run.foreign.length > 0) wrong.push({ lines, failed: run.failed, foreign: run.foreign, log: run.failed ? run.log.slice(-400) : '' });
   }
-  // The program is a file the run wrote.
+  // The program is a file the run wrote, or text the workflow does not write literally.
+  const missed = [];
   for (const [lines, program] of [
     ['          printf \'{print}\\n\' > "${dir}/report.awk"\n          awk -f "${dir}/report.awk" "${dir}/report-data" > /dev/null\n', /awk -f .*report\.awk/],
     ['          printf \'print;\\n\' > "${dir}/report.pl"\n          perl "${dir}/report.pl" "${dir}/report-data" > /dev/null\n', /perl .*report\.pl/],
@@ -259,7 +271,16 @@ test('a step whose image interpreter runs a whole inline program over a data fil
     // A Python option that loads compiled modules from a directory the run names.
     ['          python3 -X pycache_prefix="${dir}" -c \'pass\'\n', /python3 -X pycache_prefix=.* -c pass/],
     // A directory to find modules in, beside a program that loads one: perl loads the run's own copy.
-    ['          printf \'print "loaded\\n"; 1;\\n\' > "${dir}/strict.pm"\n          perl -I"${dir}" -e \'use strict; print 1\'\n', /perl -I.* -e use strict; print 1/],
+    ['          printf \'print "loaded\\n"; 1;\\n\' > "${dir}/strict.pm"\n          perl -I"${dir}" -e \'use strict; print 1\'\n', /perl -I.* -e use strict; print 1|perl loaded .*strict\.pm/],
+    // A file perl's `do` runs, named by the program's argument.
+    ['          printf \'1;\\n\' > "${dir}/x.pl"\n          perl -e \'do $ARGV[0]\' "${dir}/x.pl"\n', /perl loaded .*x\.pl/],
+    // A program expanded from a variable, not written literally in the workflow.
+    ['          program=\'print\'\n          perl -ne "${program}" "${dir}/report-data" > /dev/null\n', /perl -ne print/],
+    ['          program=\'process.stdout.write("1")\'\n          node -e "${program}" > /dev/null\n', /node -e process\.stdout\.write\("1"\)/],
+    // A program node reads from a file the run wrote, through its input.
+    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/p.js"\n          node < "${dir}/p.js" > /dev/null\n', /node ran its input process\.stdout\.write\("1"\)/],
+    // A startup variable set for the command it prefixes.
+    ['          NODE_OPTIONS=--no-warnings node -e \'process.stdout.write("")\'\n', /set .*NODE_OPTIONS=/],
     // A second program attached to its flag, beside the workflow's own.
     ['          perl -ne \'print\' \'-e;print 1\' "${dir}/report-data" > /dev/null\n', /perl -ne print -e;print 1/],
     // A startup file in the run's home directory, which a shell runs before any inline program.
@@ -269,8 +290,9 @@ test('a step whose image interpreter runs a whole inline program over a data fil
   ]) {
     const world = standardWorld();
     const run = runRelease(world, withLines(lines));
-    assert.ok(run.foreign.some((entry) => program.test(entry)), `${lines}\n${JSON.stringify(run.foreign)}`);
+    if (!run.foreign.some((entry) => program.test(entry))) missed.push({ lines, foreign: run.foreign });
   }
+  assert.deepEqual({ wrong, missed }, { wrong: [], missed: [] }, 'wrong: each runs only a literal program over data; missed: each runs code the workflow does not write literally');
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.

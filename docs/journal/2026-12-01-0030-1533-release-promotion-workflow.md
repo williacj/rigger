@@ -247,7 +247,8 @@ How each fact is observed:
   - through the `node` recorder.
 
   An interpreter (a shell, `python`, `perl`, `awk` and the like), and `node`, may run only an inline
-  program the workflow file holds as a whole single-quoted word, read as bash reads its quotes.
+  program the workflow file writes literally: a whole shell word, however it is quoted, or a
+  here-document's body, with nothing in it to expand.
   Each interpreter's command line is read strictly, as its manual describes it:
   - only options listed for that interpreter as running nothing are passed over, with the values
     they take, attached or in the next argument;
@@ -467,3 +468,24 @@ Round 9 fixed round 8's two test findings, each with its siblings:
   one; a mode or `-` reads or writes a file. The words that mark a program loading modules beside
   `-I` were narrowed the same way, to `use`, `no` or `require` before a name, and `do` before a
   file.
+
+Round 9's independent attack then found three more of the same class: the oracle refused harmless
+forms because it guessed from text what a program would do. That was the third round to find
+this class, so the guesses were removed rather than patched:
+- **Literal programs.** A program counts as the workflow's own when the workflow writes it
+  literally, in any quoting or as a here-document's body. node's program read from its input is
+  recorded by node itself and judged the same way. A program expanded from a variable is not literal.
+- **Startup variables.** Only a real assignment counts: the words before a command, an argument
+  to `export` and its kind, or one `env` sets. Text such as `echo "ENV=production"` does not.
+- **What perl loads.** perl now records, as it ends, every file it loaded as code, through a
+  module the harness loads with `PERL5OPT`. A file loaded from the run's own directories counts,
+  whatever the program's text looks like. This replaces the reading of `use`, `no` and `do` in the
+  program's text. Perl's operands follow its two-argument `open`: a leading `|`, or a trailing `|`
+  after no mode, runs a command; `<x|` reads the file `x|`.
+
+The command test's title now says what it checks. It checks that the run executes only the
+shell's own commands, its steps' functions and the image's programs, gives each interpreter only
+a program the workflow writes literally, and leaves no file a program could run. What an
+inline program does with its data, such as `perl -e 'print <>'` over an operand ending in a pipe,
+or Python's `runpy` running a file it names, is left to reading the workflow file, which is the
+evidence the acceptance names for it.
