@@ -216,7 +216,7 @@ test('across every outcome, the only branch a run moves on the forge is its own 
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, a run executes only the shell\'s own commands, its steps\' functions and the runner image\'s programs, gives each interpreter only a program the workflow file writes literally, and leaves no file a program could run', () => {
+test('across every outcome, a run executes only the shell\'s own commands, its steps\' functions and the runner image\'s programs; gives each interpreter only a program the workflow file writes literally on its command line, or as node\'s recorded input; sets no startup variable; has perl report loading no file from the run\'s directories; and leaves no executable file and no file in its home directory outside its caches', () => {
   for (const { name, runs } of everyOutcome()) {
     for (const run of runs) assert.deepEqual(run.foreign, [], name);
   }
@@ -224,7 +224,7 @@ test('across every outcome, a run executes only the shell\'s own commands, its s
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('an image interpreter a step gives a literal program over a data file runs nothing outside the workflow, and one given a program from a file or from expanded text does', () => {
+test('an interpreter a step gives a program the workflow writes literally, over a data file, runs nothing outside it, and one given a program from a file, a variable, a loading option, a startup variable or an unrecorded input does', () => {
   // Commands run ahead of the decide step's own, in a directory of their own.
   const data = 'dir="${RUNNER_TEMP}/variant"\nmkdir -p "${dir}"\nprintf \'%s\\n\' sample > "${dir}/report-data"\n';
   const withLines = (lines) => ({ before: `${data}${lines.replace(/^ {10}/gm, '')}` });
@@ -251,6 +251,10 @@ test('an image interpreter a step gives a literal program over a data file runs 
     '          perl -I"${dir}" -ne \'do { print } if 1\' "${dir}/report-data" > /dev/null\n',
     '          perl -I"${dir}" -ne \'print "no match\\n"\' "${dir}/report-data" > /dev/null\n',
     '          printf \'%s\\n\' sample > "${dir}/x|"\n          perl -ne \'print\' "<${dir}/x|" > /dev/null\n',
+    // A here-string, ANSI-C quoting, and arithmetic before a literal program, which must not read as a here-document.
+    "          node <<< 'process.stdout.write(String(1))' > /dev/null\n",
+    "          perl -ne $'print' \"${dir}/report-data\" > /dev/null\n",
+    "          (( flags = 1 << 2 ))\n          awk '{print}' \"${dir}/report-data\" > /dev/null\n",
   ]) {
     const world = standardWorld();
     const run = runRelease(world, withLines(lines));
@@ -277,8 +281,20 @@ test('an image interpreter a step gives a literal program over a data file runs 
     // A program expanded from a variable, not written literally in the workflow.
     ['          program=\'print\'\n          perl -ne "${program}" "${dir}/report-data" > /dev/null\n', /perl -ne print/],
     ['          program=\'process.stdout.write("1")\'\n          node -e "${program}" > /dev/null\n', /node -e process\.stdout\.write\("1"\)/],
+    // An interpreter other than node given its program as its input, which nothing records: even a
+    // literal here-document counts, as the claim covers only node's input.
+    ["          python3 - <<'EOF'\n          print(1)\n          EOF\n", /python3 -/],
     // A program node reads from a file the run wrote, through its input.
     ['          printf \'process.stdout.write("1")\\n\' > "${dir}/p.js"\n          node < "${dir}/p.js" > /dev/null\n', /node ran its input process\.stdout\.write\("1"\)/],
+    // A node given no program still has its options and its input judged.
+    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node --require="${dir}/x.js" < /dev/null\n', /node --require=/],
+    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/p.mjs"\n          node --input-type=module < "${dir}/p.mjs" > /dev/null\n', /node --input-type=module/],
+    // A startup variable `env` sets after removing another, and one exported after `printf -v` sets it.
+    ['          env -u HOME BASH_ENV=/dev/null true\n', /set BASH_ENV=/],
+    ['          printf -v BASH_ENV \'%s\' /dev/null\n          export BASH_ENV\n', /set BASH_ENV/],
+    // perl under taint mode, which ignores PERL5OPT, and perl run by its path.
+    ['          printf \'print "loaded\\n"; 1;\\n\' > "${dir}/strict.pm"\n          perl -T -I"${dir}" -e \'use strict; print 1\'\n', /perl -T/],
+    ['          printf \'print "loaded\\n"; 1;\\n\' > "${dir}/strict.pm"\n          /usr/bin/perl -I"${dir}" -e \'use strict; print 1\'\n', /perl loaded .*strict\.pm/],
     // A startup variable set for the command it prefixes.
     ['          NODE_OPTIONS=--no-warnings node -e \'process.stdout.write("")\'\n', /set .*NODE_OPTIONS=/],
     // A second program attached to its flag, beside the workflow's own.

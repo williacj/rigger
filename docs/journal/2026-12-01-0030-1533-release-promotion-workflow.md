@@ -489,3 +489,32 @@ a program the workflow writes literally, and leaves no file a program could run.
 inline program does with its data, such as `perl -e 'print <>'` over an operand ending in a pipe,
 or Python's `runpy` running a file it names, is left to reading the workflow file, which is the
 evidence the acceptance names for it.
+
+The last pass before the judges re-attacked that change. Where a fact could not be observed
+soundly and cheaply, the claim was narrowed rather than another mechanism added:
+- **Narrowed.**
+  - The command test's title now names each thing it checks:
+    - only the shell's own commands, its steps' functions and the image's programs run;
+    - each interpreter gets only a program the workflow writes literally, on its command line or
+      as node's recorded input;
+    - no startup variable is set;
+    - perl reports loading no file from the run's directories;
+    - no executable file is left, and no file in the home directory outside its caches.
+  - A program given as input to any interpreter but node, even a literal here-document, counts as
+    outside code. Nothing records that input, and the claim covers only node's.
+  - A program held in a step's `env:` and used as `node -e "${VAR}"` reaches node through
+    expansion, so it counts as outside code. The rule is that a program is the workflow's own only
+    where the run text itself writes it literally.
+- **Fixed.**
+  - A node given no program now has every option judged; only a node given nothing at all runs
+    its recorded input, and a node that ran an input without recording it counts.
+  - Literal words now include a here-string's word, which bash ends with a line feed, and ANSI-C
+    quoting with plain escapes. Arithmetic, `(( ))` and `$(( ))`, is passed over whole, so its `<<` is
+    never read as a here-document.
+  - `env`'s options that take a value are skipped before its assignments. An exported startup
+    variable counts whether or not `export` gives it a value.
+  - perl's recorder now reaches every perl through the step's environment, by name or by path, and
+    taint mode, which ignores that environment, counts as running code.
+- **Not claimed.** perl's report is what `%INC` holds as perl ends. A program that removes entries
+  from `%INC`, or changes directory before loading a file by a relative path, can hide a load from
+  it.

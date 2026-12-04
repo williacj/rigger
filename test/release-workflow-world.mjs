@@ -91,7 +91,11 @@ function assignmentsOf(record) {
   const assignment = (word) => /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(word);
   const at = words.findIndex((word) => !assignment(word));
   const before = at === -1 ? words : words.slice(0, at);
-  const assigning = at !== -1 && /^(?:export|declare|typeset|readonly|local)$/.test(words[at]) ? words.slice(at + 1).filter(assignment) : [];
+  // A name `export` and its kind make visible to the programs the shell starts, given a value or
+  // not: a value set otherwise, as by `printf -v`, reaches them once exported.
+  const assigning = at !== -1 && /^(?:export|declare|typeset|readonly|local)$/.test(words[at])
+    ? words.slice(at + 1).filter((word) => !word.startsWith('-')).map((word) => (assignment(word) ? word : `${word}=`))
+    : [];
   return [...before, ...assigning];
 }
 
@@ -126,15 +130,31 @@ function literals(text) {
     let word = null;
     let plain = true;
     let depth = 0;
-    const end = () => { if (word !== null && plain) found.push(word); word = null; plain = true; };
+    let hereString = false;
+    // A here-string's word reaches its command with a line feed after it.
+    const end = () => {
+      if (word !== null && plain) found.push(...(hereString ? [word, `${word}\n`] : [word]));
+      if (word !== null) hereString = false;
+      word = null;
+      plain = true;
+    };
+    // Arithmetic, `(( ))` or `$(( ))`, holds no program and no here-document: passed over whole.
+    const arithmetic = () => {
+      let open = 0;
+      while (at < text.length) {
+        if (text[at] === '(') open += 1;
+        if (text[at] === ')') { open -= 1; if (open === 0) { at += 1; return; } }
+        at += 1;
+      }
+    };
     const add = (part, literal = true) => { word = (word ?? '') + part; if (!literal) plain = false; };
     while (at < text.length) {
       const c = text[at];
       if (c === '\n') { end(); at += 1; bodies(); continue; }
       if (/[ \t;&|<>()]/.test(c)) {
         end();
-        // A here-string, `<<<`, feeds its word, read as any other.
-        if (text.startsWith('<<<', at)) { at += 3; continue; }
+        if (text.startsWith('<<<', at)) { at += 3; hereString = true; continue; }
+        if (c === '(' && text[at + 1] === '(') { arithmetic(); continue; }
         if (text.startsWith('<<', at)) {
           at += 2;
           const tabs = text[at] === '-';
@@ -167,6 +187,7 @@ function literals(text) {
         let literal = true;
         while (at < text.length && text[at] !== '"') {
           if (text[at] === '\\' && /[$`"\\\n]/.test(text[at + 1] ?? '')) { if (text[at + 1] !== '\n') part += text[at + 1]; at += 2; continue; }
+          if (text.startsWith('$((', at)) { literal = false; at += 1; arithmetic(); continue; }
           if (text.startsWith('$(', at)) { literal = false; at += 2; commands(true); continue; }
           if (text[at] === '`') { literal = false; const close = text.indexOf('`', at + 1); at = close === -1 ? text.length : close + 1; continue; }
           if (text[at] === '$' && /[A-Za-z_{0-9@*#?$!-]/.test(text[at + 1] ?? '')) literal = false;
@@ -178,6 +199,23 @@ function literals(text) {
       } else if (c === '\\') {
         if (text[at + 1] !== '\n') add(text[at + 1] ?? '');
         at += 2;
+      } else if (text.startsWith('$((', at)) {
+        add('', false);
+        at += 1;
+        arithmetic();
+      } else if (text.startsWith("$'", at)) {
+        // ANSI-C quoting: literal where its escapes are the plain ones.
+        const close = /^\$'((?:\\.|[^'\\])*)'/.exec(text.slice(at));
+        if (!close) { at = text.length; break; }
+        const plainEscapes = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+        let literal = true;
+        const value = close[1].replace(/\\(.)/g, (_, escaped) => {
+          if (escaped in plainEscapes) return plainEscapes[escaped];
+          literal = false;
+          return '';
+        });
+        add(value, literal);
+        at += close[0].length;
       } else if (text.startsWith('$(', at)) {
         add('', false);
         at += 2;
@@ -235,7 +273,7 @@ const COMMAND_LINES = [
     },
   },
   {
-    names: /^perl[\d.]*$/, inline: 'eE', flags: 'nplawsTtWX', values: '', long: [], longValues: [],
+    names: /^perl[\d.]*$/, inline: 'eE', flags: 'nplawsWX', values: '', long: [], longValues: [],
     // `-l` takes octal digits; `-0` octal digits, or `x` and hexadecimal digits to the cluster's end.
     attached: { I: 'either', F: 'only', i: 'only', l: 'digits', 0: 'digits' },
     digits: { l: /^[0-7]*/, 0: /^(?:x[0-9A-Fa-f]+$|[0-7]*)/ },
@@ -369,10 +407,7 @@ function systemMirror() {
       // Each process records into a file of its own, so records of processes running at once never
       // interleave. The harness's own stand-ins keep their own commands out of the trace a step's bash
       // exports, and turn it back on for the program they run, so its children are traced too.
-      // perl also loads a recorder of the files it loads as code, through the variable perl reads
-      // its options from.
-      const perl = /^perl[\d.]*$/.test(name) ? `PERL5OPT="-I${PERL_RECORD} -mReleaseWorkflowPerlRecord\${PERL5OPT:+ $PERL5OPT}"; export PERL5OPT\n` : '';
-      writeFileSync(join(directory, name), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' '${path}' "$@"; printf '\\036'; } >> "$RELEASE_EXEC_LOG/$$"\n${perl}[ -z "$traced" ] || set -x\nexec '${path}' "$@"\n`);
+      writeFileSync(join(directory, name), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' '${path}' "$@"; printf '\\036'; } >> "$RELEASE_EXEC_LOG/$$"\n[ -z "$traced" ] || set -x\nexec '${path}' "$@"\n`);
       chmodSync(join(directory, name), 0o755);
     }
   }
@@ -713,6 +748,9 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
           GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'release', GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: REPOSITORY, GITHUB_REPOSITORY_OWNER: OWNER, GITHUB_REF: `refs/tags/${release.tag_name}`,
           GITHUB_SERVER_URL: `file://${join(world.root, 'forge')}`, GITHUB_API_URL: API,
+          // Every perl a step starts, by name or by path, loads a recorder of the files it loads as
+          // code, through the variable perl reads its options from; under taint mode it would not.
+          PERL5OPT: `-I${PERL_RECORD} -mReleaseWorkflowPerlRecord`,
           RELEASE_PERL_RECORD: perlRecord, RUNNER_TEMP: temp, GITHUB_OUTPUT: files.output, GITHUB_ENV: files.env, GITHUB_PATH: files.path,
           ...added.env,
           ...env,
@@ -845,8 +883,11 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         // Variables naming code an interpreter runs first, given through `env`.
         // Variables `env` sets for the program it starts: its arguments before that program.
         if (name === 'env') {
-          const command = args.findIndex((arg) => !arg.startsWith('-') && !arg.includes('='));
-          const settings = (command === -1 ? args : args.slice(0, command)).filter((arg) => arg.includes('='));
+          // After its options, some of which take the next argument, `env` reads assignments until its program.
+          let index = 0;
+          while (index < args.length && args[index].startsWith('-')) index += /^(?:-[uCPS]|--unset|--chdir|--split-string)$/.test(args[index]) ? 2 : 1;
+          const settings = [];
+          while (index < args.length && args[index].includes('=')) { settings.push(args[index]); index += 1; }
           for (const assigned of settings.filter((each) => STARTUP.test(each))) found.push(`${program} set ${assigned}`);
         }
         // An interpreter runs only a whole program the workflow file quotes, never a file or its input.
@@ -854,6 +895,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
       }
       // node runs only program text the workflow file writes literally, on its command line or as
       // its input, and loads nothing beside it.
+      let inputs = 0;
       for (const record of readFileSync(nodeLog, 'utf8').split('\x1e').filter(Boolean)) {
         // `printf '%s\0'` with no arguments still prints one empty field.
         const args = record === '\0' ? [] : record.split('\0').slice(0, -1);
@@ -861,14 +903,19 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         const program = at === -1 ? null : args[at].includes('=') ? args[at].slice(args[at].indexOf('=') + 1) : args[at + 1];
         const asks = args.length > 0 && args.every((arg) => /^(?:--version|-v|--help|-h)$/.test(arg));
         const loads = args.some((arg) => /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)/.test(arg));
-        // Given no program and no script, node runs its input, which the input record judges.
-        const input = program === null && args.every((arg) => arg.startsWith('-'));
-        if (asks || input) continue;
+        // Given no program and no script, node runs its input. Only a node given nothing at all does
+        // that here, so its input is the program node records; any option, such as one that preloads
+        // a file or reads the input as a module, which node records nothing of, counts.
+        if (asks) continue;
+        if (args.length === 0) { inputs += 1; continue; }
         if (program === null || program === undefined || loads || !programs.has(program)) found.push(`node ${args.join(' ')}`);
       }
-      for (const line of readFileSync(nodeInput, 'utf8').split('\x1e').filter(Boolean)) {
+      const read = readFileSync(nodeInput, 'utf8').split('\x1e').filter(Boolean);
+      for (const line of read) {
         if (!programs.has(line)) found.push(`node ran its input ${line}`);
       }
+      // A node that ran its input without recording it ran a program no test read.
+      if (read.length < inputs) found.push(`node ran ${inputs - read.length} input program(s) it did not record`);
       // Each file perl loaded as code that lies in the run's own directories: one the run wrote or
       // fetched, not one of perl's own.
       for (const line of readFileSync(perlRecord, 'utf8').split('\n').filter(Boolean)) {
