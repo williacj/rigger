@@ -224,8 +224,9 @@ How each fact is observed:
     before a command, a name `export` and its kind make visible, or a setting `env` makes.
 
   Each process writes its command line to a record of its own, so records never interleave.
-- **Inside `node`.** node is given no option that loads code before its program, such as
-  `--require` or `--import`. The recorder loaded before each program refuses and records each of
+- **Inside `node`.** node is given no option that loads code, such as `--require` or `--import`,
+  among its options. Those end at `--`, at `-` or at its script, and an option takes the next word
+  as its value as node's own option table says; the words after them are its program's arguments. The recorder loaded before each program refuses and records each of
   these, as measured by running each call under it at this card's head:
   - text evaluated as code: `eval`, direct or indirect; `vm`'s `Script`, `runInThisContext`,
     `runInNewContext`, `runInContext` and `compileFunction`; each function constructor, by its
@@ -509,3 +510,14 @@ command-line reading, the node program and input checks, the trap-action check a
 interpreter-path argument check were removed. What the command test keeps is what a run can be
 observed to do, listed above, and both test titles say exactly that. `literal-hex` is a case in the
 data test, and it passes.
+
+Round 10's judges found two test faults. The command test read every word node was given as a
+possible loading option, so a program's argument after `--`, such as
+`node -e '…' -- --require=report-data`, counted as one. node's options end at `--`, at `-` or at
+its first other word, and an option that takes a value takes the next word; the oracle now stops
+there, reading which options take a value from node's own option table. The data test holds the
+judges' two forms and the same words after `-` and after an operand, which were red before the
+fix, and a loading option after an option's value and after `-e`'s program, which must still be
+refused. The data test's title also claimed less than the command test refuses: a node program
+that evaluates text, starts a process or reaches the network is refused too. Its title now names
+each condition it checks, including what node's recorder sees.

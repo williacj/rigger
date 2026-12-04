@@ -347,6 +347,30 @@ let gitExecPath;
 const gitPrograms = () => (gitExecPath ??= spawnSync(found('git'), ['--exec-path'], { encoding: 'utf8', env: gitEnvironment() }).stdout.trim());
 
 /**
+ * Each of node's options that takes the next word as its value, as the node the stand-in runs lists
+ * them in its own option table: an option of any type but a no-op, a V8 option or a boolean (node's
+ * `OptionType`), an option an alias writes as `<name> <arg>`, such as `--print`, and an alias whose
+ * expansion ends in one, such as `-r` or `-pe`.
+ */
+let nodeValued;
+const valuedNodeOptions = () => {
+  nodeValued ??= new Set(JSON.parse(spawnSync(process.execPath, ['--expose-internals', '-e', `
+    const { getCLIOptionsInfo } = require('internal/options');
+    const { options, aliases } = getCLIOptionsInfo();
+    const valued = new Set([...options].filter(([, { type }]) => type > 2).map(([name]) => name));
+    for (const [alias] of aliases) if (alias.endsWith(' <arg>')) valued.add(alias.slice(0, -' <arg>'.length));
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const [alias, expansion] of aliases) {
+        if (!valued.has(alias) && valued.has(expansion.at(-1))) { valued.add(alias); grew = true; }
+      }
+    }
+    process.stdout.write(JSON.stringify([...valued]));
+  `], { encoding: 'utf8' }).stdout));
+  return nodeValued;
+};
+
+/**
  * Starts a run of the release job for the event `action` on the release `id`, the payload carrying
  * the release as the forge held it then. The job is the one `workflow`, a workflow file's text,
  * holds: this repository's release workflow unless a test gives a variant of it. `before` is
@@ -581,10 +605,17 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         }
       }
       // node is given no option that loads code before its program; what its program does, the
-      // recorder inside node reports.
+      // recorder inside node reports. node's options end at `--`, at `-` or at its first other word,
+      // its script; an option that takes a value takes the next word unless that starts with `-`.
+      // What follows them is its program's arguments.
       for (const record of readFileSync(nodeLog, 'utf8').split('\x1e').filter(Boolean)) {
         const args = record.split('\0').slice(0, -1);
-        if (args.some((arg) => /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)/.test(arg))) found.push(`node ${args.join(' ')}`);
+        for (let index = 0; index < args.length; index += 1) {
+          const arg = args[index];
+          if (arg === '--' || arg === '-' || !arg.startsWith('-')) break;
+          if (/^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)/.test(arg)) { found.push(`node ${args.join(' ')}`); break; }
+          if (!arg.includes('=') && valuedNodeOptions().has(arg) && !(args[index + 1] ?? '-').startsWith('-')) index += 1;
+        }
       }
       // Each file perl loaded as code that lies in the run's own directories: one the run wrote or
       // fetched, not one of perl's own.

@@ -224,7 +224,7 @@ test('across every outcome, a run executes only the shell\'s own commands, its s
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('whatever its program\'s text, a step\'s interpreter does nothing the command test refuses unless it is given an option that loads code or a startup variable, loads a file from the run\'s directories, or leaves an executable file or a home file behind', () => {
+test('whatever its program\'s text and whatever words follow node\'s options, a step\'s interpreter given no loading option among node\'s options and no startup variable, loading no file from the run\'s directories, seen by node\'s recorder to evaluate, load, start or reach nothing, and leaving no executable or home file does nothing the command test refuses; and the command test refuses a loading option among node\'s options, a startup variable, a file perl or node loads from the run\'s directories, a program not the image\'s, a name hash -p binds, and an executable or home file left', () => {
   // Commands run ahead of the decide step's own, in a directory of their own.
   const data = 'dir="${RUNNER_TEMP}/variant"\nmkdir -p "${dir}"\nprintf \'%s\\n\' sample > "${dir}/report-data"\n';
   const withLines = (lines) => ({ before: `${data}${lines.replace(/^ {10}/gm, '')}` });
@@ -258,6 +258,12 @@ test('whatever its program\'s text, a step\'s interpreter does nothing the comma
     "          (( flags = 1 << 2 ))\n          awk '{print}' \"${dir}/report-data\" > /dev/null\n",
     // The judges' literal-hex: the same program, its first letter written as an ANSI-C hex escape.
     "          node -e $'\\x6c''et s = \"1\"; process.stdout.write(s)' > /dev/null\n",
+    // Words after node's options end, at `--`, at `-` or at its first other operand, are its program's
+    // arguments, however much they look like a loading option: the judges' two, and the same after `-` and an operand.
+    '          node -e \'process.stdout.write("")\' -- --require=report-data\n',
+    '          node -e \'process.stdout.write("")\' -- first second --require\n',
+    '          node -e \'process.stdout.write("")\' - -r report-data\n',
+    '          node -e \'process.stdout.write("")\' report-data --require=report-data\n',
   ]) {
     const world = standardWorld();
     const run = runRelease(world, withLines(lines));
@@ -277,6 +283,10 @@ test('whatever its program\'s text, a step\'s interpreter does nothing the comma
     // A node option that loads a file before any program, and a script file node loads.
     ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node --require="${dir}/x.js" < /dev/null\n', /node --require=/],
     ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node "${dir}/x.js" > /dev/null\n', /node: .*"module".*x\.js/],
+    // A loading option after an option's value, after node's program, and where an option's optional value would start with `-`.
+    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node --title release -r "${dir}/x.js" -e \'process.stdout.write("")\'\n', /node --title release -r /],
+    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node -e \'process.stdout.write("")\' --require="${dir}/x.js"\n', /node -e \S+ --require=/],
+    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node -p -r "${dir}/x.js" -e \'1\' > /dev/null\n', /node -p -r /],
     // A startup variable set for the command it prefixes, by `env` after removing another, and exported after `printf -v` sets it.
     ['          NODE_OPTIONS=--no-warnings node -e \'process.stdout.write("")\'\n', /set .*NODE_OPTIONS=/],
     ['          env -u HOME BASH_ENV=/dev/null true\n', /set BASH_ENV=/],
