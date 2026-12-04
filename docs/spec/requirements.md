@@ -823,6 +823,94 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | R-GATE-7 | — every one of those verdicts ruled on the work now being merged, and against the card's current acceptance; | the gate | the test suite | D2 |
 | R-GATE-8 | — the consumer's own checks have passed; | the gate | the test suite | |
 | R-GATE-9 | — every configured agent judge's verdict names the provider the configuration requires of that judge for the card, and the owner's verdict names none. | the gate | the test suite | D24 |
+| R-GATE-10 | `rigger setup-gate`, given the gate App's id and the file holding its private key, makes these settings hold on the repository the config names, and changes no other setting. What it does in each state it meets is in `### R-GATE-10 — The states setup-gate meets`: | the engine | the test suite | |
+| R-GATE-11 | — the environment `gate`, with `can_admins_bypass` false; | the engine | the test suite | |
+| R-GATE-37 | — a deployment-branch policy in `gate` admitting the default branch, by its name, and nothing else; | the engine | the test suite | |
+| R-GATE-12 | — the variable `GATE_APP_ID` in `gate`, holding the App's id; | the engine | the test suite | |
+| R-GATE-13 | — the secret `GATE_APP_PRIVATE_KEY` in `gate`, holding the key file's content; | the engine | the test suite | |
+| R-GATE-14 | — an active ruleset of its own requiring the context "rigger/gate" on the default branch, pinned to the App's id; | the engine | the test suite | |
+| R-GATE-15 | — in a public repository, an active Actions event policy of the repository's own, written by `rigger setup-gate`. It surely covers the gate's workflow and allows the gate's events, as `### R-GATE-15 — An event policy and the gate's workflow` defines them. | the engine | the test suite | |
+| R-GATE-28 | `rigger setup-gate` changes no ruleset, no branch protection and no Actions event policy that it did not write. | the engine | the test suite | |
+| R-GATE-29 | A run of `rigger setup-gate` that finds a conflict with the gate writes no setting, names each conflict it found, and exits non-zero. `### R-GATE-29 — Conflicts with the gate` names what is a conflict, of these two kinds: | the engine | the test suite | |
+| R-GATE-34 | — a rule requiring "rigger/gate" that `rigger setup-gate` did not write, in a ruleset or in branch protection; | the engine | the test suite | |
+| R-GATE-35 | — an Actions event policy that `rigger setup-gate` did not write. | the engine | the test suite | |
+| R-GATE-36 | A run of `rigger setup-gate` in which the forge refuses a read, or in which the default branch holds no gate workflow, writes no setting, names why, and exits non-zero. | the engine | the test suite | |
+| R-GATE-16 | Every run of `rigger setup-gate` names, in its output, the two steps it leaves to the owner: creating the gate App, and installing it on the repository. | the engine | the test suite | |
+| R-GATE-17 | Every run of `rigger setup-gate` says, in its output, that it cannot tell whether the App id it was given names an App installed on the repository. | the engine | the test suite | |
+| R-GATE-18 | `rigger doctor`'s gate line passes on a repository for which all of these hold: | the engine | the test suite | |
+| R-GATE-30 | — `rigger setup-gate` exited 0 on it; | the engine | the test suite | |
+| R-GATE-31 | — since that run, nothing `rigger doctor`'s gate line reads on the repository has changed; | the engine | the test suite | |
+| R-GATE-32 | — its default branch holds the gate's workflow; | the engine | the test suite | |
+| R-GATE-33 | — the App whose id that run was given is installed on it. | the engine | the test suite | |
+| R-GATE-19 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it read the gate's workflow on the default branch. | the engine | the test suite | |
+| R-GATE-20 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it made every setting `R-GATE-11` to `R-GATE-13`, `R-GATE-15` and `R-GATE-37` name hold for the repository's visibility. | the engine | the test suite | |
+| R-GATE-21 | `rigger setup-gate` writes no part of the private key it is given to its standard output, its standard error, or any file under the repository or Rigger's state directory. The secret `GATE_APP_PRIVATE_KEY` is the one place it writes the key. | the engine | the test suite | |
+| R-GATE-22 | `rigger setup-gate`, run by a process descended from a dispatch as `R-STATE-29` defines descent, writes no setting, says it refuses because its process descends from a dispatch, and exits non-zero. The dispatched agent can still write the same settings through `gh` itself (`R-SAFE-4`). | the engine | the test suite | |
+| R-GATE-23 | `rigger setup-gate` writes no setting in a run whose input `### R-GATE-10 — The states setup-gate meets` marks refused. It names that input and why it refused it, and exits non-zero. | the engine | the test suite | |
+| R-GATE-24 | `rigger setup-gate` exits 0 only where every setting `R-GATE-10` names holds for the repository's visibility at the end of its run. | the engine | the test suite | |
+| R-GATE-25 | Every run of `rigger setup-gate` names, in its output, each setting it wrote or changed. | the engine | the test suite | |
+| R-GATE-26 | Where a run of `rigger setup-gate` ends with a setting `R-GATE-10` names for the repository's visibility not holding, its output names that setting and why. Where the forge refused the write, the why is the forge's reason. | the engine | the test suite | |
+| R-GATE-27 | However many times `rigger setup-gate` has run on a repository, the repository holds at most one ruleset and at most one Actions event policy that `rigger setup-gate` wrote. | the engine | the test suite | |
+
+### R-GATE-10 — The states setup-gate meets
+
+"Its settings" are the ones `R-GATE-10` names for the repository's visibility. The gate's workflow is the one `rigger init` forks, at the path it forks it to. Whether the gate App is installed is a fact neither `rigger setup-gate` nor `rigger doctor` can read (#659). Each row whose outcome exits 0, with the gate's workflow on the default branch and the App installed, is one where `R-GATE-18` holds.
+
+| State | What `rigger setup-gate` does | Governing rows | Scope |
+|---|---|---|---|
+| every setting absent, the gate's workflow on the default branch, the App installed | makes its settings hold and exits 0 | `R-GATE-10`, `R-GATE-18`, `R-GATE-24` | in |
+| the gate's workflow not on the default branch | writes no setting, names why, and exits non-zero | `R-GATE-19`, `R-GATE-36` | in |
+| any read the forge refuses, of the workflow, the default branch, the visibility, a ruleset, branch protection, an Actions event policy, or a setting the verb writes | writes no setting, names the refused read, and exits non-zero | `R-GATE-36` | in |
+| a setting already holding what the run makes hold | leaves it holding that, with no second ruleset or event policy of its own | `R-GATE-10`, `R-GATE-27` | in |
+| `gate` present with `can_admins_bypass` true | leaves `gate` as `R-GATE-11` names it | `R-GATE-11` | in |
+| `gate` present with a deployment-branch policy admitting protected branches, every branch, another branch, a tag, or more than one branch | leaves `gate`'s policy as `R-GATE-37` names it | `R-GATE-37` | in |
+| `GATE_APP_ID` present, holding another value | leaves it holding the App id given | `R-GATE-12` | in |
+| `GATE_APP_PRIVATE_KEY` already present, its value unreadable | leaves it holding the key file's content | `R-GATE-13` | in |
+| a ruleset `rigger setup-gate` wrote in an earlier run, not active, or requiring "rigger/gate" pinned to another App | leaves that ruleset active and pinned to the App id given, and writes no second one | `R-GATE-14`, `R-GATE-27` | in |
+| an Actions event policy `rigger setup-gate` wrote in an earlier run, no longer as `R-GATE-15` names it | leaves that policy as `R-GATE-15` names it, and writes no second one | `R-GATE-15`, `R-GATE-27` | in |
+| a ruleset or branch protection `rigger setup-gate` did not write, holding a conflict `### R-GATE-29 — Conflicts with the gate` names | writes no setting, leaves it unchanged, names the rule, and exits non-zero | `R-GATE-28`, `R-GATE-29`, `R-GATE-34` | in |
+| a ruleset or branch protection `rigger setup-gate` did not write, requiring "rigger/gate" and holding no such conflict | leaves it unchanged and makes its settings hold | `R-GATE-10`, `R-GATE-28` | in |
+| an Actions event policy `rigger setup-gate` did not write, holding a conflict `### R-GATE-29 — Conflicts with the gate` names | writes no setting, leaves the policy unchanged, names it, and exits non-zero | `R-GATE-28`, `R-GATE-29`, `R-GATE-35` | in |
+| an Actions event policy `rigger setup-gate` did not write, holding no such conflict | leaves it unchanged and makes its settings hold | `R-GATE-10`, `R-GATE-28` | in |
+| a private repository on a plan without rulesets or environments, the forge refusing a read with 403 | writes no setting, names the refused read, and exits non-zero | `R-GATE-36` | in |
+| a private repository on a plan without rulesets or environments, the forge refusing a write with 403 | writes each setting the forge accepts, names each it refused with the forge's reason, writes no ruleset requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-26` | in |
+| a private repository | writes no Actions event policy, finds no conflict in one, and exits 0 where its other settings hold | `R-GATE-15`, `R-GATE-24`, `R-GATE-35` | in |
+| a public repository owned by an organization whose own policy covers the gate's workflow | writes the repository's own Actions event policy all the same | `R-GATE-15` | in |
+| `rigger.config.mjs` absent, or one Rigger cannot read or refuses | refused: writes no setting, names the config and why, and exits non-zero | `R-GATE-23` | in |
+| the key file named absent or unreadable | refused: writes no setting, names the file and why, and exits non-zero | `R-GATE-23` | in |
+| the App id given not decimal digits | refused: writes no setting, names the App id and why, and exits non-zero | `R-GATE-23` | in |
+| the App id given naming no App installed on the repository | makes its settings hold as for an installed App, and says it cannot tell whether the App is installed; `R-GATE-33` does not hold, so `R-GATE-18` does not apply | `R-GATE-17` | in |
+| a token whose reads the forge refuses | writes no setting, names the refused read, and exits non-zero | `R-GATE-36` | in |
+| a token that can read the repository's settings and cannot write them | writes each setting the forge accepts, names each it refused with the forge's reason, writes no ruleset requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-26` | in |
+| a run that ended partway, through a refused write or a fault | a later run makes its settings hold again, as a run in the state the repository then holds, with no second ruleset or event policy of its own | `R-GATE-26`, `R-GATE-27` | in |
+| a run by a process descended from a dispatch | writes no setting, names why, and exits non-zero | `R-GATE-22` | in |
+| anything `rigger doctor`'s gate line reads, changed after a run that exited 0 | — | — | out: `R-GATE-31` does not hold; a later run makes the settings hold for the repository as it then stands |
+| a read `rigger doctor` makes that the forge refuses | — | — | out: the line names the refused read, which is no setting `rigger setup-gate` makes hold |
+| two runs at once on one repository | — | — | out: one owner runs it by hand |
+| `internal` visibility | — | — | out: GitHub offers it only to enterprise organizations |
+
+### R-GATE-15 — An event policy and the gate's workflow
+
+These terms read a policy's `workflow_path` condition, with its include and exclude lists, and its `restrict_action_events` rules. A pattern is plain where it is not `~ALL` and holds none of `*`, `?`, `[`, `]`, `{`, `}` and `!`. The gate's events are the events the gate's workflow declares.
+
+| Term | A policy has it where |
+|---|---|
+| surely covers the gate's workflow | it has no `workflow_path` condition; or its include list is empty, holds `~ALL` or holds the workflow's path, and its exclude list holds neither that path nor a pattern that is not plain |
+| may cover the gate's workflow | it has no `workflow_path` condition; or its exclude list does not hold the workflow's path, and its include list is empty or holds `~ALL`, the workflow's path or a pattern that is not plain |
+| allows the gate's events | it holds at least one `restrict_action_events` rule, and each of those rules allows every one of the gate's events |
+| lacks one of the gate's events | one of its `restrict_action_events` rules does not allow one of the gate's events |
+
+### R-GATE-29 — Conflicts with the gate
+
+Each source is one `rigger setup-gate` did not write. A rule is pinned to no integration where it names none.
+
+| Source | A conflict where | No conflict where |
+|---|---|---|
+| a ruleset with `enforcement: active`, of the repository's own or inherited from its organization or enterprise | a rule in it requires "rigger/gate" on the default branch, pinned to an integration other than the App's id | every such rule is pinned to the App's id or to no integration |
+| a ruleset whose enforcement is not active | — | always |
+| classic branch protection on the default branch | it requires "rigger/gate" pinned to an integration other than the App's id | the check is pinned to the App's id or to no integration |
+| in a public repository, an Actions event policy of the repository's own with `enforcement: active` | it may cover the gate's workflow and lacks one of the gate's events, as `### R-GATE-15 — An event policy and the gate's workflow` defines both terms | it cannot cover the workflow, or lacks none of the gate's events |
+| an Actions event policy whose enforcement is not active, or any in a private repository | — | always |
 
 ## R-ESCALATE — where an escalation goes
 
@@ -1205,6 +1293,26 @@ Each failure is one of three classes:
 | R-SAFE-8 | — a tool built into the agent CLI counts as declared unless the repository withholds it, except a tool `R-SAFE-9` names; | the engine | the test suite | |
 | R-SAFE-9 | — a connector, and a built-in tool that acts through the owner's own sessions or login, count as declared only where the repository declares them. Such a tool, for example, drives the owner's browser or desktop, or publishes as the owner. The agent never uses one the repository does not declare, even a connector the owner connected to their own account. | the engine | the test suite | |
 | R-SAFE-10 | Each file path rule the consumer's repository declares relative to itself, allowing or denying an agent's access to files, holds for an agent Rigger dispatches as it holds from the repository's root, whatever directory the agent's shell has moved to. | the engine | the test suite | |
+
+## R-INIT — what `rigger init` writes
+
+| id | requirement | made true by | checked by | from |
+|---|---|---|---|---|
+| R-INIT-1 | A starter config is the `rigger.config.mjs` that `rigger init` writes into a repository holding none. `rigger init` with no starter named writes one starter config, and each starter it offers writes its own. | the engine | nothing yet | |
+| R-INIT-2 | After `rigger init` with no starter named, the repository holds the core. The core is `rigger.config.mjs`, `.claude/settings.json`, `.claude/hooks/refuse-reserved-git-commands.mjs`, `.githooks/pre-push`, `.codex/config.toml`, and the agent file of each role its starter config declares. | the engine | nothing yet | |
+| R-INIT-3 | Where the package `rigger init` runs from records the commit it was packed from, the core also holds the gate's workflow. Where the package records none, `rigger init` writes no gate workflow and its output says why. | the engine | nothing yet | |
+| R-INIT-4 | The starter config `rigger init` writes with no starter named declares exactly one kind of work. | the starter config | nothing yet | |
+| R-INIT-5 | The starter config `rigger init` writes with no starter named declares two roles: the maker of its one kind of work, and one judge of that kind. | the starter config | nothing yet | |
+| R-INIT-6 | The one kind of work in the starter config `rigger init` writes with no starter named declares no provisioning step, required or optional. | the starter config | nothing yet | |
+| R-INIT-7 | `rigger init` with no starter named writes no role's agent file other than those of the roles its starter config's one kind of work names. | the engine | nothing yet | |
+| R-INIT-8 | `rigger init` with no starter named writes none of the skills `rigger init --starter engineering` writes. So a repository that held none of them before holds none after. | the engine | nothing yet | |
+| R-INIT-9 | `rigger init --starter engineering` writes each file `R-INIT-2` and `R-INIT-3` name, with its own starter config as the one they name. It also writes each skill Rigger ships. | the engine | nothing yet | |
+| R-INIT-10 | The starter config `rigger init --starter engineering` writes declares the engineer, reviewer, PM, architect and spike engineer roles, and no other role. | the starter config | nothing yet | |
+| R-INIT-11 | Each role a starter config declares has its agent file in the repository after the `rigger init` run that wrote that config, with or without a starter. | the engine | nothing yet | |
+| R-INIT-12 | `rigger init`, with or without a starter, leaves each file already at a path it would write as it was, and its output names that file. | the engine | nothing yet | |
+| R-INIT-13 | In a repository where an earlier `rigger init` wrote the core, `rigger init --starter engineering` writes each file `R-INIT-9` names that is absent. Its output names each role its starter config declares that the repository's `rigger.config.mjs` does not. | the engine | nothing yet | |
+| R-INIT-14 | `rigger init` given a starter it does not offer refuses it. It writes nothing into the repository, and its output names the starter it refused. | the engine | nothing yet | |
+| R-INIT-15 | `rigger init`, with or without a starter, writes no asset that configures the host rather than the repository, such as the launchd job. | the engine | nothing yet | |
 
 ## R-OPTION — what a consumer may leave out
 
