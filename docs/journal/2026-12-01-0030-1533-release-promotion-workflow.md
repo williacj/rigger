@@ -454,3 +454,16 @@ Round 8's independent attack found more of both classes, now fixed and each in i
   - csh's `-c` takes the next argument whatever it looks like.
   - pwsh's `-Command` takes every argument after it.
   - `PYTHONPYCACHEPREFIX`, `PYTHONWARNINGS` and `LUA_INIT` join the startup variables.
+
+Round 9 fixed round 8's two test findings, each with its siblings:
+- **Source text.** The label test required the workflow's text to hold `labels: ["type:promotion"]`
+  exactly once, so a workflow giving the card a second label failed it. It now reads only the
+  card the run opened, which must carry the label, and also runs a two-label variant. The data
+  test likewise required one line of the decide step's text to insert its commands after; the
+  runner now takes commands a test adds ahead of the first step, so no test names a line of the
+  workflow's text.
+- **Perl's open.** With `-n` or `-p`, every operand starting with a mode character counted as
+  running a command, so a data file named `+sample` did. Only a pipe, at the start or the end, runs
+  one; a mode or `-` reads or writes a file. The words that mark a program loading modules beside
+  `-I` were narrowed the same way, to `use`, `no` or `require` before a name, and `do` before a
+  file.

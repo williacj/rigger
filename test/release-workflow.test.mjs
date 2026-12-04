@@ -225,15 +225,15 @@ test('across every outcome, a run executes only the shell\'s own commands, the f
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('a step whose image interpreter runs a whole inline program over a data file runs nothing foreign, and one whose interpreter runs a program from a file does', () => {
-  const text = readFileSync(RELEASE_WORKFLOW, 'utf8');
-  const anchor = '          mkdir -p "${dir}"\n';
-  assert.equal(text.split(anchor).length, 2, 'the premise: the decide step makes its directory once');
-  const data = '          printf \'%s\\n\' sample > "${dir}/report-data"\n';
-  const withLines = (lines) => text.replace(anchor, `${anchor}${data}${lines}`);
+  // Commands run ahead of the decide step's own, in a directory of their own.
+  const data = 'dir="${RUNNER_TEMP}/variant"\nmkdir -p "${dir}"\nprintf \'%s\\n\' sample > "${dir}/report-data"\n';
+  const withLines = (lines) => ({ before: `${data}${lines.replace(/^ {10}/gm, '')}` });
   // The program is the workflow's own inline text; the file it is given is what it reads.
   for (const lines of [
     '          awk \'{print}\' "${dir}/report-data" > /dev/null\n',
     '          perl -ne \'print\' "${dir}/report-data" > /dev/null\n',
+    // A data file whose name starts with `+`, which perl's two-argument open reads as a name.
+    '          printf \'%s\\n\' sample > +sample\n          perl -ne \'print\' +sample > /dev/null\n',
     // A flag whose optional value is digits, before more flags in its cluster.
     '          perl -lne \'print\' "${dir}/report-data" > /dev/null\n',
     // A directory to find modules in, which loads none, and words after Python's program, which are its arguments.
@@ -241,7 +241,7 @@ test('a step whose image interpreter runs a whole inline program over a data fil
     '          python3 -c \'pass\' -m report-data\n',
   ]) {
     const world = standardWorld();
-    const run = runRelease(world, { workflow: withLines(lines) });
+    const run = runRelease(world, withLines(lines));
     assert.equal(run.failed, false, run.log);
     assert.deepEqual(run.foreign, [], lines);
   }
@@ -258,6 +258,8 @@ test('a step whose image interpreter runs a whole inline program over a data fil
     ['          perl -ne \'print\' \'echo piped|\'\n', /perl -ne print echo piped\|/],
     // A Python option that loads compiled modules from a directory the run names.
     ['          python3 -X pycache_prefix="${dir}" -c \'pass\'\n', /python3 -X pycache_prefix=.* -c pass/],
+    // A directory to find modules in, beside a program that loads one: perl loads the run's own copy.
+    ['          printf \'print "loaded\\n"; 1;\\n\' > "${dir}/strict.pm"\n          perl -I"${dir}" -e \'use strict; print 1\'\n', /perl -I.* -e use strict; print 1/],
     // A second program attached to its flag, beside the workflow's own.
     ['          perl -ne \'print\' \'-e;print 1\' "${dir}/report-data" > /dev/null\n', /perl -ne print -e;print 1/],
     // A startup file in the run's home directory, which a shell runs before any inline program.
@@ -266,7 +268,7 @@ test('a step whose image interpreter runs a whole inline program over a data fil
     ['          printf \'package report; 1;\\n\' > "${dir}/report.pm"\n          perl -I"${dir}" -Mreport -ne \'print\' "${dir}/report-data" > /dev/null\n', /perl -I.* -Mreport/],
   ]) {
     const world = standardWorld();
-    const run = runRelease(world, { workflow: withLines(lines) });
+    const run = runRelease(world, withLines(lines));
     assert.ok(run.foreign.some((entry) => program.test(entry)), `${lines}\n${JSON.stringify(run.foreign)}`);
   }
 });
@@ -400,17 +402,17 @@ test('a promotion\'s pull request changes no line but the pin lines it moves, an
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('a promotion\'s card carries the label type:promotion', () => {
-  // The label must be there; another beside it changes nothing the card is for.
+  // The workflow as it is, and, where its text names the label as a quoted string, the same
+  // workflow giving the card a second label beside it, which changes nothing the card is for.
   const text = readFileSync(RELEASE_WORKFLOW, 'utf8');
-  const label = 'labels: ["type:promotion"]';
-  assert.equal(text.split(label).length, 2, 'the premise: the card step names its label once');
-  for (const workflow of [text, text.replace(label, 'labels: ["type:promotion", "documentation"]')]) {
+  const variant = text.replace('"type:promotion"', '"type:promotion", "documentation"');
+  for (const workflow of new Set([text, variant])) {
     const world = standardWorld();
     const run = runRelease(world, { workflow });
     // The card the run opened, found by its title, not by its label.
     const cards = forgeState(world).issues.filter((issue) => issue.title.split(/\s+/).includes('v0.1.1'));
     assert.equal(cards.length, 1, run.log);
-    assert.ok(cards[0].labels.map((each) => each.name).includes('type:promotion'), JSON.stringify(cards[0].labels));
+    assert.ok(cards[0].labels.map((label) => label.name).includes('type:promotion'), JSON.stringify(cards[0].labels));
   }
 });
 

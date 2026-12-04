@@ -168,11 +168,12 @@ const COMMAND_LINES = [
     // `-l` takes octal digits; `-0` octal digits, or `x` and hexadecimal digits to the cluster's end.
     attached: { I: 'either', F: 'only', i: 'only', l: 'digits', 0: 'digits' },
     digits: { l: /^[0-7]*/, 0: /^(?:x[0-9A-Fa-f]+$|[0-7]*)/ },
-    // With `-n` or `-p`, perl opens each operand as its two-argument `open` does, so one that starts
-    // with a mode or a pipe, or ends with a pipe, runs a command.
-    magicOperands: /^\s*(?:[<>|+]|-\s*$)|\|\s*$/,
+    // With `-n` or `-p`, perl opens each operand as its two-argument `open` does. Only a pipe, at the
+    // start after any space or at the end, makes that open run a command; a mode such as `<` or
+    // `+<`, `-` for the input, or a name merely starting with `+` reads or writes a file.
+    commandOperands: /^\s*\||\|\s*$/,
     // A directory to find modules in changes nothing for a program that loads none.
-    loadsModules: /\b(?:use|require|do|no)\b/,
+    loadsModules: /\b(?:use|no|require)\s+[A-Za-z_]|\bdo\s*['"$({]/,
   },
   { names: /^ruby[\d.]*$/, inline: 'e', flags: 'nplaswv', values: '', attached: { E: 'either', C: 'either', W: 'digits' }, digits: { W: /^[0-2]?/ }, long: ['--disable-gems'], longValues: [], longPrefixes: ['--disable=', '--enable='] },
   { names: /^php[\d.]*$/, inline: 'r', flags: 'nq', values: '', long: [], longValues: [] },
@@ -265,7 +266,7 @@ function runsOutside(name, args, programs) {
     // Given no inline program, it runs its first operand as a script, or its input.
     if (texts.length === 0) return true;
     if (line.operandsRun && operands.length > 0) return true;
-    if (reads && line.magicOperands && operands.some((operand) => line.magicOperands.test(operand))) return true;
+    if (reads && line.commandOperands && operands.some((operand) => line.commandOperands.test(operand))) return true;
     if (includes && line.loadsModules && texts.some((text) => line.loadsModules.test(text ?? ''))) return true;
     return texts.some((text) => text === undefined || !programs.has(text));
   }
@@ -542,7 +543,9 @@ const gitPrograms = () => (gitExecPath ??= spawnSync(found('git'), ['--exec-path
 /**
  * Starts a run of the release job for the event `action` on the release `id`, the payload carrying
  * the release as the forge held it then. The job is the one `workflow`, a workflow file's text,
- * holds: this repository's release workflow unless a test gives a variant of it. Answers a run whose `step()` runs its next step as the
+ * holds: this repository's release workflow unless a test gives a variant of it. `before` is
+ * commands a test adds ahead of the first step's own, read as the workflow's own text, so a test
+ * can add commands without depending on what the step's text says. Answers a run whose `step()` runs its next step as the
  * runner would, and `finish()` the rest. Steps run under `bash --noprofile --norc -eo pipefail`,
  * the runner's spelling of `shell: bash`, with PATH holding the stand-ins for `curl`, `git` and `node`
  * and then every program the system directories supply, and with git reading no configuration but a runner's. Each step gets its own
@@ -553,7 +556,7 @@ const gitPrograms = () => (gitExecPath ??= spawnSync(found('git'), ['--exec-path
  * command line, every program git started (`GIT_TRACE`), and every value written to the env and
  * path files. The script each step runs is its `run:` text with that recording put before it.
  */
-export function startRun(world, { id = 1001, action = 'published', workflow: text = readFileSync(RELEASE_WORKFLOW, 'utf8') } = {}) {
+export function startRun(world, { id = 1001, action = 'published', workflow: text = readFileSync(RELEASE_WORKFLOW, 'utf8'), before = '' } = {}) {
   const workflow = parseWorkflow(text);
   const job = releaseJob(workflow);
   const runner = temporaryDirectory('rigger-release-runner-');
@@ -624,7 +627,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         `exec 2>>'${files.xtrace}'`, "PS4=$'\\x1f '",
         `trap "declare -F >> '${files.functions}'" EXIT`, 'set -x', 'export PS4 SHELLOPTS', '',
       ].join('\n');
-      writeFileSync(script, `${recording}${substitute(step.run, context)}`);
+      writeFileSync(script, `${recording}${next === 1 ? before : ''}${substitute(step.run, context)}`);
       const commands = readFileSync(gitLog, 'utf8').length;
       const path = [...added.path, bin, system.directory];
       const ran = spawnSync(found('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', script], {
@@ -706,7 +709,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
      */
     get foreign() {
       const found = [];
-      const inline = job.steps.map((step) => substitute(step.run ?? '', context));
+      const inline = [before, ...job.steps.map((step) => substitute(step.run ?? '', context))];
       const programs = new Set(inline.flatMap(quoted));
       const fromImage = (path) => {
         let real;
