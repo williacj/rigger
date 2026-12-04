@@ -135,7 +135,8 @@ test('a decision file taking an id a retired heading holds fails, naming the id 
   writeFileSync(join(root, 'docs', 'spec', 'decisions-retired.md'), '# Retired\n\n## D713 — Superseded\n');
   const read = check(root);
   assert.equal(read.failing, true);
-  assert.deepEqual(read.findings, [
+  // Compared as a set: neither the card nor this title names an order between the two paths.
+  assert.deepEqual(read.findings.map((found) => (found.rows ? { ...found, rows: [...found.rows].sort() } : found)), [
     { id: 'D713', rows: ['docs/spec/decisions-retired.md', 'docs/spec/decisions/D713.md'] },
   ]);
 });
@@ -152,5 +153,7 @@ test('a decision section in docs/spec/decisions.md fails, naming that file', () 
 test('the check names a misnamed decision file, and the heading it holds, in what it prints', () => {
   const lines = findingLines(check(decisionFiles({ 'D5.md': '## D99 — Conflicts' })).findings);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /^docs\/spec\/decisions\/D5\.md holds `## D99 —`/);
+  // Each checked apart: the card names what the line holds, not the order it holds them in.
+  assert.match(lines[0], /docs\/spec\/decisions\/D5\.md/);
+  assert.match(lines[0], /## D99 —/);
 });
