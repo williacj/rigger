@@ -577,7 +577,9 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
           if (word === 'exec' && rest.length === 0) continue;
           if (word === 'exec') [word, ...rest] = rest;
           // `hash -p` binds a name to any file, so what runs under that name is no longer what PATH finds.
-          if (word === 'hash' && rest.some((arg) => /^-\w*p/.test(arg))) { found.push(`${step.name}: ran hash ${rest.join(' ')}`); continue; }
+          // Its options end at `--`, at `-` or at its first name.
+          const ended = rest.findIndex((arg) => arg === '--' || arg === '-' || !arg.startsWith('-'));
+          if (word === 'hash' && rest.slice(0, ended === -1 ? rest.length : ended).some((arg) => /^-\w*p/.test(arg))) { found.push(`${step.name}: ran hash ${rest.join(' ')}`); continue; }
           // The shell's own words and the step's functions run no operand as a program; what a function
           // or `eval` runs is traced as its own command.
           if (shellWords().has(word) || own.has(word) || ['((', '[['].includes(word)) continue;

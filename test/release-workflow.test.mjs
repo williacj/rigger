@@ -264,6 +264,9 @@ test('whatever its program\'s text and whatever words follow node\'s options, a 
     '          node -e \'process.stdout.write("")\' -- first second --require\n',
     '          node -e \'process.stdout.write("")\' - -r report-data\n',
     '          node -e \'process.stdout.write("")\' report-data --require=report-data\n',
+    // The same for `hash`: a `-p` after its options end, at `--` or at a name, is a name it looks up, and binds nothing.
+    '          hash true -p 2> /dev/null || true\n',
+    '          hash -- -p 2> /dev/null || true\n',
   ]) {
     const world = standardWorld();
     const run = runRelease(world, withLines(lines));

@@ -518,6 +518,9 @@ its first other word, and an option that takes a value takes the next word; the 
 there, reading which options take a value from node's own option table. The data test holds the
 judges' two forms and the same words after `-` and after an operand, which were red before the
 fix, and a loading option after an option's value and after `-e`'s program, which must still be
-refused. The data test's title also claimed less than the command test refuses: a node program
-that evaluates text, starts a process or reaches the network is refused too. Its title now names
-each condition it checks, including what node's recorder sees.
+refused. A search of the oracle for the same fault found one more: `hash -p` was looked for in
+every word, so `hash true -p`, which looks up a name `-p` and binds nothing, counted. `hash`'s
+options now end the same way, and both forms are data-test cases. The data test's title also
+claimed less than the command test refuses: a node program that evaluates text, starts a process
+or reaches the network is refused too. Its title now names each condition it checks, including
+what node's recorder sees.
