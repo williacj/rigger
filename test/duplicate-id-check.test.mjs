@@ -131,12 +131,12 @@ test('a decision file whose heading names another live id fails, naming the file
 
 test('a decision file taking an id a retired heading holds fails, naming the id and both paths', () => {
   // A superseded decision keeps its id by its heading in the retired register, and holds no file.
-  const root = decisionFiles({ 'D4.md': '## D4 — x', 'D5.md': '## D5 — Conflicts' });
-  writeFileSync(join(root, 'docs', 'spec', 'decisions-retired.md'), '# Retired\n\n## D4 — v0 defers roles\n');
+  const root = decisionFiles({ 'D713.md': '## D713 — x', 'D5.md': '## D5 — Conflicts' });
+  writeFileSync(join(root, 'docs', 'spec', 'decisions-retired.md'), '# Retired\n\n## D713 — Superseded\n');
   const read = check(root);
   assert.equal(read.failing, true);
   assert.deepEqual(read.findings, [
-    { id: 'D4', rows: ['docs/spec/decisions-retired.md', 'docs/spec/decisions/D4.md'] },
+    { id: 'D713', rows: ['docs/spec/decisions-retired.md', 'docs/spec/decisions/D713.md'] },
   ]);
 });
 
