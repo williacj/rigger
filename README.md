@@ -220,7 +220,7 @@ the ordinary test suite; engine installation and supported engine hosts are sepa
 > order.
 
 ```bash
-npx @williacj/rigger init          # write a starter config, fork the role templates
+npx @williacj/rigger init          # write the core by default: a starter config with one example kind of work, its maker and judge, the agent settings, the hooks and the gate workflow; `init --starter engineering` adds the engineering roles and skills, with a config declaring them in place of the example
 npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
 npx @williacj/rigger setup-board   # create the board columns, fields, and labels
 npx @williacj/rigger plan          # show what the next run would pull, and what it refuses, though no sign that would stop that run
@@ -311,9 +311,12 @@ Almost every feature is optional. A project with a dozen roles and binding decis
 the full set. A project with one command that checks its work runs the minimum, and an absent
 block is a tested state, not a degraded one. The exception is acceptance: no card is admitted
 without one. Role
-prompts, the review skill, the default-branch push hook, and the gate workflow are forked into
-your repository by `rigger init` and are yours from then on. Rigger ships them as templates and
-never reads them at runtime from the package.
+prompts, the default-branch push hook, and the gate workflow are forked into your repository by
+`rigger init` and are yours from then on. With no starter named, it forks the core, whose one
+example kind of work has a maker and a judge and provisions nothing.
+`rigger init --starter engineering` forks the roles and skills Rigger uses to build itself in the
+example's place. Rigger ships each as a template and never reads them at runtime from the
+package.
 
 ## Support
 

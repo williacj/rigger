@@ -936,7 +936,7 @@ test('invalid CLOSED fields cannot reach decisions or removal claims after earli
   for (const { field, token } of invalidClosedFields()) for (const page of [0, 1, 2]) for (const ordering of ['same snapshot', 'completed pull']) {
     const named = `${ordering}: ${field}=${token ?? 'omitted'}, page ${page + 1}`;
     const cards = [214, 215].map((number) => ({ number, title: 'Add a verb', body: '## Acceptance\n\n- The verb prints its help.\n', labels: ['type:change'], column: COLUMNS.owner }));
-    const settings = { ...rigger, board: { ...rigger.board, columns: COLUMNS } };
+    const settings = { ...rigger, concurrency: 3, board: { ...rigger.board, columns: COLUMNS } };
     const good = repositoryForge({ branches: branchPage([]), 'pull requests': pulls({ number: 733, state: 'CLOSED', head: 'a'.repeat(40) }) });
     const bad = repositoryForge({ 'pull requests': { paged: closedFieldPages(field, token, page) } });
     let invalid = false;

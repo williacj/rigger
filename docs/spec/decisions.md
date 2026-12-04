@@ -9,7 +9,7 @@ decision proposed and not yet ratified lives in its pull request, never here.
 reasoning.
 
 The owner ratifies a proposed decision by writing a sound owner marker on its pull request, and
-the entry binds from that pull request's merge (`D35` rule 4). A proposal is therefore written as
+the entry binds from that pull request's merge (`D37` rule 4). A proposal is therefore written as
 it will read once ratified, and the pull request body is what says it is a proposal.
 
 Rigger allocates its own `D#` numbers here. One id names one decision. An id is never reused, and
@@ -73,8 +73,11 @@ reused.
 | D30 | Until the conversion closes, two lists exempt files from D29's bounds | Ratified. Amended in #1140. |
 | D31 | macOS CI runs on hosted runners unless the owner selects the Mac mini | Ratified |
 | D34 | A release tags the commit its milestone's exit run tested | Ratified |
-| D35 | The owner's marker guards the binding documents and its own enforcer | Ratified. Amended in #1534. |
+| D35 | The owner's marker guards the binding documents and its own enforcer | Superseded by D37 |
 | D36 | After v0, a published release promotes the engine | Ratified |
+| D37 | The owner's marker guards the binding documents and its enforcer, which no maker changes | Ratified |
+| D38 | A repository chooses whether its config is read live or at a pinned commit | Ratified |
+| D39 | On Linux and WSL2, an experimental systemd user unit restarts the engine | Ratified |
 
 ## D1 — Redo over resume
 
@@ -960,7 +963,7 @@ The owner ruled rule 2 in U1 Q1 on #740, and rule 1's exception in U4.7 on #740.
 
 | Deferred | Returns when |
 |---|---|
-| A dedicated OS user, and a credential separate from the owner's, for the job. Under rule 1 the job runs as the owner's own user, with the owner's sign-ins. | `D35` rule 2 is reversed. |
+| A dedicated OS user, and a credential separate from the owner's, for the job. Under rule 1 the job runs as the owner's own user, with the owner's sign-ins. | `D37` rule 2 is reversed. |
 
 ### Notes
 
@@ -971,7 +974,7 @@ ruled the deferred row in U1 Q8 on #740, and that "across a reboot" means the ow
 in U1 Q5.
 
 Rule 1 keeps the job on the owner's account, the account Rigger's sessions already act through
-(`D35` rule 3). Under a LaunchAgent with `PATH` set, `gh`, `claude` and `codex` each reported the
+(`D37` rule 3). Under a LaunchAgent with `PATH` set, `gh`, `claude` and `codex` each reported the
 owner signed in (Q-g to Q-i). A daemon runs outside the owner's login, so it would need a user and
 sign-ins of its own, which the deferred row defers. That is a judgment: the spike ran no daemon,
 because Q-p was out of its scope.
@@ -1052,7 +1055,7 @@ The split follows a line the code already draws. L0 owns the process model (`ARC
 
 Rule 2 admits `git` and `tar`, because each answers one input the same way under any load. That is a judgment, not a measurement. Git is also the authority on the repository facts Rigger reads (`D16` rule 1), and a fake git would be a copy of that authority that nothing ties back. Rule 3's restricted `PATH` keeps a hook from running a suite inside a deterministic test, as `test/command-gate-hook.test.mjs` does at `96a4caf`. Its isolated configuration keeps a host's own helpers, such as a credential helper named by absolute path, out of the tier's answers. Rule 3's runner sees only what the test file's own process does through `node:child_process` and its signals. A hook or helper a test itself configures by absolute path still runs. So does a process started by a child of the test's process, or through `worker_threads`, `node:cluster` or `process.binding`, and so does a helper module under `test/` that `node --test` runs as a file of its own. The bounds still bind those routes, and the judges read for them.
 
-Rule 7 follows the staged CI policy approved in #921 and ratified through #906. Its required aggregate checks current-source evidence; a deferred broad profile is not host success. A card's own proof obligations remain independently binding. Rule 8 gives a red default branch an owner and adds no merge bar. Who may merge once checks are green stays `D35` rule 5's. A Self-hosting fix is never dispatched by the engine (`D35` rule 5), so priority orders only its dispatch by hand.
+Rule 7 follows the staged CI policy approved in #921 and ratified through #906. Its required aggregate checks current-source evidence; a deferred broad profile is not host success. A card's own proof obligations remain independently binding. Rule 8 gives a red default branch an owner and adds no merge bar. Who may merge once checks are green stays `D37` rule 5's. No maker is dispatched for a fix to a path needing the owner's marker (`D37` rule 5), so priority orders only that fix's dispatch by hand.
 
 Rule 9 promises only what a test can tie. A scripted fault, such as `EPERM` or a read that times out, cannot be asked of the real operating system on demand. Nor can an interleaving, such as a group still non-empty at the census after its kill. An in-process stand-in's answer is a copy rule 9 does not tie. It copies what the fake `gh` and the stand-in agent answered as processes before the split, and no rule tied those to the real programs either.
 
@@ -1128,7 +1131,7 @@ One observation would reverse it: across a milestone, no entry leaves either lis
    selecting that runner.
 5. A job from a same-repository branch runs as the owner's user, with the owner's sign-ins, on the
    self-hosted runner. Rigger accepts that, because only the owner and the owner's agents write
-   branches here, and agents already hold the owner's token (`D35` rule 3).
+   branches here, and agents already hold the owner's token (`D37` rule 3).
 
 ### Deferred, and what returns it
 
@@ -1186,106 +1189,6 @@ not make the published tarball the tested one. Second, a release is needed from 
 milestone's exit run tested, such as a fix shipped between milestones. That shows rule 1 cannot
 name every release's commit.
 
-## D35 — The owner's marker guards the binding documents and its own enforcer
-
-**Status:** Ratified. Amended in #1534.
-
-### Rule
-
-1. A judge's verdict, the owner's included, is a marker in the schema `ARCHITECTURE.md`'s "The
-   gate" names. The owner's marker carries the role `owner`.
-2. The gate cannot tell the owner's marker from one a session wrote with the owner's token, and
-   Rigger accepts that. The gate refuses an edited marker, and `report` flags an agent marker no
-   dispatch wrote. `report`'s detection has two edges:
-   - it reads only the markers L2 recorded in the state directory it reads;
-   - it never checks a marker of role `owner`.
-3. A dedicated GitHub App posts the gate's statuses, "rigger/gate" and "self-hosting". Its private
-   key is reachable only from the mint and post steps of each posting job: the gate workflow's,
-   and this repository's "self-hosting" check's. Both jobs run from `main` through the `gate`
-   environment, whose deployment-branch policy admits only the default branch. Agents keep the
-   owner's token for everything else. The design carries one named residual: it is not tested
-   against forging. A second App, the release App, opens the promotion pull request `D36` names.
-   Its key reaches neither posting job, and `D36` rule 7 bounds where it reaches.
-4. In this repository the owner ratifies a proposal by writing a sound owner marker on its pull
-   request. The entry binds from the merge.
-5. Once the gate's checks, "rigger/gate" and "self-hosting", are green, anyone may merge: the
-   engine's lane or a person. A pull request rule 7 names merges only under rule 7. No maker is
-   dispatched for a card changing a live-on-merge path; a maker may be dispatched for a card
-   changing only the source of the next version.
-6. The gate's code runs from Rigger at a pinned, promoted commit (`D7` rule 1). In this
-   repository the "self-hosting" check's code runs from a commit its own workflow pins, which the
-   owner promotes by marking the pull request that moves it. After v0, a published release also
-   promotes either pin that is behind its tagged commit (`D36`). Changing either pin changes that
-   live check.
-7. A pull request changing an authored document in `AGENTS.md`'s "What binds", or a path
-   `AGENTS.md`'s "Self-hosting" lists as needing the owner's marker, merges only with a sound owner
-   marker at its head. Those paths are the workflows, among them the one that runs this rule's
-   check and pins its code, and the config that check runs. This
-   repository's "self-hosting" check enforces it. Every other path merges on its judges alone.
-
-A live-on-merge path is one the forge, the hooks, the engine or its makers read from the
-repository or its default branch, so that a merge changes the running system. The source of the
-next version takes effect only when the installed tarball is reinstalled (`R-SAFE-5`) or the
-gate's pin moves (rule 6). `AGENTS.md`'s "Self-hosting" lists the live-on-merge paths, and among
-them the ones rule 7 names.
-
-**Reversed by:**
-
-- **Rule 1:** owner markers refused for their form often enough that another record of the
-  owner's verdict costs less than writing a marker.
-- **Rule 2:** a session's marker, written with the owner's token, that admitted a merge; or a
-  credential that lets the gate tell the owner's marker from a session's.
-- **Rule 3:** any run off `main` obtaining the App's secret, or a job on a ref other than the
-  default branch admitted to the `gate` environment. The residual returns if a later incident or
-  review shows a forging route.
-- **Rule 4:** an owner marker that proves to be a session's, or Rigger ceasing to ship the owner's
-  marker as a consumer's record of ratification.
-- **Rule 5:** a merge the checks admitted that a judge later shows the gate should have refused;
-  or a maker's change to a live-on-merge path reaching `main`, which would show the dispatch rule
-  needs a mechanism.
-- **Rule 6:** a fault in the live gate whose fix the promotion step delays long enough to block
-  merges the fault refuses; or a move of the check's pin to a commit the default branch does not
-  reach.
-- **Rule 7:** a change to a path that merged on its judges alone and stopped the "self-hosting"
-  check requiring a marker; or a record of the owner's verdict on these pull requests that no
-  session can write, which the check would read in the marker's place.
-
-### Notes
-
-This decision supersedes `D25`. Rules 1 to 4 are `D25`'s, unchanged and under the same numbers,
-and `D25`'s notes in `docs/spec/decisions-retired.md` hold their reasoning. Rules 5 and 7 narrow
-`D25`'s, as the owner ruled in M8-U9 on #1293, and rule 6 adds the check's own pin, as the owner
-ruled in M8-U10.
-
-Rule 7 keeps the marker where an unmarked change could remove the marker rule itself: the binding
-documents, `AGENTS.md`'s list among them, the workflows, and the config the check imports and runs
-as code. Any job on the default branch that names the `gate` environment receives the App's key
-(rule 3), so an unmarked change to any workflow could post "self-hosting" itself, as the owner
-ruled in M8-U12. The "self-hosting" check runs its code from a commit its own
-workflow pins (rule 6), so that code is source of the next version, and moving the pin is the
-change to the enforcer.
-Every other listed path changes what the gate or the engine runs under, and its judges rule on it as
-they rule on any other change.
-
-Rule 6 keeps the check's pin apart from the gate's. Each lives in its own workflow, so moving
-either needs the owner's marker (rule 7). The gate's pin moves on `D7` rule 1's boundary; the
-check's pin moves when the check's code or the lists' form must change, and the owner promotes it
-by marking that move. After v0 a published release also moves either pin that is behind it, and
-the owner promotes that move by marking it too (`D36`). Rule 6 still keeps a change under review
-from altering the check that rules on it.
-
-Rule 5's dispatch rule binds whoever dispatches: the engine's lane, the coordinator's tooling, or a
-person. No engine code reads the list, because a maker is dispatched before its diff exists. The
-architect ruled this placement on #1373 for M8-U9.
-
-The amendment adds the release App to rule 3 and the release boundary to rule 6, under the owner's
-ruling of 2026-11-29 on #1532, item 4. Neither changes what an earlier sentence of either rule
-means. Rule 3's key stays where it was, and agents keep the owner's token for every write the two
-Apps do not make. Rule 6's existing trigger still moves the check's pin, and the owner still
-promotes every move by marking it. `D36` holds the reasons, and what would reverse each part.
-
-This decision adds no requirement row.
-
 ## D36 — After v0, a published release promotes the engine
 
 **Status:** Ratified.
@@ -1299,9 +1202,9 @@ This decision adds no requirement row.
    merged after the publish is promoted only by a later release whose tagged commit reaches it.
    The release promotes three things:
    - the installed engine that builds Rigger (`D7` rule 1), which the owner reinstalls;
-   - the gate's pin, `RIGGER_COMMIT` in `.github/workflows/rigger-gate.yml` (`D35` rule 6);
+   - the gate's pin, `RIGGER_COMMIT` in `.github/workflows/rigger-gate.yml` (`D37` rule 6);
    - the "self-hosting" check's pin, `SELF_HOSTING_COMMIT` in `.github/workflows/self-hosting.yml`
-     (`D35` rule 6).
+     (`D37` rule 6).
 
    The promotion pull request rule 4 names moves the two pins, and nothing reinstalls the engine
    for the owner.
@@ -1323,10 +1226,10 @@ This decision adds no requirement row.
      rules 2 and 3).
 5. The release process never merges a promotion pull request, and never turns on its automatic
    merge. The pull request changes two workflows, so it merges only with a sound owner marker at
-   its head (`D35` rule 7). A later release leaves an earlier release's card and pull request
+   its head (`D37` rule 7). A later release leaves an earlier release's card and pull request
    open, for the owner to close.
 6. A promotion card is of the kind `promotion`. The owner is its only judge. Its maker is the
-   `engineer`, whom `D35` rule 5 never dispatches for it. The owner is the author of its
+   `engineer`, whom `D37` rule 5 never dispatches for it. The owner is the author of its
    acceptance: the release workflow writes the fixed text that workflow holds, and nothing else
    writes it.
 7. A dedicated GitHub App, the release App, opens the card and the pull request. It holds Contents,
@@ -1384,7 +1287,7 @@ event, that SHA is the "Last commit in the tagged release" (Events that trigger 
 - a change to the release workflow takes effect at the first release whose tagged commit carries
   it, not at its merge;
 - the release job runs on a tag's ref, which the `gate` environment refuses, so it can never reach
-  the gate App's key (`D35` rule 3).
+  the gate App's key (`D37` rule 3).
 
 Rule 2 promotes the tagged commit because that is the commit the exit run tested (`D34` rule 1).
 That is the evidence `D7` rule 1 promoted on in v0, and `D7` rule 4 argues it. Promoting a commit
@@ -1404,7 +1307,7 @@ two checks read a card the same way again. Neither workflow's install or fetch s
 Rule 3 moves only a pin that is behind. A pin ahead of the tagged commit got there because a later
 change needed it, such as one to the lists' form ("The required check on the forge"). Moving it
 back would run code older than `main` already runs, and the check could refuse the lists. Requiring
-`main` to reach the tagged commit keeps every move to a commit the default branch reaches (`D35`
+`main` to reach the tagged commit keeps every move to a commit the default branch reaches (`D37`
 rule 6, Reversed by).
 
 Rule 4 lets the pull request carry one file beside the pins: the journal entry `AGENTS.md`,
@@ -1412,7 +1315,7 @@ Rule 4 lets the pull request carry one file beside the pins: the journal entry `
 satisfy both that rule and this one. The workflow generates the entry, and the owner reads it with
 the pins before marking.
 
-A published release adds to `D35` rule 6's trigger for the check's pin, and replaces none of it. A
+A published release adds to `D37` rule 6's trigger for the check's pin, and replaces none of it. A
 change to the check's code or to the lists' form still moves the pin in its own merge. Replacing
 that trigger would leave a form change unreadable until the next release. Leaving the check's pin
 out of the release would let its card resolution drift from the gate's.
@@ -1421,7 +1324,7 @@ Rule 6 answers how a pull request no session makes passes "rigger/gate". The pul
 from its card's branch (`AGENTS.md`, "Version control"), and the gate selects the card's kind by
 its labels, from the config at the default branch. No kind today names the owner as its only
 judge. An agent judge would need a dispatch that nothing makes for a card the release opens. The
-owner marks the pull request anyway (`D35` rule 7), and every item of its fixed acceptance is
+owner marks the pull request anyway (`D37` rule 7), and every item of its fixed acceptance is
 readable from the diff and the forge. A promotion kind's judges are the owner's (`D18` rule 3):
 ratifying this decision is the owner choosing them, and the config change is its own card.
 
@@ -1438,7 +1341,7 @@ Rule 7 needs a credential other than the workflow's own `GITHUB_TOKEN`, for two 
   to push a change to a workflow file (Permissions required for GitHub Apps, "Workflows"). The
   promotion changes two workflows.
 
-The gate App's key is refused because `D35` rule 3 confines it to the two posting jobs, and widening
+The gate App's key is refused because `D37` rule 3 confines it to the two posting jobs, and widening
 it to write contents would let the key that posts the checks write what they rule on. A token of
 the owner's would hold the owner's whole reach for as long as it lived. An App's installation token
 is short-lived and holds only the App's permissions. GitHub's documentation names it as a token
@@ -1449,7 +1352,387 @@ Rule 7's residual follows from rule 1. Anyone who can push a `v*` tag can publis
 commit carrying a workflow of its own, and the `release` environment admits that tag. Sessions hold
 the owner's token, and on the owner's host it carries the `repo` and `workflow` scopes, as `gh
 auth status` printed on 2026-11-29. The App's permissions are among that token's, so the residual reaches nothing a
-session could not already reach, and Rigger accepts it as `D35` rule 2 accepts its own.
+session could not already reach, and Rigger accepts it as `D37` rule 2 accepts its own.
 
 This decision adds no requirement row. The release workflow is this repository's own and does not
 ship, as the "self-hosting" check is and does not.
+
+## D37 — The owner's marker guards the binding documents and its enforcer, which no maker changes
+
+**Status:** Ratified.
+
+### Rule
+
+1. A judge's verdict, the owner's included, is a marker in the schema `ARCHITECTURE.md`'s "The
+   gate" names. The owner's marker carries the role `owner`.
+2. The gate cannot tell the owner's marker from one a session wrote with the owner's token, and
+   Rigger accepts that. The gate refuses an edited marker, and `report` flags an agent marker no
+   dispatch wrote. `report`'s detection has two edges:
+   - it reads only the markers L2 recorded in the state directory it reads;
+   - it never checks a marker of role `owner`.
+3. A dedicated GitHub App posts the gate's statuses, "rigger/gate" and "self-hosting". Its private
+   key is reachable only from the mint and post steps of each posting job: the gate workflow's,
+   and this repository's "self-hosting" check's. Both jobs run from `main` through the `gate`
+   environment, whose deployment-branch policy admits only the default branch. Agents keep the
+   owner's token for everything else. The design carries one named residual: it is not tested
+   against forging. A second App, the release App, opens the promotion pull request `D36` names.
+   Its key reaches neither posting job, and `D36` rule 7 bounds where it reaches.
+4. In this repository the owner ratifies a proposal by writing a sound owner marker on its pull
+   request. The entry binds from the merge.
+5. Once the gate's checks, "rigger/gate" and "self-hosting", are green, anyone may merge: the
+   engine's lane or a person. A pull request rule 7 names merges only under rule 7. No maker is
+   dispatched for a card changing a path `AGENTS.md`'s "Self-hosting" lists as needing the
+   owner's marker. A maker may be dispatched for a card changing the paths it lists as merging on
+   their judges alone, the source of the next version, or both. The rule carries one named
+   residual: a maker's change to a judges-alone path can govern that maker's own later sessions in
+   its workspace before any judge rules. Where the coordinator's tooling launches the judges, a
+   change to `.claude/` can also govern those judges.
+6. The gate's code runs from Rigger at a pinned, promoted commit (`D7` rule 1). In this
+   repository the "self-hosting" check's code runs from a commit its own workflow pins, which the
+   owner promotes by marking the pull request that moves it. After v0, a published release also
+   promotes either pin that is behind its tagged commit (`D36`). Changing either pin changes that
+   live check.
+7. A pull request changing an authored document in `AGENTS.md`'s "What binds", or a path
+   `AGENTS.md`'s "Self-hosting" lists as needing the owner's marker, merges only with a sound owner
+   marker at its head. Those paths are the workflows, among them the one that runs this rule's
+   check and pins its code, and the config that check runs. This
+   repository's "self-hosting" check enforces it. Every other path merges on its judges alone.
+
+A live-on-merge path is one the forge, the hooks, the engine or its makers read from the
+repository or its default branch, so that a merge changes the running system. The source of the
+next version takes effect only when the installed tarball is reinstalled (`R-SAFE-5`) or the
+gate's pin moves (rule 6). `AGENTS.md`'s "Self-hosting" lists the live-on-merge paths, and among
+them the ones rule 7 names.
+
+**Reversed by:**
+
+- **Rule 1:** owner markers refused for their form often enough that another record of the
+  owner's verdict costs less than writing a marker.
+- **Rule 2:** a session's marker, written with the owner's token, that admitted a merge; or a
+  credential that lets the gate tell the owner's marker from a session's.
+- **Rule 3:** any run off `main` obtaining the App's secret, or a job on a ref other than the
+  default branch admitted to the `gate` environment. The residual returns if a later incident or
+  review shows a forging route.
+- **Rule 4:** an owner marker that proves to be a session's, or Rigger ceasing to ship the owner's
+  marker as a consumer's record of ratification.
+- **Rule 5:** any one of these events:
+  - a merge the checks admitted that a judge later shows the gate should have refused;
+  - a maker's change to a path needing the owner's marker reaching `main`;
+  - a maker's session doing what the default branch's copy of a judges-alone path refuses, under
+    that maker's own change to that path;
+  - a judge's verdict that followed review instructions the pull request it judged had changed.
+- **Rule 6:** a fault in the live gate whose fix the promotion step delays long enough to block
+  merges the fault refuses; or a move of the check's pin to a commit the default branch does not
+  reach.
+- **Rule 7:** a change to a path that merged on its judges alone and stopped the "self-hosting"
+  check requiring a marker; or a record of the owner's verdict on these pull requests that no
+  session can write, which the check would read in the marker's place.
+
+### Notes
+
+This decision supersedes `D35`. Rules 1 to 4, 6 and 7 are `D35`'s, unchanged and under the same
+numbers, and `D35`'s notes in `docs/spec/decisions-retired.md` hold their reasoning. Rule 5
+narrows `D35`'s maker bar to the paths `AGENTS.md` lists as needing the owner's marker, as
+the owner ruled in PV-U3, item 1, on #1542.
+
+A judges-alone path takes effect on the merge its judges rule on. A pull request's CI already runs
+code from the pull request's own checkout for every path a maker may change, so a judges-alone path
+adds no reach before review.
+
+Where a judge runs decides whether the change reaches it. A judge the engine dispatches runs its
+agent CLI in its directory's `main` worktree (`ARCHITECTURE.md`, "Failure model"), so a maker's
+change to a judges-alone path never governs it. A judge the coordinator's tooling launches runs in
+a clone at the pull request's head (`tools/coordinator/codex-judge.sh`). It reads its role prompt
+and the review skill from `.claude/` there (`tools/coordinator/codex-judge-prompt.md`), so a
+change to either reaches the judges that rule on it. Rigger accepts that as part of rule 5's
+residual, because each of those judges reads the change in the diff it rules on. Moving those
+judges onto the default branch's copy is a change to `tools/coordinator/`, which rule 5 lets a
+maker make.
+
+The residual is the maker's own workspace. The hooks and the suite they run, the Claude Code
+configuration in `.claude/`, and the Codex declaration in `.codex/config.toml` are each read from
+the workspace the maker writes. A maker's change there therefore governs its own later commits and
+rounds. Rigger accepts that, because the maker's allow list already admits commands that run any
+code (`.claude/settings.json`). The change widens no reach. It removes only the guards against the
+maker's own mistakes, and the judges read it in the diff.
+
+The workflows stay barred because a workflow takes effect before any judge. A workflow file a maker
+pushes on its branch runs on that push. The self-hosted runner's job guard admits a push from any
+branch, and the repository's secrets reach a workflow run from a branch of this repository. The
+App's key does not, because the `gate` environment admits only the default branch (rule 3).
+
+`rigger.config.mjs` stays barred because the "self-hosting" check imports it and runs it as code,
+so a change to it changes the enforcer at its merge. `.claude/` joins the judges-alone list under
+the same ruling. It holds the Claude Code configuration a session loads from its own directory.
+
+Rule 5's dispatch rule still binds whoever dispatches, and no engine code reads the list, as
+`D35`'s notes record.
+
+This decision adds no requirement row.
+
+## D38 — A repository chooses whether its config is read live or at a pinned commit
+
+**Status:** Ratified.
+
+### Rule
+
+1. A consumer's repository pins its config by holding a config pin: the file `rigger.pin.json` at
+   the repository's top level, beside `rigger.config.mjs`. The file holds one JSON object, whose
+   one key, `config`, names a commit of that repository by its full SHA.
+   - Where the pin is present, the config in force is `rigger.config.mjs` at the commit it names.
+   - Where the pin is absent, the config in force is `rigger.config.mjs` where each reader reads it
+     without one. That is the live config, and it is the default.
+2. Every reader of the config reads the config in force, and reads the pin where it would read the
+   live config:
+   - the engine's verbs read the pin in the checkout they run in, and read the pinned config from
+     that checkout's own repository;
+   - the gate script reads the pin at the default branch's commit the run reads at its start, and
+     reads the pinned config through L0's read side;
+   - the `verdict` verb and this repository's "self-hosting" check take their read of the default
+     branch's config from the gate script;
+   - this repository's coordinator tooling, under `tools/coordinator/`, reads the pin as the verbs
+     do.
+
+   The "self-hosting" check still reads the lists it rules by at the default branch's commit the
+   run reads at its start. Those lists never follow the pin.
+
+   A reader added later reads the config in force, as these do. A test reading the file in its own
+   checkout is no reader, because it acts on nothing running.
+3. A reader refuses, naming why, where any of these holds:
+   - the pin is present but is not one JSON object whose only key is `config`;
+   - `config` is not a full SHA of 40 lowercase hexadecimal digits;
+   - the reader cannot read the commit the pin names;
+   - `rigger.config.mjs` is absent at that commit.
+
+   No reader then falls back to the live config. The engine fetches nothing to read a pinned
+   config, and the config validator still rules on the config it reads.
+4. The pin's presence alone chooses pinning. No key in `rigger.config.mjs` chooses it, and `rigger
+   init` writes no pin.
+5. In this repository the owner promotes a move of the pin by marking the pull request that moves
+   it, as for the "self-hosting" check's pin (`D35` rule 6). Once rule 6's last step merges, a
+   published release also moves the pin where it is behind the release's tagged commit, as `D36`
+   rules 2 and 3 move the workflows' pins.
+6. This repository adopts the pin in this order, and each step waits for the one before it:
+   1. the code that honours the pin merges, as source of the next version;
+   2. the installed engine, the gate's pin, the "self-hosting" check's pin and the main checkout
+      the coordinator's tooling runs from each reach a commit holding that code;
+   3. one pull request adds `rigger.pin.json`, naming a commit `main` reaches. In `AGENTS.md`'s
+      "Self-hosting" it lists `rigger.pin.json` as needing the owner's marker, in the place of
+      `rigger.config.mjs`. It names `rigger.config.mjs` among the source of the next version. It
+      records the change this brings to the live decisions holding `D35` rule 7 and `D36` rules 2,
+      4 and 5, as the register's preamble requires for a change to what a rule means.
+
+   Until step 3 merges, `rigger.config.mjs` stays where `AGENTS.md`'s "Self-hosting" lists it.
+
+**Reversed by:**
+
+- **Rule 1:** a second setting that needs pinning apart from the config, such as a role's agent
+  file. That shows one pin per file is the wrong grain. Or a consumer other than this repository
+  asks to pin to a release rather than a commit.
+- **Rule 2:** a card the engine dispatched or merged under a pin the default branch had already
+  moved, which the gate then refused for that reason. The engine would then read the pin at the
+  default branch, as the gate does.
+- **Rule 3:** a refusal under this rule that blocked every merge, including the one moving the pin,
+  often enough that a fallback costs less than the owner's recovery.
+- **Rule 4:** a consumer that needs to pin in a repository where it cannot add a file beside the
+  config.
+- **Rule 5:** a change to the config that waited for a release long enough to block work the
+  owner wanted running, and that the owner's marked move did not answer.
+- **Rule 6:** a maker's change to `rigger.config.mjs` reaching a reader before step 3 merged, or a
+  reader that ignored the pin after it.
+
+### Deferred, and what returns it
+
+| Deferred | Returns when |
+|---|---|
+| Recording the change to `D35` rule 7, which then names the pin in the config's place (rule 6) | The owner sees the pull request rule 6's third step names opened, after its second step holds. |
+| Recording the change to `D36` rules 2, 4 and 5, which then name the config pin among the pins a release moves (rules 5 and 6) | The owner sees the pull request rule 6's third step names opened, after its second step holds. |
+| A release moving the config pin (rule 5) | The first published release whose tagged commit's release workflow moves the config pin, after rule 6's third step merges. |
+
+### Notes
+
+The owner ruled on 2026-12-01 that pinning is configurable. Rigger running on Rigger is pinned to
+a version, and Rigger on another repository reads the latest config, so its owner iterates fast.
+The coordinator relayed the ruling for #1562.
+
+Today every reader reads the live config. The engine's verbs read the checkout's file through
+`consumerConfig`, and the gate script reads the default branch's file at its head. A merged config
+change therefore runs at once, so this repository marks it and dispatches no maker for it (`D35`
+rules 5 and 7). #1539 was worked by hand for that reason.
+
+Rule 1 puts the pin in a file of its own because a setting in the config cannot choose which
+config is read. A maker could unpin by editing the very file the pin protects. A separate file can
+need the owner's marker while the config does not, as the workflows' pins do for the gate's code
+(`D35` rule 6).
+
+Rule 1 gives the config a pin apart from the gate's. The gate's pin names a commit of Rigger, and
+for any other consumer that is not a commit of its own repository. One pin for both would also
+make every config move a move of the gate's code. The engine's verbs could not read the gate's pin
+either, which lives in a workflow's YAML.
+
+Rule 2 reads the pinned config as a git object at a commit of the consumer's repository, and never
+from the package. The package carries Rigger's files, never a consumer's, and `package.json`'s
+`files` names no config. Shipping the config inside the release would serve this repository alone,
+and would tie each config move to a release.
+
+Rule 2 has each reader read the pin where it reads the live config today, so the engine and the
+gate disagree only where they already can. The engine's checkout can lag the default branch, and
+that lag already separates the live config the engine reads from the one the gate reads. A pin
+moves only on a marked pull request, so the window is rarer than today's. `D7` rule 2 already has
+the owner run `rigger doctor` before an upgraded engine resumes.
+
+Rule 3 fails closed, as the gate does (`R-GATE-2`). A fallback to the live config would let an
+unreadable pin admit exactly the change the pin exists to hold back. A pinned config the gate
+refuses blocks every merge, the pull request that moves the pin included. A live config the pinned
+gate refuses does the same today, so the residual is not new. Pinning narrows it: the release that
+moves the pin also moves the validator, and the exit run tested the two together (`D7` rule 4).
+
+Rule 3 does not ask whether `main` reaches the pinned commit. The pin moves only on the owner's
+marker in this repository, and a release moves it only to a tagged commit `main` reaches (`D36`
+rule 4).
+
+Rule 4 leaves the default live, so `rigger init` and a consumer that never adds the file see no
+change. `rigger doctor`'s config check names the config it validated: the live one, or the commit
+the pin names.
+
+Rule 5 gives the config the check pin's two triggers. A release keeps the engine, the gate, the
+check and the config on one release. The owner's marked move lets a config change run between
+releases, so the config never waits on a release it does not need.
+
+Rule 5's release trigger waits for rule 6's last step, and so do the changes to `D35` and `D36`.
+`D35` rule 7 names the config among the marked paths, and `D36` names the pins a release moves and
+says the promotion changes nothing else. Both stay true until the pin exists, so this decision
+changes neither now. Step 3 records both changes, against whichever entries then hold those rules.
+#1560 may supersede `D35` first, and step 3 then follows it.
+
+Rule 2 names the coordinator's tooling because its sweep reads the checkout's config for `repo`
+and the topic rule (`tools/coordinator/sweep.mjs`). Left live, a merged config change would still
+reach running code in this repository.
+
+Rule 2 keeps the check's lists off the pin, because a pinned commit can predate the adoption. At
+such a commit `AGENTS.md` still lists the config rather than the pin. Lists read there would let a
+later pull request move the pin unmarked, which is the change the pin exists to guard. The lists
+are what the owner marks, so they come from the default branch as today.
+
+Rule 6 orders the adoption so that no reader runs the live config after the marker stops guarding
+it. Step 3's pull request changes `AGENTS.md`, so it merges only with the owner's marker (`D35`
+rule 7). The pin it adds is checked by the "self-hosting" check from that merge on.
+
+The structure this decision chooses lives in `ARCHITECTURE.md`, under "Extension points" and "The
+required check on the forge". The requirement rows it implies are the PM's to propose (`D18` rules
+3 and 7), and the pull request that proposed this decision names them.
+
+## D39 — On Linux and WSL2, an experimental systemd user unit restarts the engine
+
+**Status:** Ratified.
+
+### Rule
+
+1. On Linux and on WSL2, a systemd user unit supervises Rigger's unattended runs, and lingering is
+   enabled for the owner's user. The unit runs as the owner's own user, with the owner's sign-ins.
+   It starts when that user's manager starts, which lingering makes the host's boot.
+2. The unit restarts the unchanged `rigger run` with `Restart=always` and a `RestartSec` the owner
+   sets, not with a timer unit. It leaves the start limit at systemd's defaults.
+3. The unit stops with `KillMode=mixed`, and with a `TimeoutStopSec` of at least the exit bound
+   that `ARCHITECTURE.md`'s "Supervising `run`" names.
+4. The supervisor is experimental. Linux and WSL2 do not become hosts Rigger supports, so none of
+   `R-WORK-42`, `R-WORK-50`, `R-WORK-53` and `R-ESCALATE-27` binds on them. macOS stays the only
+   host Rigger supports, and this decision falls within `D13` rule 1.
+5. The supervisor leaves experimental only through a later decision superseding `D13` rule 1. That
+   decision waits until all of these hold:
+   - #1502 reports that a real Claude Code dispatch and a real Codex dispatch on Linux each stay
+     in their unit and end with it, or names only routes out that Rigger closes without changing
+     the host;
+   - a test claiming each row rule 4 names passes on a Linux host and on a WSL2 host;
+   - a measurement on a Linux host shows the unit starting at boot under lingering, and starting
+     `rigger run` again after it exits;
+   - the same measurement shows `gh`, `claude` and `codex` each signed in under the unit.
+
+`ARCHITECTURE.md`'s "Supervising `run`" holds the structure that carries these rules. `D28` holds
+the macOS supervisor, and this decision changes none of it.
+
+**Reversed by:**
+
+- **Rule 1:** #1502 reporting that a dispatch leaves a user unit's control group by a route Rigger
+  cannot close, which favours the deferred system unit; or a host on which lingering does not keep
+  the user manager running with no session open.
+- **Rule 2:** `doctor` reporting a unit stopped at the start limit, where nobody started it by
+  hand; or a measured restart that came sooner than `RestartSec` after `rigger run` exited.
+- **Rule 3:** a measured stop in which systemd signals a dispatch's process before Rigger's exit
+  cleanup reaches it; or a measured stop after which a process of the unit's control group
+  outlives both `rigger run`'s exit and `TimeoutStopSec`.
+- **Rule 4:** the merge of a later decision superseding `D13` rule 1 under rule 5; or #1502
+  reporting a route out of a Linux unit that Rigger cannot close, which withdraws the supervisor.
+- **Rule 5:** #1502 closing with no report for Linux, so that its condition can never hold. A
+  card measuring the same question then takes its place.
+
+### Deferred, and what returns it
+
+| Deferred | Returns when |
+|---|---|
+| A system unit whose `User=` is the owner's user, with `Delegate=yes`, the route #1459's report recommends first. Under rule 1 the unit is the owner's user unit. | Rule 1 is reversed. |
+| A dedicated OS user, and a credential separate from the owner's, for the unit. Under rule 1 the unit runs with the owner's sign-ins. | `D37` rule 2 is reversed. |
+| Linux and WSL2 as hosts Rigger supports. Under rule 4 neither is one. | Every condition rule 5 lists holds. |
+
+### Notes
+
+The owner ruled on 2026-12-02, through the coordinator on #1575, that a systemd user unit with
+lingering ships as an experimental supervisor on Linux and WSL2. A first external user, on WSL2,
+wants unattended runs, and v0 ships launchd alone. `D28` is scoped to macOS, and its rule 1 starts
+the job at the owner's login, where lingering starts a user unit at boot. The choice therefore
+takes its own decision.
+
+Rule 4 falls within `D13` rule 1 because it adds no host Rigger supports. `D13` rule 1 makes macOS
+v0's only host, as a row of `### R-STATE-30 — Signs Rigger stops on` reads it. It also bars
+Windows-specific code before the WSL2 spike reports. A systemd unit is Linux's own, and under WSL2 it runs inside the Linux distribution, so
+it is no Windows-specific code. Making Linux or WSL2 a host Rigger supports would change what `D13`
+rule 1 means, so rule 5 promotes only through a decision superseding it. That reading is the
+architect's judgment, and the owner's marker ratifies it.
+
+Rule 1 takes the owner's user unit, which the owner ruled, over #1459's first recommendation, a
+system unit. The report names a user unit with lingering as its fallback, and measured it holding
+the same whole tree. The user unit keeps the engine on the account Rigger's sessions already act
+through (`D37` rule 3), as `D28` rule 1 does on macOS.
+
+Rule 2 keeps `D28` rule 2's spacing on another scheduler. `Restart=always` restarts the service
+after a clean exit too, and not after `systemctl stop`. `RestartSec` defaults to 100 ms, which
+would restart a drained `run` at once, the forge cost `D28`'s notes cite against `KeepAlive`. The
+owner therefore sets it at installation, as `StartInterval` on macOS. A timer unit would carry the
+same spacing in two units where one suffices, which is a judgment.
+
+The start limit counts every start, including those `Restart=` makes, and the defaults are five
+starts in 10 s. A unit that reaches it is not restarted by `Restart=` any more. A start the owner
+makes once the interval has passed is permitted, and turns `Restart=` on again. `systemctl --user
+reset-failed` flushes the counter at once, so a start may follow it within the interval. A
+`RestartSec` of at least 3 s makes at most four starts in any 10 s, so only starts made by hand
+reach the limit. That bound is arithmetic on the documented defaults, and is a judgment.
+
+Rule 3 keeps launchd's order at a stop. `KillMode=mixed` sends `SIGTERM` to `rigger run` alone.
+It sends `SIGKILL` to every process left in the unit's control group once `rigger run` has
+exited, or once `TimeoutStopSec` has passed, whichever comes first. Rigger's exit cleanup
+therefore ends its dispatches' groups first, and systemd ends what survives it. The default,
+`control-group`, would signal every dispatch at the same moment as `rigger run`, racing that
+cleanup. `TimeoutStopSec` defaults to 90 s in the user manager, and the unit sets it explicitly,
+as the launchd template sets `ExitTimeOut`.
+
+Rule 4 names the four rows that read "each host Rigger supports". The row "a dispatch on another
+host" under `### R-STATE-30 — Signs Rigger stops on` cites `D13`, and stays out of scope on Linux and WSL2 for the same
+reason. Whole-tree containment on Linux is unproven until #1502 reports, under epic #1454.
+
+Each claim this decision makes about systemd and WSL, and its evidence:
+
+| Claim | Measured or a judgment | Evidence |
+|---|---|---|
+| With lingering, the user manager runs with no session open | measured | #1459's report, "RL", on the WSL2 machine: Ubuntu 26.04.1, systemd 259, kernel 6.18.58.1-microsoft-standard-WSL2, by the spike's step runner |
+| Without lingering, the user manager stops about 10 s after the last session closes, and systemd ends its units' processes | measured | #1459's report, "N2 under R0", on the same host and runner |
+| A WSL2 distribution stops 10 to 20 s after its last wsl.exe client exits, lingering or not | a judgment from three measured gaps | #1459's report, "Whether WSL kept running", on the same host and runner |
+| Lingering spawns the user manager at boot and keeps it after logouts | a judgment | `loginctl(1)`, `enable-linger` |
+| systemd services do not keep a WSL instance alive | a judgment | Microsoft's "Use systemd to manage Linux services with WSL" |
+| Nothing starts a WSL2 distribution at Windows boot | a judgment | Microsoft's WSL documentation names nothing that does |
+| systemd runs only under WSL2, enabled by `systemd=true` under `[boot]` in `/etc/wsl.conf` | a judgment | Microsoft's "Advanced settings configuration in WSL", "Boot settings" |
+| `Restart=always`, `RestartSec`, and the start limit behave as rule 2's notes say | a judgment | `systemd.service(5)`, `systemd.unit(5)` and `systemd-system.conf(5)` |
+| `KillMode=mixed` and `TimeoutStopSec` behave as rule 3's notes say | a judgment | `systemd.kill(5)`, `systemd.service(5)` and `systemd-system.conf(5)` |
+| `gh`, `claude` and `codex` stay signed in under a lingering user unit | a judgment, unmeasured | none; rule 5's last condition measures it |
+
+This decision adds no requirement row. The PM's spec card, filed once this decision is ratified,
+proposes the rows for `doctor`'s check and the `README.md` lines.

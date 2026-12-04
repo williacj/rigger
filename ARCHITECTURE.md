@@ -110,7 +110,7 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    - **L0.** The forge adapter, for every answer `gh` gives on any of its sides. The process
      adapter, for each command's exit code and output, and for its reads of the process table.
      The workspace adapter and the push side, for what git answers. `src/substrate/launchd.mjs`,
-     for the loaded job. Each provider adapter, for the agent file it reads and what its CLI
+     for the loaded job, and `src/substrate/systemd.mjs`, for the loaded unit. Each provider adapter, for the agent file it reads and what its CLI
      answers.
    - **L1.** `src/execution/groups.mjs`, for the record of process groups.
    - **L2.** Each module that parses text the forge holds: `marker.mjs`, `escalation.mjs`, the
@@ -119,7 +119,8 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    - **L5.** The sink, for each line of the stream it reads back.
    - **The config.** `consumerConfig`, the one import of the consumer's code. Its default export
      can be any value, so `consumerConfig` hands on a plain-data copy, read once. The validator
-     and every layer read only that copy.
+     and every layer read only that copy. The config pin's text enters at the same entry point,
+     through the one parser "Extension points" names for it.
    - **The CLI.** Each verb, for its arguments and, for `verdict`, its standard input. Each module
      that reads the environment, for the variables it reads.
 
@@ -210,6 +211,7 @@ workaround.
 | Extension point | Declared by the consumer as | Read by | v0 |
 |---|---|---|---|
 | **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first | L0 for the repository, the board and the board's owner. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. |
+| **Config pin** | Whether the config in force is the live one or the one at a pinned commit, as the file `rigger.pin.json` beside the config, in the form given below the table (`D38`) | The verbs, for the config they read. The gate script, for the default branch's config, and the `verdict` verb and this repository's `self-hosting` check through it. Every layer reads only the config in force, as the config's entry point hands it on | After v0. Absent by default, so the config is read live |
 | **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, in the form given below the table | L2 for which kind selects a card, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
 | **Roles** | A name, an agent file in the consumer's repository, a provider, a default model tier, the card labels that select another tier, the card labels that select another provider, and the time its dispatch may run | L2 selects the role a card needs and the tier its labels select. L2 selects the provider its labels select. L3 dispatches it. L1 runs it through L0's provider adapter | Yes |
 | **Where provider assets live** | Nothing. A role names its agent file by path, so the directory is whatever the provider reads: Claude Code reads `.claude/` and `.mcp.json`, and a second adapter reads its own. The tools and connectors a dispatched agent may use are among those assets. `init` forks each template where its provider looks for it | L0, through the provider adapter, from the directory the dispatch runs in | Fixed by the provider |
@@ -360,6 +362,23 @@ at a stated board size.
 
 The fenced shape above holds exactly what the validator offers at every commit.
 
+The config pin is no part of that shape, because a key in the config cannot choose which config is
+read (`D38` rule 4). It is one file at the top level of the consumer's repository, beside
+`rigger.config.mjs`, and it reads `{ "config": "<full SHA>" }`. `D38` rules 1 to 3 hold what it
+means, where each reader reads it, and when a reader refuses.
+
+One function in `src/config/` parses the pin's text, and both of its readers import it:
+
+- `consumerConfig`, for the verbs. It reads the pin in the checkout the verb runs in. Where the pin
+  is present, it reads `rigger.config.mjs` at the pinned commit with git, through L0's process
+  adapter, and imports that text in the checkout's place.
+- The gate script's read of the default branch's config. It reads the pin at the commit the run
+  reads at its start, and the pinned config through L0's read side. It hands that text to
+  `consumerConfig` as it hands the live config today.
+
+`rigger doctor`'s config check names the config it validated: the live one, or the commit the pin
+names. `rigger init` writes no pin.
+
 A provider adapter is the one place Rigger holds a fact about its agent CLI. That covers how
 `doctor` asks whether the CLI is signed in and where `init` forks its templates. It also covers
 which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
@@ -431,8 +450,9 @@ policy says.
 
 A clock trigger is declared where the clock declaration's `triggers` names at least one trigger. A
 clock declaration holding a `poll` and no trigger declares none. With no clock trigger declared,
-`run` ends once the board drains, and launchd's relaunch is what reads the board again ("How `run`
-is supervised", below). While a clock trigger is declared, `run` stays up after the board drains
+`run` ends once the board drains, and the supervisor's next start is what reads the board again:
+launchd's relaunch on macOS, or the systemd unit's restart on Linux and WSL2 ("Supervising `run`",
+below). While a clock trigger is declared, `run` stays up after the board drains
 and fires each trigger as it comes due. Under `once`, no clock trigger arms or fires, and nothing
 in the two subsections below applies (M7-U2 Q12 on #1009).
 
@@ -445,7 +465,8 @@ clock trigger declared.
 **The board poll.** While no claim is held, `run` polls the board every `poll` milliseconds. A
 poll is Pull's own read, not a fourth trigger kind:
 
-- It is how L3 sees a card ready and a slot free once launchd no longer relaunches `run`.
+- It is how L3 sees a card ready and a slot free once neither launchd nor the systemd unit starts
+  `run` again.
   `R-SCHED-6`'s three occasions are unchanged.
 - Each poll fires the pull trigger, and records the event a pull trigger records: `trigger`, with
   `trigger: 'pull'`.
@@ -489,7 +510,8 @@ fires").
 
 `run` ends on a hold's closer it could not save, rather than polling on. No pull claims a card
 after that failure, so a `run` that stayed up would poll and claim nothing for the rest of its
-life. Ending it lets launchd's next start read admission again. What would reverse it: a `run`
+life. Ending it lets the supervisor's next start, launchd's or the systemd unit's, read admission
+again. What would reverse it: a `run`
 that can read admission again and clear that failure itself.
 
 **Where `run`'s outcomes go.** With no clock trigger declared, `run` hands the verb what every card
@@ -506,9 +528,13 @@ answered once it ends. The verb prints it and picks the exit status. While a clo
 - The verb prints each hand-over as it prints a whole run with no clock trigger declared, and exits
   at none of them.
 - A `run` ended by a signal while its launchd job stays loaded runs L0's exit cleanup, which sets
-  the exit status ("Failure model"). launchd relaunches it at the job's next `StartInterval`.
+  the exit status ("Failure model"). launchd relaunches it at the job's next `StartInterval`. Under
+  the systemd unit, `Restart=` starts it again once `RestartSec` has passed, unless the owner
+  stopped the unit.
 - A `run` ended at a `bootout` runs the same exit cleanup. The `bootout` unloads the job, so nothing
-  relaunches `run` until the job is loaded again (`README.md`, "To unload the label").
+  relaunches `run` until the job is loaded again (`README.md`, "To unload the label"). A `run` ended
+  at `systemctl --user stop rigger.service` runs it too, and nothing starts `run` again until the
+  owner starts the unit.
 - A `run` ended on a hold's closer it could not save hands the verb what settled since the previous
   drain and was not yet handed, and the verb exits non-zero, as above.
 - A `run` ended on a sign hands the verb what settled since the previous drain and each sign, and
@@ -552,7 +578,8 @@ compared columns goes unseen.
 L3 sees only what each read shows. A card moved out of its column and back again between two of
 this run's reads therefore stays skipped, because a change undone before the next read is not
 seen. A skip that ends removes the card from the memory, and a later setting aside starts its
-entry afresh. A new `run`, as after launchd's relaunch, starts with no card set aside.
+entry afresh. A new `run`, as after launchd's relaunch or the systemd unit's restart, starts with
+no card set aside.
 
 `loop.mjs`'s `run` keeps the memory, in place of its set of excluded card numbers. For each card it
 keeps the card's number, its compared columns, and how many reads of the board had begun when it set
@@ -670,7 +697,8 @@ records the firing's start as `trigger` `{ trigger: 'clock', name, occurrence }`
 report in-process, with no L1 dispatch, no agent, no group and no slot. L3 records the outcome as
 `trigger.outcome` `{ name, occurrence, outcome: 'job' }`. L3 hands the verb the report L5 returned,
 unread, as one hand-over, and writes nothing to standard output itself. The verb prints the report
-as it prints each hand-over, and the LaunchAgent's log under `~/Library/Logs/rigger/` keeps it.
+as it prints each hand-over. The LaunchAgent's log under `~/Library/Logs/rigger/` keeps it on
+macOS, and the systemd unit's under `~/.local/state/rigger/` on Linux and WSL2.
 
 Where L5's `report` throws, as on a line of the stream that does not parse, L3 records the outcome
 as `trigger.outcome` `{ name, occurrence, outcome: 'failed' }`. It hands the verb the failure in
@@ -749,10 +777,16 @@ gate cannot tell apart").
 
 ### Supervising `run`
 
-Keeping the Rigger process alive across reboots is the OS scheduler's job. The launchd assets that
-do it are L0. A Windows equivalent arrives with native Windows, which is not in v0. On macOS the
-asset is one per-user LaunchAgent template under `templates/launchd/`, and `D28` records why. Spike
-#744's report measured launchd on the owner's host, and each cell named below is one of its cells:
+Keeping the Rigger process alive across reboots is the OS scheduler's job. The assets that do it
+are L0. On macOS the asset is one per-user LaunchAgent template under `templates/launchd/`, and
+`D28` records why. On Linux and WSL2 it is one systemd user unit template under
+`templates/systemd/`, which is experimental, and `D39` records why. A native Windows equivalent
+arrives with native Windows, which is not in v0.
+
+#### launchd, on macOS
+
+Spike #744's report measured launchd on the owner's host, and each cell named below is one of its
+cells:
 - **What `init` does.** `init` neither forks the template into the consumer's repository nor loads
   it. A plist carries host paths, and loading a job changes the host, which is the owner's act.
   `init` forks only the directories under `templates/` that have an asset destination.
@@ -803,6 +837,107 @@ asset is one per-user LaunchAgent template under `templates/launchd/`, and `D28`
 - **The Self-hosting list.** Neither the template nor the live plist in `~/Library/LaunchAgents`
   is a Self-hosting path. The live plist is a host file, not a repository path, and the template is
   not what the engine runs under.
+
+#### The systemd user unit, on Linux and WSL2, experimentally
+
+The unit is experimental, and Linux and WSL2 are no hosts Rigger supports (`D39` rule 4).
+**Whole-tree containment on Linux is unproven.** #1502 measures whether a real dispatch stays in
+its unit and ends with it, under epic #1454. Until it reports, containment on Linux is the process
+group and census it is on macOS, and the unit's control group adds only what the stop below adds.
+
+Each claim below carries its evidence. "Measured" names #1459's report, which ran on the WSL2
+machine, under Ubuntu 26.04.1 and systemd 259, through the spike's step runner. "A judgment" names
+the documentation it rests on, or says it rests on none. The unit is named `rigger.service`.
+
+- **What `init` does.** `init` neither forks the unit's template into the consumer's repository nor
+  enables it, as for the plist. A unit carries host paths, and enabling it and lingering change
+  the host, which is the owner's act.
+- **How `run` is supervised.** The unit's `ExecStart` runs the unchanged `rigger run` from the
+  installed package, as a service of the default type. `Restart=always` starts it again after
+  every exit, a clean one included, once `RestartSec` has passed. systemd never starts a second
+  instance of a running service, so no start comes while a run is in progress. A judgment, from
+  `systemd.service(5)`, `Restart=` and `RestartSec=`.
+- **A stop the owner makes.** `systemctl --user stop rigger.service` ends `run`, and `Restart=`
+  starts nothing after it until the owner starts the unit again. That is the role a `bootout`
+  plays on macOS. A judgment, from `systemd.service(5)`, `Restart=`.
+- **The start limit.** The unit leaves `StartLimitIntervalSec` and `StartLimitBurst` at the
+  defaults, five starts in 10 s, and the limit counts the starts `Restart=` makes. A unit that
+  reaches it is not restarted by `Restart=` any more, and nothing starts it of itself. A start the
+  owner makes once the interval has passed is permitted, and turns `Restart=` on again.
+  `systemctl --user reset-failed rigger.service` flushes the counter at once, so a start may follow
+  it within the interval. A judgment, from `systemd.unit(5)`, `StartLimitIntervalSec=`, and
+  `systemd-system.conf(5)`.
+- **When it starts.** The unit is wanted by the user manager's `default.target`, so it starts when
+  the owner's user manager starts. With lingering, that manager starts at boot and stays after the
+  owner logs out. A judgment, from `loginctl(1)`, `enable-linger`. That it runs with no session
+  open is measured ("RL"). Without lingering, the manager stops about 10 s after the owner's last
+  session closes, and systemd ends every process of its units. That is measured ("N2 under R0").
+- **When it starts under WSL2.** The unit starts when the distribution's user manager starts, not
+  at Windows boot. Microsoft's documentation names nothing that starts a distribution at boot, and
+  says systemd services do not keep it alive. Both are judgments. The distribution stopped 10 to 20
+  s after its last `wsl.exe` client exited, lingering or not, a judgment from three measured gaps
+  ("Whether WSL kept running"). The unit therefore runs only while a `wsl.exe` client keeps the
+  distribution up. A distribution's stop ends the unit's processes, and Rigger treats it as being
+  killed outright: the next start meets the groups it left, under `R-STATE-10`.
+- **Where it is unavailable.** systemd runs only under WSL2, and only where `/etc/wsl.conf` sets
+  `systemd=true` under `[boot]`. A judgment, from Microsoft's "Advanced settings configuration in
+  WSL". No supervisor exists on any of these:
+  - WSL1;
+  - WSL2 without that setting;
+  - a Linux host with no systemd user manager.
+
+  `rigger run` started by hand still runs there, as on any host.
+- **What systemd does to a dispatch's processes at a stop.** The unit sets `KillMode=mixed`.
+  systemd first sends `SIGTERM` to `rigger run` alone, whose exit cleanup ends each dispatch's
+  process group as on macOS. systemd then sends `SIGKILL` to every process left in the unit's
+  control group, dispatches' processes included, at whichever comes first:
+  - `rigger run` has exited;
+  - `TimeoutStopSec` has passed.
+
+  A process left behind therefore gets no time once `rigger run` has exited, and `rigger run`
+  gets at most `TimeoutStopSec`. A judgment, from `systemd.kill(5)`, `KillMode=`. systemd performs
+  the stop even where `rigger run` exited on its own, so the same `SIGKILL` follows each exit
+  before the next start. A judgment, from `systemd.service(5)`, `ExecStop=`, and unmeasured. A
+  process that left the unit's control group escapes that `SIGKILL`.
+- **`TimeoutStopSec` against the bound.** The unit sets `TimeoutStopSec` explicitly, to at least
+  `EXIT_BOUND`, the bound the launchd part above sets out. It never leaves it at the user manager's
+  default, 90 s, a judgment from `systemd-system.conf(5)`. No cap on it is documented, so the bound
+  stays below launchd's 60 s for both supervisors.
+- **What L0 answers, and what `doctor` compares.** `doctor` reads the unit through an L0 module,
+  `src/substrate/systemd.mjs`, which spawns `systemctl --user` and `loginctl` only through the
+  process adapter. It answers only the unit's fields: its program, its stop timeout, whether it is
+  enabled, its state and result, and whether the user lingers. `doctor` compares the stop timeout
+  against `EXIT_BOUND`, as it compares launchd's.
+- **`doctor`'s check.** It runs only on Linux. Where `rigger.service` is loaded, `doctor` checks
+  what the table below gives, and fails the check on any fault it names.
+
+  | Host state | What `doctor` prints |
+  |---|---|
+  | macOS | no line for the unit; the launchd check stands |
+  | Linux or WSL2, where all of these hold: | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | — the unit is enabled; | |
+  | — lingering is on; | |
+  | — no row below names a fault. | |
+  | Linux or WSL2, the unit loaded and not enabled, or lingering off | one line, which fails, naming which |
+  | the unit's program inside the target (`R-SAFE-5`) | one line, which fails, as the launchd check fails it |
+  | the unit's stop timeout below `EXIT_BOUND` | one line, which fails, naming both |
+  | the unit failed at the start limit | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
+  | the unit or lingering unreadable, for another reason | one line, which neither passes nor fails, naming why |
+  | no `rigger.service` loaded, or no systemd user manager, as under WSL1 or WSL2 without systemd | no line, as with no launchd job |
+  | any other platform | no line |
+
+- **The environment.** The unit runs as the owner's user, under the user manager's environment.
+  That manager's `PATH` is the distribution's, not the owner's login shell's. A judgment, from
+  `systemd.exec(5)`, `$PATH`. The unit therefore sets `PATH` with `Environment=` to reach `node`,
+  `gh`, `claude` and `codex`, and names no host directory. Whether each is signed in under the unit
+  is unmeasured (`D39` rule 5).
+- **Logs.** The unit's standard output and standard error go by `StandardOutput=append:` and
+  `StandardError=append:` to files under `~/.local/state/rigger/`, outside `.rigger/` and outside
+  every checkout. The install steps make that directory, because systemd's documentation does not
+  say it makes a missing one. A judgment, from `systemd.exec(5)`, `StandardOutput=`.
+- **The Self-hosting list.** Neither the template under `templates/systemd/` nor the installed unit
+  under `~/.config/systemd/user/` is a Self-hosting path. The installed unit is a host file, not a
+  repository path, and the template is not what the engine runs under.
 
 ## The gate
 
@@ -862,13 +997,13 @@ the acceptance digest and the items itself, with the functions the gate script a
 required of it, from the gate check's run summary. The owner's marker carries no provider.
 
 The verb runs the Rigger the owner installed. The gate runs the Rigger it pins, and this
-repository's `self-hosting` check runs the commit its own workflow pins (`D35` rule 6). Where
+repository's `self-hosting` check runs the commit its own workflow pins (`D37` rule 6). Where
 either reads a card's acceptance differently from the verb, that check refuses the owner's
 verdict, naming why.
 
 The verb asks for its confirmation only on a terminal at its standard input, and reads the answer
 there. No process L0 starts has a terminal at its standard input. A process under one that opens a
-terminal of its own can still confirm, which `D35` rule 2 accepts.
+terminal of its own can still confirm, which `D37` rule 2 accepts.
 
 ### The required check on the forge
 
@@ -886,7 +1021,8 @@ reads:
   branch even for another base;
 - the config from the default branch, at the commit the run reads at its start, whatever the pull
   request's base: a base branch other than the default one is not gated, and the config is code the
-  posting job runs before it mints the App's token;
+  posting job runs before it mints the App's token. Where that commit holds a config pin, the script
+  reads the config at the commit the pin names instead (`D38`);
 - the card's markers, its acceptance and its labels.
 
 The script hands the rule no required checks, because the forge enforces those itself. One run of
@@ -912,11 +1048,12 @@ either posting job runs an action, so no code but the workflow's own runs in a j
 
 This repository's `self-hosting` check is its own and does not ship. Its script lives under
 `.github/scripts/`. The check's workflow pins the commit of this repository its code runs from,
-in a value of its own (`D35` rule 6). An inline step fetches the tree at that commit, and the
+in a value of its own (`D37` rule 6). An inline step fetches the tree at that commit, and the
 check runs from that tree with no install. It never runs from the default branch's tree, nor from
 the pull request's head. It takes the gate script's card resolution, mapping and config read from
-that tree. It reads the lists at the default-branch commit it read the config at, and reaches the
-forge through L0's read side alone.
+that tree, the read of the config pin included. It reads the lists at the default-branch commit the
+run reads at its start, whether or not that commit holds a config pin, and reaches the forge
+through L0's read side alone. The lists never follow the pin (`D38` rule 2).
 
 The check's code and the lists it reads therefore come from different commits. Where the lists
 take a form the pinned code cannot read, the check refuses, naming why. A pull request that
@@ -975,6 +1112,8 @@ the gate's workflow, it is no layer, and like the "self-hosting" check, it does 
 forks no copy. The forge runs it from the release's tagged commit, so a change to it takes effect at
 the first release whose tagged commit carries it. It writes to the forge with the release App's
 token alone, and posts no status. The checks rule on the pull request it opens as on any other.
+Once this repository has adopted its config pin, the pull request also moves that pin when it is
+behind (`D38` rules 5 and 6).
 
 ### The engine's merge decision
 
@@ -999,7 +1138,7 @@ where it is.
 - A card's maker provider changed by relabelling, or a label that does not match the maker a
   person dispatched.
 
-The App design's named residual, and what reverses the design, are `D35` rule 3's.
+The App design's named residual, and what reverses the design, are `D37` rule 3's.
 
 The forge check carries three residuals of its own:
 
@@ -1056,7 +1195,7 @@ the owner's token is the same residual a marker carries ("What the gate cannot t
 a note can halt a card. Where a maker's `ambiguous` may go to a role, it can also dispatch that
 role, which may change the acceptance, and the card's judges then rule again. L2 ignores an edited
 note, because the forge answers only a comment's current body and keeps no first version to read.
-That keeps each note as its writer wrote it, as `D35` rule 2 keeps each verdict. Of the notes the
+That keeps each note as its writer wrote it, as `D37` rule 2 keeps each verdict. Of the notes the
 filters below leave, L2 reads the earliest in the read's oldest-first order, and keeps the forge's
 order between notes that tie. A maker writes one note and ends, so the earliest is the one written
 when it stopped. The event record showing escalations lost to a maker editing its note, or makers
