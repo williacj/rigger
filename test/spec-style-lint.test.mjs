@@ -244,7 +244,8 @@ test('the lint reads each .md file under a scope directory\'s subdirectories, re
   ]) writeFileSync(join(root, ...path), 'A document.\n');
   const scoped = SKILL.replace('README.md, ARCHITECTURE.md or docs/spec/', 'docs/spec/');
 
-  assert.deepEqual(lintFiles(root, scoped), [
+  // Compared as a set: the skill names no order among the files one directory holds.
+  assert.deepEqual([...lintFiles(root, scoped)].sort(), [
     'docs/spec/decisions.md',
     'docs/spec/decisions/D10.md',
     'docs/spec/decisions/D5.md',
