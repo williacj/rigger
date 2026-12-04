@@ -188,7 +188,8 @@ its own. Each milestone's exit test is in `docs/v0-build-plan.md`, which owns th
 through M8.
 The improvement loops follow as M9 and M10. Not planned for v0: an adjudicator role and the
 triage lane that routes to it, conflict domains declared per card, resume,
-multi-host coordination, and native Windows. `docs/spec/decisions.md` records each one and the
+multi-host coordination, and native Windows.
+`docs/spec/decisions/` records each one, one decision to a file, with the
 evidence that would bring it back.
 
 ## Prerequisites
@@ -331,8 +332,8 @@ Three documents hold the rest, and they read in this order:
 2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — the structure that satisfies them: what each layer
    decides, what it may never decide, what it emits, who may change it, and every extension point
    a consumer has.
-3. [`docs/spec/decisions.md`](docs/spec/decisions.md) — what was chosen, why, and what would
-   reverse it.
+3. [`docs/spec/decisions/`](docs/spec/decisions/) — what was chosen, why, and what would
+   reverse it, one decision to a file.
 
 Read them before changing anything.
 

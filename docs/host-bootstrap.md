@@ -181,7 +181,7 @@ shasum -a 256 ~/rigger-builds/williacj-rigger-0.0.0.tgz
 cat ~/rigger-builds/engine/node_modules/@williacj/rigger/src/package-commit.json
 ~~~
 
-The `commit` in the installed src/package-commit.json must equal the gate's `RIGGER_COMMIT`. The owner then runs `~/rigger-builds/engine/node_modules/.bin/rigger doctor` against the main checkout, from the installed package, as [D7](spec/decisions.md#d7--the-engine-is-promoted-on-a-boundary-not-per-merge) requires. The owner changes to the main checkout first:
+The `commit` in the installed src/package-commit.json must equal the gate's `RIGGER_COMMIT`. The owner then runs `~/rigger-builds/engine/node_modules/.bin/rigger doctor` against the main checkout, from the installed package, as [D7](spec/decisions/D7.md) requires. The owner changes to the main checkout first:
 
 ~~~sh
 cd ~/GitHub/rigger
