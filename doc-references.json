@@ -2,6 +2,7 @@
   "documents": {
     "AGENTS.md": "soft",
     "docs/spec/decisions.md": "strict",
+    "docs/spec/decisions/": "strict",
     "docs/spec/requirements.md": "strict",
     "docs/host-bootstrap.md": "strict",
     ".claude/agents/architect.md": "strict",

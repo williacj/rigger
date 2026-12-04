@@ -108,7 +108,7 @@ job](../README.md#installing-the-launchd-job)), three things hold:
 
 - **No card changing a marker path enters `ready`.** A card that changes a path [`AGENTS.md`,
   "Self-hosting"](../AGENTS.md#self-hosting) lists as needing the owner's marker is never
-  dispatched by the engine ([`D37`](spec/decisions.md) rule 5), so it does not wait in `ready` for
+  dispatched by the engine ([`D37`](spec/decisions/D37.md) rule 5), so it does not wait in `ready` for
   it.
 - **No hand dispatch takes a `ready` card that a kind of `rigger.config.mjs` selects.** The engine
   may pull that card at any moment, and at most one actor mutates a card's board state or its
@@ -160,7 +160,7 @@ To answer the escalations waiting on you:
 2. Make the decision the card asks of you, then remove the label [`ARCHITECTURE.md`,
    "Escalation"](../ARCHITECTURE.md#escalation) names from the card; Rigger reads the escalation as
    answered once that label is gone, and never removes it itself
-   ([`R-ESCALATE-11`](spec/requirements.md); [`D27`](spec/decisions.md)).
+   ([`R-ESCALATE-11`](spec/requirements.md); [`D27`](spec/decisions/D27.md)).
 
 A card carrying the label [`ARCHITECTURE.md`, "Escalation"](../ARCHITECTURE.md#escalation) names,
 whose pull request the forge holds as merged, is the exception, which
@@ -196,10 +196,10 @@ which the reference's [verbs](reference.md#verbs) links, not this page.
 ### Running under launchd
 
 On macOS, install and load the job with the steps in [Installing the launchd
-job](../README.md#installing-the-launchd-job); [`D28`](spec/decisions.md) records why launchd. The
+job](../README.md#installing-the-launchd-job); [`D28`](spec/decisions/D28.md) records why launchd. The
 job starts as soon as you load it, and launchd starts it again one interval after each run exits.
 After a reboot it starts again at your next login, never at boot ([`ARCHITECTURE.md`, "Supervising
-`run`"](../ARCHITECTURE.md#supervising-run); [`D28`](spec/decisions.md)).
+`run`"](../ARCHITECTURE.md#supervising-run); [`D28`](spec/decisions/D28.md)).
 
 To unload the job for good, run `launchctl bootout` for it, then remove its plist from
 `~/Library/LaunchAgents/`, as [Installing the launchd

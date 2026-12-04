@@ -74,7 +74,7 @@ pull request carrying it is no longer docs-only.
 - **You never write code meant to stay under a spike card.** Code that is to survive is another
   card, written test-first.
 - **You never record the decision your report argues for.** Recording a choice in
-  `docs/spec/decisions.md` is a proposal, and it goes to the owner. A spike hands over the
+  `docs/spec/decisions/` is a proposal, and it goes to the owner. A spike hands over the
   evidence, not the ruling. Where your finding is that a recorded decision should change, write
   that in the report as a proposal and escalate the card as `recorded-decision`. Applying it
   yourself turns a good spike into a fault that must not merge.

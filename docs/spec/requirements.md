@@ -13,7 +13,7 @@ that structure may not. Requirements themselves still change over time, and are 
 withdrawn as what Rigger must do changes.
 
 A decision states what was chosen among the structures that satisfy these requirements, and what
-would reverse it. `docs/spec/decisions.md` holds those. Where a requirement follows from a
+would reverse it. `docs/spec/decisions/` holds those. Where a requirement follows from a
 decision it cites it, and the decision is where the reasoning lives. A requirement citing nothing
 originates here.
 
@@ -25,7 +25,7 @@ table binds as its row does.
 **Scope.** These bind a Rigger deployment: the engine, the gate, the roles and configuration a
 consumer supplies, and the machine they run on. Some conditions Rigger checks; others it can only
 instruct a role to honour. Rules that bind work in this repository, rather than the product, are
-not requirements: `docs/spec/decisions.md` holds the ones about building Rigger, and `AGENTS.md`
+not requirements: `docs/spec/decisions/` holds the ones about building Rigger, and `AGENTS.md`
 holds the ones about working in it.
 
 What a requirement binds and where a violation is caught are separate questions. A requirement
