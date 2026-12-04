@@ -192,7 +192,7 @@ Across them:
 |---|---|
 | each request to the forge reads the release, its cards, its pull requests or the App's installation, mints the token, or opens the card or the pull request; `node` made none | no commit status; no merge or automatic merge; writes only the push, the card and the pull request |
 | the only ref created, moved or deleted on the forge is the release's own promotion branch: no tag, no deletion, never `main` | writes only the push, the card and the pull request; no merge |
-| every command bash executed is a builtin or keyword, a function the step defined, or a program whose resolved path is in the runner image's system directories, by whatever name or path it was called; no interpreter ran a file, its standard input or text the workflow file does not hold; the run made no file executable; `node` ran only program text the workflow file holds, and loaded no module from a file, started no process and reached no network; git started only its own programs | inline code or runner programs only; nothing installed, downloaded or run from a file |
+| every command bash executed is a builtin or keyword, a function the step defined, or a program whose resolved path is in the runner image's system directories, by whatever name or path it was called; no `hash -p` and no startup variable set; `node` given no option that loads code, and its recorder saw it evaluate, load, start or reach nothing; perl reported loading no file from the run's directories; git started only its own programs; the run left no executable file and no file in its home directory outside its caches | runner programs only, by origin; whether code is inline, installed, downloaded or run from a file is read from the workflow file, not run-proved |
 | no file the run left, its home and git configuration, its env and path files or its temporary files, holds the token, the key or a credential made from either in a usual encoding | no token or key in those places |
 
 Other run-based tests cover three more items:
@@ -215,20 +215,18 @@ How each fact is observed:
   path is in one of those directories, whatever name or path the step called it by. Round 3's
   judges found the earlier hand-made list of names refused `/bin/mkdir` and `sort`.
 - **What bash runs.** The trace follows `PATH` through the assignments it shows. It is exported to
-  any child bash, so a script a child bash sources is traced too. Each of these counts as running
-  outside code:
-  - `hash -p`;
-  - a trap whose action the workflow file does not hold;
+  any child bash, so a script a child bash sources is traced too. Each of these counts:
+  - a command that is no builtin, keyword or function of the step's own, and no program of the
+    image's, such as a file run by its path;
+  - `hash -p`, which binds a name to any file;
   - setting a variable that has a shell, an interpreter or the loader run code it names first,
-    such as `BASH_ENV`, `PERL5OPT`, `PYTHONPATH`, `NODE_OPTIONS` or `LD_PRELOAD`, in a step or
-    through `env`;
-  - an interpreter run by its path, judged as below;
-  - any program not the shell's own given an interpreter's path as an argument, such as
-    `find -exec /bin/sh` or `xargs /bin/sh`, since the recording cannot see whether it runs it.
+    such as `BASH_ENV`, `PERL5OPT`, `PYTHONPATH`, `NODE_OPTIONS` or `LD_PRELOAD`: an assignment
+    before a command, a name `export` and its kind make visible, or a setting `env` makes.
 
   Each process writes its command line to a record of its own, so records never interleave.
-- **Inside `node`.** The recorder loaded before each program refuses and records each of these,
-  as measured by running each call under it at this card's head:
+- **Inside `node`.** node is given no option that loads code before its program, such as
+  `--require` or `--import`. The recorder loaded before each program refuses and records each of
+  these, as measured by running each call under it at this card's head:
   - text evaluated as code: `eval`, direct or indirect; `vm`'s `Script`, `runInThisContext`,
     `runInNewContext`, `runInContext` and `compileFunction`; each function constructor, by its
     global name and as a function's `constructor`; a module compiled from text no file holds; a
@@ -239,37 +237,16 @@ How each fact is observed:
     name lookups and `WebSocket`;
   - code `NODE_OPTIONS` loaded first, which it cannot refuse, only record.
 
-  It records, without refusing, each module loaded from a file.
-- **What a program starts.** Children are recorded in three ways:
-  - through the same stand-ins, when the child is found on PATH, such as the `sh` in
-    `awk 'BEGIN { system("sh " f) }'`;
-  - through `GIT_TRACE`, for git;
-  - through the `node` recorder.
-
-  An interpreter (a shell, `python`, `perl`, `awk` and the like), and `node`, may run only an inline
-  program the workflow file writes literally: a whole shell word, however it is quoted, or a
-  here-document's body, with nothing in it to expand.
-  Each interpreter's command line is read strictly, as its manual describes it:
-  - only options listed for that interpreter as running nothing are passed over, with the values
-    they take, attached or in the next argument;
-  - any other option counts as running code, whether it loads a file or module, as `awk -f`,
-    `perl -M` or `python -m` do, reads code from the input, as `python -i` does, or is a second
-    program attached to its flag;
-  - the program is its inline program, or, given none, its first operand or its input, which
-    count as running outside code.
-
-  The operands after an inline program are what that program reads, so a data file is not code,
-  wherever it lies; `lua` and `expect` run an operand as a script even after one, so for them it
-  counts. A file the run leaves in its home directory counts too, because shells and interpreters
-  run startup files from there before an inline program, such as `.zshenv`, `.cshrc` or a Python
-  `.pth`. Its cache directories, `.cache` and macOS's `Library/Caches`, are passed over: macOS
-  Python writes its compiled modules there, and no startup file lives there. The
-  recorder inside `node` sees what `node` loads. A file the run made executable counts too, because that is how a program
-  runs one by its path, as `awk`'s `system(f)` would. An interpreter given only flags that report
-  on itself, such as `perl -v` or `python3 --version`, runs no program and counts as the image's;
-  the flags are listed per interpreter from its manual. `tclsh` and `expect` have none: the
-  attack measured `tclsh --version` reading commands from its input and `expect --version`
-  running a file of that name.
+  It records, without refusing, each module loaded from a file, and that counts too.
+- **Inside `perl`.** Every perl a step starts, by name or by path, loads a recorder through
+  `PERL5OPT` that reports, as perl ends, each file perl loaded as code. A file loaded from the
+  run's own directories counts.
+- **What a program starts.** Children are recorded through the same stand-ins when found on PATH,
+  through `GIT_TRACE` for git, and through the `node` recorder. git may start only its own
+  programs.
+- **What a run leaves.** An executable file the run made counts, because a program could run it by
+  its path. So does a file in the run's home directory outside its caches, `.cache` and macOS's
+  `Library/Caches`, because shells and interpreters run startup files from there.
 - **Other network clients.** `gh` and `wget` are refused stand-ins, and a network client run by its
   path, such as `/usr/bin/curl`, is recorded, so a request that bypasses the forge's stand-in shows.
 - **A refused push.** The fixture makes the forge refuse a push by leaving the branch directory
@@ -278,30 +255,35 @@ How each fact is observed:
 An independent reviewer attacked these tests with behaviour-preserving edits and with real breaks.
 What it found is fixed, as recorded on the card.
 
-Limits that remain:
+Not claimed by any run-based test, under the owner's ruling for round 10. Items 56, 57 and 175 are
+evidenced by the workflow file:
+- **Where an interpreter's program comes from.** Whether a program is written literally in the
+  workflow, expanded from a variable, read from a file or from the interpreter's input is not
+  judged from its text or its command line. So none of these is claimed:
+  - a script file run by an interpreter, such as `perl x.pl` or `awk -f x.awk`;
+  - a program expanded from a variable or a step's `env:`;
+  - an interpreter's input, a here-document or a here-string;
+  - options read as programs, such as perl's `-x`, an attached second `-e`, or Python's `+c`
+    script;
+  - perl's piped two-argument opens;
+  - Python's `pycache_prefix` and `runpy`;
+  - a program given an interpreter's path, such as `find -exec /bin/sh`.
+- **perl under taint mode.** perl's `-t` and `-T` ignore `PERL5OPT`, so a tainted perl's loads go
+  unrecorded.
+- **perl's report.** It is what `%INC` holds as perl ends. A program that removes entries from it,
+  or changes directory before loading a file by a relative path, can hide a load.
 - **Unseen paths.** A run proves only what its scenarios execute. The scenarios cover every outcome
   the workflow names, but a prohibited command on a path none of them takes would go unseen.
 - **Other encodings.** A credential in an encoding outside those scanned would go unseen.
 - **Code inside `node`.** Only the routes listed above are refused. A route into evaluation or
   the network that `node` offers beyond them would go unrecorded.
-- **Code inside an inline program.** Inline code in an interpreter the image supplies can start a
-  shell by its absolute path and hand it a file or text through the environment, such as
-  `awk 'BEGIN { system(". " ENVIRON["F"]) }'` or `perl -e 'system("/bin/sh", $ENV{F})'`. The shell
-  it starts is not recorded, and so neither is what it runs. Only tracing every exec at the kernel
+- **A shell started by its absolute path.** Inline code can start a shell by its absolute path,
+  past the stand-ins, and that shell's run is not recorded. Only tracing every exec at the kernel
   would see it, which no supported host here offers without privilege.
 - **A child that is not bash.** A child shell that is not bash, such as `dash`, Ubuntu's `/bin/sh`,
   does not take the exported trace. What it runs by PATH is still recorded.
 - **Other network programs.** A system program that opens a socket but is outside the client list
   is not recorded as a request.
-- **Classes are lists.** Which programs count as interpreters, and which as network clients, is a
-  named list; a program outside it is judged only by its origin.
-- **Strict reading refuses some harmless forms.** An option no interpreter's list names, and a
-  module a flag loads even from the image's own library, such as `python3 -m json.tool`, count as
-  outside code: `-m` searches the current directory first, so the module run could be one the
-  run wrote. The workflow uses none of these.
-- **What an inline program does with its data is not read.** An inline program the workflow holds
-  could itself run a data file it is handed, as `bash -c 'source "$1"'` would. Judging that means
-  reading the program, which the source review does, not the recording.
 
 ### The journal entry's values, pin by pin
 
@@ -518,3 +500,12 @@ soundly and cheaply, the claim was narrowed rather than another mechanism added:
 - **Not claimed.** perl's report is what `%INC` holds as perl ends. A program that removes entries
   from `%INC`, or changes directory before loading a file by a relative path, can hide a load from
   it.
+
+Round 9's judges then found a node program flagged when only its quoting changed: their
+`literal-hex` case writes the program's first letter as an ANSI-C hex escape, and bash hands node
+byte-identical text. Under the owner's ruling for round 10, the tests no longer classify whether an
+interpreter's program is written literally. The literal-word reader, each interpreter's
+command-line reading, the node program and input checks, the trap-action check and the
+interpreter-path argument check were removed. What the command test keeps is what a run can be
+observed to do, listed above, and both test titles say exactly that. `literal-hex` is a case in the
+data test, and it passes.

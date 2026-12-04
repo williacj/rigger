@@ -28,8 +28,7 @@ if (log) {
     return load.call(this, request, ...rest);
   };
   // node compiles the wrapper that runs the command line's own program, or the program it read
-  // from its input, once, as `[eval]-wrapper` or `[stdin]-wrapper`, before that program runs. A
-  // program read from the input is recorded, for the test to judge against the workflow's text.
+  // from its input, once, as `[eval]-wrapper` or `[stdin]-wrapper`, before that program runs.
   const compile = Module.prototype._compile;
   let entry = true;
   Module.prototype._compile = function checkedCompile(content, filename, ...rest) {
@@ -37,7 +36,6 @@ if (log) {
     if ((filename === '[eval]-wrapper' || filename === '[stdin]-wrapper') && entry && process._eval !== undefined) {
       held = content;
       entry = false;
-      if (filename === '[stdin]-wrapper' && process.env.RELEASE_NODE_INPUT) appendFileSync(process.env.RELEASE_NODE_INPUT, `${process._eval}\x1e`);
     } else {
       try { held = readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''); } catch { held = undefined; }
     }
