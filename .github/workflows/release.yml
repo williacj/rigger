@@ -1,0 +1,486 @@
+# ABOUTME: This repository's release workflow: on each published release, opens one promotion card
+# and one pull request moving each live pin that is behind the release's tagged commit, with the
+# release App's token, and never merges it (`D36`).
+
+# The forge runs this file as the release's tagged commit holds it, so a change here takes effect
+# at the first release whose tagged commit carries it. Each pin is read from `main`, never from
+# the tagged commit. Every step is inline: no step uses an action, and nothing runs but this file
+# and the programs the runner image provides.
+name: release-promotion
+
+# `published` starts a run for every publish, a prerelease's included; `released` starts one where
+# a prerelease is edited into a release. The first step rereads the release from the forge.
+on:
+  release:
+    types: [published, released]
+
+# The job token reads and never writes: every write is made with the release App's token alone.
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  promote:
+    name: Open the promotion for a published release
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    # One release's runs wait for each other, so a second run reads what the first one opened.
+    # Two releases share no group: the group is keyed on the release's numeric id, which the forge's
+    # case-insensitive comparison of group names cannot merge, as it could merge two tags.
+    concurrency:
+      group: release-promotion-${{ github.event.release.id }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Decide whether the release promotes a pin
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/promotion"
+          repo="${dir}/repo"
+          mkdir -p "${dir}"
+          none() { echo "Opens no promotion: $1"; echo "promote=false" >> "${GITHUB_OUTPUT}"; exit 0; }
+          fail() { echo "::error::$1"; exit 1; }
+          field() { node -e 'let v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); for (const k of process.argv[2].split(".")) v = v == null ? v : v[k]; process.stdout.write(v == null ? "" : String(v));' "$1" "$2"; }
+          get() {
+            status="$(curl -sS -o "${dir}/body" -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "${GITHUB_API_URL}/$2")" || fail "the read of $1 failed"
+          }
+          read_ok() { [ "${status}" = 200 ] || fail "the read of $1 failed: HTTP ${status}"; }
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | openssl base64 -A)"
+          echo "::add-mask::${auth}"
+          remote() { git -C "${repo}" -c "http.extraheader=AUTHORIZATION: basic ${auth}" "$@"; }
+
+          # The release as the forge holds it now, not as the event's payload held it.
+          release_id="$(field "${GITHUB_EVENT_PATH}" release.id)"
+          echo "this run's event: release, activity type $(field "${GITHUB_EVENT_PATH}" action), release ${release_id}"
+          get "release ${release_id}" "repos/${GITHUB_REPOSITORY}/releases/${release_id}"
+          [ "${status}" != 404 ] || none "the forge no longer holds release ${release_id}"
+          read_ok "release ${release_id}"
+          read -r tag draft prerelease <<< "$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(`${r.tag_name} ${r.draft} ${r.prerelease}`);' "${dir}/body")"
+          [ "${draft}" != true ] || none "release ${tag} is a draft"
+          [ "${prerelease}" != true ] || none "release ${tag} is a prerelease"
+          git check-ref-format "refs/tags/${tag}" || fail "the tag ${tag} is no ref name"
+
+          git init -q "${repo}"
+          remote fetch -q --no-tags "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "+refs/heads/main:refs/remotes/origin/main" "+refs/tags/${tag}:refs/tags/${tag}" || fail "the fetch of main and the tag ${tag} failed"
+          base="$(git -C "${repo}" rev-parse refs/remotes/origin/main)"
+          tagged="$(git -C "${repo}" rev-parse "refs/tags/${tag}^{commit}")"
+          echo "release ${tag} tags ${tagged}; main is at ${base}"
+
+          version="$(git -C "${repo}" show "${tagged}:package.json" | node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => { process.stdout.write(String(JSON.parse(s).version)); })')" || fail "package.json at the tagged commit ${tagged} could not be read"
+          [ "${tag}" = "v${version}" ] || none "the tag ${tag} is not v followed by the version ${version} in package.json at the tagged commit ${tagged}"
+          if git -C "${repo}" merge-base --is-ancestor "${tagged}" "${base}"; then :; else
+            [ $? = 1 ] || fail "whether main reaches the tagged commit ${tagged} could not be read"
+            none "main does not reach the tagged commit ${tagged}"
+          fi
+
+          # Each pin as main holds it. A pin moves only where it is behind the tagged commit: an
+          # ancestor of it, and not the commit itself.
+          git -C "${repo}" checkout -q --detach "${base}"
+          # A pin is the key's line in the file's top-level `env:` mapping, and only there: a comment,
+          # a job's env or a script's text naming the key is not the pin. A quoted key, a quoted
+          # scalar running onto a later line, or a pin value running onto one fails the run.
+          pin() {
+            node -e '
+              const fs = require("fs");
+              const [file, key, moved] = process.argv.slice(1);
+              const text = fs.readFileSync(file, "utf8");
+              const lines = text.split("\n");
+              const Q = String.fromCharCode(39);
+              // Lines as this reader splits them, and indentation it can measure: no carriage return, which
+              // YAML also reads as a line break, no tab in an indent, and no byte order mark.
+              if (/\r/.test(text) || text.startsWith(String.fromCharCode(0xfeff)) || lines.some((line) => /^ *\t/.test(line))) process.exit(1);
+              const content = (line) => line.trim() !== "" && !line.trimStart().startsWith("#");
+              // The forms this reader does not follow, which fail it rather than misread it, anywhere outside a
+              // block scalar: a key in quotes or an explicit `?` key; a scalar in quotes that runs onto a later
+              // line; and an anchor, an alias, a tag or a merge key, each of which can give a mapping a value
+              // its own line does not show.
+              const unclosed = (line) => {
+                const value = /^\s*(?:-\s+)?[^\s:#][^:#]*:\s+(.*)$/.exec(line)?.[1] ?? "";
+                if (value.startsWith("\"")) return !/^"(?:[^"\\]|\\.)*"\s*(?:#.*)?$/.test(value);
+                if (value.startsWith(Q)) return !new RegExp(`^${Q}(?:[^${Q}]|${Q}${Q})*${Q}\\s*(?:#.*)?$`).test(value);
+                return false;
+              };
+              // The lines of a block scalar are its text, not mappings, so they are passed over.
+              let scalar = null;
+              for (const line of lines) {
+                if (!content(line)) continue;
+                const depth = line.length - line.trimStart().length;
+                if (scalar !== null && depth > scalar) continue;
+                scalar = /:\s*[|>][-+0-9]*\s*(?:#.*)?$/.test(line) ? depth : null;
+                if (/^\s*(?:-\s+)?["\x27?]/.test(line) || unclosed(line)) process.exit(1);
+                if (/^\s*(?:-\s+)?<<\s*:|:\s+[&*!]|^\s*-\s+[&*!]/.test(line)) process.exit(1);
+              }
+              // One document: no directive and no document marker, since a second document could hold another
+              // `env:`.
+              if (lines.some((line) => /^%|^(?:---|\.\.\.)(?:\s|$)/.test(line))) process.exit(1);
+              const tops = lines.flatMap((line, index) => (/^env\s*:\s*(?:#.*)?$/.test(line) ? [index] : []));
+              if (tops.length !== 1) process.exit(1);
+              let indent = null;
+              const found = [];
+              for (let index = tops[0] + 1; index < lines.length; index += 1) {
+                const line = lines[index];
+                if (!content(line)) continue;
+                const depth = line.length - line.trimStart().length;
+                if (depth === 0) break;
+                indent ??= depth;
+                if (depth !== indent) continue;
+                // A key ends at a colon followed by a space or the line end; `KEY:value` is one plain scalar.
+                const name = /^\s*([^:\s]+)\s*:(\s.*|)$/.exec(line);
+                if (name && name[1] === key) found.push({ index, rest: name[2] });
+              }
+              if (found.length !== 1) process.exit(1);
+              // A plain scalar that runs onto the next line is no single SHA.
+              const next = lines.slice(found[0].index + 1).find(content);
+              if (next !== undefined && next.length - next.trimStart().length > indent) process.exit(1);
+              const rest = found[0].rest.trim();
+              const quoted = new RegExp(`^(${Q}|")([^${Q}"]*)\\1\\s*(?:#.*)?$`).exec(rest);
+              const value = quoted ? quoted[2] : rest.replace(/\s+#.*$/, "");
+              if (!/^[0-9a-f]{40}$/.test(value)) process.exit(1);
+              // Unquoted, digits alone or around one `e` are a number to YAML, not this text.
+              if (!quoted && /^[0-9]+(?:e[0-9]+)?$/.test(value)) process.exit(1);
+              if (moved) {
+                const line = lines[found[0].index];
+                const colon = line.indexOf(":");
+                lines[found[0].index] = line.slice(0, colon) + line.slice(colon).replace(value, moved);
+                fs.writeFileSync(file, lines.join("\n"));
+              }
+              process.stdout.write(value);
+            ' "${repo}/$1" "$2" "${3:-}"
+          }
+          : > "${dir}/moved"
+          for pair in "RIGGER_COMMIT .github/workflows/rigger-gate.yml" "SELF_HOSTING_COMMIT .github/workflows/self-hosting.yml"; do
+            key="${pair%% *}"
+            file="${pair#* }"
+            old="$(pin "${file}" "${key}" 2>/dev/null)" || fail "${file} at main ${base} holds no ${key} line naming a full 40-hex SHA"
+            behind=false
+            if [ "${old}" != "${tagged}" ]; then
+              if git -C "${repo}" merge-base --is-ancestor "${old}" "${tagged}" 2>/dev/null; then behind=true; else
+                [ $? = 1 ] || fail "the ancestry of the pin ${key} in ${file}, ${old}, could not be read"
+              fi
+            fi
+            if [ "${behind}" = true ]; then
+              pin "${file}" "${key}" "${tagged}" > /dev/null
+              printf '%s\t%s\t%s\t%s\n' "${key}" "${file}" "${old}" "${tagged}" >> "${dir}/moved"
+              echo "${key} in ${file} is behind the tagged commit: ${old}"
+            else
+              echo "${key} in ${file} is not behind the tagged commit: ${old}"
+            fi
+          done
+          [ -s "${dir}/moved" ] || none "no pin is behind the tagged commit ${tagged}"
+
+          # The branch a card's pull request comes from is the one the topic rule in the config at
+          # main names for it. The config is read, never run, and is accepted only if the whole file
+          # matches this grammar; any other file fails the run before any write to the forge:
+          # - the file: a regular file at main, holding no byte order mark, no NUL, no U+2028 or
+          #   U+2029, and no backslash outside a comment;
+          # - trivia: spaces, tabs, line feeds and carriage returns; a `//` comment to the next line
+          #   feed or carriage return; a closed `/* */` comment;
+          # - the module: trivia, `export default`, a value, an optional `;`, trivia, and the end;
+          # - a value: a string in single or double quotes holding no backslash, no line break and
+          #   no quote of its own kind; an integer, `0` or `[1-9][0-9]*`; `true`, `false` or `null`;
+          #   an array of values; or an object; a trailing comma is allowed in arrays and objects;
+          # - an object: `key: value` pairs, each key an identifier `[A-Za-z_$][A-Za-z0-9_$]*` or a
+          #   string, no key twice in one object comparing a quoted key by its value, and no key
+          #   `__proto__`;
+          # - the rule: the top-level object's one `worktrees` key holds an object whose one `topic`
+          #   key holds a string containing `{number}`.
+          mode="$(git -C "${repo}" ls-tree "${base}" -- rigger.config.mjs | cut -d " " -f 1)"
+          [ "${mode}" = 100644 ] || fail "rigger.config.mjs at main ${base} is not a regular file"
+          topic="$(node -e '
+            const text = require("fs").readFileSync(process.argv[1], "utf8");
+            const fail = () => process.exit(1);
+            const Q = String.fromCharCode(39);
+            let at = 0;
+            if (/[\x00\uFEFF\u2028\u2029]/.test(text)) fail();
+            function trivia() {
+              for (;;) {
+                if (/[ \t\n\r]/.test(text[at] ?? "")) { at += 1; continue; }
+                if (text.startsWith("//", at)) { while (at < text.length && text[at] !== "\n" && text[at] !== "\r") at += 1; continue; }
+                if (text.startsWith("/*", at)) { const end = text.indexOf("*/", at + 2); if (end === -1) fail(); at = end + 2; continue; }
+                return;
+              }
+            }
+            const identifierChar = (c) => /[A-Za-z0-9_$]/.test(c ?? "");
+            function word(w) {
+              if (!text.startsWith(w, at) || identifierChar(text[at + w.length])) return false;
+              at += w.length;
+              return true;
+            }
+            function string() {
+              const quote = text[at];
+              if (quote !== "\"" && quote !== Q) return null;
+              const end = text.indexOf(quote, at + 1);
+              if (end === -1) fail();
+              const content = text.slice(at + 1, end);
+              if (/[\\\n\r]/.test(content)) fail();
+              at = end + 1;
+              return content;
+            }
+            function list(close, item) {
+              at += 1;
+              trivia();
+              while (text[at] !== close) {
+                item();
+                trivia();
+                if (text[at] === ",") { at += 1; trivia(); } else if (text[at] !== close) fail();
+              }
+              at += 1;
+            }
+            function value() {
+              trivia();
+              if (text[at] === "{") return object();
+              if (text[at] === "[") { const items = []; list("]", () => items.push(value())); return items; }
+              const quoted = string();
+              if (quoted !== null) return quoted;
+              const integer = /^(?:0|[1-9][0-9]*)/.exec(text.slice(at));
+              if (integer) { at += integer[0].length; if (identifierChar(text[at])) fail(); return Number(integer[0]); }
+              for (const [name, literal] of [["true", true], ["false", false], ["null", null]]) if (word(name)) return literal;
+              fail();
+            }
+            function object() {
+              const result = new Map();
+              list("}", () => {
+                let key = string();
+                if (key === null) {
+                  const name = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(text.slice(at));
+                  if (!name) fail();
+                  key = name[0];
+                  at += key.length;
+                }
+                if (key === "__proto__" || result.has(key)) fail();
+                trivia();
+                if (text[at] !== ":") fail();
+                at += 1;
+                result.set(key, value());
+              });
+              return result;
+            }
+            trivia();
+            if (!word("export")) fail();
+            const gap = at;
+            trivia();
+            if (at === gap || !word("default")) fail();
+            const top = value();
+            trivia();
+            if (text[at] === ";") { at += 1; trivia(); }
+            if (at !== text.length || !(top instanceof Map)) fail();
+            const worktrees = top.get("worktrees");
+            const topic = worktrees instanceof Map ? worktrees.get("topic") : undefined;
+            if (typeof topic !== "string" || !topic.includes("{number}")) fail();
+            process.stdout.write(topic);
+          ' "${repo}/rigger.config.mjs" 2>/dev/null)" || fail "rigger.config.mjs at main ${base} is not one data literal, in the grammar above, whose worktrees.topic is a string holding {number}"
+          # The rule must give a branch name for every card, before anything is written to the forge.
+          git check-ref-format "refs/heads/${topic//\{number\}/1}" || fail "rigger.config.mjs at main ${base} gives the topic rule ${topic}, which names no branch"
+          printf '%s' "${topic}" > "${dir}/topic"
+          echo "the topic rule at main is ${topic}"
+
+          # The release's promotion card and pull request, where an earlier run opened them. A card
+          # carries the tag as one token of its title, and no other token naming a version.
+          : > "${dir}/cards"
+          page=1
+          while :; do
+            get "the promotion cards" "repos/${GITHUB_REPOSITORY}/issues?labels=type%3Apromotion&state=all&per_page=100&page=${page}"
+            read_ok "the promotion cards"
+            count="$(node -e '
+              const fs = require("fs");
+              const [file, tag, out] = process.argv.slice(1);
+              const listed = JSON.parse(fs.readFileSync(file, "utf8"));
+              const cards = listed.filter((issue) => !issue.pull_request).filter((issue) => {
+                const tokens = issue.title.split(/\s+/);
+                return tokens.includes(tag) && tokens.every((token) => token === tag || !/^v[0-9]/.test(token));
+              });
+              fs.appendFileSync(out, cards.map((issue) => `${issue.number}\t${issue.state}\t${issue.created_at}\n`).join(""));
+              process.stdout.write(String(listed.length));
+            ' "${dir}/body" "${tag}" "${dir}/cards")"
+            [ "${count}" -ge 100 ] || break
+            page=$((page + 1))
+          done
+          # The lowest-numbered open card, else the lowest-numbered closed one, and the earliest
+          # creation time among the release's cards.
+          read -r card closed since <<< "$(node -e '
+            const cards = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)
+              .map((line) => line.split("\t")).map(([number, state, created]) => ({ number: Number(number), state, created }));
+            const lowest = (state) => cards.filter((each) => each.state === state).sort((a, b) => a.number - b.number)[0]?.number ?? "-";
+            const since = cards.map((each) => each.created).sort()[0] ?? "-";
+            process.stdout.write(`${lowest("open")} ${lowest("closed")} ${since}`);
+          ' "${dir}/cards")"
+          [ "${card}" != - ] || card=""
+          [ "${closed}" != - ] || closed=""
+          : > "${dir}/card"
+          : > "${dir}/seen"
+          if [ -n "${card}${closed}" ]; then
+            number="${card:-${closed}}"
+            branch="${topic//\{number\}/${number}}"
+            # The release's pull requests, found by the release and its card rather than by a branch
+            # name, which a changed topic rule would no longer give: every pull request opened since
+            # the earliest of the release's cards whose title carries the tag, or whose body closes
+            # one of its cards.
+            : > "${dir}/pulls"
+            page=1
+            while :; do
+              get "the promotion pull requests" "repos/${GITHUB_REPOSITORY}/pulls?state=all&sort=created&direction=desc&per_page=100&page=${page}"
+              read_ok "the promotion pull requests"
+              more="$(node -e '
+                const fs = require("fs");
+                const [file, tag, cards, since, out] = process.argv.slice(1);
+                const listed = JSON.parse(fs.readFileSync(file, "utf8"));
+                const numbers = fs.readFileSync(cards, "utf8").split("\n").filter(Boolean).map((line) => line.split("\t")[0]);
+                const closes = new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#(?:${numbers.join("|")})\\b`, "i");
+                for (const pull of listed.filter((each) => each.created_at >= since)) {
+                  const tokens = String(pull.title).split(/\s+/);
+                  const titled = tokens.includes(tag) && tokens.every((token) => token === tag || !/^v[0-9]/.test(token));
+                  if (titled || closes.test(String(pull.body ?? ""))) {
+                    fs.appendFileSync(out, `${pull.state === "open" ? "open" : pull.merged_at ? "merged" : "refused"} ${pull.number}\n`);
+                  }
+                }
+                process.stdout.write(listed.length >= 100 && listed.at(-1).created_at >= since ? "true" : "false");
+              ' "${dir}/body" "${tag}" "${dir}/cards" "${since}" "${dir}/pulls")"
+              [ "${more}" = true ] || break
+              page=$((page + 1))
+            done
+            open="$(grep '^open ' "${dir}/pulls" | head -n 1 | cut -d ' ' -f 2 || true)"
+            refused="$(grep '^refused ' "${dir}/pulls" | head -n 1 | cut -d ' ' -f 2 || true)"
+            merged="$(grep '^merged ' "${dir}/pulls" | head -n 1 | cut -d ' ' -f 2 || true)"
+            [ -z "${open}" ] || none "promotion pull request #${open} for ${tag} is already open, from card #${number}"
+            [ -z "${refused}" ] || none "the owner closed promotion pull request #${refused} for ${tag} unmerged"
+            [ -z "${merged}" ] || none "promotion pull request #${merged} for ${tag} has already merged"
+            [ -n "${card}" ] || none "the owner closed promotion card #${closed} for ${tag}"
+            seen="$(remote ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "refs/heads/${branch}")" || fail "the read of the branch ${branch} failed"
+            printf '%s' "${seen%%[[:space:]]*}" > "${dir}/seen"
+            printf '%s' "${card}" > "${dir}/card"
+            printf '%s' "${branch}" > "${dir}/branch"
+            echo "promotion card #${card} for ${tag} is open with no pull request; this run opens its pull request"
+          fi
+          printf '%s' "${tag}" > "${dir}/tag"
+          printf '%s' "${tagged}" > "${dir}/tagged"
+          printf '%s' "${base}" > "${dir}/base"
+          echo "promote=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Mint the release App's token
+        id: mint
+        if: steps.decide.outputs.promote == 'true'
+        env:
+          RELEASE_APP_ID: ${{ vars.RELEASE_APP_ID }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::the mint of the release App's token failed: $1"; exit 1; }
+          b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          field() { node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => { process.stdout.write(String(JSON.parse(s)[process.argv[1]] ?? "")); })' "$1"; }
+          api() { curl -sSf -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "$@"; }
+          now="$(date +%s)"
+          header="$(printf '{"alg":"RS256","typ":"JWT"}' | b64)"
+          claims="$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${RELEASE_APP_ID}" | b64)"
+          signature="$(printf '%s.%s' "${header}" "${claims}" | openssl dgst -sha256 -sign <(printf '%s\n' "${RELEASE_APP_PRIVATE_KEY}") | b64)" || fail "the JWT could not be signed"
+          jwt="${header}.${claims}.${signature}"
+          echo "::add-mask::${jwt}"
+          installation="$(api -H "Authorization: Bearer ${jwt}" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/installation" | field id)" || fail "the read of the App's installation was refused"
+          token="$(api -X POST -H "Authorization: Bearer ${jwt}" "${GITHUB_API_URL}/app/installations/${installation}/access_tokens" -d "{\"repositories\":[\"${GITHUB_REPOSITORY#*/}\"],\"permissions\":{\"contents\":\"write\",\"issues\":\"write\",\"pull_requests\":\"write\",\"workflows\":\"write\"}}" | field token)" || fail "the forge refused the token"
+          [ -n "${token}" ] || fail "the forge answered no token"
+          echo "::add-mask::${token}"
+          echo "token=${token}" >> "${GITHUB_OUTPUT}"
+
+      - name: Open the promotion card
+        if: steps.decide.outputs.promote == 'true'
+        env:
+          TOKEN: ${{ steps.mint.outputs.token }}
+          ACCEPTANCE: |
+            ## Acceptance
+
+            - At the head, each pin line this pull request changes names, by its full SHA, the commit tagged by the release this card's title names.
+            - At this pull request's merge base with `main`, each pin this pull request changes names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).
+            - At this pull request's merge base with `main`, no pin this pull request leaves unchanged names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).
+            - `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml` and files added under `docs/journal/` (`D36` rule 4).
+            - `git diff --name-status` of the head against its merge base with `main` names exactly one file added under `docs/journal/` (`D36` rule 4).
+            - In `.github/workflows/rigger-gate.yml` and `.github/workflows/self-hosting.yml`, `git diff` of the head against its merge base with `main` changes no line but the `RIGGER_COMMIT` line and the `SELF_HOSTING_COMMIT` line.
+            - The journal entry this pull request adds records each changed pin's old value.
+            - The journal entry this pull request adds records each changed pin's new value.
+            - `main` reaches the commit tagged by the release this card's title names (`D36` rule 4).
+            - The tag of the release this card's title names is `v` followed by the `version` in `package.json` at its tagged commit (`D34` rules 2 and 3).
+            - The forge holds a release object for the tag this card's title names that is neither a draft nor a prerelease (`D36` rule 1).
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/promotion"
+          tag="$(cat "${dir}/tag")"
+          if [ -s "${dir}/card" ]; then
+            echo "promotion card #$(cat "${dir}/card") for ${tag} is already open"
+            exit 0
+          fi
+          TITLE="Promote the live pins to ${tag}" node -e '
+            process.stdout.write(JSON.stringify({ title: process.env.TITLE, body: process.env.ACCEPTANCE, labels: ["type:promotion"] }));
+          ' > "${dir}/card-request.json"
+          status="$(curl -sS -o "${dir}/card-answer.json" -w '%{http_code}' -X POST -H "Authorization: Bearer ${TOKEN}" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' --data-binary "@${dir}/card-request.json" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/issues")" || status=000
+          [ "${status}" = 201 ] || { echo "::error::opening the promotion card for ${tag} failed: HTTP ${status}"; exit 1; }
+          node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).number));' "${dir}/card-answer.json" > "${dir}/card"
+          card="$(cat "${dir}/card")"
+          topic="$(cat "${dir}/topic")"
+          printf '%s' "${topic//\{number\}/${card}}" > "${dir}/branch"
+          echo "opened promotion card #${card} for ${tag}; its branch is $(cat "${dir}/branch")"
+
+      - name: Push the promotion branch
+        if: steps.decide.outputs.promote == 'true'
+        env:
+          TOKEN: ${{ steps.mint.outputs.token }}
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/promotion"
+          repo="${dir}/repo"
+          tag="$(cat "${dir}/tag")"
+          tagged="$(cat "${dir}/tagged")"
+          base="$(cat "${dir}/base")"
+          card="$(cat "${dir}/card")"
+          branch="$(cat "${dir}/branch")"
+          git check-ref-format "refs/heads/${branch}" || { echo "::error::the topic rule names ${branch}, which is no branch name"; exit 1; }
+          slug="$(printf '%s' "${tag}" | tr -c 'A-Za-z0-9' '-')"
+          entry="docs/journal/$(date -u +%Y-%m-%d-%H%M)-${card}-promotion-to-${slug}.md"
+          mkdir -p "${repo}/docs/journal"
+          {
+            echo "ABOUTME: Promotion card ${card}: the release ${tag} moves each live pin behind its tagged commit to that commit."
+            echo
+            echo "# Card ${card}: promotion to ${tag}"
+            echo
+            echo "The release \`${tag}\` tags \`${tagged}\`. The release workflow opened card ${card} and this entry's"
+            echo "pull request, based on \`main\` at \`${base}\` (\`D36\` rule 4). It moves each pin below, and leaves"
+            echo "every other pin where it is."
+            echo
+            echo "| Pin | File | Old value | New value |"
+            echo "|---|---|---|---|"
+            while IFS="$(printf '\t')" read -r key file old new; do
+              echo "| \`${key}\` | \`${file}\` | \`${old}\` | \`${new}\` |"
+            done < "${dir}/moved"
+          } > "${repo}/${entry}"
+          git -C "${repo}" add -A
+          GIT_AUTHOR_NAME="Rigger release workflow" GIT_AUTHOR_EMAIL="noreply@github.com" GIT_COMMITTER_NAME="Rigger release workflow" GIT_COMMITTER_EMAIL="noreply@github.com" \
+            git -C "${repo}" commit -q -m "Promote the live pins to ${tag}" -m "Card #${card}: the release ${tag} tags ${tagged} (D36)."
+          auth="$(printf 'x-access-token:%s' "${TOKEN}" | openssl base64 -A)"
+          echo "::add-mask::${auth}"
+          git -C "${repo}" -c "http.extraheader=AUTHORIZATION: basic ${auth}" push -q "--force-with-lease=refs/heads/${branch}:$(cat "${dir}/seen")" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "HEAD:refs/heads/${branch}" \
+            || { echo "::error::the push of the promotion branch ${branch} was refused"; exit 1; }
+          echo "pushed ${branch} at $(git -C "${repo}" rev-parse HEAD), on main at ${base}, adding ${entry}"
+
+      - name: Open the promotion pull request
+        if: steps.decide.outputs.promote == 'true'
+        env:
+          TOKEN: ${{ steps.mint.outputs.token }}
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/promotion"
+          tag="$(cat "${dir}/tag")"
+          card="$(cat "${dir}/card")"
+          branch="$(cat "${dir}/branch")"
+          TITLE="Promote the live pins to ${tag}" HEAD="${branch}" BODY="Closes #${card}" node -e '
+            process.stdout.write(JSON.stringify({ title: process.env.TITLE, head: process.env.HEAD, base: "main", body: process.env.BODY }));
+          ' > "${dir}/pull-request.json"
+          status="$(curl -sS -o "${dir}/pull-answer.json" -w '%{http_code}' -X POST -H "Authorization: Bearer ${TOKEN}" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' --data-binary "@${dir}/pull-request.json" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/pulls")" || status=000
+          [ "${status}" = 201 ] || { echo "::error::opening the promotion pull request for ${tag} failed: HTTP ${status}"; exit 1; }
+          echo "opened promotion pull request #$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).number));' "${dir}/pull-answer.json") for ${tag}, from ${branch}"
