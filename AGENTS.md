@@ -63,7 +63,8 @@ it established.
 | `README.md` | The CLI contract — the verb list is the spec | verb |
 | `docs/spec/requirements.md` | What must be true, grouped by subject | `R-GROUP-#` |
 | `ARCHITECTURE.md` | The structure that satisfies them — everything in it | `L#`, extension point, section |
-| `docs/spec/decisions.md` | What was chosen, and what would reverse it | `D#` |
+| `docs/spec/decisions/` | What was chosen, and what would reverse it, one decision to a file | `D#` |
+| `docs/spec/decisions.md` | How a decision is allocated, ratified and retired | preamble |
 | `docs/v0-build-plan.md` | Order and exit tests, until v0 ships | `M#` |
 | `docs/spec/requirements-retired.md` | Withdrawn requirements. Binds nothing; keeps their ids allocated | `R-GROUP-#` |
 | `docs/spec/decisions-retired.md` | Superseded decisions. Binds nothing; kept for the reasoning | `D#` |
@@ -72,8 +73,7 @@ it established.
 
 Where a requirement and the architecture disagree, the requirement is right. Changing an
 authored document in the table above needs the owner's ratification under "Review and merge".
-The generated one regenerates, and a hand edit there is a lint failure (`D8`). A change to a
-recorded decision is written in the register; a change to the others is written where it lives. Two documents in
+The generated one regenerates, and a hand edit there is a lint failure (`D8`). Two documents in
 conflict, or a gap neither resolves, goes to the owner — never to whoever noticed it.
 
 ## Documents own their facts

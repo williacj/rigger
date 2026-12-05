@@ -41,7 +41,7 @@ final verdict.
 **3. Find the documents that own what changed.** For every changed behaviour, name the document
 that owns it, and read them in the order `AGENTS.md`'s "What binds" table sets — the README's
 CLI contract, then `docs/spec/requirements.md`, then `ARCHITECTURE.md`, then
-`docs/spec/decisions.md`. That order is the argument; reordering it costs you. While building
+`docs/spec/decisions/`. That order is the argument; reordering it costs you. While building
 v0, and where the repository defines it, `docs/v0-build-plan.md` carries this work's milestone
 and its exit conditions; read those too.
 

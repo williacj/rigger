@@ -1,7 +1,7 @@
 // ABOUTME: Verifies the references in the documents doc-references.json names, at the fail level
 // it gives each. Today that is one reference it can never verify: a path:line pointer.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +24,24 @@ export function documentChecking(root) {
   return JSON.parse(readFileSync(join(root, CONFIG), 'utf8'));
 }
 
+/**
+ * Every document the config checks, with its level, in the order the config names them.
+ *
+ * A key ending in `/` names a directory, and stands for each `.md` file directly under it at the
+ * key's level, in name order. A subdirectory is not read: a document under one needs a key of its
+ * own, so naming a directory never reaches further than the files a reader sees in it.
+ */
+export function checkedDocuments(root, documents) {
+  return Object.entries(documents).flatMap(([path, level]) => {
+    if (!path.endsWith('/')) return [[path, level]];
+    return readdirSync(join(root, path), { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+      .map((entry) => entry.name)
+      .sort()
+      .map((name) => [`${path}${name}`, level]);
+  });
+}
+
 /** Every hand-typed path:line pointer in one document, with the line it sits on. */
 export function pathLineLiterals(text) {
   return text.split('\n').flatMap((line, index) =>
@@ -38,7 +56,7 @@ export function pathLineLiterals(text) {
  */
 export function check(root) {
   const { documents } = documentChecking(root);
-  const findings = Object.entries(documents).flatMap(([path, level]) =>
+  const findings = checkedDocuments(root, documents).flatMap(([path, level]) =>
     pathLineLiterals(readFileSync(join(root, path), 'utf8')).map((found) => ({ path, level, ...found })));
   return { findings, failing: findings.some((found) => found.level === 'strict') };
 }
