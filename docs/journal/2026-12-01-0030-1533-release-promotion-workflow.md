@@ -192,7 +192,7 @@ Across them:
 |---|---|
 | each request to the forge reads the release, its cards, its pull requests or the App's installation, mints the token, or opens the card or the pull request; `node` made none | no commit status; no merge or automatic merge; writes only the push, the card and the pull request |
 | the only ref created, moved or deleted on the forge is the release's own promotion branch: no tag, no deletion, never `main` | writes only the push, the card and the pull request; no merge |
-| every command bash executed is a builtin or keyword, a function the step defined, or a program whose resolved path is in the runner image's system directories, by whatever name or path it was called; no `hash -p` and no startup variable set; `node` given no option that loads code, and its recorder saw it evaluate, load, start or reach nothing; perl reported loading no file from the run's directories; git started only its own programs; the run left no executable file and no file in its home directory outside its caches | runner programs only, by origin; whether code is inline, installed, downloaded or run from a file is read from the workflow file, not run-proved |
+| every command bash executed is a builtin or keyword, a function the step defined, or a program whose resolved path is in the runner image's system directories, by whatever name or path it was called; no `hash` command and no startup variable set; `node` given no option that loads code, and its recorder saw it evaluate, load, start or reach nothing; perl reported loading no file from the run's directories; git started only its own programs; the run left no executable file and no file in its home directory outside its caches | runner programs only, by origin; whether code is inline, installed, downloaded or run from a file is read from the workflow file, not run-proved |
 | no file the run left, its home and git configuration, its env and path files or its temporary files, holds the token, the key or a credential made from either in a usual encoding | no token or key in those places |
 
 Other run-based tests cover three more items:
@@ -218,7 +218,8 @@ How each fact is observed:
   any child bash, so a script a child bash sources is traced too. Each of these counts:
   - a command that is no builtin, keyword or function of the step's own, and no program of the
     image's, such as a file run by its path;
-  - `hash -p`, which binds a name to any file;
+  - any `hash` command, whatever its options. `hash -p` binds a name to any file; the test does
+    not tell a binding from a query, so it refuses every `hash`;
   - setting a variable that has a shell, an interpreter or the loader run code it names first,
     such as `BASH_ENV`, `PERL5OPT`, `PYTHONPATH`, `NODE_OPTIONS` or `LD_PRELOAD`: an assignment
     before a command, a name `export` and its kind make visible, or a setting `env` makes.
@@ -524,3 +525,11 @@ options now end the same way, and both forms are data-test cases. The data test'
 claimed less than the command test refuses: a node program that evaluates text, starts a process
 or reaches the network is refused too. Its title now names each condition it checks, including
 what node's recorder sees.
+
+Round 11's judges found that fix for `hash` incomplete: `hash -t -p /bin/echo name` is a query,
+which binds nothing, and the command test refused it while its title refused only a binding.
+Under the owner's ruling for round 12 the tests no longer model `hash`'s options. The command test refuses every `hash` command a step runs,
+whatever its options, and both test titles say so. The `hash` option reading round 11 added is
+gone. Round 11's two `hash` data cases moved to the refused list, with two more: the refused
+cases are now `hash -t -p`, `hash true -p`, `hash -- -p` and a plain `hash`, beside the `hash -p`
+that binds a name. The workflow runs no `hash`. Round 11's node option boundary is unchanged.

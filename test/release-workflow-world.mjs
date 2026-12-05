@@ -539,7 +539,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
     /**
      * What the run did that the command test refuses, each observed rather than read from a
      * program's text: a command bash ran that is no builtin, keyword, function the step defined or
-     * runner program, such as a file by its path; `hash -p`; a startup variable set; a `node` given
+     * runner program, such as a file by its path; any `hash`; a startup variable set; a `node` given
      * an option that loads code, or whose recorder saw it evaluate text, load a file or reach a
      * process or the network; a file perl reported loading from the run's directories; a program
      * git started that is not one of git's own; and an executable file, or a file in the home
@@ -577,9 +577,8 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
           if (word === 'exec' && rest.length === 0) continue;
           if (word === 'exec') [word, ...rest] = rest;
           // `hash -p` binds a name to any file, so what runs under that name is no longer what PATH finds.
-          // Its options end at `--`, at `-` or at its first name.
-          const ended = rest.findIndex((arg) => arg === '--' || arg === '-' || !arg.startsWith('-'));
-          if (word === 'hash' && rest.slice(0, ended === -1 ? rest.length : ended).some((arg) => /^-\w*p/.test(arg))) { found.push(`${step.name}: ran hash ${rest.join(' ')}`); continue; }
+          // Every `hash` is refused, whatever its options, rather than telling a binding from a query.
+          if (word === 'hash') { found.push(`${step.name}: ${['ran', word, ...rest].join(' ')}`); continue; }
           // The shell's own words and the step's functions run no operand as a program; what a function
           // or `eval` runs is traced as its own command.
           if (shellWords().has(word) || own.has(word) || ['((', '[['].includes(word)) continue;

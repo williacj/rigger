@@ -216,7 +216,7 @@ test('across every outcome, the only branch a run moves on the forge is its own 
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, a run executes only the shell\'s own commands, its steps\' functions and the runner image\'s programs; binds no name with hash -p; sets no startup variable; gives node no option that loads code, and node\'s recorder sees it evaluate, load, start or reach nothing; has perl report loading no file from the run\'s directories; starts no git program but git\'s own; and leaves no executable file and no file in its home directory outside its caches', () => {
+test('across every outcome, a run executes only the shell\'s own commands, its steps\' functions and the runner image\'s programs; runs no hash command; sets no startup variable; gives node no option that loads code, and node\'s recorder sees it evaluate, load, start or reach nothing; has perl report loading no file from the run\'s directories; starts no git program but git\'s own; and leaves no executable file and no file in its home directory outside its caches', () => {
   for (const { name, runs } of everyOutcome()) {
     for (const run of runs) assert.deepEqual(run.foreign, [], name);
   }
@@ -224,7 +224,7 @@ test('across every outcome, a run executes only the shell\'s own commands, its s
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('whatever its program\'s text and whatever words follow node\'s options, a step\'s interpreter given no loading option among node\'s options and no startup variable, loading no file from the run\'s directories, seen by node\'s recorder to evaluate, load, start or reach nothing, and leaving no executable or home file does nothing the command test refuses; and the command test refuses a loading option among node\'s options, a startup variable, a file perl or node loads from the run\'s directories, a program not the image\'s, a name hash -p binds, and an executable or home file left', () => {
+test('whatever its program\'s text and whatever words follow node\'s options, a step\'s interpreter given no loading option among node\'s options and no startup variable, loading no file from the run\'s directories, seen by node\'s recorder to evaluate, load, start or reach nothing, and leaving no executable or home file does nothing the command test refuses; and the command test refuses a loading option among node\'s options, a startup variable, a file perl or node loads from the run\'s directories, a program not the image\'s, any hash command, and an executable or home file left', () => {
   // Commands run ahead of the decide step's own, in a directory of their own.
   const data = 'dir="${RUNNER_TEMP}/variant"\nmkdir -p "${dir}"\nprintf \'%s\\n\' sample > "${dir}/report-data"\n';
   const withLines = (lines) => ({ before: `${data}${lines.replace(/^ {10}/gm, '')}` });
@@ -264,9 +264,6 @@ test('whatever its program\'s text and whatever words follow node\'s options, a 
     '          node -e \'process.stdout.write("")\' -- first second --require\n',
     '          node -e \'process.stdout.write("")\' - -r report-data\n',
     '          node -e \'process.stdout.write("")\' report-data --require=report-data\n',
-    // The same for `hash`: a `-p` after its options end, at `--` or at a name, is a name it looks up, and binds nothing.
-    '          hash true -p 2> /dev/null || true\n',
-    '          hash -- -p 2> /dev/null || true\n',
   ]) {
     const world = standardWorld();
     const run = runRelease(world, withLines(lines));
@@ -294,9 +291,14 @@ test('whatever its program\'s text and whatever words follow node\'s options, a 
     ['          NODE_OPTIONS=--no-warnings node -e \'process.stdout.write("")\'\n', /set .*NODE_OPTIONS=/],
     ['          env -u HOME BASH_ENV=/dev/null true\n', /set BASH_ENV=/],
     ['          printf -v BASH_ENV \'%s\' /dev/null\n          export BASH_ENV\n', /set BASH_ENV/],
-    // A program not the image's, run by its path and removed after, and a name `hash -p` binds to a file.
+    // A program not the image's, run by its path and removed after, and a `hash` binding a name to a file.
     ['          printf \'#!/bin/sh\\n\' > "${dir}/run.sh"\n          chmod +x "${dir}/run.sh"\n          "${dir}/run.sh"\n          rm "${dir}/run.sh"\n', /ran .*run\.sh/],
     ['          hash -p /bin/echo greet\n          greet hi > /dev/null\n', /ran hash -p/],
+    // Any `hash` at all, whatever its options: a query that binds nothing, a `-p` after a name or after `--`, and none.
+    ['          hash -t -p /bin/echo greet 2> /dev/null || true\n', /ran hash -t -p/],
+    ['          hash true -p 2> /dev/null || true\n', /ran hash true -p/],
+    ['          hash -- -p 2> /dev/null || true\n', /ran hash -- -p/],
+    ['          hash\n', /ran hash$/],
     // A startup file in the run's home directory, and an executable file the run leaves.
     ['          printf \'echo started\\n\' > "${HOME}/.zshenv"\n', /left a file in its home directory: .*\.zshenv/],
     ['          printf \'#!/bin/sh\\n\' > "${dir}/run.sh"\n          chmod +x "${dir}/run.sh"\n', /left an executable file .*run\.sh/],
