@@ -1313,6 +1313,33 @@ Each failure is one of three classes:
 | R-INIT-13 | In a repository where an earlier `rigger init` wrote the core, `rigger init --starter engineering` writes each file `R-INIT-9` names that is absent. Its output names each role its starter config declares that the repository's `rigger.config.mjs` does not. | the engine | nothing yet | |
 | R-INIT-14 | `rigger init` given a starter it does not offer refuses it. It writes nothing into the repository, and its output names the starter it refused. | the engine | nothing yet | |
 | R-INIT-15 | `rigger init`, with or without a starter, writes no asset that configures the host rather than the repository, such as the launchd job. | the engine | nothing yet | |
+| R-INIT-16 | `rigger init` writes no config pin, with or without a starter. | the engine | nothing yet | D38 |
+
+## R-CONFIG — which configuration Rigger acts on
+
+| id | requirement | made true by | checked by | from |
+|---|---|---|---|---|
+| R-CONFIG-1 | A consumer pins its configuration by holding a config pin: the file `rigger.pin.json` at its repository's top level, naming one commit of that repository in the form `D38` rule 1 gives. Where a config pin is present, the configuration in force is `rigger.config.mjs` at the commit it names. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-2 | Where no config pin is present, the configuration in force is the live one. For a verb, that is `rigger.config.mjs` in the checkout it runs in. For the gate, it is `rigger.config.mjs` on the default branch. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-3 | A verb reads the config pin in the checkout it runs in. | the engine | the test suite | D38 |
+| R-CONFIG-4 | The gate reads the config pin on the default branch. A config pin on a pull request's head changes nothing the gate does until that pull request merges. | the gate | the test suite | D38 |
+| R-CONFIG-5 | Rigger's verbs and the gate act only on the configuration in force, wherever another row names the consumer's configuration. While a config pin is present, a change to `rigger.config.mjs` that leaves the pin as it was changes nothing either does. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-6 | Rigger refuses, naming why, where a config pin is present but names no configuration it can read. The cases are in `### R-CONFIG-6 — A config pin Rigger refuses`. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-7 | After a refusal under `R-CONFIG-6`, Rigger acts on no configuration. A verb takes no action that reads one, and the gate admits no merge. Neither acts on the live configuration in the pin's place. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-8 | Reading the configuration a config pin names adds no ref and no object to the consumer's repository. | the engine | the test suite | D38 |
+| R-CONFIG-9 | `rigger doctor`'s check of the configuration names the configuration it validated: the live one, or the commit the config pin names. | the engine | the test suite | D38 |
+
+### R-CONFIG-6 — A config pin Rigger refuses
+
+| The config pin | What follows | Scope |
+|---|---|---|
+| not one JSON object whose only key is `config` | refused, naming the pin's form | in |
+| `config` not 40 lowercase hexadecimal digits | refused, naming the value | in |
+| `config` naming a commit Rigger cannot read in the repository it reads the pin from | refused, naming the commit | in |
+| `config` naming a commit holding no `rigger.config.mjs` | refused, naming the missing configuration | in |
+| `config` naming a commit whose `rigger.config.mjs` the config validator refuses | — | out: the rows naming the config validator rule on the configuration in force (`R-CONFIG-5`) |
+| `config` naming a commit the default branch does not reach | — | out: `D38`'s notes on rule 3 |
+| present only on a pull request's head | — | out: `R-CONFIG-4` |
 
 ## R-OPTION — what a consumer may leave out
 
