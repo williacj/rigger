@@ -22,8 +22,7 @@ Acceptance states what done means in the issue body, not a board field (`D2` rul
 ## The one test
 
 **A judge must be able to rule on the item without asking you.** That is `R-CARD-2`'s test, and
-every rule below is a way of passing it. Its other half — one condition per item — is under
-"Write each item".
+every rule below is a way of passing it.
 
 You will not be there when the card is judged. A judge that cannot rule on an item records it
 unmet (`R-LOOP-5`), and a verdict leaving any item unmet is not sound (`R-VERDICT-4`). An item
@@ -71,6 +70,11 @@ sanctioned members may appear. An item enumerating what must not appear is met e
 absence of what it listed — the list under "Cut the words that hand the ruling back to you",
 written into one, is satisfied by any synonym.
 
+**Bound open-ended input.** An item may claim a property over open-ended input, such as any
+program, argument list or text, only where run-time observation of the real behaviour proves it.
+Otherwise it states a finite table of cases, each with its outcome. No static oracle closes over
+open-ended input: each round of judges can find another case.
+
 **Name the threshold, where there is one.** Where the card turns on quantity, duration, capacity,
 compatibility or another threshold, name the value and how it is measured. Never invent a number
 to look precise — derive it from the card, or from a source you cite.
@@ -78,8 +82,7 @@ to look precise — derive it from the card, or from a source you cite.
 **Say what done means, never how to do it.** The maker chooses the mechanism. An item that names
 one bars a better route and is not a statement about done.
 
-Every item is mandatory — one left unmet is not sound (`R-VERDICT-4`) — so order them for reading
-rather than for priority.
+Every item is mandatory (`R-VERDICT-4`), so order them for reading rather than for priority.
 
 ## Choose a format
 
@@ -106,8 +109,7 @@ holds, so one item carries one independently ruleable outcome, never a scenario 
 ```
 
 Those are `R-CARD-7`'s two halves, one apiece; `plan` is the verb the README gives for showing
-what a run refuses. Each bullet repeats its own context rather than borrowing it from the one
-above: standing alone is worth the words it costs.
+what a run refuses.
 
 ## A spike card
 
@@ -237,6 +239,7 @@ another info string or none. That agent checks these defects:
 3. An unbounded negative guarantee ("Write each item"; "Systems outside Rigger's code").
 4. A request no item covers.
 5. Contradicting sibling cards.
+6. A claim over open-ended input that no run-time observation proves ("Write each item").
 
 `check:card` checks defect 1 and spec-style rules 1 and 2, not scope.
 

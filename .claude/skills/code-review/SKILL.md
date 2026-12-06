@@ -63,7 +63,9 @@ cannot rule on is unmet, and say what would let you rule on it.
 
 **8. Rule on whether the acceptance covered what the card asked** (`R-LOOP-6`). This is a
 separate ruling and it is not optional. If the acceptance was too narrow, too vague, or asked
-for something the card did not, say so and return the card to its author with the reason.
+for something the card did not, say so and return the card to its author with the reason. So
+return an item claiming open-ended input no run-time observation proves (acceptance skill, "Write
+each item"), rather than filing each case you find.
 **Never rewrite the acceptance** — you are not its author (`R-CARD-5`), and a maker judged
 against a bar you moved was judged against nothing.
 
@@ -203,10 +205,6 @@ Treat a suspicion as a hypothesis and run the smallest check that tells it apart
 alternative — one hypothesis at a time (`AGENTS.md`, "Any role"). If it is still unverified when
 you have to rule, say what evidence is missing and whether its absence stops you ruling on an
 acceptance item. Do not promote speculation into a blocking finding.
-
-Acceptance items are the one place uncertainty resolves against the work rather than for it: an
-item you cannot rule on is unmet (`R-LOOP-5`), and a verdict leaving one unmet is not sound
-(`R-VERDICT-4`).
 
 ## What you return
 
