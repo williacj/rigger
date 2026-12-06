@@ -403,3 +403,30 @@ Apps do not make. Rule 6's existing trigger still moves the check's pin, and the
 promotes every move by marking it. `D36` holds the reasons, and what would reverse each part.
 
 This decision adds no requirement row.
+
+## D10 — v0 builds no resume
+
+**Status:** Superseded by D41.
+
+### Rule
+
+1. v0 builds no resume: it does not continue a part-done card, reattach to a dispatch that
+   outlived the engine, prove what a dispatch did from its own output, or reclaim a workspace it
+   no longer tracks.
+2. This defers the work rather than refusing it, and it returns as a new decision.
+
+### Deferred, and what returns it
+
+| Deferred | Returns when |
+|---|---|
+| Resuming a card part-done when the engine died, rather than doing it again | A production incident shows redo was insufficient. The journal records that incident. |
+
+### Notes
+
+Reattachment exists to make resume safe. It guards nothing while redo is the recovery, so v0 pays
+for neither.
+
+The trigger matters more than the deferral. An argument does not return this, and neither does a
+near miss in development.
+
+This decision expires. D1 holds the choice of redo, which does not.
