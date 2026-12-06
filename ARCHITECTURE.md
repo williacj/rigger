@@ -138,9 +138,9 @@ clock trigger wakes on a Temporal Schedule ("Running on Temporal").
    - **The config.** `consumerConfig`, the one import of the consumer's code. Its default export
      can be any value, so `consumerConfig` hands on a plain-data copy, read once at a start. A
      live setting's re-read reads it again, as "Live settings" sets out, and hands on a fresh copy.
-     The validator and every layer read only such a copy. The `temporal` key's `apiKeyEnv` names
-     an environment variable, and L0's Temporal adapter is the module that reads it. The config
-     pin's text enters at the same entry point,
+     The validator and every layer read only such a copy. L0's Temporal adapter is the module that
+     reads the environment variable `temporal.apiKeyEnv` names, and the files `temporal.tls`
+     names, at a start. The config pin's text enters at the same entry point,
      through the one parser "Extension points" names for it.
    - **The CLI.** Each verb, for its arguments and, for `verdict`, its standard input. Each module
      that reads the environment, for the variables it reads.
@@ -231,7 +231,7 @@ workaround.
 
 | Extension point | Declared by the consumer as | Read by | v0 |
 |---|---|---|---|
-| **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first. The Temporal Service's address, the Namespace, the variable holding an API key, and the heartbeat values, as `temporal` in the form given below the table | L0 for the repository, the board and the board's owner, and for the Service's address, the Namespace and the API key. L3 for the heartbeat values. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. `temporal` arrives with #1598, and its `namespace` has no default. |
+| **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first. The Temporal Service's address, the Namespace, TLS and its files, the variable holding an API key, and the heartbeat values, as `temporal` in the form given below the table | L0 for the repository, the board and the board's owner, and for the Service's address, the Namespace, TLS and the API key. L3 for the heartbeat values. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. `temporal` arrives with #1598, and its `namespace` has no default. |
 | **Config pin** | Whether the config in force is the live one or the one at a pinned commit, as the file `rigger.pin.json` beside the config, in the form given below the table (`D38`) | The verbs, for the config they read. The gate script, for the default branch's config, and the `verdict` verb and this repository's `self-hosting` check through it. Every layer reads only the config in force, as the config's entry point hands it on | After v0. Absent by default, so the config is read live |
 | **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, in the form given below the table | L2 for which kind selects a card, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
 | **Roles** | A name, an agent file in the consumer's repository, a provider, a default model tier, the card labels that select another tier, the card labels that select another provider, and the time its dispatch may run | L2 selects the role a card needs and the tier its labels select. L2 selects the provider its labels select. L3 dispatches it. L1 runs it through L0's provider adapter | Yes |
@@ -384,17 +384,42 @@ at a stated board size.
 The fenced shape above holds exactly what the validator offers at every commit. #1598 adds
 `temporal` to it, with the validator's check.
 
-The Temporal declaration is one top-level key, and it reads `temporal: { address, namespace,
-apiKeyEnv, heartbeat: { timeout, interval } }`:
+The Temporal declaration is one top-level key, and it reads `temporal: { address, namespace, tls,
+apiKeyEnv, heartbeat: { timeout, interval } }`. The config states TLS and authentication
+explicitly, and infers neither (`D40` rule 8):
 
 - `address` is the Service's host and port, and `namespace` is the repository's own Namespace.
   Both are required, and neither has a default, because each repository gets its own Namespace
   (`D40` rule 3).
-- `apiKeyEnv` names the environment variable holding an API key, and is optional. TLS is on
-  exactly when it is present. A variable it names that is unset or empty is refused at once.
+- `tls` is optional, and is `false`, `true`, or `{ caFile, certFile, keyFile, serverName }`, each
+  key of the object optional. Absent, it is `false`. `true` turns TLS on, trusting the runtime's
+  built-in certificate authorities, and so does an object without `caFile` (#1598 confirms this on
+  the host). `caFile` names a private certificate authority's certificate, and
+  `serverName` the name the Service's certificate must carry. `certFile` and `keyFile` name a
+  client certificate and its key, and the validator refuses one without the other.
+- Each file `tls` names is a path, and a relative one resolves against the top level of the
+  consumer's repository, as `worktrees.root` does. The config never holds a certificate or a key.
+- `apiKeyEnv` is optional, and names the environment variable holding an API key. The validator
+  refuses it where TLS is off. An API key and a client certificate may be set together. A variable
+  `apiKeyEnv` names that is unset or empty is refused at a start.
 - `heartbeat.timeout` and `heartbeat.interval` are the milliseconds a dispatch's heartbeat may lapse,
   and the milliseconds between two of its heartbeats. Each is live ("Live settings"), and #1599
   lands their defaults and ranges with their requirement.
+- Every other key of `temporal` is read at a start, and a change to it takes effect when `run`
+  restarts.
+
+The declaration reaches each kind of Service as this table gives:
+
+| Service | What `temporal` declares beside `namespace` and `heartbeat` |
+|---|---|
+| Local, on this Mac | `address: '127.0.0.1:7233'`, and no `tls` |
+| Temporal Cloud, with an API key | Cloud's address, `tls: true` and `apiKeyEnv` |
+| Temporal Cloud or a hosted Service, with client certificates | its address, and `tls: { certFile, keyFile }` |
+| A hosted Service behind a private certificate authority | its address, and `tls: { caFile }` with `serverName` where needed, beside client certificates, `apiKeyEnv`, or both, as it authenticates |
+
+A Service is **local** where the host part of `address` is `localhost`, an IPv4 address from
+127.0.0.0 to 127.255.255.255, or `::1` (`D41` rule 9). Only a local Service has a LaunchAgent on the host
+("Supervising `run`").
 
 The config pin is no part of that shape, because a key in the config cannot choose which config is
 read (`D38` rule 4). It is one file at the top level of the consumer's repository, beside
@@ -503,8 +528,9 @@ acts on it when that claim ends rather than mid-claim.
 
 ### The Service
 
-- In phase 1 the Service is `temporal server start-dev` on SQLite, listening on loopback only, under
-  a LaunchAgent of its own ("Supervising `run`"). One Service serves every repository on the host.
+- In phase 1, a local Service is `temporal server start-dev` on SQLite, listening on loopback only,
+  under a LaunchAgent of its own ("Supervising `run`"). One local Service serves every repository on
+  the host. A Service at Temporal Cloud or hosted elsewhere needs nothing installed on the host.
 - Each repository has its own Namespace, and the Service registers one search attribute,
   `RiggerStep`, a keyword.
 - Rigger uses nothing that only the dev server or a self-hosted Service offers, so a move to Temporal
@@ -521,8 +547,9 @@ carries one identity, `rigger-<version>-<hash>`, where the hash is of the bundle
 | `rigger-merge` | the merge activity, one at a time | `run` and `once` |
 | `rigger-clock` | the trigger workflow, and `fireTrigger` one at a time | `run` only |
 
-The engine's N bounds the claims, and no worker's slots bound them. Each worker leaves every signal
-to L0's exit cleanup, as `shutdownSignals: []`.
+The engine's N bounds the claims, and no worker's slots bound them. The process installs
+Temporal's runtime with `shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup
+owns every one.
 
 ### The card workflow
 
@@ -605,7 +632,9 @@ A release redoes each dispatch in flight whatever else it does, because the old 
 ends their groups. The release check is therefore made at every start of `run` and of `once`, before
 any worker polls:
 
-1. L3 lists the open card and trigger workflows. A list serves here because no claim waits on it.
+1. L3 lists the open card and trigger workflows. The list lags behind starts, so L3 adds each run
+   it misses: for each card in an in-progress column, a running `card-<n>` that describe shows, and
+   for each Schedule, each running action its description names.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
 3. It terminates each one whose replay fails, by id, with the reason `release <version>:
    replay-incompatible: <failure type>`.
@@ -631,7 +660,8 @@ test of them may reach.
 
 | What is tested | Tier | Why |
 |---|---|---|
-| The activities, `decide`, the reconcile's plan, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
+| What the activities decide, `decide` itself, the reconcile's plan, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
+| A dispatch activity's effect on a real process, such as a group it ends | host | Its claim is what the operating system did (`D29` rule 2.3) |
 | The card workflow and the trigger workflow | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares its reason under `D29` rule 11 |
 | A replay of a history | deterministic where #1600 measures that it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection |
 
@@ -1091,7 +1121,9 @@ cells:
 
 #### The Temporal Service, on macOS
 
-From #1598's merge, a second per-user LaunchAgent keeps the Temporal Service up (`D28` rule 3).
+From #1598's merge, where the configured Service is local, a second per-user LaunchAgent keeps it
+up (`D41` rule 9). A Service that is not local has no job on the host, and nothing below applies
+to it but `doctor`'s reach of the Service and the exit.
 
 - **What it runs.** `temporal server start-dev`, listening on `127.0.0.1`, with each repository's
   Namespace and the `RiggerStep` search attribute. Its database file lies outside `.rigger/` and
@@ -1100,9 +1132,10 @@ From #1598's merge, a second per-user LaunchAgent keeps the Temporal Service up 
   for `run`'s job.
 - **How it is supervised.** `KeepAlive` and `RunAtLoad` are true, so the Service starts at the
   owner's login and stays up. `run` neither starts nor stops it.
-- **`doctor`'s check.** `doctor` reaches the Service through L0, reading its system information and
-  the Namespace's description. It checks that `RiggerStep` is registered, and reports "unknown"
-  where the Service refuses to list search attributes.
+- **`doctor`'s check.** For every Service, `doctor` reaches it through L0, reading its system
+  information and the Namespace's description. It checks that `RiggerStep` is registered, and
+  reports "unknown" where the Service refuses to list search attributes. Only where the Service is
+  local does `doctor` also check that the Service's job is loaded, through `src/substrate/launchd.mjs`.
 - **Exit.** `run`'s exit cleanup is unchanged, and so are `EXIT_BOUND` and `ExitTimeOut`. L0 ends
   every group, and no worker drains. Each dispatch's heartbeat then lapses, and the next `run` redoes
   it under the cause `heartbeat` ("Redo on Temporal").
@@ -2397,8 +2430,8 @@ A host asleep past the heartbeat timeout redoes each dispatch in flight when it 
 dispatch carried on after the wake, so this is a change of behaviour (`D40` rule 7).
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
-up. It claims no card and fires no trigger, records the refusal once per outage naming the address,
-and tries again at each poll. `once` claims nothing, and exits non-zero naming the address. A
+up. It reads nothing from the board, claims no card, merges nothing and fires no trigger. It records
+the refusal once per outage naming the address, and tries again at each poll. `once` claims nothing, and exits non-zero naming the address. A
 dispatch whose heartbeats cannot reach the Service runs on, and the Service times it out once it
 returns, if the timeout has passed (#1602, #1601).
 

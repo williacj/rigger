@@ -1,4 +1,4 @@
-ABOUTME: Records card 1597's proposals for the Temporal re-platform, phase 1: the ARCHITECTURE.md delta, D40, D41, D28's rule 3 and the loop.mjs inventory.
+ABOUTME: Records card 1597's proposals for the Temporal re-platform, phase 1: the ARCHITECTURE.md delta, D40, D41 and the loop.mjs inventory.
 
 # Temporal re-platform proposals
 
@@ -30,3 +30,20 @@ pull request pins a successor or an edit for each, for the owner to take or leav
 `D10` is superseded by `D41` rule 8, because a claim's run continues across a restart of `run`,
 which `D10`'s first rule forbade. `R-STATE-2` still cites `D10`, and the retired heading keeps that
 citation resolving until #1602 edits the row's `from` column.
+
+## The first round's revision
+
+The judge returned the pull request with three findings, and the owner ruled on the proposals at
+1453#7464000783. The architect's part of the revision:
+
+- The Service's LaunchAgent left `D28`, which is permanent, for `D41` rule 9, which expires with
+  phase 1. `D28` is back as it was at the base.
+- The connection is now explicit, by the owner's ruling 1. `temporal` gains `tls`, which is `false`,
+  `true` or an object naming certificate files, and an API key with TLS off is refused. `D40` rule 8
+  records it, and the config section gives a table of the four kinds of Service it reaches.
+- The Service's job and `doctor`'s check of it apply only to a local Service, by the owner's ruling
+  8. A Service is local where its address's host is a loopback one, because the address is the one
+  fact the config states about where the Service runs.
+- The release check adds what describe shows to the list, because the list lags behind starts.
+
+A PM owns the requirement rows and the `README.md` delta from this round, as `D18` gives them.
