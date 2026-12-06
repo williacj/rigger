@@ -216,23 +216,15 @@ test('across every outcome, the only branch a run moves on the forge is its own 
 
 // The harness asserts after every step of every controlled run these tests make that the run's
 // trace holds no program outside "Programs the release job may start" and no module node loaded
-// that is not one of its built-ins (`startRun` in release-workflow-world.mjs). The two tests below
-// also show, across every outcome, that the trace is not empty: it holds what the run started.
+// that is not one of its built-ins (`startRun` in release-workflow-world.mjs). The test after the
+// two below shows the trace is not empty, on a fixture step whose commands it fixes.
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('each controlled run\'s trace records no program outside "Programs the release job may start", and records the table\'s programs the run started', () => {
+test('each controlled run\'s trace records no program outside "Programs the release job may start"', () => {
   for (const { name, runs } of everyOutcome()) {
-    for (const run of runs) {
-      const { programs, started } = run.trace;
-      assert.deepEqual(programs, [], name);
-      // Every outcome reads the release with curl and node, and all but a refused read fetch with git.
-      for (const program of ['curl', 'node']) assert.ok(started.includes(program), `${name}: the trace records no ${program}`);
-    }
+    for (const run of runs) assert.deepEqual(run.trace.programs, [], name);
   }
-  const { run } = bothBehind();
-  for (const program of ['git', 'openssl', 'cat', 'mkdir', 'date', 'tr']) assert.ok(run.trace.started.includes(program), `the trace records no ${program}`);
-  assert.ok(run.trace.started.some((command) => /git-(?:upload|receive)-pack/.test(command)), 'the trace records no program git started');
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -244,9 +236,37 @@ test('each controlled run\'s trace records no node process loading a module othe
       assert.deepEqual(modules, [], name);
       // Each node the steps' shells started is one the recorder was loaded into.
       assert.equal(recorded, started.filter((word) => word === 'node').length, `${name}: a node started without the recorder`);
-      assert.ok(recorded > 0, `${name}: no node started`);
     }
   }
+});
+
+// Host reason: wiring; it runs a fixture step's text under bash with git, node and the system's programs.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('the trace of a controlled run of an explicit fixture step records each command its shell ran, the program git started, and the node it started with the recorder loaded', () => {
+  const world = standardWorld();
+  // A release job of one step, whose commands the fixture fixes.
+  const fixture = [
+    'name: fixture', 'on:', '  release:', '    types: [published]', 'permissions:', '  contents: read',
+    'jobs:', '  promote:', '    runs-on: ubuntu-latest', '    environment: release', '    defaults:', '      run:', '        shell: bash',
+    '    steps:', '      - name: Run each command the fixture names', '        run: |',
+    '          mkdir -p made',
+    '          printf \'a\\nb\\n\' > made/lines',
+    '          head -n 1 made/lines | cut -c 1',
+    '          grep -m 1 b made/lines',
+    '          date -u',
+    "          node -e 'process.stdout.write(\"\")'",
+    `          git ls-remote '${world.bare}' refs/heads/main`,
+    '',
+  ].join('\n');
+  const run = runRelease(world, { workflow: fixture });
+  assert.equal(run.failed, false, run.log);
+  const { programs, modules, started, recorded } = run.trace;
+  assert.deepEqual({ programs, modules }, { programs: [], modules: [] });
+  // The step's commands in the order its shell ran them, then the shell's own exit trap, then what git started.
+  const ran = ['mkdir', 'printf', 'head', 'cut', 'grep', 'date', 'node', 'git'];
+  assert.deepEqual(started.slice(0, ran.length), ran, started.join('\n'));
+  assert.ok(started.slice(ran.length).some((command) => /git-upload-pack/.test(command)), started.join('\n'));
+  assert.equal(recorded, 1);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.

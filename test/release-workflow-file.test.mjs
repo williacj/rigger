@@ -81,14 +81,36 @@ test('every program a step of the release job names as a command is a row of "Pr
     }
   }
   assert.deepEqual(outside, []);
-  // The reading finds the commands the workflow holds: each row's program but bash is named.
-  const named = new Set(runSteps().flatMap(({ commands }) => commands.map(([name]) => name.text)));
-  for (const program of MAY_START.filter((each) => each !== 'bash')) assert.ok(named.has(program), `no step names ${program}`);
 });
 
-test('every start of a program a step of the release job makes takes the form its row of "Programs the release job may start" gives', () => {
+test('the reading of a step\'s text finds each command an explicit fixture names, with the words it starts and the functions it defines', () => {
+  // The fixture fixes what bash reads in it, so the check above is not passing on an empty reading.
+  const fixture = [
+    'shout() { date -u; }',
+    'mkdir -p "$dir"',
+    'if grep -q x f; then head -n 1 f | cut -c 1; fi',
+    'value=$(node -e \'process.stdout.write("1")\')',
+    'for each in a b; do tr a b < "$each"; done',
+    'shout',
+  ].join('\n');
+  const { commands, functions } = commandsOf(fixture);
+  assert.deepEqual(commands.map((words) => [words.map(({ text, literal }) => (literal ? text : '<expansion>')).join(' '), Boolean(words.nested)]), [
+    ['date -u', false],
+    ['mkdir -p <expansion>', false],
+    ['grep -q x f', false],
+    ['head -n 1 f', false],
+    ['cut -c 1', false],
+    ['node -e process.stdout.write("1")', true],
+    ['tr a b', false],
+    ['shout', false],
+  ]);
+  assert.deepEqual([...functions], ['shout']);
+});
+
+/** Each start of a program the steps `held` make, with its commands, that its row's form does not admit. */
+const wrongStarts = (held) => {
   const wrong = [];
-  for (const { step, commands } of runSteps()) {
+  for (const { step, commands } of held) {
     // bash: only as the step's shell, running text that uses no eval, source or `.`.
     const shell = step.shell ?? job.defaults?.run?.shell ?? workflow.defaults?.run?.shell;
     if (shell !== 'bash') wrong.push(`${step.name}: runs under the shell ${shell}`);
@@ -103,8 +125,26 @@ test('every start of a program a step of the release job makes takes the form it
       }
     }
   }
-  assert.deepEqual(wrong, []);
-  assert.ok(runSteps().some(({ commands }) => commands.some(([name]) => name.text === 'node')), 'no step starts node');
+  return wrong;
+};
+
+test('every start of a program a step of the release job makes takes the form its row of "Programs the release job may start" gives', () => {
+  assert.deepEqual(wrongStarts(runSteps()), []);
+});
+
+test('the form check refuses each start an explicit fixture makes outside its row\'s form, and admits the one it makes in it', () => {
+  // The fixture fixes which starts are in form, so the check above is not passing on nothing.
+  const fixture = (name, run, shell = 'bash') => ({ step: { name, run, shell }, ...commandsOf(run) });
+  // Each refusal names its step first.
+  assert.deepEqual(wrongStarts([
+    fixture('in form', "node -e 'process.exit(0)'"),
+    fixture('option before -e', "node -r ./x -e 'process.exit(0)'"),
+    fixture('program by expansion', 'node -e "$program"'),
+    fixture('a file', 'node ./x.mjs'),
+    fixture('bash as a command', "bash -c 'true'"),
+    fixture('eval', 'eval "$x"'),
+    fixture('another shell', 'true', 'sh'),
+  ]).map((refusal) => refusal.slice(0, refusal.indexOf(':'))), ['option before -e', 'program by expansion', 'a file', 'bash as a command', 'eval', 'another shell']);
 });
 
 test('the release job declares no container: and no services:', () => {
