@@ -391,8 +391,9 @@ explicitly, and infers neither (`D40` rule 8):
 - `address` is the Service's host and port, and `namespace` is the repository's own Namespace.
   Both are required, and neither has a default, because each repository gets its own Namespace
   (`D40` rule 3).
-- `tls` is optional, and is `false`, `true`, or `{ caFile, certFile, keyFile, serverName }`, each
-  key of the object optional. Absent, it is `false`. `true` turns TLS on, trusting the runtime's
+- `tls` is required and has no default, so the validator refuses a declaration without it. It is
+  `false`, `true`, or `{ caFile, certFile, keyFile, serverName }`, each key of the object optional.
+  `false` turns TLS off. `true` turns TLS on, trusting the runtime's
   built-in certificate authorities, and so does an object without `caFile` (#1598 confirms this on
   the host). `caFile` names a private certificate authority's certificate, and
   `serverName` the name the Service's certificate must carry. `certFile` and `keyFile` name a
@@ -412,7 +413,7 @@ The declaration reaches each kind of Service as this table gives:
 
 | Service | What `temporal` declares beside `namespace` and `heartbeat` |
 |---|---|
-| Local, on this Mac | `address: '127.0.0.1:7233'`, and no `tls` |
+| Local, on this Mac | `address: '127.0.0.1:7233'`, and `tls: false` |
 | Temporal Cloud, with an API key | Cloud's address, `tls: true` and `apiKeyEnv` |
 | Temporal Cloud or a hosted Service, with client certificates | its address, and `tls: { certFile, keyFile }` |
 | A hosted Service behind a private certificate authority | its address, and `tls: { caFile }` with `serverName` where needed, beside client certificates, `apiKeyEnv`, or both, as it authenticates |
