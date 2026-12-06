@@ -541,7 +541,8 @@ starts `xcodebuild` before the interpreter, so the case's premise, that the inte
 itself, did not hold. The workflow was not at fault. The data test now establishes that premise
 first: it runs `python3 -c 'pass'` alone and keeps what that run does as python3's launch chain,
 which may hold only programs the host installed outside the run's directories. The python3 case
-then asks that the words after its program add nothing to that chain. Resolving `python3` to the
+then asks that the words after its program add nothing to that chain, each of its entries
+accounting for one run of its program, so a program the words start again is still refused. Resolving `python3` to the
 real interpreter was not chosen: on macOS that interpreter lies in the developer directory,
 outside the image's directories, so the command test would have to count more programs as the
 image's in every outcome. No other interpreter case runs a stub: `awk`, `perl` and `bash` are

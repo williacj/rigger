@@ -283,7 +283,14 @@ test('whatever its program\'s text and whatever words follow node\'s options, a 
   ]) {
     const world = standardWorld();
     const run = runRelease(world, withLines(lines));
-    const foreign = lines.includes('python3 ') ? run.foreign.filter((entry) => !pythonChain.includes(entry)) : run.foreign;
+    // Each entry of the chain accounts for one run of its program, so a program the words start again is still refused.
+    const chain = lines.includes('python3 ') ? [...pythonChain] : [];
+    const foreign = run.foreign.filter((entry) => {
+      const at = chain.indexOf(entry);
+      if (at === -1) return true;
+      chain.splice(at, 1);
+      return false;
+    });
     if (run.failed || foreign.length > 0) wrong.push({ lines, failed: run.failed, foreign, log: run.failed ? run.log.slice(-400) : '' });
   }
   // What the run observably does: a loading option or a startup variable given, a file perl loads
