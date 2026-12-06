@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -228,6 +228,22 @@ test('whatever its program\'s text and whatever words follow node\'s options, a 
   // Commands run ahead of the decide step's own, in a directory of their own.
   const data = 'dir="${RUNNER_TEMP}/variant"\nmkdir -p "${dir}"\nprintf \'%s\\n\' sample > "${dir}/report-data"\n';
   const withLines = (lines) => ({ before: `${data}${lines.replace(/^ {10}/gm, '')}` });
+  // The premise that a program the image supplies runs only itself: macOS's python3 is Apple's
+  // stub, which, with Xcode the selected developer directory, starts xcodebuild before the
+  // interpreter. What python3 does given only its program, in a run of its own, is that launch
+  // chain, held to programs the host installed outside the run's directories; the python3 case
+  // asks that the words after its program add nothing to it.
+  const launchChain = (command) => {
+    const run = runRelease(standardWorld(), withLines(`          ${command}\n`));
+    assert.equal(run.failed, false, `the premise: ${command} runs\n${run.log}`);
+    const runner = [run.runner, realpathSync(run.runner)].map((directory) => `${directory}/`);
+    for (const entry of run.foreign) {
+      const [, path] = /: ran (\/\S*)$/.exec(entry) ?? [];
+      assert.ok(path && !runner.some((directory) => path.startsWith(directory)), `the premise: ${command} starts only programs the host installed: ${entry}`);
+    }
+    return run.foreign;
+  };
+  const pythonChain = launchChain("python3 -c 'pass'");
   const wrong = [];
   // Whatever a program's text or quoting, an interpreter that loads nothing from the run, is given
   // no loading option or startup variable and leaves nothing behind does nothing the test refuses.
@@ -267,7 +283,8 @@ test('whatever its program\'s text and whatever words follow node\'s options, a 
   ]) {
     const world = standardWorld();
     const run = runRelease(world, withLines(lines));
-    if (run.failed || run.foreign.length > 0) wrong.push({ lines, failed: run.failed, foreign: run.foreign, log: run.failed ? run.log.slice(-400) : '' });
+    const foreign = lines.includes('python3 ') ? run.foreign.filter((entry) => !pythonChain.includes(entry)) : run.foreign;
+    if (run.failed || foreign.length > 0) wrong.push({ lines, failed: run.failed, foreign, log: run.failed ? run.log.slice(-400) : '' });
   }
   // What the run observably does: a loading option or a startup variable given, a file perl loads
   // from the run's directories, a file node's recorder sees it load, a file it leaves behind.

@@ -533,3 +533,16 @@ whatever its options, and both test titles say so. The `hash` option reading rou
 gone. Round 11's two `hash` data cases moved to the refused list, with two more: the refused
 cases are now `hash -t -p`, `hash true -p`, `hash -- -p` and a plain `hash`, beside the `hash -p`
 that binds a name. The workflow runs no `hash`. Round 11's node option boundary is unchanged.
+
+Round 13: with both judges sound, CI's full host run on GitHub's macOS runner failed the data
+test's `python3 -c 'pass' -m report-data` case. The command test saw the step run Xcode's
+`xcodebuild`. There `python3` is Apple's stub, which, with Xcode the selected developer directory,
+starts `xcodebuild` before the interpreter, so the case's premise, that the interpreter runs only
+itself, did not hold. The workflow was not at fault. The data test now establishes that premise
+first: it runs `python3 -c 'pass'` alone and keeps what that run does as python3's launch chain,
+which may hold only programs the host installed outside the run's directories. The python3 case
+then asks that the words after its program add nothing to that chain. Resolving `python3` to the
+real interpreter was not chosen: on macOS that interpreter lies in the developer directory,
+outside the image's directories, so the command test would have to count more programs as the
+image's in every outcome. No other interpreter case runs a stub: `awk`, `perl` and `bash` are
+programs of their own, and `node` is the harness's stand-in.
