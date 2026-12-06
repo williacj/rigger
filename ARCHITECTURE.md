@@ -1135,7 +1135,8 @@ to it but `doctor`'s reach of the Service and the exit.
   owner's login and stays up. `run` neither starts nor stops it.
 - **`doctor`'s check.** For every Service, `doctor` reaches it through L0, reading its system
   information and the Namespace's description. It checks that `RiggerStep` is registered, and
-  reports "unknown" where the Service refuses to list search attributes. Only where the Service is
+  reports "unknown" where the Service refuses to list search attributes. It prints "unknown", and
+  that leaves its exit status as the other checks set it. Only where the Service is
   local does `doctor` also check that the Service's job is loaded, through `src/substrate/launchd.mjs`.
 - **Exit.** `run`'s exit cleanup is unchanged, and so are `EXIT_BOUND` and `ExitTimeOut`. L0 ends
   every group, and no worker drains. Each dispatch's heartbeat then lapses, and the next `run` redoes
@@ -2432,9 +2433,10 @@ dispatch carried on after the wake, so this is a change of behaviour (`D40` rule
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
 up. It reads nothing from the board, claims no card, merges nothing and fires no trigger. It records
-the refusal once per outage naming the address, and tries again at each poll. `once` claims nothing, and exits non-zero naming the address. A
-dispatch whose heartbeats cannot reach the Service runs on, and the Service times it out once it
-returns, if the timeout has passed (#1602, #1601).
+the refusal once per outage naming the address, and tries again at each poll. Each bound on how
+soon Rigger acts on a card starts again in full once the Service is reached. `once` claims nothing,
+and exits non-zero naming the address. A dispatch whose heartbeats cannot reach the Service runs on,
+and the Service times it out once it returns, if the timeout has passed (#1602, #1601).
 
 ## Telemetry
 
