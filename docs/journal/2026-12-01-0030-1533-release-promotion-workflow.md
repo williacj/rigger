@@ -14,8 +14,8 @@ branch and the pull request run, the last three with the minted token. The branc
 topic rule in `rigger.config.mjs` at the `main` the run read names for the card. A release's tagged
 copy of the workflow can be older than `main`'s config, so round 1's hardcoded `rigger-` prefix could
 name a branch the rule no longer names, which round 1's reviewer found. Every step is inline, and it
-calls only `git`, `curl`, `openssl`, `node`, `grep`, `cut`, `head`, `tr` and `date` from the runner
-image.
+starts only the programs the card's "Programs the release job may start" lists, each in the form its
+row gives.
 
 The workflow reads two things from files on `main` and runs neither file:
 - **The topic rule.** The whole of `rigger.config.mjs` must match a closed grammar, from its first
@@ -126,6 +126,7 @@ For each step the runner records:
 - every request it made and every branch tip it moved;
 - every simple command bash executed, from bash's `xtrace` put before the step's text;
 - each `node` command line, and every program git started (`GIT_TRACE`);
+- every module each `node` loaded that is not one of Node's built-ins, from a recorder loaded into it;
 - what it wrote to its `$GITHUB_ENV` and `$GITHUB_PATH` files, which the runner then applies to later
   steps as the forge does.
 
@@ -178,6 +179,8 @@ evaluated value, never a script's words:
 | the release job has no `container:` and no `services:` | no container or services |
 | some value the parsed file holds equals the fixed acceptance | the fixed acceptance decoded from the YAML |
 | the group that applies, evaluated as the forge evaluates it for one release's two events, is one; for seven releases, three of whose tags differ only in case, seven, compared without case as the forge compares them | one group per release, never cancelled |
+| each simple command a step's `run:` text holds, read as bash reads it without running it, is named by a plain word that is a row's program, a builtin or keyword that starts no program, or a function the step defines; no command is `exec`, `command`, `coproc`, `enable`, `hash`, `trap`, `eval`, `source` or `.`, whose operands this reading does not follow | every program a step names is a row of the table (56) |
+| every step runs under `shell: bash`; no command is `bash`, `eval`, `source` or `.`; every `node` command's next word is `-e` and the word after it is written whole, with no expansion | every start takes its row's form (57) |
 
 The host file proves the rest by running the steps. Four tests run every outcome the workflow has,
 each in its own world:
@@ -192,7 +195,8 @@ Across them:
 |---|---|
 | each request to the forge reads the release, its cards, its pull requests or the App's installation, mints the token, or opens the card or the pull request; `node` made none | no commit status; no merge or automatic merge; writes only the push, the card and the pull request |
 | the only ref created, moved or deleted on the forge is the release's own promotion branch: no tag, no deletion, never `main` | writes only the push, the card and the pull request; no merge |
-| every command bash executed is a builtin or keyword, a function the step defined, or a program whose resolved path is in the runner image's system directories, by whatever name or path it was called; no `hash` command and no startup variable set; `node` given no option that loads code, and its recorder saw it evaluate, load, start or reach nothing; perl reported loading no file from the run's directories; git started only its own programs; the run left no executable file and no file in its home directory outside its caches | runner programs only, by origin; whether code is inline, installed, downloaded or run from a file is read from the workflow file, not run-proved |
+| the trace records no command a step's shell executed whose first word is outside the table, `bash` included, other than a builtin or keyword or a function the step defined; no `exec`, `command`, `coproc`, `enable` or `hash`; no assignment to `PATH` and no write to `$GITHUB_PATH`; and no program git started but its own installation's, directly or as the first word of a shell's command | the trace records no program outside the table (58) |
+| the trace records no module a `node` process loaded that is not one of Node's built-ins, and every `node` the steps started had the recorder loaded | the trace records no non-built-in module (59) |
 | no file the run left, its home and git configuration, its env and path files or its temporary files, holds the token, the key or a credential made from either in a usual encoding | no token or key in those places |
 
 Other run-based tests cover three more items:
@@ -209,25 +213,23 @@ How each fact is observed:
   included.
 - **Credentials.** Every file under the run's directory is scanned for the token and the key: as
   written, in base64 in both alphabets, in hex and percent-encoded, and as basic auth's pair.
-- **Programs, by origin.** A step's PATH holds the stand-ins for `curl`, `git` and `node`, then every
-  program in `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. Each is reached through a stand-in that
-  records its command line and runs the real program. A program is the image's when its resolved
-  path is in one of those directories, whatever name or path the step called it by. Round 3's
-  judges found the earlier hand-made list of names refused `/bin/mkdir` and `sort`.
-- **What bash runs.** The trace follows `PATH` through the assignments it shows. It is exported to
-  any child bash, so a script a child bash sources is traced too. Each of these counts:
-  - a command that is no builtin, keyword or function of the step's own, and no program of the
-    image's, such as a file run by its path;
-  - any `hash` command, whatever its options. `hash -p` binds a name to any file; the test does
-    not tell a binding from a query, so it refuses every `hash`;
-  - setting a variable that has a shell, an interpreter or the loader run code it names first,
-    such as `BASH_ENV`, `PERL5OPT`, `PYTHONPATH`, `NODE_OPTIONS` or `LD_PRELOAD`: an assignment
-    before a command, a name `export` and its kind make visible, or a setting `env` makes.
-
-  Each process writes its command line to a record of its own, so records never interleave.
-- **Inside `node`.** node is given no option that loads code, such as `--require` or `--import`,
-  among its options. Those end at `--`, at `-` or at its script, and an option takes the next word
-  as its value as node's own option table says; the words after them are its program's arguments. The recorder loaded before each program refuses and records each of
+- **Programs.** A step's PATH holds the stand-ins for `curl`, `git` and `node`, then every program in
+  `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`, each reached through a stand-in that records its
+  command line and runs the real program. With no assignment to `PATH` and no `$GITHUB_PATH`
+  written, a row's name starts that row's program.
+- **What bash runs.** Each step's shell records the text of every command it executes, before
+  expansion, through a `DEBUG` trap that functions, command substitutions and subshells inherit
+  (`set -T`), into a file of its own. Round 14 added it: its first host run found that bash's
+  `xtrace`, the earlier record, writes to the step's stderr, so under bash before 4.1, which has no
+  `BASH_XTRACEFD`, a command inside a function whose stderr the step sends to `/dev/null` went
+  unrecorded; the `node` inside `pin ... 2>/dev/null` was one. Item 58 reads each recorded
+  command's name with the same reading of bash's grammar that the file test uses: a name written
+  by an expansion counts as outside the table. The request test, which read network clients by
+  path from `xtrace` alone, the same fault, now reads both records.
+- **The table, in the harness.** After every step of every controlled run, `startRun` asserts the
+  trace holds no program outside the table and no non-built-in module, so each run any test makes
+  for a row of "The contract states" is held to items 58 and 59.
+- **Inside `node`.** The recorder loaded before each program refuses and records each of
   these, as measured by running each call under it at this card's head:
   - text evaluated as code: `eval`, direct or indirect; `vm`'s `Script`, `runInThisContext`,
     `runInNewContext`, `runInContext` and `compileFunction`; each function constructor, by its
@@ -240,15 +242,8 @@ How each fact is observed:
   - code `NODE_OPTIONS` loaded first, which it cannot refuse, only record.
 
   It records, without refusing, each module loaded from a file, and that counts too.
-- **Inside `perl`.** Every perl a step starts, by name or by path, loads a recorder through
-  `PERL5OPT` that reports, as perl ends, each file perl loaded as code. A file loaded from the
-  run's own directories counts.
-- **What a program starts.** Children are recorded through the same stand-ins when found on PATH,
-  through `GIT_TRACE` for git, and through the `node` recorder. git may start only its own
-  programs.
-- **What a run leaves.** An executable file the run made counts, because a program could run it by
-  its path. So does a file in the run's home directory outside its caches, `.cache` and macOS's
-  `Library/Caches`, because shells and interpreters run startup files from there.
+- **What a program starts.** git's children are recorded through `GIT_TRACE`; a `node` process's,
+  through its recorder, which refuses them. git may start only its own installation's programs.
 - **Other network clients.** `gh` and `wget` are refused stand-ins, and a network client run by its
   path, such as `/usr/bin/curl`, is recorded, so a request that bypasses the forge's stand-in shows.
 - **A refused push.** The fixture makes the forge refuse a push by leaving the branch directory
@@ -257,33 +252,18 @@ How each fact is observed:
 An independent reviewer attacked these tests with behaviour-preserving edits and with real breaks.
 What it found is fixed, as recorded on the card.
 
-Not claimed by any run-based test, under the owner's ruling for round 10. Items 56, 57 and 175 are
-evidenced by the workflow file:
-- **Where an interpreter's program comes from.** Whether a program is written literally in the
-  workflow, expanded from a variable, read from a file or from the interpreter's input is not
-  judged from its text or its command line. So none of these is claimed:
-  - a script file run by an interpreter, such as `perl x.pl` or `awk -f x.awk`;
-  - a program expanded from a variable or a step's `env:`;
-  - an interpreter's input, a here-document or a here-string;
-  - options read as programs, such as perl's `-x`, an attached second `-e`, or Python's `+c`
-    script;
-  - perl's piped two-argument opens;
-  - Python's `pycache_prefix` and `runpy`;
-  - a program given an interpreter's path, such as `find -exec /bin/sh`.
-- **perl under taint mode.** perl's `-t` and `-T` ignore `PERL5OPT`, so a tainted perl's loads go
-  unrecorded.
-- **perl's report.** It is what `%INC` holds as perl ends. A program that removes entries from it,
-  or changes directory before loading a file by a relative path, can hide a load.
+Not claimed. Items 58 and 59 claim nothing about what the trace does not record (the card's
+"Terms", "The trace"):
+- **What a table program starts.** The trace records what git starts and what node loads, not what
+  `curl`, `openssl` or the text utilities start.
+- **A step that changes the shell's recording.** A step that turns off `set -T` or `set -x` would
+  hide later commands from the record; `trap`, which could replace the `DEBUG` trap, counts as
+  outside the table.
 - **Unseen paths.** A run proves only what its scenarios execute. The scenarios cover every outcome
   the workflow names, but a prohibited command on a path none of them takes would go unseen.
 - **Other encodings.** A credential in an encoding outside those scanned would go unseen.
 - **Code inside `node`.** Only the routes listed above are refused. A route into evaluation or
   the network that `node` offers beyond them would go unrecorded.
-- **A shell started by its absolute path.** Inline code can start a shell by its absolute path,
-  past the stand-ins, and that shell's run is not recorded. Only tracing every exec at the kernel
-  would see it, which no supported host here offers without privilege.
-- **A child that is not bash.** A child shell that is not bash, such as `dash`, Ubuntu's `/bin/sh`,
-  does not take the exported trace. What it runs by PATH is still recorded.
 - **Other network programs.** A system program that opens a socket but is outside the client list
   is not recorded as a request.
 
@@ -547,3 +527,30 @@ real interpreter was not chosen: on macOS that interpreter lies in the developer
 outside the image's directories, so the command test would have to count more programs as the
 image's in every outcome. No other interpreter case runs a stub: `awk`, `perl` and `bash` are
 programs of their own, and `node` is the harness's stand-in.
+
+Round 14: rather than run another round on round 13's findings, the card's author narrowed items 56
+and 57 to the finite table "Programs the release job may start", and added items 58 and 59, which
+read the trace of the card's controlled runs (1533#7461698302, under the owner's ruling PV-U24). No
+item now asks for a property over program text the workflow does not hold, so the data test titled
+"whatever its program's text and whatever words follow node's options…", its python3 launch-chain
+calibration, and what only it used were removed: the `before` option of `startRun`, the perl
+recorder, node's option-table oracle, the startup-variable and `env` readings, the PATH-following
+resolution of a command to the image's directories, and the checks for executable and home files
+left. Both of round 13's blocking findings lay in that test. The command test that checked the old
+reading by origin was replaced by the tests of items 58 and 59.
+
+What was kept, and why: the `node` recorder (item 59 reads the modules it records, and item 48's
+request test reads what it refuses); the system-directory stand-ins and their records, and the
+refused `gh` and `wget` (item 48's request test); `GIT_TRACE` (item 58); each step's `declare -F`
+(item 58 counts a function the step defines as starting no program); and the credential scan of
+what a run leaves (item 53).
+
+Items 56 and 57 are read from the workflow file by `test/release-workflow-file.test.mjs`. It reads
+each step's commands as bash reads them, without running them, and holds each command's name to the
+table, and each start of `bash` and `node` to its row's form; it models no other program's options.
+The deterministic tier starts no shell, so it takes bash's builtins and reserved words from the GNU
+Bash Reference Manual's lists rather than from `compgen`, which the host harness asks.
+A form the reading does not follow, such as a here-document or a backquote, fails the test rather
+than being misread. Items 58 and 59 are asserted by the harness after every step of every
+controlled run, and two host tests show across every outcome that the trace is not empty and that
+every `node` started had the recorder loaded.

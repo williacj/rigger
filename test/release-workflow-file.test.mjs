@@ -1,13 +1,13 @@
 // ABOUTME: Reads what this repository's release workflow declares and no run can show: its trigger,
 // its token's scopes, its environment, where the secrets context is reached, no actions, container or
-// services, its concurrency group and the fixed acceptance. What its steps do is proved by running
-// them, in release-workflow.test.mjs.
+// services, the programs its steps name and how they start them, its concurrency group and the fixed
+// acceptance. What its steps do is proved by running them, in release-workflow.test.mjs.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { acceptanceItems, checkAcceptanceForm } from '../src/workflow/form-check.mjs';
-import { FIXED, environmentOf, jobsOf, releaseJob, releaseWorkflow, substitute } from './release-workflow-world.mjs';
+import { BASH_WORDS, FIXED, MAY_START, STARTS_UNREAD, commandsOf, environmentOf, jobsOf, releaseJob, releaseWorkflow, substitute } from './release-workflow-world.mjs';
 
 const workflow = releaseWorkflow();
 const job = releaseJob(workflow);
@@ -66,6 +66,45 @@ test('no step but the release job\'s mint step references the secrets context in
 
 test('no step of the release job has a uses: key', () => {
   for (const step of job.steps) assert.equal(step.uses, undefined, step.name);
+});
+
+/** Each step of the release job that runs text, with the commands that text holds. */
+const runSteps = () => job.steps.filter((step) => step.run !== undefined).map((step) => ({ step, ...commandsOf(step.run) }));
+
+test('every program a step of the release job names as a command is a row of "Programs the release job may start"', () => {
+  const outside = [];
+  for (const { step, commands, functions } of runSteps()) {
+    for (const [name] of commands) {
+      if (!name.literal) outside.push(`${step.name}: a command named by an expansion, ${name.text}`);
+      else if (STARTS_UNREAD.includes(name.text) || ['eval', 'source', '.'].includes(name.text)) outside.push(`${step.name}: ${name.text}, which starts or runs what its operands name`);
+      else if (!MAY_START.includes(name.text) && !BASH_WORDS.includes(name.text) && !functions.has(name.text)) outside.push(`${step.name}: ${name.text}`);
+    }
+  }
+  assert.deepEqual(outside, []);
+  // The reading finds the commands the workflow holds: each row's program but bash is named.
+  const named = new Set(runSteps().flatMap(({ commands }) => commands.map(([name]) => name.text)));
+  for (const program of MAY_START.filter((each) => each !== 'bash')) assert.ok(named.has(program), `no step names ${program}`);
+});
+
+test('every start of a program a step of the release job makes takes the form its row of "Programs the release job may start" gives', () => {
+  const wrong = [];
+  for (const { step, commands } of runSteps()) {
+    // bash: only as the step's shell, running text that uses no eval, source or `.`.
+    const shell = step.shell ?? job.defaults?.run?.shell ?? workflow.defaults?.run?.shell;
+    if (shell !== 'bash') wrong.push(`${step.name}: runs under the shell ${shell}`);
+    for (const words of commands) {
+      const [name, option, program] = words;
+      if (!name.literal) continue;
+      if (name.text === 'bash') wrong.push(`${step.name}: starts bash as a command`);
+      if (['eval', 'source', '.'].includes(name.text)) wrong.push(`${step.name}: uses ${name.text}`);
+      // node: only `node -e` and a program written whole in the step's text, with no other option.
+      if (name.text === 'node' && !(option?.literal && option.text === '-e' && program?.literal)) {
+        wrong.push(`${step.name}: ${words.map((word) => word.text).join(' ').slice(0, 80)}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(runSteps().some(({ commands }) => commands.some(([name]) => name.text === 'node')), 'no step starts node');
 });
 
 test('the release job declares no container: and no services:', () => {

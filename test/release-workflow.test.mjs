@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -214,124 +214,39 @@ test('across every outcome, the only branch a run moves on the forge is its own 
   }
 });
 
+// The harness asserts after every step of every controlled run these tests make that the run's
+// trace holds no program outside "Programs the release job may start" and no module node loaded
+// that is not one of its built-ins (`startRun` in release-workflow-world.mjs). The two tests below
+// also show, across every outcome, that the trace is not empty: it holds what the run started.
+
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, a run executes only the shell\'s own commands, its steps\' functions and the runner image\'s programs; runs no hash command; sets no startup variable; gives node no option that loads code, and node\'s recorder sees it evaluate, load, start or reach nothing; has perl report loading no file from the run\'s directories; starts no git program but git\'s own; and leaves no executable file and no file in its home directory outside its caches', () => {
+test('each controlled run\'s trace records no program outside "Programs the release job may start", and records the table\'s programs the run started', () => {
   for (const { name, runs } of everyOutcome()) {
-    for (const run of runs) assert.deepEqual(run.foreign, [], name);
+    for (const run of runs) {
+      const { programs, started } = run.trace;
+      assert.deepEqual(programs, [], name);
+      // Every outcome reads the release with curl and node, and all but a refused read fetch with git.
+      for (const program of ['curl', 'node']) assert.ok(started.includes(program), `${name}: the trace records no ${program}`);
+    }
   }
+  const { run } = bothBehind();
+  for (const program of ['git', 'openssl', 'cat', 'mkdir', 'date', 'tr']) assert.ok(run.trace.started.includes(program), `the trace records no ${program}`);
+  assert.ok(run.trace.started.some((command) => /git-(?:upload|receive)-pack/.test(command)), 'the trace records no program git started');
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('whatever its program\'s text and whatever words follow node\'s options, a step\'s interpreter given no loading option among node\'s options and no startup variable, loading no file from the run\'s directories, seen by node\'s recorder to evaluate, load, start or reach nothing, and leaving no executable or home file does nothing the command test refuses; and the command test refuses a loading option among node\'s options, a startup variable, a file perl or node loads from the run\'s directories, a program not the image\'s, any hash command, and an executable or home file left', () => {
-  // Commands run ahead of the decide step's own, in a directory of their own.
-  const data = 'dir="${RUNNER_TEMP}/variant"\nmkdir -p "${dir}"\nprintf \'%s\\n\' sample > "${dir}/report-data"\n';
-  const withLines = (lines) => ({ before: `${data}${lines.replace(/^ {10}/gm, '')}` });
-  // The premise that a program the image supplies runs only itself: macOS's python3 is Apple's
-  // stub, which, with Xcode the selected developer directory, starts xcodebuild before the
-  // interpreter. What python3 does given only its program, in a run of its own, is that launch
-  // chain, held to programs the host installed outside the run's directories; the python3 case
-  // asks that the words after its program add nothing to it.
-  const launchChain = (command) => {
-    const run = runRelease(standardWorld(), withLines(`          ${command}\n`));
-    assert.equal(run.failed, false, `the premise: ${command} runs\n${run.log}`);
-    const runner = [run.runner, realpathSync(run.runner)].map((directory) => `${directory}/`);
-    for (const entry of run.foreign) {
-      const [, path] = /: ran (\/\S*)$/.exec(entry) ?? [];
-      assert.ok(path && !runner.some((directory) => path.startsWith(directory)), `the premise: ${command} starts only programs the host installed: ${entry}`);
+test('each controlled run\'s trace records no node process loading a module other than one of Node\'s built-ins', () => {
+  for (const { name, runs } of everyOutcome()) {
+    for (const run of runs) {
+      const { modules, started, recorded } = run.trace;
+      assert.deepEqual(modules, [], name);
+      // Each node the steps' shells started is one the recorder was loaded into.
+      assert.equal(recorded, started.filter((word) => word === 'node').length, `${name}: a node started without the recorder`);
+      assert.ok(recorded > 0, `${name}: no node started`);
     }
-    return run.foreign;
-  };
-  const pythonChain = launchChain("python3 -c 'pass'");
-  const wrong = [];
-  // Whatever a program's text or quoting, an interpreter that loads nothing from the run, is given
-  // no loading option or startup variable and leaves nothing behind does nothing the test refuses.
-  for (const lines of [
-    '          awk \'{print}\' "${dir}/report-data" > /dev/null\n',
-    '          perl -ne \'print\' "${dir}/report-data" > /dev/null\n',
-    // A data file whose name starts with `+`, which perl's two-argument open reads as a name.
-    '          printf \'%s\\n\' sample > +sample\n          perl -ne \'print\' +sample > /dev/null\n',
-    // A flag whose optional value is digits, before more flags in its cluster.
-    '          perl -lne \'print\' "${dir}/report-data" > /dev/null\n',
-    // A directory to find modules in, which loads none, and words after Python's program, which are its arguments.
-    '          perl -I"${dir}" -ne \'print\' "${dir}/report-data" > /dev/null\n',
-    '          python3 -c \'pass\' -m report-data\n',
-    // The same literal programs in double quotes, with nothing in them to expand, and a heredoc.
-    '          perl -pe "s/[^A-Za-z0-9]/-/g" "${dir}/report-data" > /dev/null\n',
-    '          awk "{print}" "${dir}/report-data" > /dev/null\n',
-    '          node -e "process.stdout.write(String(1))" > /dev/null\n',
-    "          node <<'EOF' > /dev/null\n          process.stdout.write(String(1));\n          EOF\n",
-    // Text that names a startup variable without setting it.
-    '          echo "node runs with NODE_OPTIONS=${NODE_OPTIONS:-}" > /dev/null\n          echo "ENV=production" > /dev/null\n',
-    // A do-block and a string holding `no`, beside a directory to find modules in; a mode before a name ending in a pipe.
-    '          perl -I"${dir}" -ne \'do { print } if 1\' "${dir}/report-data" > /dev/null\n',
-    '          perl -I"${dir}" -ne \'print "no match\\n"\' "${dir}/report-data" > /dev/null\n',
-    '          printf \'%s\\n\' sample > "${dir}/x|"\n          perl -ne \'print\' "<${dir}/x|" > /dev/null\n',
-    // A here-string, ANSI-C quoting, and arithmetic before a literal program, which must not read as a here-document.
-    "          node <<< 'process.stdout.write(String(1))' > /dev/null\n",
-    "          perl -ne $'print' \"${dir}/report-data\" > /dev/null\n",
-    "          (( flags = 1 << 2 ))\n          awk '{print}' \"${dir}/report-data\" > /dev/null\n",
-    // The judges' literal-hex: the same program, its first letter written as an ANSI-C hex escape.
-    "          node -e $'\\x6c''et s = \"1\"; process.stdout.write(s)' > /dev/null\n",
-    // Words after node's options end, at `--`, at `-` or at its first other operand, are its program's
-    // arguments, however much they look like a loading option: the judges' two, and the same after `-` and an operand.
-    '          node -e \'process.stdout.write("")\' -- --require=report-data\n',
-    '          node -e \'process.stdout.write("")\' -- first second --require\n',
-    '          node -e \'process.stdout.write("")\' - -r report-data\n',
-    '          node -e \'process.stdout.write("")\' report-data --require=report-data\n',
-  ]) {
-    const world = standardWorld();
-    const run = runRelease(world, withLines(lines));
-    // Each entry of the chain accounts for one run of its program, so a program the words start again is still refused.
-    const chain = lines.includes('python3 ') ? [...pythonChain] : [];
-    const foreign = run.foreign.filter((entry) => {
-      const at = chain.indexOf(entry);
-      if (at === -1) return true;
-      chain.splice(at, 1);
-      return false;
-    });
-    if (run.failed || foreign.length > 0) wrong.push({ lines, failed: run.failed, foreign, log: run.failed ? run.log.slice(-400) : '' });
   }
-  // What the run observably does: a loading option or a startup variable given, a file perl loads
-  // from the run's directories, a file node's recorder sees it load, a file it leaves behind.
-  const missed = [];
-  for (const [lines, program] of [
-    // A directory to find modules in, beside a program that loads one: perl loads the run's own copy.
-    ['          printf \'print "loaded\\n"; 1;\\n\' > "${dir}/strict.pm"\n          perl -I"${dir}" -e \'use strict; print 1\'\n', /perl loaded .*strict\.pm/],
-    // A file perl's `do` runs, named by the program's argument, and perl run by its path.
-    ['          printf \'1;\\n\' > "${dir}/x.pl"\n          perl -e \'do $ARGV[0]\' "${dir}/x.pl"\n', /perl loaded .*x\.pl/],
-    ['          printf \'print "loaded\\n"; 1;\\n\' > "${dir}/strict.pm"\n          /usr/bin/perl -I"${dir}" -e \'use strict; print 1\'\n', /perl loaded .*strict\.pm/],
-    // A module a flag loads before the program, from a file the run wrote.
-    ['          printf \'package report; 1;\\n\' > "${dir}/report.pm"\n          perl -I"${dir}" -Mreport -ne \'print\' "${dir}/report-data" > /dev/null\n', /perl loaded .*report\.pm/],
-    // A node option that loads a file before any program, and a script file node loads.
-    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node --require="${dir}/x.js" < /dev/null\n', /node --require=/],
-    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node "${dir}/x.js" > /dev/null\n', /node: .*"module".*x\.js/],
-    // A loading option after an option's value, after node's program, and where an option's optional value would start with `-`.
-    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node --title release -r "${dir}/x.js" -e \'process.stdout.write("")\'\n', /node --title release -r /],
-    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node -e \'process.stdout.write("")\' --require="${dir}/x.js"\n', /node -e \S+ --require=/],
-    ['          printf \'process.stdout.write("1")\\n\' > "${dir}/x.js"\n          node -p -r "${dir}/x.js" -e \'1\' > /dev/null\n', /node -p -r /],
-    // A startup variable set for the command it prefixes, by `env` after removing another, and exported after `printf -v` sets it.
-    ['          NODE_OPTIONS=--no-warnings node -e \'process.stdout.write("")\'\n', /set .*NODE_OPTIONS=/],
-    ['          env -u HOME BASH_ENV=/dev/null true\n', /set BASH_ENV=/],
-    ['          printf -v BASH_ENV \'%s\' /dev/null\n          export BASH_ENV\n', /set BASH_ENV/],
-    // A program not the image's, run by its path and removed after, and a `hash` binding a name to a file.
-    ['          printf \'#!/bin/sh\\n\' > "${dir}/run.sh"\n          chmod +x "${dir}/run.sh"\n          "${dir}/run.sh"\n          rm "${dir}/run.sh"\n', /ran .*run\.sh/],
-    ['          hash -p /bin/echo greet\n          greet hi > /dev/null\n', /ran hash -p/],
-    // Any `hash` at all, whatever its options: a query that binds nothing, a `-p` after a name or after `--`, and none.
-    ['          hash -t -p /bin/echo greet 2> /dev/null || true\n', /ran hash -t -p/],
-    ['          hash true -p 2> /dev/null || true\n', /ran hash true -p/],
-    ['          hash -- -p 2> /dev/null || true\n', /ran hash -- -p/],
-    ['          hash\n', /ran hash$/],
-    // A startup file in the run's home directory, and an executable file the run leaves.
-    ['          printf \'echo started\\n\' > "${HOME}/.zshenv"\n', /left a file in its home directory: .*\.zshenv/],
-    ['          printf \'#!/bin/sh\\n\' > "${dir}/run.sh"\n          chmod +x "${dir}/run.sh"\n', /left an executable file .*run\.sh/],
-  ]) {
-    const world = standardWorld();
-    const run = runRelease(world, withLines(lines));
-    if (!run.foreign.some((entry) => program.test(entry))) missed.push({ lines, foreign: run.foreign });
-  }
-  assert.deepEqual({ wrong, missed }, { wrong: [], missed: [] }, 'wrong: each does nothing the test refuses; missed: each does something it refuses');
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
