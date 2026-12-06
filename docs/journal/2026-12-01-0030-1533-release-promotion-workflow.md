@@ -552,5 +552,35 @@ The deterministic tier starts no shell, so it takes bash's builtins and reserved
 Bash Reference Manual's lists rather than from `compgen`, which the host harness asks.
 A form the reading does not follow, such as a here-document or a backquote, fails the test rather
 than being misread. Items 58 and 59 are asserted by the harness after every step of every
-controlled run, and two host tests show across every outcome that the trace is not empty and that
-every `node` started had the recorder loaded.
+controlled run, and two host tests show it across every outcome, with every `node` started having
+the recorder loaded.
+
+Round 15: both judges blocked on tests that required the table's optional programs to be used. The
+file test required every row's program to appear in the workflow, and the trace test required a
+fixed list, `mkdir` among them, to appear in a run's trace; item 56 says which programs a step may
+start, never that it uses each. Two valid swaps redded them: `grep -m 1` for `grep … | head -n 1`,
+and a literal `node -e` `mkdirSync` program for `mkdir -p`. Those assertions, and the ones requiring
+some step to start `node` and every outcome to start `curl` and `node`, were removed. What they
+stood for, that the reading and the trace are not passing on nothing, is now shown on explicit
+fixtures whose expected names the fixture fixes, never on the workflow's current choices:
+- the file test reads a fixture step's text and expects each command it names, its nesting and the
+  function it defines;
+- the form check of item 57, now a function the workflow test and a fixture test share, refuses each
+  fixture start outside its row's form and admits the one in it;
+- a host test runs a one-step fixture workflow through `startRun` and expects its trace to record
+  each command, in order, the `git-upload-pack` git started, and one `node` with the recorder
+  loaded.
+
+Table membership, item 57's form check, and the harness's assertions for items 58 and 59 are
+unchanged. Both swaps now pass the file test and the host tests the judges named. Round 14's
+receipts, rerun as r15-56 to r15-59, are still killed, and a mutation of each fixture's reader is
+killed by its fixture test (1533's round-15 comment).
+
+A search of the files this card adds for other assertions on the workflow's incidental choices
+found two, neither requiring an optional program to be used:
+- the request test's list of allowed requests, which admits only the reads the workflow makes
+  today;
+- `untilFetched`, which finds the point the run has read `main` by its `git fetch`.
+
+They were not changed in this round, which the owner granted for the one fix; they are named for
+the card's author.
