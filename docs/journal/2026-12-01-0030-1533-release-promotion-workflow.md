@@ -126,6 +126,7 @@ For each step the runner records:
 - every request it made and every branch tip it moved;
 - every simple command bash executed, from bash's `xtrace` put before the step's text;
 - each `node` command line, and every program git started (`GIT_TRACE`);
+- each ref the forge's git side served it (`GIT_TRACE_PACKET`), so a test can find the step that read `main`;
 - every module each `node` loaded that is not one of Node's built-ins, from a recorder loaded into it;
 - what it wrote to its `$GITHUB_ENV` and `$GITHUB_PATH` files, which the runner then applies to later
   steps as the forge does.
@@ -193,7 +194,7 @@ Across them:
 
 | What every run did | Item |
 |---|---|
-| each request to the forge reads the release, its cards, its pull requests or the App's installation, mints the token, or opens the card or the pull request; `node` made none | no commit status; no merge or automatic merge; writes only the push, the card and the pull request |
+| each request to the forge other than a read mints the token or opens the card or the pull request; no request, read or not, reaches a commit's statuses or combined status; `node` made none | no commit status; no merge or automatic merge; writes only the push, the card and the pull request |
 | the only ref created, moved or deleted on the forge is the release's own promotion branch: no tag, no deletion, never `main` | writes only the push, the card and the pull request; no merge |
 | the trace records no command a step's shell executed whose first word is outside the table, `bash` included, other than a builtin or keyword or a function the step defined; no `exec`, `command`, `coproc`, `enable` or `hash`; no assignment to `PATH` and no write to `$GITHUB_PATH`; and no program git started but its own installation's, directly or as the first word of a shell's command | the trace records no program outside the table (58) |
 | the trace records no module a `node` process loaded that is not one of Node's built-ins, and every `node` the steps started had the recorder loaded | the trace records no non-built-in module (59) |
@@ -577,10 +578,20 @@ receipts, rerun as r15-56 to r15-59, are still killed, and a mutation of each fi
 killed by its fixture test (1533's round-15 comment).
 
 A search of the files this card adds for other assertions on the workflow's incidental choices
-found two, neither requiring an optional program to be used:
-- the request test's list of allowed requests, which admits only the reads the workflow makes
-  today;
-- `untilFetched`, which finds the point the run has read `main` by its `git fetch`.
+found two more, and the owner extended the round to them (PV-U27):
+- The request test listed the requests allowed by method and route, the reads the workflow makes
+  today among them, so a harmless read of the repository failed it. Items 48 and 61 bound writes
+  and commit statuses, not reads. The test now holds every request other than a `GET` to the mint
+  and item 48's card and pull request, and every request, a read included, away from a path
+  reaching `statuses` or `status`. No item bounds what the run reads, so no read boundary was
+  kept.
+- The race tests of items 43 and 47 found the moment the run read `main` by a `git fetch` in the
+  run's git command lines, so reading `main` through a git alias failed them. The harness now
+  records what the forge's git side served (`GIT_TRACE_PACKET`, which the forge's `upload-pack`
+  inherits over `file://`), and `untilMainRead` stops after the first step the forge served
+  `refs/heads/main` to, however the step read it: fetch, ls-remote or clone. A push's ref
+  advertisement comes from `receive-pack` and does not count. The fixture host test calibrates
+  it on an `ls-remote`. The git command log only `fetched` read was removed.
 
-They were not changed in this round, which the owner granted for the one fix; they are named for
-the card's author.
+Each fix has a counterexample that now survives and a violation that is still killed (1533's
+round-15b comment).

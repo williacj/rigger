@@ -185,16 +185,26 @@ function everyOutcome() {
   ];
 }
 
-/** The requests the workflow may make of the forge's REST side, each as its method and route. */
-const ALLOWED_REQUESTS = ['GET release', 'GET installation', 'POST mint', 'GET cards', 'POST card', 'GET pulls', 'POST pull'];
+/**
+ * The requests other than reads the workflow may make of the forge's REST side, each as its method
+ * and route: minting the token, which item 48's writes need, and opening the card and the pull
+ * request, two of item 48's three writes. The third, the push, goes to the forge's git side.
+ */
+const WRITES = ['POST mint', 'POST card', 'POST pull'];
+/** A path reaching a commit's statuses or combined status, the endpoints of item 61's commit status. */
+const STATUS = /\/(?:statuses|status)(?:\/|$)/;
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, each request a run makes of the forge reads the release, its cards, its pull requests or the App\'s installation, mints the token, or opens the card or the pull request, so it posts no status and merges nothing', () => {
+test('across every outcome, each request a run makes of the forge that is not a read mints the token or opens the card or the pull request, and none reaches a commit status, so it posts no status and merges nothing', () => {
   for (const { name, runs } of everyOutcome()) {
     for (const run of runs) {
       for (const step of run.steps.filter((each) => each.requests)) {
-        for (const request of step.requests) assert.ok(ALLOWED_REQUESTS.includes(`${request.method} ${request.route}`), `${name}: ${step.name}: ${request.method} ${request.path}`);
+        for (const request of step.requests) {
+          const what = `${name}: ${step.name}: ${request.method} ${request.path}`;
+          assert.ok(request.method === 'GET' || WRITES.includes(`${request.method} ${request.route}`), what);
+          assert.doesNotMatch(new URL(request.path, 'https://forge.invalid').pathname, STATUS, what);
+        }
       }
       assert.deepEqual(run.otherRequests, [], `${name}: requests made other than through the forge's stand-in curl`);
     }
@@ -242,7 +252,7 @@ test('each controlled run\'s trace records no node process loading a module othe
 
 // Host reason: wiring; it runs a fixture step's text under bash with git, node and the system's programs.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('the trace of a controlled run of an explicit fixture step records each command its shell ran, the program git started, and the node it started with the recorder loaded', () => {
+test('the trace of a controlled run of an explicit fixture step records each command its shell ran, the program git started, and the node it started with the recorder loaded, and the run sees the forge serve main to the step\'s ls-remote', () => {
   const world = standardWorld();
   // A release job of one step, whose commands the fixture fixes.
   const fixture = [
@@ -267,6 +277,8 @@ test('the trace of a controlled run of an explicit fixture step records each com
   assert.deepEqual(started.slice(0, ran.length), ran, started.join('\n'));
   assert.ok(started.slice(ran.length).some((command) => /git-upload-pack/.test(command)), started.join('\n'));
   assert.equal(recorded, 1);
+  // The step read main with ls-remote, not fetch: the forge served it all the same.
+  assert.equal(run.steps[0].servedMain, true);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -1003,7 +1015,7 @@ test('given a merge to main moves a pin after the run reads it and before it pus
   const world = standardWorld();
   const read = world.commits.M;
   const run = startRun(world);
-  run.untilFetched();
+  run.untilMainRead();
   assert.equal(run.failed, false, run.log);
   commit(world, 'X', { [PINS.SELF_HOSTING_COMMIT]: pinFile('SELF_HOSTING_COMMIT', world.commits.T) });
   publishMain(world);
@@ -1088,7 +1100,7 @@ test('given three releases published while the first one\'s run is in progress, 
     const world = threeReleases(versions);
     const tags = versions.map((version) => `v${version}`);
     const first = startRun(world, { id: 1001 });
-    first.untilFetched();
+    first.untilMainRead();
     const waiting = new Map();
     const later = [];
     for (const [id, tag] of [[1002, tags[1]], [1003, tags[2]]]) {

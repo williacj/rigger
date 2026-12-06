@@ -517,7 +517,8 @@ export function commandsOf(text) {
  * The run records what its steps did, not what their text says: every request to the forge, every
  * branch tip moved, every simple command bash executed (its `xtrace`, after expansion, and its text
  * before expansion, from a DEBUG trap), each `node`
- * command line, every program git started (`GIT_TRACE`), every module each `node` loaded, and every
+ * command line, every program git started (`GIT_TRACE`), each ref the forge's git side served
+ * (`GIT_TRACE_PACKET`), every module each `node` loaded, and every
  * value written to the env and path files. The script each step runs is its `run:` text with that
  * recording put before it. After each step it asserts the run's trace, as `trace` reads it, holds
  * no program outside card #1533's "Programs the release job may start" and no module loaded by
@@ -546,15 +547,18 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
   const execRecords = () => readdirSync(execLog).flatMap((name) => readFileSync(join(execLog, name), 'utf8').split('\x1e').filter(Boolean));
   const workspace = join(runner, 'workspace');
   mkdirSync(workspace, { recursive: true });
-  // git and node, each recording its command line before it runs.
-  const gitLog = join(records, 'git-commands');
+  // git, the host's own, and node, recording its command line before it runs.
   const nodeLog = join(records, 'node-commands');
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\nprintf '%s\\n' "$*" >> '${gitLog}'\n[ -z "$traced" ] || set -x\nexec '${found('git')}' "$@"\n`);
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n[ -z "$traced" ] || set -x\nexec '${found('git')}' "$@"\n`);
   const nodeRecord = join(records, 'node-record');
   writeFileSync(join(bin, 'node'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' "$@"; printf '\\036'; } >> '${nodeLog}'\n[ -z "$traced" ] || set -x\nRELEASE_NODE_RECORD='${nodeRecord}' exec '${process.execPath}' --import '${NODE_RECORD}' "$@"\n`);
   for (const program of ['git', 'node']) chmodSync(join(bin, program), 0o755);
-  for (const log of [gitLog, nodeLog, nodeRecord]) writeFileSync(log, '');
+  for (const log of [nodeLog, nodeRecord]) writeFileSync(log, '');
   const gitTrace = join(records, 'git-trace');
+  // What the forge's git side sent: its upload-pack writes each ref it serves, `main` among them for
+  // any read of it (fetch, ls-remote, clone), as `upload-pack> <sha> refs/heads/main`.
+  const gitPackets = join(records, 'git-packets');
+  writeFileSync(gitPackets, '');
   const gitConfig = join(runner, 'gitconfig');
   writeFileSync(gitConfig, '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
   const release = forgeState(world).releases[id] ?? { id, tag_name: 'v0.0.0', draft: false, prerelease: false };
@@ -598,7 +602,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         `set -T`, `trap 'printf "%s\\036" "$BASH_COMMAND" >> '"'${files.commands}'" DEBUG`, '',
       ].join('\n');
       writeFileSync(script, `${recording}${substitute(step.run, context)}`);
-      const commands = readFileSync(gitLog, 'utf8').length;
+      const packets = readFileSync(gitPackets, 'utf8').length;
       const path = [...added.path, bin, system.directory];
       const ran = spawnSync(found('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', script], {
         encoding: 'utf8',
@@ -606,7 +610,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         env: {
           RELEASE_EXEC_LOG: execLog, GITHUB_WORKSPACE: workspace,
           PATH: path.join(':'), HOME: join(runner, 'home'), TMPDIR: join(runner, 'tmp'), LANG: 'C.UTF-8',
-          GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TRACE: gitTrace,
+          GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TRACE: gitTrace, GIT_TRACE_PACKET: gitPackets,
           GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'release', GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: REPOSITORY, GITHUB_REPOSITORY_OWNER: OWNER, GITHUB_REF: `refs/tags/${release.tag_name}`,
           GITHUB_SERVER_URL: `file://${join(world.root, 'forge')}`, GITHUB_API_URL: API,
@@ -634,7 +638,8 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         // branch whose tip it moved.
         holdsToken: values.some((value) => value.includes(world.state.token)),
         holdsKey: values.some((value) => value.includes(world.privateKey.trim().split('\n')[1])),
-        fetched: readFileSync(gitLog, 'utf8').slice(commands).split('\n').some((line) => line.split(' ').includes('fetch')),
+        // Whether the forge's git side served `main`'s tip to the step, however the step read it.
+        servedMain: /upload-pack> [0-9a-f]{40} refs\/heads\/main(?![^\s\\])/.test(readFileSync(gitPackets, 'utf8').slice(packets)),
         requests: requests.map((call) => ({ method: call.method, path: call.path, route: call.route })),
         moved,
         writes: [...requests.filter((call) => call.method !== 'GET').map((call) => call.route), ...moved.map((ref) => `push ${ref}`)],
@@ -654,10 +659,10 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
       while (!run.done) run.step();
       return run;
     },
-    /** Runs steps until one has fetched from the forge's git side: until the run has read `main`. */
-    untilFetched() {
-      while (!run.done && !steps.some((each) => each.fetched)) run.step();
-      if (!steps.some((each) => each.fetched)) throw new Error(`no step fetched:\n${run.log}`);
+    /** Runs steps until the forge's git side has served `main`'s tip to one: until the run has read `main`. */
+    untilMainRead() {
+      while (!run.done && !steps.some((each) => each.servedMain)) run.step();
+      if (!steps.some((each) => each.servedMain)) throw new Error(`the forge never served main:\n${run.log}`);
       return run;
     },
     /** Everything the run's steps printed, in order. */
