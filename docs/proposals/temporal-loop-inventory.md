@@ -79,7 +79,7 @@ or `-` at the top level.
 | 49 | `noticeFailed` | - | Makes a failed notice step printable, keeping its made mark | engine | 5 |
 | 59 | `noticeFailure` | - | Turns a hold's failed notice into an error carrying the notice | engine | 5 |
 | 64 | `eventsOf` | - | Lists unrecorded events' names as one printable string | engine | 5 |
-| 69 | `eligible` | - | Filters L2's answer through a no-clock run's memory of actions and deferrals | engine at the pull; its use inside a claim becomes an input to `card-<n>` | 5 |
+| 69 | `eligible` | - | Filters L2's answer through a no-clock run's memory of actions and deferrals | engine at the pull; inside a claim, `decide` reads the run's memory for itself in the engine's process, since the card workflow carries only the card number and a redo's cause | 5 |
 | 91 | `setAside` | - | Builds a run's memory of set-aside cards, compared columns and line stops | engine | 5 |
 | 101 | `read` | `setAside` | Begins a read of the board, numbering it and snapshotting compared columns | engine | 5 |
 | 113 | `done` | `setAside` | Ends a read, removing each skip a comparison of it ended | engine | 5 |
@@ -120,7 +120,7 @@ or `-` at the top level.
 | 561 | `halted` | `loop` | Reads standing signs and says whether a hold or a sign halts claims | engine | 5 |
 | 564 | `endedAt` | `loop` | Keeps the column a merge's end left its card in, for the set-aside memory | engine, reading the column from the workflow's result | 5 |
 | 568 | `value` | `loop` | `laneL2.mergeEnded`: L2's merge settle, keeping the column even on failure | deleted; the merge activity returns the column in its typed result | 5 |
-| 578 | `pause` | `loop` | Waits a delay on the injected clock, or on a held timer | deleted; a durable timer in the card workflow replaces it | 5 |
+| 578 | `pause` | `loop` | Waits a delay on the injected clock, or on a held timer | deleted; each wait between forge reads runs inside the activity that reads, the writes activity's settle or the merge activity, so the card workflow holds no timer | 5 |
 | 603 | `answerFrom` | `loop` | Calls an L2 answer and marks a halting refusal it throws | card workflow, acting on the decide activity's typed `halt` | 5 |
 | 610 | `refusedStart` | `loop` | Builds the halting failure for a dispatch start the sink refused | activity: dispatch, as a typed failure | 5 |
 | 615 | `recordingRefusal` | `loop` | Whether a failure, or any cause of it, is a recording refusal | card workflow, as a check of the failure's type | 5 |
@@ -141,13 +141,13 @@ or `-` at the top level.
 | 894 | `escalated` | `attempt` | Remembers an escalation and has L2 write it | card workflow, calling activity: writes | 5 |
 | 900 | `ended` | `attempt` | Builds the failure naming a held or stopped card and each attempt's failure | card workflow, as a typed failure | 5 |
 | 909 | `advance` | `attempt` | Follows L2's `again`, `hold` or `stop` answer | card workflow | 5 |
-| 954 | `settling` | `attempt` | Has L2 settle the maker's outcome | activity: writes | 5 |
-| 1052 | `ask` | `attempt` | Asks L2 with the facts the settle answered | card workflow, calling activity: decide | 5 |
+| 954 | `settling` | `attempt` | Has L2 settle the maker's outcome | activity: writes; it reads the forge again until the settle stops waiting, waiting between reads inside the activity | 5 |
+| 1052 | `ask` | `attempt` | Asks L2 with the facts the settle answered | card workflow, calling activity: decide with only the card number and a redo's cause; `decide` reads the facts for itself | 5 |
 | 1063 | `named` | `loop` | Finds the judge an L2 answer names by role | card workflow | 5 |
 | 1088 | `judgeWork` | `loop` | Drives one judge: its directory, its steps, its dispatch and L2's ruling on it | card workflow | 5 |
 | 1140 | `judged` | `loop` | Runs `judgeWork`, deferring the judge on a recording refusal | card workflow | 5 |
 | 1172 | `judges` | `loop` | Runs every named judge at once, retries one, and settles escalations and failures | card workflow | 5 |
-| 1182 | `repeat` | `judges` | Asks L2 again with the first failure attached to a retried judge | card workflow | 5 |
+| 1182 | `repeat` | `judges` | Asks L2 again with the first failure attached to a retried judge | card workflow, calling activity: decide with only the card number and a redo's cause; `decide` reads the first failure from the event record | 5 |
 | 1238 | `work` | `loop` | One claim's work: start, the action L2 answered, set-aside and release | engine for start, set-aside and release; card workflow for the action | 5 |
 | 1246 | `placed` | `work` | Takes a column an L2 change answered into the set-aside memory | engine, from the columns the workflow's result reports | 5 |
 | 1248 | `remember` | `work` | Marks the card for setting aside on an escalate, stop, set-aside or withheld answer | engine, from the workflow's final answer | 5 |
