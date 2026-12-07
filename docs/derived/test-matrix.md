@@ -264,6 +264,10 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-32 | **gap** |
 | R-GATE-33 | **gap** |
 | R-GATE-54 | **gap** |
+| R-GATE-61 | **gap** |
+| R-GATE-62 | **gap** |
+| R-GATE-63 | **gap** |
+| R-GATE-64 | **gap** |
 | R-GATE-19 | **gap** |
 | R-GATE-20 | **gap** |
 | R-GATE-21 | **gap** |
@@ -274,6 +278,11 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-26 | **gap** |
 | R-GATE-27 | **gap** |
 | R-GATE-38 | **gap** |
+| R-GATE-66 | **gap** |
+| R-GATE-67 | **gap** |
+| R-GATE-68 | **gap** |
+| R-GATE-69 | **gap** |
+| R-GATE-65 | **gap** |
 | R-GATE-39 | **gap** |
 | R-GATE-40 | **gap** |
 | R-GATE-41 | **gap** |
@@ -288,6 +297,9 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-50 | **gap** |
 | R-GATE-51 | **gap** |
 | R-GATE-52 | **gap** |
+| R-GATE-58 | **gap** |
+| R-GATE-59 | **gap** |
+| R-GATE-60 | **gap** |
 | R-GATE-53 | **gap** |
 | R-GATE-57 | **gap** |
 | R-ESCALATE-4 | `test/escalation-note.test.mjs` a matching note includes the one open pull request and its head<br>`test/loop.test.mjs` L3 stamps the maker id and routes its issue note to Owner without dispatching a judge<br>`test/loop.test.mjs` a refused maker note escalation keeps the card out of later pulls in the invocation<br>`test/once.test.mjs` once names a maker note escalation, its category and acceptance item ordinal |
