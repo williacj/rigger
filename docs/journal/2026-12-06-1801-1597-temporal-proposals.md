@@ -1,4 +1,4 @@
-ABOUTME: Records card 1597's proposals for the Temporal re-platform, phase 1: the ARCHITECTURE.md delta, D40, D41 and the loop.mjs inventory.
+ABOUTME: Records card 1597's proposals for the Temporal re-platform, phase 1: the ARCHITECTURE.md delta, D40, D41, the loop.mjs inventory, and the PM's rows file it commits.
 
 # Temporal re-platform proposals
 
@@ -47,3 +47,19 @@ The judge returned the pull request with three findings, and the owner ruled on 
 - The release check adds what describe shows to the list, because the list lags behind starts.
 
 A PM owns the requirement rows and the `README.md` delta from this round, as `D18` gives them.
+
+## The rows on the branch
+
+The pinned rows, their withdrawals and successors, the decision check and the `README.md` delta are
+the PM's, in `docs/proposals/temporal-rows.md`. It is committed verbatim from the PM's hand-off, so
+a judge reads them at the head rather than only in the pull request's body. The architect edits
+none of it.
+
+## The reviewer's sixth round
+
+- The worker identity `rigger-<version>-<hash>` carries the package version and the hash of the
+  bundled workflow code. Both are build metadata and no content, so boundary rule 2's table now
+  admits them for identities, rather than the identity changing.
+- `rigger once` starts the `rigger` and `rigger-merge` workers and never `rigger-clock`, so clock
+  firing stays under `run` alone, as the trigger section says.
+- The Schedule reconcile lists its three recreation causes one to an entry.
