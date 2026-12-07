@@ -38,7 +38,8 @@ for (const ghCase of GH_CASES) {
 }
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/gh-contract.test.mjs :: every real gh call the live side makes is bounded by at most 60 seconds, and a call it ends fails its case.
+// Ordinary decision counterpart: test/process-host.test.mjs :: a supplied host clock ends a running command at its deadline without wall time.
+// Related: test/gh-contract.test.mjs :: every real gh call the live side makes is bounded by at most 60 seconds, and a call it ends fails its case.
 test('an agent read whose gh ignores SIGTERM is ended at its bound, and its case fails', async (t) => {
   // A gh that ignores SIGTERM and never exits, as a hung one would. It runs whether or not the run
   // opts in, as it reaches no forge. The bound is shortened here, the mechanism being what is
@@ -57,7 +58,7 @@ test('an agent read whose gh ignores SIGTERM is ended at its bound, and its case
 });
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/gh-contract.test.mjs :: every read command the fake gh answers is run by at least one contract case.
+// Ordinary decision counterpart: test/gh-contract.test.mjs :: board contract against the fake board: ${boardCase.name}
 for (const boardCase of BOARD_CASES) {
   test(`board contract against the live board: ${boardCase.name}`, { skip }, () => runBoardCase(boardCase, target, via));
 }
