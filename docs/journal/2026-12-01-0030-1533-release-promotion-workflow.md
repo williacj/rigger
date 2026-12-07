@@ -626,3 +626,55 @@ its item's outcome:
 
 The judges' counterexamples now survive and each item's real violation is still killed (1533's
 round-16 comment).
+
+## Corrections, from card #1616
+
+This entry's claims below do not hold at #1616's head. J1 to J4 were already false at #1554's
+merge; J5 to J8 became false with #1616, which deleted the tests and records they describe. Each
+says what the claim said, then what is true at #1616's head.
+
+- **J1, "The tests".** It said the runner records, for each step, each ref the forge's git side
+  served it (`GIT_TRACE_PACKET`). Round 16 removed that record, so at #1554's merge the runner
+  recorded no packet trace. At #1616's head it records none either.
+- **J2, "What the file is read for, and what runs prove".** It said four tests run "every outcome
+  the workflow has". The function those tests call, `everyOutcome` in
+  `test/release-workflow.test.mjs`, runs only the eleven outcomes it lists, and at #1554's merge
+  five tests called it. An outcome it does not list, such as a draft or a release the forge no
+  longer holds, is proved only by its own test. At #1616's head four tests call it: the write gate,
+  the branch bound, the module bound and the credential scan.
+- **J3, "What the trial repository showed".** It called blob `c34169b7` "the workflow at this
+  card's head". `.github/workflows/release.yml` at #1554's merge is blob `236fc61f`, whose topic
+  reader differs. #1616 does not change the file, so it is `236fc61f` at #1616's head too.
+- **J4, "Round 16".** It said a request made other than through the stand-in `curl` is folded into
+  the write gate, and that the `node` recorder records the method a request would use. At #1554's
+  merge, `https.get` given `method: "POST"` was recorded as `GET`, and the stand-in `curl` recorded
+  nothing for a request it refused on an argument it does not model. At #1616's head the recorder
+  records, for every call form of `http.get`, `http.request`, `https.get` and `https.request`, the
+  method the call's options give, upper-cased, and `GET` where they give none. The stand-in `curl`
+  records a request it refuses on an argument, a body or a query it does not model before it exits,
+  with no method where its arguments named none before the refused one.
+- **J5, the tables under "What the file is read for, and what runs prove".** They mapped tests to
+  the secrets context and to items 56, 57 and 58. #1616 deleted those tests. At its head, the
+  secrets bound is proved at run time for every step a run executes: the one step handed the App's
+  private key, through its env values or its `run:` text with its expressions evaluated, is the
+  mint step. A reference to the secrets context in a job other than the release job is not run, so
+  no test proves its absence. No test proves items 56, 57 or 58.
+- **J6, the same tables, item 59.** They said every `node` the steps started had the recorder
+  loaded. #1616 deleted that check. At its head the module test still proves that no `node` the
+  recorder is loaded into loads a module other than one of Node's built-ins. A `node` run by its
+  absolute path, which the recorder is not loaded into, is not proved to.
+- **J7, the same tables, item 48.** They said a request made other than through the stand-in `curl`
+  is a `GET`. At #1616's head that holds only for the routes the run still records: a `node` the
+  recorder is loaded into, the refused stand-ins `gh` and `wget`, and a network client from the
+  system directories that a step finds on PATH. A network client or a `node` run by its absolute
+  path is not detected.
+- **J8, "The tests" and "How each fact is observed".** They listed bash's `xtrace`, the `DEBUG`
+  trap's command record, each `node` command line and `GIT_TRACE` among what the runner records.
+  At #1616's head the runner records none of those. For each step it records what the step was
+  handed (its env values, and its `run:` text with its expressions evaluated), every request the
+  stand-in `curl` answered or refused, each forge ref the step created, moved or deleted, each
+  request, connection, process, evaluation of text and module a `node` with the recorder made or
+  loaded, the arguments each program from the system directories was executed with, each call of
+  a refused `gh` or `wget`, and its `$GITHUB_ENV` and `$GITHUB_PATH` files. That no step writes
+  `$GITHUB_PATH` is no longer proved by a test; the credential scan still reads each step's path
+  file.
