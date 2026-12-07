@@ -391,8 +391,8 @@ function assertPassed(ran, head = HEAD) {
  * preload keeps a record of each timer-backed wait the child enters, by the API that armed it and
  * its delay, and whether it resolved before the child exited; it holds no value from the child's
  * environment. With `occupied`, the child's first two answers to a signal 0 sent to a process
- * group (`occupied` in `src/substrate/process.mjs`) are `EPERM`, the answer the kernel gives while
- * a killed group's members are still exiting, so L0 finds the group occupied right after its kill.
+ * group (`occupied` in `src/substrate/process.mjs`) are `EPERM`. This keeps occupancy true after
+ * the direct child exits and during the census, before L0 sends the group's kill.
  * Answers the run, the path of the marker the preload writes, and the path of the record.
  */
 function runWithMockedTimers(diff, { occupied = false } = {}) {
@@ -459,7 +459,7 @@ test('the self-hosting check rules on rigger.config.mjs in a diff holding an ESC
   assertRefused(ran, /^owner: no marker$/);
 });
 
-test('the self-hosting check rules on rigger.config.mjs where L0 finds a command\'s killed group still occupied, its pause a mocked one', (t) => {
+test('the self-hosting check rules on rigger.config.mjs where group occupancy forces a mocked census pause before the group kill', (t) => {
   const { ran, marker, trace } = runWithMockedTimers(changing('rigger.config.mjs'), { occupied: true });
   t.diagnostic(waitsRecord(trace));
   assert.deepEqual(JSON.parse(readFileSync(marker, 'utf8')), { timers: 'mocked' }, 'the child uses logical deadline timers');
