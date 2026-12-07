@@ -521,7 +521,18 @@ const acceptanceOf = (count, ...extra) => lines('# A card', '', '## Acceptance',
 test('an acceptance of 31 items is a finding naming the count and the limit, exit 1', () => {
   const { status, out } = cardCheck(acceptanceOf(31));
   assert.equal(status, 1, out);
-  assert.match(out, /^.*\b31\b.*\b30\b.*$/m);
+  // One line reports both values. Each value's role is read from the label in its own clause,
+  // so the line may give them in either order, but never with the roles swapped.
+  const reported = out.split('\n').filter((line) => /\b31\b/.test(line) && /\b30\b/.test(line));
+  assert.equal(reported.length, 1, out);
+  const clauses = reported[0].split(/[,;:—]|\band\b|\bbut\b/);
+  const holding = (value) => clauses.filter((clause) => new RegExp(`\\b${value}\\b`).test(clause));
+  const [count] = holding(31);
+  const [limit] = holding(30);
+  assert.match(count ?? '', /\bacceptance\b|\bholds\b/, `31 is not labelled as the count: ${reported[0]}`);
+  assert.doesNotMatch(count ?? '', /\blimit\b/, `31 is labelled as the limit: ${reported[0]}`);
+  assert.match(limit ?? '', /\blimit\b/, `30 is not labelled as the limit: ${reported[0]}`);
+  assert.doesNotMatch(limit ?? '', /\bacceptance\b|\bholds\b/, `30 is labelled as the count: ${reported[0]}`);
   assert.match(out, /^1 findings$/m);
 });
 
