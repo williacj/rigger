@@ -59,3 +59,23 @@ test('the registered multi-operation refusal fulfills after its held assertion s
   helper.resolve(Object.assign(() => assert.fail('no command should be sent'), { sent: [] }));
   await returned;
 });
+
+test('the registered repository-read fixture seeds issue 215 closed before reading', async () => {
+  const title = 'the repository read answers each issue the fake gh holds: every label past one page in order, a closed one as an open one, an empty body, and null for an issue in another repository, a pull request and nothing';
+  const fake = Symbol('installed fake');
+  const seedReached = new Error('stop at the seed boundary');
+  let seed;
+  const callback = registeredCallback('./fake-gh.test.mjs', title, ['sha', 'CARDS'], {
+    // installed returns the handle that seedRepository consumes; no fake program runs here.
+    installed: () => fake,
+    seedRepository: (handle, supplied) => {
+      assert.equal(handle, fake, 'the callback seeds the fake it installed');
+      seed = supplied;
+      throw seedReached;
+    },
+  });
+
+  await assert.rejects(callback(), (error) => error === seedReached);
+  assert.ok(seed.issues.some(({ number }) => number === 215), 'the fixture includes issue 215');
+  assert.equal(seed.issueStates?.[215], 'closed', 'the fixture seeds issue 215 closed');
+});
