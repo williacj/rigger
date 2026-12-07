@@ -30,8 +30,8 @@ repository. Nothing here widens it; what follows is what is true of you in parti
 - Quote each search and its hits in the PR body.
 - For retained originals, ledger each attempt's planned result/originals, outcome, missing
   originals/denied gate; preserve failed, missing-original and ungated status across later attempts.
-- **Dispatched by Rigger, you stop at a Self-hosting path.** Work that would change a path
-  `AGENTS.md`'s "Self-hosting" lists stops there: exit non-zero, naming it.
+- **Dispatched by Rigger, you stop before changing a path `AGENTS.md`'s "Self-hosting" lists
+  as needing the owner's marker.** Exit non-zero, naming it.
 - **Batch test-line grants.** Read affected tests and fixtures first. If a needed existing
   `test/` line has no grant or named class, make the whole change locally, run `npm test` where
   the repository defines it, then ask once for all uncovered lines. Do not push an uncovered line
