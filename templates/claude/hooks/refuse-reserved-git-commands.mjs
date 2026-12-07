@@ -511,14 +511,22 @@ function branchObjection(options) {
     option === short || (option.startsWith('--') && branchLongOption(option) === long);
   const has = (short, long) => options.some((option) => spells(option, short, long));
   if (!has('-d', '--delete') && !options.includes('-D')) return null;
-  if (has('-f', '--force') || options.includes('-D')) {
+  const forced = has('-f', '--force') || options.includes('-D');
+  const remote = has('-r', '--remotes');
+  if (forced && remote) {
+    return refusal(
+      'This gate refuses a forced delete of remote-tracking branches with git branch. ' +
+        'Ask the owner, rather than working around it.',
+    );
+  }
+  if (forced) {
     return refusal(
       'This gate refuses a forced branch delete (git branch -D, or a delete with --force), ' +
         'which deletes a branch whatever its merged state. Use git branch -d; where git refuses ' +
         "it, set the branch's upstream to its branch on the forge and try again, or ask the owner.",
     );
   }
-  if (has('-r', '--remotes')) {
+  if (remote) {
     return refusal(
       'This gate refuses deleting remote-tracking branches with git branch. ' +
         'Ask the owner, rather than working around it.',

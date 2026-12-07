@@ -852,14 +852,27 @@ test('a redirection or a prefix program beside nothing reserved is still permitt
 });
 
 /**
- * Deny with a reason holding `expected`. The deny decision is what Claude Code reads, and the
- * reason is what tells the session which spelling it may use instead.
+ * The decision the gate printed, parsed as Claude Code parses a hook's stdout, or null where it
+ * printed none. The shape is Claude Code's documented PreToolUse output: `hookSpecificOutput`
+ * holding `permissionDecision` and `permissionDecisionReason`.
  */
-const refusesWith = (command, expected) => {
-  const { code, decision, reason } = rule(command);
+const decisionOf = (stdout) => (stdout.trim() === '' ? null : JSON.parse(stdout).hookSpecificOutput);
+
+/**
+ * Deny, with a decision reason holding every one of `expected`. The decision is what Claude Code
+ * reads, and its reason is what tells the session which spelling it may use instead.
+ */
+const refusesWith = (command, ...expected) => {
+  const { code, decision } = rule(command);
   assert.equal(code, 2, `the gate permitted \`${command}\`, which it should refuse (${expected})`);
-  assert.match(decision, /"permissionDecision":"deny"/, `no deny decision for \`${command}\``);
-  assert.ok(reason.includes(expected), `the refusal of \`${command}\` does not say ${expected}: ${reason}`);
+  const parsed = decisionOf(decision);
+  assert.equal(parsed?.permissionDecision, 'deny', `no deny decision for \`${command}\`: ${decision}`);
+  for (const words of expected) {
+    assert.ok(
+      parsed.permissionDecisionReason.includes(words),
+      `the decision refusing \`${command}\` does not say ${words}: ${parsed.permissionDecisionReason}`,
+    );
+  }
 };
 
 test('an unforced local branch delete spelled -d is permitted, wherever the -d stands', () => {
@@ -874,7 +887,7 @@ test('an unforced local branch delete spelled -d is permitted, wherever the -d s
   ]) {
     const { code, decision, reason } = rule(command);
     assert.equal(code, 0, `the gate refused \`${command}\`: ${reason}`);
-    assert.doesNotMatch(decision, /"permissionDecision":"deny"/, `a deny decision for \`${command}\``);
+    assert.notEqual(decisionOf(decision)?.permissionDecision, 'deny', `a deny decision for \`${command}\``);
   }
 });
 
@@ -923,5 +936,39 @@ test('an unforced delete spelled --delete, or a prefix of it, is refused naming 
   // One permitted spelling is enough. --del and --d are prefixes git resolves to --delete.
   for (const command of ['git branch --delete a', 'git branch --del a', 'git branch --d a']) {
     refusesWith(command, 'git branch -d');
+  }
+});
+
+test('a forced delete of remote-tracking branches is refused naming both', () => {
+  // Either condition alone is refused with its own reason, so a delete carrying both must say both,
+  // rather than send the session to a local -d that does not reach remote-tracking refs.
+  for (const command of [
+    'git branch -d -f -r a',
+    'git branch -D -r a',
+    'git branch -dfr a',
+    'git branch --delete --force --remotes a',
+  ]) {
+    refusesWith(command, 'force', 'remote-tracking');
+  }
+});
+
+/**
+ * Every unique prefix of the three long options the gate reads. git accepts any unique prefix of
+ * a long option (gitcli). Written out by hand from the long options `git branch -h` lists on git
+ * 2.54.0: `--fo` and `--for` also begin `--format`, and `--r` and `--re` also begin
+ * `--recurse-submodules`, so those resolve to nothing and are not here.
+ */
+const DELETE_PREFIXES = ['--d', '--de', '--del', '--dele', '--delet', '--delete'];
+const FORCE_PREFIXES = ['--forc', '--force'];
+const REMOTES_PREFIXES = ['--rem', '--remo', '--remot', '--remote', '--remotes'];
+
+test('every unique prefix of --delete, --force and --remotes is read as that option', () => {
+  for (const del of DELETE_PREFIXES) {
+    refusesWith(`git branch ${del} a`, 'git branch -d');
+    for (const force of FORCE_PREFIXES) refusesWith(`git branch ${del} a ${force}`, 'force');
+  }
+  for (const remotes of REMOTES_PREFIXES) {
+    refusesWith(`git branch -d ${remotes} a`, 'remote-tracking');
+    refusesWith(`git branch -d a ${remotes}`, 'remote-tracking');
   }
 });
