@@ -1,10 +1,10 @@
 // ABOUTME: Orders the native matrix fixture's automatic process cleanup and readiness capture.
 
-export async function matrixTeardown({ directPID, alive, stopDirect, gone, generatorRunning, stopGenerator, closed, capture }) {
+export async function matrixTeardown({ directGone = false, directPID, alive, stopDirect, gone, generatorRunning, stopGenerator, closed, capture }) {
   // Observe a rejected close while the direct shell is still being reaped.
   closed.catch(() => {});
   try {
-    const pid = directPID();
+    const pid = directGone ? null : directPID();
     if (Number.isSafeInteger(pid) && pid > 0 && alive(pid)) {
       try {
         stopDirect(pid);

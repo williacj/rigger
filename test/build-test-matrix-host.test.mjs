@@ -65,6 +65,7 @@ function nativeRead(t, name, body, { missingSh = false, importOnly = false } = {
   });
   t.diagnostic(JSON.stringify({ nativeMatrixCase: name, generatorPID: child.pid, started }));
   let stdout = '', stderr = '', recorded = false;
+  let recordedDirectGone = false;
   child.stdout.setEncoding('utf8').on('data', (bytes) => { stdout += bytes; });
   child.stderr.setEncoding('utf8').on('data', (bytes) => { stderr += bytes; });
   const closed = new Promise((resolve, reject) => {
@@ -83,6 +84,7 @@ function nativeRead(t, name, body, { missingSh = false, importOnly = false } = {
       generatorSHA256: createHash('sha256').update(readFileSync(generator)).digest('hex'),
       inputs: Object.fromEntries(Object.keys(files).map((path) => [path, readFileSync(join(root, path)).toString('base64')])),
     };
+    recordedDirectGone = observation.directGone;
     t.diagnostic(JSON.stringify(observation));
     if (process.env.RIGGER_MATRIX_HOST_EVIDENCE) {
       mkdirSync(process.env.RIGGER_MATRIX_HOST_EVIDENCE, { recursive: true });
@@ -91,6 +93,7 @@ function nativeRead(t, name, body, { missingSh = false, importOnly = false } = {
     return observation;
   };
   t.after(() => matrixTeardown({
+    directGone: recordedDirectGone,
     directPID,
     alive,
     stopDirect: (pid) => process.kill(pid, 'SIGKILL'),

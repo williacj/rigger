@@ -171,3 +171,25 @@ test('matrix teardown rechecks absence when a recorded shell vanishes before its
   });
   assert.deepEqual(events, [['check absence', 42], ['capture']]);
 });
+
+test('matrix teardown leaves a reused PID alone after the fixture observed shell absence', async () => {
+  const events = [];
+  await matrixTeardown({
+    directGone: true,
+    directPID: () => {
+      events.push('read retired PID');
+      return 42;
+    },
+    alive: () => {
+      events.push('observe reused PID');
+      return true;
+    },
+    stopDirect: () => events.push('signal reused PID'),
+    gone: async () => true,
+    generatorRunning: () => false,
+    stopGenerator: () => assert.fail('the generator already closed'),
+    closed: Promise.resolve(),
+    capture: () => events.push('capture'),
+  });
+  assert.deepEqual(events, ['capture'], 'a proved-absent shell is outside automatic cleanup');
+});
