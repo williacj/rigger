@@ -517,8 +517,7 @@ export function commandsOf(text) {
  * The run records what its steps did, not what their text says: every request to the forge, every
  * branch tip moved, every simple command bash executed (its `xtrace`, after expansion, and its text
  * before expansion, from a DEBUG trap), each `node`
- * command line, every program git started (`GIT_TRACE`), each ref the forge's git side served
- * (`GIT_TRACE_PACKET`), every module each `node` loaded, and every
+ * command line, every program git started (`GIT_TRACE`), every module each `node` loaded, and every
  * value written to the env and path files. The script each step runs is its `run:` text with that
  * recording put before it. After each step it asserts the run's trace, as `trace` reads it, holds
  * no program outside card #1533's "Programs the release job may start" and no module loaded by
