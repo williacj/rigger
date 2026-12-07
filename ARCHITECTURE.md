@@ -73,7 +73,10 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
      reads answers an issue's body-edit history: each revision's body, the time of its edit, its
      editor's login, and whether it was deleted. The same read answers when the issue was opened,
      and the login that opened it. Another answers the repository's own rulesets, active or not,
-     each with its id, name, enforcement and rules.
+     each with its id, name, enforcement and rules. A third answers each rule requiring a status
+     check on a branch with its source: a ruleset rule by its ruleset's id and source type, and a
+     classic branch protection rule as protection. That read keeps every rule apart, where
+     `readEffectiveRules` merges them by context for `doctor`.
    - The item-write side changes a board item, and adds an issue to the board, and only L2 reaches
      it.
    - The schema-write side changes the board's fields and their options and the repository's
@@ -89,8 +92,8 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    - The settings-write side, `src/substrate/forge/settings-write.mjs`, writes the gate's
      settings ("What the owner provisions"). It admits these writes to the repository the config
      names:
-     - the environment `gate`, sent with `can_admins_bypass` false and custom deployment-branch
-       policies in every request;
+     - the environment `gate` and its deployment-branch policy mode, sent with
+       `can_admins_bypass` false in every request;
      - adding a deployment-branch policy to `gate`, and removing one from it;
      - the variable `GATE_APP_ID` in `gate`;
      - the secret `GATE_APP_PRIVATE_KEY` in `gate`, whose value its runner hands `gh` on standard
@@ -99,8 +102,9 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
      - creating an Actions event policy, and changing one by its id.
 
      It admits no removal of a ruleset or an event policy, and no write of classic branch
-     protection. Only the CLI's `setup-gate` verb reaches it. No layer imports it, so nothing that
-     dispatches a role reaches it.
+     protection. For each ruleset or policy it creates, it records `settings.created` in L0's
+     family, naming the kind and the id the forge answered. Only the CLI's `setup-gate` verb
+     reaches it. No layer imports it, so nothing that dispatches a role reaches it.
 
    Beside the forge adapter's five sides, L0 has a push side, `src/substrate/data-ref.mjs`. It
    admits one write: setting the data ref, `refs/rigger/events` on `origin`, to a commit holding
@@ -175,8 +179,13 @@ proposals and escalations the layer table states. Every layer but L7 reads some 
 the edge drawn is the one boundary rule 2 names.
 
 The map also places the `setup-gate` verb. Like every verb, it lives in the CLI, under `src/cli/`,
-which is none of the eight layers. It reaches L0's forge adapter alone: its settings-write side to
-write the gate's settings, and its read side for every read.
+which is none of the eight layers. It reaches three layers:
+
+- L1, first, which answers whether its own process descends from a dispatch ("Signs of an earlier
+  dispatch's process");
+- L0's forge adapter: its settings-write side to write the gate's settings, and its read side for
+  every read of the forge;
+- L5's reader, for the `settings.created` events that show which ruleset and policy it wrote.
 
 ```mermaid
 flowchart TB
@@ -210,8 +219,11 @@ flowchart TB
   L6 -->|proposals| L7
   L2 -->|escalations| L7
   SG["The CLI's setup-gate verb<br/>src/cli/setup-gate.mjs, in no layer"]
+  SG -->|does this process descend from a dispatch?| L1
+  L1 -->|descends, or not| SG
   SG -->|the gate's settings, through the settings-write side| L0
   L0 -->|rulesets, branch protection, event policies and the gate's settings, through the read side| SG
+  L5 -->|settings.created events, read back| SG
 ```
 
 ## Scenario binding
@@ -1129,15 +1141,43 @@ that the rules require it, and, in the App's place, that its pin matches the var
 `repositoryReads` in `src/substrate/forge/read.mjs`. `setup-gate` also reads there the rulesets,
 classic branch protection and Actions event policies it did not write, to find a conflict
 (`R-GATE-28`, `R-GATE-29`, `R-GATE-34`). The read side admits no write, so no read `setup-gate`
-makes can change any of them. `setup-gate` judges a conflict with `doctor`'s own functions in
-`src/cli/doctor.mjs`, which it imports as `setup-board` imports `sharedWith`. A conflict the verb
-finds and a fault the gate line names therefore come from one test.
+makes can change any of them.
+
+`setup-gate` finds a rule's conflict through the read that keeps each rule's source (boundary
+rule 2), never through `readEffectiveRules`. A rule is the verb's own only where its ruleset's id
+is one the verb wrote. Every other rule is not, whether its ruleset is the repository's own or
+inherited, or it is classic branch protection. So a rule an inherited ruleset holds is judged
+under `R-GATE-34`, whatever pin it shares with the verb's own ruleset.
+
+The two callers share reads and predicates, and each draws its own conclusion. They share:
+
+- the reads above;
+- `covers` in `src/cli/doctor.mjs`, which answers whether a policy covers the gate's workflow:
+  yes, no, or the patterns it did not judge;
+- the events the gate's workflow declares, and the test of which of them a policy's rule lacks.
+
+`setup-gate` imports those from `src/cli/doctor.mjs`, as `setup-board` imports `sharedWith`. Its
+conflict test lives in `src/cli/setup-gate.mjs`, and follows `### R-GATE-29 — Conflicts with the
+gate`. Where `covers` answers anything but no, the policy may cover the workflow, so a lacking
+event makes it a conflict. There `doctor` reports a pattern it did not judge. A rule pinned to no
+integration is no conflict for the verb, where `doctor` fails the line on one.
 
 The settings-write side cannot tell a ruleset or an event policy the verb wrote from one it did
-not. `setup-gate` therefore holds `R-GATE-28` itself. It changes a ruleset or a policy only by the
-id its read found to be its own, and it knows its own by a name it fixes. A ruleset or a policy a
-person gave that name is taken as the verb's. What would reverse it: the forge answering which
-tool or App wrote a ruleset or a policy.
+not, and neither can the forge. `setup-gate` therefore holds `R-GATE-28` itself, on this evidence:
+
+- A ruleset or policy is the verb's own only where a `settings.created` event in the state
+  directory's stream names its id. L5's reader, `readEvents` in `src/observation/sink.mjs`, reads
+  those events back.
+- The verb changes a ruleset or a policy only by an id such an event names.
+- The verb gives what it creates a name it fixes. A ruleset or policy holding that name, whose id
+  no event names, is neither changed nor duplicated. The run writes no setting, names it and why,
+  and exits non-zero.
+- Where the verb cannot read the stream, the run writes no setting, names the stream and why, and
+  exits non-zero.
+
+The stream holds the events of the checkout the verb ran in, so a run from another checkout finds
+its earlier ruleset only by that name, and refuses there. What would reverse it: the forge
+answering which tool or App wrote a ruleset or a policy.
 
 In this repository the owner also provisions three pieces that are no part of the gate:
 
@@ -2145,27 +2185,37 @@ start time was recorded or the read gives none, L0 cannot tell, and the sign sta
 
 **Whether the CLI's own process descends from a dispatch.** `R-GATE-22` has `setup-gate` refuse
 in a process descended from a dispatch, as `R-STATE-29` defines descent. L1 answers it, in
-`src/execution/run.mjs`:
+`src/execution/run.mjs`, from two tests. The verb asks before it reads or writes anything, and
+refuses where either holds:
 
-- At the one point above, `dispatch` sets `RIGGER_DISPATCH` in the environment of every
-  dispatch's command, holding the dispatch's id.
-- A process inherits its parent's environment, so a process descended from a dispatch carries the
-  variable after its parent exits, in whatever group or directory it runs.
-- One function in the same module answers whether an environment carries the variable. The verb
-  asks it of its own process's environment before it reads or writes anything.
+1. **The variable.** At the one point above, `dispatch` sets `RIGGER_DISPATCH` in the environment
+   of every dispatch's command, holding the dispatch's id. A process inherits its parent's
+   environment, so a descendant carries it after its parent exits, in whatever group or directory
+   it runs. One function in the module answers whether an environment carries it.
+2. **The record.** The verb's process, or one of its ancestors, is in a dispatch's group or tracked
+   set that a record of process groups names. L1 reads that from one whole-table read L0's process
+   adapter makes, walking the parent of each process from the verb's own. It reads the record in the
+   state directory of each working tree git lists for the repository the verb runs in. Every
+   workspace L1 makes is a linked worktree of the repository the engine works, so the engine's
+   record is among them.
 
-One module writes the variable and reads it, so the two cannot drift. A descendant whose
-environment was replaced, rather than inherited, does not carry it, and the verb then runs. No row
-bounds that escape yet. The dispatched agent can write the settings through `gh` regardless
-(`R-GATE-22`).
+The variable covers a descendant whose ancestors have exited, and the record covers one whose
+environment was replaced. The first row of `### R-STATE-29 — A dispatch's descendants` puts in
+scope a descendant a read showed. The tracker adds such a process to its dispatch's tracked set,
+so the record names it once L1 has written it, whatever its environment. One module writes the
+variable and reads both, so the tests cannot drift from what L1 records.
+
+A descendant whose environment was replaced escapes both in either of these cases:
+
+- no record the verb reads places it, or an ancestor, in a group or tracked set, as for a process
+  no read showed;
+- the verb runs in a repository whose working trees hold no record of the dispatching engine.
+
+The dispatched agent can write the settings through `gh` regardless (`R-GATE-22`).
 
 That each provider's CLI passes the variable to the commands its agent runs is an assumption. A
-command run through either shipped adapter that does not see it falsifies the assumption, and
-returns this placement to the architect.
-
-The verb does not walk its ancestry against L1's record. The record lives in the state directory
-of the engine that dispatched, and a process in a dispatch's workspace cannot name that directory.
-An ancestor that exited also breaks the walk, where the variable survives it.
+command run through either shipped adapter that does not see it falsifies the assumption. The
+record still covers that agent's commands while they run in a recorded group or tracked set.
 
 **What would reverse each choice:**
 
@@ -2176,8 +2226,9 @@ An ancestor that exited also breaks the walk, where the variable survives it.
   a sign, which would have L2 answer the refusal.
 - **An entry marked `settled` reaped for its signs alone:** a process found working in a settled
   dispatch's directory at a later start that no sign named.
-- **The variable as the answer to descent:** a run of `setup-gate` by a descendant of a dispatch
-  that the verb did not refuse.
+- **The variable and the record as the answer to descent:** a run of `setup-gate` by a descendant
+  of a dispatch, of a kind `### R-STATE-29 — A dispatch's descendants` puts in scope, that the
+  verb did not refuse.
 
 ## Telemetry
 
@@ -2402,6 +2453,12 @@ holds none of a call's arguments or input. L0 records a process its kill ended b
 ("Failure model"), so the key never enters a command line. The settings-write side's runner hands
 it to `gh` on standard input alone, never in an argument or a variable. A failure that side reports
 names a request by its arguments, which hold no key.
+
+Beside `call.end`, the settings-write side records one `settings.created` for each ruleset or
+event policy the forge answers it created. It holds `kind`, `ruleset` or `policy`, and `id`, the
+id the forge answered, and no other field. Where the sink refuses it, the side's failure is marked
+`made`, as for any write side, and the verb names the unrecorded event. The next run finds that
+ruleset or policy by its name alone, and refuses, as "What the owner provisions" sets out.
 
 The outcome takes three values, and two of them count as a fault:
 
@@ -3109,8 +3166,8 @@ process gone ("Signs of an earlier dispatch's process"). The gate's row is the s
 the gate is one rule that holds no opinion ("The gate").
 
 The forge adapter's settings-write side counts against L0's row, as every side of the forge
-adapter does. The `setup-gate` verb counts against the CLI and config row, and the variable that
-answers descent counts against L1's.
+adapter does. The `setup-gate` verb counts against the CLI and config row, and the two tests that
+answer descent count against L1's.
 
 | Budget | Production lines |
 |---|---|
