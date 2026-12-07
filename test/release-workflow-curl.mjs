@@ -1,5 +1,6 @@
 // ABOUTME: The stand-in `curl` the release workflow's tests put on PATH: it answers the forge REST
-// requests that workflow makes from a state file, records each, and refuses any other request.
+// requests that workflow makes from a state file, records each, and refuses any other request once
+// it has recorded it, as far as it read it.
 //
 // `installCurl` writes the executable, which hands its arguments to `main`. Each answer follows GitHub's
 // REST documentation (API version 2022-11-28), cited at its route. Curl's own contract is its man
@@ -19,6 +20,14 @@ export const createdAt = (number) => new Date(Date.UTC(2026, 10, 1) + number * 1
 /** Answers one run of the stand-in `curl` with `args`, from and into the state at `statePath`. */
 export function main(statePath, args) {
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  // Each run is recorded before its arguments are read, with no method, so a request this stand-in
+  // refuses or fails on before it records it in full is still seen, and is no GET.
+  const at = state.calls.push({ route: null, method: null, path: null, authorization: null, body: null }) - 1;
+  writeFileSync(statePath, JSON.stringify(state));
+  const record = (call) => {
+    state.calls[at] = call;
+    writeFileSync(statePath, JSON.stringify(state));
+  };
 
   let method = null;
   let out = null;
@@ -64,6 +73,8 @@ export function main(statePath, args) {
       data = given.startsWith('@') ? readFileSync(given.slice(1), 'utf8') : given;
     } else if (/^https?:\/\//.test(word)) url = word;
     else {
+      // The arguments after this one are not read, so the request's method is not known.
+      record({ route: null, method: null, path: url, authorization: headers.authorization ?? null, body: data });
       process.stderr.write(`the stand-in curl does not model the argument ${word}\n`);
       process.exit(2);
     }
@@ -71,8 +82,7 @@ export function main(statePath, args) {
   method ??= data === null ? 'GET' : 'POST';
   /** Records a request this stand-in refuses to answer, so a test sees every request a step made. */
   const unanswered = (why) => {
-    state.calls.push({ route: null, method, path: url, authorization: headers.authorization ?? null, body: data });
-    writeFileSync(statePath, JSON.stringify(state));
+    record({ route: null, method, path: url, authorization: headers.authorization ?? null, body: data });
     process.stderr.write(`the stand-in curl does not model ${why}\n`);
     process.exit(2);
   };
@@ -150,8 +160,7 @@ export function main(statePath, args) {
   const refused = state.refuse[name];
   const given = refused ? { status: refused, json: { message: 'refused by the test' } } : answer;
   if (!refused) apply?.();
-  state.calls.push({ route: name, method, path, authorization: headers.authorization ?? null, body });
-  writeFileSync(statePath, JSON.stringify(state));
+  record({ route: name, method, path, authorization: headers.authorization ?? null, body });
 
   const text = JSON.stringify(given.json);
   if (fail && given.status >= 400) {

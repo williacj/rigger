@@ -52,15 +52,20 @@ if (log) {
 
   // The network, by every route a program reaches it: requests, sockets, datagrams and names.
   // Each request with the method it would use, GET where the call names none (Fetch Standard;
-  // Node's `http.request` and `http.get`).
+  // Node's `http.request` and `http.get`). Node's `get` is its `request` ended at once, so it takes
+  // the method its options give as `request` does: in each call form, `(url)`, `(url, options)` and
+  // `(options)`, with or without a callback, the options are the argument that is an object other
+  // than a URL, and a method they give is sent in upper case.
   globalThis.fetch = (input, init) => refuse('a request', String(input?.url ?? input), String(init?.method ?? input?.method ?? 'GET').toUpperCase());
   globalThis.WebSocket = function refusedWebSocket(url) { refuse('a connection', String(url)); };
   for (const module of [http, https]) {
-    module.get = (...args) => refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]), 'GET');
-    module.request = (...args) => {
-      const options = args.find((arg) => typeof arg === 'object' && !(arg instanceof URL)) ?? {};
-      refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]), String(options.method ?? 'GET').toUpperCase());
-    };
+    for (const name of ['get', 'request']) {
+      module[name] = (...args) => {
+        const options = args.find((arg) => arg !== null && typeof arg === 'object' && !(arg instanceof URL)) ?? {};
+        const method = options.method === undefined || options.method === null || options.method === '' ? 'GET' : String(options.method).toUpperCase();
+        refuse('a request', String(args[0]?.href ?? args[0]?.hostname ?? args[0]?.host ?? args[0]), method);
+      };
+    }
   }
   for (const [module, names] of [[net, ['connect', 'createConnection']], [tls, ['connect']], [dgram, ['createSocket']]]) {
     for (const name of names) module[name] = (...args) => refuse('a connection', JSON.stringify(args[0]));
