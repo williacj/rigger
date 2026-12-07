@@ -28,6 +28,7 @@ because each is a placement inside one section, with its reversal beside it.
 | The read side gains a read of the repository's own rulesets, active or not | "Boundary rules", rule 2 | none: the effective rules hold only active rulesets, and `R-GATE-14` makes an inactive one of the verb's active |
 | The read side gains a read of each status-check rule on a branch with its source, and the verb finds conflicts through it, never through `readEffectiveRules` | "Boundary rules", rule 2; "What the owner provisions" | the forge ceasing to answer a rule's ruleset id and source type |
 | A ruleset or policy is the verb's own only where a `settings.created` event in the stream names its id; one holding the verb's name with no such event is refused | "What the owner provisions"; "L0's call events" | the forge answering which tool or App wrote a ruleset or a policy |
+| The verb creates no ruleset where a ruleset of the repository's own, active or not, already requires "rigger/gate" and no `settings.created` event names it, and refuses instead | "What the owner provisions" | the forge answering which tool or App wrote a ruleset |
 | Descent is two tests in L1, `src/execution/run.mjs`: the `RIGGER_DISPATCH` variable `dispatch` sets, and the verb's ancestry walked against the record of each working tree git lists for the repository | "Signs of an earlier dispatch's process" | a run of `setup-gate` by a descendant `### R-STATE-29 — A dispatch's descendants` puts in scope, that the verb did not refuse |
 | The settings-write side counts against L0's row, the verb against the CLI and config row, the descent tests against L1's | "Budgets" | a ratified re-split of the rows |
 
@@ -88,18 +89,32 @@ card overruns first should carry a proposed re-split of the rows.
 
 ## Requirement rows the delta implies
 
-The delta implies three bounds that `R-GATE-10` to `R-GATE-37` do not hold. All are the PM's to
+The delta implies four bounds that `R-GATE-10` to `R-GATE-37` do not hold. All are the PM's to
 propose, and none changes a live row.
 
-- **`R-GATE-22` has no bound for a descendant that escapes both tests.** That is one whose
-  environment was replaced and that no record the verb reads names, or one run in a repository
-  whose working trees hold no record of the dispatching engine. A scope table under `R-GATE-22`
-  would mark those cases in or out.
+- **`R-GATE-22` has no bound for a descendant that escapes both tests.** Each has its
+  environment replaced, and then is one of these:
+  - a process no record the verb reads names, nor any ancestor of it;
+  - a process a read showed, whose write into the record failed and whose parent has exited, so
+    only the engine's memory holds it. `### R-STATE-29 — A dispatch's descendants` puts it in
+    scope in its first row, so the check falls short of the row as written;
+  - a process run in a repository whose working trees hold no record of the dispatching engine.
+
+  A scope table under `R-GATE-22` would mark those cases in or out. Round 2's reviewer found the
+  second; I narrowed the claim to it rather than adding a third test.
 - **The `R-GATE-10` states table has no row for a ruleset or policy holding the verb's name that
   no `settings.created` event names.** That covers a person's object given the name, a run from
   another checkout, and a run whose `settings.created` the sink refused or a crash lost. The verb
   refuses there, so `R-GATE-28` and `R-GATE-27` hold. The row "a run that ended partway" expects a
   later run to make the settings hold, which a lost event prevents. A row would mark the case.
+- **The states table has no row for a ruleset of the repository's own requiring "rigger/gate"
+  that no `settings.created` event names.** The verb refuses there, so a renamed ruleset it wrote
+  from another checkout is never duplicated (`R-GATE-27`). The row "a ruleset or branch protection
+  `rigger setup-gate` did not write, requiring "rigger/gate" and holding no such conflict" expects
+  the verb to make its settings hold beside such a ruleset, which this refusal prevents for the
+  repository's own rulesets. An event policy renamed the same way is still not caught: no
+  structure here tells it from a person's policy, so a run from another checkout can write a
+  second one. A row would mark both cases.
 - **The states table has no row for an event stream the verb cannot read.** The verb refuses
   there, naming the stream.
 

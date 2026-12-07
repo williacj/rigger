@@ -1172,12 +1172,16 @@ not, and neither can the forge. `setup-gate` therefore holds `R-GATE-28` itself,
 - The verb gives what it creates a name it fixes. A ruleset or policy holding that name, whose id
   no event names, is neither changed nor duplicated. The run writes no setting, names it and why,
   and exits non-zero.
+- The verb creates no ruleset where a ruleset of the repository's own, active or not, already
+  requires "rigger/gate" and no event names its id. The run writes no setting, names that ruleset
+  and why, and exits non-zero. So a ruleset the verb wrote from another checkout, renamed since,
+  is never duplicated.
 - Where the verb cannot read the stream, the run writes no setting, names the stream and why, and
   exits non-zero.
 
 The stream holds the events of the checkout the verb ran in, so a run from another checkout finds
-its earlier ruleset only by that name, and refuses there. What would reverse it: the forge
-answering which tool or App wrote a ruleset or a policy.
+its earlier ruleset only by that name or by the context it requires, and refuses there. What would
+reverse each: the forge answering which tool or App wrote a ruleset or a policy.
 
 In this repository the owner also provisions three pieces that are no part of the gate:
 
@@ -2209,7 +2213,12 @@ A descendant whose environment was replaced escapes both in either of these case
 
 - no record the verb reads places it, or an ancestor, in a group or tracked set, as for a process
   no read showed;
+- a read showed it, L1's write of it into the record failed, and its parent has exited, so L1's
+  memory alone holds it and no ancestor is recorded;
 - the verb runs in a repository whose working trees hold no record of the dispatching engine.
+
+The check therefore does not cover every descendant `### R-STATE-29 — A dispatch's descendants`
+puts in scope. The second case is in that table's first row, and the check misses it.
 
 The dispatched agent can write the settings through `gh` regardless (`R-GATE-22`).
 
