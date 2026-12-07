@@ -1,6 +1,7 @@
 // ABOUTME: Loaded by the release workflow tests' stand-in `node` before a step's program, it records
-// each module the program loads from a file, each network request, process and evaluation of text it
-// makes, and refuses the last three, so a test reads what an inline program did. With no record path it does nothing.
+// each module the program loads from a file, and each network request, with its method, process and
+// evaluation of text it makes, refusing the last three, so a test reads what an inline program did.
+// With no record path it does nothing.
 
 import { appendFileSync, readFileSync } from 'node:fs';
 import Module, { registerHooks, syncBuiltinESMExports } from 'node:module';
@@ -52,15 +53,18 @@ if (log) {
 
   // The network, by every route a program reaches it: requests, sockets, datagrams and names.
   // Each request with the method it would use, GET where the call names none (Fetch Standard;
-  // Node's `http.request` and `http.get`).
+  // Node's `http.request` and `http.get`). `get` and `request` take a URL string or `URL`, then
+  // options, or options alone, each followed by an optional callback; the options' `method` is
+  // the method, `get` included.
   globalThis.fetch = (input, init) => refuse('a request', String(input?.url ?? input), String(init?.method ?? input?.method ?? 'GET').toUpperCase());
   globalThis.WebSocket = function refusedWebSocket(url) { refuse('a connection', String(url)); };
+  const requested = (...args) => {
+    const options = args.find((arg) => typeof arg === 'object' && arg !== null && !(arg instanceof URL)) ?? {};
+    refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]?.hostname ?? args[0]), String(options.method ?? 'GET').toUpperCase());
+  };
   for (const module of [http, https]) {
-    module.get = (...args) => refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]), 'GET');
-    module.request = (...args) => {
-      const options = args.find((arg) => typeof arg === 'object' && !(arg instanceof URL)) ?? {};
-      refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]), String(options.method ?? 'GET').toUpperCase());
-    };
+    module.get = requested;
+    module.request = requested;
   }
   for (const [module, names] of [[net, ['connect', 'createConnection']], [tls, ['connect']], [dgram, ['createSocket']]]) {
     for (const name of names) module[name] = (...args) => refuse('a connection', JSON.stringify(args[0]));

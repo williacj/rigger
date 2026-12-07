@@ -1,5 +1,6 @@
 // ABOUTME: The stand-in `curl` the release workflow's tests put on PATH: it answers the forge REST
-// requests that workflow makes from a state file, records each, and refuses any other request.
+// requests that workflow makes from a state file, and refuses any other request, recording each
+// request it answers or refuses before it exits.
 //
 // `installCurl` writes the executable, which hands its arguments to `main`. Each answer follows GitHub's
 // REST documentation (API version 2022-11-28), cited at its route. Curl's own contract is its man
@@ -27,6 +28,17 @@ export function main(statePath, args) {
   let data = null;
   let url = null;
   const headers = {};
+  /**
+   * Records a request this stand-in refuses to answer, then exits, so a test sees every request a
+   * step made. Refused on an argument it does not model, the request carries the method its
+   * arguments named before that one, or none where they named none.
+   */
+  const unanswered = (why) => {
+    state.calls.push({ route: null, method, path: url, authorization: headers.authorization ?? null, body: data });
+    writeFileSync(statePath, JSON.stringify(state));
+    process.stderr.write(`the stand-in curl does not model ${why}\n`);
+    process.exit(2);
+  };
   // Each option in its short, long, attached and `=` spellings; a cluster of short flags; and the
   // flags that change nothing here (`-L`, `--retry`). Any other argument is refused.
   const LONG = {
@@ -63,24 +75,15 @@ export function main(statePath, args) {
       const given = take();
       data = given.startsWith('@') ? readFileSync(given.slice(1), 'utf8') : given;
     } else if (/^https?:\/\//.test(word)) url = word;
-    else {
-      process.stderr.write(`the stand-in curl does not model the argument ${word}\n`);
-      process.exit(2);
-    }
+    else unanswered(`the argument ${word}`);
   }
   method ??= data === null ? 'GET' : 'POST';
-  /** Records a request this stand-in refuses to answer, so a test sees every request a step made. */
-  const unanswered = (why) => {
-    state.calls.push({ route: null, method, path: url, authorization: headers.authorization ?? null, body: data });
-    writeFileSync(statePath, JSON.stringify(state));
-    process.stderr.write(`the stand-in curl does not model ${why}\n`);
-    process.exit(2);
-  };
   if (!url?.startsWith(`${state.api}/`)) unanswered(`the URL ${url}`);
   const address = new URL(url);
   const path = address.pathname;
   const query = Object.fromEntries(address.searchParams);
-  const body = data === null ? null : JSON.parse(data);
+  let body = null;
+  try { body = data === null ? null : JSON.parse(data); } catch { unanswered('a body that is not JSON'); }
   const repo = `/repos/${state.repository}`;
 
   /** The App's JWT, verified as GitHub does: RS256 over its first two parts, under the App's key. */
@@ -129,7 +132,7 @@ export function main(statePath, args) {
       const page = Number(query.page ?? 1);
       const listed = state.pulls.filter((pull) => (query.state ?? 'open') === 'all' || pull.state === (query.state ?? 'open')).filter((pull) => !query.head || pull.head.ref === ref);
       const ordered = [...listed].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.number - b.number));
-      if (query.sort && query.sort !== 'created') throw new Error(`the stand-in curl does not model sort=${query.sort}`);
+      if (query.sort && query.sort !== 'created') unanswered(`sort=${query.sort}`);
       if ((query.direction ?? 'desc') === 'desc') ordered.reverse();
       return ['pulls', { status: 200, json: ordered.slice((page - 1) * per, page * per) }];
     }
