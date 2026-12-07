@@ -104,9 +104,9 @@ among those a `survived` receipt from it ran, at a commit where the test's file 
 head's. A receipt counts only where its replacement keeps every behaviour the card, a
 requirement or the test's title names, and changes a fact the test reads that none fixes; name
 that fact beside it. Where the test reads no such fact, or only one outside the files the head
-holds (another ref or host state), record that, naming the test, instead. A `killed` receipt
-puts the test in class 1, "Implementation": change it before handoff. Keep each receipt and
-record with that test's defect.
+holds, record that, naming the test, instead. A `killed` receipt puts the test in class 1,
+"Implementation": change it before handoff. Keep each receipt and record with that test's
+defect.
 
 ## A mutation claim
 
@@ -185,7 +185,8 @@ still be resolved; calling it redundant does not resolve it.
 
 ## No sleeps
 
-`AGENTS.md`, "When you write code", bars a sleep in a test.
+Prefer fast and deterministic, and log clearly enough that the failure message alone says what
+broke.
 
 ## What a test declares
 

@@ -16,8 +16,20 @@ one owner of what an added test must show.
 
 The live instruction pool was full: 15,300 of 15,300 words, measured by
 `npm run budget:instructions` at `origin/main` `05e2b41a`. The addition is paid for by cutting
-sentences in "A bug fix", "Never delete a failing test" and "No sleeps" that restate
-`AGENTS.md`'s "When you write code" and "Any role", or give the reason for those rules. Each
-section keeps its pointer to `AGENTS.md`, and the second paragraph of "Never delete a failing
-test", which `AGENTS.md` does not hold, stays whole. The pool is at 15,300 of 15,300 at this
-card's head, measured by the same command.
+sentences that restate a rule in `AGENTS.md` or give that rule's reason:
+
+- "A bug fix": "If the test passes before you touch the code…" gives the reason for "Every bug
+  fix starts with the failing test" ("When you write code"). "Root cause only" and "revert it
+  before testing the next hypothesis" restate "Root cause only. One hypothesis at a time … Never
+  stack fixes" ("Any role").
+- "Never delete a failing test": "A failing test is a claim that something is wrong. Deleting it
+  deletes the claim, not the fault." gives the reason for "Never delete a failing test"
+  ("When you write code").
+- "No sleeps": the pointer sentence restates "No sleeps in tests"; "A sleep is either too short
+  … different machines" gives its reason; "If a component needs the time, it takes a clock"
+  restates "Injectable clocks and condition-based waits" (all "When you write code").
+
+The sentence asking for a failure message that alone says what broke stays, since `AGENTS.md`
+does not state it, and so do the weakened-assertion sentence and the redundant-live-body
+paragraph. The example of a fact outside the head's files was dropped from the new paragraph to
+fit. The pool is at 15,300 of 15,300 at this card's head, measured by the same command.
