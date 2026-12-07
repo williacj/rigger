@@ -13,9 +13,9 @@ request and that pull request merges (`docs/spec/requirements.md`, preamble).
 
 ## What it adds, and where
 
-- `R-SCHED-72` to `R-SCHED-85`: `doctor`'s line for the unit, one row for each row of the
+- `R-SCHED-72` to `R-SCHED-86`: `doctor`'s line for the unit, one row for each row of the
   host-state table under `ARCHITECTURE.md`'s "The systemd user unit, on Linux and WSL2,
-  experimentally", and three rows that table leaves open. Each cites `D39`; `R-SCHED-78` also
+  experimentally", and two rows that table leaves open. Each cites `D39`; `R-SCHED-78` also
   cites `R-SAFE-5`.
 - `### R-SCHED-57 — A no-clock run held up by a card waiting on its checks`: the out-of-scope row
   naming the owner unloading the launchd job now also names the owner stopping the systemd unit.
@@ -34,30 +34,33 @@ them unbound on Linux and WSL2, and each already reads "each host Rigger support
 WSL2, and `doctor`'s line reports whether it will. `R-SCHED-17`, `doctor`'s admission line, already
 sits there for the same reason. No row anywhere states `doctor`'s launchd check, so no group holds a
 sibling to join. `R-SAFE` holds only `R-SCHED-78`'s premise, which that row cites. `R-SCHED-72` to
-`R-SCHED-85` appear in neither register at the base, and `npm run check:ids` reports none allocated
+`R-SCHED-86` appear in neither register at the base, and `npm run check:ids` reports none allocated
 twice.
 
 ## The choices the rows make
 
-The host-state table in `ARCHITECTURE.md` leaves three things open, and the rows settle each.
+The host-state table in `ARCHITECTURE.md` leaves two things open, and the rows settle each. Each
+outcome rests on what `doctor` can observe: a fault shown by a value it read, and a
+value it could not read. It never names a fault it could not observe.
 
-- **Two or more faults at once.** The line fails and names each fault that holds (`R-SCHED-82`).
-  The launchd check already gathers every fault into one line (`launchdCheck` in
+- **Two or more faults at once.** The line fails and names each fault the values `doctor` read show
+  (`R-SCHED-82`). The launchd check already gathers every fault into one line (`launchdCheck` in
   `src/cli/doctor.mjs`), and naming only the first would send the owner round once per fault.
-- **A fault beside a value `doctor` could not read.** The line fails, naming each fault and each
-  unread value (`R-SCHED-83`), and `R-SCHED-81`'s neither-passes-nor-fails holds only where no
-  fault was read. A fault read is a fault whatever else went unread, and `launchdCheck` fails its
-  line the same way where the bound cannot be computed beside a fault. This narrows the card's
-  unreadable item by that one case, which the table's "for another reason" leaves open.
-- **The exit bound cannot be computed.** The bound depends on the configuration, as launchd's
-  does. A configuration `doctor` cannot validate leaves the line neither passing nor failing,
-  naming why (`R-SCHED-81`), as the launchd check leaves its line "not asked".
+- **A fault beside a value `doctor` could not read.** The line fails, naming each fault the read
+  values show, and each value it could not read with why (`R-SCHED-83`). `R-SCHED-81`'s
+  neither-passes-nor-fails holds only where no value read shows a fault. A fault shown is
+  a fault whatever else went unread, and the architecture's table fails the check on any fault it
+  names, keeping the neutral line for an unreadable unit "for another reason".
+
+The exit bound is one fixed budget whatever the configuration (`ARCHITECTURE.md`, "Supervising
+`run`", "The bound"), so no row makes the comparison wait on reading the configuration.
 
 Each row names the exit bound as the one `ARCHITECTURE.md`'s "Supervising `run`" names, the words
 `D39` rule 3 uses, and never as a number of seconds. No requirement states the bound itself.
 
-`R-SCHED-78` defines the target as the repository `rigger doctor` runs against, because no row
-uses the word yet. It fails the line only where the program lies inside the target, as the card
+`R-SCHED-78` states what the target is for `doctor`: the repository `rigger doctor` runs
+against. `R-STATE-13` already uses the word for the repository Rigger serves, and the meaning is
+the same. `R-SCHED-78` fails the line only where the program lies inside the target, as the card
 asks. The launchd check also fails a target lying inside the package that holds the program; a
 row for that case is left to the owner (open question 1).
 
@@ -78,16 +81,16 @@ preamble's test. A new `R-VERDICT-10` would also orphan its claims in
 
 | Id | The test asserts |
 |---|---|
-| `R-SCHED-72` | with a loaded unit for which `R-SCHED-73` to `R-SCHED-75` hold, `doctor` prints one passing line for the unit, naming `rigger.service`, its program, its stop timeout and the exit bound |
-| `R-SCHED-73` to `R-SCHED-75` | each is a condition of `R-SCHED-72`, which a test of it sets up; with any one of them false, the line does not pass |
+| `R-SCHED-72` | with a loaded unit for which `R-SCHED-73` to `R-SCHED-75` and `R-SCHED-86` hold, `doctor` prints one passing line for the unit, naming `rigger.service`, its program, its stop timeout and the exit bound |
+| `R-SCHED-73` to `R-SCHED-75`, `R-SCHED-86` | each is a condition of `R-SCHED-72`, which a test of it sets up; with any one of them false, the line does not pass; the cases include an enabled unit with lingering on, one value unreadable and no fault shown |
 | `R-SCHED-76` | a loaded unit that is not enabled gives a failing line naming that it is not enabled |
 | `R-SCHED-77` | a loaded unit with lingering off gives a failing line naming that lingering is off |
 | `R-SCHED-78` | a loaded unit whose program lies inside the target gives a failing line naming that it does |
 | `R-SCHED-79` | a loaded unit whose stop timeout is below the exit bound gives a failing line naming both values |
 | `R-SCHED-80` | a loaded unit failed at the start limit gives a failing line naming its result, a start after the interval, and `systemctl --user reset-failed` |
-| `R-SCHED-81` | with the unit's fields, the lingering read or the configuration unreadable and no fault read, the line neither passes nor fails, and names why |
-| `R-SCHED-82` | with two or more faults at once, the failing line names each |
-| `R-SCHED-83` | with a fault and an unreadable value at once, the line fails and names both |
+| `R-SCHED-81` | with every other value healthy, for each of the unit's fields and the lingering read made unreadable alone, and for two of them unreadable together: the line neither passes nor fails, names each unreadable value, and names each one's reason |
+| `R-SCHED-82` | with two or more faults readable at once, such as the unit not enabled and lingering off, the line fails and names each of them |
+| `R-SCHED-83` | with two faults shown and two values unreadable at once, such as the unit not enabled, a stop timeout below the bound, lingering unreadable and the program unreadable: the line fails, names each fault shown, names each unreadable value, and names each one's reason |
 | `R-SCHED-84` | with no `rigger.service` loaded, and with no systemd user manager, `doctor` prints no line for the unit |
 | `R-SCHED-85` | on macOS, and on any platform other than Linux, `doctor` prints no line for the unit |
 
@@ -120,7 +123,7 @@ The change card shipping the unit's template replaces "Unattended runs on macOS 
 whose assets are part of the substrate Rigger ships." with:
 
 ```markdown
-Unattended runs on macOS use launchd, and on Linux and WSL2 an experimental systemd user unit. The assets of both are part of the substrate Rigger ships.
+Unattended runs on macOS use launchd, and on Linux, and on WSL2 with systemd enabled, an experimental systemd user unit. The assets of both are part of the substrate Rigger ships.
 ```
 
 The change card shipping the install steps adds this section directly after "Installing the
@@ -135,6 +138,20 @@ containment on Linux is unproven until [#1502](https://github.com/williacj/rigge
 reports. Installing the unit and turning on lingering change your host, so you install it
 yourself. The steps below install the unit, and remove it for good.
 ```
+
+## Round 1
+
+All three judges ruled needs revision at `d68a7afd`. The rows had premised a bound computed from
+the configuration, but `launchdExitTimeout` in `src/config/validate.mjs` returns the fixed
+`EXIT_BOUND` and reads no configuration; that case is gone from `R-SCHED-81`. `R-SCHED-82` and
+`R-SCHED-83` named each fault that "holds", which `doctor` cannot know of a value it could not
+read; they now name each fault the values it read show. The card's author then revised items 1, 8
+and 35 and added item 36, so that a pass needs every value read (`R-SCHED-73`), an unread value
+with no fault shown is neutral (`R-SCHED-81`), and an unread value beside a fault shown fails
+(`R-SCHED-83`). `R-SCHED-86` takes the old last pass condition, so that `R-SCHED-73` can state the
+read. The pinned shipping sentence now qualifies WSL2 by
+systemd being enabled, as "Where it is unavailable" requires. The tests for `R-SCHED-81` and
+`R-SCHED-83` now check each unreadable value and its reason, with more than one at once.
 
 ## Open questions
 

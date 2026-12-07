@@ -123,6 +123,7 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-73 | **gap** |
 | R-SCHED-74 | **gap** |
 | R-SCHED-75 | **gap** |
+| R-SCHED-86 | **gap** |
 | R-SCHED-76 | **gap** |
 | R-SCHED-77 | **gap** |
 | R-SCHED-78 | **gap** |
