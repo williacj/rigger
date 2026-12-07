@@ -14,7 +14,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { alive, until } from './process-fixtures.mjs';
+import { alive, gone, until } from './process-fixtures.mjs';
+import { matrixTeardown } from './matrix-teardown.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
 const { 20_000: SETTLES_WITHIN } = BOUNDS;
@@ -89,15 +90,16 @@ function nativeRead(t, name, body, { missingSh = false, importOnly = false } = {
     }
     return observation;
   };
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      const pid = directPID();
-      if (Number.isSafeInteger(pid) && pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL');
-      child.kill('SIGKILL');
-    }
-    await closed.catch(() => {});
-    record({ teardownOnly: true, status: child.exitCode, signal: child.signalCode });
-  });
+  t.after(() => matrixTeardown({
+    directPID,
+    alive,
+    stopDirect: (pid) => process.kill(pid, 'SIGKILL'),
+    gone,
+    generatorRunning: () => child.exitCode === null && child.signalCode === null,
+    stopGenerator: () => child.kill('SIGKILL'),
+    closed,
+    capture: () => record({ teardownOnly: true, status: child.exitCode, signal: child.signalCode }),
+  }));
   return { root, ready, probe, reply, called, directPID,
     async finish() {
       const result = await Promise.race([closed, once(t.signal, 'abort').then(() => { throw new Error('native matrix witness exceeded its existing test bound'); })]);
