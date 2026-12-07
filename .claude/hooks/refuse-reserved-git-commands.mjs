@@ -475,11 +475,60 @@ const RESERVED = {
         : option === '--delete' || option === '-d'
           ? 'deleting a remote branch'
           : null,
-  branch: (option) =>
-    option === '--delete' || option === '-d' || option === '-D'
-      ? 'deleting a branch'
-      : null,
 };
+
+/**
+ * Every long option `git branch -h` lists, without its `--no-` form. git accepts any unique prefix
+ * of a long option (gitcli), so `--forc` is `--force` while `--for` is ambiguous with `--format`
+ * and git rejects it. An option missing here could only make a prefix look unique when git finds
+ * it ambiguous, which refuses a command git would reject anyway.
+ */
+const BRANCH_LONG_OPTIONS = [
+  '--abbrev', '--all', '--color', '--column', '--contains', '--copy', '--create-reflog',
+  '--delete', '--edit-description', '--force', '--format', '--ignore-case', '--list', '--merged',
+  '--move', '--no-contains', '--no-merged', '--omit-empty', '--points-at', '--quiet',
+  '--recurse-submodules', '--remotes', '--set-upstream-to', '--show-current', '--sort', '--track',
+  '--unset-upstream', '--verbose',
+];
+
+/** The long option git resolves `name` to: itself, or the one option it is a unique prefix of. */
+function branchLongOption(name) {
+  if (BRANCH_LONG_OPTIONS.includes(name)) return name;
+  const candidates = BRANCH_LONG_OPTIONS.filter((option) => option.startsWith(name));
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+/** A refusal in the gate's own words, where AGENTS.md reserves nothing and the reason says why. */
+const refusal = (reason) => ({ reason });
+
+/**
+ * A `git branch` delete is permitted only as an unforced `-d` on local branches. git refuses `-d`
+ * on a branch not merged into its upstream (git-branch, -d), and that refusal is the safety this
+ * leans on. Options count wherever they stand, since git reads options after operands too.
+ */
+function branchObjection(options) {
+  const spells = (option, short, long) =>
+    option === short || (option.startsWith('--') && branchLongOption(option) === long);
+  const has = (short, long) => options.some((option) => spells(option, short, long));
+  if (!has('-d', '--delete') && !options.includes('-D')) return null;
+  if (has('-f', '--force') || options.includes('-D')) {
+    return refusal(
+      'This gate refuses a forced branch delete (git branch -D, or a delete with --force), ' +
+        'which deletes a branch whatever its merged state. Use git branch -d; where git refuses ' +
+        "it, set the branch's upstream to its branch on the forge and try again, or ask the owner.",
+    );
+  }
+  if (has('-r', '--remotes')) {
+    return refusal(
+      'This gate refuses deleting remote-tracking branches with git branch. ' +
+        'Ask the owner, rather than working around it.',
+    );
+  }
+  if (has(null, '--delete')) {
+    return refusal('This gate permits a local branch delete only spelled git branch -d. Spell it so.');
+  }
+  return null;
+}
 
 const PUSH_RESERVED_OPERAND = (word) =>
   word.startsWith('+')
@@ -848,6 +897,11 @@ function objectionTo(given, depth, cwd) {
   }
 
   if (subcommand === null) return null;
+  if (subcommand === 'branch') {
+    const options = [];
+    walkArguments(words.slice(i), subcommand, (option) => options.push(option), () => {});
+    return branchObjection(options);
+  }
   const rule = RESERVED[subcommand];
   if (!rule) return null;
 
@@ -892,6 +946,7 @@ function main() {
 
   for (const words of commands) {
     const objection = objectionTo(words, 0, commands.length === 1 ? payload.cwd : null);
+    if (objection?.reason) refuse(objection.reason);
     if (objection) {
       refuse(
         `AGENTS.md reserves this to the owner: ${objection}. Ask, rather than working around it.`,
