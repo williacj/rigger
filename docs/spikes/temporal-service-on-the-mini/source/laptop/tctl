@@ -1,0 +1,6 @@
+#!/bin/bash
+# ABOUTME: The Temporal CLI on the laptop, through the SSH forward, with the spike's client certificate and identity.
+C=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer/certs
+exec /Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer/cli/temporal "$@" \
+  --address 127.0.0.1:17233 --namespace spike-1463 --identity 1463-ctl@laptop \
+  --tls-cert-path $C/client.pem --tls-key-path $C/client.key --tls-ca-path $C/ca.pem --tls-server-name localhost

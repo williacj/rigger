@@ -1,0 +1,8 @@
+#!/bin/bash
+# ABOUTME: Stops PostgreSQL with its own stop command, then confirms the recorded postmaster is gone.
+D="$(cd "$(dirname "$0")/.." && pwd)"
+read -r pid start < $D/run/postgres.proc
+$D/pg/bin/pg_ctl stop -D $D/data/current -m fast -w -t 60 || exit 1
+kill -0 $pid 2>/dev/null && { echo "postmaster $pid still alive"; exit 1; }
+t=$($D/bin/utcnow); echo "postmaster pid $pid exited by $t"
+printf 'PROCREC\tmini\t%s\t-\t%s\texit\tpostgres exited (seen gone)\t%s\n' $pid $start "$t"

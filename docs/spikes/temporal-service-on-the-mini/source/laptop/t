@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+# ABOUTME: UTC time arithmetic for the case driver: "t add <iso> <seconds>" and "t epoch <iso>".
+import sys, re, datetime as D
+def parse(s):
+    m = re.match(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)?$', s.strip())
+    frac = (m.group(2) or '.0')[1:7].ljust(6, '0')
+    return D.datetime.fromisoformat(m.group(1) + '.' + frac + '+00:00')
+def fmt(t): return t.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (t.microsecond // 1000)
+op = sys.argv[1]
+if op == 'add': print(fmt(parse(sys.argv[2]) + D.timedelta(seconds=float(sys.argv[3]))))
+elif op == 'epoch': print('%.3f' % parse(sys.argv[2]).timestamp())
+elif op == 'max': print(fmt(max(parse(a) for a in sys.argv[2:])))

@@ -2,7 +2,7 @@
 // process naming it, shell scripts that live in it, `git` stand-ins put first on PATH, children
 // they leave alive or that outlive a timeout, process groups as a dead engine leaves them, reads
 // of what those scripts leave behind and of a process's start time, a standard error nothing
-// drains, and a wait on a condition that ends with its test.
+// drains, condition waits, real dispatch descendants and their controlled process-table host.
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync as rawSpawnSync } from 'node:child_process';
@@ -15,6 +15,9 @@ import { fileURLToPath } from 'node:url';
 
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { onPath } from './on-path.mjs';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { createRequire } from 'node:module';
 
 /** Observe the raw synchronous command result before a fixture caller interprets it. */
 const spawnSync = (...input) => {
@@ -722,4 +725,268 @@ export function gitRacing(directory, times = 1) {
     'fi',
     `exec '${GIT}' "$@"`,
   ].join('\n'));
+}
+
+/**
+ * M1-M6 from #1430's fixture, with M3 and M6 forked by the still-live M1. PID files
+ * record every fork before a test can release the command or ask M1 to exit. POSIX::setsid
+ * follows docs/spikes/whole-tree-containment/fixture/fixture.sh; no native helper is needed.
+ */
+export function descendantCommand(directory) {
+  const program = [
+    '# ABOUTME: Starts the six containment members and records every fork.',
+    'use POSIX (); my $h = $ARGV[0];',
+    'sub mark { my ($name, $pid) = @_; open(my $f, ">", "$h/$name.tmp") or die; print $f $pid; close $f; rename "$h/$name.tmp", "$h/$name.pid" or die; }',
+    'mark("M1", $$);',
+    'for my $name (qw(M2 M3 M4 M5 M6)) {',
+    '  my $pid = fork // die; next if $pid;',
+    '  if ($name eq "M4") { exit if fork; }',
+    '  if ($name eq "M3" || $name eq "M6") { POSIX::setsid() >= 0 or die "setsid: $!"; }',
+    '  chdir "/" or die if $name eq "M6";',
+    '  $SIG{TERM} = "IGNORE" if $name eq "M5";',
+    '  mark($name, $$); exec "/usr/bin/tail", "-f", "$h/hold" or die;',
+    '}',
+    '1 until -e "$h/parent-exit";',
+  ].join('\n');
+  const path = join(directory, 'members.pl');
+  writeFileSync(path, program);
+  return fixture(directory, 'command', [
+    'echo $$ > "$here/command.pid"',
+    '/usr/bin/perl "$here/members.pl" "$here" &',
+    'while [ ! -f "$here/release" ]; do :; done',
+    'exit 0',
+  ].join('\n'));
+}
+
+/** All six recorded members have reached their intended images before an ending is triggered. */
+export async function descendantsReady(t, directory) {
+  const names = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6'];
+  await until(() => names.every((name) => existsSync(join(directory, `${name}.pid`))), t);
+  const pids = Object.fromEntries(names.map((name) => [name, Number(read(directory, `${name}.pid`))]));
+  await until(() => Object.entries(pids).every(([name, pid]) => name === 'M1'
+    || spawnSync('/bin/ps', ['-p', String(pid), '-o', 'ucomm='], { encoding: 'utf8' }).stdout.trim() === 'tail'), t);
+  return pids;
+}
+
+/**
+ * Controlled process table for tracker decisions. Columns follow ps(1)'s -o contract and
+ * #1293's 7073488047 native capture (`pid,ppid,pgid,lstart`); state/name/command answers
+ * follow the same documented requests as budgetWorld. ChildProcess uses EventEmitter and
+ * PassThrough, as test/process-host.test.mjs does. No expected decision supplies an answer.
+ */
+export function trackerWorld(clock, group = 900_000_010, table = new Map()) {
+  // Standalone copies used by the warm runner do not carry the production host.
+  const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
+  const escaped = group + 10;
+  const started = 'Thu Oct 29 12:00:00 2026';
+  const add = (pid, parent, pgid = group) => table.set(pid, { pid, parent, group: pgid, started, state: 'S', name: 'controlled', cmd: `controlled ${pid}` });
+  add(group, 1);
+  add(group + 1, group);
+  add(escaped, group + 1, escaped);
+  const child = Object.assign(new EventEmitter(), { pid: group, exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough() });
+  const reads = [];
+  const signals = [];
+  const events = [];
+  let fault = () => undefined;
+  const answer = (tool, args) => {
+    reads.push({ tool, args, at: clock.now() });
+    const injected = fault(tool, args);
+    if (injected !== undefined) return injected;
+    if (tool === '/controlled/lsof') return { status: 1, stdout: '', stderr: '' };
+    const selected = args.includes('-A') ? [...table.values()]
+      : args.includes('-g') ? [...table.values()].filter(({ group }) => group === Number(args[args.indexOf('-g') + 1]))
+      : args.includes('-p') ? args[args.indexOf('-p') + 1].split(',').map(Number).flatMap((pid) => table.has(pid) ? [table.get(pid)] : []) : [];
+    const stdout = selected.map((row) => args.at(-1).split(',').map((column) => ({
+      'pid=': row.pid, 'ppid=': row.parent, 'pgid=': row.group, 'lstart=': row.started,
+      'stat=': row.state, 'ucomm=': row.name, 'command=': row.cmd, 'xstat=': '9',
+    })[column]).join(' ')).join('\n');
+    return { status: stdout === '' ? 1 : 0, stdout: stdout === '' ? '' : `${stdout}\n`, stderr: '' };
+  };
+  const finish = (code = 0, signal = null) => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    table.delete(group);
+    child.exitCode = code;
+    child.signalCode = signal;
+    child.emit('exit', code, signal);
+    child.stdout.end();
+    child.stderr.end();
+  };
+  const host = {
+    ...realHost, ps: '/controlled/ps', lsof: '/controlled/lsof',
+    clock: { ...clock, pause: (delay) => clock.advance(clock.now() + delay) },
+    spawn: () => child, spawnSync: answer,
+    execFile(tool, args, _options, done) {
+      const printed = answer(tool, args);
+      if (printed.hold) printed.hold(() => done(printed.error ?? null, printed.stdout ?? '', printed.stderr ?? ''));
+      else queueMicrotask(() => done(printed.error ?? (printed.status === 1 ? Object.assign(new Error('no match'), { code: 1 }) : null), printed.stdout ?? '', printed.stderr ?? ''));
+      return { stdout: { destroy() {} }, stderr: { destroy() {} } };
+    },
+    killChild() {},
+    signal(target, name) {
+      if (name !== 0) signals.push({ target, name });
+      const selected = [...table.values()].filter((row) => target < 0 ? row.group === -target : row.pid === target);
+      if (selected.length === 0) throw Object.assign(new Error('absent'), { code: 'ESRCH' });
+      for (const row of selected) {
+        if (row.refuses && name !== 0) throw Object.assign(new Error('refused'), { code: 'EPERM' });
+        if (name === 'SIGSTOP') row.state = 'T';
+        if (name === 'SIGCONT') row.state = 'S';
+        if (name === 'SIGKILL' && !row.outlives) row.state = 'Z';
+      }
+      if (target === -group && name === 'SIGKILL') queueMicrotask(() => finish(null, name));
+    },
+  };
+  return { group, escaped, table, host, reads, signals, events, finish,
+    inject: (next) => { fault = next; }, emitter: { emit: (event, fields) => events.push({ event, ...fields }) } };
+}
+
+/**
+ * A controlled cwd occupant, using lsof(8)'s -F pun fields (pid, uid and cwd name), as the
+ * directory-census fixtures request them. An exited process owns no cwd to list.
+ */
+export function workingProcess(world, pid, directory) {
+  world.inject((tool, args) => {
+    if (tool !== world.host.lsof) return undefined;
+    const row = world.table.get(pid);
+    const at = args.indexOf('-p');
+    const selected = row !== undefined && !row.state.startsWith('Z') && (at < 0 || args[at + 1].split(',').includes(String(pid)));
+    return { status: selected ? 0 : 1, stdout: selected ? `p${pid}\nu${world.host.uid()}\nn${directory}\n` : '', stderr: '' };
+  });
+}
+
+/** A real L2/L3 loop over the shared forge and process-table doubles, with no executable agent. */
+export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, settings, observe = () => {}, accepted = () => {}, beforeWorkspace } = {}) {
+  const { minimalConfig } = await import('./optional-config.mjs');
+  const { pullFor } = await import('./judge-world.mjs');
+  const { card } = await import('./verb-consumer.mjs');
+  const { createFakeBoard } = await import('./fake-board.mjs');
+  const { handleOn } = await import('./loop-world.mjs');
+  const { createFakeRepository } = await import('./fake-repository.mjs');
+  const { repositoryAt, gitIn } = await import('./git-repository.mjs');
+  const { manualClock } = await import('./clock-report-world.mjs');
+  const { nextAction } = await import('../src/workflow/next-action.mjs');
+  const { columnChanges } = await import('../src/workflow/transitions.mjs');
+  const { factsCall } = await import('../src/workflow/facts.mjs');
+  const { loop } = await import('../src/scheduling/loop.mjs');
+  const { killRecordedGroups } = await import('../src/execution/run.mjs');
+  const { openSink, readEvents, streamPath } = await import('../src/observation/sink.mjs');
+  const root = realpathSync.native(temporaryDirectory('rigger-sign-loop-', { context: t }));
+  const config = { ...(settings ?? minimalConfig()), concurrency };
+  const fake = createFakeBoard({ columns: Object.values(config.board.columns), items: numbers.map((n) => typeof n === 'number' ? card(n, 'Ready') : n) });
+  const repository = createFakeRepository({ repo: config.repo, issues: fake.issues() });
+  const main = repositoryAt(join(root, 'repository'), { README: 'Controlled sign fixture.\n' });
+  const tip = gitIn(main, 'rev-parse', 'HEAD').trim();
+  const state = join(main, '.rigger');
+  const clock = manualClock(0);
+  // Workspace git calls use L0's default host; their scheduling uses this same injected clock.
+  const { realHost } = await import('../src/substrate/host.mjs');
+  const originals = new Map(['clock', 'signal'].map((key) => [key, Object.getOwnPropertyDescriptor(realHost, key)]));
+  Object.defineProperty(realHost, 'clock', { configurable: true, value: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) } });
+  Object.defineProperty(realHost, 'signal', { configurable: true, value: () => { throw Object.assign(new Error('controlled git group is absent'), { code: 'ESRCH' }); } });
+  const table = new Map();
+  const base = trackerWorld(clock, 900_010_000, table);
+  const models = [];
+  const signals = [];
+  const events = () => existsSync(streamPath(state)) ? readEvents(state) : [];
+  const real = openSink({ directory: state, run: 'r-sign', now: clock.now });
+  let refusal;
+  const sink = { emitter: (context) => ({ emit: (event, fields = {}) => {
+    observe({ ...context, event, ...fields });
+    if (refusal === event) throw new Error(`controlled sink refuses ${event}`);
+    real.emitter(context).emit(event, fields);
+    accepted({ ...context, event, ...fields });
+  } }) };
+  const host = { ...base.host,
+    spawn(command, args, options) {
+      assert.ok(models.length < 12, 'fixture guard: too many dispatch commands');
+      const model = trackerWorld(clock, 900_020_000 + models.length * 100, table);
+      const child = model.host.spawn();
+      child.stdin = Object.assign(new EventEmitter(), { end() {} });
+      const began = events().filter(({ event }) => event === 'dispatch.start').at(-1);
+      const dispatch = events().find((event) => event.event === 'dispatch' && event.dispatch === began.dispatch);
+      models.push(Object.assign(model, { command, args, options, dispatch }));
+      return child;
+    },
+    signal(target, name) {
+      if (name !== 0) signals.push({ target, name });
+      return (models.find(({ group }) => group === -target) ?? base).host.signal(target, name);
+    },
+  };
+  const l2 = columnChanges({ config, sink, items: fake.operations, reads: repository.operations, repositoryWrites: {
+    postComment: repository.postComment, mergePullRequest: repository.mergePullRequest,
+    postIssueComment: repository.postIssueComment, addIssueLabel: repository.addIssueLabel,
+  } });
+  const decisions = [];
+  const decide = (card, outcomes, options = {}) => {
+    decisions.push({ card: card.number, outcomes, options });
+    return nextAction(card, config.kinds, undefined, { roles: config.roles, provisioning: config.provisioning ?? {}, outcomes, sink, ...options });
+  };
+  const facts = factsCall({ config, reads: repository.operations, decide });
+  const workspace = async (number) => {
+    await beforeWorkspace?.(number);
+    const path = join(root, `work-${number}`);
+    mkdirSync(join(path, '.claude', 'agents'), { recursive: true });
+    for (const role of Object.keys(config.roles)) writeFileSync(join(path, config.roles[role].agent), '# Role\nDo the work.\n');
+    return { path, branch: `rigger-${number}`, scratch: join(root, 'scratch', String(number)), repository: main };
+  };
+  const engine = loop({ config, board: { ...handleOn(fake, { columns: config.board.columns }), readItems: fake.operations.readItems }, decide, facts: async (...args) => {
+    assert.ok(events().filter(({ event }) => event === 'pull').length < 8, 'fixture guard: repeated claims');
+    return facts(...args);
+  }, l2, sink, kill: () => killRecordedGroups({ directory: state, sink, host }), workspace, workspaceTip: () => tip,
+    judgeDirectory: async (number, role) => { const made = await workspace(`${number}-${role}`); return { ...made, main: made.path, head: made.path }; },
+    escalationDirectory: async (number, role) => { const made = await workspace(`${number}-${role}`); return { ...made, main: made.path }; },
+    removeDirectories: async () => {}, state, readRecord: events, environment: { HOME: root, CLAUDE_CONFIG_DIR: join(root, 'home') }, run: 'r-sign', host, clock });
+  let running;
+  let completed = false;
+  let failure;
+  const start = () => { completed = false; failure = undefined; running = engine.run(); running.then(() => { completed = true; }, (error) => { completed = true; failure = error; }); return running; };
+  t.after(async () => {
+    while (running && !completed) { for (const model of models) model.finish(3); await new Promise((done) => setImmediate(done)); }
+    for (const row of table.values()) row.state = 'Z';
+    for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor);
+  });
+  return { root, state, consumer: main, config, clock, table, host, models, signals, events, sink, repository, fake, l2, engine, start, tip,
+    decisions, completed: () => completed, failure: () => failure, inject: base.inject, refuse: (event) => { refusal = event; },
+    open: (number) => repository.open({ ...pullFor(number), sha: tip }),
+  };
+}
+
+/** Runs the public verb over signLoopWorld's controlled processes and the existing fake forge. */
+export async function signVerbWorld(t, options = {}) {
+  const world = await signLoopWorld(t, options);
+  const { forgeStore } = await import('./in-process-fixtures.mjs');
+  const { seedRepositoryAt } = await import('./fake-gh.mjs');
+  const { gitIn, withOrigin } = await import('./git-repository.mjs');
+  const { gitEnvironment } = await import('../src/substrate/git-environment.mjs');
+  const { run } = await import('../src/cli/run.mjs');
+  const { realHost } = await import('../src/substrate/host.mjs');
+  writeFileSync(join(world.consumer, 'rigger.config.mjs'), `export default ${JSON.stringify(world.config)};\n`);
+  mkdirSync(join(world.consumer, '.claude', 'agents'), { recursive: true });
+  for (const role of Object.values(world.config.roles)) writeFileSync(join(world.consumer, role.agent), '# Role\nDo the work.\n');
+  gitIn(world.consumer, 'add', 'rigger.config.mjs', '.claude');
+  gitIn(world.consumer, 'commit', '-qm', 'fixture');
+  gitIn(world.consumer, 'branch', '-M', 'main');
+  withOrigin(world.consumer, join(world.root, 'origin.git'));
+  const statePath = join(world.root, 'verb-board.json');
+  const items = (await world.fake.operations.readItems()).map(({ id, ...item }) => item);
+  writeFileSync(statePath, JSON.stringify({ repo: world.config.repo, owner: 'acme', project: 3, origin: join(world.root, 'origin.git'),
+    model: { columns: Object.values(world.config.board.columns), fields: [], items }, writes: [], sent: [] }));
+  seedRepositoryAt(statePath, world.repository.held());
+  const store = forgeStore(statePath);
+  const controller = new AbortController();
+  const originals = new Map(['spawn', 'spawnSync', 'execFile', 'signal', 'killChild', 'clock', 'ps', 'lsof'].map((key) => [key, Object.getOwnPropertyDescriptor(realHost, key)]));
+  const native = realHost.spawn;
+  let running;
+  let ended = false;
+  const text = [];
+  const startVerb = () => {
+    for (const key of originals.keys()) Object.defineProperty(realHost, key, { configurable: true, value: key === 'spawn'
+      ? (command, args, given) => command === 'git' ? native(command, args, given) : world.host.spawn(command, args, given) : world.host[key] });
+    running = run({ target: world.consumer, host: world.host, clock: world.clock, stop: controller.signal,
+      ask: (command, args) => { assert.equal(command, 'git'); return rawSpawnSync(command, args, { encoding: 'utf8', env: gitEnvironment() }); },
+      send: (command, args) => { assert.equal(command, 'gh'); return store.answer(args); }, write: (line) => text.push(line),
+    }).finally(() => { ended = true; for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor); });
+    return running.then((result) => ({ ...result, text: [...text, result.text].join('\n') }));
+  };
+  t.after(async () => { controller.abort(); while (running && !ended) { for (const model of world.models) model.finish(3); await new Promise((done) => setImmediate(done)); } });
+  return { ...world, startVerb, verbEnded: () => ended };
 }

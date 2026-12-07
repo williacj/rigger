@@ -20,11 +20,15 @@ const REST_WRITES = ['POST', 'PATCH', 'PUT', 'DELETE'];
 /** The agent subcommands, by `gh pr` subcommand, that read and that write. */
 const AGENT = { view: 'read', diff: 'read', create: 'write', comment: 'write' };
 
+/** The `gh issue` subcommands the fake gh answers, each a read or a write. */
+const ISSUE_COMMANDS = { comment: 'write' };
+
 /**
  * The class of `command`, a command as the fake gh's `commandOf` writes it: `read` where it changes
  * nothing on the forge, `write` where it does, and null where it is neither or cannot be read. A
  * GraphQL request is its operations' type; a REST request under `repos/` its one named method, as
- * the read runner admits only a named GET; an agent command its `gh pr` subcommand.
+ * the read runner admits only a named GET; an agent command its `gh pr` subcommand; `gh --version`
+ * a read, as the read runner admits it; a `gh issue` command its subcommand.
  */
 export function classify(command) {
   if (command.startsWith(GRAPHQL)) {
@@ -47,6 +51,8 @@ export function classify(command) {
     return REST_WRITES.includes(methods[0]) ? 'write' : null;
   }
   if (words[1] === 'pr') return Object.hasOwn(AGENT, words[2]) ? AGENT[words[2]] : null;
+  if (words.length === 2 && words[1] === '--version') return 'read';
+  if (words[1] === 'issue') return Object.hasOwn(ISSUE_COMMANDS, words[2]) ? ISSUE_COMMANDS[words[2]] : null;
   return null;
 }
 
@@ -80,6 +86,9 @@ export const FACTS = {
     ],
   },
   issue: { number: 1194 },
+  // Issue #1302's body was edited: measurement A in `readIssueHistory`'s note in
+  // src/substrate/forge/read.mjs read four revisions of it on 2026-11-10, and an edit stays in its history.
+  history: { number: 1302 },
   missing: 999999,
   file: {
     commit: '52fb8a3d15a7f6842436a7295edb52c4b7a4ad35',
@@ -456,6 +465,34 @@ export const GH_CASES = [
       const answer = await ask(restGet(target, `pulls/${FACTS.pull.number}`, '-H', DIFF));
       assert.equal(answer.status, 0, answer.stderr);
       assert.deepEqual(numstatOf(answer.stdout), FACTS.pull.numstat);
+    },
+  },
+  {
+    name: 'a pull request\'s diff over REST, with escape sequences allowed',
+    run: async (ask, target) => {
+      const answer = await ask(restGet(target, `pulls/${FACTS.pull.number}`, '-H', DIFF, '--allow-escape-sequences'));
+      assert.equal(answer.status, 0, answer.stderr);
+      assert.deepEqual(numstatOf(answer.stdout), FACTS.pull.numstat);
+    },
+  },
+  {
+    name: 'an issue\'s body history, a page and the page after it',
+    run: (ask, target) => {
+      const edit = obj({ editedAt: str, editor: either(nul, obj({ login: str })), deletedAt: either(str, nul), diff: either(str, nul) });
+      return paged(ask, (args) => repositoryQuery(target, `issue(number: ${FACTS.history.number}) { createdAt author { login } body userContentEdits(${args}) { pageInfo { hasNextPage endCursor } nodes { editedAt editor { login } deletedAt diff } } }`),
+        (userContentEdits) => onRepository({ issue: obj({ createdAt: str, author: either(nul, obj({ login: str })), body: str, userContentEdits }) }), (held) => held.repository.issue.userContentEdits, edit);
+    },
+  },
+  {
+    // gh's release differs between hosts, so the case ties the form `readGhVersion` reads, not the release.
+    name: 'gh\'s version',
+    run: async (ask) => {
+      const answer = await ask(['--version']);
+      assert.equal(answer.status, 0, answer.stderr);
+      const [line, url] = answer.stdout.split('\n');
+      const release = line.match(/^gh version (\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)$/)?.[1];
+      assert.ok(release, `gh's first line, ${JSON.stringify(line)}, names no release`);
+      assert.equal(url, `https://github.com/cli/cli/releases/tag/v${release}`);
     },
   },
   {

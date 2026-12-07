@@ -5,7 +5,9 @@
 Install `@williacj/rigger` in the repository whose documents you want to check. Add
 `doc-references.json` at that repository's root. Its `documents` object maps each document path,
 relative to that root, to `strict` or `soft`. A strict finding fails the check; a soft finding is
-reported without failing it. For example:
+reported without failing it. A key ending in `/` names a directory, and the check reads each `.md`
+file directly under that directory at the key's level. It does not recurse into subdirectories: a
+document in one needs a key of its own. For example:
 
 ```json
 {

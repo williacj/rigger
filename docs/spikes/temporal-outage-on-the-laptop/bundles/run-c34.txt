@@ -1,0 +1,800 @@
+ABOUTME: #1536 evidence bundle (counted run c34). Each member is a '##### member <path> bytes=<n> sha256=<hex>' line, then exactly n bytes of that file, then a newline; source/versions/bundle.py@* extracts it.
+##### member runs/c34/driver.jsonl bytes=343 sha256=c19d342b4bfad7796790a8ad7121f1123efd571e86f7c0902fd5f8a7a8eb9668
+{"ABOUTME:": "#1536 counted run c34: the driver's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {}}
+{"t":"2026-11-30T07:41:27.541Z","ev":"run-begin","cell":"S3","run":"c34","outage":"O2b","span":"short","selfEnd":true,"routing":"same"}
+{"t":"2026-11-30T07:42:45.430Z","ev":"run-end","cell":"S3","run":"c34","final":0}
+
+##### member runs/c34/history-rgr1536-c34.json bytes=9269 sha256=a546022362792dc043e62cae1d19380c3c794f1e5641ace7204e7692bb200edd
+{
+  "events": [
+    {
+      "eventId": "1",
+      "eventTime": "2026-11-30T07:41:32.600062Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+      "taskId": "10486447",
+      "workflowExecutionStartedEventAttributes": {
+        "workflowType": {
+          "name": "card"
+        },
+        "taskQueue": {
+          "name": "rgr1536-wf",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "input": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJydW4iOiJjMzQiLCJjZWxsIjoiUzMiLCJyb3V0aW5nIjoic2FtZSIsInNlbGZFbmQiOnRydWUsImhiVGltZW91dE1zIjoyMDAwMCwicUEiOiJyZ3IxNTM2LUEiLCJxQiI6InJncjE1MzYtQiJ9"
+            }
+          ]
+        },
+        "workflowTaskTimeout": "10s",
+        "originalExecutionRunId": "01a22b66-e238-70f2-af24-c1ad4efdac49",
+        "identity": "1536/client/laptop",
+        "firstExecutionRunId": "01a22b66-e238-70f2-af24-c1ad4efdac49",
+        "attempt": 1,
+        "firstWorkflowTaskBackoff": "0s",
+        "header": {},
+        "workflowId": "rgr1536-c34"
+      }
+    },
+    {
+      "eventId": "2",
+      "eventTime": "2026-11-30T07:41:32.600103Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "taskId": "10486448",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "rgr1536-wf",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "3",
+      "eventTime": "2026-11-30T07:41:32.602902Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "taskId": "10486453",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "2",
+        "identity": "1536/worker-W/laptop",
+        "requestId": "c77baad6-58eb-423e-a330-2e6ed44e10c8",
+        "historySizeBytes": "369",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        }
+      }
+    },
+    {
+      "eventId": "4",
+      "eventTime": "2026-11-30T07:41:32.630201Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "taskId": "10486457",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "2",
+        "startedEventId": "3",
+        "identity": "1536/worker-W/laptop",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        },
+        "sdkMetadata": {
+          "coreUsedFlags": [
+            2,
+            4,
+            1,
+            3
+          ],
+          "sdkName": "temporal-typescript",
+          "sdkVersion": "1.27.0"
+        },
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "5",
+      "eventTime": "2026-11-30T07:41:32.630231Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+      "taskId": "10486458",
+      "activityTaskScheduledEventAttributes": {
+        "activityId": "1",
+        "activityType": {
+          "name": "supervise"
+        },
+        "taskQueue": {
+          "name": "rgr1536-A",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "header": {},
+        "input": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJydW4iOiJjMzQiLCJjZWxsIjoiUzMiLCJyb3V0aW5nIjoic2FtZSIsInNlbGZFbmQiOnRydWUsImhiVGltZW91dE1zIjoyMDAwMCwicUEiOiJyZ3IxNTM2LUEiLCJxQiI6InJncjE1MzYtQiIsInF1ZXVlIjoiQSJ9"
+            }
+          ]
+        },
+        "scheduleToCloseTimeout": "0s",
+        "scheduleToStartTimeout": "0s",
+        "startToCloseTimeout": "10800s",
+        "heartbeatTimeout": "20s",
+        "workflowTaskCompletedEventId": "4",
+        "retryPolicy": {
+          "initialInterval": "1s",
+          "backoffCoefficient": 2,
+          "maximumInterval": "100s"
+        }
+      }
+    },
+    {
+      "eventId": "6",
+      "eventTime": "2026-11-30T07:42:39.333600Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED",
+      "taskId": "10486519",
+      "workflowExecutionSignaledEventAttributes": {
+        "signalName": "cancel",
+        "input": {},
+        "identity": "1536/client/laptop",
+        "header": {},
+        "requestId": "993ecddd-4f9b-41df-a67d-97601d3491bb"
+      }
+    },
+    {
+      "eventId": "7",
+      "eventTime": "2026-11-30T07:42:39.333606Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "taskId": "10486520",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "1536/worker-W/laptop-2e285440cd6c48a89c232991b3d87338",
+          "kind": "TASK_QUEUE_KIND_STICKY",
+          "normalName": "rgr1536-wf"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "8",
+      "eventTime": "2026-11-30T07:42:39.335266Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "taskId": "10486524",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "7",
+        "identity": "1536/worker-W/laptop",
+        "requestId": "9fbf5e77-e009-47ce-9c81-3b84ff2822cf",
+        "historySizeBytes": "1198",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        }
+      }
+    },
+    {
+      "eventId": "9",
+      "eventTime": "2026-11-30T07:42:39.339954Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "taskId": "10486528",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "7",
+        "startedEventId": "8",
+        "identity": "1536/worker-W/laptop",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        },
+        "sdkMetadata": {
+          "langUsedFlags": [
+            2
+          ]
+        },
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "10",
+      "eventTime": "2026-11-30T07:42:39.339972Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_CANCEL_REQUESTED",
+      "taskId": "10486529",
+      "activityTaskCancelRequestedEventAttributes": {
+        "scheduledEventId": "5",
+        "workflowTaskCompletedEventId": "9"
+      }
+    },
+    {
+      "eventId": "11",
+      "eventTime": "2026-11-30T07:41:32.632006Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+      "taskId": "10486533",
+      "activityTaskStartedEventAttributes": {
+        "scheduledEventId": "5",
+        "identity": "1536/worker-A/laptop",
+        "requestId": "c252b2ef-eb5c-4cb0-82e5-b0e30b869ff6",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "12",
+      "eventTime": "2026-11-30T07:42:41.610024Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_CANCELED",
+      "taskId": "10486534",
+      "activityTaskCanceledEventAttributes": {
+        "latestCancelRequestedEventId": "10",
+        "scheduledEventId": "5",
+        "startedEventId": "11",
+        "identity": "1536/worker-A/laptop"
+      }
+    },
+    {
+      "eventId": "13",
+      "eventTime": "2026-11-30T07:42:41.610033Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "taskId": "10486535",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "1536/worker-W/laptop-2e285440cd6c48a89c232991b3d87338",
+          "kind": "TASK_QUEUE_KIND_STICKY",
+          "normalName": "rgr1536-wf"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "14",
+      "eventTime": "2026-11-30T07:42:41.612168Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "taskId": "10486539",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "13",
+        "identity": "1536/worker-W/laptop",
+        "requestId": "0e43aa15-e139-4b3b-9405-ad78cc1efec5",
+        "historySizeBytes": "1825",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        }
+      }
+    },
+    {
+      "eventId": "15",
+      "eventTime": "2026-11-30T07:42:41.619683Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "taskId": "10486543",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "13",
+        "startedEventId": "14",
+        "identity": "1536/worker-W/laptop",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.27.0+e952fb37011be10a5b8057cf3748485c0e28969fee6cd2703dc5a758a0a57589"
+        },
+        "sdkMetadata": {},
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "16",
+      "eventTime": "2026-11-30T07:42:41.619707Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
+      "taskId": "10486544",
+      "workflowExecutionCompletedEventAttributes": {
+        "result": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJlbmRlZEFmdGVyQ2FuY2VsIjp0cnVlLCJjYW5jZWxsYXRpb24iOnRydWUsImVycm9yIjoiQWN0aXZpdHkgY2FuY2VsbGVkIiwiY2F1c2UiOiIifQ=="
+            }
+          ]
+        },
+        "workflowTaskCompletedEventId": "15"
+      }
+    }
+  ]
+}
+
+##### member runs/c34/relay.jsonl bytes=19935 sha256=86d843c9bd236c2304abd63eae3592eefaf356c8a483b5700d4e4f927a60b251
+{"ABOUTME:": "#1536 counted run c34: the relay's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {"call-start": 65}}
+{"t":"2026-11-30T07:41:30.469Z","ev":"h2-listening","src":"relay","port":17251}
+{"t":"2026-11-30T07:41:30.470Z","ev":"tcp-listening","src":"relay","port":17250}
+{"t":"2026-11-30T07:41:32.167Z","ev":"tcp-accept","src":"relay","pair":1,"mode":"pass","peerPort":52775}
+{"t":"2026-11-30T07:41:32.168Z","ev":"h2-session","src":"relay","sess":1}
+{"t":"2026-11-30T07:41:32.171Z","ev":"call","src":"relay","sess":1,"call":1,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:32.169Z","respHeadersAt":"2026-11-30T07:41:32.170Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:41:32.178Z","ev":"call","src":"relay","sess":1,"call":2,"method":"DescribeNamespace","reqStart":"2026-11-30T07:41:32.177Z","respHeadersAt":"2026-11-30T07:41:32.178Z","grpcStatus":"0","grpcMessage":"","reqBytes":34,"respBytes":152}
+{"t":"2026-11-30T07:41:32.634Z","ev":"call","src":"relay","sess":1,"call":6,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:41:32.185Z","respHeadersAt":"2026-11-30T07:41:32.634Z","grpcStatus":"0","grpcMessage":"","reqBytes":129,"respBytes":361,"task":true,"wf":["rgr1536-c34","rgr1536-A","rgr1536-B"]}
+{"t":"2026-11-30T07:41:33.741Z","ev":"call","src":"relay","sess":1,"call":9,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:41:33.733Z","respHeadersAt":"2026-11-30T07:41:33.740Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:41:34.737Z","ev":"call","src":"relay","sess":1,"call":10,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:34.733Z","respHeadersAt":"2026-11-30T07:41:34.736Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:41:36.735Z","ev":"call","src":"relay","sess":1,"call":11,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:36.731Z","respHeadersAt":"2026-11-30T07:41:36.733Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:41:37.744Z","ev":"call","src":"relay","sess":1,"call":12,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:41:37.735Z","respHeadersAt":"2026-11-30T07:41:37.743Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:41:38.736Z","ev":"call","src":"relay","sess":1,"call":13,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:38.732Z","respHeadersAt":"2026-11-30T07:41:38.735Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:41:40.736Z","ev":"call","src":"relay","sess":1,"call":14,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:40.734Z","respHeadersAt":"2026-11-30T07:41:40.735Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:41:41.748Z","ev":"call","src":"relay","sess":1,"call":15,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:41:41.739Z","respHeadersAt":"2026-11-30T07:41:41.747Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:41:42.740Z","ev":"call","src":"relay","sess":1,"call":16,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:42.736Z","respHeadersAt":"2026-11-30T07:41:42.739Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:41:44.742Z","ev":"call","src":"relay","sess":1,"call":17,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:44.738Z","respHeadersAt":"2026-11-30T07:41:44.741Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:41:45.748Z","ev":"call","src":"relay","sess":1,"call":18,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:41:45.739Z","respHeadersAt":"2026-11-30T07:41:45.748Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:41:46.744Z","ev":"call","src":"relay","sess":1,"call":19,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:46.740Z","respHeadersAt":"2026-11-30T07:41:46.743Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:41:48.743Z","ev":"call","src":"relay","sess":1,"call":20,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:48.740Z","respHeadersAt":"2026-11-30T07:41:48.743Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:41:49.152Z","ev":"cut","src":"relay","kind":"O2b","heldConnections":1}
+{"t":"2026-11-30T07:41:50.998Z","ev":"tcp-accept","src":"relay","pair":2,"mode":"hold","peerPort":52785}
+{"t":"2026-11-30T07:41:57.526Z","ev":"restore","src":"relay","from":"hold","connections":2}
+{"t":"2026-11-30T07:41:57.527Z","ev":"tcp-close","src":"relay","pair":2,"mode":"pass"}
+{"t":"2026-11-30T07:41:57.527Z","ev":"call","src":"relay","sess":1,"call":22,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:57.527Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":25,"respBytes":0,"downstreamClosed":true}
+{"t":"2026-11-30T07:41:57.527Z","ev":"call","src":"relay","sess":1,"call":23,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:57.527Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":25,"respBytes":0,"downstreamClosed":true}
+{"t":"2026-11-30T07:41:57.528Z","ev":"h2-session","src":"relay","sess":2}
+{"t":"2026-11-30T07:41:57.528Z","ev":"tcp-inner-close","src":"relay","pair":2}
+{"t":"2026-11-30T07:41:57.529Z","ev":"h2-session-close","src":"relay","sess":2}
+{"t":"2026-11-30T07:41:57.529Z","ev":"h2-upstream-close","src":"relay","sess":2,"passedOn":true}
+{"t":"2026-11-30T07:41:57.529Z","ev":"call","src":"relay","sess":1,"call":21,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:41:57.527Z","respHeadersAt":"2026-11-30T07:41:57.529Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:41:57.532Z","ev":"call","src":"relay","sess":1,"call":24,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:41:57.531Z","respHeadersAt":"2026-11-30T07:41:57.532Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:41:58.752Z","ev":"call","src":"relay","sess":1,"call":25,"method":"GetSystemInfo","reqStart":"2026-11-30T07:41:58.749Z","respHeadersAt":"2026-11-30T07:41:58.752Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:00.754Z","ev":"call","src":"relay","sess":1,"call":26,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:00.751Z","respHeadersAt":"2026-11-30T07:42:00.753Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:01.543Z","ev":"call","src":"relay","sess":1,"call":27,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:01.534Z","respHeadersAt":"2026-11-30T07:42:01.542Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:02.757Z","ev":"call","src":"relay","sess":1,"call":28,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:02.753Z","respHeadersAt":"2026-11-30T07:42:02.756Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:04.757Z","ev":"call","src":"relay","sess":1,"call":29,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:04.754Z","respHeadersAt":"2026-11-30T07:42:04.756Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:05.544Z","ev":"call","src":"relay","sess":1,"call":30,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:05.537Z","respHeadersAt":"2026-11-30T07:42:05.543Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:06.757Z","ev":"call","src":"relay","sess":1,"call":31,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:06.756Z","respHeadersAt":"2026-11-30T07:42:06.757Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:08.760Z","ev":"call","src":"relay","sess":1,"call":32,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:08.757Z","respHeadersAt":"2026-11-30T07:42:08.759Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:09.548Z","ev":"call","src":"relay","sess":1,"call":33,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:09.539Z","respHeadersAt":"2026-11-30T07:42:09.547Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:10.763Z","ev":"call","src":"relay","sess":1,"call":34,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:10.760Z","respHeadersAt":"2026-11-30T07:42:10.762Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:12.764Z","ev":"call","src":"relay","sess":1,"call":35,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:12.761Z","respHeadersAt":"2026-11-30T07:42:12.763Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:13.550Z","ev":"call","src":"relay","sess":1,"call":36,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:13.543Z","respHeadersAt":"2026-11-30T07:42:13.550Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:14.766Z","ev":"call","src":"relay","sess":1,"call":37,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:14.763Z","respHeadersAt":"2026-11-30T07:42:14.766Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:16.769Z","ev":"call","src":"relay","sess":1,"call":38,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:16.765Z","respHeadersAt":"2026-11-30T07:42:16.768Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:17.554Z","ev":"call","src":"relay","sess":1,"call":39,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:17.546Z","respHeadersAt":"2026-11-30T07:42:17.553Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:18.769Z","ev":"call","src":"relay","sess":1,"call":40,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:18.765Z","respHeadersAt":"2026-11-30T07:42:18.768Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:20.772Z","ev":"call","src":"relay","sess":1,"call":41,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:20.769Z","respHeadersAt":"2026-11-30T07:42:20.771Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:21.556Z","ev":"call","src":"relay","sess":1,"call":42,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:21.547Z","respHeadersAt":"2026-11-30T07:42:21.555Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:22.769Z","ev":"call","src":"relay","sess":1,"call":43,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:22.768Z","respHeadersAt":"2026-11-30T07:42:22.769Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:24.772Z","ev":"call","src":"relay","sess":1,"call":44,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:24.769Z","respHeadersAt":"2026-11-30T07:42:24.772Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:25.558Z","ev":"call","src":"relay","sess":1,"call":45,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:25.550Z","respHeadersAt":"2026-11-30T07:42:25.557Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:26.774Z","ev":"call","src":"relay","sess":1,"call":46,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:26.771Z","respHeadersAt":"2026-11-30T07:42:26.774Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:28.775Z","ev":"call","src":"relay","sess":1,"call":47,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:28.772Z","respHeadersAt":"2026-11-30T07:42:28.774Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:28.989Z","ev":"call","src":"relay","sess":1,"call":4,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:41:32.184Z","respHeadersAt":"2026-11-30T07:42:28.988Z","grpcStatus":"0","grpcMessage":"","reqBytes":129,"respBytes":5,"task":false}
+{"t":"2026-11-30T07:42:29.064Z","ev":"call","src":"relay","sess":1,"call":5,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:41:32.184Z","respHeadersAt":"2026-11-30T07:42:29.063Z","grpcStatus":"0","grpcMessage":"","reqBytes":129,"respBytes":5,"task":false}
+{"t":"2026-11-30T07:42:29.561Z","ev":"call","src":"relay","sess":1,"call":50,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:29.553Z","respHeadersAt":"2026-11-30T07:42:29.560Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:30.639Z","ev":"call","src":"relay","sess":1,"call":7,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:41:32.185Z","respHeadersAt":"2026-11-30T07:42:30.639Z","grpcStatus":"0","grpcMessage":"","reqBytes":129,"respBytes":5,"task":false}
+{"t":"2026-11-30T07:42:30.777Z","ev":"call","src":"relay","sess":1,"call":52,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:30.774Z","respHeadersAt":"2026-11-30T07:42:30.776Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:31.017Z","ev":"call","src":"relay","sess":1,"call":3,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:41:32.184Z","respHeadersAt":"2026-11-30T07:42:31.016Z","grpcStatus":"0","grpcMessage":"","reqBytes":129,"respBytes":5,"task":false}
+{"t":"2026-11-30T07:42:31.198Z","ev":"call","src":"relay","sess":1,"call":8,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:41:32.635Z","respHeadersAt":"2026-11-30T07:42:31.197Z","grpcStatus":"0","grpcMessage":"","reqBytes":129,"respBytes":5,"task":false}
+{"t":"2026-11-30T07:42:32.185Z","ev":"call","src":"relay","sess":1,"call":55,"method":"RecordWorkerHeartbeat","reqStart":"2026-11-30T07:42:32.181Z","respHeadersAt":"2026-11-30T07:42:32.185Z","grpcStatus":"0","grpcMessage":"","reqBytes":328,"respBytes":5}
+{"t":"2026-11-30T07:42:32.777Z","ev":"call","src":"relay","sess":1,"call":56,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:32.776Z","respHeadersAt":"2026-11-30T07:42:32.777Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:33.563Z","ev":"call","src":"relay","sess":1,"call":57,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:33.555Z","respHeadersAt":"2026-11-30T07:42:33.563Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:34.781Z","ev":"call","src":"relay","sess":1,"call":58,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:34.778Z","respHeadersAt":"2026-11-30T07:42:34.780Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:36.786Z","ev":"call","src":"relay","sess":1,"call":59,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:36.782Z","respHeadersAt":"2026-11-30T07:42:36.785Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:37.563Z","ev":"call","src":"relay","sess":1,"call":60,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:37.555Z","respHeadersAt":"2026-11-30T07:42:37.563Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":5,"hb":"rgr1536-c34/1","resp":{"cancelRequested":false,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:38.783Z","ev":"call","src":"relay","sess":1,"call":61,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:38.783Z","respHeadersAt":"2026-11-30T07:42:38.783Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:40.787Z","ev":"call","src":"relay","sess":1,"call":62,"method":"GetSystemInfo","reqStart":"2026-11-30T07:42:40.785Z","respHeadersAt":"2026-11-30T07:42:40.787Z","grpcStatus":"0","grpcMessage":"","reqBytes":25,"respBytes":63}
+{"t":"2026-11-30T07:42:41.567Z","ev":"call","src":"relay","sess":1,"call":63,"method":"RecordActivityTaskHeartbeat","reqStart":"2026-11-30T07:42:41.557Z","respHeadersAt":"2026-11-30T07:42:41.566Z","grpcStatus":"0","grpcMessage":"","reqBytes":226,"respBytes":31,"hb":"rgr1536-c34/1","resp":{"cancelRequested":true,"activityPaused":false,"activityReset":false}}
+{"t":"2026-11-30T07:42:41.612Z","ev":"call","src":"relay","sess":1,"call":64,"method":"RespondActivityTaskCanceled","reqStart":"2026-11-30T07:42:41.609Z","respHeadersAt":"2026-11-30T07:42:41.611Z","grpcStatus":"0","grpcMessage":"","reqBytes":198,"respBytes":5,"wf":["rgr1536-c34"]}
+{"t":"2026-11-30T07:42:42.498Z","ev":"call","src":"relay","sess":1,"call":49,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:42:29.066Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:42:42.498Z","ev":"call","src":"relay","sess":1,"call":48,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:42:28.991Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:42:42.498Z","ev":"call","src":"relay","sess":1,"call":51,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:42:30.641Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:42:42.498Z","ev":"call","src":"relay","sess":1,"call":53,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:42:31.020Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:42:42.498Z","ev":"call","src":"relay","sess":1,"call":54,"method":"PollActivityTaskQueue","reqStart":"2026-11-30T07:42:31.200Z","respHeadersAt":null,"grpcStatus":null,"grpcMessage":null,"reqBytes":129,"respBytes":0,"downstreamClosed":true,"task":false}
+{"t":"2026-11-30T07:42:42.499Z","ev":"call","src":"relay","sess":1,"call":65,"method":"ShutdownWorker","reqStart":"2026-11-30T07:42:42.498Z","respHeadersAt":"2026-11-30T07:42:42.499Z","grpcStatus":"0","grpcMessage":"","reqBytes":345,"respBytes":5}
+{"t":"2026-11-30T07:42:42.500Z","ev":"tcp-close","src":"relay","pair":1,"mode":"pass"}
+{"t":"2026-11-30T07:42:42.500Z","ev":"tcp-inner-close","src":"relay","pair":1}
+{"t":"2026-11-30T07:42:42.500Z","ev":"h2-session-close","src":"relay","sess":1}
+{"t":"2026-11-30T07:42:42.500Z","ev":"h2-upstream-close","src":"relay","sess":1,"passedOn":true}
+{"t":"2026-11-30T07:42:43.987Z","ev":"relay-exit","src":"relay","why":"SIGTERM"}
+
+##### member runs/c34/relay.out bytes=152 sha256=e7b62c8d4ba12bd0a4dccda926866d859b521e7954c2989dc1d5b68df6d89f74
+ABOUTME: #1536 counted run c34: the relay's stdout and stderr, from its keeper.
+2026-11-30T07:42:43.990Z [keeper] child 14323 exited code=0 signal=null
+
+##### member runs/c34/standin-A-1.log bytes=5861 sha256=8ee9c3e57153af2b850a5fd5185792b0f3dac0465dcbe1466c9359c0c417376a
+ABOUTME: #1536 counted run c34: the stand-in's own log (standin-A-1.log).
+2026-11-30T07:41:32.714Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=1
+2026-11-30T07:41:33.716Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=2
+2026-11-30T07:41:34.718Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=3
+2026-11-30T07:41:35.720Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=4
+2026-11-30T07:41:36.722Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=5
+2026-11-30T07:41:37.724Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=6
+2026-11-30T07:41:38.725Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=7
+2026-11-30T07:41:39.727Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=8
+2026-11-30T07:41:40.728Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=9
+2026-11-30T07:41:41.731Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=10
+2026-11-30T07:41:42.733Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=11
+2026-11-30T07:41:43.735Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=12
+2026-11-30T07:41:44.737Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=13
+2026-11-30T07:41:45.739Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=14
+2026-11-30T07:41:46.740Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=15
+2026-11-30T07:41:47.742Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=16
+2026-11-30T07:41:48.745Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=17
+2026-11-30T07:41:49.746Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=18
+2026-11-30T07:41:50.748Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=19
+2026-11-30T07:41:51.750Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=20
+2026-11-30T07:41:52.752Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=21
+2026-11-30T07:41:53.753Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=22
+2026-11-30T07:41:54.756Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=23
+2026-11-30T07:41:55.757Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=24
+2026-11-30T07:41:56.758Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=25
+2026-11-30T07:41:57.758Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=26
+2026-11-30T07:41:58.760Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=27
+2026-11-30T07:41:59.762Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=28
+2026-11-30T07:42:00.764Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=29
+2026-11-30T07:42:01.767Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=30
+2026-11-30T07:42:02.769Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=31
+2026-11-30T07:42:03.771Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=32
+2026-11-30T07:42:04.772Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=33
+2026-11-30T07:42:05.775Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=34
+2026-11-30T07:42:06.775Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=35
+2026-11-30T07:42:07.776Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=36
+2026-11-30T07:42:08.779Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=37
+2026-11-30T07:42:09.780Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=38
+2026-11-30T07:42:10.783Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=39
+2026-11-30T07:42:11.784Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=40
+2026-11-30T07:42:12.784Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=41
+2026-11-30T07:42:13.783Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=42
+2026-11-30T07:42:14.786Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=43
+2026-11-30T07:42:15.787Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=44
+2026-11-30T07:42:16.789Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=45
+2026-11-30T07:42:17.789Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=46
+2026-11-30T07:42:18.791Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=47
+2026-11-30T07:42:19.792Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=48
+2026-11-30T07:42:20.794Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=49
+2026-11-30T07:42:21.795Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=50
+2026-11-30T07:42:22.797Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=51
+2026-11-30T07:42:23.798Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=52
+2026-11-30T07:42:24.801Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=53
+2026-11-30T07:42:25.801Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=54
+2026-11-30T07:42:26.802Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=55
+2026-11-30T07:42:27.804Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=56
+2026-11-30T07:42:28.807Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=57
+2026-11-30T07:42:29.808Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=58
+2026-11-30T07:42:30.810Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=59
+2026-11-30T07:42:31.811Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=60
+2026-11-30T07:42:32.814Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=61
+2026-11-30T07:42:33.814Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=62
+2026-11-30T07:42:34.815Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=63
+2026-11-30T07:42:35.817Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=64
+2026-11-30T07:42:36.820Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=65
+2026-11-30T07:42:37.820Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=66
+2026-11-30T07:42:38.821Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=67
+2026-11-30T07:42:39.823Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=68
+2026-11-30T07:42:40.825Z standin pid=14971 wf=rgr1536-c34 attempt=1 queue=A tick=69
+
+##### member runs/c34/summary.json bytes=3198 sha256=11c7c75064cb3bd449fe3c6eaf6627f74ee9a506719a9c92aaf21db7ff4500be
+{
+ "cell": "S3",
+ "run": "c34",
+ "align": "before",
+ "steps": {
+  "pre": {
+   "lock": "1337",
+   "closedAll": "1338",
+   "earlierGone": "1339",
+   "serviceAlive": "1340",
+   "clock": "1341",
+   "clockOut": "realtime=1796024489.688196 uptime_raw=1531188.604543",
+   "load": "1342",
+   "load1": 2.23
+  },
+  "procs": {
+   "relay": {
+    "pid": 14323,
+    "lstart": "Mon Nov 30 07:41:30 2026",
+    "startedAt": "2026-11-30T07:41:30.392Z",
+    "keeper": {
+     "pid": 14306,
+     "lstart": "Mon Nov 30 07:41:30 2026"
+    },
+    "entry": "1343"
+   },
+   "W": {
+    "pid": 14474,
+    "lstart": "Mon Nov 30 07:41:30 2026",
+    "startedAt": "2026-11-30T07:41:30.937Z",
+    "keeper": {
+     "pid": 14457,
+     "lstart": "Mon Nov 30 07:41:30 2026"
+    },
+    "entry": "1344"
+   },
+   "B": {
+    "pid": 14627,
+    "lstart": "Mon Nov 30 07:41:31 2026",
+    "startedAt": "2026-11-30T07:41:31.448Z",
+    "keeper": {
+     "pid": 14610,
+     "lstart": "Mon Nov 30 07:41:31 2026"
+    },
+    "entry": "1345"
+   },
+   "A": {
+    "pid": 14776,
+    "lstart": "Mon Nov 30 07:41:31 2026",
+    "startedAt": "2026-11-30T07:41:31.949Z",
+    "keeper": {
+     "pid": 14759,
+     "lstart": "Mon Nov 30 07:41:31 2026"
+    },
+    "entry": "1346"
+   }
+  },
+  "workflow": {
+   "entry": "1347",
+   "started": "rgr1536-c34",
+   "runId": "01a22b66-e238-70f2-af24-c1ad4efdac49",
+   "input": {
+    "run": "c34",
+    "cell": "S3",
+    "routing": "same",
+    "selfEnd": true,
+    "hbTimeoutMs": 20000,
+    "qA": "rgr1536-A",
+    "qB": "rgr1536-B"
+   }
+  },
+  "standin1": {
+   "t": "2026-11-30T07:41:32.725Z",
+   "ev": "standin-started",
+   "src": "worker-A",
+   "pid": 14971,
+   "wf": "rgr1536-c34",
+   "wfRun": "01a22b66-e238-70f2-af24-c1ad4efdac49",
+   "attempt": 1,
+   "activityId": "1",
+   "queue": "A",
+   "lstart": "Mon Nov 30 07:41:32 2026"
+  },
+  "socketsA": {
+   "entry": "1348",
+   "toRelay": 1,
+   "toService": 0
+  },
+  "outageStart": {
+   "entry": "1349",
+   "at": "2026-11-30T07:41:49.152Z"
+  },
+  "alignment": {
+   "align": "before",
+   "lastRecordedHeartbeat": "2026-11-30T07:41:45.748Z",
+   "period": 4003,
+   "offsetMs": 3404
+  },
+  "probes": {
+   "pathProbe": {
+    "entry": "1350",
+    "code": 1
+   },
+   "probeB": {
+    "entry": "1351",
+    "code": 0,
+    "out": {
+     "probe": "rgr1536-c34-probeB-1796024514492",
+     "queue": "B",
+     "completed": true,
+     "result": {
+      "worker": "B",
+      "at": "2026-11-30T07:41:54.511Z"
+     },
+     "afterMs": 24
+    }
+   }
+  },
+  "outageEnd": {
+   "entry": "1352",
+   "at": "2026-11-30T07:41:57.526Z"
+  },
+  "last": {
+   "clock": "1353",
+   "clockOut": "realtime=1796024557.848339 uptime_raw=1531256.764756",
+   "load": "1354",
+   "load1": 1.95,
+   "wallS": 68.16014313697815,
+   "uptimeRawS": 68.16021299990825,
+   "diffS": -0.00006986293010413647,
+   "aliveSnapshot": "1355"
+  },
+  "closed": {
+   "entry": "1358",
+   "describe": {
+    "wf": "rgr1536-c34",
+    "runId": "01a22b66-e238-70f2-af24-c1ad4efdac49",
+    "status": "COMPLETED",
+    "start": "2026-11-30T07:41:32.600Z",
+    "close": "2026-11-30T07:42:41.619Z",
+    "historyLength": 16,
+    "pendingActivities": []
+   }
+  },
+  "teardown": {
+   "leftovers": "1363",
+   "final": "1365",
+   "finalCode": 0
+  }
+ }
+}
+##### member runs/c34/worker-A.jsonl bytes=18493 sha256=d6fd5b1c4e10ff47393c6b8d262f2015d7d794ab6cc18a607676687bb96a209d
+{"ABOUTME:": "#1536 counted run c34: worker-A's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {"hb-call": 68}}
+{"t":"2026-11-30T07:41:32.106Z","ev":"worker-starting","src":"worker-A","pid":14776,"identity":"1536/worker-A/laptop","node":"v26.13.0"}
+{"t":"2026-11-30T07:41:32.108Z","ev":"reap-start","src":"worker-A","pid":14776,"entries":57}
+{"t":"2026-11-30T07:41:32.166Z","ev":"reap-done","src":"worker-A","pid":14776,"at":"2026-11-30T07:41:32.166Z"}
+{"t":"2026-11-30T07:41:32.175Z","ev":"connected","src":"worker-A","pid":14776,"address":"127.0.0.1:17250"}
+{"t":"2026-11-30T07:41:32.183Z","ev":"worker-created","src":"worker-A","pid":14776,"taskQueue":"rgr1536-A"}
+{"t":"2026-11-30T07:41:32.311Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Creating worker","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","options":{"namespace":"rgr1536","identity":"1536/worker-A/laptop","useVersioning":false,"shutdownGraceTime":"5s","enableNonLocalActivities":true,"stickyQueueScheduleToStartTimeout":"10s","maxHeartbeatThrottleInterval":4000,"defaultHeartbeatThrottleInterval":4000,"isolateExecutionTimeout":"5s","workflowThreadPoolSize":1,"maxCachedWorkflows":2339,"showStackTraceSources":false,"debugMode":false,"interceptors":{"client":{"workflow":[{}],"schedule":[],"activity":[{}]},"activity":[],"nexus":[],"workflowModules":[]},"nonStickyToStickyPollRatio":0.2,"sinks":{"__temporal_logger":{"trace":{},"debug":{},"info":{},"warn":{},"error":{}},"__temporal_metrics":{"addMetricCounterValue":{"callDuringReplay":false},"recordMetricHistogramValue":{"callDuringReplay":false},"setMetricGaugeValue":{"callDuringReplay":false}}},"connection":"<NativeConnection>","taskQueue":"rgr1536-A","activities":{},"plugins":[],"tuner":{"workflowTaskSlotSupplier":{"type":"fixed-size","numSlots":40},"activityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"localActivityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"nexusTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"resourceBasedTunerConfig":null},"reuseV8Context":true,"payloadCache":false,"shutdownGraceTimeMs":5000,"stickyQueueScheduleToStartTimeoutMs":10000,"isolateExecutionTimeoutMs":5000,"maxHeartbeatThrottleIntervalMs":4000,"defaultHeartbeatThrottleIntervalMs":4000,"loadedDataConverter":{"payloadConverter":{"converters":[{"encodingType":"binary/null"},{"encodingType":"binary/plain"},{"encodingType":"json/plain"}],"converterByEncoding":{}},"failureConverter":{"options":{"encodeCommonAttributes":false}},"payloadCodecs":[]}}},"sdkTime":"2026-11-30T07:41:32.176Z"}
+{"t":"2026-11-30T07:41:32.312Z","ev":"sdk","src":"worker-A","pid":14776,"level":"INFO","message":"Initializing worker","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker","namespace":"rgr1536","taskQueue":"rgr1536-A"},"sdkTime":"2026-11-30T07:41:32.177Z"}
+{"t":"2026-11-30T07:41:32.312Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Server does not support the worker_commands capability","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::heartbeat"},"sdkTime":"2026-11-30T07:41:32.178Z"}
+{"t":"2026-11-30T07:41:32.312Z","ev":"sdk","src":"worker-A","pid":14776,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"RUNNING"},"sdkTime":"2026-11-30T07:41:32.183Z"}
+{"t":"2026-11-30T07:41:32.312Z","ev":"sdk","src":"worker-A","pid":14776,"level":"WARN","message":"No workflows registered, not polling for workflow tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A"},"sdkTime":"2026-11-30T07:41:32.183Z"}
+{"t":"2026-11-30T07:41:32.312Z","ev":"sdk","src":"worker-A","pid":14776,"level":"INFO","message":"No Nexus services registered, not polling for Nexus tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A"},"sdkTime":"2026-11-30T07:41:32.183Z"}
+{"t":"2026-11-30T07:41:32.639Z","ev":"sup-start","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","taskQueue":"rgr1536-A","scheduledAt":"2026-11-30T07:41:32.630Z","startedAt":"2026-11-30T07:41:32.638Z","heartbeatTimeoutMs":20000,"selfEnd":true,"workerIdentity":"1536/worker-A/laptop"}
+{"t":"2026-11-30T07:41:32.725Z","ev":"standin-started","src":"worker-A","pid":14971,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","lstart":"Mon Nov 30 07:41:32 2026"}
+{"t":"2026-11-30T07:41:32.820Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Activity started","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","isLocal":false,"attempt":1,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgBSgBMgExQglzdXBlcnZpc2VKCQgBEL6FgAUYAQ==","activityId":"1","activityType":"supervise","workflowId":"rgr1536-c34","workflowRunId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowType":"card"},"sdkTime":"2026-11-30T07:41:32.638Z"}
+{"t":"2026-11-30T07:41:34.741Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:34.728Z","sinceLastContactMs":2016}
+{"t":"2026-11-30T07:41:36.736Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:36.729Z","sinceLastContactMs":1995}
+{"t":"2026-11-30T07:41:38.738Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:38.730Z","sinceLastContactMs":2001}
+{"t":"2026-11-30T07:41:40.737Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:40.733Z","sinceLastContactMs":2000}
+{"t":"2026-11-30T07:41:42.742Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:42.735Z","sinceLastContactMs":2005}
+{"t":"2026-11-30T07:41:44.744Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:44.737Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:41:46.746Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:46.739Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:41:48.746Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:48.739Z","sinceLastContactMs":1999}
+{"t":"2026-11-30T07:41:52.744Z","ev":"probe-fail","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:50.741Z","code":1,"error":"Timeout expired"}
+{"t":"2026-11-30T07:41:56.747Z","ev":"probe-fail","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:54.745Z","code":1,"error":"Timeout expired"}
+{"t":"2026-11-30T07:41:58.753Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:41:58.748Z","sinceLastContactMs":10008}
+{"t":"2026-11-30T07:42:00.755Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:00.750Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:42:02.758Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:02.752Z","sinceLastContactMs":2003}
+{"t":"2026-11-30T07:42:04.758Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:04.753Z","sinceLastContactMs":2000}
+{"t":"2026-11-30T07:42:06.758Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:06.755Z","sinceLastContactMs":2000}
+{"t":"2026-11-30T07:42:08.761Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:08.755Z","sinceLastContactMs":2003}
+{"t":"2026-11-30T07:42:10.764Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:10.758Z","sinceLastContactMs":2003}
+{"t":"2026-11-30T07:42:12.765Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:12.759Z","sinceLastContactMs":2001}
+{"t":"2026-11-30T07:42:14.768Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:14.762Z","sinceLastContactMs":2003}
+{"t":"2026-11-30T07:42:16.770Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:16.764Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:42:18.770Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:18.764Z","sinceLastContactMs":2000}
+{"t":"2026-11-30T07:42:20.773Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:20.767Z","sinceLastContactMs":2003}
+{"t":"2026-11-30T07:42:22.770Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:22.767Z","sinceLastContactMs":1997}
+{"t":"2026-11-30T07:42:24.773Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:24.767Z","sinceLastContactMs":2003}
+{"t":"2026-11-30T07:42:26.775Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:26.770Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:42:28.776Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:28.771Z","sinceLastContactMs":2001}
+{"t":"2026-11-30T07:42:29.143Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:42:28.990Z"}
+{"t":"2026-11-30T07:42:29.243Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:42:29.065Z"}
+{"t":"2026-11-30T07:42:30.763Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:42:30.641Z"}
+{"t":"2026-11-30T07:42:30.778Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:30.772Z","sinceLastContactMs":2002}
+{"t":"2026-11-30T07:42:31.166Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:42:31.019Z"}
+{"t":"2026-11-30T07:42:31.370Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:42:31.199Z"}
+{"t":"2026-11-30T07:42:32.777Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:32.775Z","sinceLastContactMs":1999}
+{"t":"2026-11-30T07:42:34.782Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:34.776Z","sinceLastContactMs":2005}
+{"t":"2026-11-30T07:42:36.787Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:36.780Z","sinceLastContactMs":2005}
+{"t":"2026-11-30T07:42:38.783Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:38.782Z","sinceLastContactMs":1996}
+{"t":"2026-11-30T07:42:40.789Z","ev":"probe-ok","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","sentAt":"2026-11-30T07:42:40.783Z","sinceLastContactMs":2006}
+{"t":"2026-11-30T07:42:41.571Z","ev":"cancel-received","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","at":"2026-11-30T07:42:41.571Z","name":"CancelledFailure","message":"CANCELLED","failureType":"CancelledFailure","details":{"notFound":false,"cancelRequested":true,"paused":false,"timedOut":false,"workerShutdown":false,"reset":false},"signalReason":"CANCELLED"}
+{"t":"2026-11-30T07:42:41.571Z","ev":"standin-ending","src":"worker-A","pid":14971,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","why":"cancellation delivered"}
+{"t":"2026-11-30T07:42:41.602Z","ev":"signal-check","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","target":14971,"targetStart":"Mon Nov 30 07:41:32 2026","signal":"SIGTERM","why":"cancellation delivered","inRecord":true,"recordRole":"standin","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:41:32 2026","stat":"S"}}
+{"t":"2026-11-30T07:42:41.602Z","ev":"signal-sent","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","target":14971,"targetStart":"Mon Nov 30 07:41:32 2026","signal":"SIGTERM","why":"cancellation delivered","inRecord":true,"recordRole":"standin","read":{"matchesRecord":true,"lstart":"Mon Nov 30 07:41:32 2026","stat":"S"}}
+{"t":"2026-11-30T07:42:41.605Z","ev":"standin-exit","src":"worker-A","pid":14971,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","code":null,"signal":"SIGTERM","at":"2026-11-30T07:42:41.605Z"}
+{"t":"2026-11-30T07:42:41.605Z","ev":"standin-gone","src":"worker-A","pid":14971,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","why":"cancellation delivered","at":"2026-11-30T07:42:41.605Z"}
+{"t":"2026-11-30T07:42:41.605Z","ev":"sup-throw","src":"worker-A","pid":14776,"wf":"rgr1536-c34","wfRun":"01a22b66-e238-70f2-af24-c1ad4efdac49","attempt":1,"activityId":"1","queue":"A","message":"CANCELLED"}
+{"t":"2026-11-30T07:42:41.744Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Activity completed as cancelled","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","isLocal":false,"attempt":1,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgBSgBMgExQglzdXBlcnZpc2VKCQgBEL6FgAUYAQ==","activityId":"1","activityType":"supervise","workflowId":"rgr1536-c34","workflowRunId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowType":"card","durationMs":68966},"sdkTime":"2026-11-30T07:42:41.605Z"}
+{"t":"2026-11-30T07:42:42.499Z","ev":"sdk","src":"worker-A","pid":14776,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"STOPPING"},"sdkTime":"2026-11-30T07:42:42.497Z"}
+{"t":"2026-11-30T07:42:42.499Z","ev":"sdk","src":"worker-A","pid":14776,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"DRAINING"},"sdkTime":"2026-11-30T07:42:42.497Z"}
+{"t":"2026-11-30T07:42:42.499Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Activity Worker terminated","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A"},"sdkTime":"2026-11-30T07:42:42.498Z"}
+{"t":"2026-11-30T07:42:42.499Z","ev":"sdk","src":"worker-A","pid":14776,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"DRAINED"},"sdkTime":"2026-11-30T07:42:42.498Z"}
+{"t":"2026-11-30T07:42:42.500Z","ev":"sdk","src":"worker-A","pid":14776,"level":"DEBUG","message":"Heartbeats complete","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A"},"sdkTime":"2026-11-30T07:42:42.498Z"}
+{"t":"2026-11-30T07:42:42.500Z","ev":"sdk","src":"worker-A","pid":14776,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-A","state":"STOPPED"},"sdkTime":"2026-11-30T07:42:42.498Z"}
+{"t":"2026-11-30T07:42:42.500Z","ev":"worker-run-ended","src":"worker-A","pid":14776,"ok":true,"afterMs":70317,"state":"STOPPED"}
+
+##### member runs/c34/worker-A.out bytes=151 sha256=3bd1b9aa215d1c3843568a5e6cfab1cb20a367f829518c24be6b5e18ff3f8cbe
+ABOUTME: #1536 counted run c34: worker-A's stdout and stderr, from its keeper.
+2026-11-30T07:42:42.504Z [keeper] child 14776 exited code=0 signal=null
+
+##### member runs/c34/worker-B.jsonl bytes=7553 sha256=69eb2e147a105608c8a4d1612451045dea9fe850cc097cf60a15ba00cc5638c4
+{"ABOUTME:": "#1536 counted run c34: worker-B's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {}}
+{"t":"2026-11-30T07:41:31.625Z","ev":"worker-starting","src":"worker-B","pid":14627,"identity":"1536/worker-B/laptop","node":"v26.13.0"}
+{"t":"2026-11-30T07:41:31.632Z","ev":"connected","src":"worker-B","pid":14627,"address":"127.0.0.1:17233"}
+{"t":"2026-11-30T07:41:31.639Z","ev":"worker-created","src":"worker-B","pid":14627,"taskQueue":"rgr1536-B"}
+{"t":"2026-11-30T07:41:31.831Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Creating worker","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","options":{"namespace":"rgr1536","identity":"1536/worker-B/laptop","useVersioning":false,"shutdownGraceTime":"5s","enableNonLocalActivities":true,"stickyQueueScheduleToStartTimeout":"10s","maxHeartbeatThrottleInterval":4000,"defaultHeartbeatThrottleInterval":4000,"isolateExecutionTimeout":"5s","workflowThreadPoolSize":1,"maxCachedWorkflows":2339,"showStackTraceSources":false,"debugMode":false,"interceptors":{"client":{"workflow":[{}],"schedule":[],"activity":[{}]},"activity":[],"nexus":[],"workflowModules":[]},"nonStickyToStickyPollRatio":0.2,"sinks":{"__temporal_logger":{"trace":{},"debug":{},"info":{},"warn":{},"error":{}},"__temporal_metrics":{"addMetricCounterValue":{"callDuringReplay":false},"recordMetricHistogramValue":{"callDuringReplay":false},"setMetricGaugeValue":{"callDuringReplay":false}}},"connection":"<NativeConnection>","taskQueue":"rgr1536-B","activities":{},"plugins":[],"tuner":{"workflowTaskSlotSupplier":{"type":"fixed-size","numSlots":40},"activityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"localActivityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"nexusTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"resourceBasedTunerConfig":null},"reuseV8Context":true,"payloadCache":false,"shutdownGraceTimeMs":5000,"stickyQueueScheduleToStartTimeoutMs":10000,"isolateExecutionTimeoutMs":5000,"maxHeartbeatThrottleIntervalMs":4000,"defaultHeartbeatThrottleIntervalMs":4000,"loadedDataConverter":{"payloadConverter":{"converters":[{"encodingType":"binary/null"},{"encodingType":"binary/plain"},{"encodingType":"json/plain"}],"converterByEncoding":{}},"failureConverter":{"options":{"encodeCommonAttributes":false}},"payloadCodecs":[]}}},"sdkTime":"2026-11-30T07:41:31.633Z"}
+{"t":"2026-11-30T07:41:31.831Z","ev":"sdk","src":"worker-B","pid":14627,"level":"INFO","message":"Initializing worker","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker","namespace":"rgr1536","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:41:31.633Z"}
+{"t":"2026-11-30T07:41:31.831Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Server does not support the worker_commands capability","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::heartbeat"},"sdkTime":"2026-11-30T07:41:31.634Z"}
+{"t":"2026-11-30T07:41:31.831Z","ev":"sdk","src":"worker-B","pid":14627,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"RUNNING"},"sdkTime":"2026-11-30T07:41:31.639Z"}
+{"t":"2026-11-30T07:41:31.831Z","ev":"sdk","src":"worker-B","pid":14627,"level":"WARN","message":"No workflows registered, not polling for workflow tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:41:31.640Z"}
+{"t":"2026-11-30T07:41:31.831Z","ev":"sdk","src":"worker-B","pid":14627,"level":"INFO","message":"No Nexus services registered, not polling for Nexus tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:41:31.640Z"}
+{"t":"2026-11-30T07:41:54.511Z","ev":"probe-activity","src":"worker-B","pid":14627,"queue":"rgr1536-B","wf":"rgr1536-c34-probeB-1796024514492","at":"2026-11-30T07:41:54.511Z","worker":"B"}
+{"t":"2026-11-30T07:41:54.707Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Activity started","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","isLocal":false,"attempt":1,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzM0LXByb2JlQi0xNzk2MDI0NTE0NDkyGiQwMWEyMmI2Ny0zN2JmLTc2MzEtYmI4Ny1jNjdmNmRkMWM4OTEgBSgBMgExQgVwcm9iZUoJCAEQ1oWABRgB","activityId":"1","activityType":"probe","workflowId":"rgr1536-c34-probeB-1796024514492","workflowRunId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","workflowType":"probe"},"sdkTime":"2026-11-30T07:41:54.511Z"}
+{"t":"2026-11-30T07:41:54.707Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Activity completed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","isLocal":false,"attempt":1,"namespace":"rgr1536","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzM0LXByb2JlQi0xNzk2MDI0NTE0NDkyGiQwMWEyMmI2Ny0zN2JmLTc2MzEtYmI4Ny1jNjdmNmRkMWM4OTEgBSgBMgExQgVwcm9iZUoJCAEQ1oWABRgB","activityId":"1","activityType":"probe","workflowId":"rgr1536-c34-probeB-1796024514492","workflowRunId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","workflowType":"probe","durationMs":0},"sdkTime":"2026-11-30T07:41:54.511Z"}
+{"t":"2026-11-30T07:42:26.629Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:42:26.438Z"}
+{"t":"2026-11-30T07:42:30.600Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:42:30.449Z"}
+{"t":"2026-11-30T07:42:31.005Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:42:30.901Z"}
+{"t":"2026-11-30T07:42:31.414Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Poll activity task timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::pollers"},"sdkTime":"2026-11-30T07:42:31.224Z"}
+{"t":"2026-11-30T07:42:42.866Z","ev":"sdk","src":"worker-B","pid":14627,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"STOPPING"},"sdkTime":"2026-11-30T07:42:42.866Z"}
+{"t":"2026-11-30T07:42:42.867Z","ev":"sdk","src":"worker-B","pid":14627,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"DRAINING"},"sdkTime":"2026-11-30T07:42:42.866Z"}
+{"t":"2026-11-30T07:42:42.867Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Activity Worker terminated","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:42:42.866Z"}
+{"t":"2026-11-30T07:42:42.867Z","ev":"sdk","src":"worker-B","pid":14627,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"DRAINED"},"sdkTime":"2026-11-30T07:42:42.866Z"}
+{"t":"2026-11-30T07:42:42.867Z","ev":"sdk","src":"worker-B","pid":14627,"level":"DEBUG","message":"Heartbeats complete","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B"},"sdkTime":"2026-11-30T07:42:42.866Z"}
+{"t":"2026-11-30T07:42:42.867Z","ev":"sdk","src":"worker-B","pid":14627,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-B","state":"STOPPED"},"sdkTime":"2026-11-30T07:42:42.866Z"}
+{"t":"2026-11-30T07:42:42.867Z","ev":"worker-run-ended","src":"worker-B","pid":14627,"ok":true,"afterMs":71228,"state":"STOPPED"}
+
+##### member runs/c34/worker-B.out bytes=151 sha256=702000b1c0973a22514f81b1a013f6f87132077cf241eb83848e6000a3dc5933
+ABOUTME: #1536 counted run c34: worker-B's stdout and stderr, from its keeper.
+2026-11-30T07:42:42.870Z [keeper] child 14627 exited code=0 signal=null
+
+##### member runs/c34/worker-W.jsonl bytes=42257 sha256=8191125ef71fa5db264b31646093ade8aa9ce6fc60947d1510e0b6efaca77373
+{"ABOUTME:": "#1536 counted run c34: worker-W's log."}
+{"ev": "OMITTED", "by": "publish.py", "window": null, "counts": {}}
+{"t":"2026-11-30T07:41:31.152Z","ev":"worker-starting","src":"worker-W","pid":14474,"identity":"1536/worker-W/laptop","node":"v26.13.0"}
+{"t":"2026-11-30T07:41:31.158Z","ev":"connected","src":"worker-W","pid":14474,"address":"127.0.0.1:17233"}
+{"t":"2026-11-30T07:41:31.371Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Creating worker","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","options":{"namespace":"rgr1536","identity":"1536/worker-W/laptop","useVersioning":false,"shutdownGraceTime":"5s","enableNonLocalActivities":false,"stickyQueueScheduleToStartTimeout":"10s","maxHeartbeatThrottleInterval":4000,"defaultHeartbeatThrottleInterval":4000,"isolateExecutionTimeout":"5s","workflowThreadPoolSize":1,"maxCachedWorkflows":2339,"showStackTraceSources":false,"debugMode":false,"interceptors":{"client":{"workflow":[{}],"schedule":[],"activity":[{}]},"activity":[],"nexus":[],"workflowModules":[]},"nonStickyToStickyPollRatio":0.2,"sinks":{"__temporal_logger":{"trace":{},"debug":{},"info":{},"warn":{},"error":{}},"__temporal_metrics":{"addMetricCounterValue":{"callDuringReplay":false},"recordMetricHistogramValue":{"callDuringReplay":false},"setMetricGaugeValue":{"callDuringReplay":false}}},"connection":"<NativeConnection>","taskQueue":"rgr1536-wf","workflowsPath":"/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer/src/workflows.mjs","plugins":[],"tuner":{"workflowTaskSlotSupplier":{"type":"fixed-size","numSlots":40},"activityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"localActivityTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"nexusTaskSlotSupplier":{"type":"fixed-size","numSlots":100},"resourceBasedTunerConfig":null},"reuseV8Context":true,"payloadCache":false,"shutdownGraceTimeMs":5000,"stickyQueueScheduleToStartTimeoutMs":10000,"isolateExecutionTimeoutMs":5000,"maxHeartbeatThrottleIntervalMs":4000,"defaultHeartbeatThrottleIntervalMs":4000,"loadedDataConverter":{"payloadConverter":{"converters":[{"encodingType":"binary/null"},{"encodingType":"binary/plain"},{"encodingType":"json/plain"}],"converterByEncoding":{}},"failureConverter":{"options":{"encodeCommonAttributes":false}},"payloadCodecs":[]},"activities":{}}},"sdkTime":"2026-11-30T07:41:31.159Z"}
+{"t":"2026-11-30T07:41:31.693Z","ev":"worker-created","src":"worker-W","pid":14474,"taskQueue":"rgr1536-wf"}
+{"t":"2026-11-30T07:41:31.718Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"asset workflow-bundle-3b7c28dfde4af561a756.js 1.73 MiB [emitted] [immutable] (name: main)\nruntime modules 587 bytes 3 modules\nmodules by path ./node_modules/@temporalio/ 441 KiB\n  modules by path ./node_modules/@temporalio/common/lib/ 183 KiB 41 modules\n  modules by path ./node_modules/@temporalio/workflow/ 259 KiB 36 modules\nmodules by path ./node_modules/nexus-rpc/lib/ 22.3 KiB 13 modules\nmodules by path ./src/ 2.61 KiB\n  ./src/workflows-autogenerated-entrypoint.cjs 553 bytes [built] [code generated]\n  ./src/workflows.mjs 2.07 KiB [built] [code generated]\noptional modules 30 bytes [optional]\n  __temporal_custom_payload_converter (ignored) 15 bytes [optional] [built] [code generated]\n  __temporal_custom_failure_converter (ignored) 15 bytes [optional] [built] [code generated]\n./node_modules/long/umd/index.js 49.8 KiB [built] [code generated]\n./node_modules/ms/dist/index.cjs 2.07 KiB [built] [code generated]\nwebpack 5.113.0 compiled successfully in 236 ms","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:41:31.603Z"}
+{"t":"2026-11-30T07:41:31.718Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"Workflow bundle created","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","size":"1.73MB"},"sdkTime":"2026-11-30T07:41:31.604Z"}
+{"t":"2026-11-30T07:41:31.820Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"Initializing worker","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker","taskQueue":"rgr1536-wf","namespace":"rgr1536"},"sdkTime":"2026-11-30T07:41:31.688Z"}
+{"t":"2026-11-30T07:41:31.820Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"Activity polling is disabled for this worker","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker"},"sdkTime":"2026-11-30T07:41:31.688Z"}
+{"t":"2026-11-30T07:41:31.820Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Server does not support the worker_commands capability","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::heartbeat"},"sdkTime":"2026-11-30T07:41:31.688Z"}
+{"t":"2026-11-30T07:41:31.820Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"RUNNING"},"sdkTime":"2026-11-30T07:41:31.694Z"}
+{"t":"2026-11-30T07:41:31.820Z","ev":"sdk","src":"worker-W","pid":14474,"level":"WARN","message":"No activities registered, not polling for activity tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:41:31.694Z"}
+{"t":"2026-11-30T07:41:31.820Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"No Nexus services registered, not polling for Nexus tasks","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:41:31.694Z"}
+{"t":"2026-11-30T07:41:32.734Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgAigBSgkIARC4hYAFGAFQA2IMCKzRtNgGEPCbvp8C), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024492, tv_nsec: 602902000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34\", run_id: \"01a22b66-e238-70f2-af24-c1ad4efdac49\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49"},"sdkTime":"2026-11-30T07:41:32.605Z"}
+{"t":"2026-11-30T07:41:32.734Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgAigBSgkIARC4hYAFGAFQA2IMCKzRtNgGEPCbvp8C), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024492, tv_nsec: 602902000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34\", run_id: \"01a22b66-e238-70f2-af24-c1ad4efdac49\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","update":"HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1))","messages":"[]","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgAigBSgkIARC4hYAFGAFQA2IMCKzRtNgGEPCbvp8C","workflowId":"rgr1536-c34","hasLegacyQuery":"false","attempt":"1"},"sdkTime":"2026-11-30T07:41:32.605Z"}
+{"t":"2026-11-30T07:41:32.735Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Driven WF start","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::driven_workflow","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowId":"rgr1536-c34","nextEvent":"Some(HistoryEvent { event_id: 2, event_time: Some(Timestamp { seconds: 1796024492, nanos: 600103000 }), event_type: WorkflowTaskScheduled, version: 0, task_id: 10486448, worker_may_ignore: false, user_metadata: None, links: [], principal: None, event_group_markers: [], attributes: Some(WorkflowTaskScheduledEventAttributes(WorkflowTaskScheduledEventAttributes { task_queue: Some(TaskQueue { name: \"rgr1536-wf\", kind: Normal, normal_name: \"\" }), start_to_close_timeout: Some(Duration { seconds: 10, nanos: 0 }), attempt: 1 })) })","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgAigBSgkIARC4hYAFGAFQA2IMCKzRtNgGEPCbvp8C), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024492, tv_nsec: 602902000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34\", run_id: \"01a22b66-e238-70f2-af24-c1ad4efdac49\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","event":"HistoryEvent(id: 1, WorkflowExecutionStarted)"},"sdkTime":"2026-11-30T07:41:32.605Z"}
+{"t":"2026-11-30T07:41:32.735Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","taskQueue":"rgr1536-wf","activation":"WorkflowActivation(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, is_replaying: false, jobs: InitializeWorkflow)"},"sdkTime":"2026-11-30T07:41:32.605Z"}
+{"t":"2026-11-30T07:41:32.735Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Workflow started","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","namespace":"rgr1536","workflowId":"rgr1536-c34","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowType":"card"},"sdkTime":"2026-11-30T07:41:32.629Z"}
+{"t":"2026-11-30T07:41:32.735Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","taskQueue":"rgr1536-wf","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","inCmds":"[ScheduleActivity(1, supervise)]","workflowId":"rgr1536-c34","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(ScheduleActivity(1, supervise) ))"},"sdkTime":"2026-11-30T07:41:32.629Z"}
+{"t":"2026-11-30T07:41:32.735Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","workflowId":"rgr1536-c34","taskQueue":"rgr1536-wf","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","state":"ScheduleCommandCreated","machineName":"ActivityMachine","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(ScheduleActivity(1, supervise) ))","commandType":"ScheduleActivityTask"},"sdkTime":"2026-11-30T07:41:32.629Z"}
+{"t":"2026-11-30T07:41:32.735Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","taskQueue":"rgr1536-wf","commands":"[Cmd&Machine(ScheduleActivityTask)]","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(ScheduleActivity(1, supervise) ))","workflowId":"rgr1536-c34"},"sdkTime":"2026-11-30T07:41:32.629Z"}
+{"t":"2026-11-30T07:41:32.735Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","forceNewWft":false,"commands":"[ScheduleActivityTask]","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(ScheduleActivity(1, supervise) ))","taskQueue":"rgr1536-wf","queryResponses":"[]","workflowId":"rgr1536-c34","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","messages":"[]"},"sdkTime":"2026-11-30T07:41:32.629Z"}
+{"t":"2026-11-30T07:41:32.735Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(ScheduleActivity(1, supervise) ))","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowId":"rgr1536-c34"},"sdkTime":"2026-11-30T07:41:32.631Z"}
+{"t":"2026-11-30T07:41:54.698Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzM0LXByb2JlQi0xNzk2MDI0NTE0NDkyGiQwMWEyMmI2Ny0zN2JmLTc2MzEtYmI4Ny1jNjdmNmRkMWM4OTEgAigBSgkIARDPhYAFGAFQA2IMCMLRtNgGEOi0mO0B), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024514, tv_nsec: 497425000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34-probeB-1796024514492\", run_id: \"01a22b67-37bf-7631-bb87-c67f6dd1c891\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891"},"sdkTime":"2026-11-30T07:41:54.499Z"}
+{"t":"2026-11-30T07:41:54.699Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzM0LXByb2JlQi0xNzk2MDI0NTE0NDkyGiQwMWEyMmI2Ny0zN2JmLTc2MzEtYmI4Ny1jNjdmNmRkMWM4OTEgAigBSgkIARDPhYAFGAFQA2IMCMLRtNgGEOi0mO0B), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024514, tv_nsec: 497425000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34-probeB-1796024514492\", run_id: \"01a22b67-37bf-7631-bb87-c67f6dd1c891\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","update":"HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1))","hasLegacyQuery":"false","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzM0LXByb2JlQi0xNzk2MDI0NTE0NDkyGiQwMWEyMmI2Ny0zN2JmLTc2MzEtYmI4Ny1jNjdmNmRkMWM4OTEgAigBSgkIARDPhYAFGAFQA2IMCMLRtNgGEOi0mO0B","messages":"[]","attempt":"1","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","workflowId":"rgr1536-c34-probeB-1796024514492"},"sdkTime":"2026-11-30T07:41:54.499Z"}
+{"t":"2026-11-30T07:41:54.700Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Driven WF start","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::driven_workflow","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzM0LXByb2JlQi0xNzk2MDI0NTE0NDkyGiQwMWEyMmI2Ny0zN2JmLTc2MzEtYmI4Ny1jNjdmNmRkMWM4OTEgAigBSgkIARDPhYAFGAFQA2IMCMLRtNgGEOi0mO0B), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024514, tv_nsec: 497425000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34-probeB-1796024514492\", run_id: \"01a22b67-37bf-7631-bb87-c67f6dd1c891\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 0, started_id: 3, length: 3, first_event_id: Some(1)), messages: [] }))","workflowId":"rgr1536-c34-probeB-1796024514492","event":"HistoryEvent(id: 1, WorkflowExecutionStarted)","nextEvent":"Some(HistoryEvent { event_id: 2, event_time: Some(Timestamp { seconds: 1796024514, nanos: 495446000 }), event_type: WorkflowTaskScheduled, version: 0, task_id: 10486471, worker_may_ignore: false, user_metadata: None, links: [], principal: None, event_group_markers: [], attributes: Some(WorkflowTaskScheduledEventAttributes(WorkflowTaskScheduledEventAttributes { task_queue: Some(TaskQueue { name: \"rgr1536-wf\", kind: Normal, normal_name: \"\" }), start_to_close_timeout: Some(Duration { seconds: 10, nanos: 0 }), attempt: 1 })) })"},"sdkTime":"2026-11-30T07:41:54.500Z"}
+{"t":"2026-11-30T07:41:54.701Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","taskQueue":"rgr1536-wf","activation":"WorkflowActivation(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, is_replaying: false, jobs: InitializeWorkflow)"},"sdkTime":"2026-11-30T07:41:54.500Z"}
+{"t":"2026-11-30T07:41:54.701Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Workflow started","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","namespace":"rgr1536","workflowId":"rgr1536-c34-probeB-1796024514492","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","workflowType":"probe"},"sdkTime":"2026-11-30T07:41:54.502Z"}
+{"t":"2026-11-30T07:41:54.701Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(ScheduleActivity(1, probe) ))","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c34-probeB-1796024514492","inCmds":"[ScheduleActivity(1, probe)]"},"sdkTime":"2026-11-30T07:41:54.502Z"}
+{"t":"2026-11-30T07:41:54.701Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","workflowId":"rgr1536-c34-probeB-1796024514492","machineName":"ActivityMachine","state":"ScheduleCommandCreated","commandType":"ScheduleActivityTask","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(ScheduleActivity(1, probe) ))","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891"},"sdkTime":"2026-11-30T07:41:54.502Z"}
+{"t":"2026-11-30T07:41:54.701Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","workflowId":"rgr1536-c34-probeB-1796024514492","commands":"[Cmd&Machine(ScheduleActivityTask)]","taskQueue":"rgr1536-wf","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(ScheduleActivity(1, probe) ))"},"sdkTime":"2026-11-30T07:41:54.502Z"}
+{"t":"2026-11-30T07:41:54.702Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","forceNewWft":false,"messages":"[]","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(ScheduleActivity(1, probe) ))","workflowId":"rgr1536-c34-probeB-1796024514492","commands":"[ScheduleActivityTask]","queryResponses":"[]"},"sdkTime":"2026-11-30T07:41:54.502Z"}
+{"t":"2026-11-30T07:41:54.702Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","workflowId":"rgr1536-c34-probeB-1796024514492","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(ScheduleActivity(1, probe) ))"},"sdkTime":"2026-11-30T07:41:54.504Z"}
+{"t":"2026-11-30T07:41:54.702Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzM0LXByb2JlQi0xNzk2MDI0NTE0NDkyGiQwMWEyMmI2Ny0zN2JmLTc2MzEtYmI4Ny1jNjdmNmRkMWM4OTEgCCgBSgkIARDihYAFGAFQCWIMCMLRtNgGENjCi/UB), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024514, tv_nsec: 513991000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34-probeB-1796024514492\", run_id: \"01a22b67-37bf-7631-bb87-c67f6dd1c891\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 3, started_id: 9, length: 6, first_event_id: Some(4)), messages: [] }))","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891"},"sdkTime":"2026-11-30T07:41:54.515Z"}
+{"t":"2026-11-30T07:41:54.702Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","update":"HistoryUpdate(previous_started_event_id: 3, started_id: 9, length: 6, first_event_id: Some(4))","messages":"[]","workflowId":"rgr1536-c34-probeB-1796024514492","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","attempt":"1","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzM0LXByb2JlQi0xNzk2MDI0NTE0NDkyGiQwMWEyMmI2Ny0zN2JmLTc2MzEtYmI4Ny1jNjdmNmRkMWM4OTEgCCgBSgkIARDihYAFGAFQCWIMCMLRtNgGENjCi/UB","hasLegacyQuery":"false","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESIHJncjE1MzYtYzM0LXByb2JlQi0xNzk2MDI0NTE0NDkyGiQwMWEyMmI2Ny0zN2JmLTc2MzEtYmI4Ny1jNjdmNmRkMWM4OTEgCCgBSgkIARDihYAFGAFQCWIMCMLRtNgGENjCi/UB), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024514, tv_nsec: 513991000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34-probeB-1796024514492\", run_id: \"01a22b67-37bf-7631-bb87-c67f6dd1c891\" }, workflow_type: \"probe\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 3, started_id: 9, length: 6, first_event_id: Some(4)), messages: [] }))"},"sdkTime":"2026-11-30T07:41:54.515Z"}
+{"t":"2026-11-30T07:41:54.702Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, is_replaying: false, jobs: ResolveActivity(1, Completed))","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:41:54.515Z"}
+{"t":"2026-11-30T07:41:54.702Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Workflow completed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","namespace":"rgr1536","workflowId":"rgr1536-c34-probeB-1796024514492","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","workflowType":"probe"},"sdkTime":"2026-11-30T07:41:54.517Z"}
+{"t":"2026-11-30T07:41:54.702Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","inCmds":"[CompleteWorkflowExecution]","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(CompleteWorkflowExecution ))","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","workflowId":"rgr1536-c34-probeB-1796024514492"},"sdkTime":"2026-11-30T07:41:54.517Z"}
+{"t":"2026-11-30T07:41:54.702Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(CompleteWorkflowExecution ))","state":"CompleteWorkflowCommandCreated","commandType":"CompleteWorkflowExecution","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","machineName":"CompleteWorkflowMachine","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c34-probeB-1796024514492"},"sdkTime":"2026-11-30T07:41:54.517Z"}
+{"t":"2026-11-30T07:41:54.703Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","commands":"[Cmd&Machine(CompleteWorkflowExecution)]","workflowId":"rgr1536-c34-probeB-1796024514492","taskQueue":"rgr1536-wf","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(CompleteWorkflowExecution ))","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891"},"sdkTime":"2026-11-30T07:41:54.517Z"}
+{"t":"2026-11-30T07:41:54.703Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(CompleteWorkflowExecution ))","queryResponses":"[]","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","messages":"[]","forceNewWft":false,"commands":"[CompleteWorkflowExecution]","workflowId":"rgr1536-c34-probeB-1796024514492","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:41:54.517Z"}
+{"t":"2026-11-30T07:41:54.703Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c34-probeB-1796024514492","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(CompleteWorkflowExecution ))","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891"},"sdkTime":"2026-11-30T07:41:54.518Z"}
+{"t":"2026-11-30T07:41:54.703Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Eviction requested","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","reason":"Workflow completed","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c34-probeB-1796024514492","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success(CompleteWorkflowExecution ))"},"sdkTime":"2026-11-30T07:41:54.518Z"}
+{"t":"2026-11-30T07:41:54.703Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, is_replaying: false, jobs: RemoveFromCache)","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:41:54.518Z"}
+{"t":"2026-11-30T07:41:54.703Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Evicting run","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","runId":"01a22b67-37bf-7631-bb87-c67f6dd1c891","completion":"WorkflowActivationCompletion(run_id: 01a22b67-37bf-7631-bb87-c67f6dd1c891, status: Success())","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:41:54.519Z"}
+{"t":"2026-11-30T07:42:24.798Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:42:24.622Z"}
+{"t":"2026-11-30T07:42:29.274Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:42:29.138Z"}
+{"t":"2026-11-30T07:42:31.510Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Poll wft timeout","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::wft_poller"},"sdkTime":"2026-11-30T07:42:31.319Z"}
+{"t":"2026-11-30T07:42:39.438Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgBygBSgkIARD/hYAFGAFQCGIMCO/RtNgGENCB758B), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024559, tv_nsec: 335266000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34\", run_id: \"01a22b66-e238-70f2-af24-c1ad4efdac49\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 3, started_id: 8, length: 5, first_event_id: Some(4)), messages: [] }))","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49"},"sdkTime":"2026-11-30T07:42:39.336Z"}
+{"t":"2026-11-30T07:42:39.438Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowId":"rgr1536-c34","attempt":"1","messages":"[]","hasLegacyQuery":"false","update":"HistoryUpdate(previous_started_event_id: 3, started_id: 8, length: 5, first_event_id: Some(4))","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgBygBSgkIARD/hYAFGAFQCGIMCO/RtNgGENCB758B), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024559, tv_nsec: 335266000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34\", run_id: \"01a22b66-e238-70f2-af24-c1ad4efdac49\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 3, started_id: 8, length: 5, first_event_id: Some(4)), messages: [] }))","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgBygBSgkIARD/hYAFGAFQCGIMCO/RtNgGENCB758B"},"sdkTime":"2026-11-30T07:42:39.336Z"}
+{"t":"2026-11-30T07:42:39.438Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","taskQueue":"rgr1536-wf","activation":"WorkflowActivation(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, is_replaying: false, jobs: SignalWorkflow)"},"sdkTime":"2026-11-30T07:42:39.336Z"}
+{"t":"2026-11-30T07:42:39.539Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(RequestCancelActivity(1) ))","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowId":"rgr1536-c34","taskQueue":"rgr1536-wf","inCmds":"[RequestCancelActivity(1)]"},"sdkTime":"2026-11-30T07:42:39.339Z"}
+{"t":"2026-11-30T07:42:39.539Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(RequestCancelActivity(1) ))","state":"ScheduledActivityCancelCommandCreated","commandType":"RequestCancelActivityTask","machineName":"ActivityMachine","taskQueue":"rgr1536-wf","workflowId":"rgr1536-c34"},"sdkTime":"2026-11-30T07:42:39.339Z"}
+{"t":"2026-11-30T07:42:39.540Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","workflowId":"rgr1536-c34","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(RequestCancelActivity(1) ))","taskQueue":"rgr1536-wf","commands":"[Cmd&Machine(RequestCancelActivityTask)]","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49"},"sdkTime":"2026-11-30T07:42:39.339Z"}
+{"t":"2026-11-30T07:42:39.540Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(RequestCancelActivity(1) ))","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","messages":"[]","queryResponses":"[]","commands":"[RequestCancelActivityTask]","workflowId":"rgr1536-c34","forceNewWft":false,"taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:42:39.339Z"}
+{"t":"2026-11-30T07:42:39.540Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","workflowId":"rgr1536-c34","taskQueue":"rgr1536-wf","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(RequestCancelActivity(1) ))"},"sdkTime":"2026-11-30T07:42:39.341Z"}
+{"t":"2026-11-30T07:42:41.782Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"New WFT","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgDSgBSgkIARCOhoAFGAFQDmIMCPHRtNgGEMDi86MC), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024561, tv_nsec: 612168000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34\", run_id: \"01a22b66-e238-70f2-af24-c1ad4efdac49\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 8, started_id: 14, length: 6, first_event_id: Some(9)), messages: [] }))"},"sdkTime":"2026-11-30T07:42:41.614Z"}
+{"t":"2026-11-30T07:42:41.783Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Applying new workflow task from server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","messages":"[]","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowId":"rgr1536-c34","attempt":"1","taskToken":"CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgDSgBSgkIARCOhoAFGAFQDmIMCPHRtNgGEMDi86MC","hasLegacyQuery":"false","action":"NewWft(PermittedWft(PreparedWFT { task_token: TaskToken(CiQwMWEyMmE3OS0yZTc4LTc2YWItYThlZS01MGM3ODRjZTA0YzESC3JncjE1MzYtYzM0GiQwMWEyMmI2Ni1lMjM4LTcwZjItYWYyNC1jMWFkNGVmZGFjNDkgDSgBSgkIARCOhoAFGAFQDmIMCPHRtNgGEMDi86MC), attempt: 1, started_time: Some(SystemTime { tv_sec: 1796024561, tv_nsec: 612168000 }), execution: WorkflowExecution { workflow_id: \"rgr1536-c34\", run_id: \"01a22b66-e238-70f2-af24-c1ad4efdac49\" }, workflow_type: \"card\", legacy_query: None, query_requests: [], update: HistoryUpdate(previous_started_event_id: 8, started_id: 14, length: 6, first_event_id: Some(9)), messages: [] }))","update":"HistoryUpdate(previous_started_event_id: 8, started_id: 14, length: 6, first_event_id: Some(9))"},"sdkTime":"2026-11-30T07:42:41.614Z"}
+{"t":"2026-11-30T07:42:41.783Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, is_replaying: false, jobs: ResolveActivity(1, Cancelled))","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:42:41.614Z"}
+{"t":"2026-11-30T07:42:41.783Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Workflow completed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","namespace":"rgr1536","workflowId":"rgr1536-c34","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowType":"card"},"sdkTime":"2026-11-30T07:42:41.619Z"}
+{"t":"2026-11-30T07:42:41.783Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"wf bridge iteration fetch","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","workflowId":"rgr1536-c34","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(CompleteWorkflowExecution ))","inCmds":"[CompleteWorkflowExecution]","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:42:41.619Z"}
+{"t":"2026-11-30T07:42:41.784Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"handling command","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines","workflowId":"rgr1536-c34","taskQueue":"rgr1536-wf","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","commandType":"CompleteWorkflowExecution","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(CompleteWorkflowExecution ))","state":"CompleteWorkflowCommandCreated","machineName":"CompleteWorkflowMachine"},"sdkTime":"2026-11-30T07:42:41.619Z"}
+{"t":"2026-11-30T07:42:41.784Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"prepared commands","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::machines::workflow_machines","taskQueue":"rgr1536-wf","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","workflowId":"rgr1536-c34","commands":"[Cmd&Machine(CompleteWorkflowExecution)]","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(CompleteWorkflowExecution ))"},"sdkTime":"2026-11-30T07:42:41.619Z"}
+{"t":"2026-11-30T07:42:41.784Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending responses to server","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","commands":"[CompleteWorkflowExecution]","forceNewWft":false,"queryResponses":"[]","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(CompleteWorkflowExecution ))","taskQueue":"rgr1536-wf","messages":"[]","workflowId":"rgr1536-c34","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49"},"sdkTime":"2026-11-30T07:42:41.619Z"}
+{"t":"2026-11-30T07:42:41.784Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Marking WFT completed","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","workflowId":"rgr1536-c34","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(CompleteWorkflowExecution ))","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:42:41.621Z"}
+{"t":"2026-11-30T07:42:41.784Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Eviction requested","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::managed_run","workflowId":"rgr1536-c34","reason":"Workflow completed","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success(CompleteWorkflowExecution ))","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:42:41.621Z"}
+{"t":"2026-11-30T07:42:41.784Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Sending activation to lang","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow","activation":"WorkflowActivation(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, is_replaying: false, jobs: RemoveFromCache)","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:42:41.621Z"}
+{"t":"2026-11-30T07:42:41.785Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Evicting run","meta":{"sdkComponent":"core","target":"temporalio_sdk_core::worker::workflow::workflow_stream","taskQueue":"rgr1536-wf","runId":"01a22b66-e238-70f2-af24-c1ad4efdac49","completion":"WorkflowActivationCompletion(run_id: 01a22b66-e238-70f2-af24-c1ad4efdac49, status: Success())"},"sdkTime":"2026-11-30T07:42:41.621Z"}
+{"t":"2026-11-30T07:42:43.246Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"STOPPING"},"sdkTime":"2026-11-30T07:42:43.244Z"}
+{"t":"2026-11-30T07:42:43.246Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"DRAINING"},"sdkTime":"2026-11-30T07:42:43.244Z"}
+{"t":"2026-11-30T07:42:43.246Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Workflow Worker terminated","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:42:43.244Z"}
+{"t":"2026-11-30T07:42:43.247Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"DRAINED"},"sdkTime":"2026-11-30T07:42:43.244Z"}
+{"t":"2026-11-30T07:42:43.247Z","ev":"sdk","src":"worker-W","pid":14474,"level":"DEBUG","message":"Heartbeats complete","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf"},"sdkTime":"2026-11-30T07:42:43.244Z"}
+{"t":"2026-11-30T07:42:43.247Z","ev":"sdk","src":"worker-W","pid":14474,"level":"INFO","message":"Worker state changed","meta":{"sdkComponent":"worker","taskQueue":"rgr1536-wf","state":"STOPPED"},"sdkTime":"2026-11-30T07:42:43.244Z"}
+{"t":"2026-11-30T07:42:43.247Z","ev":"worker-run-ended","src":"worker-W","pid":14474,"ok":true,"afterMs":71554,"state":"STOPPED"}
+
+##### member runs/c34/worker-W.out bytes=151 sha256=a9676dfe44e4dba30c4c96194f2621118599fb279a8226d0ba52e8734fac6dde
+ABOUTME: #1536 counted run c34: worker-W's stdout and stderr, from its keeper.
+2026-11-30T07:42:43.253Z [keeper] child 14474 exited code=0 signal=null
+

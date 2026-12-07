@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { answerFakeGh } from './fake-gh.mjs';
+import { seedRepositoryAt } from './fake-gh.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 import { clonedFromOrigin, gitIn } from './git-repository.mjs';
 import { fixedAnswer } from './stub-gh.mjs';
 import { codexProbeAct, codexProbeRecord, codexProbed, codexSessionRecord, isCodexProbe, standInAct, standInFindings, standInPush, standInRecord, standInReply } from './stub-claude.mjs';
@@ -72,6 +74,20 @@ export function forgeStore(statePath) {
 }
 
 const FINDINGS = { digest: 'd'.repeat(64), evidence: 'e'.repeat(64), dispatch: 'd-01234567-89ab-cdef-0123-456789abcdef' };
+
+/** The shared fake gh holding Review card 7's pull request 301, without an executable stand-in. */
+export function forgeWithDiff(diff) {
+  const statePath = join(temporaryDirectory('rigger-diff-'), 'board.json');
+  writeFileSync(statePath, JSON.stringify({ repo: 'williacj/rigger', project: 6, model: {}, writes: [], sent: [] }));
+  seedRepositoryAt(statePath, { branches: ['rigger-7'], pullRequests: [
+    { number: 301, head: 'rigger-7', sha: 'a'.repeat(40), mergeBase: 'b'.repeat(40), diff },
+  ] });
+  const store = forgeStore(statePath);
+  return { statePath, answer: store.answer, send: (command, args) => {
+    assert.equal(command, 'gh');
+    return store.answer(args);
+  } };
+}
 
 /** A judge's input holding a marker block for pull 301 at `head`, written by hand as L3's instruction shapes it. */
 export const judgeInput = (head) => ['Judge card #31.', '```rigger-marker', 'card: 31', 'pull: 301', `head: ${head}`, `digest: ${FINDINGS.digest}`, 'role: reviewer', 'provider: claude', 'verdict: <sound, needs revision or critical>', 'item 1: <met or unmet>', 'item 2: <met or unmet>', 'coverage: <covered or insufficient>', `dispatch: ${FINDINGS.dispatch}`, `evidence: ${FINDINGS.evidence}`, '```', ''].join('\n');
@@ -475,6 +491,61 @@ export const FORGE_MANIFEST = {
   ]
  },
  "cases": [
+  {
+   "id": "F1-64",
+   "key": 64,
+   "args": [
+    "--version"
+   ],
+   "status": 0,
+   "stdout": "gh version 2.103.3 (2026-10-26)\nhttps://github.com/cli/cli/releases/tag/v2.103.3\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-40-base",
+   "key": 40,
+   "args": [
+    "api",
+    "repos/example/widgets/pulls/301",
+    "-X",
+    "GET",
+    "-H",
+    "Accept: application/vnd.github.diff"
+   ],
+   "status": 0,
+   "stdout": "+added line\n-removed line\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-62",
+   "key": 62,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { issue(number: 12) { createdAt author { login } body userContentEdits(first: 100) { pageInfo { hasNextPage endCursor } nodes { editedAt editor { login } deletedAt diff } } } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"issue\":{\"createdAt\":\"2026-10-01T00:00:00Z\",\"author\":{\"login\":\"rigger-fake\"},\"body\":\"Body twelve\",\"userContentEdits\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"100\"},\"nodes\":[]}}}}}\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-63",
+   "key": 63,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { issue(number: 12) { createdAt author { login } body userContentEdits(first: 100, after: \"100\") { pageInfo { hasNextPage endCursor } nodes { editedAt editor { login } deletedAt diff } } } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"issue\":{\"createdAt\":\"2026-10-01T00:00:00Z\",\"author\":{\"login\":\"rigger-fake\"},\"body\":\"Body twelve\",\"userContentEdits\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"200\"},\"nodes\":[]}}}}}\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
   {
    "id": "F1-59",
    "key": 59,
@@ -1522,7 +1593,8 @@ export const FORGE_MANIFEST = {
     "-X",
     "GET",
     "-H",
-    "Accept: application/vnd.github.diff"
+    "Accept: application/vnd.github.diff",
+    "--allow-escape-sequences"
    ],
    "status": 0,
    "stdout": "+added line\n-removed line\n",
@@ -1538,7 +1610,8 @@ export const FORGE_MANIFEST = {
     "-X",
     "GET",
     "-H",
-    "Accept: application/vnd.github.diff"
+    "Accept: application/vnd.github.diff",
+    "--allow-escape-sequences"
    ],
    "status": 1,
    "stdout": "{\"message\":\"diff too large\",\"errors\":[{\"resource\":\"PullRequest\",\"field\":\"diff\",\"code\":\"too_large\"}],\"status\":\"406\"}",
@@ -1554,7 +1627,8 @@ export const FORGE_MANIFEST = {
     "-X",
     "GET",
     "-H",
-    "Accept: application/vnd.github.diff"
+    "Accept: application/vnd.github.diff",
+    "--allow-escape-sequences"
    ],
    "status": 1,
    "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/pulls/pulls#get-a-pull-request\",\"status\":\"404\"}",

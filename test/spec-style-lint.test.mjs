@@ -230,6 +230,28 @@ test('the lint reads README.md, ARCHITECTURE.md, docs/spec/decisions.md and docs
   ]);
 });
 
+test('the lint reads each .md file under a scope directory\'s subdirectories, retired registers aside', () => {
+  // The decisions sit one to a file under docs/spec/decisions/, inside the docs/spec/ the skill
+  // names, so a walk that stopped at the named directory would read none of them.
+  const root = temporaryDirectory('rigger-nested-');
+  mkdirSync(join(root, 'docs', 'spec', 'decisions'), { recursive: true });
+  for (const path of [
+    ['docs', 'spec', 'decisions.md'],
+    ['docs', 'spec', 'decisions-retired.md'],
+    ['docs', 'spec', 'decisions', 'D5.md'],
+    ['docs', 'spec', 'decisions', 'D10.md'],
+    ['docs', 'spec', 'decisions', 'notes.txt'],
+  ]) writeFileSync(join(root, ...path), 'A document.\n');
+  const scoped = SKILL.replace('README.md, ARCHITECTURE.md or docs/spec/', 'docs/spec/');
+
+  // Compared as a set: the skill names no order among the files one directory holds.
+  assert.deepEqual([...lintFiles(root, scoped)].sort(), [
+    'docs/spec/decisions.md',
+    'docs/spec/decisions/D10.md',
+    'docs/spec/decisions/D5.md',
+  ]);
+});
+
 test('the lint reads only scope roots named by the skill', () => {
   const root = temporaryDirectory('rigger-scope-');
   writeFileSync(join(root, 'README.md'), 'A document.\n');

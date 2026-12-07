@@ -572,6 +572,42 @@ const TIMELINE_SELECTION = Object.values(TIMELINE_ENTRIES).map(({ type, kind, la
  * is given what it reads, and what a failure says it was reading. A read that fails rejects
  * naming what it read and why, and never answers none in its place.
  */
+/**
+ * The oldest gh release Rigger runs with, as `<major>.<minor>.<patch>`: `readDiff` sends
+ * `--allow-escape-sequences`, which gh accepts only from this release (the owner's ruling M8-U91
+ * on #1293). `README.md`'s "Prerequisites" states it, and `doctor` compares the version read
+ * below with it.
+ */
+export const GH_MINIMUM = '2.97.0';
+
+/** The first line `gh --version` prints for a release: its numbers, then a space or nothing. */
+const GH_RELEASE = /^gh version (\d+\.\d+\.\d+)(?: |$)/;
+
+/**
+ * What `gh --version` answered, read through the read runner and sent as `via` says: gh's exit
+ * `status`, whether the timeout ended it and that `timeout`, the first `line` of its standard
+ * output, and the `version` that line names as `<major>.<minor>.<patch>`, or null where it names
+ * none. A gh L0 could not start rejects as the runner rejects.
+ *
+ * gh owns which release it is (`D16` rule 1). Measured with gh 2.103.3 on macOS on 2026-11-21, it
+ * exits 0 and prints `gh version 2.103.3 (2026-10-26)` and then the release's URL. Where this
+ * reading can differ from gh's own answer (`D16` rule 3):
+ * - a pre-release such as `gh version 2.97.0-rc.1` names a release gh has not shipped, and is read
+ *   as naming none, whichever release it precedes;
+ * - a build gh does not number, which prints `gh version DEV`, is read as naming none;
+ * - only standard output's first line is read, so an update notice gh prints on standard error
+ *   is never taken for the version, and a gh that moved its version off that line would read as
+ *   naming none rather than as some other number;
+ * - the numbers are read as written, so a number with a leading zero is the number it spells.
+ * `test/forge-runners.test.mjs` asks the host's gh each run, and holds this read to its first line.
+ */
+export async function readGhVersion(via = {}) {
+  const said = await readRunner(['--version'], via);
+  const line = (said.stdout ?? '').split('\n')[0].replace(/\r$/, '');
+  const version = said.status === 0 && !said.timedOut ? (line.match(GH_RELEASE)?.[1] ?? null) : null;
+  return { status: said.status, timedOut: Boolean(said.timedOut), timeout: said.timeout, line, version };
+}
+
 const REPOSITORY_READS = {
   /**
    * The pull requests whose head is `branch` in the repository, as `{ open, merged, closed }`, each a list
@@ -610,7 +646,7 @@ const REPOSITORY_READS = {
    */
   readDiff: {
     reading: (number) => `pull request #${number}'s diff`,
-    read: (board, via, number, addressed) => restRead('readDiff', board, via, `pulls/${numbered('readDiff', board, number)}`, ['-H', DIFF_HEADER], addressed),
+    read: (board, via, number, addressed) => restRead('readDiff', board, via, `pulls/${numbered('readDiff', board, number)}`, ['-H', DIFF_HEADER, '--allow-escape-sequences'], addressed),
   },
   /**
    * The merge base the forge computes pull request `number`'s diff from, as `{ base, head,
@@ -690,6 +726,51 @@ const REPOSITORY_READS = {
         if (!issue.labels.pageInfo.hasNextPage) return { number: issue.number, title: issue.title, body: issue.body, state, author: issue.author?.login ?? null, labels };
         after = `, after: ${literal(issue.labels.pageInfo.endCursor)}`;
       }
+    },
+  },
+  /**
+   * The issue's opening, current body and body revisions, oldest first.
+   *
+   * D16 rule 3 measurements:
+   * A, 2026-11-10: gh api graphql -f query='query { repository(owner: "williacj", name: "rigger") { issue(number: 1302) { createdAt author { login } body userContentEdits(first: 100) { pageInfo { hasNextPage endCursor } nodes { editedAt editor { login } deletedAt diff } } } } }'
+   * A returned four full bodies (10021, 9926, 8192, 8209 characters); newest diff byte-equal
+   * to body, oldest editedAt equal to createdAt. The fallback is inactive for that capture (W7).
+   * A's edit times have second precision; the record cannot supply finer edit times (W9).
+   * B, 2026-11-10: gh api graphql -f query='query { __type(name: "UserContentEdit") { name fields { name type { kind name ofType { kind name ofType { kind name } } } } } }'
+   * B declares nullable deletedAt, deletedBy and diff. C's null deleted snapshot kept its
+   * flag and identity, without digest/items (W1, W13).
+   * C, 2026-11-11 UTC: npm test -- --test-timeout=120000 test/acceptance-history.test.mjs
+   * C's edit after the last move produced no further read or history after manual time advanced
+   * a minute: edits beyond the last column change remain outside its snapshots (W2).
+   * C's failed first/continuation page, deadline and unavailable undeleted body left only the
+   * accepted transition; an L0 write-record or transition refusal sent no history read (W8).
+   * C's null opener/editor, including a deleted revision's editor, refused the whole read with
+   * issue/revision context; L2 retained its accepted transition without history (M15).
+   * C retained all 201 same-second revisions in connection order, without inventing precision (W9).
+   */
+  readIssueHistory: {
+    reading: (number) => `issue #${number}'s body history`,
+    read: async (board, via, number, addressed) => {
+      const loginOf = (actor, revision) => {
+        if (typeof actor?.login !== 'string' || actor.login === '') fail('readIssueHistory', board, `${addressed}${revision} has no login`);
+        return actor.login;
+      };
+      const query = (page) => repositoryQuery(board, `issue(number: ${numbered('readIssueHistory', board, number)}) { createdAt author { login } body userContentEdits(${page}) { pageInfo { hasNextPage endCursor } nodes { editedAt editor { login } deletedAt diff } } }`);
+      let opened, body;
+      const nodes = await everyPage('readIssueHistory', board, via, query, (data) => {
+        const found = heldIn('readIssueHistory', board, data, 'issue', addressed);
+        const by = loginOf(found.author, 'opening revision');
+        opened ??= { at: found.createdAt, by };
+        body ??= found.body;
+        return found.userContentEdits;
+      }, addressed);
+      return {
+        opened, body,
+        revisions: nodes.toReversed().map(({ editedAt, editor, deletedAt, diff }, index) => {
+          if (deletedAt === null && typeof diff !== 'string') fail('readIssueHistory', board, `${addressed}revision ${index + 1} at ${editedAt} has no available body`);
+          return { editedAt, editor: loginOf(editor, `revision ${index + 1} at ${editedAt}`), deleted: deletedAt !== null, body: diff };
+        }),
+      };
     },
   },
   /**

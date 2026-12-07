@@ -1,0 +1,23 @@
+#!/bin/bash
+# ABOUTME: Makes spike #1463's mutual-TLS material with named-curve P-256 keys: a CA, the frontend's server pair, and
+# client pairs for the laptop's clients and the Service's system worker, plus a rogue self-signed pair. Prints checks only.
+set -eu
+cd "$(dirname "$0")/../certs"
+umask 077
+rm -f ./*.pem ./*.key ./*.srl
+key() { openssl ecparam -name prime256v1 -genkey -noout -out "$1.key"; }
+key ca; openssl req -x509 -new -sha256 -key ca.key -days 7 -subj "/CN=<subject-ca>" -out ca.pem
+mk() { # name cn ext
+  key $1
+  openssl req -new -sha256 -key $1.key -subj "/CN=$2" -out $1.csr
+  printf '%s\n' "$3" > $1.ext
+  openssl x509 -req -sha256 -in $1.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 7 -extfile $1.ext -out $1.pem 2>/dev/null
+  rm $1.csr $1.ext
+}
+mk server <subject-frontend> "subjectAltName=DNS:localhost,IP:127.0.0.1
+extendedKeyUsage=serverAuth"
+mk client <subject-laptop-client> "extendedKeyUsage=clientAuth"
+mk sysworker <subject-system-worker> "extendedKeyUsage=clientAuth"
+key rogue; openssl req -x509 -new -sha256 -key rogue.key -days 7 -subj "/CN=<subject-rogue>" -out rogue.pem
+for f in ca server client sysworker rogue; do printf '%s: ' $f; openssl x509 -in $f.pem -noout -text | grep -E "ASN1 OID|NIST CURVE|Signature Algorithm" | sort -u | tr -s ' ' | tr '\n' ' '; echo; done
+openssl verify -CAfile ca.pem server.pem client.pem sysworker.pem

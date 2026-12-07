@@ -1,0 +1,4 @@
+#!/usr/bin/perl
+# ABOUTME: Prints the current UTC time to the millisecond, for the spike's records.
+use Time::HiRes qw(time); use POSIX qw(strftime);
+my $t = time; printf "%s.%03dZ\n", strftime("%Y-%m-%dT%H:%M:%S", gmtime($t)), int(($t - int($t)) * 1000);

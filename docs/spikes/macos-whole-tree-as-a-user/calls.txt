@@ -1,0 +1,1324 @@
+ABOUTME: Card #1501 quoted calls: each counted run of main's route and main+kq, its runCommand call and, at X2, its killRecordedGroup call.
+
+# The calls main's route made
+
+## fx1501M1n001
+
+`runs/fx1501M1n001/sup.jsonl`:
+
+```
+{"at":"2026-11-30T02:31:32.543Z","t_us":1796005892543295,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n001","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n001/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n001/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n001/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n001/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n002
+
+`runs/fx1501M1n002/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:19:51.111Z","t_us":1796012391111693,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n002","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n002/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n002/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n002/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n002/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n003
+
+`runs/fx1501M1n003/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:20:09.084Z","t_us":1796012409084180,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n003","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n003/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n003/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n003/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n003/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n004
+
+`runs/fx1501M1n004/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:20:27.064Z","t_us":1796012427064682,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n004","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n004/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n004/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n004/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n004/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n005
+
+`runs/fx1501M1n005/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:20:45.052Z","t_us":1796012445052079,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n005","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n005/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n005/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n005/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n005/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n006
+
+`runs/fx1501M1n006/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:21:03.015Z","t_us":1796012463015861,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n006","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n006/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n006/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n006/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n006/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n007
+
+`runs/fx1501M1n007/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:21:20.968Z","t_us":1796012480968496,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n007","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n007/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n007/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n007/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n007/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n008
+
+`runs/fx1501M1n008/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:21:38.909Z","t_us":1796012498909695,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n008","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n008/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n008/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n008/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n008/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n009
+
+`runs/fx1501M1n009/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:21:56.905Z","t_us":1796012516905884,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n009","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n009/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n009/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n009/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n009/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n010
+
+`runs/fx1501M1n010/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:22:14.877Z","t_us":1796012534877910,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n010","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n010/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n010/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n010/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n010/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n011
+
+`runs/fx1501M1n011/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:22:32.856Z","t_us":1796012552856484,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n011","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n011/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n011/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n011/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n011/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n012
+
+`runs/fx1501M1n012/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:22:50.842Z","t_us":1796012570842696,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n012","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n012/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n012/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n012/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n012/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n013
+
+`runs/fx1501M1n013/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:23:08.821Z","t_us":1796012588821068,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n013","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n013/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n013/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n013/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n013/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n014
+
+`runs/fx1501M1n014/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:23:26.790Z","t_us":1796012606790246,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n014","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n014/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n014/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n014/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n014/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n015
+
+`runs/fx1501M1n015/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:23:44.736Z","t_us":1796012624736972,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n015","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n015/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n015/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n015/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n015/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n016
+
+`runs/fx1501M1n016/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:24:02.692Z","t_us":1796012642692768,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n016","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n016/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n016/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n016/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n016/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n017
+
+`runs/fx1501M1n017/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:24:20.676Z","t_us":1796012660676835,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n017","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n017/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n017/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n017/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n017/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n018
+
+`runs/fx1501M1n018/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:24:38.656Z","t_us":1796012678656551,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n018","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n018/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n018/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n018/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n018/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n019
+
+`runs/fx1501M1n019/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:24:56.629Z","t_us":1796012696629255,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n019","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n019/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n019/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n019/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n019/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n020
+
+`runs/fx1501M1n020/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:25:14.602Z","t_us":1796012714602916,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n020","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n020/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n020/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n020/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n020/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n021
+
+`runs/fx1501M1n021/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:25:32.552Z","t_us":1796012732552019,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n021","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n021/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n021/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n021/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n021/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n022
+
+`runs/fx1501M1n022/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:25:50.491Z","t_us":1796012750491086,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n022","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n022/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n022/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n022/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n022/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n023
+
+`runs/fx1501M1n023/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:26:08.451Z","t_us":1796012768451061,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n023","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n023/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n023/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n023/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n023/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n024
+
+`runs/fx1501M1n024/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:26:26.413Z","t_us":1796012786413940,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n024","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n024/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n024/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n024/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n024/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n025
+
+`runs/fx1501M1n025/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:26:44.364Z","t_us":1796012804364539,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n025","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n025/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n025/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n025/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n025/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n026
+
+`runs/fx1501M1n026/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:27:02.360Z","t_us":1796012822360570,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n026","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n026/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n026/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n026/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n026/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n027
+
+`runs/fx1501M1n027/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:27:20.368Z","t_us":1796012840368536,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n027","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n027/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n027/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n027/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n027/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n028
+
+`runs/fx1501M1n028/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:27:38.365Z","t_us":1796012858366003,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n028","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n028/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n028/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n028/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n028/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n029
+
+`runs/fx1501M1n029/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:27:56.364Z","t_us":1796012876364434,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n029","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n029/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n029/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n029/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n029/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M1n030
+
+`runs/fx1501M1n030/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:28:14.354Z","t_us":1796012894354016,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n030","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n030/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n030/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n030/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n030/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501M2n001
+
+`runs/fx1501M2n001/sup.jsonl`:
+
+```
+{"at":"2026-11-30T02:31:50.419Z","t_us":1796005910419899,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n001","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n001/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n001/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n001/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n001/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n001/fresh.jsonl`, after the kill -9 at 2026-11-30T02:31:52.498648Z:
+
+```
+{"at":"2026-11-30T02:31:52.603Z","t_us":1796005912603891,"ev":"killRecordedGroup","args":{"group":8732,"started":1796005910,"tracked":[{"pid":8739,"started":1796005910},{"pid":8743,"started":1796005910}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n001/work","identity":{"device":"<device>","inode":"1363704319"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n001/scratch","device":"<device>","inode":"1363704320"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n002
+
+`runs/fx1501M2n002/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:28:32.477Z","t_us":1796012912477661,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n002","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n002/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n002/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n002/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n002/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n002/fresh.jsonl`, after the kill -9 at 2026-11-30T04:28:34.588372Z:
+
+```
+{"at":"2026-11-30T04:28:34.677Z","t_us":1796012914677239,"ev":"killRecordedGroup","args":{"group":24810,"started":1796012912,"tracked":[{"pid":24824,"started":1796012912},{"pid":24828,"started":1796012912}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n002/work","identity":{"device":"<device>","inode":"1366149894"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n002/scratch","device":"<device>","inode":"1366149895"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n003
+
+`runs/fx1501M2n003/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:28:45.564Z","t_us":1796012925564382,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n003","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n003/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n003/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n003/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n003/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n003/fresh.jsonl`, after the kill -9 at 2026-11-30T04:28:47.674542Z:
+
+```
+{"at":"2026-11-30T04:28:47.771Z","t_us":1796012927771287,"ev":"killRecordedGroup","args":{"group":24995,"started":1796012925,"tracked":[{"pid":25002,"started":1796012925},{"pid":25006,"started":1796012925}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n003/work","identity":{"device":"<device>","inode":"1366149926"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n003/scratch","device":"<device>","inode":"1366149927"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n004
+
+`runs/fx1501M2n004/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:28:58.659Z","t_us":1796012938659660,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n004","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n004/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n004/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n004/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n004/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n004/fresh.jsonl`, after the kill -9 at 2026-11-30T04:29:00.773709Z:
+
+```
+{"at":"2026-11-30T04:29:00.861Z","t_us":1796012940861506,"ev":"killRecordedGroup","args":{"group":25498,"started":1796012938,"tracked":[{"pid":25505,"started":1796012938},{"pid":25509,"started":1796012938}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n004/work","identity":{"device":"<device>","inode":"1366149976"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n004/scratch","device":"<device>","inode":"1366149977"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n005
+
+`runs/fx1501M2n005/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:29:11.732Z","t_us":1796012951732145,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n005","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n005/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n005/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n005/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n005/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n005/fresh.jsonl`, after the kill -9 at 2026-11-30T04:29:13.843873Z:
+
+```
+{"at":"2026-11-30T04:29:13.930Z","t_us":1796012953930430,"ev":"killRecordedGroup","args":{"group":25646,"started":1796012951,"tracked":[{"pid":25653,"started":1796012951},{"pid":25657,"started":1796012951}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n005/work","identity":{"device":"<device>","inode":"1366150011"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n005/scratch","device":"<device>","inode":"1366150012"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n006
+
+`runs/fx1501M2n006/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:29:24.827Z","t_us":1796012964827234,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n006","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n006/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n006/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n006/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n006/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n006/fresh.jsonl`, after the kill -9 at 2026-11-30T04:29:26.934621Z:
+
+```
+{"at":"2026-11-30T04:29:27.021Z","t_us":1796012967021095,"ev":"killRecordedGroup","args":{"group":25772,"started":1796012964,"tracked":[{"pid":25779,"started":1796012964},{"pid":25783,"started":1796012964}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n006/work","identity":{"device":"<device>","inode":"1366150037"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n006/scratch","device":"<device>","inode":"1366150038"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n007
+
+`runs/fx1501M2n007/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:29:37.911Z","t_us":1796012977911789,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n007","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n007/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n007/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n007/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n007/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n007/fresh.jsonl`, after the kill -9 at 2026-11-30T04:29:40.022064Z:
+
+```
+{"at":"2026-11-30T04:29:40.108Z","t_us":1796012980108706,"ev":"killRecordedGroup","args":{"group":25913,"started":1796012977,"tracked":[{"pid":25920,"started":1796012977},{"pid":25924,"started":1796012977}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n007/work","identity":{"device":"<device>","inode":"1366150158"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n007/scratch","device":"<device>","inode":"1366150159"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n008
+
+`runs/fx1501M2n008/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:29:50.986Z","t_us":1796012990986612,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n008","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n008/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n008/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n008/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n008/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n008/fresh.jsonl`, after the kill -9 at 2026-11-30T04:29:53.104356Z:
+
+```
+{"at":"2026-11-30T04:29:53.192Z","t_us":1796012993192146,"ev":"killRecordedGroup","args":{"group":26056,"started":1796012990,"tracked":[{"pid":26063,"started":1796012990},{"pid":26067,"started":1796012990}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n008/work","identity":{"device":"<device>","inode":"1366150202"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n008/scratch","device":"<device>","inode":"1366150203"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n009
+
+`runs/fx1501M2n009/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:30:04.076Z","t_us":1796013004076248,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n009","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n009/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n009/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n009/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n009/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n009/fresh.jsonl`, after the kill -9 at 2026-11-30T04:30:06.186992Z:
+
+```
+{"at":"2026-11-30T04:30:06.273Z","t_us":1796013006273962,"ev":"killRecordedGroup","args":{"group":26311,"started":1796013004,"tracked":[{"pid":26318,"started":1796013004},{"pid":26322,"started":1796013004}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n009/work","identity":{"device":"<device>","inode":"1366150238"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n009/scratch","device":"<device>","inode":"1366150239"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n010
+
+`runs/fx1501M2n010/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:30:17.160Z","t_us":1796013017160673,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n010","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n010/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n010/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n010/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n010/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n010/fresh.jsonl`, after the kill -9 at 2026-11-30T04:30:19.277269Z:
+
+```
+{"at":"2026-11-30T04:30:19.365Z","t_us":1796013019365524,"ev":"killRecordedGroup","args":{"group":26437,"started":1796013017,"tracked":[{"pid":26444,"started":1796013017},{"pid":26448,"started":1796013017}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n010/work","identity":{"device":"<device>","inode":"1366150259"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n010/scratch","device":"<device>","inode":"1366150260"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n011
+
+`runs/fx1501M2n011/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:30:30.240Z","t_us":1796013030240813,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n011","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n011/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n011/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n011/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n011/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n011/fresh.jsonl`, after the kill -9 at 2026-11-30T04:30:32.358233Z:
+
+```
+{"at":"2026-11-30T04:30:32.444Z","t_us":1796013032444088,"ev":"killRecordedGroup","args":{"group":26579,"started":1796013030,"tracked":[{"pid":26586,"started":1796013030},{"pid":26590,"started":1796013030}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n011/work","identity":{"device":"<device>","inode":"1366150278"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n011/scratch","device":"<device>","inode":"1366150279"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n012
+
+`runs/fx1501M2n012/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:30:43.297Z","t_us":1796013043297093,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n012","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n012/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n012/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n012/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n012/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n012/fresh.jsonl`, after the kill -9 at 2026-11-30T04:30:45.395136Z:
+
+```
+{"at":"2026-11-30T04:30:45.483Z","t_us":1796013045483311,"ev":"killRecordedGroup","args":{"group":27444,"started":1796013043,"tracked":[{"pid":27451,"started":1796013043},{"pid":27455,"started":1796013043}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n012/work","identity":{"device":"<device>","inode":"1366150335"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n012/scratch","device":"<device>","inode":"1366150336"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n013
+
+`runs/fx1501M2n013/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:30:56.368Z","t_us":1796013056368895,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n013","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n013/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n013/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n013/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n013/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n013/fresh.jsonl`, after the kill -9 at 2026-11-30T04:30:58.484803Z:
+
+```
+{"at":"2026-11-30T04:30:58.573Z","t_us":1796013058573151,"ev":"killRecordedGroup","args":{"group":30668,"started":1796013056,"tracked":[{"pid":30675,"started":1796013056},{"pid":30679,"started":1796013056}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n013/work","identity":{"device":"<device>","inode":"1366150483"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n013/scratch","device":"<device>","inode":"1366150484"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n014
+
+`runs/fx1501M2n014/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:31:09.496Z","t_us":1796013069496128,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n014","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n014/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n014/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n014/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n014/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n014/fresh.jsonl`, after the kill -9 at 2026-11-30T04:31:11.610753Z:
+
+```
+{"at":"2026-11-30T04:31:11.697Z","t_us":1796013071697162,"ev":"killRecordedGroup","args":{"group":31046,"started":1796013069,"tracked":[{"pid":31053,"started":1796013069},{"pid":31057,"started":1796013069}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n014/work","identity":{"device":"<device>","inode":"1366150508"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n014/scratch","device":"<device>","inode":"1366150509"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n015
+
+`runs/fx1501M2n015/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:31:22.571Z","t_us":1796013082571549,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n015","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n015/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n015/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n015/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n015/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n015/fresh.jsonl`, after the kill -9 at 2026-11-30T04:31:24.682444Z:
+
+```
+{"at":"2026-11-30T04:31:24.769Z","t_us":1796013084769599,"ev":"killRecordedGroup","args":{"group":31175,"started":1796013082,"tracked":[{"pid":31182,"started":1796013082},{"pid":31186,"started":1796013082}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n015/work","identity":{"device":"<device>","inode":"1366150538"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n015/scratch","device":"<device>","inode":"1366150539"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n016
+
+`runs/fx1501M2n016/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:31:35.677Z","t_us":1796013095678004,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n016","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n016/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n016/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n016/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n016/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n016/fresh.jsonl`, after the kill -9 at 2026-11-30T04:31:37.792935Z:
+
+```
+{"at":"2026-11-30T04:31:37.879Z","t_us":1796013097879931,"ev":"killRecordedGroup","args":{"group":31315,"started":1796013095,"tracked":[{"pid":31322,"started":1796013095},{"pid":31326,"started":1796013095}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n016/work","identity":{"device":"<device>","inode":"1366150555"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n016/scratch","device":"<device>","inode":"1366150556"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n017
+
+`runs/fx1501M2n017/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:31:48.797Z","t_us":1796013108797454,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n017","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n017/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n017/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n017/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n017/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n017/fresh.jsonl`, after the kill -9 at 2026-11-30T04:31:50.907888Z:
+
+```
+{"at":"2026-11-30T04:31:50.994Z","t_us":1796013110994708,"ev":"killRecordedGroup","args":{"group":31456,"started":1796013108,"tracked":[{"pid":31463,"started":1796013108},{"pid":31467,"started":1796013108}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n017/work","identity":{"device":"<device>","inode":"1366150570"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n017/scratch","device":"<device>","inode":"1366150571"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n018
+
+`runs/fx1501M2n018/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:32:01.892Z","t_us":1796013121892575,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n018","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n018/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n018/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n018/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n018/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n018/fresh.jsonl`, after the kill -9 at 2026-11-30T04:32:04.008046Z:
+
+```
+{"at":"2026-11-30T04:32:04.095Z","t_us":1796013124095678,"ev":"killRecordedGroup","args":{"group":31585,"started":1796013121,"tracked":[{"pid":31593,"started":1796013121},{"pid":31597,"started":1796013121}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n018/work","identity":{"device":"<device>","inode":"1366150586"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n018/scratch","device":"<device>","inode":"1366150587"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n019
+
+`runs/fx1501M2n019/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:32:14.988Z","t_us":1796013134988510,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n019","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n019/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n019/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n019/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n019/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n019/fresh.jsonl`, after the kill -9 at 2026-11-30T04:32:17.086387Z:
+
+```
+{"at":"2026-11-30T04:32:17.178Z","t_us":1796013137178046,"ev":"killRecordedGroup","args":{"group":31712,"started":1796013134,"tracked":[{"pid":31719,"started":1796013134},{"pid":31723,"started":1796013135}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n019/work","identity":{"device":"<device>","inode":"1366150601"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n019/scratch","device":"<device>","inode":"1366150602"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n020
+
+`runs/fx1501M2n020/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:32:28.108Z","t_us":1796013148108247,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n020","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n020/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n020/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n020/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n020/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n020/fresh.jsonl`, after the kill -9 at 2026-11-30T04:32:30.226558Z:
+
+```
+{"at":"2026-11-30T04:32:30.312Z","t_us":1796013150312940,"ev":"killRecordedGroup","args":{"group":32088,"started":1796013148,"tracked":[{"pid":32095,"started":1796013148},{"pid":32099,"started":1796013148}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n020/work","identity":{"device":"<device>","inode":"1366150632"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n020/scratch","device":"<device>","inode":"1366150633"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n021
+
+`runs/fx1501M2n021/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:32:41.238Z","t_us":1796013161238859,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n021","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n021/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n021/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n021/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n021/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n021/fresh.jsonl`, after the kill -9 at 2026-11-30T04:32:43.350797Z:
+
+```
+{"at":"2026-11-30T04:32:43.438Z","t_us":1796013163438578,"ev":"killRecordedGroup","args":{"group":32221,"started":1796013161,"tracked":[{"pid":32228,"started":1796013161},{"pid":32232,"started":1796013161}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n021/work","identity":{"device":"<device>","inode":"1366150650"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n021/scratch","device":"<device>","inode":"1366150651"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n022
+
+`runs/fx1501M2n022/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:32:54.325Z","t_us":1796013174325152,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n022","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n022/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n022/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n022/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n022/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n022/fresh.jsonl`, after the kill -9 at 2026-11-30T04:32:56.431593Z:
+
+```
+{"at":"2026-11-30T04:32:56.516Z","t_us":1796013176516715,"ev":"killRecordedGroup","args":{"group":32366,"started":1796013174,"tracked":[{"pid":32373,"started":1796013174},{"pid":32377,"started":1796013174}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n022/work","identity":{"device":"<device>","inode":"1366150670"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n022/scratch","device":"<device>","inode":"1366150671"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n023
+
+`runs/fx1501M2n023/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:33:07.393Z","t_us":1796013187393838,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n023","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n023/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n023/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n023/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n023/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n023/fresh.jsonl`, after the kill -9 at 2026-11-30T04:33:09.492005Z:
+
+```
+{"at":"2026-11-30T04:33:09.584Z","t_us":1796013189584356,"ev":"killRecordedGroup","args":{"group":34641,"started":1796013187,"tracked":[{"pid":34650,"started":1796013187},{"pid":34655,"started":1796013187}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n023/work","identity":{"device":"<device>","inode":"1366150780"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n023/scratch","device":"<device>","inode":"1366150781"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n024
+
+`runs/fx1501M2n024/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:33:20.512Z","t_us":1796013200512534,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n024","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n024/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n024/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n024/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n024/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n024/fresh.jsonl`, after the kill -9 at 2026-11-30T04:33:22.627842Z:
+
+```
+{"at":"2026-11-30T04:33:22.715Z","t_us":1796013202715902,"ev":"killRecordedGroup","args":{"group":36560,"started":1796013200,"tracked":[{"pid":36570,"started":1796013200},{"pid":36577,"started":1796013200}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n024/work","identity":{"device":"<device>","inode":"1366150868"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n024/scratch","device":"<device>","inode":"1366150869"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n025
+
+`runs/fx1501M2n025/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:33:33.606Z","t_us":1796013213606919,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n025","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n025/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n025/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n025/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n025/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n025/fresh.jsonl`, after the kill -9 at 2026-11-30T04:33:35.707017Z:
+
+```
+{"at":"2026-11-30T04:33:35.800Z","t_us":1796013215800214,"ev":"killRecordedGroup","args":{"group":37478,"started":1796013213,"tracked":[{"pid":37485,"started":1796013213},{"pid":37489,"started":1796013213}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n025/work","identity":{"device":"<device>","inode":"1366150914"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n025/scratch","device":"<device>","inode":"1366150915"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n026
+
+`runs/fx1501M2n026/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:33:46.700Z","t_us":1796013226700857,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n026","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n026/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n026/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n026/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n026/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n026/fresh.jsonl`, after the kill -9 at 2026-11-30T04:33:48.813452Z:
+
+```
+{"at":"2026-11-30T04:33:48.899Z","t_us":1796013228899753,"ev":"killRecordedGroup","args":{"group":38069,"started":1796013226,"tracked":[{"pid":38076,"started":1796013226},{"pid":38080,"started":1796013226}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n026/work","identity":{"device":"<device>","inode":"1366150952"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n026/scratch","device":"<device>","inode":"1366150953"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n027
+
+`runs/fx1501M2n027/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:33:59.803Z","t_us":1796013239803344,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n027","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n027/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n027/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n027/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n027/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n027/fresh.jsonl`, after the kill -9 at 2026-11-30T04:34:01.903585Z:
+
+```
+{"at":"2026-11-30T04:34:01.992Z","t_us":1796013241992830,"ev":"killRecordedGroup","args":{"group":41488,"started":1796013239,"tracked":[{"pid":41498,"started":1796013239},{"pid":41505,"started":1796013239}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n027/work","identity":{"device":"<device>","inode":"1366151092"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n027/scratch","device":"<device>","inode":"1366151093"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n028
+
+`runs/fx1501M2n028/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:34:12.911Z","t_us":1796013252911469,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n028","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n028/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n028/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n028/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n028/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n028/fresh.jsonl`, after the kill -9 at 2026-11-30T04:34:15.021650Z:
+
+```
+{"at":"2026-11-30T04:34:15.108Z","t_us":1796013255108769,"ev":"killRecordedGroup","args":{"group":42197,"started":1796013252,"tracked":[{"pid":42204,"started":1796013252},{"pid":42208,"started":1796013252}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n028/work","identity":{"device":"<device>","inode":"1366151152"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n028/scratch","device":"<device>","inode":"1366151153"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n029
+
+`runs/fx1501M2n029/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:34:26.025Z","t_us":1796013266025908,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n029","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n029/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n029/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n029/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n029/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n029/fresh.jsonl`, after the kill -9 at 2026-11-30T04:34:28.139031Z:
+
+```
+{"at":"2026-11-30T04:34:28.226Z","t_us":1796013268226451,"ev":"killRecordedGroup","args":{"group":42452,"started":1796013266,"tracked":[{"pid":42459,"started":1796013266},{"pid":42463,"started":1796013266}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n029/work","identity":{"device":"<device>","inode":"1366151175"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n029/scratch","device":"<device>","inode":"1366151176"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501M2n030
+
+`runs/fx1501M2n030/sup.jsonl`:
+
+```
+{"at":"2026-11-30T04:34:39.132Z","t_us":1796013279132821,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M2n030","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M2n030/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n030/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n030/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n030/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501M2n030/fresh.jsonl`, after the kill -9 at 2026-11-30T04:34:41.246689Z:
+
+```
+{"at":"2026-11-30T04:34:41.332Z","t_us":1796013281332738,"ev":"killRecordedGroup","args":{"group":42591,"started":1796013279,"tracked":[{"pid":42598,"started":1796013279},{"pid":42602,"started":1796013279}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n030/work","identity":{"device":"<device>","inode":"1366151294"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n030/scratch","device":"<device>","inode":"1366151295"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK1n001
+
+`runs/fx1501MK1n001/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:34:13.107Z","t_us":1796016853107826,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n001","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n001/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n001/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n001/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n001/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n002
+
+`runs/fx1501MK1n002/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:34:29.905Z","t_us":1796016869905624,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n002","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n002/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n002/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n002/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n002/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n003
+
+`runs/fx1501MK1n003/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:34:46.644Z","t_us":1796016886644396,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n003","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n003/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n003/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n003/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n003/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n004
+
+`runs/fx1501MK1n004/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:35:03.397Z","t_us":1796016903397993,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n004","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n004/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n004/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n004/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n004/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n005
+
+`runs/fx1501MK1n005/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:35:20.128Z","t_us":1796016920128730,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n005","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n005/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n005/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n005/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n005/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n006
+
+`runs/fx1501MK1n006/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:35:36.866Z","t_us":1796016936866511,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n006","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n006/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n006/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n006/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n006/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n007
+
+`runs/fx1501MK1n007/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:35:53.588Z","t_us":1796016953588559,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n007","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n007/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n007/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n007/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n007/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n008
+
+`runs/fx1501MK1n008/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:36:10.328Z","t_us":1796016970328482,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n008","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n008/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n008/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n008/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n008/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n009
+
+`runs/fx1501MK1n009/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:36:27.061Z","t_us":1796016987061523,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n009","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n009/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n009/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n009/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n009/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n010
+
+`runs/fx1501MK1n010/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:36:43.801Z","t_us":1796017003801741,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n010","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n010/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n010/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n010/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n010/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n011
+
+`runs/fx1501MK1n011/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:37:00.525Z","t_us":1796017020525025,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n011","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n011/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n011/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n011/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n011/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n012
+
+`runs/fx1501MK1n012/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:37:17.278Z","t_us":1796017037278376,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n012","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n012/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n012/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n012/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n012/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n013
+
+`runs/fx1501MK1n013/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:37:33.989Z","t_us":1796017053989234,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n013","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n013/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n013/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n013/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n013/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n014
+
+`runs/fx1501MK1n014/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:37:50.743Z","t_us":1796017070743084,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n014","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n014/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n014/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n014/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n014/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n015
+
+`runs/fx1501MK1n015/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:38:07.467Z","t_us":1796017087467825,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n015","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n015/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n015/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n015/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n015/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n016
+
+`runs/fx1501MK1n016/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:38:24.201Z","t_us":1796017104201722,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n016","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n016/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n016/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n016/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n016/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n017
+
+`runs/fx1501MK1n017/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:38:40.939Z","t_us":1796017120939408,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n017","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n017/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n017/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n017/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n017/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n018
+
+`runs/fx1501MK1n018/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:38:57.687Z","t_us":1796017137687299,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n018","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n018/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n018/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n018/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n018/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n019
+
+`runs/fx1501MK1n019/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:39:14.420Z","t_us":1796017154420376,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n019","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n019/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n019/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n019/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n019/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n020
+
+`runs/fx1501MK1n020/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:39:31.153Z","t_us":1796017171153744,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n020","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n020/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n020/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n020/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n020/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n021
+
+`runs/fx1501MK1n021/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:39:47.897Z","t_us":1796017187897645,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n021","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n021/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n021/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n021/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n021/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n022
+
+`runs/fx1501MK1n022/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:40:04.633Z","t_us":1796017204633026,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n022","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n022/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n022/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n022/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n022/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n023
+
+`runs/fx1501MK1n023/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:40:21.371Z","t_us":1796017221371430,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n023","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n023/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n023/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n023/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n023/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n024
+
+`runs/fx1501MK1n024/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:40:38.112Z","t_us":1796017238112996,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n024","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n024/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n024/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n024/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n024/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n025
+
+`runs/fx1501MK1n025/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:40:54.861Z","t_us":1796017254861992,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n025","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n025/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n025/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n025/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n025/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n026
+
+`runs/fx1501MK1n026/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:41:11.589Z","t_us":1796017271589362,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n026","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n026/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n026/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n026/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n026/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n027
+
+`runs/fx1501MK1n027/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:41:28.333Z","t_us":1796017288333562,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n027","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n027/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n027/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n027/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n027/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n028
+
+`runs/fx1501MK1n028/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:41:45.083Z","t_us":1796017305083366,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n028","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n028/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n028/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n028/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n028/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n029
+
+`runs/fx1501MK1n029/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:42:01.831Z","t_us":1796017321831011,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n029","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n029/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n029/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n029/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n029/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK1n030
+
+`runs/fx1501MK1n030/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:42:18.585Z","t_us":1796017338585943,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK1n030","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK1n030/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n030/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n030/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK1n030/scratch","onTracked":"<function onTracked>"}}
+```
+
+## fx1501MK2n001
+
+`runs/fx1501MK2n001/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:42:35.512Z","t_us":1796017355512936,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n001","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n001/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n001/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n001/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n001/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n001/fresh.jsonl`, after the kill -9 at 2026-11-30T05:42:37.644660Z:
+
+```
+{"at":"2026-11-30T05:42:37.729Z","t_us":1796017357729834,"ev":"killRecordedGroup","args":{"group":75571,"started":1796017355,"tracked":[{"pid":75579,"started":1796017355},{"pid":75584,"started":1796017355}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n001/work","identity":{"device":"<device>","inode":"1366158209"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n001/scratch","device":"<device>","inode":"1366158210"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n002
+
+`runs/fx1501MK2n002/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:42:48.456Z","t_us":1796017368456601,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n002","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n002/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n002/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n002/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n002/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n002/fresh.jsonl`, after the kill -9 at 2026-11-30T05:42:50.598175Z:
+
+```
+{"at":"2026-11-30T05:42:50.683Z","t_us":1796017370683338,"ev":"killRecordedGroup","args":{"group":75680,"started":1796017368,"tracked":[{"pid":75689,"started":1796017368},{"pid":75693,"started":1796017368}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n002/work","identity":{"device":"<device>","inode":"1366158238"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n002/scratch","device":"<device>","inode":"1366158239"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n003
+
+`runs/fx1501MK2n003/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:43:01.392Z","t_us":1796017381392789,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n003","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n003/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n003/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n003/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n003/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n003/fresh.jsonl`, after the kill -9 at 2026-11-30T05:43:03.521306Z:
+
+```
+{"at":"2026-11-30T05:43:03.606Z","t_us":1796017383606455,"ev":"killRecordedGroup","args":{"group":75817,"started":1796017381,"tracked":[{"pid":75826,"started":1796017381},{"pid":75830,"started":1796017381}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n003/work","identity":{"device":"<device>","inode":"1366158259"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n003/scratch","device":"<device>","inode":"1366158260"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n004
+
+`runs/fx1501MK2n004/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:43:14.280Z","t_us":1796017394280856,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n004","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n004/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n004/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n004/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n004/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n004/fresh.jsonl`, after the kill -9 at 2026-11-30T05:43:16.410328Z:
+
+```
+{"at":"2026-11-30T05:43:16.501Z","t_us":1796017396501663,"ev":"killRecordedGroup","args":{"group":75910,"started":1796017394,"tracked":[{"pid":75918,"started":1796017394},{"pid":75923,"started":1796017394}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n004/work","identity":{"device":"<device>","inode":"1366158279"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n004/scratch","device":"<device>","inode":"1366158280"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n005
+
+`runs/fx1501MK2n005/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:43:27.197Z","t_us":1796017407197792,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n005","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n005/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n005/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n005/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n005/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n005/fresh.jsonl`, after the kill -9 at 2026-11-30T05:43:29.333943Z:
+
+```
+{"at":"2026-11-30T05:43:29.419Z","t_us":1796017409419817,"ev":"killRecordedGroup","args":{"group":75996,"started":1796017407,"tracked":[{"pid":76004,"started":1796017407},{"pid":76009,"started":1796017407}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n005/work","identity":{"device":"<device>","inode":"1366158295"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n005/scratch","device":"<device>","inode":"1366158296"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n006
+
+`runs/fx1501MK2n006/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:43:40.110Z","t_us":1796017420110775,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n006","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n006/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n006/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n006/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n006/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n006/fresh.jsonl`, after the kill -9 at 2026-11-30T05:43:42.243094Z:
+
+```
+{"at":"2026-11-30T05:43:42.328Z","t_us":1796017422328899,"ev":"killRecordedGroup","args":{"group":76100,"started":1796017420,"tracked":[{"pid":76109,"started":1796017420},{"pid":76113,"started":1796017420}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n006/work","identity":{"device":"<device>","inode":"1366158311"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n006/scratch","device":"<device>","inode":"1366158312"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n007
+
+`runs/fx1501MK2n007/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:43:53.016Z","t_us":1796017433016060,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n007","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n007/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n007/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n007/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n007/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n007/fresh.jsonl`, after the kill -9 at 2026-11-30T05:43:55.150056Z:
+
+```
+{"at":"2026-11-30T05:43:55.235Z","t_us":1796017435235186,"ev":"killRecordedGroup","args":{"group":76187,"started":1796017433,"tracked":[{"pid":76195,"started":1796017433},{"pid":76200,"started":1796017433}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n007/work","identity":{"device":"<device>","inode":"1366158327"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n007/scratch","device":"<device>","inode":"1366158328"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n008
+
+`runs/fx1501MK2n008/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:44:05.939Z","t_us":1796017445939732,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n008","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n008/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n008/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n008/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n008/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n008/fresh.jsonl`, after the kill -9 at 2026-11-30T05:44:08.079485Z:
+
+```
+{"at":"2026-11-30T05:44:08.164Z","t_us":1796017448164617,"ev":"killRecordedGroup","args":{"group":76285,"started":1796017445,"tracked":[{"pid":76293,"started":1796017445},{"pid":76298,"started":1796017445}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n008/work","identity":{"device":"<device>","inode":"1366158342"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n008/scratch","device":"<device>","inode":"1366158343"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n009
+
+`runs/fx1501MK2n009/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:44:18.839Z","t_us":1796017458839322,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n009","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n009/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n009/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n009/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n009/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n009/fresh.jsonl`, after the kill -9 at 2026-11-30T05:44:20.971533Z:
+
+```
+{"at":"2026-11-30T05:44:21.056Z","t_us":1796017461056998,"ev":"killRecordedGroup","args":{"group":76378,"started":1796017458,"tracked":[{"pid":76386,"started":1796017458},{"pid":76391,"started":1796017458}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n009/work","identity":{"device":"<device>","inode":"1366158357"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n009/scratch","device":"<device>","inode":"1366158358"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n010
+
+`runs/fx1501MK2n010/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:44:31.752Z","t_us":1796017471752578,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n010","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n010/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n010/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n010/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n010/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n010/fresh.jsonl`, after the kill -9 at 2026-11-30T05:44:33.890573Z:
+
+```
+{"at":"2026-11-30T05:44:33.975Z","t_us":1796017473975809,"ev":"killRecordedGroup","args":{"group":76473,"started":1796017471,"tracked":[{"pid":76481,"started":1796017471},{"pid":76486,"started":1796017471}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n010/work","identity":{"device":"<device>","inode":"1366158372"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n010/scratch","device":"<device>","inode":"1366158373"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n011
+
+`runs/fx1501MK2n011/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:44:44.657Z","t_us":1796017484657457,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n011","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n011/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n011/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n011/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n011/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n011/fresh.jsonl`, after the kill -9 at 2026-11-30T05:44:46.780599Z:
+
+```
+{"at":"2026-11-30T05:44:46.864Z","t_us":1796017486864812,"ev":"killRecordedGroup","args":{"group":76569,"started":1796017484,"tracked":[{"pid":76578,"started":1796017484},{"pid":76582,"started":1796017484}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n011/work","identity":{"device":"<device>","inode":"1366158493"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n011/scratch","device":"<device>","inode":"1366158494"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n012
+
+`runs/fx1501MK2n012/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:44:57.550Z","t_us":1796017497550333,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n012","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n012/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n012/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n012/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n012/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n012/fresh.jsonl`, after the kill -9 at 2026-11-30T05:44:59.683698Z:
+
+```
+{"at":"2026-11-30T05:44:59.768Z","t_us":1796017499768445,"ev":"killRecordedGroup","args":{"group":76660,"started":1796017497,"tracked":[{"pid":76668,"started":1796017497},{"pid":76673,"started":1796017497}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n012/work","identity":{"device":"<device>","inode":"1366158518"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n012/scratch","device":"<device>","inode":"1366158519"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n013
+
+`runs/fx1501MK2n013/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:45:10.450Z","t_us":1796017510450540,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n013","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n013/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n013/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n013/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n013/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n013/fresh.jsonl`, after the kill -9 at 2026-11-30T05:45:12.580863Z:
+
+```
+{"at":"2026-11-30T05:45:12.665Z","t_us":1796017512665486,"ev":"killRecordedGroup","args":{"group":76767,"started":1796017510,"tracked":[{"pid":76775,"started":1796017510},{"pid":76780,"started":1796017510}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n013/work","identity":{"device":"<device>","inode":"1366158542"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n013/scratch","device":"<device>","inode":"1366158543"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n014
+
+`runs/fx1501MK2n014/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:45:23.367Z","t_us":1796017523367154,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n014","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n014/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n014/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n014/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n014/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n014/fresh.jsonl`, after the kill -9 at 2026-11-30T05:45:25.492071Z:
+
+```
+{"at":"2026-11-30T05:45:25.577Z","t_us":1796017525577294,"ev":"killRecordedGroup","args":{"group":76861,"started":1796017523,"tracked":[{"pid":76869,"started":1796017523},{"pid":76874,"started":1796017523}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n014/work","identity":{"device":"<device>","inode":"1366158558"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n014/scratch","device":"<device>","inode":"1366158559"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n015
+
+`runs/fx1501MK2n015/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:45:36.241Z","t_us":1796017536241358,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n015","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n015/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n015/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n015/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n015/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n015/fresh.jsonl`, after the kill -9 at 2026-11-30T05:45:38.373899Z:
+
+```
+{"at":"2026-11-30T05:45:38.458Z","t_us":1796017538458543,"ev":"killRecordedGroup","args":{"group":76947,"started":1796017536,"tracked":[{"pid":76956,"started":1796017536},{"pid":76960,"started":1796017536}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n015/work","identity":{"device":"<device>","inode":"1366158580"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n015/scratch","device":"<device>","inode":"1366158581"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n016
+
+`runs/fx1501MK2n016/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:45:49.150Z","t_us":1796017549150846,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n016","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n016/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n016/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n016/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n016/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n016/fresh.jsonl`, after the kill -9 at 2026-11-30T05:45:51.285676Z:
+
+```
+{"at":"2026-11-30T05:45:51.369Z","t_us":1796017551369984,"ev":"killRecordedGroup","args":{"group":77048,"started":1796017549,"tracked":[{"pid":77057,"started":1796017549},{"pid":77061,"started":1796017549}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n016/work","identity":{"device":"<device>","inode":"1366158595"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n016/scratch","device":"<device>","inode":"1366158596"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n017
+
+`runs/fx1501MK2n017/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:46:02.054Z","t_us":1796017562054505,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n017","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n017/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n017/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n017/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n017/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n017/fresh.jsonl`, after the kill -9 at 2026-11-30T05:46:04.195592Z:
+
+```
+{"at":"2026-11-30T05:46:04.281Z","t_us":1796017564281181,"ev":"killRecordedGroup","args":{"group":77153,"started":1796017562,"tracked":[{"pid":77161,"started":1796017562},{"pid":77166,"started":1796017562}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n017/work","identity":{"device":"<device>","inode":"1366158609"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n017/scratch","device":"<device>","inode":"1366158610"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n018
+
+`runs/fx1501MK2n018/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:46:14.981Z","t_us":1796017574981945,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n018","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n018/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n018/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n018/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n018/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n018/fresh.jsonl`, after the kill -9 at 2026-11-30T05:46:17.116771Z:
+
+```
+{"at":"2026-11-30T05:46:17.202Z","t_us":1796017577202641,"ev":"killRecordedGroup","args":{"group":77236,"started":1796017574,"tracked":[{"pid":77244,"started":1796017574},{"pid":77249,"started":1796017574}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n018/work","identity":{"device":"<device>","inode":"1366158625"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n018/scratch","device":"<device>","inode":"1366158626"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n019
+
+`runs/fx1501MK2n019/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:46:27.883Z","t_us":1796017587883022,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n019","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n019/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n019/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n019/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n019/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n019/fresh.jsonl`, after the kill -9 at 2026-11-30T05:46:30.019410Z:
+
+```
+{"at":"2026-11-30T05:46:30.105Z","t_us":1796017590105061,"ev":"killRecordedGroup","args":{"group":77332,"started":1796017587,"tracked":[{"pid":77341,"started":1796017587},{"pid":77345,"started":1796017587}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n019/work","identity":{"device":"<device>","inode":"1366158639"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n019/scratch","device":"<device>","inode":"1366158640"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n020
+
+`runs/fx1501MK2n020/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:46:40.775Z","t_us":1796017600775752,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n020","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n020/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n020/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n020/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n020/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n020/fresh.jsonl`, after the kill -9 at 2026-11-30T05:46:42.906834Z:
+
+```
+{"at":"2026-11-30T05:46:42.992Z","t_us":1796017602992801,"ev":"killRecordedGroup","args":{"group":77431,"started":1796017600,"tracked":[{"pid":77439,"started":1796017600},{"pid":77444,"started":1796017600}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n020/work","identity":{"device":"<device>","inode":"1366158654"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n020/scratch","device":"<device>","inode":"1366158655"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n021
+
+`runs/fx1501MK2n021/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:46:53.685Z","t_us":1796017613685095,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n021","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n021/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n021/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n021/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n021/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n021/fresh.jsonl`, after the kill -9 at 2026-11-30T05:46:55.815361Z:
+
+```
+{"at":"2026-11-30T05:46:55.899Z","t_us":1796017615899744,"ev":"killRecordedGroup","args":{"group":77523,"started":1796017613,"tracked":[{"pid":77531,"started":1796017613},{"pid":77536,"started":1796017613}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n021/work","identity":{"device":"<device>","inode":"1366158673"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n021/scratch","device":"<device>","inode":"1366158674"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n022
+
+`runs/fx1501MK2n022/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:47:06.593Z","t_us":1796017626593732,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n022","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n022/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n022/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n022/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n022/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n022/fresh.jsonl`, after the kill -9 at 2026-11-30T05:47:08.727247Z:
+
+```
+{"at":"2026-11-30T05:47:08.812Z","t_us":1796017628812099,"ev":"killRecordedGroup","args":{"group":77626,"started":1796017626,"tracked":[{"pid":77635,"started":1796017626},{"pid":77639,"started":1796017626}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n022/work","identity":{"device":"<device>","inode":"1366158694"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n022/scratch","device":"<device>","inode":"1366158695"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n023
+
+`runs/fx1501MK2n023/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:47:19.503Z","t_us":1796017639503767,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n023","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n023/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n023/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n023/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n023/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n023/fresh.jsonl`, after the kill -9 at 2026-11-30T05:47:21.639926Z:
+
+```
+{"at":"2026-11-30T05:47:21.725Z","t_us":1796017641725911,"ev":"killRecordedGroup","args":{"group":77711,"started":1796017639,"tracked":[{"pid":77720,"started":1796017639},{"pid":77724,"started":1796017639}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n023/work","identity":{"device":"<device>","inode":"1366158713"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n023/scratch","device":"<device>","inode":"1366158714"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n024
+
+`runs/fx1501MK2n024/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:47:32.415Z","t_us":1796017652415073,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n024","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n024/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n024/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n024/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n024/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n024/fresh.jsonl`, after the kill -9 at 2026-11-30T05:47:34.529761Z:
+
+```
+{"at":"2026-11-30T05:47:34.614Z","t_us":1796017654614350,"ev":"killRecordedGroup","args":{"group":77805,"started":1796017652,"tracked":[{"pid":77816,"started":1796017652},{"pid":77821,"started":1796017652}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n024/work","identity":{"device":"<device>","inode":"1366158737"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n024/scratch","device":"<device>","inode":"1366158738"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n025
+
+`runs/fx1501MK2n025/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:47:45.327Z","t_us":1796017665327839,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n025","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n025/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n025/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n025/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n025/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n025/fresh.jsonl`, after the kill -9 at 2026-11-30T05:47:47.464390Z:
+
+```
+{"at":"2026-11-30T05:47:47.549Z","t_us":1796017667549036,"ev":"killRecordedGroup","args":{"group":77936,"started":1796017665,"tracked":[{"pid":77944,"started":1796017665},{"pid":77949,"started":1796017665}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n025/work","identity":{"device":"<device>","inode":"1366158756"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n025/scratch","device":"<device>","inode":"1366158757"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n026
+
+`runs/fx1501MK2n026/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:47:58.234Z","t_us":1796017678234089,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n026","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n026/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n026/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n026/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n026/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n026/fresh.jsonl`, after the kill -9 at 2026-11-30T05:48:00.372194Z:
+
+```
+{"at":"2026-11-30T05:48:00.456Z","t_us":1796017680456691,"ev":"killRecordedGroup","args":{"group":78018,"started":1796017678,"tracked":[{"pid":78027,"started":1796017678},{"pid":78031,"started":1796017678}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n026/work","identity":{"device":"<device>","inode":"1366158769"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n026/scratch","device":"<device>","inode":"1366158770"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n027
+
+`runs/fx1501MK2n027/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:48:11.164Z","t_us":1796017691164453,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n027","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n027/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n027/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n027/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n027/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n027/fresh.jsonl`, after the kill -9 at 2026-11-30T05:48:13.307779Z:
+
+```
+{"at":"2026-11-30T05:48:13.398Z","t_us":1796017693398122,"ev":"killRecordedGroup","args":{"group":78117,"started":1796017691,"tracked":[{"pid":78126,"started":1796017691},{"pid":78130,"started":1796017691}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n027/work","identity":{"device":"<device>","inode":"1366158786"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n027/scratch","device":"<device>","inode":"1366158787"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n028
+
+`runs/fx1501MK2n028/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:48:24.100Z","t_us":1796017704100355,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n028","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n028/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n028/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n028/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n028/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n028/fresh.jsonl`, after the kill -9 at 2026-11-30T05:48:26.234273Z:
+
+```
+{"at":"2026-11-30T05:48:26.319Z","t_us":1796017706319535,"ev":"killRecordedGroup","args":{"group":78216,"started":1796017704,"tracked":[{"pid":78224,"started":1796017704},{"pid":78229,"started":1796017704}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n028/work","identity":{"device":"<device>","inode":"1366158810"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n028/scratch","device":"<device>","inode":"1366158811"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n029
+
+`runs/fx1501MK2n029/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:48:37.006Z","t_us":1796017717006831,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n029","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n029/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n029/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n029/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n029/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n029/fresh.jsonl`, after the kill -9 at 2026-11-30T05:48:39.144707Z:
+
+```
+{"at":"2026-11-30T05:48:39.234Z","t_us":1796017719234331,"ev":"killRecordedGroup","args":{"group":78303,"started":1796017717,"tracked":[{"pid":78311,"started":1796017717},{"pid":78316,"started":1796017717}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n029/work","identity":{"device":"<device>","inode":"1366158836"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n029/scratch","device":"<device>","inode":"1366158837"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+
+## fx1501MK2n030
+
+`runs/fx1501MK2n030/sup.jsonl`:
+
+```
+{"at":"2026-11-30T05:48:49.948Z","t_us":1796017729948343,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501MK2n030","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501MK2n030/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n030/work","timeout":240000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n030/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n030/scratch","onTracked":"<function onTracked>"}}
+```
+
+`runs/fx1501MK2n030/fresh.jsonl`, after the kill -9 at 2026-11-30T05:48:52.083915Z:
+
+```
+{"at":"2026-11-30T05:48:52.174Z","t_us":1796017732174203,"ev":"killRecordedGroup","args":{"group":78404,"started":1796017729,"tracked":[{"pid":78412,"started":1796017729},{"pid":78417,"started":1796017729}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n030/work","identity":{"device":"<device>","inode":"1366158852"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501MK2n030/scratch","device":"<device>","inode":"1366158853"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+```
+

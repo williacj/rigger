@@ -40,6 +40,12 @@ function standardOutput(text) {
 const failuresIn = (failure) => (failure instanceof AggregateError ? failure.errors.flatMap(failuresIn) : [failure]);
 
 /**
+ * The reason of a loop-raised escalation L2 answered at a maker's settle, `answer`, on one line:
+ * Rigger raised it, so it names no acceptance item (`R-LOOP-20`, `R-LOOP-21`).
+ */
+const loopReason = (answer) => answer.reason.replaceAll('\n', ' ');
+
+/**
  * What a card's maker did, as the pull answered it for a card that reached its maker: `outcome`,
  * L1's, and `settled`, L2's settle of it, each as `Promise.allSettled` records it. Answers `said`,
  * the outcome as the card's line reads it, `review`, whether L2 moved the card to review, and
@@ -54,6 +60,7 @@ function makerOutcome({ outcome, settled: settle }) {
   }
   const { exit } = outcome.value;
   if (exit !== 0 || failure !== undefined) return { said: `its maker exited ${exit}`, review: false, failure };
+  if (settle.status === 'fulfilled' && settle.value?.action === 'escalate' && settle.value.raiser === 'loop') return { said: `Rigger escalated it as ${settle.value.category}: ${loopReason(settle.value)}`, review: false };
   if (settle.status === 'fulfilled' && settle.value?.action === 'escalate') return { said: `its maker raised ${settle.value.category} for acceptance item ${settle.value.item}`, review: false };
   if (settle.status === 'fulfilled') {
     const { line, open: [pull] } = settle.value;
@@ -253,12 +260,13 @@ async function claiming(verb, limit, opened, {
   // and why each judge it stopped naming was not dispatched, which L3 does not answer.
   const panels = new Map();
   /** L2's next action, recording refusals and judge wording while forwarding each attempt's outcomes. */
-  const decide = (card, outcomes, { attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing } = {}) => {
+  const decide = (card, outcomes, { attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) => {
     const next = nextAction(card, config.kinds, config.epicLabel, {
-      roles: config.roles, topic: worktreeTopic(config), provisioning: config.provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing,
+      roles: config.roles, topic: worktreeTopic(config), provisioning: config.provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing, judgeSettled, judgeDispatch,
     });
     if (next.action === 'refuse') refusals.push(next);
     if (next.action === 'judge') judging(card.number, next, judged ?? {}, directories ?? {});
+    if (next.action === 'escalate' && judgeDispatch !== undefined) panels.get(card.number).withheld.set(judgeDispatch.judge.role, `was not dispatched: ${next.reason}`);
     return next;
   };
   /**
@@ -284,7 +292,7 @@ async function claiming(verb, limit, opened, {
       panel.withheld.set(role, `was not dispatched, because ${which} could not be made: ${outcome.reason?.message}`);
     }
   };
-  const facts = (cards) => factsCall({ config, reads: cards.length === 1 ? cardReads(cards[0].number) : reads, decide })(cards);
+  const facts = (cards, options) => factsCall({ config, reads: cards.length === 1 ? cardReads(cards[0].number) : reads, decide })(cards, options);
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });
   // L3's read of the event record, handed down as the sink is: its events in order, none where no
@@ -307,7 +315,9 @@ async function claiming(verb, limit, opened, {
       const words = {
         move: `moved to ${each.to}`,
         return: `returned acceptance on pull request #${each.pull}`,
-        escalate: `escalated ${each.category}${each.item === undefined ? '' : ` for acceptance item ${each.item}`}`,
+        escalate: each.settled?.status === 'fulfilled' && each.settled.value?.action === 'escalate' && each.settled.value.raiser === 'loop'
+          ? `escalated ${each.category} by Rigger: ${loopReason(each.settled.value)}`
+          : `escalated ${each.category}${each.item === undefined ? '' : ` for acceptance item ${each.item}`}`,
         refuse: `refused: ${each.reason}`,
       };
       if (each.action === 'merge') return { ...each, ...mergeOutcome(each), judgesPassed: true, judgeLines: [] };
@@ -331,7 +341,7 @@ async function claiming(verb, limit, opened, {
     const carried = judges.map(({ role, outcome, failure }) => {
       if (outcome !== undefined) {
         const { said: what, passed } = judgeOutcome(outcome, panel.named.get(role)?.timeout);
-        return { text: line(role, what), passed };
+        return { text: line(role, `${what}${failure === undefined ? '' : `; ${failure.message}`}`), passed: passed && failure === undefined };
       }
       if (failure !== undefined) return { text: `rigger ${verb}: ${failure.message}`, passed: false };
       return { text: line(role, panel.withheld.get(role)), passed: false };

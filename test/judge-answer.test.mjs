@@ -13,6 +13,7 @@ import { parse } from 'acorn';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { judgeAnswer } from '../src/workflow/judges.mjs';
 import * as judgeModule from '../src/workflow/judges.mjs';
+import { spentRounds } from './judge-world.mjs';
 import { composeMarker } from '../src/workflow/marker.mjs';
 import { parseMarker } from '../src/workflow/marker.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
@@ -32,6 +33,9 @@ const EARLIER = '3333333333333333333333333333333333333333';
 const DIFF = 'diff --git a/src/verb.mjs b/src/verb.mjs\n+export const verb = 1;\n';
 /** The acceptance digest of `BODY`, from `shasum -a 256` over its two items, each followed by LF. */
 const DIGEST = 'e083e751931787e01f4710d2a5068c3a4eaaf329fa3d50ceaca815c71b5cf525';
+
+/** Expected whole merge-answer evidence, independent of the marker reader. */
+const mergeEvidence = (roles) => ({ digest: DIGEST, verdicts: roles.map((role) => ({ role, verdict: 'sound' })) });
 
 /** The kinds: `spec`, judged by three agent judges and the owner, and `decision`, by the owner alone. */
 const KINDS = {
@@ -109,7 +113,7 @@ const named = (next) => (next.judges ?? []).map((judge) => judge.role);
 const judge = (next, role) => next.judges.find((each) => each.role === role);
 
 // Each independently changed governing fact must select new judge work without unrelated facts doing so.
-// proves R-VERDICT-5, R-LOOP-8
+// proves R-VERDICT-5, R-LOOP-31
 test('a judge identity distinguishes its governing comment head acceptance provider and tier independently', () => {
   const governing = { ...verdict(HEAD, 'reviewer'), edited: true, id: 'IC_41' };
   const first = judge(answer(card({ comments: [governing] })), 'reviewer');
@@ -646,7 +650,7 @@ test('given a Review or Owner card whose pull request the forge holds as merged,
 });
 
 test('given every agent judge\'s marker sound at the head and digest, the gate admitting and the pull request mergeable, L2 answers merge for a Review card whose kind does not name the owner', () => {
-  assert.deepEqual(loopAnswer(loopCard({ comments: allSound() })), { action: 'merge', pull: 70, head: HEAD });
+  assert.deepEqual(loopAnswer(loopCard({ comments: allSound() })), { action: 'merge', pull: 70, head: HEAD, ...mergeEvidence(AGENTS) });
 });
 
 /** The effective rules requiring `context`, unpinned, as `readEffectiveRules` answers them. */
@@ -672,7 +676,7 @@ test('given every agent judge sound and a required check the facts hold no state
 test('L2 hands the gate rule the checks the base branch\'s effective rules require less rigger/gate: with rigger/gate required and failing and every agent judge sound, it answers merge', () => {
   const checks = { 'rigger/gate': { state: 'failed', creator: null }, ci: { state: 'passed', creator: null } };
 
-  assert.deepEqual(loopAnswer(loopCard({ comments: allSound(), rules: requiring('rigger/gate', 'ci'), checks })), { action: 'merge', pull: 70, head: HEAD });
+  assert.deepEqual(loopAnswer(loopCard({ comments: allSound(), rules: requiring('rigger/gate', 'ci'), checks })), { action: 'merge', pull: 70, head: HEAD, ...mergeEvidence(AGENTS) });
 });
 
 test('given every agent judge sound, the gate admitting and the forge reading the pull request\'s mergeability as unknown, L2 answers ignore for a Review card, naming the unknown mergeability', () => {
@@ -796,7 +800,7 @@ test('given one agent judge with no marker and the others sound, L2 dispatches t
   assert.deepEqual(named(next), ['engineer']);
 });
 
-// proves R-LOOP-8
+// proves R-LOOP-31
 test('given one agent judge\'s governing marker unreadable (m3), without its coverage line (m7), or edited (m11), the others sound, L2 dispatches that judge only and spends no round, a row each', () => {
   const variants = {
     m3: unreadableOf('engineer', 'm3'),
@@ -901,7 +905,7 @@ test('given a kind with no rounds declared, the bound is three: two rounds with 
   assert.deepEqual(loopAnswer(loopCard({ comments: [one, two, ...revisingNow()] })), { action: 'escalate', category: 'ambiguous', raiser: 'loop', destination: 'owner', pull: 70, head: HEAD, reason: '3 of 3 rounds spent.\nengineer (needs revision): Print the help on stderr.' });
 });
 
-// proves R-LOOP-8
+// proves R-LOOP-31
 test('L2 counts rounds as distinct head and digest pairs: two markers at one earlier pair count one round', () => {
   const pair = [movedTo(markerOf({ role: 'reviewer', ...RULING.m9 }), { head: EARLIER, at: 1 }), movedTo(markerOf({ role: 'engineer' }), { head: EARLIER, at: 2 })];
 
@@ -909,21 +913,21 @@ test('L2 counts rounds as distinct head and digest pairs: two markers at one ear
   assert.equal(loopAnswer(loopCard({ comments: [...pair, ...revisingNow()] })).action, 'continue');
 });
 
-// proves R-LOOP-8
+// proves R-LOOP-31
 test('a change of the acceptance digest at one head counts a second round', () => {
   const earlier = movedTo(markerOf({ role: 'reviewer', ...RULING.m9 }), { digest: OTHER_DIGEST, at: 1 });
 
   assert.deepEqual(loopAnswer(loopCard({ label: 'type:bounded', comments: [earlier, ...revisingNow()] })), { action: 'escalate', category: 'ambiguous', raiser: 'loop', destination: 'owner', pull: 70, head: HEAD, reason: '2 of 2 rounds spent.\nengineer (needs revision): Print the help on stderr.' });
 });
 
-// proves R-LOOP-8
+// proves R-LOOP-31
 test('a new head counts a new round, whether or not the pull request still holds the earlier head', () => {
   const earlier = movedTo(markerOf({ role: 'architect' }), { head: EARLIER, at: 1 });
 
   assert.deepEqual(loopAnswer(loopCard({ label: 'type:bounded', comments: [earlier, ...revisingNow()] })), { action: 'escalate', category: 'ambiguous', raiser: 'loop', destination: 'owner', pull: 70, head: HEAD, reason: '2 of 2 rounds spent.\nengineer (needs revision): Print the help on stderr.' });
 });
 
-// proves R-LOOP-8
+// proves R-LOOP-31
 test('under a bound of two rounds, an earlier pair holding only an unreadable marker, only an edited one, only a role the kind does not name, or only the owner\'s counts no round, a row each', () => {
   const pairs = {
     m3: movedTo(unreadableOf('reviewer', 'm3'), { head: EARLIER, at: 1 }),
@@ -984,7 +988,7 @@ test('given one agent judge ruling coverage insufficient and another needing rev
   assert.equal(returning(['m9', 'm1']).action, 'return');
 });
 
-// proves R-LOOP-8
+// proves R-LOOP-31
 test('given a coverage ruled insufficient and then a change to the acceptance digest, L2 dispatches every agent judge again', () => {
   const comments = markersFor(['m1', 'm8', 'm1']);
   const edited = { ...loopCard({ comments }), body: BODY.replace('exits 0', 'exits 1') };
@@ -1000,7 +1004,7 @@ const ownerCard = (owner = [], facts = {}) => loopCard({ label: 'type:spec', sta
 const ownerMarker = (ruling = {}) => markerOf({ role: 'owner', at: 9, ...ruling });
 
 test('given every agent judge and the owner sound, the gate admitting and the pull request mergeable, L2 answers merge for an Owner card', () => {
-  assert.deepEqual(loopAnswer(ownerCard([ownerMarker()])), { action: 'merge', pull: 70, head: HEAD });
+  assert.deepEqual(loopAnswer(ownerCard([ownerMarker()])), { action: 'merge', pull: 70, head: HEAD, ...mergeEvidence([...AGENTS, 'owner']) });
 });
 
 // proves R-LOOP-11
@@ -1083,7 +1087,7 @@ test('given every agent judge and the owner sound, L2 answers ignore for an Owne
   assert.match(failing.reason, /\bci\b.*failed/);
 });
 
-// proves R-WORK-19
+// proves R-WORK-55
 test('given an Owner card the forge holds no open or merged pull request for, more than one open, or its line of work alone, L2 escalates it naming what the forge holds, a row each', () => {
   const rows = [
     { facts: { open: [], branch: false }, names: /no pull request.*rigger-7/ },
@@ -1112,7 +1116,7 @@ test('given a Coding card with every agent judge sound and the forge reading its
   assert.deepEqual(loopAnswer(codingCard(allSound(), { mergeable: 'conflicting' })), { action: 'continue', pull: 70, head: HEAD, markers: [], comments: ['IC_1', 'IC_2', 'IC_3'] });
 });
 
-// proves R-WORK-19
+// proves R-WORK-55
 test('given a Coding card with one open pull request and no marker, every agent sound with the pull request mergeable, coverage ruled insufficient, or a critical marker, L2 refuses it as at the base, naming its line of work, a row each', () => {
   const rows = { none: [], m1: allSound(), m8: markersFor(['m1', 'm8', 'm1']), m10: markersFor(['m1', 'm10', 'm1']) };
   for (const [state, comments] of Object.entries(rows)) {
@@ -1240,11 +1244,11 @@ test('given a failed read of the merge base, which only a judge\'s evidence need
   const failed = { pull: failedRead('the fake repository holds no merge base for pull request #70') };
 
   assert.equal(loopAnswer(codingCard(markersFor(['m1', 'm9', 'm1']), failed)).action, 'continue');
-  assert.deepEqual(loopAnswer(loopCard({ comments: allSound(), ...failed })), { action: 'merge', pull: 70, head: HEAD });
-  assert.deepEqual(loopAnswer(ownerCard([ownerMarker()], failed)), { action: 'merge', pull: 70, head: HEAD });
+  assert.deepEqual(loopAnswer(loopCard({ comments: allSound(), ...failed })), { action: 'merge', pull: 70, head: HEAD, ...mergeEvidence(AGENTS) });
+  assert.deepEqual(loopAnswer(ownerCard([ownerMarker()], failed)), { action: 'merge', pull: 70, head: HEAD, ...mergeEvidence([...AGENTS, 'owner']) });
 });
 
-// proves R-LOOP-8, R-LOOP-9
+// proves R-LOOP-31, R-LOOP-9
 test('a marker valid against an earlier acceptance with an item fewer or an item more still spends its round, under a bound of two and under the default of three', () => {
   const earlierWith = (items, digest, at, head = HEAD) => movedTo(markerOf({ role: 'reviewer', items, ...RULING.m9 }), { head, digest, at });
   const added = earlierWith(['met'], OTHER_DIGEST, 1);
@@ -1308,7 +1312,7 @@ test('given every agent judge and the owner sound and a required check pending o
   }
 });
 
-// proves R-LOOP-8, R-LOOP-9
+// proves R-LOOP-31, R-LOOP-9
 test('an earlier marker whose comment holds item-like prose after its closed block still spends its round: at a changed digest, at a changed head, two at one pair counting one, under a bound of two and under the default of three', () => {
   const prose = (written) => ({ ...written, body: `${written.body}\nitem 1: ordinary text a person wrote after the block\nitem 9: more of it\n` });
   const earlier = (at, moved, ruling = RULING.m9) => prose(movedTo(markerOf({ role: 'reviewer', ...ruling }), { ...moved, at }));
@@ -1421,7 +1425,7 @@ test('the provider in a judge\'s role answer, in its marker instruction and hand
     }
     // Markers on the providers the instruction named are what the gate rule admits.
     const comments = panel.map(({ role, provider }, at) => markerOf({ role, provider, at: at + 1 }));
-    assert.deepEqual(panelAnswer(labelled(labels, { comments })), { action: 'merge', pull: 70, head: HEAD }, String(labels));
+    assert.deepEqual(panelAnswer(labelled(labels, { comments })), { action: 'merge', pull: 70, head: HEAD, ...mergeEvidence(['reviewer', 'architect']) }, String(labels));
   }
 });
 
@@ -1457,7 +1461,7 @@ test('a later marker on another provider displaces an earlier sound one on the r
   assert.deepEqual(providers(next), { reviewer: 'codex' });
 });
 
-// proves R-LOOP-8, R-GATE-9
+// proves R-LOOP-31, R-GATE-9
 test('under a bound of two rounds, an earlier pair holding only a marker on the wrong provider counts no round', () => {
   const now = [markerOf({ role: 'reviewer', provider: 'codex', at: 3, ...RULING.m9 }), markerOf({ role: 'architect', provider: 'claude', at: 4 })];
   const wrong = movedTo(markerOf({ role: 'reviewer', provider: 'claude', ...RULING.m9 }), { head: EARLIER, at: 1 });
@@ -1502,7 +1506,7 @@ test('given an Owner card with one agent marker on the wrong provider, L2 answer
   assert.deepEqual(providers(next), { reviewer: 'codex' });
 });
 
-// proves R-WORK-19, R-GATE-9
+// proves R-WORK-55, R-GATE-9
 test('a Coding card whose agent marker is on the wrong provider is refused as at the base, where on the right provider it continues', () => {
   assert.equal(panelAnswer(labelled([], { stage: 'coding', comments: panelSound('codex'), mergeable: 'conflicting' })).action, 'continue');
   const { next, events } = answeredUnchanged(labelled([], { stage: 'coding', comments: panelSound('claude'), mergeable: 'conflicting' }));
@@ -1522,9 +1526,9 @@ test('marker.read records the provider each governing marker names, null where i
 
 // proves R-GATE-9
 test('under a kind whose judges are objects, L2 reads each judge\'s role through judgeRole and hands the owner\'s answer, the merge decision and the gate rule the panel function\'s entries', () => {
-  assert.deepEqual(panelAnswer(labelled([], { comments: panelSound('codex') })), { action: 'merge', pull: 70, head: HEAD });
+  assert.deepEqual(panelAnswer(labelled([], { comments: panelSound('codex') })), { action: 'merge', pull: 70, head: HEAD, ...mergeEvidence(['reviewer', 'architect']) });
   assert.deepEqual(panelAnswer(labelled([], { label: 'type:spec', comments: panelSound('codex') })), { action: 'move', to: 'owner' });
-  assert.deepEqual(panelAnswer(panelOwnerCard([unnamed(markerOf({ role: 'owner', provider: 'codex', at: 9 }))])), { action: 'merge', pull: 70, head: HEAD });
+  assert.deepEqual(panelAnswer(panelOwnerCard([unnamed(markerOf({ role: 'owner', provider: 'codex', at: 9 }))])), { action: 'merge', pull: 70, head: HEAD, ...mergeEvidence(['reviewer', 'architect', 'owner']) });
   const failing = panelAnswer(labelled([], { comments: panelSound('codex'), rules: requiring('ci'), checks: { ci: { state: 'failed', creator: null } } }));
   assert.equal(failing.action, 'ignore', JSON.stringify(failing));
   assert.equal(failing.reason, 'ci: failed');
@@ -1594,4 +1598,215 @@ test('loop raiser on governing owner critical evidence', () => {
     action: 'escalate', category: 'critical', raiser: 'loop', destination: 'owner', pull: 70, head: HEAD,
     reason: 'owner (critical): Retain the failure evidence.',
   });
+});
+
+/** A settle at L2's public next-action boundary, using L1's documented result and forge comments. */
+function judgeSettle({ exit = 0, timedOut = false, comments = [], beforeComments = [], status = 'fulfilled', record = [], provider = 'claude' } = {}) {
+  const { sink, events } = sinkFor();
+  const given = card();
+  const selected = judge(answer(given, { roles: { ...ROLES, reviewer: { ...ROLES.reviewer, provider } } }), 'reviewer');
+  const outcome = status === 'fulfilled'
+    ? { ...exited(exit), value: { ...exited(exit).value, timedOut }, dispatch: 'd-settle' }
+    : { status: 'rejected', reason: status === 'record-refused'
+      ? Object.assign(new Error('the groups record could not be rewritten'), { code: 'RECORD_REFUSED', result: { ...exited(exit).value, timedOut } })
+      : Object.assign(new Error('executable missing'), { code: 'NOT_STARTED' }), dispatch: 'd-settle' };
+  const spent = (held) => spentRounds(held, { body: BODY, provider });
+  const before = spent(beforeComments);
+  const next = nextAction(given, KINDS, undefined, { sink, roles: { ...ROLES, reviewer: { ...ROLES.reviewer, provider } }, provisioning: PROVISIONING, judgeSettled: { judge: selected, outcome,
+    comments: Array.isArray(comments) ? read(comments) : comments, record: read(record) } });
+  return { next, events: events(), before, after: spent(Array.isArray(comments) ? comments : []) };
+}
+
+// A successful exit without a marker must not silently retry forever.
+// proves R-LOOP-25
+test('1437 A2: zero exit without a verdict records one failure and spends no round', () => {
+  const settled = judgeSettle();
+  assert.deepEqual(settled.events.filter(({ event }) => event === 'judge.failed').map(({ role, head, digest, outcome }) => ({ role, head, digest, outcome })), [
+    { role: 'reviewer', head: HEAD, digest: DIGEST, outcome: { exit: 0, timedOut: false } },
+  ], 'a zero exit without a verdict is one judge failure');
+  assert.equal(settled.after, settled.before);
+});
+
+// Exit code alone must not turn a readable verdict into a failure.
+// proves R-LOOP-25
+test('1437 A6: a readable verdict after either exit records no failure and counts only its distinct pair', () => {
+  for (const exit of [0, 7]) {
+    for (const held of [false, true]) {
+      const prior = held ? [markerOf({ role: 'reviewer' })] : [];
+      const written = markerOf({ role: 'reviewer', at: 9 });
+      const settled = judgeSettle({ exit, beforeComments: prior, comments: [...prior, written] });
+      assert.deepEqual(settled.events.filter(({ event }) => event === 'judge.failed'), [], 'a readable verdict is not an exit failure');
+      assert.equal(settled.after, settled.before + (held ? 0 : 1));
+      assert.equal(settled.events.filter(({ event, verdict }) => event === 'marker.read' && verdict === 'sound').length, 1);
+    }
+  }
+});
+
+// A readable verdict does not excuse the dispatch's timeout, and must follow its failure event.
+// proves R-LOOP-25
+test('1437 A5: timeout with a readable verdict records the failure before the marker and counts its pair once', () => {
+  for (const held of [false, true]) {
+    const prior = held ? [markerOf({ role: 'reviewer' })] : [];
+    const settled = judgeSettle({ exit: 137, timedOut: true, beforeComments: prior, comments: [...prior, markerOf({ role: 'reviewer', at: 9 })] });
+    assert.deepEqual(settled.events.map(({ event }) => event), ['judge.failed', 'marker.read'], 'timeout failure precedes the readable verdict');
+    assert.deepEqual(settled.events[0].outcome, { exit: 137, timedOut: true });
+    assert.equal(settled.events[0].role, 'reviewer');
+    assert.equal(settled.events[0].head, HEAD);
+    assert.equal(settled.events[0].digest, DIGEST);
+    assert.equal(settled.after, settled.before + (held ? 0 : 1));
+  }
+});
+
+// An unavailable forge is not evidence that the judge left no verdict, even after a timeout.
+// proves R-LOOP-25
+test('1437 A7: a failed marker read counts no failure or round', () => {
+  for (const timedOut of [false, true]) {
+    let settled;
+    assert.doesNotThrow(() => { settled = judgeSettle({ exit: 7, timedOut, comments: failedRead('gh unavailable') }); }, 'an unreadable forge does not classify the judge');
+    assert.deepEqual(settled.events, []);
+    assert.equal(settled.after, settled.before);
+  }
+});
+
+// Invalid, stale and wrong-provider comments cannot supply a readable verdict at the dispatched pair.
+// proves R-LOOP-25
+test('1437 A3 A4 A8 A10 A11: each remaining settled outcome records only the specified failure and rounds', async (t) => {
+  const cases = [
+    { row: 'A3', comments: [unreadableOf('reviewer', 'm7')], failure: true },
+    { row: 'A4', exit: 137, timedOut: true, failure: true },
+    { row: 'A8', status: 'rejected', failure: false },
+    ...[false, true].flatMap((held) => [HEAD, EARLIER].map((head) => {
+      const digest = head === HEAD ? OTHER_DIGEST : DIGEST;
+      const prior = held ? [markerOf({ role: 'reviewer', head, digest })] : [];
+      return { row: `A10 ${head === HEAD ? 'digest' : 'head'} ${held ? 'held' : 'new'}`, beforeComments: prior,
+        comments: [...prior, markerOf({ role: 'reviewer', head, digest, at: 9 })], failure: true, added: held ? 0 : 1 };
+    })),
+    { row: 'A11 edited', comments: [markerOf({ role: 'reviewer', edited: true })], failure: true },
+    { row: 'A11 provider', comments: [markerOf({ role: 'reviewer', provider: 'codex' })], failure: true },
+  ];
+  for (const given of cases) await t.test(given.row, () => {
+    const settled = judgeSettle(given);
+    assert.deepEqual(settled.events.filter(({ event }) => event === 'judge.failed').map(({ role, head, digest }) => ({ role, head, digest })),
+      given.failure ? [{ role: 'reviewer', head: HEAD, digest: DIGEST }] : [], `${given.row}: exactly the row's failure event`);
+    assert.equal(settled.after, settled.before + (given.added ?? 0), `${given.row}: only readable distinct marker pairs spend rounds`);
+  });
+});
+
+import { dispatched } from '../src/workflow/marker.mjs';
+
+const JUDGE_ID = 'd-01234567-89ab-cdef-0123-456789abcdef';
+const CODEX_LIMIT = 1048576;
+const codexRoles = { ...ROLES, reviewer: { ...ROLES.reviewer, provider: 'codex' } };
+
+/** L2's preparation request crosses nextAction just as the verb's decide wrapper forwards it. */
+function preparedPrompt(given, options = {}) {
+  const roles = options.roles ?? codexRoles;
+  const initial = answer(given, { roles });
+  const selected = judge(initial, options.role ?? 'reviewer');
+  return nextAction(given, KINDS, undefined, { roles, provisioning: PROVISIONING, sink: sinkFor().sink,
+    judgeDispatch: { judge: selected, id: JUDGE_ID } });
+}
+
+/** Independent size arithmetic: the full instruction/evidence prefix plus an ASCII diff pad. */
+function promptAt(bytes, { character = 'x', comments = [] } = {}) {
+  const header = 'diff --git a/src/verb.mjs b/src/verb.mjs\n+changed-line-1437 ';
+  const given = card({ comments, diff: read(header) });
+  const full = dispatched(judge(answer(given, { roles: codexRoles }), 'reviewer'), JUDGE_ID);
+  const prefix = full.instruction + full.evidence;
+  const count = bytes - Buffer.byteLength(prefix);
+  assert.ok(count >= 0);
+  given.forge.diff = read(header + character.repeat(count) + '');
+  return { given, full: prefix + character.repeat(count) };
+}
+
+// An input one byte over the limit must lose the lines, while keeping the evidence's work identity.
+// proves R-EVIDENCE-7
+test('1437 C2: L plus one bytes uses paths and explains why the changed lines were omitted', () => {
+  const { given, full } = promptAt(CODEX_LIMIT + 1, { comments: [verdict(EARLIER, 'architect')] });
+  assert.equal(Buffer.byteLength(full), CODEX_LIMIT + 1, 'independent full-prompt arithmetic includes the minted id');
+  const selected = judge(preparedPrompt(given), 'reviewer');
+  const prompt = selected.instruction + selected.evidence;
+  for (const line of given.forge.diff.value.split('\n').filter(Boolean)) assert.equal(prompt.includes(line), false, 'no line of the diff reaches the adapter');
+  for (const identity of ['src/verb.mjs', BASE, HEAD, EARLIER, 'Card #7', 'The verb prints its help.', 'The verb exits 0.']) assert.ok(selected.evidence.includes(identity), identity);
+  assert.match(selected.evidence, /changed lines.*omitted.*prompt.*exceeded.*provider.*limit/i);
+  assert.ok(Buffer.byteLength(prompt) <= CODEX_LIMIT);
+  assert.equal(selected.digest, createHash('sha256').update(selected.evidence, 'utf8').digest('hex'));
+});
+
+import { gitIn, repositoryAt } from './git-repository.mjs';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+
+// Real git supplies the path grammar, independently of L2's parser and its evidence builder.
+// proves R-EVIDENCE-7
+test('1437 C2 paths: git renames deletions binaries and quoted UTF-8 control characters all survive the fallback', () => {
+  const root = temporaryDirectory('rigger-prompt-paths-');
+  const repository = repositoryAt(join(root, 'repository'), { 'old name': 'preserved\n', gone: 'deleted\n', 'binary.bin': Buffer.from([0, 1]) });
+  renameSync(join(repository, 'old name'), join(repository, 'new name'));
+  rmSync(join(repository, 'gone'));
+  writeFileSync(join(repository, 'binary.bin'), Buffer.from([0, 2]));
+  const quoted = 'quoted\té\nname';
+  writeFileSync(join(repository, quoted), 'a quoted path\n');
+  writeFileSync(join(repository, 'large.txt'), 'x'.repeat(CODEX_LIMIT) + '\n');
+  gitIn(repository, 'add', '-A');
+  const result = spawnSync('git', ['diff', '--cached', '--find-renames'], { cwd: repository, env: gitEnvironment(), encoding: 'utf8', maxBuffer: 4 * CODEX_LIMIT });
+  assert.equal(result.status, 0, result.stderr);
+  const diff = result.stdout;
+  assert.match(diff, /rename from old name\nrename to new name/);
+  assert.match(diff, /Binary files/);
+  assert.match(diff, /deleted file mode/);
+  assert.ok(diff.includes('\\303\\251'), 'git actually quoted the UTF-8 name with octal bytes');
+  const selected = judge(preparedPrompt(card({ diff: read(diff) })), 'reviewer');
+  for (const path of ['old name', 'new name', 'gone', 'binary.bin', quoted, 'large.txt']) {
+    assert.ok(selected.evidence.includes(JSON.stringify(path)), `changed path ${JSON.stringify(path)} is handed to the judge`);
+  }
+  assert.equal(selected.evidence.includes('x'.repeat(100)), false);
+});
+
+// A character count can fit while UTF-8 bytes exceed the adapter's declared byte bound.
+// proves R-EVIDENCE-7
+test('1437 C3: a multibyte prompt within L characters still falls back when its UTF-8 bytes exceed L', () => {
+  const { given, full } = promptAt(CODEX_LIMIT - 1000, { character: 'é' });
+  assert.ok(full.length <= CODEX_LIMIT, 'the fixture fits when counted as characters');
+  assert.ok(Buffer.byteLength(full, 'utf8') > CODEX_LIMIT, 'the fixture exceeds L when counted as UTF-8 bytes');
+  const selected = judge(preparedPrompt(given), 'reviewer');
+  for (const line of given.forge.diff.value.split('\n')) assert.equal(selected.evidence.includes(line), false, 'no diff line survives the byte-based fallback');
+  assert.ok(selected.evidence.includes('src/verb.mjs'));
+});
+
+// Losing the diff cannot fix an oversized acceptance packet; a retry would be the same refusal.
+// proves R-EVIDENCE-8
+test('1437 C4: paths evidence still beyond L withholds the judge and names its role and byte limit', () => {
+  const given = { ...card(), title: 'oversized work identity ' + 'x'.repeat(CODEX_LIMIT) };
+  const next = preparedPrompt(given);
+  assert.equal(next.action, 'escalate', 'oversized paths evidence must not be dispatched');
+  assert.equal(next.category, 'ambiguous');
+  assert.equal(next.raiser, 'loop');
+  assert.equal(next.judges, undefined);
+  assert.ok(next.reason.includes('reviewer'));
+  assert.ok(next.reason.includes('1048576'));
+  assert.match(next.reason, /bytes/);
+});
+
+// A conservative byte bound does not promise provider acceptance below it; L1's refusal is still work failure.
+// proves R-LOOP-25
+test('1437 C6: a provider refusal within its declared limit records one judge failure', () => {
+  const selected = judge(preparedPrompt(card()), 'reviewer');
+  assert.equal(selected.provider, 'codex');
+  assert.ok(Buffer.byteLength(selected.instruction + selected.evidence, 'utf8') < CODEX_LIMIT);
+  const settled = judgeSettle({ provider: 'codex', exit: 1 });
+  const failures = settled.events.filter(({ event }) => event === 'judge.failed');
+  assert.equal(failures.length, 1, 'a refused within-limit prompt is a judge failure');
+  assert.deepEqual(failures[0].outcome, { exit: 1, timedOut: false });
+});
+
+// L1 retains the command result when its groups-file removal fails after the command ended.
+// proves R-LOOP-25
+test('1437 A1 result: a completed nonzero judge still fails when L1 also reports its groups record refusal', () => {
+  const settled = judgeSettle({ status: 'record-refused', exit: 7 });
+  const failures = settled.events.filter(({ event }) => event === 'judge.failed');
+  assert.equal(failures.length, 1, 'a retained L1 result is still a started, ended judge dispatch');
+  assert.deepEqual(failures[0].outcome, { exit: 7, timedOut: false });
 });

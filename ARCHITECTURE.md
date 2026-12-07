@@ -34,7 +34,7 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
 | **L0 Substrate** | How to talk to one external system: the forge (board, issues, PRs, CI through `gh`), git, the OS process model, each agent CLI. Retries, timeouts, containment mechanics, and which of its own git operations on one repository run one at a time. | Anything about cards or work. L0 does not know what a card is. | Each forge and git call's latency and outcome, process spawn and exit, survivors killed by name and command line | Engineer cards, within the L0 budget | `src/substrate/` |
 | **L1 Execution** | How to run one dispatch in one workspace: isolation, lifetime, result as exit code plus captured output. Making the workspace an attempt at a card runs in. | Whether to run it, or what the result means | Dispatch start, end, duration, exit, timeout, and the workspace each runs in. A workspace made or removed. | Engineer cards, within the L1 budget | `src/execution/` |
 | **L2 Workflow** | The next action for a card from its stage and observable facts, including which kind selects a ready card and the provider each role's dispatch runs on, and whether its acceptance passes the form check. Every change to a card's column; the review loop; the gate rule, and whether a card's pull request merges; escalation routing; whether a failure is the work's, or the environment's, card-local or `out`. Which provisioning steps a card runs, whether a step's failure stops its attempt, and whether a failed attempt is tried again. The card a clock trigger's due firing opens, and whether an earlier firing's card exists. | Which card is next; what good means | Card transitions with cause, verdicts, loop rounds, escalations by category, provisioning failures and attempts, by class | Spec rows, ratified by the owner | `src/workflow/` |
-| **L3 Scheduling** | Pull order by priority; concurrency; claims taken synchronously before any await; the repo lane, which runs the merges L2 decides one at a time. Admission, which is whether any card may be pulled; the hold that closes admission; the three trigger kinds, and when each clock trigger is armed and due. The halt on starts while the sink refuses an event, which is not the admission hold. When Rigger reads the forge again for a write it has not yet shown, and when it stops. | What a card requires or whether it passed | Triggers by kind and target, queue depth, in-flight count, wait, lock contention, throughput, admission holds and their reason, clock triggers' armings and each firing's outcome | Spec rows and config | `src/scheduling/` |
+| **L3 Scheduling** | Pull order by priority; concurrency; claims taken synchronously before any await; the repo lane, which runs the merges L2 decides one at a time. Admission, which is whether any card may be pulled; the hold that closes admission; the three trigger kinds, and when each clock trigger is armed and due. The halt on starts while the sink refuses an event, which is not the admission hold. The stop on a sign of an earlier dispatch's process, which is neither. When Rigger reads the forge again for a write it has not yet shown, and when it stops. | What a card requires or whether it passed | Triggers by kind and target, queue depth, in-flight count, wait, lock contention, throughput, admission holds and their reason, clock triggers' armings and each firing's outcome | Spec rows and config | `src/scheduling/` |
 | **L4 Quality** | What the work is and what good means: kinds of work, their maker and judge sets, and the providers those run on, roles, review procedure, provisioning steps, recorded decisions, which improvement roles run and which signals count | How Rigger runs, beyond the engine settings the extension points name | Nothing. L2 records what a role produced: findings by code and judge, rounds per kind of work, rework, later defect escape. L3 records each dispatch's role and tier, from which L5 derives the tier corrections tier accuracy counts ("Telemetry") | The owner, in the consumer's repository | The consumer's repository; Rigger ships templates under `templates/` |
 | **L5 Observation** | How every layer's events are recorded and which signals derive from them. Whether and when the stream is pushed to the data ref | Anything that acts on them. L5 records and derives, never decides | The report. Each push's outcome | Engineer cards | `src/observation/` |
 | **L6 Improvement** | What to propose, and to whom, from L5's signals. The object-level loop reorders L3's queue and re-tiers within L4. The meta-level loop proposes changes to any layer. | It changes no code, in any layer, ever | Proposals with target layer, and their outcome | Spec rows | `src/improvement/` |
@@ -55,7 +55,11 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    the verb unread. L2's notice function also
    gives L3 each rename a hold's closer is to take, and the number that rename attaches. A next
    action that dispatches a role carries what that dispatch is handed, which L2 composes. L1
-   delivers it unread, through L0's provider adapter. L3
+   delivers it unread, through L0's provider adapter. L0's provider adapter gives L2 one fact:
+   its CLI's prompt limit in UTF-8 bytes, or none. No other fact of the adapter reaches L2.
+   L3 gives L2 the card's events from the event record unread. L2 owns the judge failure count
+   in "Failure model". L1 gives L3 each sign of an earlier dispatch's process that stands, and L3
+   hands none of them to L2 ("Signs of an earlier dispatch's process"). L3
    gives L1 dispatches, and has L1 make the workspace each
    attempt at a card runs in. L1 gives L3 the tip of a card's line of work in that workspace once a
    continuing attempt's maker exits, and L3 hands it to L2 unread. L0's workspace adapter,
@@ -90,8 +94,8 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
 
    The gate script reaches only the read side. The gate's workflow, which is no layer, posts the
    gate's status. L4 gives the layers below it names, procedures and settings. If a layer needs to
-   know something from two layers down, the design is wrong; fix the boundary, do not reach through
-   it.
+   know something from two layers down, apart from the provider's prompt limit, the design is
+   wrong; fix the boundary, do not reach through it.
 3. **The meta loop may target the core, on conditions.** A proposal against L0 through L3 must
    cite the signal from that layer's own telemetry it would improve, must pass the budget check,
    and goes to the owner. A proposal against L4 goes to the owner. L6 changes no code itself, in
@@ -106,7 +110,7 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    - **L0.** The forge adapter, for every answer `gh` gives on any of its sides. The process
      adapter, for each command's exit code and output, and for its reads of the process table.
      The workspace adapter and the push side, for what git answers. `src/substrate/launchd.mjs`,
-     for the loaded job. Each provider adapter, for the agent file it reads and what its CLI
+     for the loaded job, and `src/substrate/systemd.mjs`, for the loaded unit. Each provider adapter, for the agent file it reads and what its CLI
      answers.
    - **L1.** `src/execution/groups.mjs`, for the record of process groups.
    - **L2.** Each module that parses text the forge holds: `marker.mjs`, `escalation.mjs`, the
@@ -115,7 +119,8 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    - **L5.** The sink, for each line of the stream it reads back.
    - **The config.** `consumerConfig`, the one import of the consumer's code. Its default export
      can be any value, so `consumerConfig` hands on a plain-data copy, read once. The validator
-     and every layer read only that copy.
+     and every layer read only that copy. The config pin's text enters at the same entry point,
+     through the one parser "Extension points" names for it.
    - **The CLI.** Each verb, for its arguments and, for `verdict`, its standard input. Each module
      that reads the environment, for the variables it reads.
 
@@ -206,6 +211,7 @@ workaround.
 | Extension point | Declared by the consumer as | Read by | v0 |
 |---|---|---|---|
 | **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first | L0 for the repository, the board and the board's owner. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. |
+| **Config pin** | Whether the config in force is the live one or the one at a pinned commit, as the file `rigger.pin.json` beside the config, in the form given below the table (`D38`) | The verbs, for the config they read. The gate script, for the default branch's config, and the `verdict` verb and this repository's `self-hosting` check through it. Every layer reads only the config in force, as the config's entry point hands it on | After v0. Absent by default, so the config is read live |
 | **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, in the form given below the table | L2 for which kind selects a card, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
 | **Roles** | A name, an agent file in the consumer's repository, a provider, a default model tier, the card labels that select another tier, the card labels that select another provider, and the time its dispatch may run | L2 selects the role a card needs and the tier its labels select. L2 selects the provider its labels select. L3 dispatches it. L1 runs it through L0's provider adapter | Yes |
 | **Where provider assets live** | Nothing. A role names its agent file by path, so the directory is whatever the provider reads: Claude Code reads `.claude/` and `.mcp.json`, and a second adapter reads its own. The tools and connectors a dispatched agent may use are among those assets. `init` forks each template where its provider looks for it | L0, through the provider adapter, from the directory the dispatch runs in | Fixed by the provider |
@@ -222,7 +228,7 @@ workaround.
 | | | — a role is the destination of critical or a recorded-decision change. | |
 | **Improvement roles** | Per loop: the role, its cadence (drain or clock), and the signals it reads | L6 | After v0 |
 | **Clock triggers** | Per trigger, a schedule, a card template or an internal job, and a catch-up policy. Beside the triggers, the board poll's interval, which `run` waits between two polls of the board while idle. Both in the form given below the table | L3 for the schedule, the catch-up policy, the internal job and the poll. L2 for the card template, its author included | Yes |
-| **Provider adapters** | A module implementing the adapter interface for one agent CLI. It turns an agent file, a tier and a prompt into the CLI's invocation in one directory. It names the one folder its CLI keeps for that directory outside the dispatch's directories, or none. It loads only the tools and connectors that directory declares | L0 | Claude Code shipped; Codex shipped in M4 |
+| **Provider adapters** | A module implementing the adapter interface for one agent CLI. It turns an agent file, a tier and a prompt into the CLI's invocation in one directory. It names the one folder its CLI keeps for that directory outside the dispatch's directories, or none. It declares its CLI's prompt limit in UTF-8 bytes, or none. It loads only the tools and connectors that directory declares | L0 for the invocation and folder; L2 for the prompt limit | Claude Code shipped; Codex shipped in M4 |
 | **Forge adapter** | A module implementing the board, issue, PR, and CI interface, with the forge assets `init` forks. The one asset is the gate workflow, and `init` reads its destination from `src/substrate/forge/assets.mjs` | L0, and `init` for each asset's destination | GitHub only; the interface exists so a second forge is an L0 change and nothing else |
 | **Deliverable** | Fixed in v0: a pull request merged behind the gate. Content scenarios still deliver by branch and PR. A publish adapter for non-git targets is a later L0 extension | L2 | Fixed |
 
@@ -356,16 +362,34 @@ at a stated board size.
 
 The fenced shape above holds exactly what the validator offers at every commit.
 
+The config pin is no part of that shape, because a key in the config cannot choose which config is
+read (`D38` rule 4). It is one file at the top level of the consumer's repository, beside
+`rigger.config.mjs`, and it reads `{ "config": "<full SHA>" }`. `D38` rules 1 to 3 hold what it
+means, where each reader reads it, and when a reader refuses.
+
+One function in `src/config/` parses the pin's text, and both of its readers import it:
+
+- `consumerConfig`, for the verbs. It reads the pin in the checkout the verb runs in. Where the pin
+  is present, it reads `rigger.config.mjs` at the pinned commit with git, through L0's process
+  adapter, and imports that text in the checkout's place.
+- The gate script's read of the default branch's config. It reads the pin at the commit the run
+  reads at its start, and the pinned config through L0's read side. It hands that text to
+  `consumerConfig` as it hands the live config today.
+
+`rigger doctor`'s config check names the config it validated: the live one, or the commit the pin
+names. `rigger init` writes no pin.
+
 A provider adapter is the one place Rigger holds a fact about its agent CLI. That covers how
 `doctor` asks whether the CLI is signed in and where `init` forks its templates. It also covers
 which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
-command line, standard input and environment. A variable the adapter sets holds a path under the
+command line, standard input and environment. The adapter also declares its CLI's prompt limit
+in UTF-8 bytes, or none. A variable the adapter sets holds a path under the
 dispatch's directory or its scratch directory, and is never one that L1 removes. L1 runs that
 command line as it runs a step's. The adapter also names, from the directory a dispatch runs in and
 the environment it runs under, the one folder its CLI keeps for that directory outside the
 dispatch's directories, or none. This document uses folder for that directory alone. The Codex
 adapter names none. The adapter passes the CLI no setting that widens what the
-consumer's own provider settings allow, with three exceptions:
+consumer's own provider settings allow, with four exceptions:
 
 - **A reached directory.** A directory a dispatch reaches is one Rigger gives the dispatch beside
   the directory it runs in, and today that is only a judge's `head`. For each such directory, the
@@ -378,6 +402,16 @@ consumer's own provider settings allow, with three exceptions:
   sweep of the scratch directory. It allows no command, and the consumer's deny rules still apply
   there.
 - **A maker's git directories.** For a maker's dispatch, an adapter whose CLI refuses writes to git metadata may let the agent write to the worktree's own git directory and to the `objects`, `refs` and `logs` of the common git directory, so that the maker can commit and push its line of work. It names neither the common git directory itself nor any other part of it. It allows no command, and the consumer's deny rules still apply there.
+- **A card's escalation note.** The Claude Code adapter allows each dispatch exactly one command:
+  `gh issue comment <card> --body-file .rigger-escalation.md`, for the dispatch's own card, as a
+  rule with no `:*`. It lets a role post the escalation note its instruction asks for
+  (`R-ESCALATE-27`). It is the only command an exception allows. It admits no other card,
+  repository, flag or file, and the consumer's deny rules still apply to it.
+
+The prompt measure and paths evidence live in L2 because L2 composes the prompt and computes
+its evidence digest. A provider limit depending on the directory, environment or an agent file
+carried on standard input would reverse that placement. Those are facts only L1 holds at dispatch.
+The measure would move to L1, which would report "too large" for L3 to hand L2 unread.
 
 A provisioning step's working directory is `cwd`, a relative path naming a directory under the
 card's workspace. Where it is absent the step runs in the workspace itself. A step's `timeout` is
@@ -416,8 +450,9 @@ policy says.
 
 A clock trigger is declared where the clock declaration's `triggers` names at least one trigger. A
 clock declaration holding a `poll` and no trigger declares none. With no clock trigger declared,
-`run` ends once the board drains, and launchd's relaunch is what reads the board again ("How `run`
-is supervised", below). While a clock trigger is declared, `run` stays up after the board drains
+`run` ends once the board drains, and the supervisor's next start is what reads the board again:
+launchd's relaunch on macOS, or the systemd unit's restart on Linux and WSL2 ("Supervising `run`",
+below). While a clock trigger is declared, `run` stays up after the board drains
 and fires each trigger as it comes due. Under `once`, no clock trigger arms or fires, and nothing
 in the two subsections below applies (M7-U2 Q12 on #1009).
 
@@ -430,7 +465,8 @@ clock trigger declared.
 **The board poll.** While no claim is held, `run` polls the board every `poll` milliseconds. A
 poll is Pull's own read, not a fourth trigger kind:
 
-- It is how L3 sees a card ready and a slot free once launchd no longer relaunches `run`.
+- It is how L3 sees a card ready and a slot free once neither launchd nor the systemd unit starts
+  `run` again.
   `R-SCHED-6`'s three occasions are unchanged.
 - Each poll fires the pull trigger, and records the event a pull trigger records: `trigger`, with
   `trigger: 'pull'`.
@@ -470,10 +506,12 @@ fires").
 | a read of the board, the priority, the facts or admission fails | the next poll fires on schedule, and `run` hands the failure to the verb as set out below |
 | the sink refuses the poll's `trigger` event | the poll claims nothing, under the halt ("Failure model"); the next poll fires on schedule, and `run` hands the refusal to the verb |
 | a hold's closer could not be saved | `run` polls no more. It ends once the claims it holds finish, and exits non-zero naming the failure, as "Failure model" says |
+| a sign of an earlier dispatch's process stands | the poll claims nothing; `run` ends once no dispatch it started still runs, and exits non-zero naming each sign ("Signs of an earlier dispatch's process") |
 
 `run` ends on a hold's closer it could not save, rather than polling on. No pull claims a card
 after that failure, so a `run` that stayed up would poll and claim nothing for the rest of its
-life. Ending it lets launchd's next start read admission again. What would reverse it: a `run`
+life. Ending it lets the supervisor's next start, launchd's or the systemd unit's, read admission
+again. What would reverse it: a `run`
 that can read admission again and clear that failure itself.
 
 **Where `run`'s outcomes go.** With no clock trigger declared, `run` hands the verb what every card
@@ -490,11 +528,17 @@ answered once it ends. The verb prints it and picks the exit status. While a clo
 - The verb prints each hand-over as it prints a whole run with no clock trigger declared, and exits
   at none of them.
 - A `run` ended by a signal while its launchd job stays loaded runs L0's exit cleanup, which sets
-  the exit status ("Failure model"). launchd relaunches it at the job's next `StartInterval`.
+  the exit status ("Failure model"). launchd relaunches it at the job's next `StartInterval`. Under
+  the systemd unit, `Restart=` starts it again once `RestartSec` has passed, unless the owner
+  stopped the unit.
 - A `run` ended at a `bootout` runs the same exit cleanup. The `bootout` unloads the job, so nothing
-  relaunches `run` until the job is loaded again (`README.md`, "To unload the label").
+  relaunches `run` until the job is loaded again (`README.md`, "To unload the label"). A `run` ended
+  at `systemctl --user stop rigger.service` runs it too, and nothing starts `run` again until the
+  owner starts the unit.
 - A `run` ended on a hold's closer it could not save hands the verb what settled since the previous
   drain and was not yet handed, and the verb exits non-zero, as above.
+- A `run` ended on a sign hands the verb what settled since the previous drain and each sign, and
+  the verb exits non-zero ("Signs of an earlier dispatch's process").
 
 **Cards this run set aside.** A card L3 excludes outright under "Failure model"'s direct set-aside
 table is **set aside**. No-clock action memory excludes an identity, not its card. With no clock
@@ -534,7 +578,8 @@ compared columns goes unseen.
 L3 sees only what each read shows. A card moved out of its column and back again between two of
 this run's reads therefore stays skipped, because a change undone before the next read is not
 seen. A skip that ends removes the card from the memory, and a later setting aside starts its
-entry afresh. A new `run`, as after launchd's relaunch, starts with no card set aside.
+entry afresh. A new `run`, as after launchd's relaunch or the systemd unit's restart, starts with
+no card set aside.
 
 `loop.mjs`'s `run` keeps the memory, in place of its set of excluded card numbers. For each card it
 keeps the card's number, its compared columns, and how many reads of the board had begun when it set
@@ -652,7 +697,8 @@ records the firing's start as `trigger` `{ trigger: 'clock', name, occurrence }`
 report in-process, with no L1 dispatch, no agent, no group and no slot. L3 records the outcome as
 `trigger.outcome` `{ name, occurrence, outcome: 'job' }`. L3 hands the verb the report L5 returned,
 unread, as one hand-over, and writes nothing to standard output itself. The verb prints the report
-as it prints each hand-over, and the LaunchAgent's log under `~/Library/Logs/rigger/` keeps it.
+as it prints each hand-over. The LaunchAgent's log under `~/Library/Logs/rigger/` keeps it on
+macOS, and the systemd unit's under `~/.local/state/rigger/` on Linux and WSL2.
 
 Where L5's `report` throws, as on a line of the stream that does not parse, L3 records the outcome
 as `trigger.outcome` `{ name, occurrence, outcome: 'failed' }`. It hands the verb the failure in
@@ -731,10 +777,16 @@ gate cannot tell apart").
 
 ### Supervising `run`
 
-Keeping the Rigger process alive across reboots is the OS scheduler's job. The launchd assets that
-do it are L0. A Windows equivalent arrives with native Windows, which is not in v0. On macOS the
-asset is one per-user LaunchAgent template under `templates/launchd/`, and `D28` records why. Spike
-#744's report measured launchd on the owner's host, and each cell named below is one of its cells:
+Keeping the Rigger process alive across reboots is the OS scheduler's job. The assets that do it
+are L0. On macOS the asset is one per-user LaunchAgent template under `templates/launchd/`, and
+`D28` records why. On Linux and WSL2 it is one systemd user unit template under
+`templates/systemd/`, which is experimental, and `D39` records why. A native Windows equivalent
+arrives with native Windows, which is not in v0.
+
+#### launchd, on macOS
+
+Spike #744's report measured launchd on the owner's host, and each cell named below is one of its
+cells:
 - **What `init` does.** `init` neither forks the template into the consumer's repository nor loads
   it. A plist carries host paths, and loading a job changes the host, which is the owner's act.
   `init` forks only the directories under `templates/` that have an asset destination.
@@ -755,7 +807,20 @@ asset is one per-user LaunchAgent template under `templates/launchd/`, and `D28`
 - **`ExitTimeOut`.** The template sets it explicitly, and never leaves it at launchd's default,
   which is 5 s on the owner's host (Q-d2), and `launchctl print` reports at most 60 s on macOS 27.2. One dispatch's cleanup, with one read that never
   answers, took about 5.5 s as a test's measured duration (Q-e2).
-- **The bound.** Exit cleanup has one fixed budget, whatever `concurrency` or a panel's size. L0 cleans up groups with their census and sweep for `EXIT_CARE_BOUND`. After it, L0 kills each remaining group without a census and records the kill of the group. L1 keeps that group's entry, so that the next start sweeps its directories. L1 still records each dispatch's end, and L0 still ends the sink. The function in `src/config/` answers `EXIT_BOUND`, which L0's process adapter exports: `EXIT_CARE_BOUND` and the longest one dispatch's careful cleanup can take. A judgment. launchd's cap is 60 s on macOS 27.2, so the bound stays below it. Exit cleanup makes no push, so the bound holds no network call ("Pushing the stream").
+- **The bound.** Exit cleanup has one fixed budget, whatever `concurrency` or a panel's size. L0 cleans up groups with their tracked sets, census and sweep for `EXIT_CARE_BOUND`, and ending a dispatch's tracked set counts against it. After it, L0 kills each remaining group without a census and records the kill of the group. L1 keeps that group's entry with its tracked set, so that the next start ends its tracked processes and sweeps its directories. L1 still records each dispatch's end, and L0 still ends the sink. The function in `src/config/` answers `EXIT_BOUND`, which L0's process adapter exports: `EXIT_CARE_BOUND` and the longest one dispatch's careful cleanup can take. A judgment. launchd's cap is 60 s on macOS 27.2, so the bound stays below it. Exit cleanup makes no push, so the bound holds no network call ("Pushing the stream").
+
+  The one dispatch is the one in progress when `EXIT_CARE_BOUND` passes. At exit, L0 sweeps that dispatch's directories in one pass of the sweep's loop. Its cleanup can spend these read deadlines, one `READ_TIMEOUT` each, in the order "Failure model" gives:
+
+  1. the tracker's final read, with the stop, the start-time confirmation and the kill of each tracked process;
+  2. the reads after that kill;
+  3. the group's census;
+  4. the group's reads before its kill;
+  5. the spare those reads are given;
+  6. the group's confirmation after its kill;
+  7. the sweep of its directories, through its kill;
+  8. the reads after that kill.
+
+  `EXIT_BOUND` less `EXIT_CARE_BOUND` is eight `READ_TIMEOUT`s at the values L0's process adapter exports, so the deadlines sum to it exactly.
 - **What L0 answers, and what `doctor` compares.** `doctor` reads a loaded job through a new L0
   module, `src/substrate/launchd.mjs`, which spawns only through the process adapter. It answers
   only the loaded job's fields, because L0 knows neither `concurrency` nor a kind. `doctor`
@@ -772,6 +837,107 @@ asset is one per-user LaunchAgent template under `templates/launchd/`, and `D28`
 - **The Self-hosting list.** Neither the template nor the live plist in `~/Library/LaunchAgents`
   is a Self-hosting path. The live plist is a host file, not a repository path, and the template is
   not what the engine runs under.
+
+#### The systemd user unit, on Linux and WSL2, experimentally
+
+The unit is experimental, and Linux and WSL2 are no hosts Rigger supports (`D39` rule 4).
+**Whole-tree containment on Linux is unproven.** #1502 measures whether a real dispatch stays in
+its unit and ends with it, under epic #1454. Until it reports, containment on Linux is the process
+group and census it is on macOS, and the unit's control group adds only what the stop below adds.
+
+Each claim below carries its evidence. "Measured" names #1459's report, which ran on the WSL2
+machine, under Ubuntu 26.04.1 and systemd 259, through the spike's step runner. "A judgment" names
+the documentation it rests on, or says it rests on none. The unit is named `rigger.service`.
+
+- **What `init` does.** `init` neither forks the unit's template into the consumer's repository nor
+  enables it, as for the plist. A unit carries host paths, and enabling it and lingering change
+  the host, which is the owner's act.
+- **How `run` is supervised.** The unit's `ExecStart` runs the unchanged `rigger run` from the
+  installed package, as a service of the default type. `Restart=always` starts it again after
+  every exit, a clean one included, once `RestartSec` has passed. systemd never starts a second
+  instance of a running service, so no start comes while a run is in progress. A judgment, from
+  `systemd.service(5)`, `Restart=` and `RestartSec=`.
+- **A stop the owner makes.** `systemctl --user stop rigger.service` ends `run`, and `Restart=`
+  starts nothing after it until the owner starts the unit again. That is the role a `bootout`
+  plays on macOS. A judgment, from `systemd.service(5)`, `Restart=`.
+- **The start limit.** The unit leaves `StartLimitIntervalSec` and `StartLimitBurst` at the
+  defaults, five starts in 10 s, and the limit counts the starts `Restart=` makes. A unit that
+  reaches it is not restarted by `Restart=` any more, and nothing starts it of itself. A start the
+  owner makes once the interval has passed is permitted, and turns `Restart=` on again.
+  `systemctl --user reset-failed rigger.service` flushes the counter at once, so a start may follow
+  it within the interval. A judgment, from `systemd.unit(5)`, `StartLimitIntervalSec=`, and
+  `systemd-system.conf(5)`.
+- **When it starts.** The unit is wanted by the user manager's `default.target`, so it starts when
+  the owner's user manager starts. With lingering, that manager starts at boot and stays after the
+  owner logs out. A judgment, from `loginctl(1)`, `enable-linger`. That it runs with no session
+  open is measured ("RL"). Without lingering, the manager stops about 10 s after the owner's last
+  session closes, and systemd ends every process of its units. That is measured ("N2 under R0").
+- **When it starts under WSL2.** The unit starts when the distribution's user manager starts, not
+  at Windows boot. Microsoft's documentation names nothing that starts a distribution at boot, and
+  says systemd services do not keep it alive. Both are judgments. The distribution stopped 10 to 20
+  s after its last `wsl.exe` client exited, lingering or not, a judgment from three measured gaps
+  ("Whether WSL kept running"). The unit therefore runs only while a `wsl.exe` client keeps the
+  distribution up. A distribution's stop ends the unit's processes, and Rigger treats it as being
+  killed outright: the next start meets the groups it left, under `R-STATE-10`.
+- **Where it is unavailable.** systemd runs only under WSL2, and only where `/etc/wsl.conf` sets
+  `systemd=true` under `[boot]`. A judgment, from Microsoft's "Advanced settings configuration in
+  WSL". No supervisor exists on any of these:
+  - WSL1;
+  - WSL2 without that setting;
+  - a Linux host with no systemd user manager.
+
+  `rigger run` started by hand still runs there, as on any host.
+- **What systemd does to a dispatch's processes at a stop.** The unit sets `KillMode=mixed`.
+  systemd first sends `SIGTERM` to `rigger run` alone, whose exit cleanup ends each dispatch's
+  process group as on macOS. systemd then sends `SIGKILL` to every process left in the unit's
+  control group, dispatches' processes included, at whichever comes first:
+  - `rigger run` has exited;
+  - `TimeoutStopSec` has passed.
+
+  A process left behind therefore gets no time once `rigger run` has exited, and `rigger run`
+  gets at most `TimeoutStopSec`. A judgment, from `systemd.kill(5)`, `KillMode=`. systemd performs
+  the stop even where `rigger run` exited on its own, so the same `SIGKILL` follows each exit
+  before the next start. A judgment, from `systemd.service(5)`, `ExecStop=`, and unmeasured. A
+  process that left the unit's control group escapes that `SIGKILL`.
+- **`TimeoutStopSec` against the bound.** The unit sets `TimeoutStopSec` explicitly, to at least
+  `EXIT_BOUND`, the bound the launchd part above sets out. It never leaves it at the user manager's
+  default, 90 s, a judgment from `systemd-system.conf(5)`. No cap on it is documented, so the bound
+  stays below launchd's 60 s for both supervisors.
+- **What L0 answers, and what `doctor` compares.** `doctor` reads the unit through an L0 module,
+  `src/substrate/systemd.mjs`, which spawns `systemctl --user` and `loginctl` only through the
+  process adapter. It answers only the unit's fields: its program, its stop timeout, whether it is
+  enabled, its state and result, and whether the user lingers. `doctor` compares the stop timeout
+  against `EXIT_BOUND`, as it compares launchd's.
+- **`doctor`'s check.** It runs only on Linux. Where `rigger.service` is loaded, `doctor` checks
+  what the table below gives, and fails the check on any fault it names.
+
+  | Host state | What `doctor` prints |
+  |---|---|
+  | macOS | no line for the unit; the launchd check stands |
+  | Linux or WSL2, where all of these hold: | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | — the unit is enabled; | |
+  | — lingering is on; | |
+  | — no row below names a fault. | |
+  | Linux or WSL2, the unit loaded and not enabled, or lingering off | one line, which fails, naming which |
+  | the unit's program inside the target (`R-SAFE-5`) | one line, which fails, as the launchd check fails it |
+  | the unit's stop timeout below `EXIT_BOUND` | one line, which fails, naming both |
+  | the unit failed at the start limit | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
+  | the unit or lingering unreadable, for another reason | one line, which neither passes nor fails, naming why |
+  | no `rigger.service` loaded, or no systemd user manager, as under WSL1 or WSL2 without systemd | no line, as with no launchd job |
+  | any other platform | no line |
+
+- **The environment.** The unit runs as the owner's user, under the user manager's environment.
+  That manager's `PATH` is the distribution's, not the owner's login shell's. A judgment, from
+  `systemd.exec(5)`, `$PATH`. The unit therefore sets `PATH` with `Environment=` to reach `node`,
+  `gh`, `claude` and `codex`, and names no host directory. Whether each is signed in under the unit
+  is unmeasured (`D39` rule 5).
+- **Logs.** The unit's standard output and standard error go by `StandardOutput=append:` and
+  `StandardError=append:` to files under `~/.local/state/rigger/`, outside `.rigger/` and outside
+  every checkout. The install steps make that directory, because systemd's documentation does not
+  say it makes a missing one. A judgment, from `systemd.exec(5)`, `StandardOutput=`.
+- **The Self-hosting list.** Neither the template under `templates/systemd/` nor the installed unit
+  under `~/.config/systemd/user/` is a Self-hosting path. The installed unit is a host file, not a
+  repository path, and the template is not what the engine runs under.
 
 ## The gate
 
@@ -830,13 +996,14 @@ the acceptance digest and the items itself, with the functions the gate script a
 `self-hosting` check build them with. A judge Rigger did not dispatch takes them, and the provider
 required of it, from the gate check's run summary. The owner's marker carries no provider.
 
-The verb runs the Rigger the owner installed. The gate runs the Rigger it pins (`D25` rule 6), and
-this repository's `self-hosting` check runs the default branch's tree. Where either reads a card's
-acceptance differently from the verb, that check refuses the owner's verdict, naming why.
+The verb runs the Rigger the owner installed. The gate runs the Rigger it pins, and this
+repository's `self-hosting` check runs the commit its own workflow pins (`D37` rule 6). Where
+either reads a card's acceptance differently from the verb, that check refuses the owner's
+verdict, naming why.
 
 The verb asks for its confirmation only on a terminal at its standard input, and reads the answer
 there. No process L0 starts has a terminal at its standard input. A process under one that opens a
-terminal of its own can still confirm, which `D25` rule 2 accepts.
+terminal of its own can still confirm, which `D37` rule 2 accepts.
 
 ### The required check on the forge
 
@@ -854,7 +1021,8 @@ reads:
   branch even for another base;
 - the config from the default branch, at the commit the run reads at its start, whatever the pull
   request's base: a base branch other than the default one is not gated, and the config is code the
-  posting job runs before it mints the App's token;
+  posting job runs before it mints the App's token. Where that commit holds a config pin, the script
+  reads the config at the commit the pin names instead (`D38`);
 - the card's markers, its acceptance and its labels.
 
 The script hands the rule no required checks, because the forge enforces those itself. One run of
@@ -879,11 +1047,19 @@ Two jobs post: the gate workflow's, and this repository's own `self-hosting` che
 either posting job runs an action, so no code but the workflow's own runs in a job the key reaches.
 
 This repository's `self-hosting` check is its own and does not ship. Its script lives under
-`.github/scripts/`. An inline step fetches the tree at the commit the run's workflow file was read
-from, a commit of the default branch. The check runs from that tree, never from a pinned install,
-because it rules on this repository's own lists. It takes the gate script's card resolution,
-mapping and config read from that tree. It reads the lists at the default-branch commit it read
-the config at, and reaches the forge through L0's read side alone.
+`.github/scripts/`. The check's workflow pins the commit of this repository its code runs from,
+in a value of its own (`D37` rule 6). An inline step fetches the tree at that commit, and the
+check runs from that tree with no install. It never runs from the default branch's tree, nor from
+the pull request's head. It takes the gate script's card resolution, mapping and config read from
+that tree, the read of the config pin included. It reads the lists at the default-branch commit the
+run reads at its start, whether or not that commit holds a config pin, and reaches the forge
+through L0's read side alone. The lists never follow the pin (`D38` rule 2).
+
+The check's code and the lists it reads therefore come from different commits. Where the lists
+take a form the pinned code cannot read, the check refuses, naming why. A pull request that
+changes that form moves the pin in the same merge. The pin names a commit the default branch
+reaches once that pull request merges. After v0, a published release also moves the pin, where it
+is behind the release's tagged commit (`D36` rule 3). Changing the pin changes the live check.
 
 Both `rigger/gate` and, in this repository, `self-hosting` are posted with the App's token. Each
 of those two contexts is pinned to the App's id. Pinned to GitHub Actions' integration, 15368,
@@ -921,6 +1097,24 @@ which a user's token cannot read (#659). Of the required contexts it checks only
 that the rules require it, and, in the App's place, that its pin matches the variable
 `GATE_APP_ID`. Of the event policies, it reads only the repository's own, and judges only whether one covers the gate's workflow and allows its events. A policy the repository inherits from its organization or enterprise is outside that read. No verb writes any of them.
 
+In this repository the owner also provisions three pieces that are no part of the gate:
+
+- the release App `D36` rule 7 names, holding the permissions that rule lists, and its installation;
+- the `release` environment, with a deployment policy admitting only tags matching `v*`;
+- the variable `RELEASE_APP_ID` and the secret `RELEASE_APP_PRIVATE_KEY`, both in that environment.
+
+`doctor` reads none of the three.
+
+### Promotion on a release
+
+This repository's release workflow opens the promotion `D36` rules on each published release. Like
+the gate's workflow, it is no layer, and like the "self-hosting" check, it does not ship: `init`
+forks no copy. The forge runs it from the release's tagged commit, so a change to it takes effect at
+the first release whose tagged commit carries it. It writes to the forge with the release App's
+token alone, and posts no status. The checks rule on the pull request it opens as on any other.
+Once this repository has adopted its config pin, the pull request also moves that pin when it is
+behind (`D38` rules 5 and 6).
+
 ### The engine's merge decision
 
 The engine's lane runs the rule again before it merges. There the rule takes the checks the base
@@ -944,7 +1138,7 @@ where it is.
 - A card's maker provider changed by relabelling, or a label that does not match the maker a
   person dispatched.
 
-The App design's named residual, and what reverses the design, are `D25` rule 3's.
+The App design's named residual, and what reverses the design, are `D37` rule 3's.
 
 The forge check carries three residuals of its own:
 
@@ -989,7 +1183,11 @@ the owner answers an escalation by removing it.
 
 A maker that cannot meet an acceptance item writes one escalation note and ends. The note is a
 comment on the card's issue holding a fenced block: the category, the item's ordinal, the reason,
-and the dispatch id its instruction names. `src/workflow/escalation.mjs` composes the instruction
+and the dispatch id its instruction names.
+
+The instruction names the one command that posts it, `gh issue comment <card> --body-file .rigger-escalation.md`, run from the role's working directory after the role writes the block to that file. The Claude Code adapter grants exactly that command for the dispatch's card, and nothing wider (`R-ESCALATE-27`). A Codex role posts it under the sandbox that lets it push (`R-WORK-42`).
+
+`src/workflow/escalation.mjs` composes the instruction
 for the note and parses the note back, so the two cannot drift, as `marker.mjs` does for markers.
 L2 reads notes when it answers the maker's outcome, through the forge adapter's read side. It reads
 only notes written by an account with write access to the repository. A note a session writes with
@@ -997,7 +1195,7 @@ the owner's token is the same residual a marker carries ("What the gate cannot t
 a note can halt a card. Where a maker's `ambiguous` may go to a role, it can also dispatch that
 role, which may change the acceptance, and the card's judges then rule again. L2 ignores an edited
 note, because the forge answers only a comment's current body and keeps no first version to read.
-That keeps each note as its writer wrote it, as `D25` rule 2 keeps each verdict. Of the notes the
+That keeps each note as its writer wrote it, as `D37` rule 2 keeps each verdict. Of the notes the
 filters below leave, L2 reads the earliest in the read's oldest-first order, and keeps the forge's
 order between notes that tie. A maker writes one note and ends, so the earliest is the one written
 when it stopped. The event record showing escalations lost to a maker editing its note, or makers
@@ -1045,9 +1243,17 @@ cannot record runs no command. Each entry names:
 - the dispatch's card, where it has one.
 - the dispatch's directory, where it has one, and what L0 needs to tell that directory from a
   later one at the same path.
+- the dispatch's tracked processes, each by pid and start time;
+- `unended`, each process of the dispatch L0 could not end, where it has any;
+- `unread`, each group, directory or dispatch L0 recorded in place of processes it could not read,
+  where it has any;
+- `settled`, where the dispatch's containment settled whole, so a later start owes the entry
+  nothing but its signs.
 
-L1 removes an entry once its group is empty, and on Rigger's own exit. Past exit cleanup's budget, it keeps each remaining group's entry, so that the next start sweeps that group's directories. On start, L3 has L1 kill
-every group it recorded, before L3 records or reads anything. L0 kills a recorded group only once it
+L1 keeps what each role dispatch's agent CLI wrote to its standard output and standard error, byte for byte, under `<state directory>/output/<dispatch id>/` (`R-RECORD-19`). L3 invokes it once L1's dispatch settles, for a maker, a judge or an escalation's role, and never for a step. L5's push reads only its stream, so the kept output never leaves the machine.
+
+L1 removes an entry once its group is empty and it holds no sign, as "Signs of an earlier dispatch's process" sets out. Past exit cleanup's budget, it keeps each remaining group's entry, so that the next start ends that group's tracked processes and sweeps its directories. On start, L3 has L1 kill
+every group it recorded, before L3 records or reads anything, in the order "Signs of an earlier dispatch's process" gives. L0 kills a recorded group only once it
 has confirmed that the group is the one recorded. A start that cannot confirm a recorded group kills
 nothing in it, keeps its entry, and stops, as an unrecorded kill does. Every kill of a dispatch's
 processes, on Rigger's exit or on a later start, is recorded under that dispatch and its card.
@@ -1064,10 +1270,18 @@ facts. Those facts are the card's column, its line of work's open, merged and cl
 each open request's head SHA. They include the head SHA and acceptance digest each marker names,
 and the last transition the board shows. They also include
 the escalation label the card carries, the escalation notes on its issue, and L2's routing comment
-where it sent the card to a role. L2 derives card actions on each read and keeps no card state. L3 keeps the invocation-local direct set-asides and no-clock action memory described below; neither is persisted.
+where it sent the card to a role. The facts also include the judge failures the event record holds. L2 derives card actions on each read and keeps no card state. L3 keeps the invocation-local direct set-asides and no-clock action memory described below; neither is persisted.
 
-`.rigger/` holds three things and no others: the process groups L1 must read back to kill, each with
-its dispatch and card, whether admission is open and why it closed, and L5's event stream. Each record's
+`.rigger/` holds four things and no others:
+
+- the process groups L1 must read back to kill, each with its dispatch, card, tracked processes and signs;
+- whether admission is open and why it closed;
+- L5's event stream;
+- under `.rigger/output/<dispatch id>/`, what each role dispatch's agent CLI wrote to its standard output and standard error (`R-RECORD-19`).
+
+Nothing in Rigger reads that output back: it is kept for a person, and it is never the record.
+
+Each record's
 temporary file, which a write renames or links into place, belongs to its record. Two more things
 outlive a restart outside it: a card's workspace, and the markers on its pull request, which
 the forge holds. Nothing reads a workspace back once its attempt has ended. An attempt that starts
@@ -1403,12 +1617,26 @@ An attempt at a card runs in this order, under the card's one claim and slot:
 3. L3 dispatches the maker once L2 finds that no required step failed. Once a maker continuing the
    card's work exits 0, L3 has L1 read the tip of the card's line of work in the workspace.
 4. L3 dispatches every agent judge L2 names, at once, once L2 finds the maker's work delivered.
+
+   In `src/workflow/judges.mjs`, L2 measures each judge's prompt as the adapter receives it on
+   standard input, dispatch id included. L3 mints that id, and L2 fills it before measuring.
+   L2 builds the evidence with the changed paths in place of the changed lines for `R-EVIDENCE-7`.
+   L2 computes the evidence digest from the evidence it hands the judge; L1 delivers it unread.
+   Where the prompt with paths evidence still exceeds its provider's prompt limit, L2 withholds
+   that judge and answers a loop-raised `ambiguous` escalation naming the judge and the limit.
+
    For each judge, L3 first has L1 make the judge's directory, and dispatches the card's
    selected steps there. L1 makes the judge's scratch directory after the judge's directory, and
    before L3 dispatches that judge. Where the file system gave no answer for it, or none in time,
    L1 reports that the judge's command did not start, naming that directory as what was missing.
-   L3 hands L2 that report unread, and L2 withholds the judge. Where L2 instead routes the
-   maker's note to a role, L3 dispatches that role in the judges' place, first having L1 make the
+   L3 hands L2 that report unread, and L2 withholds the judge.
+
+   Once an agent judge's dispatch that started settles, L3 has L2 read the card's markers again
+   under the same claim. L3 hands L2 L1's report of how the dispatch ended unread.
+   L2 decides whether it failed under `R-LOOP-25`, at the head and acceptance digest it was
+   dispatched for.
+
+   Where L2 instead routes the maker's note to a role, L3 dispatches that role in the judges' place, first having L1 make the
    role's escalation directory.
 
 A card L3 pulls from Review starts at step 4.
@@ -1442,6 +1670,8 @@ read it again under the same claim and slot, until the bound `R-WORK-43` sets ha
 L3 owns the pause, the clock and the bound, and L2 owns what each read shows.
 
 Where a continuing maker exits 0 at the head L2 gave it, L2 answers a loop-raised `ambiguous` escalation in place of the move to Review (`R-LOOP-20`). L3 hands L2 that head unread. The comparison lies within one settle, so it needs no memory.
+
+Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
 
 L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-41`.
 
@@ -1516,12 +1746,37 @@ A judge's directory or scratch directory not made, on its first dispatch or its 
 outcome `R-FAIL-8`'s table states. So does a judge's dispatch that table classes out. L2 answers
 neither by a retry of that judge.
 
-L3 keeps the first failure in the one call that dispatched the judge, under the card's claim, and
-nowhere else. It is not in L3's memory of the cards it does not pull again, and not in `.rigger/`.
-A judge's first failure therefore does not survive the end of an invocation, because `R-STATE-4`
-does not let Rigger persist it. A Rigger that stops between the two dispatches loses the count, as
-it does between a maker's two attempts. The next invocation's dispatch of that judge is then a
-first failure.
+L3 keeps the first failure to start under `R-FAIL-8` in the one call that dispatched the judge,
+under the card's claim, and nowhere else. It is not in L3's memory of cards it does not pull
+again, and not in `.rigger/`. That failure to start does not survive the invocation.
+A Rigger that stops between those two dispatches loses the count, as between a maker's two
+attempts. The next invocation's failure to start that judge is then a first failure.
+A failure under `R-LOOP-25` survives in the event record (`R-STATE-4`). L2 records each as
+`judge.failed`, under the dispatch's id, with the fields "Telemetry" names. Where the read after
+that dispatch finds both a failure and that judge's readable verdict, L2 records `judge.failed`
+before the verdict's `marker.read`.
+
+At that settle, L3 reads the event record and hands L2 the card's events unread. L2 counts that
+judge's `judge.failed` events at the dispatched head and acceptance digest, in record order,
+after both of these:
+
+- the card's latest `review.escalate`, whether a maker or the loop raised it;
+- that judge's latest `marker.read` at that head and digest.
+
+Two such failures answer a loop-raised `ambiguous` escalation naming the judge and both dispatch
+ids. A hand-added escalation label records no `review.escalate`, so it does not restart the count.
+Where the record cannot be read, L2 still records the failure and answers no escalation.
+The verb names the failed read.
+
+Two observations would reverse this placement:
+
+- A `judge.failed` would show forge read lag if a later `marker.read` names a readable verdict for
+  the same dispatch id, head and digest. That verdict must have been posted before the settle
+  read that found no readable verdict.
+  A timeout with a verdict readable at settle does not show lag. L2's determination would move
+  to the next pull's read.
+- A whole-record read at each judge failure costing a measurable share of a run would require
+  ruling again on how L2 obtains the failures.
 
 L2 decides whether the card is attempted again, and L3 attempts it under the same claim.
 
@@ -1531,12 +1786,13 @@ remote-tracking ref, and records each retry. This is not L3's repo lane, which o
 agent's own git commands in its workspace are outside the queue.
 
 A process still in the command's group when the direct child exits is terminated by L0, and recorded
-by name and command line where a read before the kill found it; it never changes the exit code. A
-process that leaves its group is outside this containment. L0 never stops a process group to contain
+by name and command line where a read before the kill found it; it never changes the exit code. For
+a command that is not a dispatch, a process that leaves its group is outside this containment. For a
+dispatch, L0's tracker below ends such a process. L0 never stops a process group to contain
 it. It reads which processes the group holds, kills the group whole, then kills and reads it again until no member is left alive, with three exceptions:
 
 - Where it cannot read the table, it sends the kill on every look until a bound passes, then records the kill of the group and why, and settles without knowing the group is empty.
-- Where a member is one L0 may not signal, or outlives the kill for a second, longer bound, L0 records it by name and command line as a process it could not end, and settles.
+- Where a member is one L0 may not signal, or outlives the kill for a second, longer bound, L0 records it by name and command line as a process it could not end, and settles. L1 keeps it as a sign.
 - Past exit cleanup's budget, L0 kills the group once and settles, as "Supervising `run`" says.
 
 A process the kill ended that no read before it found is recorded as the kill of the
@@ -1567,7 +1823,73 @@ work in one of them, it records that directory and why in their place, and waits
 L1 hands L0 each of them and records it in the dispatch's entry. A later start does the same for
 each only where the directory at its path is still the one recorded. Where it is not, or L0 cannot
 tell, the start sweeps nothing there and records why. Past exit cleanup's budget, L0 leaves this sweep to the next start ("Supervising `run`"). A command that is not a dispatch has no such
-directory, and its group remains its whole containment.
+directory and no tracked set, and its group remains its whole containment.
+
+L0's process adapter also tracks each dispatch's descendants, as `R-STATE-29` requires. It tracks
+them from the step that creates the dispatch's group until the dispatch's containment settles. It
+tracks none for a command that is not a dispatch. The tracker works by reads of the whole process
+table:
+
+- **The period.** L0 reads the whole table once a period, and one read serves every dispatch then
+  running. The period is 1 s (M8-U98). A judgment, whose premise is the architect's measurement on
+  #1293: 20 whole-table reads on macOS 27.2.1, over 726 processes, took a median 16.2 ms and at
+  most 18.1 ms.
+- **What would reverse the period.** A measured read taking a tenth of the period or more on a
+  supported host would lengthen it. A recorded escape that a read within a shorter period would
+  have shown would shorten it.
+- **The first read.** The first read serving a dispatch begins within one period after the step
+  that creates its group. Where L0 is tracking no other dispatch then, it reads at once.
+- **No overlap.** L0 gives up each read at `READ_TIMEOUT`. A read that outlasts the period does
+  not overlap the next: the next read begins only once it has settled.
+- **A failed read.** A read that fails, times out or cannot be parsed leaves every tracked set
+  unchanged. A process already tracked so stays tracked and is ended with its dispatch. The failed
+  read fails no dispatch.
+
+A dispatch's tracked set is each process outside the dispatch's group whose parent is in the group
+or is tracked. L0 closes the set within one read, so a chain of descendants that one read shows is
+tracked whole. L0 takes each process's start time from the read that adds it. The set only grows
+while the dispatch runs.
+
+L0 identifies a tracked process by its pid and start time. Before ending a tracked process, L0
+stops it and reads its start time again while it is stopped. Where that start time no longer
+matches, L0 resumes the process and drops it from the set, because its pid now names another
+process.
+
+L0 holds each tracked set in memory while its dispatch runs. L0 hands L1 each process it adds, and
+L1 rewrites the dispatch's entry to name it. Where a rewrite fails, the process stays tracked in
+L0's memory, so Rigger's own exit still ends it. L1 reads an entry with no tracked-set field as an
+empty set. L1 refuses a record whose tracked process has no start time, or a pid that is not an
+integer greater than 1, as a record it cannot read (`R-STATE-11`).
+
+At a dispatch's ending, whichever ending it is, L0 contains it in this order:
+
+1. L0 takes a final read of the whole table, the last read that adds to the dispatch's set.
+2. L0 ends the tracked set through the directory sweep's loop. The loop confirms each process by
+   its start time in place of the directory listing.
+3. L0 kills the group, as above.
+4. L0 sweeps the dispatch's directories, as above.
+
+L0 records each tracked process it ends under the dispatch and its card, as it records a survivor.
+It names each by the name and command line a read of that pid gives. Where a tracked process is one
+L0 may not signal, or outlives the kill for the longer bound above, L0 records it as not ended
+(`R-STATE-19`). At the ending of a dispatch during which a tracker read failed, L0 records the
+dispatch and why. At an ending or a later start, a tracked process no read lists is already
+ended, and L0 records nothing for it.
+
+Past exit cleanup's budget, L0 kills the group bare, and L1 keeps the entry with its tracked set
+for the next start ("Supervising `run`"). A later start ends each recorded tracked process whose
+identity L0 confirms, whether or not L0 confirms the recorded group. It confirms by the stop and
+start-time read above. Where a recorded tracked pid's start time no longer matches, or L0 cannot
+read it, the start leaves that process alive and records it as not ended. A start time that no
+longer matches shows the process gone, so L1 keeps no sign of it. One L0 cannot read leaves L1
+unable to tell, so L1 keeps it under the entry's `unended`.
+
+The tracker misses three kinds of descendant, which `R-STATE-29`'s table puts out of scope:
+
+- a process no read showed while its parent was in the dispatch's group or tracked, an immediate
+  double fork's grandchild among them;
+- a process that started after the last read before L0 ended the dispatch's group;
+- a process a dead engine never recorded.
 
 A judge's directory holds two worktrees, each at a detached commit. `main` holds the main line as
 the forge held it when L1 made the directory, and the judge's agent CLI runs there. `head` holds
@@ -1576,7 +1898,10 @@ A role's escalation directory holds `main`, and the role's agent CLI runs there,
 It holds `head` only where the card has an open pull request.
 
 Where a process that left its group holds the command's output open once the group is empty, L0 stops
-reading after a bound it sets and records that it did. A dispatch ends only once L0 has terminated the group's processes, or, past exit cleanup's budget, has sent the group its kill.
+reading after a bound it sets and records that it did. A dispatch's containment settles once L0
+has ended each process it must end, or recorded it as not ended, or recorded a group, directory or
+the dispatch in place of processes it could not read. Past exit cleanup's budget, it settles once
+L0 has sent the group its kill.
 
 L0's process adapter reaches the operating system through one host. No other module under `src/`
 starts a process, sends a signal, or reads the process table. The host gives the adapter a clock
@@ -1649,6 +1974,143 @@ The halt is not the admission hold. It neither closes admission nor reopens it, 
 names what does. The halt stops starts alone. L3 still hands L2 the outcome of every dispatch
 already running, as running cards finish under a closed admission (`R-SCHED-3`).
 
+### Signs of an earlier dispatch's process
+
+`R-STATE-30` to `R-STATE-39` have Rigger start no dispatch while a sign of an earlier dispatch's
+process stands. This section places where L1 keeps each sign, the one point that refuses a
+dispatch, the layer that ends the run, and what a start does. Its subject is a dispatch's
+processes alone. A command that is not a dispatch passes no L1 `dispatch`, so a process of one
+that L0 could not end is no sign, and L0 still records it (`R-STATE-19`).
+
+A dispatch with a process L0 could not end settles with that process recorded as not ended. One
+with a group, directory or the dispatch recorded in place of processes L0 could not read settles
+too. Neither settle fails the dispatch, and L1 keeps what each recorded as a sign.
+
+**Where each sign is kept.** L1 keeps every sign, each kind in one place:
+
+| Sign | Where L1 keeps it |
+|---|---|
+| a process L0 could not end (`R-STATE-31`) | the dispatch's entry in the record, under `unended`: its pid, its start time where a read gave one, its name and its command line |
+| a group, directory or dispatch recorded in place of processes L0 could not read (`R-STATE-32`) | the dispatch's entry, under `unread`: which of the three it is, what L0 needs to tell it from a later one at the same id or path, and why the read failed |
+| a record L1 cannot read (`R-STATE-33`) | the record itself |
+| a write of the record that failed while Rigger runs, and left out a process it would have named (`R-STATE-34`) | L1's memory, in `src/execution/groups.mjs`, the one module that writes the record |
+| a write of the record that did not complete (`R-STATE-34`) | the record's temporary file, which the write left beside the record |
+
+The record holds the signs of every dispatch Rigger ran in that state directory, so each engine
+stops on its own record's signs alone.
+
+**When a sign's record goes.** L1 removes a sign's record on these conditions alone:
+
+- a process under `unended`, or one a failed write left out: once a read shows it gone, as
+  "Showing a process gone" below sets out;
+- a group, directory or dispatch under `unread`: once a later read of it succeeds, and shows none
+  of its processes alive or shows it is not the one recorded;
+- the record's temporary file: once a start has read it, and has written the record keeping each
+  sign its reap left of what the file named, as "At a start" below sets out;
+- a record L1 cannot read: never. L1 neither rewrites nor removes it, and the owner repairs or
+  removes it, as under `R-STATE-11`.
+
+An entry goes only once its containment settled whole and it holds neither `unended` nor
+`unread`. Nothing else removes a sign's
+record. The dispatch's settle, its group becoming empty, Rigger's own exit and a kill or record
+event the sink refused are no such condition.
+
+A sign's record survives Rigger's own exit, past exit cleanup's budget included. At that exit, L1
+writes each process a failed write left out into its dispatch's entry under `unended`, unless L0
+has shown it gone. Past the budget, that entry stays unmarked, so the next start still owes it its
+whole cleanup. A write that fails then leaves the record's temporary file, which the next start
+reads. Exit cleanup also writes the sign to standard error, as `R-STATE-37` names it. Where that
+write leaves no temporary file either, no record of the sign survives. That case is out of scope,
+as `### R-STATE-30 — Signs Rigger stops on` puts it (M8-U110 on #1293).
+
+**The one point that refuses a dispatch.** Every dispatch passes L1's `dispatch`, in
+`src/execution/run.mjs`, before its command starts, whatever its role or card. There L1 reads the
+record and its own memory, and refuses to start the command while a sign stands. It reports to its
+caller that the command did not start, naming each sign. It records the dispatch's end, as for
+every start it recorded. A record it cannot read at that read is a sign, never a failure of the
+dispatch's environment.
+
+L1 makes that read in the same synchronous step in which L0 spawns the command. L1 makes no await
+between the read and its hand-over to L0's process adapter, and the adapter makes none before its
+spawn. No other step runs between them, so no sign can arise between the point and the command's
+start. A dispatch whose start L3 recorded before a sign arose, and whose command had not started,
+therefore reaches the point after the sign, and its command does not start. A change that adds an
+await between them moves the read after it.
+
+**The layer that ends the run.** L3 ends a run on a sign (`R-STATE-36`). L1 hands it each sign two
+ways:
+
+- on the outcome of every dispatch, naming each sign standing when it settled, whether its command
+  ran, never started, or had an event the sink refused;
+- in `take`'s synchronous claim, where L3 asks L1 for the signs that stand, as it lists admission
+  there.
+
+Once L3 holds a sign, it claims no card and starts no dispatch. Where L2 answers a claim L3 holds
+with a dispatch, L3 starts none and releases that claim. Each dispatch whose command had started
+runs to its own end, whatever its role or card, and L3 hands L2 its outcome as any. A board move, an escalation
+note or a merge for a card already claimed goes on. L3 ends the run once no dispatch it started
+still runs, whether or not a clock trigger is declared.
+
+L3 then records `sign.stopped` ("L3's stop on a sign") and hands the verb each sign unread. L3 is
+the layer that writes each sign to the verb's output, through the verb, as it hands every outcome.
+The verb prints each sign in the form `R-STATE-37` gives for its kind, and exits non-zero. Where
+the sink refuses `sign.stopped`, the verb also names that refusal.
+
+The stop is neither the halt nor the admission hold. It closes no admission, writes no closer, and
+keeps no state beyond the record. A later start looks again.
+
+**Attempts.** L3 hands L2 no outcome of a dispatch a sign kept from starting. L2 therefore counts
+no attempt for it, and it counts toward no hold under `R-FAIL-8` (`R-STATE-39`). A judge's dispatch
+a sign kept from starting is no judge failure under `R-LOOP-25`, and L2 records no `judge.failed`
+for it. So it counts toward no escalation under `R-LOOP-26`, which L2 counts from those events. The
+next pull answers the card from its facts, as for any card.
+
+**At a start.** L3 has L1 reap the record before L3 records or reads anything, whatever ended the
+previous run (`R-STATE-35`). The reap runs in this order:
+
+1. L1 reads the record, then the record's temporary file where a write left one. Where it cannot
+   read either, it ends nothing and writes nothing, and goes to step 7 naming the file
+   (`R-STATE-11`, `R-STATE-33`).
+2. L1 adds each group, directory and process the temporary file names, and the record does not, to
+   the entries it acts on. No step removes the temporary file but step 6's write.
+3. For each entry not marked `settled`, L0 acts as above, whether or not it holds a sign: it kills
+   the confirmed group, ends the tracked processes and sweeps the directories.
+4. For each entry, L0 tries again to end each process under `unended` that it confirms, by pid and
+   start time, is still the one recorded. For an entry marked `settled`, that and step 5 are all
+   the start owes it.
+5. For each group, directory or dispatch under `unread` that is still the one recorded, L0 reads it.
+   It ends each process the read shows alive there.
+6. L1 writes the record. It keeps each sign whose condition under `R-STATE-31`, `R-STATE-32` or
+   `R-STATE-34` does not yet hold, and each sign the reap left. It marks `settled` each entry kept
+   for its signs whose step 3 settled whole. That write's rename replaces the temporary file.
+7. Where a sign still stands, the start starts no work. L3 records `sign.stopped`, and the verb
+   names each sign and exits non-zero.
+
+L1 marks an entry `settled` only once its dispatch's containment settled whole: its tracked set
+ended, its group killed and its directories swept, at the dispatch's ending or at a start's step 3.
+An entry kept past exit cleanup's budget, or left by a kill outright, is not marked. So a sign never
+stands in for cleanup an entry still owes (`R-STATE-28`; "Supervising `run`"). A start that finds a temporary file naming a process the record
+does not therefore starts no work until that process is shown gone. A reap whose write in step 6
+fails stops the start, as a kill that fails does.
+
+**Showing a process gone.** L0's process adapter is the one module that shows a process gone
+(`R-STATE-38`). It shows one gone only by a read of the whole process table that succeeds, and
+lists no process at its pid that is still the one recorded, by its start time. A process the read
+lists as exited and not yet reaped by its parent is gone. A read that fails or times out shows
+nothing, and so does a signal's answer. A read that lists no process at the pid shows it gone,
+whether or not a start time was recorded. Where the read lists a live process at the pid, and no
+start time was recorded or the read gives none, L0 cannot tell, and the sign stands.
+
+**What would reverse each choice:**
+
+- **L1's `dispatch` as the one point:** a path that starts a dispatch's command without passing it.
+- **L1's memory for a failed write:** a requirement that such a sign survive a kill outright, which
+  would need a second file written before the record.
+- **L3 keeping the outcome from L2:** a requirement that a card's work go on in the same run after
+  a sign, which would have L2 answer the refusal.
+- **An entry marked `settled` reaped for its signs alone:** a process found working in a settled
+  dispatch's directory at a later start that no sign named.
+
 ## Telemetry
 
 L5 stamps every event with a timestamp, run id, layer, and the card and dispatch it arose under. The
@@ -1704,6 +2166,147 @@ whose layer supplies one of them:
 A derivation that groups by `card` or `dispatch` treats a null field and an absent one alike. Every
 derivation below reads the stream in line order. Every append is synchronous, so line order is the
 order of events within a run.
+
+### A torn tail
+
+An append that fails partway can leave bytes after the stream's last newline that no writer will
+finish. A disk that fills during the append is one way. This section calls that state a torn tail,
+and those bytes the fragment. Any torn tail, whatever tore it, is handled as this section sets out.
+
+Two causes stand apart. Power loss is outside `R-RECORD-6` (M8-U2 Q7 a on #1293; #1298's row R10),
+and this section places nothing for it. #1298's row R7 already claims that a writer killed outright
+leaves no torn tail. A killed writer that did leave one would leave this section's state, and the
+reader below would read it so.
+
+**What a later reader finds.** After a torn tail, a reader of the stream finds:
+
+- every event whose emit returned before the tear, except a held event in the two cases "A held
+  event's write" names, which M8-U14 and M8-U15 on #1293 put out of scope;
+- every event whose emit returns after it, from any writer, the writer whose write failed included.
+
+The writer whose write failed can append again. Its exit cleanup records its own kills and ends the
+sink ("Failure model"; "Telemetry"). Its next line, or another writer's, may land straight after the
+fragment.
+
+**The emit whose write failed.** The sink refuses it, and the refusal reaches the emitting layer as
+a failure, as for every append the sink refuses. "Failure model" states what L3 does with it. Where
+the write left a fragment, a later reader never finds that event, because the fragment is never
+returned.
+
+**A held event's write.** A held event's emit returned when the sink held it, and the sink writes
+it only when the verb names the state directory ("Telemetry"). An event leaves the sink's hold only
+once the append of its whole line returns. An append that wrote the whole line and still reported
+an error leaves the event held, so its line is written twice; the fourth residual names that case.
+Where a write at naming tears or fails, the naming fails,
+and no emit is refused. The failure names every event still held, the torn one included, and reaches
+the verb that named the directory. The sink keeps holding each of those events.
+
+Every later append of that sink first appends what it still holds, in emit order, each as one whole
+line. Whichever whole line lands first after the fragment, this sink's or another writer's, rule 3
+below separates it from the fragment. Where one of those appends is refused, the emit that made it is refused too, and its own event is not written. A later
+reader therefore finds each held event whose emit returned before the tear, once a later append of
+its line returns. Until then the sink still holds it.
+
+The sink's end appends what it still holds, as any later append does. Where that append is refused
+too, the end writes what it still holds to standard error, as a sink never named does. M8-U14 on
+#1293 rules that path outside `R-RECORD-6`, under M8-U2 Q7 a's exclusion of the standard-error path.
+
+A process that ends without exit cleanup loses whatever its sink holds, whether or not a tear came
+first. A kill outright is one such ending, and a fatal abort that runs no exit cleanup is another.
+M8-U15 on #1293 puts that loss out of scope. These two cases are the only ones in which a held
+event whose emit returned reaches no stream.
+
+**No writer makes the call.** At one read, a fragment and another process's line still being
+appended are the same bytes, so no writer tells them apart. None needs to, because no writer acts
+on either. Every append the sink makes is one whole line, and the sink reads nothing before it. What
+keeps a line still being appended whole is that no writer writes any byte but its own line's. No
+writer, reader or push truncates, terminates or rewrites bytes another append made. #1298's Table I
+tests in `test/event-sink.test.mjs` claim that two processes appending to one stream leave every
+line whole, at 200 bytes and 1 MiB per line.
+
+**The reader separates the fragment.** L5's reader, `readEvents` in `src/observation/sink.mjs`, is
+the one code path that tells a fragment from an event. A line of the sink's form is one JSON object
+and then a newline. It begins with the bytes `{"ts":"`, because the envelope's `ts` comes first. The
+reader reads the stream line by line, under four rules:
+
+1. The bytes after the last newline are not an event. The reader neither returns them nor refuses
+   the stream for them. A fragment sits there until the next append, as does a line still being
+   appended.
+2. A newline-terminated line that is one event is returned.
+3. A newline-terminated line that is not one event may hold fragments before a whole event. The
+   reader looks for the leftmost offset past the line's start at which the bytes `{"ts":"` begin
+   and from which the rest of the line is one event. Where it finds one, and the line itself begins
+   with `{`, the reader returns that event. It neither returns nor refuses the bytes before that
+   offset. Every line of the sink's form begins with `{`, and so does every fragment of one, however
+   short.
+4. Any other newline-terminated line that is not one event is refused, and the refusal names its
+   line.
+
+Rule 1 is E1's first rule, as M8-K7 item 1 on #1293 states it. Rules 3 and 4 replace E1's second
+rule, which refuses every newline-terminated line that is not one event. Under that rule the first
+append after a tear makes the reader refuse the stream, so every event is lost to it. Rule 3 passes
+over only bytes that begin with `{` and that a whole event follows on the same line. A cut-short
+append leaves exactly that, and rule 1 already passes over it while it is last. Damage of any other
+form is still refused, as E1 refused it.
+
+The separation rests on where a sink line begins, not on where a JSON parser can start. JSON admits
+leading whitespace, so a fragment cut just after a space inside a string leaves a second offset that
+parses. The reviewer's round-1 verdict on #1374 found that case. Rule 3 therefore looks only at
+offsets where `{"ts":"` begins. `JSON.stringify` escapes every `"` inside a string, so those bytes
+always begin a JSON object and never sit inside a string.
+
+One or more cut-short lines followed by a whole line then leave one such offset from which the rest
+parses: where the whole line starts. That this holds for every line `JSON.stringify` writes is a
+judgment. The architect measured it on #1370's pull request with `node` v26.13.0. The measure used
+894 cut-short prefixes of six lines, the reviewer's case among them:
+
+- each prefix glued onto a whole line, 894 cases, in 13 of which a parser could also start earlier;
+- every ordered pair of prefixes glued onto a whole line, 799,236 cases;
+- 20,000 seeded triples of prefixes glued onto a whole line.
+
+In every case, of the offsets where `{"ts":"` begins, the rest parsed from the whole line's start and
+from no other.
+
+**What becomes of the fragment.** Its bytes stay in the stream, byte for byte, and reach every
+pushed copy that holds the line ending after them. `R-RECORD-5` reads: "Rigger never rewrites what
+it already recorded." Keeping the fragment rewrites nothing. The recovery is a reading of bytes the
+stream already holds, and the stream only grows.
+
+**The pushed copy.** "The commit" keeps its rule: the copy holds the stream up to and including the
+last newline. A fragment still after the last newline is outside the copy, as it is outside what the
+local reader returns. Once a line ends after it, the copy holds that same line, and its reader
+applies the same four rules. A reader of the pushed copy therefore finds the same events as a
+reader of the local stream, read at the push's start, once the record has recovered.
+
+**What it adds nowhere.** `.rigger/` holds the same things "Failure model" names, and the
+recovery writes no other state. The sink's hold is memory in its own process, as it is before
+naming. It adds no lock. It places no recovery machinery in L1, since the reader and the sink are L5's.
+
+**What would reverse the placement.**
+
+| What is found | What Rigger would change |
+|---|---|
+| A host on which a failed append leaves bytes that do not begin its line, such as zero-filled bytes | rule 4 refuses that line; the sink would frame each line with a separator a whole line cannot hold, as RFC 7464's record separator does |
+| A line form other than one JSON object per line that begins with `{"ts":"` | the one offset rule 3 finds no longer exists; the placement is ruled again with that form |
+| A host on which two appends to one stream interleave, against #1298's Table I | a line still being appended no longer stays whole, and no reading recovers it; the record needs a lock or a stream per writer, which "Failure model" forbids without a delta |
+
+**The residuals.** The owner rules on each when M8-17 is filed:
+
+1. A line holding a fragment is not one JSON value, so a tool that reads the stream as plain JSONL
+   refuses it. `README.md`, "Telemetry", calls the stream "one JSONL event stream". The owner rules
+   whether that promise covers outside tools, or whether this reader's rules define the stream.
+2. No event records that a tear happened, and rule 3 passes over the fragment without naming it.
+   The refused emit was reported when it failed (`R-RECORD-9`). The owner rules whether the reader
+   should also name each fragment it passed over.
+3. Rule 3 would misread one form of damage as a fragment. That form is a line that begins with
+   `{` and ends in a whole event at a later `{"ts":"`. A line whose last field is a whole
+   sink-form line, with its own closing brace lost, is one such line. Rigger's sink writes no such
+   line except by a tear. Another program's edit is out of sight under #1298's row R13. The owner
+   rules whether that form needs refusing.
+4. An append can write the whole line and still report an error, as a write error deferred to the
+   file's close can. The event then stays held, its line is appended again, and a reader returns
+   it twice. For an emit that is not held, the emit is refused while its line stands whole. The
+   owner rules whether M8-17 must tell that case apart from a short write.
 
 ### L0's call events
 
@@ -1809,6 +2412,22 @@ Any one of these would reverse the placement:
   a `fetch.retried` follows, and a non-zero exit its caller reads as an answer, as `git ls-remote
   --exit-code` gives for a missing ref. The fix would leave those out of the numerator.
 
+### L2's judge failure event
+
+L2 records `judge.failed` at the settle "Failure model" places, under the card and the failed
+dispatch's id. L2 gives it these fields:
+
+| Field | What it holds | Absent from the line |
+|---|---|---|
+| `role` | The judge's role | Never |
+| `pull` | The pull request's number | Never |
+| `head` | The head SHA the judge was dispatched for | Never |
+| `digest` | The acceptance digest the judge was dispatched for | Never |
+| `outcome` | How the dispatch ended, from L1's report: its exit code and whether it ran past its time | Never |
+
+L2 reads this event for the judge failure count in "Failure model". L5 stamps the card and
+dispatch as the envelope specifies; neither is an emitting-layer field.
+
 ### L2's acceptance, escalation and merge events
 
 The architect's r1 review on #1293 places these three (§1a, and §3 "Q-G"), and its r2 review adds
@@ -1890,6 +2509,22 @@ L5 does not read the config, so the event names the required roles itself. Where
 `merge.decided`, L2 makes no merge call and reports the refusal. A merge the lane makes therefore
 always has its record. A person's merge runs no lane, and records none.
 
+### L3's stop on a sign
+
+L3 records `sign.stopped` once per stop, when a sign stops it at a start or during a run ("Signs of
+an earlier dispatch's process"). It names no card and no dispatch. L3 gives it one field:
+
+| Field | What it holds | Absent from the line |
+|---|---|---|
+| `signs` | Each sign that stands, as an object whose `kind` gives its other fields, as the table below sets out | Never |
+
+| `kind` | The sign | Its other fields (`R-STATE-37`) |
+|---|---|---|
+| `unended` | a process Rigger could not end | `pid`, `name`, and `cmd`, its command line |
+| `read` | a group, directory or dispatch recorded in place of processes Rigger could not read | `group`, `directory` or `dispatch`, naming what it read, and `reason`, why the read failed |
+| `record` | a record Rigger cannot read, or a write of it whose file Rigger cannot read | `path`, the path of the file it cannot read, and `reason` |
+| `write` | a write of the record that failed or did not complete | `path`, the record's path, and `reason` |
+
 ### Pushing the stream
 
 Once the owner turns telemetry push on, L5 copies the stream to the data ref in the consumer's
@@ -1934,9 +2569,13 @@ process adapter, with the environment `gitEnvironment` gives:
 1. `git remote get-url --push --all origin`, which reads `<url>`, the URL a push to `origin` goes
    to. Where it prints other than exactly one URL, the push fails, naming what it printed, and runs
    no later step.
-2. `git remote get-url --push --all rigger-data-push`, which must answer that no such remote
-   exists. Where it prints anything, the consumer's configuration already names that remote, and
-   the push fails, naming it, and runs no later step.
+2. `git config --get-regexp ^remote\.rigger-data-push\.`, which reads every scope `git` reads its
+   configuration from, the environment and the command line included. It must exit 1 and print
+   nothing. Where it prints a key, the consumer's configuration already names that remote, and
+   the push fails, naming it, and runs no later step. Where it exits other than 0 or 1, the push
+   fails in `git`'s words and runs no later step. `git remote get-url` finds no such remote set in
+   the global file, in `GIT_CONFIG_COUNT`'s keys or in `GIT_CONFIG_PARAMETERS`, as measured with
+   `git` 2.54.0 on #1411.
 3. `git ls-remote <url> refs/rigger/events refs/remotes/refs/rigger/events/HEAD`, which reads the
    tip, or finds the ref absent. Where it prints any ref other than `refs/rigger/events`, the push
    fails, naming that ref, and runs no later step.
@@ -2017,10 +2656,19 @@ consumer's own lines of work. A hook that ran on the data push could refuse it o
 
 **When L5 pushes.** L5 pushes on two occasions, and on no other:
 
-- **At a verb's normal return**, where the verb named the state directory and its sink appended at
-  least one event there. The push runs as the verb ends the sink, before the sink's end.
+- **At the normal return of `run` or `once`**, where the verb named the state directory and its
+  sink appended at least one event there. The push runs as the verb ends the sink, before the
+  sink's end.
 - **At each drain trigger**, while a clock trigger keeps `run` up. L3 has L5 push, and does not wait
   on it.
+
+Only `run` and `once` copy the record (`R-RECORD-20`). `src/cli/verbs.mjs` hands L5's push to
+those two verbs alone, and each hands it to `recording`. Every other verb takes no push and hands
+`recording` none, so it records to its own stream and reaches no push side.
+
+A verb run where `run` and `once` run appends to the same stream, so their next push carries its
+events. A `run` or `once` started elsewhere still makes its own stream the tip, because each
+commit holds one stream ("The commit").
 
 A drain that ends `run`, as with no clock trigger declared, makes no push of its own. The return's
 push follows at once and serves it. Exit cleanup makes no push, because a network call there would
@@ -2074,6 +2722,7 @@ that failed.
 | State | What happens |
 |---|---|
 | telemetry push off | no push, and no push side is reached (`R-SAFE-3`) |
+| a verb other than `run` or `once` | no push, and no push side is reached (`R-RECORD-20`) |
 | the data ref absent | the first push creates the ref, with a commit that has no parent |
 | the data ref's tip the previous stream commit | a plain push of a child of that tip |
 | the tip not in the local object store | the push fetches that commit from `<url>` before it builds the child |
@@ -2378,16 +3027,23 @@ Four things are not counted. Tests, the templates under `templates/`, and the ch
 for a consumer's own CI are outside the budget, because none of them runs a card. Blank lines and
 comment lines are outside it too: a comment cannot carry a bug.
 
+L0's row is the largest layer row, because L0 holds one adapter for each external system the other
+layers reach: the forge, git, the OS process model and each agent CLI. The forge adapter carries
+every read that L2's records rest on, the read of a card's body-edit history among them ("L2's
+acceptance, escalation and merge events"). The process adapter carries the one read that shows a
+process gone ("Signs of an earlier dispatch's process"). The gate's row is the smallest, because
+the gate is one rule that holds no opinion ("The gate").
+
 | Budget | Production lines |
 |---|---|
-| L0 | 3,000 |
-| L1 | 1,200 |
+| L0 | 3,370 |
+| L1 | 1,300 |
 | L2 | 1,600 |
-| The gate | 300 |
+| The gate | 100 |
 | L3 | 1,700 |
 | L5 | 800 |
-| L6 | 1,100 |
-| CLI and config | 2,300 |
+| L6 | 760 |
+| CLI and config | 2,370 |
 | **Package** | **12,000** |
 
 CI runs one check, against the package total. A layer that grows past its own row is a review

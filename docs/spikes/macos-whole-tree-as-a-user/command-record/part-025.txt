@@ -1,0 +1,22 @@
+ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in order of its start, with each source's text and each output, masked. Part 25 of 25; the whole, joined in order, has sha256 8b41d77c1a16e9bf1fc4787afb3cbe45871257ea872150dc066ad88085dc35ec.
+{"key":"coal x2","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":0,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2189.1,"lastGoneMaxMs":61.4,"lastGoneRuns":30,"boundMinMs":10071,"m7IdentMaxMs":2274.89,"m7IdentRuns":30,"outsideTotal":1,"riggerOutside":0,"riggerSignals":125,"signal0":92,"riggerClean":4,"unavailable":29,"unavailableGroup":29,"runsWithUnavailable":29,"runsWithEvents":29,"loadMax":5.78,"spanDiffMaxMs":"0.100"}
+{"key":"job x1","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5981.2,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":10129,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":289,"signal0":202,"riggerClean":87,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":1,"loadMax":12.33,"spanDiffMaxMs":"1.900"}
+{"key":"job x2","counted":30,"m7Ended":0,"allEnded":0,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":2223.4,"lastGoneMaxMs":null,"lastGoneRuns":0,"boundMinMs":10284,"m7IdentMaxMs":null,"m7IdentRuns":0,"outsideTotal":0,"riggerOutside":0,"riggerSignals":180,"signal0":120,"riggerClean":60,"unavailable":0,"unavailableGroup":0,"runsWithUnavailable":0,"runsWithEvents":30,"loadMax":3.59,"spanDiffMaxMs":"0.100"}
+{"key":"job+coal x1","counted":30,"m7Ended":30,"allEnded":30,"cAliveAtLast":30,"beforeAllAlive":30,"previousGoneBeforeStart":30,"endingAfterM7MinMs":5982.7
+````
+- end: 2026-12-01T00:39:21.309Z, exit 0
+
+### step s153
+
+- argv: `["go","s153","steps/publish.mjs","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/docs/spikes/macos-whole-tree-as-a-user","P2","P107"]` (run as `caffeinate -i node --import src/rec.mjs src/orch.mjs …` by `go`)
+- orch pid 77156, parent <outside>
+- start: 2026-12-01T00:40:14.165Z
+- source `steps/publish.mjs`, sha256 4db468d6efa897fdfa98a0fb06acc7cb375677a98b2bb9d44b75874529a6d114: the text given at step s145
+- source `src/orch.mjs`, sha256 9fcf1fe7834cda6e1e070ad581b60582b5e615401d2917c298574fd5b2a00fee: the text given at step s024
+- source `src/rec.mjs`, sha256 52ca1ade800ca4138c5b3506e663ae8b5f6e32e9d2e21427815129cdcc97490e: the text given at step s024
+- source `src/mask.mjs`, sha256 238193702c8638b09bbcfdfda4a314d5fb7fcbf351c34855b19d7a2a6a3a7c37: the text given at step s084
+- source `go`, sha256 433f40a1310a63ce34b0ad344e4013d41d5eea28e204a7c51275ba4b60c3871b: the text given at step s002
+- source `src/lib.mjs`, sha256 7499be33990528d2eebfbbd7a3a0484a1839c759031bf4f0c4dba851e875f70a: the text given at step s002
+- source `src/mask.mjs`, sha256 238193702c8638b09bbcfdfda4a314d5fb7fcbf351c34855b19d7a2a6a3a7c37: the text given at step s084
+- source `src/mask2.mjs`, sha256 1b78f28773fd8c2887007f6661db279c94c5a653a251dc11d4dc28b5831152a0: the text given at step s140
+- source `src/outside.mjs`, sha256 b776a55d7ab81c5dbd8db62b00b3c7fd7bfb2e7fe9d745700d5e57c7665a561c: the text given at step s141

@@ -18,6 +18,8 @@ import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { spawnSync } from 'node:child_process';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+import { isHistoryRequest } from './acceptance-history-world.mjs';
+import { forgeWithDiff } from './in-process-fixtures.mjs';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
@@ -754,6 +756,8 @@ const PRINTED_REPOSITORY = Object.fromEntries(
     ['file', 'rigger-file-at-commit-2026-10-11.json'],
     // Captured with gh 2.103.2 on 2026-10-28, for the timeline read of #794.
     ['timeline', 'rigger-issue-timeline-2026-10-28.json'],
+    // Captured with gh api graphql on 2026-11-10 for #1337's history read.
+    ['history', 'rigger-issue-history-2026-11-10.json'],
     // Captured with gh 2.98.0 on 2026-11-09 at API version 2026-03-10, for the event-policy reads of #1336.
     ['visibility', 'rigger-visibility-2026-11-09.json'],
     ['policies', 'rigger-actions-policies-2026-11-09.json'],
@@ -812,6 +816,7 @@ function repositoryForge(answers = {}) {
     if (document.includes('headRepository')) return answer('pull request', document);
     if (document.includes('issues(states:')) return ok({ repository: { issues: { pageInfo: { hasNextPage: false, endCursor: 'MQ' }, nodes: [] } } });
     if (document.includes('timelineItems(')) return answer('timeline', document);
+    if (isHistoryRequest(args)) return answer('history', document);
     if (document.includes('issue(')) return answer('issue', document);
     if (document.includes('object(oid:')) return answer('file', document);
     if (document.includes('mergeable')) return answer('mergeable', document);
@@ -931,7 +936,7 @@ test('invalid CLOSED fields cannot reach decisions or removal claims after earli
   for (const { field, token } of invalidClosedFields()) for (const page of [0, 1, 2]) for (const ordering of ['same snapshot', 'completed pull']) {
     const named = `${ordering}: ${field}=${token ?? 'omitted'}, page ${page + 1}`;
     const cards = [214, 215].map((number) => ({ number, title: 'Add a verb', body: '## Acceptance\n\n- The verb prints its help.\n', labels: ['type:change'], column: COLUMNS.owner }));
-    const settings = { ...rigger, board: { ...rigger.board, columns: COLUMNS } };
+    const settings = { ...rigger, concurrency: 3, board: { ...rigger.board, columns: COLUMNS } };
     const good = repositoryForge({ branches: branchPage([]), 'pull requests': pulls({ number: 733, state: 'CLOSED', head: 'a'.repeat(40) }) });
     const bad = repositoryForge({ 'pull requests': { paged: closedFieldPages(field, token, page) } });
     let invalid = false;
@@ -1076,7 +1081,15 @@ test('given a pull request number, the repository read answers its diff as the f
   const diff = await repositoryReads(BOARD, { send }).readDiff(12);
 
   assert.equal(Buffer.compare(Buffer.from(diff), Buffer.from(DIFF)), 0);
-  assert.deepEqual(send.sent, [['gh', 'api', 'repos/williacj/rigger/pulls/12', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff']]);
+  assert.deepEqual(send.sent, [['gh', 'api', 'repos/williacj/rigger/pulls/12', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences']]);
+});
+
+test('readDiff preserves a diff holding an ESC byte through fake gh byte for byte', async () => {
+  const served = 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+é\x1b[31m "quoted" \\ tail\n\\ No newline at end of file';
+  const fake = forgeWithDiff(served);
+  let read;
+  await assert.doesNotReject(async () => { read = await repositoryReads(BOARD, { send: fake.send }).readDiff(301); }, 'the ESC diff must remain readable');
+  assert.deepEqual(Buffer.from(read), Buffer.from(served), 'every diff byte, including ESC, is preserved');
 });
 
 test('given a pull request whose diff the forge declines to serve, the repository read rejects naming the pull request and the reason', async () => {
@@ -1249,6 +1262,7 @@ const REPOSITORY_READS = {
   readDefaultBranch: { call: (reads) => reads.readDefaultBranch(), names: 'the default branch' },
   readPullRequestByNumber: { call: (reads) => reads.readPullRequestByNumber(12), names: 'pull request #12' },
   readIssue: { call: (reads) => reads.readIssue(214), names: 'issue #214' },
+  readIssueHistory: { call: (reads) => reads.readIssueHistory(1302), names: 'issue #1302' },
   readIssueTimeline: { call: (reads) => reads.readIssueTimeline(214), names: 'issue #214\'s timeline' },
   readFileAt: { call: (reads) => reads.readFileAt('a'.repeat(40), 'rigger.config.mjs'), names: `rigger.config.mjs at ${'a'.repeat(40)}` },
   readPermission: { call: (reads) => reads.readPermission('rigger-bot'), names: 'rigger-bot\'s permission' },
@@ -1319,6 +1333,7 @@ test('every request a full repository read issues reaches the spawn through the 
     'default branch': { repository: { defaultBranchRef: { name: 'main', target: { oid: head } } } },
     'pull request': { repository: { pullRequest: pullNode({ number: 12 }) } },
     issue: { paged: { null: { repository: { issue: issueNode({ number: 214 }) } } } },
+    history: JSON.parse(readFileSync(join(FIXTURES, 'rigger-issue-history-2026-11-10.json'), 'utf8')).data,
     // Two pages, so the timeline's request for a page after the first is among those recorded.
     timeline: { paged: {
       null: { repository: { issue: { timelineItems: { pageInfo: { hasNextPage: true, endCursor: 'MQ' }, nodes: [] } } } },
@@ -1993,7 +2008,7 @@ import { factsCall } from '../src/workflow/facts.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { createFakeRepository } from './fake-repository.mjs';
 
-// proves R-WORK-41, R-WORK-37
+// proves R-WORK-56, R-WORK-37
 test('the actual board reader carries a captured CLOSED issue and an open issue through identical Review and Owner cleanup eligibility', async () => {
   // gh2.99.0 captured board6 at 2026-09-25T13:35Z. GitHub issue/events reads on 2026-10-22
   // show issue214 closed at05:25:20Z (event05:25:21Z), with no reopen; issue271 was created
@@ -2034,7 +2049,7 @@ test('the actual board reader carries a captured CLOSED issue and an open issue 
 });
 
 
-// proves R-WORK-41
+// proves R-WORK-56
 test('a later closed-result page failure or timeout cannot become partial cleanup facts', async () => {
   for (const position of ['null', 'middle', 'last']) for (const timeout of [false, true]) {
     const pages = {

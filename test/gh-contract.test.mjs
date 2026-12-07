@@ -12,8 +12,17 @@ import { BOARD, BOARD_CASES, FACTS, GH_CASES, classify, contractAsk, liveSides, 
 import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
-/** Every command the fake gh answers, as `classify` reads one: the adapter's, and the agent's by subcommand. */
-const answered = () => [...ANSWERED, ...AGENT_ANSWERED.map((subcommand) => `gh pr ${subcommand}`)];
+/**
+ * The commands `answerFakeGh` routes to a function of their own, outside `COMMANDS` and
+ * `AGENT_COMMANDS`, each as `classify` reads it, with the function that answers it.
+ */
+const ROUTED = { 'gh issue comment': 'issueComment' };
+
+/**
+ * Every command the fake gh answers, as `classify` reads one: the adapter's, the agent's by
+ * subcommand, and those routed outside both.
+ */
+const answered = () => [...ANSWERED, ...AGENT_ANSWERED.map((subcommand) => `gh pr ${subcommand}`), ...Object.keys(ROUTED)];
 
 /** A command a case ran, written as `answered` writes it: an agent command by its subcommand alone. */
 const ranAs = (args) => (args[0] === 'pr' ? `gh pr ${args[1]}` : commandOf(args));
@@ -33,20 +42,31 @@ function entriesOf(source, name, entry) {
   assert.ok(start >= 0 && end > start, `fake-gh.mjs holds no object literal ${name}`);
   const entries = [];
   for (let at = start + 1; at < end; at += 1) {
-    if (!entry.test(lines[at])) continue;
-    let above = at - 1;
-    while (above > start && lines[above].startsWith('  //')) above -= 1;
-    entries.push({ line: at + 1, recorded: lines.slice(above + 1, at).some((line) => line.includes(RECORD)) });
+    if (entry.test(lines[at])) entries.push({ line: at + 1, recorded: recordedAbove(lines, at, start, '  //') });
   }
   return entries;
+}
+
+/** Whether the `marker` comment lines directly above line `at` of `lines`, and below `floor`, carry a record. */
+function recordedAbove(lines, at, floor, marker) {
+  let above = at - 1;
+  while (above > floor && lines[above].startsWith(marker)) above -= 1;
+  return lines.slice(above + 1, at).some((line) => line.includes(RECORD));
 }
 
 /**
  * Whether the fake gh's answer to `command`, as `answered` writes it, carries a record beside it.
  * `COMMANDS` and `AGENT_COMMANDS` list their entries in the order their keys are, so the nth entry
- * in the source answers the nth key; a count that differs fails rather than guesses.
+ * in the source answers the nth key; a count that differs fails rather than guesses. A routed
+ * command's record is in the `//` lines directly above the declaration of the function answering it.
  */
 function recordBeside(source, command) {
+  if (Object.hasOwn(ROUTED, command)) {
+    const lines = source.split('\n');
+    const at = lines.findIndex((line) => line.startsWith(`async function ${ROUTED[command]}(`));
+    assert.ok(at >= 0, `fake-gh.mjs declares no ${ROUTED[command]}, which answers ${command}`);
+    return recordedAbove(lines, at, -1, '//');
+  }
   const adapter = entriesOf(source, 'COMMANDS', /^ {2}\[(?:graphql|commandOf)\(/);
   const agent = entriesOf(source, 'AGENT_COMMANDS', /^ {2}\w+: async/);
   assert.equal(adapter.length, ANSWERED.length, 'the entries read from COMMANDS are not one per answered command');
@@ -91,11 +111,18 @@ const FAKE_BOARD = {
   labels: [FACTS.label, 'type:spec'],
 };
 
+/**
+ * Issue #1302's opening, body and body edits as real gh printed them: the unedited capture of
+ * 2026-11-10 whose query test/acceptance-history.test.mjs records, which the body-history case reads.
+ */
+const HISTORY = JSON.parse(readFileSync(new URL('./fixtures/rigger-issue-history-2026-11-10.json', import.meta.url), 'utf8')).data.repository.issue;
+
 /** The repository the fake gh answers from, holding the live repository's facts that do not change. */
 const FAKE_REPOSITORY = {
   issues: [
     { number: FACTS.issue.number, title: 'A closed card', labels: [FACTS.label, 'maker:codex'], comments: [comment('First.', 'williacj', '2026-11-01T00:00:00Z'), comment('Second.', 'williacj', '2026-11-02T00:00:00Z')] },
     { number: 1315, title: 'An open card', body: 'Its body.', labels: [FACTS.label] },
+    { number: FACTS.history.number, title: 'An edited card', body: HISTORY.body, labels: [], history: { createdAt: HISTORY.createdAt, author: HISTORY.author, userContentEdits: { nodes: HISTORY.userContentEdits.nodes } } },
   ],
   issueStates: { [FACTS.issue.number]: 'closed' },
   pullRequests: [{
@@ -172,6 +199,8 @@ test('a command the contract cannot classify is answered as neither a read nor a
   assert.equal(classify('gh api repos/_/_/issues/_ -X PATCH -f state=closed'), 'write');
   assert.equal(classify('gh pr view 12 --repo a/b'), 'read');
   assert.equal(classify('gh pr comment 12 --body x'), 'write');
+  assert.equal(classify('gh --version'), 'read');
+  assert.equal(classify('gh issue comment'), 'write');
 });
 
 test('every read command the fake gh answers is run by at least one contract case', async (t) => {
@@ -186,11 +215,29 @@ test('a read the fake gh answers and no case runs is named, and a write is not a
   assert.deepEqual(unranReads([read, write, 'gh pr view', 'gh pr comment'], ['gh pr view']), [read]);
 });
 
-test('every write the fake gh answers carries, beside its answer, a record of where real gh can differ', () => {
-  const source = readFileSync(new URL('./fake-gh.mjs', import.meta.url), 'utf8');
+/** The writes the fake gh answers, each as `answered` writes it, that `source` gives no record beside. */
+function unrecordedWrites(source) {
   const writes = answered().filter((command) => classify(command) === 'write');
   assert.ok(writes.length > 0, 'found no write, so the check could pass having read nothing');
-  assert.deepEqual(writes.filter((command) => !recordBeside(source, command)), [], 'the fake gh answers a write with no rule-12.5 record beside it');
+  return writes.filter((command) => !recordBeside(source, command));
+}
+
+/** The fake gh's own source. */
+const fakeGhSource = () => readFileSync(new URL('./fake-gh.mjs', import.meta.url), 'utf8');
+
+test('every write the fake gh answers carries, beside its answer, a record of where real gh can differ', () => {
+  assert.deepEqual(unrecordedWrites(fakeGhSource()), [], 'the fake gh answers a write with no rule-12.5 record beside it');
+});
+
+// Break: `gh issue comment` is answered outside COMMANDS and AGENT_COMMANDS, so a check reading
+// only those two would pass with its record gone.
+test('the fake gh\'s own source, with the record beside its gh issue comment answer removed, fails naming gh issue comment', () => {
+  const lines = fakeGhSource().split('\n');
+  const at = lines.findIndex((line) => line.startsWith('async function issueComment('));
+  let above = at - 1;
+  while (above >= 0 && lines[above].startsWith('//')) above -= 1;
+  assert.ok(at > 0 && lines.slice(above + 1, at).some((line) => line.includes(RECORD)), 'no record sits directly above issueComment, so removing it tests nothing');
+  assert.deepEqual(unrecordedWrites([...lines.slice(0, above + 1), ...lines.slice(at)].join('\n')), ['gh issue comment']);
 });
 
 test('an answer is read as recorded only where the comment block directly above its entry carries the record', () => {

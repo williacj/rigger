@@ -35,7 +35,7 @@ the card, ask the owner and wait for the reply.
   piece lives. Where you cannot, the problem is a preference, and the proposal says so in those
   words.
 - **What is already settled.** Read the preamble of `docs/spec/requirements.md`, then the rows,
-  then `docs/spec/requirements-retired.md`, then `docs/spec/decisions.md`. You have it when you can
+  then `docs/spec/requirements-retired.md`, then `docs/spec/decisions/`. You have it when you can
   name the rows that come nearest the need and say what each leaves unanswered. A need the register
   already answers is a reading error rather than a delta. A need a ratified decision forecloses
   escalates as `recorded-decision` instead (`.claude/agents/pm.md`, "What you read, and what you
@@ -52,7 +52,7 @@ do it, or where the code lives. Three answers, three documents.
 - **A requirement** — what must be true of Rigger, in the sense the preamble of
   `docs/spec/requirements.md` gives the word. It lands in that file.
 - **A decision** — a choice among the structures that satisfy the requirements, with what would
-  reverse it. It lands in `docs/spec/decisions.md`. A structural choice is the architect's
+  reverse it. It lands in `docs/spec/decisions/`. A structural choice is the architect's
   (`D18` rule 2), so a PM drafting one has left its lane.
 - **A structure** — a layer, a module, an extension point. It lands in `ARCHITECTURE.md`, and the
   architect proposes every delta there while the owner ratifies it (`D18` rule 1).
@@ -83,7 +83,7 @@ mean. Read it there. What the proposal owes beyond it:
   `### R-TABLEEXAMPLE-1 — Example states`. The row cites its own id and that heading.
 
 **A proposal never lands in either register.** Every row in `docs/spec/requirements.md` and every
-entry in `docs/spec/decisions.md` binds, so yours waits in the pull request until the owner
+entry in `docs/spec/decisions/` binds, so yours waits in the pull request until the owner
 ratifies it (each register's preamble). Write it as it will read once ratified, and let the pull
 request body say it is a proposal.
 

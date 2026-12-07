@@ -1,8 +1,9 @@
-<!-- ABOUTME: Sets up a supported macOS host for both Rigger test tiers and agent dispatch. -->
+<!-- ABOUTME: Sets up a supported macOS host for both Rigger test tiers and agent dispatch, and
+     states what a spike may collect and publish from a host it uses, on any operating system. -->
 
-# Bootstrap a Rigger macOS host
+# Bootstrap a Rigger macOS host, and use any host for a spike
 
-This guide sets up a macOS host to run `npm test` and `npm run test:host` and to run makers and judges. The coordinator remains on the primary host, and owner markers are posted from the primary host ([K31](https://github.com/williacj/rigger/issues/740#issuecomment-6290234702)). The product route for an owner verdict is `rigger verdict` from an installed, promoted engine version that implements that verb. The live gate pin below is the installation reference for the existing engine steps; a version at that pin does not thereby supply `verdict`. Do not promote the pin silently.
+This guide sets up a macOS host to run `npm test` and `npm run test:host` and to run makers and judges, and it states what a spike may collect and publish on a host it uses that is a personal machine, whatever that host's operating system. A host without the private list can push nothing but a deletion through the hook; see [The pre-push content check](#the-pre-push-content-check). The coordinator remains on the primary host, and owner markers are posted from the primary host ([K31](https://github.com/williacj/rigger/issues/740#issuecomment-6290234702)). The product route for an owner verdict is `rigger verdict` from an installed, promoted engine version that implements that verb. The live gate pin below is the installation reference for the existing engine steps; a version at that pin does not thereby supply `verdict`. Do not promote the pin silently.
 
 The [README prerequisites](../README.md#prerequisites) own the Node floor and supported host. Use a supported Node 26 runtime for this repository's verification. The historical versions in the next table were measured on 2026-10-19 on host key `macos-27.0.1-arm64-node26`, as recorded in [#816 Part 4, §9](https://github.com/williacj/rigger/issues/816#issuecomment-6291030802). They are observations of that host on that date, not current prerequisites.
 
@@ -60,6 +61,8 @@ cd ~/GitHub/rigger
 git config core.hooksPath .githooks
 git remote set-head origin -a
 ~~~
+
+That `core.hooksPath` step runs the repository's hooks, so a host without the private list can push nothing but a deletion ([The pre-push content check](#the-pre-push-content-check)).
 
 Set up only these host-local entries; the repository does not carry them:
 
@@ -178,7 +181,7 @@ shasum -a 256 ~/rigger-builds/williacj-rigger-0.0.0.tgz
 cat ~/rigger-builds/engine/node_modules/@williacj/rigger/src/package-commit.json
 ~~~
 
-The `commit` in the installed src/package-commit.json must equal the gate's `RIGGER_COMMIT`. The owner then runs `~/rigger-builds/engine/node_modules/.bin/rigger doctor` against the main checkout, from the installed package, as [D7](spec/decisions.md#d7--the-engine-is-promoted-on-a-boundary-not-per-merge) requires. The owner changes to the main checkout first:
+The `commit` in the installed src/package-commit.json must equal the gate's `RIGGER_COMMIT`. The owner then runs `~/rigger-builds/engine/node_modules/.bin/rigger doctor` against the main checkout, from the installed package, as [D7](spec/decisions/D7.md) requires. The owner changes to the main checkout first:
 
 ~~~sh
 cd ~/GitHub/rigger
@@ -198,3 +201,147 @@ ps -axo pid=,command= | grep -E '([c]odex-(maker|judge|resume|retry)[.]sh|[s]uit
 ~~~
 
 No matching script may be running when you pull. From `~/GitHub/rigger`, run `git pull --ff-only` only after that check shows no matches. A process the session did not start belongs to the owner; do not stop it to make a pull possible.
+
+## The pre-push content check
+
+`.githooks/pre-push` runs `.githooks/refuse-private-content.mjs`, which refuses a push that would publish content of four shapes or an entry of the private list. Its header names what it reads.
+
+The list is one UTF-8 file, private-list in the .config/rigger directory under `HOME`, outside every checkout, on the owner's laptop, held by the owner. Each line is an entry; blank lines and lines that open with `#` are skipped, and an entry has at least four characters. It holds no name or handle the owner lets a commit carry. Only the owner edits it.
+
+**Hosts.** The list is on the laptop only, so only the laptop can push through the hook. Any other host that runs the hook refuses every push with an update that is no deletion. A worktree of the laptop's checkout has that checkout's absolute path as `core.hooksPath`, so it runs that checkout's copy: a branch's edit has no effect there, and merging is not enough until that checkout holds the change. A clone whose `core.hooksPath` is relative, as the Codex launchers set it, runs its own branch's copy.
+
+**Limits.** The check does not see past any of these:
+
+- the web editor, API commits, the forge's own merge commit, CI logs, the engine's data-ref push, which uses `--no-verify`, a push to another repository or gist, and a host without the hook;
+- a clone that runs its own branch's copy, where that branch edits the check or was cut before it;
+- a default-branch tracking ref that did not come from that remote, which can pass content unread;
+- `HOME`, `PATH`, `GIT_*` and `core.hooksPath`, which can redirect it;
+- base64, hexadecimal, an image, an archive, a listing with no header or a translated one, a file split to stay under the evidence size limit, and a list that is out of date.
+
+A clean result is no privacy check under the next section.
+
+## The pre-post content check
+
+`tools/coordinator/post-check.mjs` checks the text a `gh` command would post against the same rows and list as the pre-push check, before the real `gh` starts. A shell function named `gh`, defined in `tools/coordinator/session-shell.sh`, runs it. A read runs unchecked. Only the commands sessions post with, in the forms the check's allow-list names, run once their text passes, and every other command is refused. A refusal names a row and a part of the post, never what it matched. Its header names what it knows and refuses.
+
+**Routes.**
+
+| Route | Covered |
+|---|---|
+| T1: `gh`, run by a Claude Code session started by hand in the main checkout or a worktree of it, subagents included | yes, once the owner names session-shell.sh as `CLAUDE_ENV_FILE` under `env` in that checkout's git-ignored local settings file |
+| T2: `gh`, run by a Codex maker or judge that `tools/coordinator/codex-maker.sh`, `tools/coordinator/codex-judge.sh` or `tools/coordinator/codex-resume.sh` launches | yes: each launcher names the start files in `tools/coordinator/post-check/` as `ZDOTDIR` and `BASH_ENV`, and turns the shell snapshot off |
+| T3: `git push` | by the pre-push check above |
+| T4: an MCP connector, a browser, `curl`, a program other than `gh`, the web editor, or a session in a clone elsewhere | no |
+| T5: the engine's own forge calls, and `gh` run by a session the engine dispatches | no |
+
+**Hosts.** The list is on the laptop only, so only a session on the laptop can post through the function. A Codex session that a launcher starts on any other host can post nothing, because every post outside the reads is refused for want of the list.
+
+**Limits.** The check does not see past any of these:
+
+- T4 and T5;
+- a `gh` the function is not in front of: `command gh`, `env gh`, an absolute path to `gh`, `gh` in a script file, under `sh -c`, under a shell the session nests, or in a node child, and a Codex session whose own shell is `sh`;
+- a Claude Code session where the CLI scrubs credentials from its subprocesses, which skips `CLAUDE_ENV_FILE`;
+- a Claude Code session started while `CLAUDE_ENV_FILE` names no file, as on a main checkout whose branch lacks session-shell.sh: the CLI ignores it without notice, and every T1 post goes out unchecked;
+- a `gh` alias or function in a login profile read after T2's start file, such as one in .zprofile or .zlogin, which takes the function's place under `zsh -lc`;
+- a session resumed by `tools/coordinator/codex-resume.sh`, shown only by what the launcher passes, not by a live run;
+- a worktree's session, which runs the main checkout's copy, so a branch's edit has no effect until that checkout holds it; a change to the function needs a new session;
+- `HOME` and `PATH`, which can redirect it;
+- the session's account, which can read the list, and a trace of the check's process;
+- an edit or deletion of a post, which does not undo it, and an edit by an uncovered route;
+- a `gh` other than 2.105.0, on which a read is decided by 2.105.0's table, so a command that became a write in the new version runs unchecked;
+- text `gh` or the forge writes itself, such as a merge commit's message.
+
+No way past a refusal is given. A clean result is no privacy check under the next section.
+
+## Spikes on a personal machine
+
+A spike card that adopts this section is what binds: its maker finishes against that card's
+acceptance, and its judges rule on it. This guide binds nobody by itself.
+
+1. **Terms.** A personal machine is a host a person signs in to. Private content is an identifier
+   of a person, account, device, network or organisation, and any record of a process, service,
+   file or setting the spike did not start or make. An identifier is private inside the spike's
+   own rows and paths too. These are publishable:
+   - operating-system and tool versions, and the architecture;
+   - the host key `npm run test:host` prints;
+   - facts the card predeclares;
+   - this repository's owner and name, the logins that work on it, and the commit identity the
+     owner configured;
+   - the owner's laptop login name, and paths under its home directory, in citations and evidence;
+   - public product and vendor names.
+
+   The entry for the owner's laptop login name and home paths makes no other account, device or
+   name publishable, in such a path or elsewhere. Work may link a comment of this repository that
+   was public before #1485's rules, as linking it is not publishing. Copying private content out of
+   such a comment stays barred.
+2. **Collection.** This rule binds the output of a command run to make evidence or to look at the
+   host. The filter runs inside the command, so nothing unfiltered reaches a file, the terminal or
+   the agent's context. A private identifier in the spike's own record becomes a fixed placeholder
+   as it is captured. That breaks no acceptance item that asks for a command or an output exactly.
+   No listing of a host's processes, services, accounts or directories is captured at all.
+3. **Leftover check.** It reports a count of matches. It also reports the recorded pid, start time
+   and exit of each process the spike recorded at its start.
+4. **Archive.** The spike's captured records are kept on the owner's laptop, held by the owner,
+   with owner-only permissions, in no repository.
+   - A capture on the laptop goes straight to the archive.
+   - A capture on another host waits in a private directory outside every checkout. It is copied
+     to the archive and read back there. The maker then removes it from that host, before the
+     first push.
+   - The archive is kept until the card's final independent ruling or the card's longer event.
+   - Verification receipts stay under the [TDD skill](../.claude/skills/tdd/SKILL.md).
+5. **Limit of the permissions.** Agents run as the owner's account (`R-SAFE-4`), so the
+   permissions do not hold them out. The maker opens the archive only to write and read back its
+   own capture. A checker or judge opens it only for an item it was given. A judge may ask, by
+   rule 11's channel, for any other item of that card's (`R-EVIDENCE-2`).
+6. **A judge's access.** The owner grants it through the coordinator. It is never posted, and it is
+   shown to work before judging. A card that uses private material is judged by hand, on the laptop.
+7. **Private material.** It is captured records, never an agent session's transcript or its log
+   (`R-EVIDENCE-4`). A maker, checker or judge who finds that a file in the archive is an agent
+   session's transcript or its log sets it aside: it stops using the file, and tells the coordinator
+   in a message that is not posted. It goes on with the rest of its work, whether or not that file
+   holds private content. Rule 11 does not apply to that file. Until the owner rules, no maker,
+   checker or judge removes such a file or opens it as evidence. No claim rests on such a file.
+8. **Naming it.** The report lists each private item by a sequential id and the acceptance items it
+   supports, and by nothing else. A verdict cites that entry by its path at the head, and gives the
+   id, the acceptance item's ordinal, and "establishes" or "does not establish". That is what a
+   judge gives for private material under the [code-review skill](../.claude/skills/code-review/SKILL.md)'s
+   step 7, "Findings", and "What you return", item 2. The report lists each file rule 7 sets aside
+   by an id of the private items' sequence, as found barred, and as removed if the owner has it
+   removed, and by nothing else.
+9. **Privacy check.** Someone who is neither the maker nor a judge of the card makes it, before the
+   branch's first push. An image, archive or encoded blob is opened or removed. The checker reads
+   each of these, for each class of private content in rule 1:
+   - every file as committed;
+   - each commit message, and the branch name;
+   - the author, committer and tagger fields, of which only the configured identity passes;
+   - the drafts of the pull request's title, body and report.
+10. **Its result.** The result is a comment on the card, posted only on a pass. It gives the head's
+    SHA and the reader's role. Each later head has a result before it is pushed, which reads what
+    is new since the head that last passed. The pull request's text as posted equals the draft. A
+    push's time is read from the forge's activity record, `gh api repos/{owner}/{repo}/activity`.
+    For a card that adopts this section, a head does not meet the card where:
+    - it has no result;
+    - its result has another SHA;
+    - its result was posted after the push; or
+    - its result was edited since.
+11. **Private channel.** A maker, checker or judge who finds private content stops, and tells the
+    coordinator in a message that is not posted. The coordinator takes it to the owner's
+    interactive session.
+    - A maker's message is its escalation, category `critical`. A maker never redacts and continues.
+    - A judge's message is no escalation (`R-ESCALATE-4`). The judge returns its verdict in full in
+      that message, and the verdict is posted when the owner rules.
+    - Until the owner rules, nothing is pushed, posted, edited, deleted, closed, force-pushed or
+      re-run.
+
+    A maker, the privacy checker or a judge may read a comment of this repository that was public
+    before #1485's rules and go on. Such comments themselves are left for the owner's separate
+    cleanup decision. A maker, the privacy checker or a judge who finds content copied out of such a
+    comment still stops.
+12. **Posts.** A post about such a spike by its card's author, maker, checker, judges or coordinator
+    holds the published set or a neutral sentence. No spike evidence is produced in a CI job.
+13. **Adoption.** A spike card that uses a personal machine says that it adopts this section, names
+    its checker, and predeclares its publishable facts and the private items an acceptance item
+    rests on. It carries three acceptance items, one condition each:
+    - the judged head has a rule 10 result, posted before that head was pushed and not edited since;
+    - the report lists each private item, and each file rule 7 sets aside, as rule 8 says;
+    - the pull request's text and files hold no private content as rule 1 defines it.
