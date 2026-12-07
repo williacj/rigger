@@ -186,27 +186,24 @@ function everyOutcome() {
 }
 
 /**
- * The requests other than reads the workflow may make of the forge's REST side, each as its method
- * and route: minting the token, which item 48's writes need, and opening the card and the pull
- * request, two of item 48's three writes. The third, the push, goes to the forge's git side.
+ * The writes item 48 allows that go to the forge's REST side, each as its method and route:
+ * minting the release App's token, opening the card and opening the pull request. The fourth, the
+ * push, goes to the forge's git side.
  */
 const WRITES = ['POST mint', 'POST card', 'POST pull'];
-/** A path reaching a commit's statuses or combined status, the endpoints of item 61's commit status. */
-const STATUS = /\/(?:statuses|status)(?:\/|$)/;
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, each request a run makes of the forge that is not a read mints the token or opens the card or the pull request, and none reaches a commit status, so it posts no status and merges nothing', () => {
+test('across every outcome, each request a run makes of the forge whose method is not GET, or not shown, mints the token or opens the card or the pull request, so it creates no commit status and merges nothing', () => {
   for (const { name, runs } of everyOutcome()) {
     for (const run of runs) {
       for (const step of run.steps.filter((each) => each.requests)) {
         for (const request of step.requests) {
-          const what = `${name}: ${step.name}: ${request.method} ${request.path}`;
-          assert.ok(request.method === 'GET' || WRITES.includes(`${request.method} ${request.route}`), what);
-          assert.doesNotMatch(new URL(request.path, 'https://forge.invalid').pathname, STATUS, what);
+          assert.ok(request.method === 'GET' || WRITES.includes(`${request.method} ${request.route}`), `${name}: ${step.name}: ${request.method} ${request.path}`);
         }
       }
-      assert.deepEqual(run.otherRequests, [], `${name}: requests made other than through the forge's stand-in curl`);
+      // Made other than through the stand-in curl, a request is none of these writes, so it is a GET.
+      for (const request of run.otherRequests) assert.equal(request.method, 'GET', `${name}: ${request.kind}: ${request.detail}`);
     }
   }
 });
@@ -252,7 +249,7 @@ test('each controlled run\'s trace records no node process loading a module othe
 
 // Host reason: wiring; it runs a fixture step's text under bash with git, node and the system's programs.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('the trace of a controlled run of an explicit fixture step records each command its shell ran, the program git started, and the node it started with the recorder loaded, and the run sees the forge serve main to the step\'s ls-remote', () => {
+test('the trace of a controlled run of an explicit fixture step records each command its shell ran, the program git started, and the node it started with the recorder loaded', () => {
   const world = standardWorld();
   // A release job of one step, whose commands the fixture fixes.
   const fixture = [
@@ -277,13 +274,11 @@ test('the trace of a controlled run of an explicit fixture step records each com
   assert.deepEqual(started.slice(0, ran.length), ran, started.join('\n'));
   assert.ok(started.slice(ran.length).some((command) => /git-upload-pack/.test(command)), started.join('\n'));
   assert.equal(recorded, 1);
-  // The step read main with ls-remote, not fetch: the forge served it all the same.
-  assert.equal(run.steps[0].servedMain, true);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, no env file, path file, git configuration or other file a run leaves holds the minted token, the private key or a credential made from either', () => {
+test('across every outcome, no env file, path file or git configuration a run leaves holds the minted token, the private key or a credential made from either', () => {
   for (const { name, world, runs } of everyOutcome()) {
     const { token } = forgeState(world);
     // Each value as written, and in the encodings a credential is carried in: base64 in both
@@ -295,9 +290,8 @@ test('across every outcome, no env file, path file, git configuration or other f
     };
     const secrets = [...encodings(token), ...encodings(`x-access-token:${token}`), ...world.privateKey.trim().split('\n').slice(1, -1)];
     for (const run of runs) {
-      for (const { path, text } of run.persisted) {
+      for (const { path, text } of run.configuration) {
         for (const secret of secrets) assert.ok(!text.includes(secret), `${name}: ${path} holds a credential`);
-        assert.doesNotMatch(text, /extraheader|x-access-token/i, `${name}: ${path}`);
       }
     }
   }
@@ -305,17 +299,12 @@ test('across every outcome, no env file, path file, git configuration or other f
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('the step that mints the token masks it in the run\'s log before any later step runs, and no step prints it unmasked', () => {
+test('the step that mints the token masks it in the run\'s log before any later step runs', () => {
   const both = bothBehind();
   const { token } = forgeState(both.world);
   const minting = both.run.steps.findIndex((step) => step.writes?.includes('mint'));
   assert.notEqual(minting, -1, both.run.log);
   assert.ok(both.run.steps[minting].stdout.split('\n').includes(`::add-mask::${token}`), both.run.steps[minting].stdout);
-  for (const step of both.run.steps) {
-    for (const line of `${step.stdout ?? ''}${step.stderr ?? ''}`.split('\n')) {
-      if (line.includes(token)) assert.equal(line, `::add-mask::${token}`, step.name);
-    }
-  }
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -342,13 +331,12 @@ test('each step handed the minted token pushes the promotion branch, opens the c
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('a run\'s only forge writes beside the mint are the card and the pull request, each with the minted token, and it reads with the job token', () => {
+test('a run\'s only forge writes beside the mint are the card and the pull request, each with the minted token', () => {
   const both = bothBehind();
   const writes = forgeState(both.world).calls.filter((call) => call.method !== 'GET').map((call) => call.route);
   assert.deepEqual(writes, ['mint', 'card', 'pull']);
   const token = `Bearer ${forgeState(both.world).token}`;
   for (const call of forgeState(both.world).calls.filter((each) => ['card', 'pull'].includes(each.route))) assert.equal(call.authorization, token, call.route);
-  for (const call of forgeState(both.world).calls.filter((each) => each.method === 'GET' && each.route !== 'installation')) assert.notEqual(call.authorization, token, call.route);
 });
 
 // A published release with both pins behind.
@@ -945,8 +933,6 @@ test('given a read of the release\'s existing promotion cards or pull requests f
     const run = runRelease(world);
     assert.equal(forgeState(world).issues.length, 1, run.log);
     assert.deepEqual(forgeState(world).pulls, [], run.log);
-    assert.ok(!forgeState(world).calls.some((call) => call.method !== 'GET'), run.log);
-    assert.equal(branchExists(world, topicBranch(9)), false);
   }
 });
 
@@ -1011,20 +997,28 @@ test('given the forge refuses opening the promotion pull request, the run fails 
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('given a merge to main moves a pin after the run reads it and before it pushes, the branch is based on the main the run read and moves only pins behind at that base', () => {
-  const world = standardWorld();
-  const read = world.commits.M;
-  const run = startRun(world);
-  run.untilMainRead();
-  assert.equal(run.failed, false, run.log);
-  commit(world, 'X', { [PINS.SELF_HOSTING_COMMIT]: pinFile('SELF_HOSTING_COMMIT', world.commits.T) });
-  publishMain(world);
-  run.finish();
-  assert.equal(run.failed, false, run.log);
-  const { pulls } = promotions(world);
-  const changes = changesOf(world, pulls[0]);
-  assert.equal(changes.base, read);
-  assert.deepEqual(changes.status.filter(([, path]) => !path.startsWith('docs/journal/')), [['M', PINS.RIGGER_COMMIT], ['M', PINS.SELF_HOSTING_COMMIT]]);
+test('given a merge to main sets one pin ahead of the tagged commit before the release job\'s first step or between two of its steps, the pull request\'s merge base is a main the run saw, and its diff moves exactly the pins behind there', () => {
+  const steps = releaseJob(releaseWorkflow()).steps.length;
+  // Before the first step, and after each step but the last.
+  for (let landing = 0; landing < steps; landing += 1) {
+    const world = standardWorld();
+    const tips = [world.commits.M];
+    const run = startRun(world);
+    for (let done = 0; done < landing; done += 1) run.step();
+    commit(world, 'X', { [PINS.SELF_HOSTING_COMMIT]: pinFile('SELF_HOSTING_COMMIT', world.commits.A) });
+    publishMain(world);
+    tips.push(world.commits.X);
+    run.finish();
+    const { pulls } = promotions(world);
+    assert.equal(pulls.length, 1, `landing after ${landing} steps\n${run.log}`);
+    const changes = changesOf(world, pulls[0]);
+    assert.ok(tips.includes(changes.base), `landing after ${landing} steps: merge base ${changes.base}`);
+    const tagged = world.commits.T;
+    const behind = (value) => value !== tagged && gitIn(world.bare, 'merge-base', value, tagged).trim() === value;
+    const behindAtBase = Object.keys(PINS).filter((key) => behind(changes.pinAt(changes.base, key)));
+    const moved = Object.keys(PINS).filter((key) => changes.pinAt(changes.base, key) !== changes.pinAt(changes.head, key));
+    assert.deepEqual(moved, behindAtBase, `landing after ${landing} steps`);
+  }
 });
 
 /**
@@ -1100,7 +1094,8 @@ test('given three releases published while the first one\'s run is in progress, 
     const world = threeReleases(versions);
     const tags = versions.map((version) => `v${version}`);
     const first = startRun(world, { id: 1001 });
-    first.untilMainRead();
+    // In progress: past its first step, with steps still to run.
+    first.step();
     const waiting = new Map();
     const later = [];
     for (const [id, tag] of [[1002, tags[1]], [1003, tags[2]]]) {

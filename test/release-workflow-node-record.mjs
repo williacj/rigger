@@ -12,8 +12,8 @@ if (log) {
   const [childProcess, http, https, net, tls, dgram, dns, vm, workers, inspector] = ['child_process', 'http', 'https', 'net', 'tls', 'dgram', 'dns', 'vm', 'worker_threads', 'inspector']
     .map((name) => process.getBuiltinModule(`node:${name}`));
   const record = (entry) => appendFileSync(log, `${JSON.stringify(entry)}\n`);
-  const refuse = (kind, detail) => {
-    record({ kind, detail });
+  const refuse = (kind, detail, method) => {
+    record(method === undefined ? { kind, detail } : { kind, detail, method });
     throw new Error(`the release workflow's tests refuse ${kind} from node: ${detail}`);
   };
 
@@ -51,10 +51,16 @@ if (log) {
   });
 
   // The network, by every route a program reaches it: requests, sockets, datagrams and names.
-  globalThis.fetch = (input, init) => refuse('a request', `${init?.method ?? 'GET'} ${String(input?.url ?? input)}`);
+  // Each request with the method it would use, GET where the call names none (Fetch Standard;
+  // Node's `http.request` and `http.get`).
+  globalThis.fetch = (input, init) => refuse('a request', String(input?.url ?? input), String(init?.method ?? input?.method ?? 'GET').toUpperCase());
   globalThis.WebSocket = function refusedWebSocket(url) { refuse('a connection', String(url)); };
   for (const module of [http, https]) {
-    for (const name of ['request', 'get']) module[name] = (...args) => refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]));
+    module.get = (...args) => refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]), 'GET');
+    module.request = (...args) => {
+      const options = args.find((arg) => typeof arg === 'object' && !(arg instanceof URL)) ?? {};
+      refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]), String(options.method ?? 'GET').toUpperCase());
+    };
   }
   for (const [module, names] of [[net, ['connect', 'createConnection']], [tls, ['connect']], [dgram, ['createSocket']]]) {
     for (const name of names) module[name] = (...args) => refuse('a connection', JSON.stringify(args[0]));

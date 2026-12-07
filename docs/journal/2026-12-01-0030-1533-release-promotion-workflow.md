@@ -194,16 +194,16 @@ Across them:
 
 | What every run did | Item |
 |---|---|
-| each request to the forge other than a read mints the token or opens the card or the pull request; no request, read or not, reaches a commit's statuses or combined status; `node` made none | no commit status; no merge or automatic merge; writes only the push, the card and the pull request |
+| each request to the forge whose method is not `GET`, or not shown, mints the token or opens the card or the pull request; a request made other than through the stand-in `curl` is a `GET` | no commit status; no merge or automatic merge; writes only the mint, the push, the card and the pull request |
 | the only ref created, moved or deleted on the forge is the release's own promotion branch: no tag, no deletion, never `main` | writes only the push, the card and the pull request; no merge |
 | the trace records no command a step's shell executed whose first word is outside the table, `bash` included, other than a builtin or keyword or a function the step defined; no `exec`, `command`, `coproc`, `enable` or `hash`; no assignment to `PATH` and no write to `$GITHUB_PATH`; and no program git started but its own installation's, directly or as the first word of a shell's command | the trace records no program outside the table (58) |
 | the trace records no module a `node` process loaded that is not one of Node's built-ins, and every `node` the steps started had the recorder loaded | the trace records no non-built-in module (59) |
-| no file the run left, its home and git configuration, its env and path files or its temporary files, holds the token, the key or a credential made from either in a usual encoding | no token or key in those places |
+| no env file, path file or git configuration the run left holds the token, the key or a credential made from either in a usual encoding | no token or key in those places |
 
 Other run-based tests cover three more items:
 - the one step handed the key is the step that mints the token;
 - each step handed the token spends it on the push, the card or the pull request;
-- the minting step masks the token before any later step runs, and no step prints it unmasked.
+- the minting step masks the token before any later step runs.
 
 How each fact is observed:
 - **Requests.** The stand-in `curl` records every request it is asked for, answered or not.
@@ -212,8 +212,10 @@ How each fact is observed:
   program loads from a file.
 - **Refs.** The forge's refs are compared whole before and after each step, tags and deletions
   included.
-- **Credentials.** Every file under the run's directory is scanned for the token and the key: as
-  written, in base64 in both alphabets, in hex and percent-encoded, and as basic auth's pair.
+- **Credentials.** Each step's env and path files, and the git configuration as git reads it with
+  its includes, globally and for each repository the run left, are scanned for the token and the
+  key: as written, in base64 in both alphabets, in hex and percent-encoded, and as basic auth's
+  pair.
 - **Programs.** A step's PATH holds the stand-ins for `curl`, `git` and `node`, then every program in
   `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`, each reached through a stand-in that records its
   command line and runs the real program. With no assignment to `PATH` and no `$GITHUB_PATH`
@@ -297,7 +299,7 @@ pair both.
 - the diff, and the journal entry's name, header, tag and each pin's old and new value;
 - each state in the card's contract table, from "no pin behind" to three releases at once;
 - where the key and the token reach, the mask, and, across every outcome, the requests made, the
-  branches moved, the commands executed and nothing persisted;
+  branches moved, the commands executed and no credential in the env, path or git configuration;
 - a closed pull request found by its release and card, not its branch, so a rerun after the topic
   rule changed still opens nothing.
 
@@ -595,3 +597,32 @@ found two more, and the owner extended the round to them (PV-U27):
 
 Each fix has a counterexample that now survives and a violation that is still killed (1533's
 round-15b comment).
+
+## Round 16: the tests aligned to the narrowed acceptance
+
+Round 15's judges ruled every item met and blocked on two predicates that recognised how the run
+works: the race detector, which a tag-only `ls-remote` armed, and the status path match, which a
+read of a label or branch named `status` tripped. The card's author narrowed items 43, 48 and 61
+(PV-K21, 1533#7483641002) and listed each test asserting more than its item. Each now asserts only
+its item's outcome:
+- **Items 48, 49 and 61.** The path match is gone. Every request whose method is not `GET`, or
+  whose method the record does not show, must be the mint, the card or the pull request; a request
+  made other than through the stand-in `curl` is folded into that gate, so a `GET` through `node`
+  stays green and a request with no method shown fails it. The `node` recorder now records the
+  method a request would use, `GET` where the call names none.
+- **Item 43.** One controlled run for each landing point: before the first step, and after each
+  step but the last. Each moves `SELF_HOSTING_COMMIT` on `main` to a commit ahead of the tagged
+  commit, then expects the pull request's merge base with `main` to be a tip `main` had during the
+  run, and the pins its diff moves to be exactly the pins behind the tagged commit there.
+- **Item 47.** The first run pauses after one step, a fixed point while it is in progress.
+- **Removed:** `servedMain`, `untilMainRead` and the packet trace they read; the fixture test's
+  check of them; the check that reads use the job token; the checks of no non-`GET` call and no
+  branch when a read fails, leaving item 38's no card and no pull request; the `extraheader` and
+  `x-access-token` pattern and the scan of files other than the env file, path file and git
+  configuration; and the check that no step prints the token unmasked, leaving item 54's mask
+  before any later step.
+- **Kept:** the refused installation read, which refuses the mint under "Minting the release App's
+  token".
+
+The judges' counterexamples now survive and each item's real violation is still killed (1533's
+round-16 comment).

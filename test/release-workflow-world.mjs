@@ -555,10 +555,6 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
   for (const program of ['git', 'node']) chmodSync(join(bin, program), 0o755);
   for (const log of [nodeLog, nodeRecord]) writeFileSync(log, '');
   const gitTrace = join(records, 'git-trace');
-  // What the forge's git side sent: its upload-pack writes each ref it serves, `main` among them for
-  // any read of it (fetch, ls-remote, clone), as `upload-pack> <sha> refs/heads/main`.
-  const gitPackets = join(records, 'git-packets');
-  writeFileSync(gitPackets, '');
   const gitConfig = join(runner, 'gitconfig');
   writeFileSync(gitConfig, '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
   const release = forgeState(world).releases[id] ?? { id, tag_name: 'v0.0.0', draft: false, prerelease: false };
@@ -602,7 +598,6 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         `set -T`, `trap 'printf "%s\\036" "$BASH_COMMAND" >> '"'${files.commands}'" DEBUG`, '',
       ].join('\n');
       writeFileSync(script, `${recording}${substitute(step.run, context)}`);
-      const packets = readFileSync(gitPackets, 'utf8').length;
       const path = [...added.path, bin, system.directory];
       const ran = spawnSync(found('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', script], {
         encoding: 'utf8',
@@ -610,7 +605,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         env: {
           RELEASE_EXEC_LOG: execLog, GITHUB_WORKSPACE: workspace,
           PATH: path.join(':'), HOME: join(runner, 'home'), TMPDIR: join(runner, 'tmp'), LANG: 'C.UTF-8',
-          GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TRACE: gitTrace, GIT_TRACE_PACKET: gitPackets,
+          GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TRACE: gitTrace,
           GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'release', GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: REPOSITORY, GITHUB_REPOSITORY_OWNER: OWNER, GITHUB_REF: `refs/tags/${release.tag_name}`,
           GITHUB_SERVER_URL: `file://${join(world.root, 'forge')}`, GITHUB_API_URL: API,
@@ -638,8 +633,6 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         // branch whose tip it moved.
         holdsToken: values.some((value) => value.includes(world.state.token)),
         holdsKey: values.some((value) => value.includes(world.privateKey.trim().split('\n')[1])),
-        // Whether the forge's git side served `main`'s tip to the step, however the step read it.
-        servedMain: /upload-pack> [0-9a-f]{40} refs\/heads\/main(?![^\s\\])/.test(readFileSync(gitPackets, 'utf8').slice(packets)),
         requests: requests.map((call) => ({ method: call.method, path: call.path, route: call.route })),
         moved,
         writes: [...requests.filter((call) => call.method !== 'GET').map((call) => call.route), ...moved.map((ref) => `push ${ref}`)],
@@ -657,12 +650,6 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
     },
     finish() {
       while (!run.done) run.step();
-      return run;
-    },
-    /** Runs steps until the forge's git side has served `main`'s tip to one: until the run has read `main`. */
-    untilMainRead() {
-      while (!run.done && !steps.some((each) => each.servedMain)) run.step();
-      if (!steps.some((each) => each.servedMain)) throw new Error(`the forge never served main:\n${run.log}`);
       return run;
     },
     /** Everything the run's steps printed, in order. */
@@ -715,11 +702,12 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
       return { programs, modules, started, recorded };
     },
     /**
-     * Each request a step made other than through the stand-in `curl`: through `node`, through a
-     * refused stand-in such as `gh`, or through a network client the image supplies, run by its path.
+     * Each request a step made other than through the stand-in `curl`: through `node`, as a request
+     * or a connection, through a refused stand-in such as `gh`, or through a network client the image
+     * supplies, run by its path. Each carries its `method` where the record shows one.
      */
     get otherRequests() {
-      const viaNode = readFileSync(nodeRecord, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.kind !== 'module');
+      const viaNode = readFileSync(nodeRecord, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => ['a request', 'a connection'].includes(entry.kind));
       const refused = readFileSync(refusedLog, 'utf8').split('\n').filter(Boolean).map((line) => ({ kind: 'refused', detail: line }));
       const clients = [];
       // A client by its path, as the trace shows it after expansion, or, where the step redirected
@@ -740,19 +728,28 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
       return [...viaNode, ...refused, ...clients];
     },
     /**
-     * Every file a run left, each with its path under the runner and its bytes, as latin1 text: the
-     * home directory and git's global configuration in it, each repository's configuration, the
-     * run's temporary files, and the env and path files each step wrote. The harness's own records
-     * and scripts are left out.
+     * Where a step could hand a value on, each with a name and its text: the env file and the path
+     * file each step wrote, and the git configuration the run left, as git reads it, with its
+     * includes, for the global configuration and for each repository under the runner.
      */
-    get persisted() {
-      const own = (path) => /^(?:records|bin)\//.test(path) || /^step-\d+\.sh$/.test(path);
-      return readdirSync(runner, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
+    get configuration() {
+      const listing = (args) => {
+        const listed = spawnSync(found('git'), [...args, 'config', '--list', '--show-origin', '--includes'], {
+          encoding: 'latin1', cwd: join(runner, 'tmp'),
+          env: { PATH: system.directory, HOME: join(runner, 'home'), GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1' },
+        });
+        if (listed.error) throw listed.error;
+        return listed.stdout;
+      };
+      const repositories = readdirSync(runner, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
         .map((entry) => join(entry.parentPath ?? entry.path, entry.name))
-        .filter((path) => !own(path.slice(runner.length + 1)))
-        .map((path) => ({ path: path.slice(runner.length + 1), text: readFileSync(path, 'latin1') }))
-        .concat(steps.filter((step) => step.envFile !== undefined).flatMap((step) => [{ path: 'GITHUB_ENV', text: step.envFile }, { path: 'GITHUB_PATH', text: step.pathFile }]));
+        .filter((path) => existsSync(join(path, 'HEAD')) && existsSync(join(path, 'objects')) && existsSync(join(path, 'config')));
+      return [
+        { path: 'git configuration, global', text: listing([]) },
+        ...repositories.map((path) => ({ path: `git configuration, ${path.slice(runner.length + 1)}`, text: listing([`--git-dir=${path}`]) })),
+        ...steps.filter((step) => step.envFile !== undefined).flatMap((step) => [{ path: `GITHUB_ENV, ${step.name}`, text: step.envFile }, { path: `GITHUB_PATH, ${step.name}`, text: step.pathFile }]),
+      ];
     },
   };
   return run;
