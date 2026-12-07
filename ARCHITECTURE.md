@@ -102,7 +102,7 @@ clock trigger wakes on a Temporal Schedule ("Running on Temporal").
    | Where in the Service | What may go there |
    |---|---|
    | A workflow's or activity's input and result, heartbeat details, memos | Card, pull request and issue numbers, SHAs, enums, counts, durations, times, and paths relative to Rigger's own roots |
-   | Workflow ids, types, task queues, identities | Fixed literals, card numbers, and trigger names from the config |
+   | Workflow ids, types, task queues, identities | Fixed literals, card numbers, trigger names from the config, Rigger's package version, and the hash of its bundled workflow code |
    | Search attributes | `RiggerStep` alone, holding an enum with a round number |
    | Failures | A type from a closed set, fixed wording with ids, and a log id, with no cause |
 
@@ -539,8 +539,10 @@ acts on it when that claim ends rather than mid-claim.
 
 ### The workers
 
-`rigger run` and `rigger once` each run every worker in their own process. Every worker and client
-carries one identity, `rigger-<version>-<hash>`, where the hash is of the bundled workflow code.
+Each verb starts its workers in its own process. `rigger run` starts all three. `rigger once` starts
+`rigger` and `rigger-merge`, and never starts `rigger-clock`, so a Schedule's action waits for a
+`run`. Every worker and client carries one identity, `rigger-<version>-<hash>`, where the hash is of
+the bundled workflow code.
 
 | Worker, and its task queue | Runs | Under |
 |---|---|---|
@@ -733,9 +735,14 @@ supplies only the wake-up and the view in the Service's UI.
   Service's default catch-up window. Its spec comes from `interval` and `anchor`, and starts at the
   start of `run` that first declares it. Its memo holds the declared schedule.
 - At each start of `run`, `src/scheduling/schedules.mjs` reconciles each Schedule with the config. It
-  creates one for a trigger that has none. It deletes and recreates one whose memo's schedule, or
-  whose workflow type or task queue, differs. It deletes one whose trigger is no longer declared. A
-  changed template, job or catch-up policy changes no Schedule, because `fireTrigger` reads them.
+  creates one for a trigger that has none, and deletes one whose trigger is no longer declared. It
+  deletes and recreates a Schedule where any of these differs from the config:
+  - the schedule its memo holds;
+  - its workflow type;
+  - its task queue.
+
+  It leaves a Schedule unchanged where none differs. A changed template, job or catch-up policy
+  changes no Schedule, because `fireTrigger` reads them.
 - Each firing starts the trigger workflow, which calls `fireTrigger` and returns the card it opened
   or the job it ran. `fireTrigger` makes the firing decision "How a clock trigger fires" gives: the
   newest occurrence due, the catch-up policy against this `run`'s start, and the mark line against a
