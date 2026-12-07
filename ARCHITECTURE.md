@@ -584,13 +584,28 @@ Temporal").
 | Class | Activities | Start-to-close | Heartbeat | On a cancel |
 |---|---|---|---|---|
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | 5 min | none | try to cancel |
-| Writes | column changes, the status notice, an escalation | 2 min | none | try to cancel |
+| Writes | column changes, the status notice, an escalation, and the maker's settle with its re-reads | 15 min | none | try to cancel |
 | Merge | merge | 5 min | none | try to cancel |
 | Dispatch | `dispatchStep`, `dispatchRole` | the role's or the step's time, plus `EXIT_BOUND` | the heartbeat timeout in force | wait for the cancel to complete |
 | Trigger | `fireTrigger` | 5 min | none | try to cancel |
 
 The minute figures are judgments, placed above v0's own forge timeouts and above the merge wait
 `R-SCHED-26` bounds.
+
+The Writes figure is sized for the maker's settle, its longest member. Its arithmetic counts each
+forge call at `FORGE_TIMEOUT`, 60 s, and the chained calls in `src/workflow/transitions.mjs` at
+`9e973055`, counting a paged read as one call:
+
+| Part of the worst-case settle | Bound |
+|---|---|
+| The re-read window: a read that starts before 60 s have passed is not the last | 60 s |
+| The read in flight as the window closes: the comments, the pull requests, the review reads at once, then the check states | 4 × 60 s = 240 s |
+| The wait before the next read | 5 s |
+| The last read: those four calls, then the board read and the move, then the history read after a refused move | 7 × 60 s = 420 s |
+| Total | 725 s, about 12.1 min |
+
+15 min leaves 175 s for about three more paged calls. A settle that outgrows it ends the claim with a
+typed failure, and the engine pulls the card again.
 
 - `decide` reads the facts itself, so facts never enter a history. It returns an action, ids and a
   reason code from a closed set. A failed `decide`, write or merge ends the claim with a typed

@@ -135,7 +135,7 @@ or `-` at the top level.
 | 786 | `stateOf` | `loop` | Reads one issue's state, tagged readable or not | engine | 5 |
 | 807 | `follow` | `loop` | At a trigger, reads each issue a hold's closer names and hands L2 the notices | engine | 5 |
 | 840 | `heldJudge` | `loop` | Closes admission for a held judge and builds the held failure | engine, on the workflow's `hold` result | 5 |
-| 853 | `made` | `loop` | Has L1 make an attempt's workspace, or asks L2 about a failure to make it | activity: dispatch (workspace make); the card workflow asks decide on its typed failure | 5 |
+| 853 | `made` | `loop` | Has L1 make an attempt's workspace, or asks L2 about a failure to make it | activity: dispatch (workspace make), which records a failure to make it in the card's event record; the card workflow calls activity: decide with only the card number and a redo's cause, and `decide` reads that failure from the event record | 5 |
 | 890 | `attempt` | `loop` | Drives a card's attempts: workspace, steps, maker, settle, escalation role and judges | card workflow | 5 |
 | 893 | `askAttempt` | `attempt` | Asks L2 for the attempt's next action | card workflow, calling activity: decide | 5 |
 | 894 | `escalated` | `attempt` | Remembers an escalation and has L2 write it | card workflow, calling activity: writes | 5 |
