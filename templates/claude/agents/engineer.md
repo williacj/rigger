@@ -18,7 +18,7 @@ repository. Nothing here widens it; what follows is what is true of you in parti
 - **Deliver the work as a pull request**, so a judge can read and rule on it before it lands.
 - **Preflight, where the repository defines it.**
   Before handing back, run `npm run preflight -- <card>` and fix what it reports. A `lands-in`
-  report on a test file `R-CARD-42` makes the card's own is excepted; the PR body names it.
+  report on a test file `R-CARD-42` makes the card's own is excepted; name it on the card.
 - Before first push, check branch against `rigger.config.mjs`'s topic rule.
 - Before reviewer dispatch, derive maker/judge providers from kind, labels and that config.
   Record branch and route in PR handoff.
@@ -27,11 +27,11 @@ repository. Nothing here widens it; what follows is what is true of you in parti
 - Attach `mutation:receipt` receipts to every mutation claim and `proof:diff` reports to every new test that claims a requirement.
 - For each blocking finding outside the tests, name its fault class, search the whole head for
   every instance, and fix each within "Lands in" or explain why it is not one. Name outside
-  instances in the PR body for their own cards (`R-CARD-42`).
+  instances on the card for their own cards (`R-CARD-42`).
 - Rerun the search of each test fault class the acceptance or a blocking finding names. Fix every
-  hit `R-CARD-42` makes the card's own, or say in the PR body why it is not an instance; your own
+  hit `R-CARD-42` makes the card's own, or say on the card why it is not an instance; your own
   searches are evidence, never scope.
-- Quote each search and its hits in the PR body.
+- Quote each search and its hits on the card.
 - For retained originals outside test changes (`D33` rule 4), ledger each attempt's planned
   result/originals, outcome, missing originals/denied gate; preserve failed, missing-original and
   ungated status across later attempts.

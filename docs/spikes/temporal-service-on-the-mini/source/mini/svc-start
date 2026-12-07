@@ -1,0 +1,5 @@
+#!/bin/bash
+# ABOUTME: Starts the Temporal Service as a plain process of the spike's (run-temporal.sh waits for PostgreSQL first).
+D="$(cd "$(dirname "$0")/.." && pwd)"
+echo "$($D/bin/utcnow) starting Service $(readlink $D/temporal/current)"
+$D/bin/mspawn temporal "$D/bin/run-temporal.sh"

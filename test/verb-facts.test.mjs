@@ -13,6 +13,7 @@ import { standInAgent } from './stub-claude.mjs';
 import { gitIn } from './git-repository.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { v220Trace } from './v220-trace.mjs';
 
 import template from '../templates/rigger.config.mjs';
 import { once } from '../src/cli/once.mjs';
@@ -85,7 +86,7 @@ const refusalOf = (text, number) => text.split('\n').find((line) => new RegExp(`
 /** The moves in the fake board's write record, each as the item moved and the column it entered. */
 const movesIn = (model) => model.writes().filter(({ operation }) => operation === 'moveItem').map(({ args }) => args);
 
-// proves R-WORK-19
+// proves R-WORK-55
 test('once builds L2\'s facts call over the read side: a Ready card whose branch the fake gh holds escalates naming its line of work', async () => {
   const seed = { branches: ['rigger-10'] };
 
@@ -98,7 +99,7 @@ test('once builds L2\'s facts call over the read side: a Ready card whose branch
   assert.deepEqual(movesIn(result.model), [['item-1', 'Owner']]);
 });
 
-// proves R-WORK-19
+// proves R-WORK-55
 test('plan names converted forge refusals as escalations beside the ordinary form refusals', async () => {
   const seed = { branches: ['rigger-10'], pullRequests: [{ number: 77, head: 'rigger-20', sha: 'a'.repeat(40), merged: true }] };
   const items = [card(10, 'Ready'), card(20, 'Coding'), card(30, 'Ready', { body: '## Notes\n\nNo acceptance here.\n' }), card(40, 'Ready')];
@@ -132,7 +133,7 @@ test('given a card carrying two labels that select different tiers for its maker
   assert.deepEqual(movesIn(claimed.model), []);
 });
 
-// proves R-LOOP-13, R-WORK-19
+// proves R-LOOP-13, R-WORK-55
 test('given a second card whose labels select two tiers for its maker role and whose line of work the fake gh holds, plan and once each name its role, both labels and its line of work', async () => {
   const items = [card(50, 'Ready', { labels: ['tier:high', 'tier:low'] }), card(60, 'Ready', { labels: ['tier:high', 'tier:low'] })];
   const seed = { branches: ['rigger-60'] };
@@ -153,7 +154,7 @@ test('given a second card whose labels select two tiers for its maker role and w
 import { run } from '../src/cli/run.mjs';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 
-// proves R-WORK-41
+// proves R-WORK-56
 test('run cleans eligible closed history then reports the unchanged form refusal once and exits zero', async () => {
   const directory = temporaryDirectory('rigger-run-closed-refusal-');
   const settings = config();
@@ -218,6 +219,7 @@ test('plan under a closed admission hides a converted forge escalation and retai
 // The counterexample retries an escalation write or hides which owner write the forge refused.
 // proves R-ESCALATE-12
 test('run names every refused escalation write at an attempt or the judges and pulls the card once', SETTLES_WITHIN, async (t) => {
+  v220Trace.start(t);
   for (const stage of ['attempt', 'judges']) for (const refuse of [undefined, 'comment', 'move', 'label']) {
     await t.test(`${stage} / ${refuse ?? 'success'}`, async () => {
       const settings = config();
@@ -250,4 +252,5 @@ test('run names every refused escalation write at an attempt or the judges and p
       if (stage === 'judges') assert.ok(result.repository.pullRequests[0].comments.some(({ body }) => body.includes('role: architect')));
     });
   }
+  v220Trace.ended();
 });

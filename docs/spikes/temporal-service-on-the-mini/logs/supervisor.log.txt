@@ -1,0 +1,18 @@
+ABOUTME: Card #1463 laptop supervisor log, masked as written; lines from the abandoned R1 run 2 (17:09:58Z to 17:16:03Z) are left out and kept in the archive.
+2026-11-30T17:20:18.829Z	r1-r3-wa/01a22d78-c357-7261-84b4-22c8f1857852/a1 spawned stand-in pid=23494
+2026-11-30T17:22:49.062Z	r1-r3-wa/01a22d78-c357-7261-84b4-22c8f1857852/a1 stand-in pid=23494 exited 0
+2026-11-30T17:23:44.323Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a1 spawned stand-in pid=51327
+2026-11-30T17:24:51.425Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a1 cancelled: CancelledFailure: NOT_FOUND
+2026-11-30T17:24:52.842Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a2 spawned stand-in pid=52014
+2026-11-30T17:29:44.849Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a1 stand-in pid=51327 exited 0
+2026-11-30T17:30:53.368Z	b1-l-r1-wa/01a22d7b-e61a-7649-bee7-87389783fb7d/a2 stand-in pid=52014 exited 0
+2026-11-30T17:31:51.569Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a1 spawned stand-in pid=53686
+2026-11-30T17:32:58.371Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a1 cancelled: CancelledFailure: NOT_FOUND
+2026-11-30T17:32:59.041Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a2 spawned stand-in pid=54279
+2026-11-30T17:37:52.176Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a1 stand-in pid=53686 exited 0
+2026-11-30T17:38:59.703Z	b1-c-r1-wa/01a22d83-5564-75c4-9882-9995d7d1f760/a2 stand-in pid=54279 exited 0
+2026-11-30T17:39:59.108Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a1 spawned stand-in pid=56173
+2026-11-30T17:40:53.848Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a2 spawned stand-in pid=56485
+2026-11-30T17:40:54.605Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a1 cancelled: CancelledFailure: NOT_FOUND
+2026-11-30T17:42:29.355Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a1 stand-in pid=56173 exited 0
+2026-11-30T17:43:24.113Z	u1-r1-wa/01a22d8a-c5c2-7887-a95e-00f17d41e651/a2 stand-in pid=56485 exited 0

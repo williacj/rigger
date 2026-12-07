@@ -1,0 +1,61 @@
+#!/bin/bash
+# ABOUTME: Spike #1463's setup on the mini, in stages, each host command through rec.
+# Usage: setup <stage>   stages: first, copy, build, unpack, init, schema-pre, service, laptop, refusals
+set -eu
+S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+R=$S/bin/rec
+: "${MINI_SSH:?}"
+MD=1463-spike-engineer
+case $1 in
+first)
+  $R laptop ci-window-start bin/ci-check
+  $R -p mini-raw firewall '/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate'
+  $R mini-raw mkdir "umask 077 && mkdir -m 700 \$HOME/$MD && cd \$HOME/$MD && mkdir -p bin temporal certs dl tmp xdg npm-cache logs captures run data backups secrets cli && ls -A | wc -l"
+  ;;
+copy)
+  $R laptop scp-files "scp -q mini/bin/* \"\$MINI_SSH:$MD/bin/\" && scp -q mini/temporal/config.yaml.tmpl mini/temporal/dynamicconfig.yaml \"\$MINI_SSH:$MD/temporal/\" && scp -q certs/ca.pem certs/server.pem certs/server.key certs/sysworker.pem certs/sysworker.key \"\$MINI_SSH:$MD/certs/\""
+  $R laptop scp-dl "scp -q dl/pg/postgresql-16.16.tar.bz2 dl/v1.30.9/temporal_1.30.9_darwin_arm64.tar.gz dl/v1.31.5/temporal_1.31.5_darwin_arm64.tar.gz dl/cli/temporal_cli_1.10.1_darwin_arm64.tar.gz \"\$MINI_SSH:$MD/dl/\" && scp -q dl/v1.30.9/src.tar.gz \"\$MINI_SSH:$MD/dl/src-1.30.9.tar.gz\" && scp -q dl/v1.31.5/src.tar.gz \"\$MINI_SSH:$MD/dl/src-1.31.5.tar.gz\""
+  $R mini checksums 'chmod +x bin/* && shasum -a 256 dl/* certs/*.pem && ls bin | tr "\n" " "'
+  $R mini outside-before 'bin/outside-check mini'
+  $R mini versions 'sw_vers; uname -m; sysctl -n hw.model; xcode-select -p >/dev/null 2>&1 && echo "developer tools: present" || echo "developer tools: absent"; cc --version 2>&1 | head -1; make --version 2>&1 | head -1'
+  ;;
+build)
+  $R mini state-build bin/state
+  $R mini pg-build 'mkdir -p tmp/build && tar xjf dl/postgresql-16.16.tar.bz2 -C tmp/build && cd tmp/build/postgresql-16.16 && ./configure --prefix=$HOME/1463-spike-engineer/pg --without-icu --without-readline > ../configure.log 2>&1 && make -j4 > ../make.log 2>&1 && make install > ../install.log 2>&1; rc=$?; tail -2 ../configure.log ../make.log ../install.log; exit $rc'
+  $R mini pg-version 'pg/bin/postgres --version; pg/bin/psql --version; pg/bin/pg_dump --version; pg/bin/pg_basebackup --version'
+  ;;
+unpack)
+  $R mini temporal-unpack 'for v in 1.30.9 1.31.5; do mkdir -p temporal/v$v && tar xzf dl/temporal_${v}_darwin_arm64.tar.gz -C temporal/v$v temporal-server temporal-sql-tool && tar xzf dl/src-$v.tar.gz -C temporal/v$v --strip-components 1 temporal-$v/schema/postgresql && temporal/v$v/temporal-server --version && ls temporal/v$v/schema/postgresql/v12/temporal/versioned | sort -V | tail -1 && ls temporal/v$v/schema/postgresql/v12/visibility/versioned | sort -V | tail -1; done; ln -sfn v1.30.9 temporal/current && readlink temporal/current; tar xzf dl/temporal_cli_1.10.1_darwin_arm64.tar.gz -C cli temporal && cli/temporal --version'
+  ;;
+init)
+  $R mini secrets 'bin/secrets-init && bin/render'
+  $R mini pg-init 'bin/pg-init A && ln -sfn A data/current && readlink data/current'
+  ;;
+schema-pre)
+  $R mini pg-first-start 'bin/pg-start && bin/pg-wait'
+  $R mini pg-role 'echo "create role temporal login createdb password :'"'"'pw'"'"';" | pg/bin/psql -X -q -U spikeadmin -d postgres -v pw="$(cat secrets/temporal.pw)" && pg/bin/psql -X -At -U spikeadmin -d postgres -c "select rolname, rolcanlogin, rolcreatedb, rolsuper from pg_roles where rolname in ('"'"'temporal'"'"','"'"'spikeadmin'"'"')"'
+  $R mini schema-setup 'export SQL_PASSWORD="$(cat secrets/temporal.pw)"; T="temporal/v1.30.9/temporal-sql-tool --plugin postgres12 --ep 127.0.0.1 -p 15432 -u temporal"; for db in temporal temporal_visibility; do sd=temporal; [ $db = temporal_visibility ] && sd=visibility; $T --db $db create-database --defaultdb postgres && $T --db $db setup-schema -v 0.0 && $T --db $db update-schema -d temporal/v1.30.9/schema/postgresql/v12/$sd/versioned || exit 1; done 2>&1 | grep -v -i password | tail -8; for db in temporal temporal_visibility; do echo "$db: $(pg/bin/psql -X -At -U temporal -d $db -c "select curr_version from schema_version")"; done'
+  ;;
+service)
+  $R mini svc-first-start 'bin/svc-start && sleep 15 && read -r p st < run/temporal.proc && kill -0 $p && echo "Service pid $p alive 15 s after start" && grep -c . logs/temporal.log && grep -E "\"level\":\"(error|fatal)\"" logs/temporal.log | tail -5 | cut -c1-400'
+  ;;
+laptop)
+  $R laptop tunnel 'rm -f run/tunnel.stop && bin/spawn tunnel "bin/tunnel-loop"'
+  sleep 5
+  $R laptop namespace 'cli/temporal operator namespace create --namespace spike-1463 --retention 72h --address 127.0.0.1:17233 --identity 1463-ctl@laptop --tls-cert-path certs/client.pem --tls-key-path certs/client.key --tls-ca-path certs/ca.pem --tls-server-name localhost; sleep 12; bin/tctl operator namespace describe --namespace spike-1463 -o json | jq -c "{name: .namespaceInfo.name, state: .namespaceInfo.state}"'
+  $R laptop probe 'bin/spawn probe "node app/probe.js"'
+  $R laptop worker 'bin/spawn worker "node app/worker.js" > run/worker.spawn; cat run/worker.spawn; cut -f3 run/worker.spawn > run/worker.pid' 
+  ;;
+refusals)
+  $R laptop refuse-laptop-nocert 'cli/temporal operator cluster health --address 127.0.0.1:17233 --identity 1463-ctl@laptop --tls-ca-path certs/ca.pem --tls-server-name localhost --command-timeout 5s 2>&1 | tail -3'
+  $R laptop refuse-laptop-roguecert 'cli/temporal operator cluster health --address 127.0.0.1:17233 --identity 1463-ctl@laptop --tls-cert-path certs/rogue.pem --tls-key-path certs/rogue.key --tls-ca-path certs/ca.pem --tls-server-name localhost --command-timeout 5s 2>&1 | tail -3'
+  $R laptop refuse-laptop-plaintext 'cli/temporal operator cluster health --address 127.0.0.1:17233 --identity 1463-ctl@laptop --command-timeout 5s 2>&1 | tail -3'
+  $R laptop accept-laptop-cert 'bin/tctl operator cluster health 2>&1 | tail -3'
+  $R mini refuse-mini-nocert 'cli/temporal operator cluster health --address 127.0.0.1:17233 --identity 1463-cli@mini --tls-ca-path certs/ca.pem --tls-server-name localhost --command-timeout 5s 2>&1 | tail -3'
+  $R mini refuse-mini-plaintext 'cli/temporal operator cluster health --address 127.0.0.1:17233 --identity 1463-cli@mini --command-timeout 5s 2>&1 | tail -3'
+  $R laptop refuse-ports 'addr=$(ssh -G "$MINI_SSH" | awk "/^hostname /{print \$2}"); for p in 17233 17234 17235 17239 16933 16934 16935 16939 15432; do printf "port %s: " $p; nc -z -G 3 -w 3 "$addr" $p 2>&1; echo "rc=$?"; done'
+  $R mini listen-check 'for p in 17233 17234 17235 17239 16933 16934 16935 16939 15432; do printf "port %s listeners: " $p; lsof -nP -a -iTCP:$p -sTCP:LISTEN -u $(id -u) 2>/dev/null | awk "NR>1{print \$9}" | sort -u | tr "\n" " "; echo; done'
+  $R mini refuse-pg-nocreds 'PGPASSFILE=/dev/null pg/bin/psql -X -w -h 127.0.0.1 -U temporal -d temporal -c "select 1" 2>&1; PGPASSFILE=/dev/null pg/bin/psql -X -w -U spikeadmin -d postgres -c "select 1" 2>&1; PGPASSFILE=/dev/null PGPASSWORD=wrong pg/bin/psql -X -w -h 127.0.0.1 -U temporal -d temporal -c "select 1" 2>&1; true'
+  ;;
+*) echo "unknown stage $1"; exit 2 ;;
+esac

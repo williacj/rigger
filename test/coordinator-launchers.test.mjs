@@ -1,5 +1,6 @@
 // ABOUTME: Tests the coordinator's Codex launchers in tools/coordinator/ against stub `codex` and
 // `gh`: where each clones, logs and writes, and that each hands Codex what the source copy did.
+// It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`.
 
 // The launchers are read from `CODEX_TOOLS_DIR` where it is set, and from tools/coordinator/
 // otherwise, so a judge can point these tests at the rebuilt source copy. That directory holds the
@@ -9,11 +10,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { realpathSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { delimiter } from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 import { TOOLS, answer, assertToolingClean, codexCalls, forge, run, world } from './coordinator-fixtures.mjs';
+import { postWorld, referenceHeadings } from './coordinator-fixtures.mjs';
 import { cloneInto, gitIn } from './git-repository.mjs';
+import { repositoryAt } from './git-repository.mjs';
 import { SOURCE, sourceText } from './coordinator-source.mjs';
+import { parseMarker } from '../src/workflow/marker.mjs';
+import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const launcher = (name) => join(LAUNCHERS, name);
@@ -101,6 +109,165 @@ test('codex-judge.sh writes a prompt naming suite-slot.sh by the absolute path o
   const prompt = readFileSync(join(logs, 'judge-12-codex-r1-prompt.md'), 'utf8');
   assert.ok(prompt.includes(`\`${join(LAUNCHERS, 'suite-slot.sh')} 12-reviewer-r1 -- `), 'the slot line names the suite-slot.sh beside the launcher');
   assertToolingClean();
+});
+
+/** The lines around a prompt's host-private rule (card #1530, "The rule's markers and terms"). */
+const RULE_OPENS = '<!-- rule: host-private -->';
+const RULE_CLOSES = '<!-- /rule: host-private -->';
+
+/** What the host-private rule must contain, each as card #1530's "The rule's markers and terms" prescribes it. */
+const HOST_PRIVATE_TERMS = [
+  'never publish',
+  'an absolute path under a home directory',
+  'in any spelling',
+  'a process id',
+  'a terminal device name',
+  "the host's name",
+  'a login or user name on the host',
+  'a network address of the host',
+  'a hardware serial number or hardware UUID of the host',
+  'remove or replace',
+  'load average',
+  'duration',
+  'version',
+  'holds over any brief or note',
+];
+
+/** Text compared as the card's terms are: without regard to case, each run of whitespace one space. */
+const asTerm = (text) => text.replace(/\s+/g, ' ').toLowerCase();
+
+/** The index of the line that is `marker` alone, from `from` on, or -1. */
+const markerLine = (lines, marker, from = 0) => lines.findIndex((line, at) => at >= from && line.trim() === marker);
+
+/** `lines` without the host-private rule: its opening marker line, its closing marker line and the lines between. */
+const withoutHostPrivateRule = (lines) => {
+  const from = markerLine(lines, RULE_OPENS);
+  const to = from < 0 ? -1 : markerLine(lines, RULE_CLOSES, from + 1);
+  return to < 0 ? lines : [...lines.slice(0, from), ...lines.slice(to + 1)];
+};
+
+/**
+ * The prompt holds each of the host-private rule's markers exactly once, alone on its line, the
+ * opening one first, and the lines between them contain every prescribed term.
+ */
+function assertHostPrivateRule(prompt) {
+  const lines = prompt.split('\n');
+  for (const marker of [RULE_OPENS, RULE_CLOSES]) {
+    assert.equal(prompt.split(marker).length - 1, 1, `the prompt holds ${marker} exactly once`);
+    assert.notEqual(markerLine(lines, marker), -1, `${marker} stands alone on its line`);
+  }
+  const from = markerLine(lines, RULE_OPENS);
+  const to = markerLine(lines, RULE_CLOSES);
+  assert.ok(from < to, `${RULE_OPENS} comes before ${RULE_CLOSES}`);
+  const rule = asTerm(lines.slice(from + 1, to).join(' '));
+  assert.deepEqual(HOST_PRIVATE_TERMS.filter((term) => !rule.includes(asTerm(term))), [], 'the host-private rule lacks these prescribed terms');
+}
+
+// D29 reason: wiring; the real codex-maker.sh fills the maker prompt with sed and hands it to the
+// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
+// the coordinator's tooling, not Rigger's code.
+test('codex-maker.sh, with MAKER_NOTE unset, hands codex a prompt holding the host-private rule', () => {
+  const { w, bare, root, logs } = setup('coord-maker-private-');
+  const result = run(w, launcher('codex-maker.sh'), ['7', 'rigger-7'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(w.env.MAKER_NOTE, undefined);
+  assertHostPrivateRule(codexCalls(w)[0].stdin);
+  assertToolingClean();
+});
+
+// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
+// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
+// the coordinator's tooling, not Rigger's code.
+test('codex-judge.sh, with JUDGE_NOTE unset, hands codex a prompt holding the host-private rule', () => {
+  const { w, bare, root, logs } = setup('coord-judge-private-');
+  const result = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(w.env.JUDGE_NOTE, undefined);
+  assertHostPrivateRule(codexCalls(w)[0].stdin);
+  assertToolingClean();
+});
+
+/**
+ * The fenced code blocks of `lines` that no other block encloses, by CommonMark's fenced code
+ * rules: a fence opens on three or more backticks or tildes indented at most three spaces, a
+ * backtick fence's info string holding no backtick; it closes on a run of its own character at
+ * least as long, indented at most three spaces, with nothing after it but spaces or tabs; every
+ * line inside an open fence is content, and a fence never closed runs to the end. Each block names
+ * the line it opens on (`at`), the line it closes on (`end`, or `lines.length` where it never
+ * closes), its run (`mark`) and its info string (`info`). Each line is read as the gate reads a fence
+ * line, after trimEnd() (src/workflow/marker.mjs, `parseMarker`), so trailing whitespace of any
+ * kind, a carriage return included, never decides whether a line opens or closes a fence.
+ */
+function fencedBlocks(lines) {
+  const blocks = [];
+  let open = null;
+  for (let at = 0; at < lines.length; at += 1) {
+    if (open !== null) {
+      const run = /^ {0,3}(`{3,}|~{3,})$/.exec(lines[at].trimEnd())?.[1];
+      if (run !== undefined && run[0] === open.mark[0] && run.length >= open.mark.length) {
+        open.end = at;
+        open = null;
+      }
+      continue;
+    }
+    const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[at].trimEnd());
+    if (opener === null || (opener[1][0] === '`' && opener[2].includes('`'))) continue;
+    open = { at, end: lines.length, mark: opener[1], info: opener[2].trim() };
+    blocks.push(open);
+  }
+  return blocks;
+}
+
+/** The indexes of `lines` outside every block `fencedBlocks` finds, fence lines included in their block. */
+function topLevel(lines) {
+  const inside = new Set();
+  for (const block of fencedBlocks(lines)) for (let at = block.at; at <= Math.min(block.end, lines.length - 1); at += 1) inside.add(at);
+  return lines.map((_, at) => at).filter((at) => !inside.has(at));
+}
+
+/**
+ * The lines under the prompt's "## Post" heading, up to the next "## " heading, both outside every
+ * fenced block. Lines split on LF or CRLF, as `parseMarker` splits a comment, so a lone CR is no
+ * line break.
+ */
+function postSection(prompt) {
+  const lines = prompt.split(/\r?\n/);
+  const outside = topLevel(lines);
+  const start = outside.find((at) => lines[at].trimEnd() === '## Post');
+  if (start === undefined) return [];
+  const end = outside.find((at) => at > start && lines[at].startsWith('## '));
+  return lines.slice(start + 1, end === undefined ? lines.length : end);
+}
+
+// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
+// stub codex on standard input. Deterministic counterpart: test/marker.test.mjs, "the marker table:
+// a marker block not directly under the comment's first line is no marker", is the test of the
+// gate's read this layout depends on.
+//
+// The prompt's "## Post" section carries the verdict's layout as one example, which card #1439's
+// "The example verdict layout" pins as conditions E1 to E4. The test checks those and no prose.
+test('codex-judge.sh hands codex a prompt placing the marker block on the verdict comment\'s second line, under the heading and before the rest of the verdict', () => {
+  const { w, bare, root, logs } = setup('coord-judge-marker-');
+  const result = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+
+  assert.equal(result.status, 0, result.stderr);
+  const post = postSection(codexCalls(w)[0].stdin);
+  const examples = fencedBlocks(post)
+    .filter((block) => block.mark === '````' && block.end < post.length && post[block.end].trimEnd() === '````')
+    .map((block) => post.slice(block.at + 1, block.end))
+    .filter((inside) => inside.some((line) => line.trimEnd() === '```rigger-marker'));
+  const broken = [];
+  if (examples.length !== 1) broken.push(`E1: the Post section holds ${examples.length} four-backtick blocks with a \`\`\`rigger-marker line, not exactly one`);
+  else {
+    const [example] = examples;
+    if (!(example[0].startsWith('**Codex ') && example[0].endsWith('**'))) broken.push(`E2: the example's first line is not the **Codex …** heading: ${example[0]}`);
+    if (parseMarker(example.join('\n'), 1).state === 'none') broken.push('E3: the gate reads no marker block on the example\'s second line');
+    const block = fencedBlocks(example).find((fenced) => fenced.mark === '```' && fenced.info === 'rigger-marker');
+    if (block === undefined || block.end === example.length || !example.slice(block.end + 1).some((line) => line.trim() !== '')) broken.push('E4: no non-empty line follows the marker block\'s closing fence');
+  }
+  assert.deepEqual(broken, [], `the marker block's placement: the example verdict layout breaks ${broken.map((entry) => entry.slice(0, 2)).join(' and ')}`);
 });
 
 /** A maker's clone and its tmp directory, as codex-maker.sh leaves them, and a message file. */
@@ -220,6 +387,33 @@ test('codex-retry.sh writes its .pid file beside the <log> argument it is handed
   assertToolingClean();
 });
 
+/** The flags each launcher passes so a Codex command runs in the shell that defines the `gh` function. */
+const SNAPSHOT_OFF = ['--disable', 'shell_snapshot', '--disable', 'shell_snapshot_v2'];
+const startFiles = (call) => [call.zdotdir, call.bashEnv];
+const holdsInOrder = (args, run) => args.some((_, at) => run.every((arg, offset) => args[at + offset] === arg));
+
+// D29 reason: wiring; the real launchers start the stub codex, which records the variables and
+// arguments it was handed. Its claim depends on no decision Rigger makes: the launchers are the
+// coordinator's tooling, not Rigger's code.
+test('codex-maker.sh, codex-judge.sh and codex-resume.sh each start codex with the post check\'s start files and the shell snapshot off', () => {
+  const { w, bare, root } = setup('coord-start-files-');
+  const message = resumable(w, bare, root);
+  const runs = [
+    ['codex-maker.sh', ['7', 'rigger-7'], { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare }],
+    ['codex-judge.sh', ['12', '7', '1'], { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare }],
+    ['codex-resume.sh', ['7', 'thread-1', message], { RIGGER_WORKTREE_ROOT: root }],
+  ];
+  for (const [name, args, env] of runs) {
+    const before = codexCalls(w).length;
+    const result = run(w, launcher(name), args, { env });
+    assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+    const call = codexCalls(w)[before];
+    assert.deepEqual(startFiles(call), [join(LAUNCHERS, 'post-check'), join(LAUNCHERS, 'post-check', 'bash-env.sh')], name);
+    assert.ok(holdsInOrder(call.args, SNAPSHOT_OFF), `${name} passes ${SNAPSHOT_OFF.join(' ')}: ${call.args.join(' ')}`);
+  }
+  assertToolingClean();
+});
+
 test('no launcher creates anything under an empty HOME when the configuration names directories outside it', () => {
   const { w, bare, root, logs } = setup('coord-home-', { stubSleep: true });
   const env = { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs };
@@ -252,8 +446,9 @@ function movedCopy(dir) {
 
 /**
  * The rebuilt source copy, launchers and prompts, each checked against the manifest's sha256 first.
- * The comparison below sets aside only the header, the slot line and the test-edit and scope policy
- * bullets; in the source wrapper line it rewrites caffeinate -i to caffeinate -dims, keeping every
+ * The comparison below sets aside only the header, the slot line, each prompt's host-private rule
+ * with its two marker lines, the test-edit and scope policy bullets, and the prompt lines `placed`
+ * names; in the source wrapper line it rewrites caffeinate -i to caffeinate -dims, keeping every
  * other byte in the comparison.
  */
 function sourceCopy(dir) {
@@ -281,7 +476,31 @@ function withoutPolicy(lines) {
   });
 }
 
+/**
+ * The judge prompt with the lines card #1439 changed under its "## Post" heading set aside: from
+ * "Write the verdict to" to the line that introduces the rest of the verdict, in the source copy
+ * and at the head, and the source copy's closing marker paragraph. Each run becomes one token.
+ * Card #1527's lines are set aside the same way: each prompt's brief line, the maker's "The PR"
+ * bullet with its sub-bullets, its two flake lines that name where a record goes, and the judge's
+ * independence bullet, the PR read in its fifth step, and its "Rule on" and "Measure" bullets.
+ */
+const placed = (text) => text
+  .replace(/^Write the verdict to `[\s\S]*?^(?:Below that line, give:|After the block's closing fence, give:)$/m, '<marker placement>')
+  .replace(/^End the verdict with the gate's marker block for your role\..*\n\n/m, '')
+  .replace(/^2\. The (maker|judge) brief: .*$/m, '<$1 brief>')
+  .replace(/^- \*\*The PR:\*\* [\s\S]*?(?=^- \*\*Journal:\*\*)/m, '<the PR>\n')
+  .replace(/^\*\*A known flake on CI\.\*\* .*$/m, '<CI flake>')
+  .replace(/^3\. Proceed if that run is green, .*$/m, '<local flake record>')
+  .replace(/^- Stay independent of the other judges\. .*$/m, '<independence>')
+  .replace(/^5\. The PR's (?:body and its )?diff:\n {3}- `gh pr view .*$/m, '<PR read>')
+  .replace(/^- Rule on every acceptance item, .*$/m, '<rule on evidence>')
+  .replace(/^- Measure; don't trust .*$/m, '<measure>');
+
 /** What one copy of a launcher handed the stub codex, with that run's own paths named generically. */
+/** The arguments without the flags the launchers gained for the post check, which the source copies predate. */
+const withoutSnapshotFlags = (args) => args.filter((arg, at) => !(arg === '--disable' && SNAPSHOT_OFF.includes(args[at + 1]))
+  && !(SNAPSHOT_OFF.includes(arg) && arg !== '--disable' && args[at - 1] === '--disable'));
+
 function invocation(w, copy, launch) {
   const home = join(w.base, `home-${copy}`);
   const stub = join(w.base, `stub-${copy}`);
@@ -305,9 +524,9 @@ function invocation(w, copy, launch) {
   const result = run(w, join(tools, launch.name), launch.args(env.CODEX_LOG_DIR, tools), { env });
   assert.equal(result.status, 0, `${copy} ${launch.name}: ${result.stderr}`);
   const generic = (text) => text.replaceAll(tools, '<TOOLS>').replaceAll(home, '<HOME>');
-  const kept = (stdin) => withoutPolicy(stdin.split('\n')).filter((line) => !line.startsWith('<!-- ABOUTME:') && !line.includes('**Load and the slot:**')).map((line) => copy === 'source' && line.includes('Wrap every suite run') ? line.replaceAll('caffeinate -i', 'caffeinate -dims') : line).join('\n').replace(/\n*$/, '');
+  const kept = (stdin) => placed(withoutPolicy(withoutHostPrivateRule(stdin.split('\n'))).filter((line) => !line.startsWith('<!-- ABOUTME:') && !line.includes('**Load and the slot:**')).map((line) => copy === 'source' && line.includes('Wrap every suite run') ? line.replaceAll('caffeinate -i', 'caffeinate -dims') : line).join('\n')).replace(/\n*$/, '');
   return codexCalls({ stub }).map((call) => ({
-    args: call.args.map(generic),
+    args: withoutSnapshotFlags(call.args).map(generic),
     cwd: generic(call.cwd),
     tmpdir: generic(call.tmpdir),
     stdin: generic(kept(call.stdin)),
@@ -343,4 +562,261 @@ test('each launcher hands the stub codex the invocation its rebuilt source copy 
     assert.deepEqual(moved, source, launch.name);
   }
   assertToolingClean();
+});
+
+// The `gh` function (card #1487). Repository tooling: no requirement binds what a post may hold.
+const SESSION_SHELL = join(LAUNCHERS, 'session-shell.sh');
+const T2_ENV = { ZDOTDIR: join(LAUNCHERS, 'post-check'), BASH_ENV: join(LAUNCHERS, 'post-check', 'bash-env.sh') };
+const BLOCKED = 'met the Zanzibar Quokka today';
+const PASSING = 'a plain comment';
+
+/** Runs a command as a Claude Code session does: the env file's text, then the command, in shell. */
+function asT1(p, shell, command) {
+  const script = `${readFileSync(SESSION_SHELL, 'utf8')}\neval "$POST_TEST_COMMAND"\n`;
+  return spawnSync(shell, ['-c', script], {
+    env: { ...p.env, CLAUDE_ENV_FILE: SESSION_SHELL, POST_TEST_COMMAND: command }, encoding: 'utf8', timeout: 60_000,
+  });
+}
+
+/**
+ * Runs a command as a Codex session's shell does, under flags, with T2's start files named. Its
+ * standard input is /dev/null: macOS bash 3.2 on a socket, which is what node gives a child for a
+ * pipe, takes itself to be run by a remote shell daemon, reads ~/.bashrc and skips BASH_ENV.
+ */
+function asT2(p, shell, flag, command) {
+  return spawnSync(shell, [flag, command], {
+    env: { ...p.env, ...T2_ENV }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 60_000,
+  });
+}
+
+const T1_FORMS = (text) => [
+  `gh issue comment 1 --body '${text}'`,
+  `printf x | gh issue comment 1 --body '${text}'`,
+  `v=$(gh issue comment 1 --body '${text}'); printf '%s' "$v"`,
+  `(gh issue comment 1 --body '${text}')`,
+  `for n in 1; do gh issue comment "$n" --body '${text}'; done`,
+  `gh issue comment 1 --body '${text}' & wait`,
+  `gh issue comment 1 --body-file - <<'END'\n${text}\nEND`,
+  `VAR=x gh issue comment 1 --body '${text}'`,
+];
+
+// D29 reason: wiring; a real zsh and bash read the function as T1's file gives it and run each
+// form through it to the stand-in gh. Its claim depends on no decision Rigger makes. The check's
+// own decision for a post is proved in process by test/post-check.test.mjs, "for each allow-listed
+// command and gh api row, text in a cell C1, C2, C3 or C5 refuses, at each place it carries text, is refused".
+test('by T1, in zsh and bash, each form of a post holding a list entry reaches no gh, and each passing one reaches it unchanged', () => {
+  for (const shell of ['zsh', 'bash']) {
+    for (const [blocked, passing] of T1_FORMS(BLOCKED).map((form, at) => [form, T1_FORMS(PASSING)[at]])) {
+      const p = postWorld('post-t1-');
+      const refused = asT1(p, shell, blocked);
+      assert.deepEqual(p.posted(), [], `${shell}: ${blocked}`);
+      assert.match(refused.stderr, /refused: C5/, `${shell}: ${blocked}`);
+      asT1(p, shell, passing);
+      const [call] = p.posted();
+      assert.ok(call, `${shell}: ${passing} reached gh`);
+      const sent = call.args.includes('-') ? call.stdin : call.args.at(-1);
+      assert.equal(sent.trim(), PASSING, `${shell}: ${passing}`);
+      assert.deepEqual(call.args.slice(0, 3), ['issue', 'comment', '1']);
+    }
+  }
+});
+
+// D29 reason: OS behaviour; which start files zsh and bash read under -c and -lc, and the PATH a
+// home profile and path_helper leave, belong to the shells and the host. Its claim depends on no
+// decision Rigger makes; the check's own decision is proved by test/post-check.test.mjs, as above.
+test('by T2, under zsh -c, zsh -lc, bash -c and bash -lc, a post holding a list entry reaches no gh, with a home profile that puts another gh first', () => {
+  for (const [shell, flag] of [['zsh', '-c'], ['zsh', '-lc'], ['bash', '-c'], ['bash', '-lc']]) {
+    const p = postWorld('post-t2-');
+    const other = join(p.base, 'other');
+    mkdirSync(other);
+    copyFileSync(join(p.bin, 'gh'), join(other, 'gh'));
+    chmodSync(join(other, 'gh'), 0o755);
+    for (const profile of ['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.bash_profile', '.profile', '.bashrc']) {
+      writeFileSync(join(p.home, profile), `PATH="${other}:$PATH"\n`);
+    }
+    const refused = asT2(p, shell, flag, `gh issue comment 1 --body '${BLOCKED}'`);
+    assert.deepEqual(p.posted(), [], `${shell} ${flag}`);
+    assert.match(refused.stderr, /refused: C5/, `${shell} ${flag}`);
+    asT2(p, shell, flag, `gh issue comment 1 --body '${PASSING}'`);
+    assert.deepEqual(p.posted().map(({ args }) => args), [['issue', 'comment', '1', '--body', PASSING]], `${shell} ${flag}`);
+  }
+});
+
+// D29 reason: OS behaviour; what a child process and a nested shell inherit from the session's
+// shell is the host's. Its claim depends on no decision Rigger makes.
+test('a node child and a nested shell started from a T1 or a T2 shell hold no variable naming the function\'s files, and their gh is not the function', () => {
+  const probe = `node -e 'for (const k of ["CLAUDE_ENV_FILE","ZDOTDIR","BASH_ENV"]) console.log(k + "=" + (process.env[k] ?? ""))'; `
+    + `zsh -c 'echo "nested=$CLAUDE_ENV_FILE$ZDOTDIR$BASH_ENV"; whence -w gh'; bash -c 'type -t gh || echo none'`;
+  const p = postWorld('post-t5-');
+  for (const result of [asT1(p, 'zsh', probe), asT1(p, 'bash', probe), asT2(p, 'zsh', '-c', probe), asT2(p, 'bash', '-c', probe)]) {
+    assert.equal(result.status, 0, result.stderr);
+    const lines = result.stdout.trim().split('\n');
+    assert.deepEqual(lines.slice(0, 4), ['CLAUDE_ENV_FILE=', 'ZDOTDIR=', 'BASH_ENV=', 'nested='], result.stdout);
+    assert.equal(lines[4], `gh: command`, result.stdout);
+    assert.equal(lines[5], 'file', result.stdout);
+  }
+});
+
+// D29 reason: wiring; the function, the check's process and the stand-in gh pass a real file and a
+// process substitution between them. Its claim depends on no decision Rigger makes. That the bytes
+// handed on are the bytes read is proved in process by test/post-check.test.mjs, "the bytes handed to the real gh are
+// the bytes the check read, even where the source changes after the read".
+test('a body file is sent as the bytes the check read, even where the file changes after the read, and a file written by the posting command is checked', () => {
+  const p = postWorld('post-file-');
+  const body = join(p.base, 'body.md');
+  // The file reads once as passing text and then as a list entry: a gh that re-read it would post the entry.
+  const once = `gh issue comment 1 --body-file <(printf '${PASSING}'; printf '${BLOCKED}' > '${body}') `;
+  asT1(p, 'bash', `printf '%s' '${PASSING}' > '${body}' && gh issue comment 12 --body-file '${body}'`);
+  asT1(p, 'bash', `printf '%s' '${BLOCKED}' > '${body}' && gh issue comment 12 --body-file '${body}'`);
+  asT1(p, 'zsh', once);
+  const calls = p.posted();
+  assert.equal(calls.length, 2, JSON.stringify(calls));
+  assert.deepEqual(calls[0].args.slice(0, 4), ['issue', 'comment', '12', '--body-file']);
+  assert.deepEqual(Object.values(calls[0].files), [PASSING]);
+  assert.notEqual(calls[1].args[4], body);
+  assert.deepEqual(Object.values(calls[1].files), [PASSING]);
+});
+
+// D29 reason: wiring; a real bash runs the command a role is given through the function to the
+// stand-in gh. Its claim depends on no decision Rigger makes; the row the command falls in is
+// proved by test/post-check.test.mjs, "a body file is G3 with its file as the part, and standard
+// input named by a flag is G4".
+test('the escalation command a role is given is sent with its passing content unchanged', () => {
+  const p = postWorld('post-escalation-');
+  writeFileSync(join(p.base, '.rigger-escalation.md'), `${PASSING}\n`);
+  const result = spawnSync('bash', ['-c', `cd '${p.base}' && ${readFileSync(SESSION_SHELL, 'utf8')}\ngh issue comment 12 --body-file .rigger-escalation.md`], {
+    env: { ...p.env, CLAUDE_ENV_FILE: SESSION_SHELL }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const [call] = p.posted();
+  assert.deepEqual(call.args.slice(0, 4), ['issue', 'comment', '12', '--body-file']);
+  assert.deepEqual(Object.values(call.files), [`${PASSING}\n`]);
+});
+
+// D29 reason: wiring; the function starts the check's process, which must exit without starting
+// the stand-in gh. Its claim depends on no decision Rigger makes.
+test('where the check fails, no gh starts', () => {
+  const p = postWorld('post-fails-');
+  const result = asT1(p, 'bash', `gh issue comment 1 --body-file '${join(p.base, 'no-such-file.md')}'`);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /refused: the post could not be checked/);
+  assert.deepEqual(p.posted(), []);
+});
+
+// D29 reason: OS behaviour; the error a failed start reports is the host's. Its claim depends on
+// no decision Rigger makes.
+test('where the real gh cannot start, the refusal holds no list entry and says so', () => {
+  const p = postWorld('post-no-gh-');
+  writeFileSync(join(p.home, '.config', 'rigger', 'private-list'), 'enoent\ncould not start\n');
+  const nodeOnly = join(p.base, 'node-only');
+  mkdirSync(nodeOnly);
+  symlinkSync(process.execPath, join(nodeOnly, 'node'));
+  p.env.PATH = `${nodeOnly}:/usr/bin:/bin`;
+  const result = asT1(p, 'bash', `gh issue comment 1 --body '${PASSING}'`);
+  assert.notEqual(result.status, 0);
+  for (const line of result.stderr.trim().split('\n')) assert.doesNotMatch(line.toLowerCase(), /enoent|could not start/, result.stderr);
+  assert.match(result.stderr.replaceAll('\n', ''), /gh could not start/);
+  assert.deepEqual(p.posted(), []);
+});
+
+/** The installed gh: the first on the suite's PATH that is not the suite's refusing one. */
+function installedGh() {
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    const candidate = join(dir, 'gh');
+    if (!dir || dir.includes('rigger-refusing-gh') || !existsSync(candidate)) continue;
+    return realpathSync(candidate);
+  }
+  return undefined;
+}
+
+/** A command's flags as `gh <command> --help` lists them, spelt as the check's table spells them. */
+function helpFlags(help, { listing = false } = {}) {
+  const flags = [];
+  for (const line of help.split('\n')) {
+    if (/^(FLAGS|INHERITED FLAGS)$/.test(line)) { listing = true; continue; }
+    if (/^[A-Z][A-Z ]+$/.test(line)) { listing = false; continue; }
+    const flag = listing && /^\s+(?:-(\S), )?--([\w-]+)(\[=true\|false\])?(\s+\S)?/.exec(line);
+    if (flag) flags.push(`${flag[2]}${flag[1] ? `/${flag[1]}` : ''}${!flag[3] && flag[4] ? '=' : ''}`);
+  }
+  return flags.sort().join(' ');
+}
+
+// D29 reason: wiring; the installed gh is the authority on its own commands and flags (D16 rule
+// 2). It is asked only for its version and its help, which reach no forge, under a HOME and a
+// GH_CONFIG_DIR the test made, holding no sign-in. Its claim depends on no decision Rigger makes.
+test('the installed gh 2.105.0 answers the check\'s table of commands and flags, and has every flag the allow-list names', (t) => {
+  const gh = installedGh();
+  const home = postWorld('post-authority-').home;
+  const env = { PATH: '/usr/bin:/bin', HOME: home, GH_CONFIG_DIR: join(home, 'gh'), GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' };
+  const ask = (...args) => spawnSync(gh, args, { env, encoding: 'utf8', timeout: 60_000 });
+  const version = gh && ask('--version');
+  if (!version || !version.stdout.startsWith('gh version 2.105.0 ')) {
+    t.skip(`the check knows gh 2.105.0, and this host's gh is ${version ? version.stdout.split('\n')[0] : 'absent'}`);
+    return;
+  }
+  const reference = ask('help', 'reference');
+  assert.equal(reference.status, 0, reference.stderr);
+  // A command is a heading no other extends, or one that runs with flags and no subcommand of its
+  // own, as `gh codespace ports [flags]` does. A group, such as `gh pr <command>`, is not one, and
+  // nor is an alias, which a user can redefine: gh lists its own, such as `co`, under `alias list`.
+  const aliases = ask('alias', 'list');
+  assert.equal(aliases.status, 0, aliases.stderr);
+  const aliased = new Set(aliases.stdout.split('\n').filter(Boolean).map((line) => line.split(':')[0]));
+  assert.ok(aliased.size > 0, aliases.stdout);
+  const headings = referenceHeadings(reference.stdout);
+  const commands = headings.filter(({ command, line }) => !aliased.has(command)
+    && (!headings.some((other) => other.command.startsWith(`${command} `)) || (/\[flags\]/.test(line) && !/<command>/.test(line))))
+    .map(({ command }) => command);
+  assert.deepEqual(Object.keys(COMMANDS).sort(), [...new Set(commands)].sort());
+  for (const [command, flags] of Object.entries(COMMANDS)) {
+    const help = ask(...command.split(' '), '--help');
+    // `gh extension exec --help` asks for a sign-in, which this HOME holds none of, so its
+    // reference section, which lists flags as its help does, answers for it.
+    const at = headings.findIndex((heading) => heading.command === command);
+    const section = reference.stdout.split(headings[at].line)[1].split(headings[at + 1]?.line ?? '\0')[0];
+    const listed = help.status === 0 ? helpFlags(help.stdout) : helpFlags(section, { listing: true });
+    assert.equal(flags.split(' ').filter(Boolean).sort().join(' '), listed, command);
+  }
+  // Every flag the allow-list names, and `--repo` where its command has one, is a flag gh answers.
+  for (const [command, { flags }] of Object.entries(ALLOW)) {
+    const help = helpFlags(ask(...command.split(' '), '--help').stdout).split(' ').map((spec) => spec.replace(/=$/, '').split('/')[0]);
+    for (const long of flags) assert.ok(help.includes(long), `${command} --${long}`);
+  }
+});
+
+// D29 reason: wiring; the check's process starts the stand-in gh, whose environment shows what the
+// check handed it. Its claim depends on no decision Rigger makes.
+test('every gh the check starts has GH_PROMPT_DISABLED=1, a read and a post alike', () => {
+  const p = postWorld('post-prompts-');
+  for (const command of [`gh issue list`, `gh issue comment 12 --body '${PASSING}'`]) asT1(p, 'bash', command);
+  assert.deepEqual(p.posted().map(({ args, prompts }) => [args[1], prompts]), [['list', '1'], ['comment', '1']]);
+});
+
+// D29 reason: wiring; the check asks the gh it would start for its version, here a stand-in that
+// reports another. Its claim depends on no decision Rigger makes.
+test('with a gh that reports another version, a post sends nothing and says which versions, and a read still runs', () => {
+  const p = postWorld('post-version-');
+  p.env.GH_STANDIN_VERSION = '2.106.0';
+  const refused = asT1(p, 'bash', `gh issue comment 12 --body x`);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, new RegExp(`version 2\\.106\\.0, and the check needs ${GH_VERSION.replaceAll('.', '\\.')}`));
+  assert.deepEqual(p.posted(), []);
+  asT1(p, 'bash', 'gh issue list');
+  assert.deepEqual(p.posted().map(({ args }) => args), [['issue', 'list']]);
+});
+
+// D29 reason: wiring; gh fills `{branch}` from the repository a real git holds, here one whose
+// current branch's name holds a list entry. Its claim depends on no decision Rigger makes; the
+// decision is proved in process by test/post-check.test.mjs, "an allow-listed gh api command
+// holding a placeholder gh fills from the local repository is G6".
+test('a gh api post whose field holds {branch}, in a repository whose branch name holds a list entry, reaches no gh', () => {
+  const p = postWorld('post-branch-');
+  // A branch name holds no space, so this list's entry is one a branch name can hold.
+  writeFileSync(join(p.home, '.config', 'rigger', 'private-list'), 'zanzibar-quokka\n');
+  const repo = repositoryAt(join(p.base, 'repo'));
+  gitIn(repo, 'checkout', '-q', '-b', 'zanzibar-quokka-notes');
+  const result = asT1(p, 'bash', `cd '${repo}' && gh api repos/o/r/issues/1/comments -F 'body=on {branch}'`);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /refused: G6/);
+  assert.deepEqual(p.posted(), []);
 });

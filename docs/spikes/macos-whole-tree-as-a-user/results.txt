@@ -1,0 +1,708 @@
+ABOUTME: Card #1501 results: one JSON line per run, counted or not, with why one did not count.
+{"tag":"fx1501B1n001","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B2n001","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M1n001","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M2n001","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K1n001","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K2n001","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U1n001","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U2n001","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R1n001","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R2n001","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C1n001","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C2n001","route":"coal","ending":"x2","counted":false,"why":["failed: the route did not record that it acted"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501C2n001"}
+{"tag":"fx1501C2n002","route":"coal","ending":"x2","counted":false,"why":["failed: the route did not record that it acted"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501C2n002"}
+{"tag":"fx1501C2n003","route":"coal","ending":"x2","counted":false,"why":["failed: the route did not record that it acted"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501C2n003"}
+{"tag":"fx1501C2n004","route":"coal","ending":"x2","counted":false,"why":["failed: the route did not record that it acted"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501C2n004"}
+{"tag":"fx1501C2n005","route":"coal","ending":"x2","counted":false,"why":["failed: the route did not record that it acted"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501C2n005"}
+{"tag":"fx1501C2n006","route":"coal","ending":"x2","counted":false,"why":["failed: the route did not record that it acted"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501C2n006"}
+{"tag":"fx1501K2n001","counted":false,"voided":true,"why":["failed: the route's watch half acted when its input closed at the supervisor's kill -9, before the fresh process, a defect in route.c fixed before the next build"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501K2n001"}
+{"tag":"fx1501U2n001","counted":false,"voided":true,"why":["failed: the route's watch half acted when its input closed at the supervisor's kill -9, before the fresh process, a defect in route.c fixed before the next build"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501U2n001"}
+{"tag":"fx1501R2n001","counted":false,"voided":true,"why":["failed: the route's watch half acted when its input closed at the supervisor's kill -9, before the fresh process, a defect in route.c fixed before the next build"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501R2n001"}
+{"tag":"fx1501C2n007","route":"coal","ending":"x2","counted":false,"why":["failed: the route did not record that it acted"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501C2n007"}
+{"tag":"fx1501C2n008","route":"coal","ending":"x2","counted":false,"why":["failed: the route did not record that it acted"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501C2n008"}
+{"tag":"fx1501C2n009","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J1n001","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J2n001","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:49:03.868Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n001\"] \n[2026-11-30T02:49:03.876Z] exit 0, pid 98498, output 2902 bytes, sha256 e1ef9370162fcb5832f37c7b237c7b8ebfc8586a9fcf82ffb8bc2797277df41b\n[2026-11-30T02:49:03.876Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n001\"] \n[2026-11-30T02:49:03.879Z] exit 0, pid 98502, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n001"}
+{"tag":"fx1501J2n002","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:49:16.456Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n002\"] \n[2026-11-30T02:49:16.464Z] exit 0, pid 98650, output 2902 bytes, sha256 93e04af3f4dc2f239ec5c4989d1dc2948e27080d5a40a112159f3d0e2dfe57b2\n[2026-11-30T02:49:16.464Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n002\"] \n[2026-11-30T02:49:16.467Z] exit 0, pid 98654, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n002"}
+{"tag":"fx1501J2n003","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:49:28.963Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n003\"] \n[2026-11-30T02:49:28.970Z] exit 0, pid 98818, output 2902 bytes, sha256 c1aa0a82f63dfa01237f3840c26c8b1e6734399bda4153728d8cf0f6e7ca075b\n[2026-11-30T02:49:28.971Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n003\"] \n[2026-11-30T02:49:28.973Z] exit 0, pid 98822, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n003"}
+{"tag":"fx1501J2n004","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:49:41.515Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n004\"] \n[2026-11-30T02:49:41.524Z] exit 0, pid 98975, output 2902 bytes, sha256 af570ea174742e80cd205911e89b4b3eab249be548c1442416bb3e445132ffcb\n[2026-11-30T02:49:41.524Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n004\"] \n[2026-11-30T02:49:41.527Z] exit 0, pid 98979, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n004"}
+{"tag":"fx1501J2n005","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:49:54.097Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n005\"] \n[2026-11-30T02:49:54.106Z] exit 0, pid 99115, output 2902 bytes, sha256 86aa06444432429daf8e46ea038bea4a9732e5eb58af0e9ff320f4755144e04e\n[2026-11-30T02:49:54.106Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n005\"] \n[2026-11-30T02:49:54.113Z] exit 0, pid 99119, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n005"}
+{"tag":"fx1501J2n006","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:50:06.638Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n006\"] \n[2026-11-30T02:50:06.645Z] exit 0, pid 99267, output 2902 bytes, sha256 f243ba17cf6234272f81f44f659da5f39c4e5ceb10c3b175719301b7970824e7\n[2026-11-30T02:50:06.645Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n006\"] \n[2026-11-30T02:50:06.648Z] exit 0, pid 99271, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n006"}
+{"tag":"fx1501J2n007","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:50:19.210Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n007\"] \n[2026-11-30T02:50:19.218Z] exit 0, pid 99458, output 2902 bytes, sha256 376432c4cac1fc00b4d68ad1242613ae36797d684b8b035ff81f898f025de5af\n[2026-11-30T02:50:19.218Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n007\"] \n[2026-11-30T02:50:19.221Z] exit 0, pid 99462, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n007"}
+{"tag":"fx1501J2n008","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:50:31.769Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n008\"] \n[2026-11-30T02:50:31.777Z] exit 0, pid 99640, output 2902 bytes, sha256 70e2b63e53102310ed079ec04d00dca7ba14982845c39f92b090b21c5654a2b7\n[2026-11-30T02:50:31.777Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n008\"] \n[2026-11-30T02:50:31.781Z] exit 0, pid 99644, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n008"}
+{"tag":"fx1501J2n009","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:50:44.366Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n009\"] \n[2026-11-30T02:50:44.373Z] exit 0, pid 99749, output 2902 bytes, sha256 5520719495b0eb22501a90edfe41f1d2b716d452106c52e0c1104141606ef8ed\n[2026-11-30T02:50:44.374Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n009\"] \n[2026-11-30T02:50:44.376Z] exit 0, pid 99753, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n009"}
+{"tag":"fx1501J2n010","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:50:56.914Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n010\"] \n[2026-11-30T02:50:56.922Z] exit 0, pid 99881, output 2902 bytes, sha256 de92abec498c299743a78d426a3d5b3a471ba0b4913f6f4be4c1595f7791a829\n[2026-11-30T02:50:56.922Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n010\"] \n[2026-11-30T02:50:56.926Z] exit 0, pid 99886, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n010"}
+{"tag":"fx1501J2n011","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:51:09.469Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n011\"] \n[2026-11-30T02:51:09.477Z] exit 0, pid 99997, output 2902 bytes, sha256 8f459e5437a08a0f913b3270e41b32aa379624153d656998469ed6a3f3d8845b\n[2026-11-30T02:51:09.477Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n011\"] \n[2026-11-30T02:51:09.484Z] exit 0, pid 102, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n011"}
+{"tag":"fx1501J2n012","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:51:22.030Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n012\"] \n[2026-11-30T02:51:22.038Z] exit 0, pid 212, output 2900 bytes, sha256 bd80317ef7d74ba5b2b1ecdcc504587d7d42c53b3891eaf7a84488a9d6d56dc1\n[2026-11-30T02:51:22.038Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n012\"] \n[2026-11-30T02:51:22.041Z] exit 0, pid 216, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n012"}
+{"tag":"fx1501J2n013","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:51:34.581Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n013\"] \n[2026-11-30T02:51:34.589Z] exit 0, pid 362, output 2900 bytes, sha256 fdd758638e4f27d1c136c3ffc26f66ac713179735757d22a0b4eac38213dcbff\n[2026-11-30T02:51:34.589Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n013\"] \n[2026-11-30T02:51:34.592Z] exit 0, pid 366, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n013"}
+{"tag":"fx1501J2n014","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:51:47.118Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n014\"] \n[2026-11-30T02:51:47.126Z] exit 0, pid 476, output 2900 bytes, sha256 5b2ea3aba193dafde59fa3e6d71db131b9029a3cb91459db5c38c84601bf2d25\n[2026-11-30T02:51:47.126Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n014\"] \n[2026-11-30T02:51:47.129Z] exit 0, pid 480, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n014"}
+{"tag":"fx1501J2n015","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:51:59.708Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n015\"] \n[2026-11-30T02:51:59.716Z] exit 0, pid 652, output 2900 bytes, sha256 d1bad3761822a0e2ea0ad82e8081d0ce1a023abd4f6b0ae623dd0af93b16adf5\n[2026-11-30T02:51:59.716Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n015\"] \n[2026-11-30T02:51:59.719Z] exit 0, pid 656, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n015"}
+{"tag":"fx1501J2n016","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:52:12.268Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n016\"] \n[2026-11-30T02:52:12.275Z] exit 0, pid 796, output 2900 bytes, sha256 603ea90bc307c9883a7497ce9ee4423dd8bb92d5b4a28ea73df9459b1320a4a9\n[2026-11-30T02:52:12.275Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n016\"] \n[2026-11-30T02:52:12.278Z] exit 0, pid 800, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n016"}
+{"tag":"fx1501J2n017","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:52:24.790Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n017\"] \n[2026-11-30T02:52:24.797Z] exit 0, pid 937, output 2900 bytes, sha256 cc49f69f8f3804fd5b30ad987501e7fe45c7c27548bfd34a0db6a2a490236960\n[2026-11-30T02:52:24.797Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n017\"] \n[2026-11-30T02:52:24.801Z] exit 0, pid 947, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n017"}
+{"tag":"fx1501J2n018","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:52:37.370Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n018\"] \n[2026-11-30T02:52:37.378Z] exit 0, pid 1136, output 2901 bytes, sha256 97cdf93e4ef36ae0d10d0ea4e0534c11867deaf711319d9328f396516263b826\n[2026-11-30T02:52:37.378Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n018\"] \n[2026-11-30T02:52:37.384Z] exit 0, pid 1141, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n018"}
+{"tag":"fx1501J2n019","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:52:49.955Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n019\"] \n[2026-11-30T02:52:49.962Z] exit 0, pid 1293, output 2901 bytes, sha256 ccaf52d260f3d1d87373087dbaf63f97ad89164c83e3433e7245a3898ccc89cb\n[2026-11-30T02:52:49.962Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n019\"] \n[2026-11-30T02:52:49.965Z] exit 0, pid 1297, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n019"}
+{"tag":"fx1501J2n020","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:53:02.539Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n020\"] \n[2026-11-30T02:53:02.547Z] exit 0, pid 1423, output 2901 bytes, sha256 cd6dc28afdcd6dc03456315c845dcb7a40e9287732a2e52de40e380b1a53da4b\n[2026-11-30T02:53:02.547Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n020\"] \n[2026-11-30T02:53:02.550Z] exit 0, pid 1427, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n020"}
+{"tag":"fx1501J2n021","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:53:15.108Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n021\"] \n[2026-11-30T02:53:15.115Z] exit 0, pid 1551, output 2901 bytes, sha256 8a8b26a9728057fd00eac2c93aa9235272fad63ff614c452e785f1ae87705ba1\n[2026-11-30T02:53:15.115Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n021\"] \n[2026-11-30T02:53:15.120Z] exit 0, pid 1555, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n021"}
+{"tag":"fx1501J2n022","route":"job","ending":"x2","counted":false,"why":["abandoned: a suite took the slot during the run","failed: the fresh process wrote: [2026-11-30T02:53:27.705Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n022\"] \n[2026-11-30T02:53:27.714Z] exit 0, pid 1693, output 2901 bytes, sha256 d131bb732ce99b03fa8295afe212040f6afc2b07793fb07f52978a09b547f856\n[2026-11-30T02:53:27.714Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n022\"] \n[2026-11-30T02:53:27.717Z] exit 0, pid 1697, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n022"}
+{"tag":"fx1501J2n023","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:54:10.292Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n023\"] \n[2026-11-30T02:54:10.299Z] exit 0, pid 8325, output 2901 bytes, sha256 fd9462aa43beb257bb38312ded5974cf0bcdc7e717d8b21e89fd4b55d37f0f72\n[2026-11-30T02:54:10.300Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n023\"] \n[2026-11-30T02:54:10.302Z] exit 0, pid 8329, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n023"}
+{"tag":"fx1501J2n024","route":"job","ending":"x2","counted":false,"why":["failed: the fresh process wrote: [2026-11-30T02:54:22.852Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n024\"] \n[2026-11-30T02:54:22.859Z] exit 0, pid 8496, output 2901 bytes, sha256 58480a3c1e0adf471cfb2661ed7d938ff8505b5806b7e00d733e5d9727d49c33\n[2026-11-30T02:54:22.859Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n024\"] \n[2026-11-30T02:54:22.862Z] exit 0, pid 8500, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n024"}
+{"tag":"fx1501J2n025","route":"job","ending":"x2","counted":false,"why":["abandoned: a suite took the slot during the run","failed: the fresh process wrote: [2026-11-30T02:54:35.414Z] $ [\"/bin/launchctl\",\"print\",\"gui/<uid>/com.williacj.rigger.spike1501.fx1501J2n025\"] \n[2026-11-30T02:54:35.421Z] exit 0, pid 8683, output 2901 bytes, sha256 7a5f377cff719c47e54fbc16377e806b9d4ba3ce7da2de3956e3512a24f7f63e\n[2026-11-30T02:54:35.421Z] $ [\"/bin/launchctl\",\"remove\",\"com.williacj.rigger.spike1501.fx1501J2n025\"] \n[2026-11-30T02:54:35.424Z] exit 0, pid 8687, no output"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n025"}
+{"tag":"fx1501J2n026","counted":false,"voided":true,"why":["stopped: the maker stopped its step with the harness's task stop while the run was in progress, to end a loop of runs failing on a defect in drive.mjs"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501J2n026"}
+{"tag":"fx1501K2n002","route":"kq","ending":"x2","counted":false,"why":["abandoned: a suite took the slot during the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501K2n002"}
+{"tag":"fx1501K2n003","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n004","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n005","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n006","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n007","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n008","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n009","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n010","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n011","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n012","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n013","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n014","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n015","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n016","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n017","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n018","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n019","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n020","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n021","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n022","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n023","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n024","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n025","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n026","route":"kq","ending":"x2","counted":false,"why":["abandoned: a suite took the slot during the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501K2n026"}
+{"tag":"fx1501K2n027","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n028","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n029","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n030","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n031","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n032","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K2n033","route":"kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n002","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n003","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n004","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n005","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n006","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n007","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n008","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n009","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n010","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n011","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n012","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n013","route":"resp","ending":"x2","counted":false,"why":["abandoned: a suite took the slot during the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501R2n013"}
+{"tag":"fx1501R2n014","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n015","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n016","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n017","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n018","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n019","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n020","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n021","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n022","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n023","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n024","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n025","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n026","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n027","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n028","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n029","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n030","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n031","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R2n032","route":"resp","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC1n001","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n002","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n003","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n004","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n005","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n006","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n007","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n008","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n009","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n010","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n011","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n012","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n013","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n014","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n015","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n016","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n017","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n018","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n019","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n020","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n021","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n022","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n023","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n024","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n025","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n026","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n027","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n028","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n029","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n030","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC2n001","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n002","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n003","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n004","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n005","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n006","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n007","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n008","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n009","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n010","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n011","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n012","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n013","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n014","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n015","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n016","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n017","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n018","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n019","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n020","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n021","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n022","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n023","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n024","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n025","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n026","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n027","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n028","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n029","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n030","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B1n002","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n003","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n004","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n005","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n006","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n007","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n008","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n009","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n010","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n011","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n012","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n013","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n014","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n015","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n016","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n017","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n018","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n019","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n020","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n021","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n022","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n023","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n024","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n025","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n026","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n027","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n028","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n029","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B1n030","route":"base","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501B2n002","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n003","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n004","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n005","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n006","route":"base","ending":"x2","counted":false,"why":["abandoned: load 17.22 after the last reading"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501B2n006"}
+{"tag":"fx1501B2n007","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n008","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n009","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n010","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n011","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n012","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n013","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n014","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n015","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n016","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n017","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n018","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n019","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n020","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n021","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n022","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n023","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n024","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n025","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n026","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n027","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n028","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n029","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n030","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501B2n031","route":"base","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M1n002","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n003","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n004","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n005","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n006","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n007","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n008","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n009","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n010","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n011","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n012","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n013","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n014","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n015","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n016","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n017","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n018","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n019","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n020","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n021","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n022","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n023","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n024","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n025","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n026","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n027","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n028","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n029","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M1n030","route":"main","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501M2n002","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n003","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n004","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n005","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n006","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n007","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n008","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n009","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n010","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n011","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n012","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n013","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n014","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n015","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n016","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n017","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n018","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n019","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n020","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n021","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n022","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n023","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n024","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n025","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n026","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n027","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n028","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n029","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501M2n030","route":"main","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501K1n002","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n003","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n004","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n005","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n006","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n007","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n008","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n009","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n010","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n011","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n012","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n013","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n014","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n015","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n016","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n017","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n018","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n019","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n020","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n021","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n022","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n023","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n024","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n025","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n026","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n027","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n028","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n029","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501K1n030","route":"kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n002","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n003","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n004","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n005","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n006","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n007","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n008","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n009","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n010","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n011","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n012","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n013","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n014","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n015","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n016","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n017","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n018","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n019","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n020","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n021","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n022","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n023","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n024","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n025","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n026","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n027","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n028","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n029","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U1n030","route":"uniq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501U2n002","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n003","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n004","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n005","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n006","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n007","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n008","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n009","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n010","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n011","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n012","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n013","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n014","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n015","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n016","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n017","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n018","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n019","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n020","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n021","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n022","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n023","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n024","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n025","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n026","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n027","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n028","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n029","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n030","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501U2n031","route":"uniq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501R1n002","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n003","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n004","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n005","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n006","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n007","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n008","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n009","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n010","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n011","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n012","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n013","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n014","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n015","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n016","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n017","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n018","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n019","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n020","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n021","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n022","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n023","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n024","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n025","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n026","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n027","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n028","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n029","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501R1n030","route":"resp","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n002","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n003","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n004","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n005","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n006","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n007","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n008","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n009","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n010","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n011","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n012","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n013","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n014","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n015","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n016","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n017","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n018","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n019","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n020","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n021","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n022","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n023","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n024","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n025","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n026","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n027","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n028","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n029","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C1n030","route":"coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501C2n010","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n011","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n012","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n013","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n014","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n015","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n016","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n017","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n018","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n019","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n020","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n021","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n022","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n023","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n024","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n025","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n026","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n027","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n028","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n029","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n030","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n031","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n032","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n033","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n034","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n035","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n036","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n037","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501C2n038","route":"coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J1n002","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n003","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n004","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n005","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n006","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n007","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n008","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n009","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n010","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n011","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n012","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n013","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n014","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n015","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n016","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n017","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n018","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n019","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n020","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n021","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n022","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n023","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n024","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n025","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n026","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n027","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n028","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n029","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J1n030","route":"job","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501J2n027","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n028","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n029","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n030","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n031","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n032","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n033","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n034","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n035","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n036","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n037","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n038","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n039","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n040","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n041","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n042","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n043","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n044","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n045","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n046","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n047","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n048","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n049","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n050","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n051","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n052","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n053","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n054","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n055","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501J2n056","route":"job","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK1n001","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n002","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n003","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n004","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n005","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n006","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n007","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n008","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n009","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n010","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n011","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n012","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n013","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n014","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n015","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n016","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n017","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n018","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n019","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n020","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n021","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n022","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n023","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n024","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n025","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n026","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n027","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n028","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n029","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK1n030","route":"main+kq","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501MK2n001","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n002","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n003","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n004","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n005","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n006","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n007","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n008","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n009","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n010","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n011","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n012","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n013","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n014","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n015","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n016","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n017","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n018","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n019","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n020","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n021","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n022","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n023","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n024","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n025","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n026","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n027","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n028","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n029","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501MK2n030","route":"main+kq","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC1n001","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n001"}
+{"tag":"fx1501JC2n001","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n001"}
+{"tag":"fx1501JC1n002","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n002"}
+{"tag":"fx1501JC2n002","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n002"}
+{"tag":"fx1501JC1n003","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n003"}
+{"tag":"fx1501JC2n003","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n003"}
+{"tag":"fx1501JC1n004","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n004"}
+{"tag":"fx1501JC2n004","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n004"}
+{"tag":"fx1501JC1n005","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n005"}
+{"tag":"fx1501JC2n005","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n005"}
+{"tag":"fx1501JC1n006","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n006"}
+{"tag":"fx1501JC2n006","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n006"}
+{"tag":"fx1501JC1n007","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n007"}
+{"tag":"fx1501JC2n007","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n007"}
+{"tag":"fx1501JC1n008","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n008"}
+{"tag":"fx1501JC2n008","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n008"}
+{"tag":"fx1501JC1n009","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n009"}
+{"tag":"fx1501JC2n009","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n009"}
+{"tag":"fx1501JC1n010","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n010"}
+{"tag":"fx1501JC2n010","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n010"}
+{"tag":"fx1501JC1n011","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n011"}
+{"tag":"fx1501JC2n011","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n011"}
+{"tag":"fx1501JC1n012","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n012"}
+{"tag":"fx1501JC2n012","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n012"}
+{"tag":"fx1501JC1n013","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n013"}
+{"tag":"fx1501JC2n013","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n013"}
+{"tag":"fx1501JC1n014","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n014"}
+{"tag":"fx1501JC2n014","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n014"}
+{"tag":"fx1501JC1n015","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n015"}
+{"tag":"fx1501JC2n015","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n015"}
+{"tag":"fx1501JC1n016","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n016"}
+{"tag":"fx1501JC2n016","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n016"}
+{"tag":"fx1501JC1n017","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n017"}
+{"tag":"fx1501JC2n017","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n017"}
+{"tag":"fx1501JC1n018","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n018"}
+{"tag":"fx1501JC2n018","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n018"}
+{"tag":"fx1501JC1n019","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n019"}
+{"tag":"fx1501JC2n019","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n019"}
+{"tag":"fx1501JC1n020","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n020"}
+{"tag":"fx1501JC2n020","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n020"}
+{"tag":"fx1501JC1n021","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n021"}
+{"tag":"fx1501JC2n021","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n021"}
+{"tag":"fx1501JC1n022","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n022"}
+{"tag":"fx1501JC2n022","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n022"}
+{"tag":"fx1501JC1n023","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n023"}
+{"tag":"fx1501JC2n023","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n023"}
+{"tag":"fx1501JC1n024","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n024"}
+{"tag":"fx1501JC2n024","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n024"}
+{"tag":"fx1501JC1n025","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n025"}
+{"tag":"fx1501JC2n025","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n025"}
+{"tag":"fx1501JC1n026","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n026"}
+{"tag":"fx1501JC2n026","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n026"}
+{"tag":"fx1501JC1n027","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n027"}
+{"tag":"fx1501JC2n027","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n027"}
+{"tag":"fx1501JC1n028","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n028"}
+{"tag":"fx1501JC2n028","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n028"}
+{"tag":"fx1501JC1n029","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n029"}
+{"tag":"fx1501JC2n029","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n029"}
+{"tag":"fx1501JC1n030","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n030"}
+{"tag":"fx1501JC2n030","counted":false,"voided":true,"why":["failed: launchctl submit made the job keep-alive, so launchd started the supervisor again about 10 s after its first start, inside the run; a second fixture then ran in the run's dispatch directory and outlived the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC2n030"}
+{"tag":"fx1501cpuJ","counted":false,"voided":true,"why":["failed: the measurement's launchd job could not load the package, which s082 had removed, and launchctl submit kept starting it"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501cpuJ"}
+{"tag":"fx1501cpuJC","counted":false,"voided":true,"why":["failed: the measurement's launchd job could not load the package, which s082 had removed, and launchctl submit kept starting it"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501cpuJC"}
+{"tag":"fx1501JC1n031","route":"job+coal","ending":"x1","counted":false,"why":["abandoned: a suite took the slot during the run"],"archived":"/Users/cjwilliams/rigger-spike-archive/1501/run-fx1501JC1n031"}
+{"tag":"fx1501JC2n031","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n032","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n033","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n034","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n035","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n036","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n037","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n038","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n039","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n040","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n041","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n042","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n043","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n044","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n045","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n046","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n047","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n048","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n049","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n050","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n051","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n052","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n053","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n054","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n055","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n056","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n057","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n058","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n059","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC2n060","route":"job+coal","ending":"x2","counted":true,"why":[]}
+{"tag":"fx1501JC1n032","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n033","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n034","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n035","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n036","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n037","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n038","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n039","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n040","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n041","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n042","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n043","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n044","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n045","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n046","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n047","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n048","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n049","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n050","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n051","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n052","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n053","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n054","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n055","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n056","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n057","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n058","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n059","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n060","route":"job+coal","ending":"x1","counted":true,"why":[]}
+{"tag":"fx1501JC1n061","route":"job+coal","ending":"x1","counted":true,"why":[]}

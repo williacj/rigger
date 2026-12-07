@@ -1,0 +1,90 @@
+ABOUTME: Card #1463 process record: every process the spike started on either host, one event per line: host, pid, parent pid, start time, event, what, and the UTC time the line was written.
+A start time to the second comes from ps -o lstart= at spawn; one to the millisecond is the process's own performance.timeOrigin (the stand-ins, the worker and the probe record themselves too).
+mini	96200	1	2026-11-30T16:57:42Z	start	postgres (postmaster, data A)	2026-11-30T16:57:42.398Z
+mini	96423	96419	2026-11-30T16:58:03Z	start	temporal	2026-11-30T16:58:03.507Z
+mini	96495	96490	2026-11-30T16:58:34Z	start	temporal	2026-11-30T16:58:34.573Z
+mini	96423	-	2026-11-30T16:58:03Z	exit	temporal exited at start (TLS CA load error, entry 0056); seen gone by entry 0055	2026-11-30T16:58:54.368Z
+laptop	18605	18567	2026-11-30T16:58:54Z	start	ssh forward	2026-11-30T16:58:54.651Z
+laptop	18567	18547	2026-11-30T16:58:54Z	start	tunnel (line printed by spawn at entry 0060; added by hand because rec was stopped before it ingested it)	2026-11-30T17:02:23.493Z
+laptop	18567	18547	2026-11-30T16:58:54Z	exit	tunnel loop ended when its starting task was stopped (process group); seen gone	2026-11-30T17:02:23.502Z
+laptop	18605	18567	2026-11-30T16:58:54Z	exit	ssh forward ended with its loop; seen gone	2026-11-30T17:02:23.511Z
+laptop	88597	88590	2026-11-30T17:02:23Z	start	ssh forward	2026-11-30T17:02:23.579Z
+laptop	88590	88588	2026-11-30T17:02:23Z	start	tunnel	2026-11-30T17:02:23.796Z
+mini	96495	96490	2026-11-30T16:58:34Z	exit	temporal fatal at 16:59:34Z (system worker rejected the SHA-1 signed CA, entry 0064); seen gone at entry 0063	2026-11-30T17:02:56.681Z
+mini	96694	96689	2026-11-30T17:02:57Z	start	temporal	2026-11-30T17:02:57.991Z
+laptop	81264	81257	2026-11-30T17:04:30Z	start	probe	2026-11-30T17:04:30.866Z
+laptop	81264	1	2026-11-30T17:04:30.766Z	start	probe interval=500ms	2026-11-30T17:04:31.002Z
+laptop	81397	81395	2026-11-30T17:04:30Z	start	worker	2026-11-30T17:04:31.268Z
+laptop	81397	1	2026-11-30T17:04:31.099Z	start	worker	2026-11-30T17:04:31.371Z
+mini	96694	-	2026-11-30T17:02:57Z	exit	temporal exited (seen gone)	2026-11-30T17:05:24.737Z
+mini	96200	-	2026-11-30T16:57:42Z	exit	postgres exited (seen gone)	2026-11-30T17:05:25.297Z
+laptop	88597	88590	2026-11-30T17:02:23Z	exit	ssh forward rc=0	2026-11-30T17:05:35.982Z
+laptop	81264	-	2026-11-30T17:04:30Z	exit	probe exited (seen gone)	2026-11-30T17:05:35.896Z
+laptop	88597	-	2026-11-30T17:02:23Z	exit	ssh forward exited (seen gone)	2026-11-30T17:05:35.985Z
+laptop	81397	1	2026-11-30T17:04:31.099Z	exit	worker.run returned	2026-11-30T17:05:44.130Z
+laptop	81397	-	2026-11-30T17:04:30Z	exit	worker killed (KILL) after TERM left it idle	2026-11-30T17:06:26.009Z
+mini	97080	1	2026-11-30T17:07:11Z	start	postgres (postmaster, data A)	2026-11-30T17:07:11.269Z
+mini	97137	97132	2026-11-30T17:07:11Z	start	temporal	2026-11-30T17:07:11.615Z
+laptop	83292	83260	2026-11-30T17:07:31Z	start	ssh forward	2026-11-30T17:07:31.806Z
+laptop	83260	83257	2026-11-30T17:07:31Z	start	tunnel	2026-11-30T17:07:31.998Z
+laptop	88895	1	2026-11-30T17:07:36.197Z	start	probe interval=500ms	2026-11-30T17:07:36.351Z
+laptop	88895	88893	2026-11-30T17:07:36Z	start	probe	2026-11-30T17:07:36.329Z
+laptop	89280	89277	2026-11-30T17:07:36Z	start	worker	2026-11-30T17:07:36.716Z
+laptop	89280	1	2026-11-30T17:07:36.606Z	start	worker	2026-11-30T17:07:36.911Z
+laptop	91896	91895	2026-11-30T17:09:58Z	start	caff-r1-r2	2026-11-30T17:09:58.973Z
+mini	97365	97360	2026-11-30T17:09:59Z	start	caff-r1-r2	2026-11-30T17:09:59.331Z
+laptop	92485	89280	2026-11-30T17:10:00.050Z	start	standin r1-r2-a1 run=300s	2026-11-30T17:10:00.063Z
+mini	97137	-	2026-11-30T17:07:11Z	exit	temporal exited (seen gone)	2026-11-30T17:10:43.739Z
+mini	97477	97472	2026-11-30T17:10:54Z	start	temporal	2026-11-30T17:10:54.187Z
+laptop	11155	89280	2026-11-30T17:10:56.075Z	start	standin r1-r2-a2 run=300s	2026-11-30T17:10:56.086Z
+laptop	92485	89280	2026-11-30T17:10:00.050Z	exit	code=0 run length reached	2026-11-30T17:15:00.402Z
+laptop	11155	89280	2026-11-30T17:10:56.075Z	exit	code=0 run length reached	2026-11-30T17:15:56.444Z
+laptop	23106	23105	2026-11-30T17:20:17Z	start	caff-r1-r3	2026-11-30T17:20:17.962Z
+mini	97694	97689	2026-11-30T17:20:18Z	start	caff-r1-r3	2026-11-30T17:20:18.287Z
+laptop	23494	89280	2026-11-30T17:20:18.903Z	start	standin r1-r3-a1 run=150s	2026-11-30T17:20:18.915Z
+mini	97477	-	2026-11-30T17:10:54Z	exit	temporal exited (seen gone)	2026-11-30T17:21:00.437Z
+mini	97805	97800	2026-11-30T17:21:10Z	start	temporal	2026-11-30T17:21:10.860Z
+laptop	23494	89280	2026-11-30T17:20:18.903Z	exit	code=0 run length reached	2026-11-30T17:22:49.051Z
+laptop	51188	51187	2026-11-30T17:23:43Z	start	caff-b1-l-r1	2026-11-30T17:23:43.525Z
+mini	97955	97950	2026-11-30T17:23:43Z	start	caff-b1-l-r1	2026-11-30T17:23:43.793Z
+laptop	51327	89280	2026-11-30T17:23:44.394Z	start	standin b1-l-r1-a1 run=360s	2026-11-30T17:23:44.404Z
+mini	97805	-	2026-11-30T17:21:10Z	exit	temporal exited (seen gone)	2026-11-30T17:24:47.101Z
+mini	97080	-	2026-11-30T17:07:11Z	exit	postgres exited (seen gone)	2026-11-30T17:24:47.540Z
+mini	98171	1	2026-11-30T17:24:48Z	start	postgres (postmaster, data b1-l-r1)	2026-11-30T17:24:48.590Z
+mini	98313	98309	2026-11-30T17:24:50Z	start	temporal	2026-11-30T17:24:50.602Z
+laptop	52014	89280	2026-11-30T17:24:52.949Z	start	standin b1-l-r1-a2 run=360s	2026-11-30T17:24:52.964Z
+laptop	51327	89280	2026-11-30T17:23:44.394Z	exit	code=0 run length reached	2026-11-30T17:29:44.838Z
+laptop	52014	89280	2026-11-30T17:24:52.949Z	exit	code=0 run length reached	2026-11-30T17:30:53.361Z
+laptop	53545	53544	2026-11-30T17:31:50Z	start	caff-b1-c-r1	2026-11-30T17:31:50.603Z
+mini	98507	98501	2026-11-30T17:31:50Z	start	caff-b1-c-r1	2026-11-30T17:31:50.959Z
+laptop	53686	89280	2026-11-30T17:31:51.641Z	start	standin b1-c-r1-a1 run=360s	2026-11-30T17:31:51.656Z
+mini	98313	-	2026-11-30T17:24:50Z	exit	temporal exited (seen gone)	2026-11-30T17:32:55.335Z
+mini	98171	-	2026-11-30T17:24:48Z	exit	postgres exited (seen gone)	2026-11-30T17:32:55.751Z
+mini	98737	1	2026-11-30T17:32:57Z	start	postgres (postmaster, data b1-c-r1)	2026-11-30T17:32:57.153Z
+mini	98815	98810	2026-11-30T17:32:57Z	start	temporal	2026-11-30T17:32:57.871Z
+laptop	54279	89280	2026-11-30T17:32:59.119Z	start	standin b1-c-r1-a2 run=360s	2026-11-30T17:32:59.133Z
+laptop	53686	89280	2026-11-30T17:31:51.641Z	exit	code=0 run length reached	2026-11-30T17:37:52.166Z
+laptop	54279	89280	2026-11-30T17:32:59.119Z	exit	code=0 run length reached	2026-11-30T17:38:59.694Z
+laptop	56026	56025	2026-11-30T17:39:57Z	start	caff-u1-r1	2026-11-30T17:39:58.071Z
+mini	99130	99124	2026-11-30T17:39:58Z	start	caff-u1-r1	2026-11-30T17:39:58.468Z
+laptop	56173	89280	2026-11-30T17:39:59.177Z	start	standin u1-r1-a1 run=150s	2026-11-30T17:39:59.190Z
+mini	98815	-	2026-11-30T17:32:57Z	exit	temporal exited (seen gone)	2026-11-30T17:40:41.700Z
+mini	99268	99263	2026-11-30T17:40:52Z	start	temporal	2026-11-30T17:40:52.666Z
+laptop	56485	89280	2026-11-30T17:40:53.938Z	start	standin u1-r1-a2 run=150s	2026-11-30T17:40:53.955Z
+laptop	56173	89280	2026-11-30T17:39:59.177Z	exit	code=0 run length reached	2026-11-30T17:42:29.346Z
+laptop	56485	89280	2026-11-30T17:40:53.938Z	exit	code=0 run length reached	2026-11-30T17:43:24.103Z
+mini	99268	-	2026-11-30T17:40:52Z	exit	temporal exited (seen gone)	2026-11-30T17:44:40.010Z
+mini	98737	-	2026-11-30T17:32:57Z	exit	postgres exited (seen gone)	2026-11-30T17:44:40.444Z
+mini	97365	-	2026-11-30T17:09:59Z	exit	caff-r1-r2 exited by itself (caffeinate -t elapsed); seen gone	2026-11-30T17:44:40.759Z
+mini	97694	-	2026-11-30T17:20:18Z	exit	caff-r1-r3 exited by itself (caffeinate -t elapsed); seen gone	2026-11-30T17:44:40.770Z
+mini	97955	-	2026-11-30T17:23:43Z	exit	caff-b1-l-r1 exited (seen gone)	2026-11-30T17:44:40.801Z
+mini	98507	-	2026-11-30T17:31:50Z	exit	caff-b1-c-r1 exited (seen gone)	2026-11-30T17:44:40.830Z
+mini	99130	-	2026-11-30T17:39:58Z	exit	caff-u1-r1 exited (seen gone)	2026-11-30T17:44:40.858Z
+laptop	89280	1	2026-11-30T17:07:36.606Z	exit	worker.run returned	2026-11-30T17:44:44.928Z
+laptop	83292	83260	2026-11-30T17:07:31Z	exit	ssh forward rc=0	2026-11-30T17:44:45.204Z
+laptop	89280	-	2026-11-30T17:07:36Z	exit	worker exited (seen gone)	2026-11-30T17:44:45.017Z
+laptop	88895	-	2026-11-30T17:07:36Z	exit	probe exited (seen gone)	2026-11-30T17:44:45.164Z
+laptop	83292	-	2026-11-30T17:07:31Z	exit	ssh forward exited (seen gone)	2026-11-30T17:44:45.203Z
+laptop	53545	-	2026-11-30T17:31:50Z	exit	caff-b1-c-r1 exited (seen gone)	2026-11-30T17:44:47.285Z
+laptop	51188	-	2026-11-30T17:23:43Z	exit	caff-b1-l-r1 exited (seen gone)	2026-11-30T17:44:47.321Z
+laptop	56026	-	2026-11-30T17:39:57Z	exit	caff-u1-r1 exited (seen gone)	2026-11-30T17:44:47.376Z

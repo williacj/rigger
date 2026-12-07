@@ -223,13 +223,15 @@ export function lintScope(skill) {
 /**
  * The documents the lint reads, in the order the skill names them.
  *
- * A retired register is left out: its rows carry the exact text they carried when they bound, so
- * a finding against one asks for a rewording the register forbids.
+ * A directory is read with every subdirectory under it, because a register can hold its entries
+ * one to a file below the directory the skill names. A retired register is left out: its rows
+ * carry the exact text they carried when they bound, so a finding against one asks for a
+ * rewording the register forbids.
  */
 export function lintFiles(root, skill) {
   return lintScope(skill).flatMap((entry) => {
     if (!entry.endsWith('/')) return [entry];
-    return readdirSync(join(root, entry))
+    return readdirSync(join(root, entry), { recursive: true })
       .filter((name) => name.endsWith('.md') && !/-retired\.md$/.test(name))
       .sort()
       .map((name) => `${entry}${name}`);

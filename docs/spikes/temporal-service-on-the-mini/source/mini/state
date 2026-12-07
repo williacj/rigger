@@ -1,0 +1,8 @@
+#!/usr/bin/perl
+# ABOUTME: Prints a host reading: UTC time, the one-minute load, a clock that stops in sleep and one that does not.
+use FindBin;
+use Time::HiRes qw(clock_gettime CLOCK_UPTIME_RAW CLOCK_REALTIME);
+my $load = `sysctl -n vm.loadavg`; chomp $load;
+my ($one) = $load =~ /\{\s*([\d.]+)/;
+my $utc = `$FindBin::Bin/utcnow`; $utc ||= ''; chomp $utc;
+printf "STATE\t%s\tload1=%s\tloadavg=%s\tuptime_raw=%.3f\trealtime=%.3f\n", $utc, $one, $load, clock_gettime(CLOCK_UPTIME_RAW), clock_gettime(CLOCK_REALTIME);
