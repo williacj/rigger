@@ -1284,7 +1284,6 @@ Each failure is one of three classes:
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
 | R-SAFE-1 | Rigger stores no credentials. It uses the ones the owner has already given its tools. | the engine | the test suite | |
-| R-SAFE-2 | Rigger makes no network call except through those same tools. | the engine | the test suite | |
 | R-SAFE-3 | The record is sent to nobody. Copying it anywhere beyond the consumer's own machine is off until the owner turns it on. | the engine | the test suite | |
 | R-SAFE-4 | An agent Rigger dispatches has the access of the account Rigger runs under, and no more. | the operating system | the operating system | |
 | R-SAFE-5 | Rigger never runs against the source tree it is running from. | the engine | the test suite | |
@@ -1293,6 +1292,7 @@ Each failure is one of three classes:
 | R-SAFE-8 | — a tool built into the agent CLI counts as declared unless the repository withholds it, except a tool `R-SAFE-9` names; | the engine | the test suite | |
 | R-SAFE-9 | — a connector, and a built-in tool that acts through the owner's own sessions or login, count as declared only where the repository declares them. Such a tool, for example, drives the owner's browser or desktop, or publishes as the owner. The agent never uses one the repository does not declare, even a connector the owner connected to their own account. | the engine | the test suite | |
 | R-SAFE-10 | Each file path rule the consumer's repository declares relative to itself, allowing or denying an agent's access to files, holds for an agent Rigger dispatches as it holds from the repository's root, whatever directory the agent's shell has moved to. | the engine | the test suite | |
+| R-SAFE-11 | Rigger makes no network call except through the tools the owner has already given it, and to the Temporal Service its configuration names. Withdraws R-SAFE-2. | the engine | the test suite | D40 |
 
 ## R-INIT — what `rigger init` writes
 
@@ -1328,6 +1328,11 @@ Each failure is one of three classes:
 | R-CONFIG-7 | After a refusal under `R-CONFIG-6`, Rigger acts on no configuration. A verb takes no action that reads one, and the gate admits no merge. Neither acts on the live configuration in the pin's place. | the engine, and the gate | the test suite | D38 |
 | R-CONFIG-8 | Reading the configuration a config pin names adds no ref and no object to the consumer's repository. | the engine | the test suite | D38 |
 | R-CONFIG-9 | `rigger doctor`'s check of the configuration names the configuration it validated: the live one, or the commit the config pin names. | the engine | the test suite | D38 |
+| R-CONFIG-16 | Rigger refuses a configuration whose `temporal` key gives no `address`, no `namespace` or no `tls`, and the refusal names each key missing. None has a default. `address` is the Temporal Service's host and port. | the config validator | the test suite | D40 |
+| R-CONFIG-17 | Rigger connects to the Temporal Service as `temporal.tls` says: without TLS where it is `false`, and with TLS where it is `true` or an object. An object's keys are `caFile`, `certFile`, `keyFile` and `serverName`, each optional. What each form does is in `### R-CONFIG-17 — How Rigger connects under temporal.tls`. | the engine | the test suite | D40 |
+| R-CONFIG-18 | Rigger refuses a `temporal.tls` object that gives one of `certFile` and `keyFile` without the other, and the refusal names both keys. | the config validator | the test suite | D40 |
+| R-CONFIG-19 | Rigger refuses a configuration that gives `temporal.apiKeyEnv` while `temporal.tls` is `false`, and the refusal names both keys. Where TLS is on, `apiKeyEnv` is optional, and Rigger authenticates to the Service with the key held in the variable it names. | the config validator, and the engine | the test suite | D40 |
+| R-CONFIG-20 | `rigger run` and `rigger once` refuse to start, and exit non-zero, where `temporal.apiKeyEnv` names a variable that is unset or empty, or where a file `temporal.tls` names cannot be read. The refusal names the key, and the variable or the file. It never shows the variable's value or the file's contents. A relative path in `temporal.tls` is taken from the top level of the consumer's repository. | the engine | the test suite | D40 |
 
 ### R-CONFIG-6 — A config pin Rigger refuses
 
@@ -1340,6 +1345,21 @@ Each failure is one of three classes:
 | `config` naming a commit whose `rigger.config.mjs` the config validator refuses | — | out: the rows naming the config validator rule on the configuration in force (`R-CONFIG-5`) |
 | `config` naming a commit the default branch does not reach | — | out: `D38`'s notes on rule 3 |
 | present only on a pull request's head | — | out: `R-CONFIG-4` |
+
+### R-CONFIG-17 — How Rigger connects under temporal.tls
+
+| `temporal.tls` | How Rigger connects | Scope |
+|---|---|---|
+| `false` | without TLS | in |
+| `true` | with TLS, verifying the Service's certificate against the public certificate authorities Rigger's runtime trusts by default | in |
+| an object without `caFile` | with TLS, verifying the Service's certificate as for `true` | in |
+| an object with `caFile` | with TLS, accepting the Service's certificate only where the authority in `caFile` issued it | in |
+| an object with `certFile` and `keyFile` | with TLS, presenting the client certificate in `certFile`, with its private key in `keyFile` | in |
+| an object with `serverName` | with TLS, checking the Service's certificate against `serverName` in place of the host in `address` | in |
+| an object with one of `certFile` and `keyFile` alone | — | out: `R-CONFIG-18` refuses it |
+| any other value, or an object with a key this table does not name | — | out: `R-SCHED-10` refuses it, naming the key |
+| `false`, beside a `temporal.apiKeyEnv` | — | out: `R-CONFIG-19` refuses it |
+| `true` or an object, beside a `temporal.apiKeyEnv` | as the row for that form gives, and authenticating with the key as well | in |
 
 ## R-OPTION — what a consumer may leave out
 

@@ -60,6 +60,10 @@ export const SHAPES = {
     escalate: { type: 'object' },
     telemetry: { keys: 'telemetry' },
     clock: { keys: 'clock' },
+    // Optional until the engine needs a Temporal Service (#1602). `readTemporal` reads its keys,
+    // because whether `tls` is a shape depends on its value (`ARCHITECTURE.md`, the Temporal
+    // declaration).
+    temporal: {},
   },
   clock: {
     poll: { required: true },
@@ -871,6 +875,50 @@ function readClock(config, refusals) {
   }
 }
 
+/** The keys a `temporal` declaration may hold, the first three required (`R-CONFIG-16`). */
+export const TEMPORAL_KEYS = ['address', 'namespace', 'tls', 'apiKeyEnv'];
+
+/** The keys a `temporal.tls` object may hold, each optional (`R-CONFIG-17`). */
+export const TLS_KEYS = ['caFile', 'certFile', 'keyFile', 'serverName'];
+
+/**
+ * The Temporal declaration's keys: the Service's address, its Namespace and TLS, each required with
+ * no default, and the variable holding an API key, which TLS must be on to carry (`D40` rule 8).
+ */
+function readTemporal(config, refusals) {
+  if (!Object.hasOwn(config, 'temporal')) return;
+  const { temporal } = config;
+  if (!declares(temporal)) {
+    refusals.push(holdsNothing('temporal', temporal));
+    return;
+  }
+  for (const key of TEMPORAL_KEYS.slice(0, 3)) {
+    if (!Object.hasOwn(temporal, key)) refusals.push(`\`temporal.${key}\` is required, and the config does not name it`);
+  }
+  for (const key of Object.keys(temporal)) {
+    if (!TEMPORAL_KEYS.includes(key)) refusals.push(`\`temporal.${key}\` is not a declaration Rigger offers`);
+  }
+  if (!Object.hasOwn(temporal, 'tls')) return;
+  const { tls } = temporal;
+  if (tls === false) {
+    if (Object.hasOwn(temporal, 'apiKeyEnv')) {
+      refusals.push('`temporal.apiKeyEnv` sends an API key, which needs TLS, and `temporal.tls` is `false`');
+    }
+    return;
+  }
+  if (tls === true) return;
+  if (!declares(tls)) {
+    refusals.push(`\`temporal.tls\` must be \`false\`, \`true\` or an object of ${TLS_KEYS.map((key) => `\`${key}\``).join(', ')}, and the config gives ${inspect(tls)}`);
+    return;
+  }
+  for (const key of Object.keys(tls)) {
+    if (!TLS_KEYS.includes(key)) refusals.push(`\`temporal.tls.${key}\` is not a declaration Rigger offers`);
+  }
+  if (Object.hasOwn(tls, 'certFile') !== Object.hasOwn(tls, 'keyFile')) {
+    refusals.push('`temporal.tls.certFile` and `temporal.tls.keyFile` name a client certificate and its key, so the config gives both or neither');
+  }
+}
+
 /** Every refusal this config earns. An accepted config earns none, so the list is empty. */
 export function validate(config) {
   const refusals = [];
@@ -889,6 +937,7 @@ export function validate(config) {
   readPriority(config.board?.priority, refusals);
   readEscalate(config, refusals);
   readClock(config, refusals);
+  readTemporal(config, refusals);
   return refusals;
 }
 

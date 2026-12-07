@@ -1670,3 +1670,14 @@ test('rule 11: a module outside src/observation/ importing src/substrate/data-re
 test('rule 11: a module under src/observation/ importing src/substrate/data-ref.mjs is not reported', () => {
   assert.deepEqual(messages({ ...PUSH_SIDE, 'src/observation/push.mjs': "import { pushStream } from '../substrate/data-ref.mjs';\nexport const push = pushStream;" }), []);
 });
+
+test('the Temporal SDK resolves in L0\'s Temporal adapter alone, and any other module naming it fails closed', () => {
+  const adapter = "import { Connection } from '@temporalio/client';\nimport { NativeConnection } from '@temporalio/worker';\nexport const opened = [Connection, NativeConnection];";
+  assert.deepEqual(reportOn({ 'src/substrate/temporal.mjs': adapter }).violations, []);
+  for (const file of ['src/cli/once.mjs', 'src/scheduling/workers.mjs', 'src/substrate/forge/read.mjs']) {
+    for (const specifier of ['@temporalio/client', '@temporalio/worker']) {
+      assertBreaks({ [file]: `import { x } from '${specifier}';` }, file, 'the unresolved-import rule');
+    }
+  }
+  assertBreaks({ 'src/substrate/temporal.mjs': "import { x } from '@temporalio/workflow';" }, 'src/substrate/temporal.mjs', 'the unresolved-import rule');
+});

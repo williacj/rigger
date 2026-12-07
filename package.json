@@ -54,5 +54,9 @@
   "devDependencies": {
     "acorn": "8.18.0",
     "saxes": "6.0.0"
+  },
+  "dependencies": {
+    "@temporalio/client": "1.27.0",
+    "@temporalio/worker": "1.27.0"
   }
 }

@@ -3,8 +3,8 @@
 // named from src/.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { packResult } from '../scripts/lib/pack-result.mjs';
@@ -22,8 +22,9 @@ function ran(command, cwd) {
 /**
  * The checkout at `root` packed into a tarball and installed from it, both under `into`, a
  * directory outside the checkout (`R-SAFE-5`: Rigger never runs from its own source tree).
- * Offline, because the package has no runtime dependencies and so an install that needs the
- * network has gone wrong.
+ * Offline, so the install reaches no network. The package's runtime dependencies are the two
+ * Temporal SDK packages, so the install takes each package it needs at the version and integrity
+ * `root`'s lockfile records, from the account's npm cache, where installing `root` put them.
  *
  * It returns `consumer`, the directory the package was installed into; `rigger`, the installed
  * bin; and `path`, a directory holding only node and git, so that a `doctor` run under it finds
@@ -37,8 +38,18 @@ export function installFromTarball(root, into) {
 
   const consumer = join(into, 'consumer');
   mkdirSync(consumer, { recursive: true });
-  writeFileSync(join(consumer, 'package.json'), JSON.stringify({ private: true }));
-  ran(`npm install --offline --no-audit --no-fund --loglevel=error --logs-dir "${join(into, 'npm-logs')}" --cache "${join(into, 'npm-cache')}" "${join(packs, filename)}"`, consumer);
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
+  const tarball = `file:${relative(consumer, join(packs, filename))}`;
+  const packages = {
+    '': { dependencies: { [manifest.name]: tarball } },
+    [`node_modules/${manifest.name}`]: { version: manifest.version, resolved: tarball, license: manifest.license, dependencies: manifest.dependencies, bin: manifest.bin, engines: manifest.engines },
+  };
+  for (const [path, entry] of Object.entries(lock.packages)) if (path.startsWith('node_modules/') && entry.dev !== true) packages[path] = entry;
+  writeFileSync(join(consumer, 'package.json'), JSON.stringify({ private: true, dependencies: { [manifest.name]: tarball } }));
+  writeFileSync(join(consumer, 'package-lock.json'), JSON.stringify({ name: 'consumer', lockfileVersion: 3, requires: true, packages }));
+  const cache = ran('npm config get cache', root).trim();
+  ran(`npm ci --offline --ignore-scripts --no-audit --no-fund --loglevel=error --logs-dir "${join(into, 'npm-logs')}" --cache "${cache}"`, consumer);
 
   const bin = join(into, 'bin');
   mkdirSync(bin, { recursive: true });

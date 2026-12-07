@@ -313,6 +313,10 @@ export default {
       report: { interval: 3600000, anchor: '2026-10-28T08:00:00Z', catchUp: 'skip', job: 'report' },
     },
   },
+  // A Service on this Mac needs only `address`, `namespace` and `tls: false`. Every key is spelled here.
+  temporal: { address: 'temporal.example:7233', namespace: 'rigger',
+              tls: { caFile: 'certs/ca.pem', certFile: 'certs/client.pem', keyFile: 'certs/client.key', serverName: 'temporal.example' },
+              apiKeyEnv: 'RIGGER_TEMPORAL_API_KEY' },
   // Improvement roles arrive with M9. A consumer that leaves them unconfigured
   // still has a complete scenario.
   telemetry: { push: false },
@@ -2983,7 +2987,7 @@ next push builds on the tip it then reads. The report measured that an update wh
 tip needed no forced write ("Whether an update needed a forced write").
 
 **Sign-ins and tools.** The push uses `git` alone, and whatever credential `git` already uses for
-`origin` (`R-SAFE-1`, `R-SAFE-2`). On the measured host that was `gh`, as `git`'s credential helper
+`origin` (`R-SAFE-1`, `R-SAFE-11`). On the measured host that was `gh`, as `git`'s credential helper
 for github.com ("Host tools each mechanism needed"). The push side stores no credential, passes
 none, and sets no credential helper. It sets `GIT_TERMINAL_PROMPT=0`, so that a missing credential
 fails rather than waits for a prompt; that `git` then fails at once is a judgment.

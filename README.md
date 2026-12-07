@@ -200,6 +200,8 @@ evidence that would bring it back.
   repository and board.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
+- A Temporal Service for Rigger to connect to: one on your Mac, Temporal Cloud, or one you host.
+  A Service on your Mac also needs the [`temporal`](https://docs.temporal.io/cli) CLI, which runs it.
 - **macOS** today. **Windows** is planned through WSL2, pending a spike; native Windows is not in
   v0. Linux is untested as a host in its own right, though the WSL2 route runs on it.
 - The owner provisions the forge settings needed by the required check; see
@@ -307,6 +309,17 @@ you give none goes to you. A critical finding and a change to a recorded decisio
 and only an ambiguity a maker raises goes to a role. Scheduled work is declared the same way: a clock trigger
 creates a card on your board, and that card goes through the loop like any other.
 [`ARCHITECTURE.md`](ARCHITECTURE.md) lists every extension point; there are no others.
+
+The `temporal` key says which Temporal Service Rigger connects to, and how:
+
+- `address`, the Service's host and port. It is required.
+- `namespace`, your repository's own Namespace. It is required, and has no default.
+- `tls`, required: `false` for no TLS, `true` for TLS, or an object of the optional keys `caFile`,
+  `certFile`, `keyFile` and `serverName`. Give `certFile` and `keyFile` together or not at all.
+- `apiKeyEnv`, optional: the environment variable holding an API key. Rigger refuses it while `tls`
+  is `false`.
+
+A change to any of these takes effect at the next start of `rigger run`.
 
 Almost every feature is optional. A project with a dozen roles and binding decision documents runs
 the full set. A project with one command that checks its work runs the minimum, and an absent
