@@ -118,24 +118,24 @@ Each entry names the behaviour that must fail it.
 
 | Id | The test asserts | A run that fails it |
 |---|---|---|
-| `R-GATE-38`, `R-GATE-66` to `R-GATE-68` | given no App id, with no refusal and no kept App, the run asks for confirmation exactly once, and GitHub receives no creation request before that confirmation | one that creates before the confirmation, or asks twice |
+| `R-GATE-38`, `R-GATE-66` to `R-GATE-68` | given no App id, with no refusal and no kept App, the run asks for confirmation exactly once; GitHub receives no creation request before that confirmation; and once the owner's confirmation is accepted, GitHub receives exactly one creation request answering it, and holds the App it creates | one that creates before the confirmation, asks twice, or exits after a valid confirmation without the App existing on GitHub |
 | `R-GATE-69` | after the run creates the App, the forge holds the settings `R-GATE-10` names for that App, and no other setting changed | one that changes another setting, or leaves one unwritten with every write accepted |
-| `R-GATE-65` | `GATE_APP_ID` holds the created App's id, `GATE_APP_PRIVATE_KEY` was written with that App's key, and the ruleset is pinned to that id | one that writes another App's id or key |
+| `R-GATE-65` | on a run that creates App B, `GATE_APP_ID` holds B's id, `GATE_APP_PRIVATE_KEY` was written with B's key, and the ruleset is pinned to B; on a rerun keeping App A, `GATE_APP_ID` still holds A's id after the run, receives no write naming another App, and the ruleset is pinned to A | one that writes another App's id or key on either path, or rewrites `GATE_APP_ID` away from a kept App |
 | `R-GATE-39` | the confirmation asked for creates the App under the repository's owning account, for a user and for an organization; a creation result owned by another account leaves every setting as before, names both accounts, and exits non-zero | one that writes any setting for a wrong-account App |
 | `R-GATE-40` | the created App, read back from GitHub on a real host, holds Commit statuses (write) and Metadata (read) and no other permission | one whose App holds any further permission |
 | `R-GATE-41` | the created App, read back from GitHub on a real host, is not public | one whose App is public |
 | `R-GATE-42` | the created App, read back from GitHub on a real host, has no active webhook and subscribes to no event | one whose App has an active webhook |
 | `R-GATE-43` | a run given no App id prompts for no file and prints no path to a key file | one that asks for or prints a key path |
-| `R-GATE-44` | each of the four secrets, seeded with distinct markers along its length, has no marker in either output stream or any file under the repository or `.rigger/` | one that writes any fragment of any of them |
-| `R-GATE-45` | the forge receives the created key in one write, to `GATE_APP_PRIVATE_KEY`, and the webhook and client secrets in none | one that writes any of them anywhere else |
+| `R-GATE-44` | the same run, made twice with the four secrets drawn independently at random each time, leaves byte-identical standard output, standard error, and files under the repository and `.rigger/`; so no fragment of any secret, at any position and of any length, reaches them | one that writes any fragment of any of them, marked or not |
+| `R-GATE-45` | across those two runs, `GATE_APP_PRIVATE_KEY` receives each run's key, and every other forge write and every file the run writes under the test's whole temporary root is byte-identical between them | one that writes any fragment of a secret anywhere else, the forge or a file outside the repository included |
 | `R-GATE-46` | the output names the created App and where to delete it before the forge receives the first setting write | one that writes first |
 | `R-GATE-47` | for each non-zero exit after creation in the table, the output says the App remains, and says a later run keeps it exactly where both credentials name it | one that says "kept" where `gate` does not name the App, or the reverse |
 | `R-GATE-48` | a run exiting with both credentials naming the App names a page; on a real host that page installs the App on the configured repository; the output tells the owner to choose that repository alone | one that tells the owner to choose every repository, or gives a page after a wrong-account App or a refused credential write |
 | `R-GATE-49` | the output names the confirmation address; with an injected clock and no confirmation, the run stops at one hour from asking, writes no setting, says no confirmation arrived, and exits non-zero; with GitHub refusing creation, it names GitHub's reason likewise | one that waits past the hour, or exits without naming why |
-| `R-GATE-50` | a confirmation not answering the run's request causes no creation request and is named as refused; the run's own confirmation then creates the App within the same hour, which the refusal did not restart | one that creates from the foreign confirmation, or restarts the hour |
+| `R-GATE-50` | a confirmation not answering the run's request causes no creation request, no setting write, and is named as refused; ending the run then leaves every setting as before; otherwise the run's own confirmation creates the App within the same hour, which the refusal did not restart | one that creates from the foreign confirmation, writes a setting before its own confirmation, or restarts the hour |
 | `R-GATE-51` | each refusal under `R-GATE-22`, `R-GATE-23`, `R-GATE-29` and `R-GATE-36` launches no browser, prints no confirmation address, and sends no creation request | one that opens the browser before refusing |
 | `R-GATE-52`, `R-GATE-58`, `R-GATE-59` | with both credentials present and the id decimal, no browser opens and no creation request is sent; with either absent, or the id not decimal, a confirmation is asked for | one that creates a second App over a complete pair |
-| `R-GATE-60` | a kept App's run pins the ruleset to the kept id, sends `GATE_APP_PRIVATE_KEY` no write, reads no key file, names the id, says it cannot tell whether the App is installed, and still refuses on a refused read | one that rewrites the secret, omits the install uncertainty, or writes past a refused read |
+| `R-GATE-60` | a kept App's run pins the ruleset to the kept id, leaves `GATE_APP_ID` holding that id, sends `GATE_APP_PRIVATE_KEY` no write, reads no key file, names the id, says it cannot tell whether the App is installed, and still refuses on a refused read | one that rewrites the id or the secret, omits the install uncertainty, or writes past a refused read |
 | `R-GATE-53` | from each starting `gate` (neither credential, the id alone, the key alone, a non-decimal id), refusing each credential write in turn and ending the run after each write in turn, `gate` never holds the id of one App beside the key of another | one that leaves the old id beside the new key |
 | `R-GATE-54` | with `R-GATE-61` to `R-GATE-64` holding, `rigger doctor`'s gate line passes | one where the line fails with all four holding |
 | `R-GATE-61` to `R-GATE-64` | each is a condition of `R-GATE-54`, which a test of `R-GATE-54` sets up rather than asserts | — |
@@ -183,3 +183,12 @@ finding, and its fix:
 - **Register form.** `R-GATE-38`, `R-GATE-52` and `R-GATE-54` now take continuation rows, so `R-GATE-38` no longer contradicts a refused or kept-App run; the bridge sentence
   is its own row, `R-GATE-65`; the late-confirmation cell refers to the spike instead of restating it.
 - **`D35` cited as live.** The marker rule is `D37` rules 4 and 7.
+
+## Round 2
+
+All three judges ruled items 11 and 19 unmet; the owner allowed one narrow round for those alone.
+
+- **`R-GATE-46` against an interrupted run.** It now says the run writes no setting until its output has named the App, which an interrupted run that names nothing also meets.
+- **A foreign confirmation's writes.** `R-GATE-50` and its cell now say the run writes no setting before its own confirmation arrives.
+- **Creation finishing after the run stops.** The table now has a cell for GitHub finishing a requested creation after the run has stopped, and one for a run that received GitHub's answer and stopped before naming the App.
+- **Assertions.** `R-GATE-38`'s requires the App to exist after a valid confirmation; `R-GATE-44` and `R-GATE-45`'s compare two runs with independent random secrets, so any fragment, marked or not, fails them; `R-GATE-60` and `R-GATE-65`'s require a rerun to leave `GATE_APP_ID` naming the kept App.
