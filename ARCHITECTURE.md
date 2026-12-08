@@ -214,8 +214,8 @@ workaround.
 | **Config pin** | Whether the config in force is the live one or the one at a pinned commit, as the file `rigger.pin.json` beside the config, in the form given below the table (`D38`) | The verbs, for the config they read. The gate script, for the default branch's config, and the `verdict` verb and this repository's `self-hosting` check through it. Every layer reads only the config in force, as the config's entry point hands it on | After v0. Absent by default, so the config is read live |
 | **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, in the form given below the table | L2 for which kind selects a card, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
 | **Roles** | A name, an agent file in the consumer's repository, a provider, a default model tier, the card labels that select another tier, the card labels that select another provider, and the time its dispatch may run | L2 selects the role a card needs and the tier its labels select. L2 selects the provider its labels select. L3 dispatches it. L1 runs it through L0's provider adapter | Yes |
-| **Where provider assets live** | Nothing. A role names its agent file by path, so the directory is whatever the provider reads: Claude Code reads `.claude/` and `.mcp.json`, and a second adapter reads its own. The tools and connectors a dispatched agent may use are among those assets. `init` forks each template where its provider looks for it | L0, through the provider adapter, from the directory the dispatch runs in | Fixed by the provider |
-| **Role skills** | Skills in the consumer's repository, invoked by a role's agent file: the review procedure a judge runs, and how an author writes a card's acceptance | Nothing in Rigger reads them; the role does | Yes |
+| **Where provider assets live** | Nothing. A role names its agent file by path, so the directory is whatever the provider reads: Claude Code reads `.claude/` and `.mcp.json`, and a second adapter reads its own. The tools and connectors a dispatched agent may use are among those assets. `init` forks a template only where the starter it is given includes it, or the core includes it where it is given none, and forks each where its provider looks for it ("The starters `init` writes") | L0, through the provider adapter, from the directory the dispatch runs in | Fixed by the provider |
+| **Role skills** | Skills in the consumer's repository, invoked by a role's agent file: the review procedure a judge runs, and how an author writes a card's acceptance. The core forks no skill, so a role the core's config declares names none | Nothing in Rigger reads them; the role does | Yes |
 | **Verdict vocabulary** | Fixed by Rigger. A judge returns sound, needs revision, or critical | L2 | Fixed |
 | **Escalation categories** | Fixed by Rigger: recorded-decision change, critical, ambiguous. A maker or the loop raises one; a judge does not. A maker raises one by an escalation note on the card's issue. L2's escalate answer carries which raised it, `maker` or `loop` | L2 | Fixed |
 | **Document checking** | Which documents the resolver checks and at what fail level, which sources it reads anchors from, and what each check exempts | The resolver ships under scripts/ in the package. The consumer's own checks invoke it with the consumer repository's root as an argument. No layer reads it | Yes |
@@ -229,7 +229,7 @@ workaround.
 | **Improvement roles** | Per loop: the role, its cadence (drain or clock), and the signals it reads | L6 | After v0 |
 | **Clock triggers** | Per trigger, a schedule, a card template or an internal job, and a catch-up policy. Beside the triggers, the board poll's interval, which `run` waits between two polls of the board while idle. Both in the form given below the table | L3 for the schedule, the catch-up policy, the internal job and the poll. L2 for the card template, its author included | Yes |
 | **Provider adapters** | A module implementing the adapter interface for one agent CLI. It turns an agent file, a tier and a prompt into the CLI's invocation in one directory. It names the one folder its CLI keeps for that directory outside the dispatch's directories, or none. It declares its CLI's prompt limit in UTF-8 bytes, or none. It loads only the tools and connectors that directory declares | L0 for the invocation and folder; L2 for the prompt limit | Claude Code shipped; Codex shipped in M4 |
-| **Forge adapter** | A module implementing the board, issue, PR, and CI interface, with the forge assets `init` forks. The one asset is the gate workflow, and `init` reads its destination from `src/substrate/forge/assets.mjs` | L0, and `init` for each asset's destination | GitHub only; the interface exists so a second forge is an L0 change and nothing else |
+| **Forge adapter** | A module implementing the board, issue, PR, and CI interface, with the forge assets `init` forks. The one asset is the gate workflow, and `init` reads its destination from `src/substrate/forge/assets.mjs`. The gate's workflow is in the core and in every starter, only where the package records the commit it was packed from (`R-INIT-3`) | L0, and `init` for each asset's destination | GitHub only; the interface exists so a second forge is an L0 change and nothing else |
 | **Deliverable** | Fixed in v0: a pull request merged behind the gate. Content scenarios still deliver by branch and PR. A publish adapter for non-git targets is a later L0 extension | L2 | Fixed |
 
 The config file declares the rows whose v0 column says Yes. The rows marked fixed are Rigger's, and
@@ -380,8 +380,12 @@ One function in `src/config/` parses the pin's text, and both of its readers imp
 names. `rigger init` writes no pin.
 
 A provider adapter is the one place Rigger holds a fact about its agent CLI. That covers how
-`doctor` asks whether the CLI is signed in and where `init` forks its templates. It also covers
-which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
+`doctor` asks whether the CLI is signed in and where `init` forks its templates. Which of those
+templates `init` forks is no fact about the CLI, and depends on the starter ("The starters `init`
+writes"). The core and the `engineering` starter each fork Claude Code's `.claude/settings.json`
+and its hook, and Codex's `.codex/config.toml`. Each forks the Claude Code agent files of the roles
+its own starter config declares. Only the `engineering` starter forks Claude Code's skills. The
+adapter also covers which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
 command line, standard input and environment. The adapter also declares its CLI's prompt limit
 in UTF-8 bytes, or none. A variable the adapter sets holds a path under the
 dispatch's directory or its scratch directory, and is never one that L1 removes. L1 runs that
@@ -435,6 +439,57 @@ to the provider the judge runs on makes it follow the maker's, and it holds a ke
 provider the maker can run on. Where an entry carries a rule, L2 reads neither its role's
 `provider` nor its `providerLabels`. L2 answers every role's provider from one function, and
 the dispatch, the marker's instruction and the gate all take their provider from it.
+
+### The starters `init` writes
+
+A starter is a set of templates `init` forks, with the starter config it writes (`R-INIT-1`). The
+core is the set `init` forks where it is given no starter, and a consumer cannot name it as one.
+`engineering` is the one starter `init` offers. The templates are L4's, shipped under `templates/`;
+which of them each set holds is the CLI's.
+
+**Where each set is declared.** `src/cli/init.mjs` declares the core and each starter, one entry
+each, and no other module declares either. An entry names:
+
+- its starter config;
+- each template file or directory it forks, as a path under `templates/`, a directory forking the
+  whole tree under it;
+- each agent file it forks, one per role its starter config declares (`R-INIT-11`).
+
+`init` forks only what its entry names, and never a template because its directory has an asset
+destination. Each template still lands where its provider's adapter, the forge adapter or `init`
+names its destination. Every entry names the gate's workflow, and `init` forks it only as the
+Forge adapter row states. No entry names the launchd template or the systemd unit's (`R-INIT-15`).
+
+**Where each starter config is held.** The core's starter config, which `init` writes with no
+starter named, is `templates/core.config.mjs`. The `engineering` starter's is
+`templates/rigger.config.mjs`. `init` writes the one its entry names as `rigger.config.mjs`
+(`R-INIT-9`).
+
+**Who reads `--starter`.** The CLI reads it, which is none of the eight layers: `init`, in
+`src/cli/init.mjs`, is the entry point boundary rule 4 names for its arguments. `init` checks the
+name against the starters its entries declare, before it spawns or writes anything. It refuses a
+name no entry declares, and its refusal names it (`R-INIT-14`). The core's entry answers to no
+name, so `--starter` never selects it.
+
+**Reading the config already there.** `init` names each role its starter config declares that the
+repository's `rigger.config.mjs` does not (`R-INIT-13`). It reads that file through
+`consumerConfig`, the config's one entry point under boundary rule 4, and never imports it itself.
+It reads its starter config's roles from the template its entry names, which is Rigger's own file.
+
+**What would reverse each choice:**
+
+- **The declaration in `src/cli/init.mjs`:** a starter a consumer declares itself, which would make
+  starters an extension point read from the consumer's repository.
+- **One template tree that every entry draws from:** two entries needing different contents at one
+  path other than the starter config, which would split the tree by starter.
+- **One whole config file per entry:** a third entry, which would make the keys the configs share
+  worth extracting.
+- **Agent files named in the entry, beside the config's roles:** a test claiming `R-INIT-11`
+  finding the two drifted, which would have `init` derive the agent files from the config.
+- **The `engineering` config left at `templates/rigger.config.mjs`:** a second starter offered,
+  which would hold every starter config under one directory by its starter's name.
+- **The CLI reading `--starter`:** a starter chosen by anything but `init`'s arguments, such as a
+  key in an existing config, which would move the read to the config's entry point.
 
 ## Triggers
 
@@ -789,7 +844,9 @@ Spike #744's report measured launchd on the owner's host, and each cell named be
 cells:
 - **What `init` does.** `init` neither forks the template into the consumer's repository nor loads
   it. A plist carries host paths, and loading a job changes the host, which is the owner's act.
-  `init` forks only the directories under `templates/` that have an asset destination.
+  `init` forks only the templates, directories included, that the core or the starter it is given
+  names, rather than every directory with an asset destination ("The starters `init` writes"). No
+  starter and not the core includes the launchd template (`R-INIT-15`).
 - **How `run` is supervised.** `StartInterval` re-launches the unchanged `rigger run`, and
   `RunAtLoad` is true. launchd never starts the job while a run is in progress, and starts it again
   one interval after it exits, with no firing queued (Q-a3). Without `RunAtLoad`, the first start
@@ -851,7 +908,8 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
 
 - **What `init` does.** `init` neither forks the unit's template into the consumer's repository nor
   enables it, as for the plist. A unit carries host paths, and enabling it and lingering change
-  the host, which is the owner's act.
+  the host, which is the owner's act. No starter and not the core includes the unit's template
+  (`R-INIT-15`).
 - **How `run` is supervised.** The unit's `ExecStart` runs the unchanged `rigger run` from the
   installed package, as a service of the default type. `Restart=always` starts it again after
   every exit, a clean one included, once `RestartSec` has passed. systemd never starts a second
@@ -1090,7 +1148,8 @@ ruleset is (`D23`):
   15368.
 - in a public repository, an Actions event policy of the repository's own, with `enforcement: active`, that covers the gate's workflow and allows each event that workflow declares; in this repository, it also covers `.github/workflows/self-hosting.yml` and allows each event that workflow declares.
 
-Of the gate's forge-side pieces, `init` forks only the workflow.
+Of the gate's forge-side pieces, `init` forks only the workflow, and no forge setting, whichever
+starter it is given.
 
 `doctor` reads each of those settings through L0's read side but the App and its installation,
 which a user's token cannot read (#659). Of the required contexts it checks only `rigger/gate`:
