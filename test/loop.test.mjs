@@ -35,6 +35,7 @@ import { nextAction } from '../src/workflow/next-action.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
 import { standInCodex } from './stub-claude.mjs';
+import { standInAgent } from './stub-claude.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { heldCard } from './stop-failure.mjs';
@@ -49,6 +50,7 @@ import { clockVerb } from './clock-report-verb-world.mjs';
 import { reportText } from '../src/cli/report.mjs';
 import { failuresIn, keptUp, keptUpVerb, reportsIn, settledIn } from './kept-up-run.mjs';
 import { keptUpRunVerb } from './kept-up-verb-world.mjs';
+import { releasingHolds } from './kept-up-verb-world.mjs';
 import { l7Trace } from './l7-trace.mjs';
 import { keptUpTrace } from './l7-trace.mjs';
 import { REFUSED as REFUSED_CARD, card as verbCard } from './verb-consumer.mjs';
@@ -5573,27 +5575,25 @@ async function endHeldVerb({ ended }, trace) {
 }
 
 // A harness diagnostic (#1615): no requirement describes how a test ends its verb world.
-test('the teardown of a kept-up verb world releases a maker that holds only after the teardown stopped the verb', async (t) => {
+test('the teardown of a kept-up verb world releases a maker that holds only after the teardown stopped the verb', async () => {
   const trace = keptUpTrace('teardown releases a late hold');
-  const clock = manualClock();
-  const world = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, pr: true } } }, clock, heldStart: true });
-  // The maker is dispatched and waits at its start, so it has not held.
-  await trace('start.reached', world.start.reached);
+  const plan = { 10: { engineer: { hold: true } } };
+  const agent = standInAgent(plan);
+  // The verb's part, as its contract has it: a stopped run ends once its claims finish
+  // (src/scheduling/loop.mjs, `run`), so it answers once the maker it started has exited.
+  let maker;
+  let answered = false;
+  const running = new Promise((resolve) => { maker = resolve; }).then((code) => { answered = true; return code; });
+  const world = { agent, running, stop: () => running, ended: () => releasingHolds(agent, plan, () => answered) };
   const ending = endHeldVerb(world, trace);
-  // The teardown stopped the verb and looked for a hold within the call above; only now may the
-  // maker go on and hold, as a maker whose start was slow under load does.
-  await trace('start.open', world.start.open());
+  // The teardown stopped the verb and looked for a hold within the call above; only now does the
+  // maker start, and hold, as a maker whose start was slow under load does.
+  const run = childProcess.spawn(`${agent.dir}/claude`, ['--append-system-prompt-file', 'engineer.md'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  run.once('close', (code) => maker(code));
+  run.stdin.end('The work for card #10.');
   await trace('endHeldVerb', ending);
-  assert.equal(world.agent.held(10), false, 'the maker that held was released');
-  // Whether the verb went on to start the judge the maker's pull request called for depends on
-  // when its stop landed, so the test starts one more agent run through the gate itself: a run
-  // after the first goes straight on, as such a judge's must.
-  t.diagnostic(`the verb started: ${world.agent.runs().map(({ role }) => role).join(', ')}`);
-  const later = await trace('a later start', new Promise((resolve) => {
-    const run = childProcess.execFile(`${world.start.dir}/claude`, [], (failure) => resolve(failure?.code ?? 0));
-    run.stdin.end();
-  }));
-  assert.equal(later, 0, 'a later agent run passed the gate and ended');
+  assert.equal(await running, 0, 'the maker that held was released and exited');
+  assert.equal(agent.held(10), false, 'no maker still holds');
 });
 
 test('L7: through the run verb, a clock-held run fires a pull at its slot release', async () => {

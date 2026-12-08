@@ -1,9 +1,6 @@
 // ABOUTME: Runs a clocked consumer's `run` verb, kept up by a clock trigger, over a fake forge and
 // planned stand-in agents, with a writer the test reads and a stop the test fires.
 
-import { execFileSync } from 'node:child_process';
-import { createReadStream } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { installFakeGh } from './fake-gh.mjs';
 import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
@@ -28,11 +25,8 @@ export const HOURLY_REPORT = { hourly: { interval: 3_600_000, anchor: new Date(S
  * its maker or judge started, until the verb has answered. Where
  * `failingRead` is given, the first forge command whose arguments hold that text fails, as a `gh`
  * that exits 1 does, and every other command reaches the fake forge.
- * Where `heldStart` is given, the first agent run waits at its start, before the stand-in runs,
- * until the test opens it, and every later run goes straight on: the answer's `start.reached`
- * settles once that first run has started and waits, and `start.open()` lets it go on.
  */
-export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_REPORT, concurrency = 1, failingRead, heldStart = false }) {
+export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_REPORT, concurrency = 1, failingRead }) {
   const root = temporaryDirectory('rigger-kept-up-verb-');
   const settings = { ...consumerConfig(concurrency), clock: { poll: 1000, triggers } };
   const repository = repositoryAt(join(root, 'consumer'), {
@@ -50,12 +44,11 @@ export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_
     `exec ${shellQuote(fake.gh)} "$@"`,
   ].join('\n'));
   const agent = standInAgent(plan);
-  const start = heldStart ? startGate(agent.dir) : undefined;
   const written = [];
   const controller = new AbortController();
-  const running = onClock(clock, () => withFirstOnPath(dirname(fake.gh), () => withFirstOnPath(dirname(gh), () => withFirstOnPath(agent.dir, () => withFirstOnPath(start?.dir ?? agent.dir, () => runVerb({
+  const running = onClock(clock, () => withFirstOnPath(dirname(fake.gh), () => withFirstOnPath(dirname(gh), () => withFirstOnPath(agent.dir, () => runVerb({
     target: consumer, clock, write: (text) => written.push(text), stop: controller.signal,
-  }))))));
+  })))));
   running.catch(() => {});
   let answered = false;
   running.then(() => { answered = true; }, () => { answered = true; });
@@ -64,47 +57,30 @@ export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_
     return running;
   };
   return {
-    consumer, agent, written, running, fake, stop, start,
+    consumer, agent, written, running, fake, stop,
     ended: async () => {
       stop();
-      // Each holder is released once: a stand-in still holds until it has heard its release, and a
-      // second `SIGUSR1` after its one listener has gone ends it with its marker left behind.
-      const released = new Set();
-      await waitFor(() => {
-        for (const [card, roles] of Object.entries(plan)) for (const role of Object.keys(roles)) {
-          const holder = agent.holder(Number(card), role);
-          if (holder !== undefined && !released.has(holder)) {
-            released.add(holder);
-            agent.release(Number(card), role);
-          }
-        }
-        return answered;
-      }, 30_000);
+      await releasingHolds(agent, plan, () => answered);
     },
   };
 }
 
 /**
- * A `claude` whose first run waits at its start until the test opens it, then runs the stand-in in
- * `agentDir` as it was called; a later run, a judge's after the maker's, never waits, since the
- * test opens the gate once. `reached` settles once the first run waits; `open()` lets it go on.
- * Both are FIFOs, so neither side waits on a clock: the run's write of `reached` and its read of
- * `gate` each block until the test's side is open.
+ * Settles once `answered()` holds, releasing each stand-in of `agent` that holds for a card and
+ * role `plan` names as it is seen, however late it started. Each holder is released once: a
+ * stand-in still holds until it has heard its release, and a second `SIGUSR1` after its one
+ * listener has gone ends it with its marker left behind.
  */
-function startGate(agentDir) {
-  const dir = temporaryDirectory('rigger-kept-up-start-');
-  for (const name of ['reached', 'gate']) execFileSync('/usr/bin/mkfifo', [join(dir, name)]);
-  fixture(dir, 'claude', [
-    'if /bin/mkdir "$here/first" 2>/dev/null; then',
-    `  printf 'reached\\n' > "$here/reached"`,
-    '  read -r _ < "$here/gate"',
-    'fi',
-    `exec ${shellQuote(join(agentDir, 'claude'))} "$@"`,
-  ].join('\n'));
-  const reached = new Promise((resolve, reject) => {
-    const stream = createReadStream(join(dir, 'reached'));
-    stream.once('data', () => { stream.destroy(); resolve(); });
-    stream.once('error', reject);
-  });
-  return { dir, reached, open: () => writeFile(join(dir, 'gate'), 'open\n') };
+export async function releasingHolds(agent, plan, answered) {
+  const released = new Set();
+  await waitFor(() => {
+    for (const [card, roles] of Object.entries(plan)) for (const role of Object.keys(roles)) {
+      const holder = agent.holder(Number(card), role);
+      if (holder !== undefined && !released.has(holder)) {
+        released.add(holder);
+        agent.release(Number(card), role);
+      }
+    }
+    return answered();
+  }, 30_000);
 }
