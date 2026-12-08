@@ -578,11 +578,12 @@ owns every one.
   more.
 - It has no execution timeout and no run timeout.
 
-After a restart, the engine describes `card-<n>` for each card on the board outside Done, and awaits
-a running one as its claim, which carries on and redoes only the step the restart interrupted
-(`R-STATE-54`). That covers a card still in Ready, because a claim starts `card-<n>`
-before the workflow's first activity moves the card. The engine never lists workflows to find a
-claim, because the Service's list lags behind its starts.
+After a restart, the engine describes `card-<n>` for each card a claim may still hold, as step 1 of
+"The release check" finds them, and awaits a running one as its claim. Where the restart interrupted
+a dispatch, the claim carries on and does that dispatch again. Where it interrupted `decide`, a write
+or the merge, that activity's one attempt times out, the claim ends with a typed failure, and the
+engine pulls the card again ("Redo on Temporal"). #1602 lands the requirement saying so. The engine
+never lists workflows to find a claim, because the Service's list lags behind its starts.
 
 ### Activities
 
@@ -638,13 +639,20 @@ interval as the read's deadline. A read that succeeds is a confirmed contact. Th
 On either path, once the heartbeat timeout in force passes with no confirmed contact, the dispatch
 has L1 end its group. It then waits for the SDK to deliver its end, and throws. A cancel or a
 terminate the owner makes meanwhile therefore costs at most the dispatch's last confirmed contact,
-plus that timeout, plus one interval for the read in flight, plus L1's time to end the group.
-`R-STATE-50`'s bound allows L1 60 seconds for that. The
-bound is the heartbeat timeout and not an earlier one, because one host runs every attempt
-(`D41` rule 1), and L1 ends a leftover group before the next attempt's first process.
+plus that timeout, plus one interval for the read in flight, plus L1's time to end the group. The
+requirement #1599 lands allows L1 60 seconds for that. The bound is the heartbeat timeout and not an
+earlier one, because one host runs every attempt (`D41` rule 1), and L1 ends a leftover group before
+the next attempt's first process.
+
+The dispatch measures the time since its last confirmed contact on the wall clock, which runs on
+while the host sleeps. A sleeping host runs nothing, so the time it is asleep counts toward no
+cleanup bound. On waking, each dispatch whose last confirmed contact is more than a timeout old has
+L1 end its group at its first check after the wake.
 
 **Releasing a claim.** The engine releases a claim only once the claim's run has closed and L1 has
-ended every group recorded for that claim, so no new claim of the card starts before (`R-STATE-55`).
+ended every group recorded for that claim, so no new claim of the card starts before. A process L1
+cannot end, and so records as not ended, no longer holds the claim. #1602 lands the
+requirement saying so.
 A terminate closes the run before the dispatch learns of
 it, so on every close the engine has L1 end each such group still live, then releases the claim. The
 engine shares the worker's process and host ("The workers"), so this needs no word from the Service.
@@ -690,19 +698,28 @@ ends their groups. The release check is therefore made at every start of `run` a
 any worker polls:
 
 1. L3 lists the open card and trigger workflows. The list lags behind starts, so L3 adds each run
-   it misses: for each card on the board outside Done, a running `card-<n>` that describe shows, and
-   for each Schedule, each running action its description names. Ready is among those columns,
-   because a claim starts `card-<n>` before its first activity moves the card out of Ready.
+   it misses. For a card workflow, it describes `card-<n>` for each card a claim may still hold:
+   - each card on the board outside Done, Ready among them, because a claim starts `card-<n>`
+     before its first activity moves the card out of Ready;
+   - each card whose latest claim the event record shows begun and not ended, which covers a card a
+     merge moved to Done before its claim's run closed.
+
+   For a trigger workflow, it adds each running action a Schedule's description names.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
 3. It terminates each one whose replay fails, by id, with the reason `release <version>:
    replay-incompatible: <failure type>`.
 4. It records the `release` event ("Telemetry"), then starts the workers.
 
-#1603 proves step 1 for a run the list omits. A deterministic test's Service double lists no
-`card-<n>` for a card left in Ready, describe shows it running, and the check replays it. A host
-test starts `card-<n>` for a Ready card on a real dev server, stops the poller before the first
-activity, and starts a release whose replay of that run fails; the check terminates it before any
-worker polls.
+#1603 proves step 1 in two tests:
+
+- **Deterministic.** Which runs the check replays is a function of plain inputs: the list's answer,
+  each describe's answer, the board and the event record. Its test hands it a list that omits a
+  running `card-<n>`, once for a card in Ready and once for a card in Done whose claim the record
+  shows not ended, and the function returns both.
+- **Host.** On a real dev server, the test starts `card-<n>` for a card in Ready and for one moved
+  to Done with its claim not ended, and stops the poller before either closes. It then starts a
+  release whose replay of each run fails. The check terminates both before any worker polls. The
+  dev server's list cannot be made to lag, so the list's omission is the deterministic test's.
 
 The engine then pulls a terminated run's card again, as any other. Stopping every poller first is
 the owner's release step: the job's `bootout` before a reinstall, and one engine at a time per
@@ -794,7 +811,11 @@ supplies only the wake-up and the view in the Service's UI.
   newest occurrence due, the catch-up policy against this `run`'s start, and the mark line against a
   second card.
 - An occurrence the Service delivers more than one `poll` after its time counts as missed, as one
-  missed while Rigger was down (owner's ruling 6 at 1453#7461675490).
+  missed while Rigger was down (owner's ruling 6 at 1453#7461675490). `fireTrigger` decides from
+  that lag alone, so it needs no word of an outage. An occurrence that fell in an outage and arrives
+  within one `poll` of its time fires as on time. The deterministic test of the decision that #1601
+  lands covers three lags: one millisecond under a `poll` and exactly one `poll`, which each fire, and one
+  millisecond over, which counts as missed.
 - Only `run` polls `rigger-clock`, so `once` fires nothing.
 - While `run` cannot reach the Service, no trigger fires, as "Redo on Temporal" says of pulls.
 
@@ -2498,7 +2519,9 @@ redo after any cause below starts from what the board shows (`D1`).
 | `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group, and the engine pulls the card again from the board |
 
 A host asleep past the heartbeat timeout redoes each dispatch in flight when it wakes. In v0 such a
-dispatch carried on after the wake, so this is a change of behaviour (`D40` rule 7).
+dispatch carried on after the wake, so this is a change of behaviour (`D40` rule 7). On waking, each
+such dispatch has L1 end its group first, and the time asleep counts toward no cleanup bound ("When
+a worker loses the Service").
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
 up. It reads nothing from the board, claims no card, merges nothing and fires no trigger. It records

@@ -80,3 +80,18 @@ none of it.
 - The release check and the restart describe `card-<n>` for every card outside Done, not only in
   an in-progress column, because a claim starts the workflow before the card leaves Ready.
 - The inventory gives a fate to the six parameter defaults the first count missed.
+
+## The eighth round
+
+- `ARCHITECTURE.md` cites no pinned id before its row lands. It names the card that lands the
+  requirement, as the rest of the delta does.
+- A merge can move a card to Done before its claim's run closes, so the release check and the
+  restart also describe `card-<n>` for each card whose latest claim the event record shows begun
+  and not ended. The release check's choice of runs is a function of plain inputs, tested
+  deterministically, and the dev server proves the Service side, as the testing section's rule on
+  doubles requires.
+- A dispatch measures lost contact on the wall clock, so on waking from sleep it ends its group at
+  its first check, and the time asleep counts toward no cleanup bound.
+- `fireTrigger` decides a missed occurrence from its delivery lag alone, so an occurrence in an
+  outage that arrives within a `poll` fires. The test covers lags just under, at and just over a
+  `poll`.
