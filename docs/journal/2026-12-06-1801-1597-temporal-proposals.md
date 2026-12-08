@@ -157,3 +157,13 @@ This round narrows rather than designs, being past the round cap.
   cancel or a terminate among them. The connection's address, server name, protocol metadata,
   Namespace and credentials are outside it, as the PM's row now scopes it. The release check's
   terminate reason is composed of admitted values alone.
+
+## The thirteenth round
+
+- One dev server per host-tier run now holds with no exception. The run's own global setup and
+  teardown prove the helper's start, readiness and stop, and only a failure that starts no server,
+  such as a missing CLI, is tested apart.
+- The heartbeat pair is fixed when the card workflow schedules the dispatch, so one scheduled but
+  not yet started keeps the pair in force then. `D40` rule 5 says the same.
+- N bounds the dispatching claims, a maker's or a judge's. A merge claim takes no slot and counts
+  toward no N, as in v0, and the restart case #1602 settles counts dispatching claims.

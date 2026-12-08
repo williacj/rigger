@@ -564,7 +564,9 @@ where the hash is of the bundled workflow code.
 | `rigger` | the card workflow, and every activity but merge | `run` and `once` |
 | `rigger-merge` | the merge activity, one at a time | `run` and `once` |
 
-The engine's N bounds the claims, and no worker's slots bound them. The process installs
+The engine's N bounds the dispatching claims, a maker's or a judge's, and no worker's slots bound
+them. A merge claim dispatches nothing, so it takes no slot and counts toward no N, as in v0. The
+process installs
 Temporal's runtime with `shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup
 owns every one.
 
@@ -598,7 +600,7 @@ never lists workflows to find a claim, because the Service's list lags behind it
 
 #1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
 
-- open claims beyond the new invocation's concurrency, or beyond `once`'s one card;
+- open dispatching claims beyond the new invocation's concurrency, or beyond `once`'s one card;
 - a side effect the card workflow scheduled but no worker started before the restart, which must
   be checked against the board before it runs.
 
@@ -701,7 +703,8 @@ Three settings are live: `temporal.heartbeat.timeout`, `temporal.heartbeat.inter
   workflow code reads the configuration.
 - The engine reads `clock.poll` as it arms each poll. A poll already armed keeps its time.
 
-A dispatch in flight keeps both heartbeat values it was scheduled with. A dispatch heartbeats on its
+The pair is fixed when the card workflow schedules the dispatch. A dispatch keeps both values it
+was scheduled with, whether or not a worker has started it yet. A dispatch heartbeats on its
 own timer, at the interval it was handed. Each worker starts with the SDK's heartbeat throttle at
 the smallest interval the configuration admits, so the throttle never holds back a heartbeat the
 timer sends (`D40` rule 6).
@@ -772,15 +775,17 @@ what `decide` answered, in order, and ends as "The card workflow" says.
 
 **Isolation.**
 
-- One dev server serves each run of the host tier, by the owner's ruling, item 3 at
-  1453#7461934114. A shared helper under `test/` starts it on a free loopback port with an in-memory
-  store, and stops it when the run ends (#1598).
+- One dev server serves each run of the host tier, with no exception, by the owner's ruling, item
+  3 at 1453#7461934114. A shared helper under `test/` starts it on a free loopback port with an
+  in-memory store, and stops it when the run ends (#1598).
 - `node --test` runs each test file in its own process, so the server outlives them through Node's
   `--test-global-setup`. `test/suite.sh --host` adds that flag, naming the helper, to its `node
   --test` flags. The helper's global setup starts the server once before any file runs, and its
   teardown stops it after the last. It hands each file's process the server's address in an
   environment variable, and #1598's test shows that address reaching a file.
-- A test whose subject is the server's own start or stop may start a short-lived one of its own.
+- No test file starts a server of its own. The run's own global setup and teardown prove the
+  helper's start, readiness and stop, and the run records their result. A test of a failure that
+  starts no server, such as a missing CLI, may run the helper in that state.
 - Each test file uses its own Namespace or task queue.
 - No test reaches the owner's Service or Namespace. The helper's address is the only one a test hands
   Rigger.
@@ -2519,7 +2524,7 @@ redo after any cause below starts from what the board shows (`D1`).
 
 **Two restart cases.** #1602 settles each, with its restart proof:
 
-- open claims beyond the new invocation's concurrency, or beyond `once`'s one card;
+- open dispatching claims beyond the new invocation's concurrency, or beyond `once`'s one card;
 - a side effect the card workflow scheduled but no worker started before the restart, which is
   checked against the board before it runs.
 
