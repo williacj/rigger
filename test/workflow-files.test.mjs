@@ -557,7 +557,7 @@ test('the macOS smoke job runs exactly the smoke set in order, then the Mac cont
   const commands = (name) => ci.jobs[name].steps.map((step) => step.run).filter(Boolean);
   const containment = 'node test/verify-mac-containment "$RUNNER_TEMP/containment-proof-26"';
   assert.ok(commands('full_host').includes(containment));
-  assert.deepEqual(commands('mac_smoke'), ['npm ci', 'npm run test:host -- ' + SMOKE_FILES.join(' '), containment]);
+  assert.deepEqual(commands('mac_smoke'), [commands('full_host').find((command) => command.includes('"$dir/temporal" --version')), 'npm ci', 'npm run test:host -- ' + SMOKE_FILES.join(' '), containment]);
 });
 
 // Host reason: wiring; runs the protected policy literal in a child, in an awaiting-split file (D30 rule 3).
