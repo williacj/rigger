@@ -145,3 +145,15 @@ This round narrows rather than designs, being past the round cap.
 - Boundary rule 2's table gains the PM's row for a request's Namespace and what authenticates it,
   so `doctor`'s check, which sends the Namespace's name and the credentials, stays within the data
   rule. The rule now covers every field of every request, as the pinned row does.
+
+## The twelfth round
+
+- "Redo on Temporal" in the failure model now states the two restart cases #1602 settles, and what
+  binds until then, rather than leaving them to "The card workflow" alone.
+- An outage stops reads, claims and merges only for cards Rigger held no claim on when it began. A
+  claim held then keeps its activities in flight, the merge's reads of mergeability among them,
+  under that row's own deadlines, and only what its workflow would schedule next waits.
+- The data rule covers what Rigger writes into the Service's stored surfaces, the reasons for a
+  cancel or a terminate among them. The connection's address, server name, protocol metadata,
+  Namespace and credentials are outside it, as the PM's row now scopes it. The release check's
+  terminate reason is composed of admitted values alone.

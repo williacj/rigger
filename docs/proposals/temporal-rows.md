@@ -126,7 +126,7 @@ The bound is the later of the times in the rows that apply. Each time counts onl
 ### Card 4 (#1600)
 
 ```markdown
-| R-SAFE-12 | Rigger puts into the Temporal Service only what `### R-SAFE-12 — What may enter the Temporal Service` admits, in every field of every request Rigger makes of it. Content stays on the consumer's machine, named by an id. | the engine | the test suite | D41 |
+| R-SAFE-12 | Rigger writes into what the Temporal Service stores only what `### R-SAFE-12 — What may enter the Temporal Service` admits. What the connection itself carries is outside this row. Content stays on the consumer's machine, named by an id. | the engine | the test suite | D41 |
 
 ### R-SAFE-12 — What may enter the Temporal Service
 
@@ -136,8 +136,9 @@ The bound is the later of the times in the rows that apply. Each time counts onl
 | workflow ids, types, task queues, identities | fixed literals, card numbers, trigger names from the configuration, Rigger's package version, and the hash of its bundled workflow code | in |
 | search attributes | one, `RiggerStep`, holding an enum with a round number | in |
 | failures | a type from a closed set, fixed wording with ids, and a log id, with no cause | in |
-| a request's Namespace, and what authenticates the request | the Namespace's name, the server name and client certificate `temporal.tls` gives, and the API key `temporal.apiKeyEnv` names | in: these address and authenticate a request, and carry none of the owner's work |
-| any other field, wherever the Service runs | forge text, diffs, prompts, transcripts, agent output, another tool's error text, absolute paths, host names, user names or tokens | out: never admitted |
+| a cancel or terminate reason Rigger gives | a string Rigger composes only from fixed wording, its package version, a failure type from a closed set, and ids | in |
+| anything else the Service stores, wherever it runs | forge text, diffs, prompts, transcripts, agent output, another tool's error text, absolute paths, host names, user names or tokens | out: never admitted |
+| what the connection itself carries: the Service's address, the TLS server name, the SDK's own protocol metadata, the Namespace and the credentials | — | out of this row: none of it carries the owner's work, and `R-CONFIG-16` to `R-CONFIG-20` govern it |
 | the worker's log on the consumer's machine | — | out: it stays on the machine |
 ```
 
@@ -287,7 +288,7 @@ Rows checked against `R-SCHED-72` and the live poll and found unchanged: `R-SCHE
 - `R-STATE-50` and `R-STATE-55` carry `R-STATE-51`'s clause applying `R-STATE-12`, `R-STATE-13` and `R-STATE-19` (R7-F2). Without it, a process Rigger cannot end would break `R-STATE-50`'s bound and bar the card from a new claim for good, with nothing recorded. `R-STATE-55` also says a process recorded as not ended no longer holds the card. `R-STATE-50`'s table defines a dispatch's last confirmed contact with the Service, which only `ARCHITECTURE.md` defined before.
 - `R-STATE-50`'s bounds count only time the consumer's machine is awake (R8, Codex F3). No process of Rigger's runs while the machine sleeps, so no bound can hold across sleep. The table states that scope edge in a row of its own.
 - The clock-trigger rows move to #1638 (R10, the coordinator's split). #1605's judges found the trigger mechanism losing due work in rounds 8 to 10, so #1638 settles it before #1601 builds it. `R-SCHED-73`, `R-SCHED-74` and `R-SCHED-75` go with it, with `R-SCHED-37`'s re-citation and `D41` rule 6. `R-WORK-68` drops "and each Schedule", because no Schedule exists until #1638's mechanism lands; #1638 may add it back.
-- `R-SAFE-12` applies to every field of every request, and admits by name the fields that address and authenticate one: the Namespace's name, the TLS server name and client certificate, and the API key (R11, Codex F3). Before, "wherever in the Service it goes" had no place for the Namespace that `doctor`'s describe sends, and the "out" row barred the API key as a token. The `README.md` Security bullet now names times and relative paths, which the list admits, and the Namespace and credentials.
+- `R-SAFE-12` covers what Rigger writes into what the Service stores, not what the connection carries (R11 and R12, Claude R11-F2 and Codex r12 F3, on the coordinator's ruling). Round 11's "every field of every request" swept in the Service's address, the TLS server name and the SDK's own protocol metadata, which no row could admit. The table now names those, with the Namespace and the credentials, as outside the row, and `R-CONFIG-16` to `R-CONFIG-20` govern them. It admits a cancel or terminate reason composed only from fixed wording, the package version, a failure type and ids, as the release check's termination needs. The `README.md` Security bullet says what Rigger stores there.
 - `R-CONFIG-11` gains its lower refusal, "a value below 1,000", which its range implied and no sentence said.
 
 **Adopted as the architect drafted them:** `R-SAFE-11`, `R-WORK-69`, `R-STATE-50`, `R-STATE-52`, `R-STATE-53`, `R-CONFIG-10`, `R-CONFIG-12` and `R-CONFIG-14`. The PM read each for the choices the judge named under F3. It keeps each of them. The 60 seconds in `R-STATE-50` is a judgment that #1599 measures. The heartbeat range and default follow `D40` rule 6's tolerance. "Once for each distinct refusal" in `R-CONFIG-14` records each new refusal without repeating one at every re-read.
@@ -303,8 +304,8 @@ Rows checked against `R-SCHED-72` and the live poll and found unchanged: `R-SCHE
 
 <!-- Security, "What Rigger does on its own", a new bullet: card 4 (#1600) -->
 - connects to the Temporal Service your configuration names, with the Namespace and credentials it
-  gives, and puts there only ids, numbers, states, times and paths relative to Rigger's own roots,
-  never your code, prompts or forge text;
+  gives, and stores there only ids, numbers, states, versions, times and paths relative to Rigger's
+  own roots, never your code, prompts or forge text;
 
 <!-- Install and usage, a new subsection after "Installing the launchd job": card 2b (#1617) -->
 ### Installing the Temporal Service job
