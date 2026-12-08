@@ -213,10 +213,11 @@ fi
 
 # The deterministic tier's per-test bound (#1615): node fails a test or hook that declares no
 # timeout of its own once it has run this long, and the guard names it.
-# The value is at least three times the longest passing test or hook that declares no timeout of
-# its own in three full `npm test` runs at 778213ee, measured from node's reported durations: in
-# each, test/gate-check.test.mjs's "the gate rule gives the same answer for every mapped workflow
-# event and actor with admitting and refusing markers", at 63481, 64945 and 135260 ms (#1615).
+# The value is at least three times an upper bound on the longest such test or hook, measured in
+# three full `npm test` runs at 778213ee from node's reported durations: the longest passing
+# top-level test or suite, whatever timeout it declares, and the largest time a file spends outside
+# its top-level tests and suites. The largest of those figures was 135260 ms, for
+# test/gate-check.test.mjs:497 in the third run (#1615 records all three runs).
 suite_test_bound=406000
 if [ "$suite_mode" = deterministic ]; then
   node_flags=--test-timeout=$suite_test_bound
