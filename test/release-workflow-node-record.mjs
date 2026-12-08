@@ -51,13 +51,17 @@ if (log) {
   });
 
   // The network, by every route a program reaches it: requests, sockets, datagrams and names.
-  // Each request with the method it would use: `fetch`'s, GET where the call names none (Fetch
-  // Standard); and Node's own for `http` and `https` `get` and `request`. Node builds the request
+  // Each request with the method it would use. `fetch` makes its request as `new Request(input,
+  // init)` makes it (Fetch Standard, "fetch(input, init)"), so the recorder builds that request
+  // and records its method. For `http` and `https` `get` and `request`, Node builds the request
   // from the call, whatever its overload, and hands it to its agent. Here every agent's
   // `addRequest` is held for that one call, so no socket opens, and the request Node built is
   // recorded with the method Node gave it. A call Node itself rejects makes no request, and its
   // error is thrown as Node throws it.
-  globalThis.fetch = (input, init) => refuse('a request', String(input?.url ?? input), String(init?.method ?? input?.method ?? 'GET').toUpperCase());
+  globalThis.fetch = (input, init) => {
+    const request = new Request(input, init);
+    refuse('a request', request.url, request.method);
+  };
   globalThis.WebSocket = function refusedWebSocket(url) { refuse('a connection', String(url)); };
   const { Agent } = http;
   for (const module of [http, https]) {

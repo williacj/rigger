@@ -25,7 +25,9 @@ owner directed that the strict command-reading checks be deleted, not repaired a
 - **The `node` recorder** has Node build each `http` or `https` `get` or `request` from the call,
   whatever its overload, with every agent's `addRequest` held so no socket opens, and records the
   method Node gave the request. A new test compares the recorder with Node's own method for nine
-  call forms, five methods and with or without a callback.
+  call forms, five methods and with or without a callback. For `fetch` it records the method of
+  the request `new Request(input, init)` makes, as the Fetch Standard has `fetch` make it; it had
+  upper-cased the method it read from `init` or `input` itself.
 - **The label variant** has the forge add a second label to each issue it opens. It no longer
   defines a `curl` through `BASH_ENV`, which depended on the request being sent from a file and on
   the workflow having no top-level `env:`.
