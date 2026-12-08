@@ -95,3 +95,19 @@ none of it.
 - `fireTrigger` decides a missed occurrence from its delivery lag alone, so an occurrence in an
   outage that arrives within a `poll` fires. The test covers lags just under, at and just over a
   `poll`.
+
+## The ninth round
+
+- The eighth round's last commit gave each host-tier test file its own dev server. That departed
+  from the owner's testing ruling, item 3 at 1453#7461934114, which gives one per run, so this
+  round reverses it. Node's `--test-global-setup` lets one server outlive the per-file processes
+  `node --test` runs, and `test/suite.sh --host` passes it.
+- `fireTrigger` decides "missed" from the delivery lag alone, through a restart as within a run, so
+  v0's catch-up against the start goes at #1601's merge. A firing whose activity the trigger run's
+  history shows started before an outage may finish, because its writes go to the forge, though
+  its start-to-close can still fail it. `trigger.outcome` stays, with the
+  lag added, as the record's evidence of firings.
+- A heartbeat carries `{ role, round }` alone, since a process group's id is no value the data rule
+  admits, and L1 keeps the group on the host.
+- "Extension points" says `poll` is live, and boundary rule 4 places the check of the API-key
+  variable and the TLS files in L0's Temporal adapter.

@@ -143,7 +143,8 @@ clock trigger wakes on a Temporal Schedule ("Running on Temporal").
      live setting's re-read reads it again, as "Live settings" sets out, and hands on a fresh copy.
      The validator and every layer read only such a copy. L0's Temporal adapter is the module that
      reads the environment variable `temporal.apiKeyEnv` names, and the files `temporal.tls`
-     names, at a start. The config pin's text enters at the same entry point,
+     names, at a start. It is the entry point that checks them: it refuses the start, naming the
+     key, where the variable is unset or empty or a file cannot be read, before it connects. The config pin's text enters at the same entry point,
      through the one parser "Extension points" names for it.
    - **The CLI.** Each verb, for its arguments and, for `verdict`, its standard input. Each module
      that reads the environment, for the variables it reads.
@@ -356,6 +357,7 @@ The clock declaration is one top-level key, and it reads `clock: { poll, trigger
 what the Clock triggers row lists. `poll` is the milliseconds `run` waits between two polls of the
 board while idle, as "Triggers" sets out. `poll` is required wherever a trigger is declared, and it
 has no default. The config validator refuses a clock declaration without `poll` (`R-SCHED-10`).
+From #1602's merge, `poll` is live, as "Live settings" in "Running on Temporal" sets out.
 
 Each trigger under `triggers` declares these keys, and every key but `author` is required:
 
@@ -619,8 +621,10 @@ typed failure, and the engine pulls the card again.
 - `decide` reads the facts itself, so facts never enter a history. It returns an action, ids and a
   reason code from a closed set. A failed `decide`, write or merge ends the claim with a typed
   failure, and the engine pulls the card again.
-- A dispatch heartbeats with the details `{ role, round, group }`, as ids, for observability alone.
-  Nothing resumes from them (`D1`).
+- A dispatch heartbeats with the details `{ role, round }`, an enum and a count, for observability
+  alone. Nothing resumes from them (`D1`). A process group's id stays in L1's record on the host,
+  and never enters a heartbeat. The test of the data rule that #1600 lands reads a dispatch's
+  recorded heartbeat details and finds those two fields alone.
 - On a cancel, a terminate or a heartbeat timeout, a dispatch has L1 end its group, then throws. The
   Service answers a terminated run's next heartbeat as not found.
 - Before a dispatch starts its first process, L1 ends every group still recorded under an earlier
@@ -701,8 +705,8 @@ any worker polls:
    it misses. For a card workflow, it describes `card-<n>` for each card a claim may still hold:
    - each card on the board outside Done, Ready among them, because a claim starts `card-<n>`
      before its first activity moves the card out of Ready;
-   - each card whose latest claim the event record shows begun and not ended, which covers a card a
-     merge moved to Done before its claim's run closed.
+   - each card whose latest `pull` event in the event record has no `slot.release` after it, which
+     covers a card a merge moved to Done before its claim's run closed.
 
    For a trigger workflow, it adds each running action a Schedule's description names.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
@@ -752,10 +756,15 @@ what `decide` answered, in order, and ends as "The card workflow" says.
 
 **Isolation.**
 
-- One dev server serves each host-tier test file, because `node --test` runs each file in its own
-  process. A shared helper under `test/` starts it on a free loopback port with an in-memory store,
-  and stops it when the file ends (#1598). A test whose subject is the server's own start or stop
-  may start a short-lived one of its own.
+- One dev server serves each run of the host tier, by the owner's ruling, item 3 at
+  1453#7461934114. A shared helper under `test/` starts it on a free loopback port with an in-memory
+  store, and stops it when the run ends (#1598).
+- `node --test` runs each test file in its own process, so the server outlives them through Node's
+  `--test-global-setup`. `test/suite.sh --host` adds that flag, naming the helper, to its `node
+  --test` flags. The helper's global setup starts the server once before any file runs, and its
+  teardown stops it after the last. It hands each file's process the server's address in an
+  environment variable, and #1598's test shows that address reaching a file.
+- A test whose subject is the server's own start or stop may start a short-lived one of its own.
 - Each test file uses its own Namespace or task queue.
 - No test reaches the owner's Service or Namespace. The helper's address is the only one a test hands
   Rigger.
@@ -809,20 +818,38 @@ supplies only the wake-up and the view in the Service's UI.
   It leaves a Schedule unchanged where none differs. A changed template, job or catch-up policy
   changes no Schedule, because `fireTrigger` reads them.
 - Each firing starts the trigger workflow, which calls `fireTrigger` and returns the card it opened
-  or the job it ran. `fireTrigger` makes the firing decision "How a clock trigger fires" gives: the
-  newest occurrence due, the catch-up policy against this `run`'s start, and the mark line against a
-  second card.
-- An occurrence the Service delivers more than one `poll` after its time counts as missed, as one
-  missed while Rigger was down (owner's ruling 6 at 1453#7461675490). `fireTrigger` decides from
-  that lag alone, so it needs no word of an outage. An occurrence that fell in an outage and arrives
-  within one `poll` of its time fires as on time. The deterministic test of the decision that #1601
-  lands covers three lags: one millisecond under a `poll` and exactly one `poll`, which each fire, and one
-  millisecond over, which counts as missed.
+  or the job it ran. `fireTrigger` decides from the occurrence the Schedule hands it, the memo's
+  schedule and the present alone. It never compares an occurrence with this `run`'s start, so
+  "Catch-up" and "The last firing, and which occurrences are due" in "How a clock trigger fires" go
+  at #1601's merge.
+- An occurrence the Service delivers more than one `poll` after its time counts as missed, and one
+  delivered within one `poll` of its time fires, whether Rigger was down, unreachable or neither at
+  its time (owner's ruling 6 at 1453#7461675490). That lag is the one test of "missed", across a
+  restart as within a run, so `fireTrigger` needs no word of an outage or of a start. A missed
+  occurrence follows the trigger's catch-up policy: `fire` fires it where it is the schedule's
+  newest occurrence at or before the present, so a run of missed occurrences fires once, and `skip`
+  fires none.
+- `fireTrigger` records each firing's `trigger.outcome` as v0 does, adding `lag`, the milliseconds
+  from the occurrence's time to its delivery. That event is the record's evidence of which
+  occurrences fired, and how late.
+- A firing whose `fireTrigger` activity the trigger run's history on the Service shows started
+  before Rigger lost the Service may finish, opening its card or running its job, because its
+  writes go to the forge, not the Service. Its result reaches the Service when the path returns.
+  Where the activity's start-to-close passes first, the Service times it out and the trigger
+  workflow fails, and nothing retries it, under the one-attempt rule. A card it opened stays, and
+  its mark line keeps a later delivery of that occurrence from opening a second.
+- #1601's deterministic test of the decision covers four cases: lags one millisecond under a `poll`
+  and of exactly one `poll`, which each fire; one millisecond over, which counts as missed; and an
+  occurrence at 300 s, a `run` starting at 315 s and a delivery at 320 s under a 60 s `poll`, which
+  fires. Its host test lets a worker start a firing's activity, cuts the worker's path to the dev
+  server, and shows the firing finish, its forge write made and its outcome recorded.
 - Only `run` polls `rigger-clock`, so `once` fires nothing.
-- While `run` cannot reach the Service, no trigger fires, as "Redo on Temporal" says of pulls.
+- While `run` cannot reach the Service, no trigger fires, as "Redo on Temporal" says of pulls, but
+  a firing whose activity had started may finish, as above.
 
-What goes at #1601's merge: L3's trigger record, which is `trigger.armed` and each firing's start and
-outcome. "Arming", "Settling a pending firing" and "An unreadable record" go with it, and so does
+What goes at #1601's merge: L3's trigger record, which is `trigger.armed` and each firing's start.
+`trigger.outcome` stays, recorded by `fireTrigger`. "Arming", "Settling a pending firing" and "An
+unreadable record" go with it, and so does
 `clock.mjs`'s wake for a trigger. The mark line stays, as the guard against a second card for one
 occurrence. #1601 rewrites the rows of "A clock trigger in each state" that name the record or an
 arming. The switch-over newly declares each trigger, so an occurrence pending or missed before it
