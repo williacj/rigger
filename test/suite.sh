@@ -75,6 +75,7 @@ test/stand-in-agent.test.mjs
 test/step-restart-kill.test.mjs
 test/suite-reaper.test.mjs
 test/suite-record.test.mjs
+test/suite-test-bound.test.mjs
 test/suite-tiers.test.mjs
 test/test-list-growth-host.test.mjs
 test/verb-forge-kill.test.mjs
@@ -209,6 +210,20 @@ if [ "${1-}" = --host ]; then
   suite_mode=host
   node_flags=--test-concurrency=1
   shift
+fi
+
+# The deterministic tier's per-test bound (#1615): node fails a test or hook that declares no
+# timeout of its own once it has run this long, and the guard names it.
+# The value is at least three times an upper bound on the longest such test or hook, measured in
+# three full `npm test` runs at 778213ee from node's reported durations: the longest passing
+# top-level test or suite, whatever timeout it declares, and the largest time a file spends outside
+# its top-level tests and suites. The largest of those figures was 135260 ms, for
+# test/gate-check.test.mjs:497 in the third run (#1615 records all three runs).
+suite_test_bound=406000
+if [ "$suite_mode" = deterministic ]; then
+  node_flags=--test-timeout=$suite_test_bound
+  RIGGER_SUITE_TEST_BOUND=$suite_test_bound
+  export RIGGER_SUITE_TEST_BOUND
 fi
 if [ "$suite_mode" = host ]; then
   major=$(node -p 'process.versions.node.split(".")[0]') || exit 1
@@ -392,6 +407,11 @@ AUDIT
 cat >> "$run/runner.cjs" <<'GUARD'
 require(require('node:path').resolve('test/suite-guard.cjs')).registerHostHooks(require('node:test'));
 GUARD
+# Kept beside the run, as C615's evidence is, so the traces of a run that fails, however it
+# ends, outlive the run's TMPDIR.
+suite_trace_root=$(mktemp -d "$suite_caller_tmpdir/rigger-suite-trace.XXXXXX") || exit 1
+RIGGER_SUITE_TRACE_ROOT=$suite_trace_root
+export RIGGER_SUITE_TRACE_ROOT
 /usr/bin/perl -e 'setpgrp(0, 0); die "reaper group: $!" if getpgrp != $$; exec @ARGV or die "reaper exec: $!"' node test/suite-reaper "$run" "$run/ended" 3>&- &
 reaper=$!
 exec 3> "$run/ended"
@@ -400,6 +420,11 @@ finish() {
   trap - EXIT
   exec 3>&-
   wait "$reaper" || result=1
+  if [ "$result" -ne 0 ] && [ -n "$(ls -A "$suite_trace_root")" ]; then
+    printf '%s\n' "npm test: the run failed; its test traces are kept at $suite_trace_root" >&2
+  else
+    rm -rf "$suite_trace_root"
+  fi
   cleanup_auto_evidence_root
   exit "$result"
 }

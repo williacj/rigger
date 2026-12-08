@@ -184,6 +184,7 @@ expectedLists.host.push('test/in-process-fixtures-host.test.mjs');
 expectedLists.host.push('test/check-host-declarations-host.test.mjs');
 expectedLists.host.push('test/provider-codex-host.test.mjs');
 expectedLists.host.push('test/release-workflow.test.mjs');
+expectedLists.host.push('test/suite-test-bound.test.mjs');
 expectedLists.host.push('test/gh-contract-host.test.mjs');
 expectedLists.host.sort();
 expectedLists.awaiting.push('test/claude-folder-live.test.mjs');
