@@ -470,9 +470,9 @@ starter named, is `templates/core.config.mjs`. The `engineering` starter's is
 
 **Who reads `--starter`.** The CLI reads it, which is none of the eight layers: `init`, in
 `src/cli/init.mjs`, is the entry point boundary rule 4 names for its arguments. `init` checks the
-name against the starters its entries declare, before it spawns or writes anything. It refuses a
-name no entry declares, and its refusal names it (`R-INIT-14`). The core's entry answers to no
-name, so `--starter` never selects it.
+name against the starters its entries declare, before it spawns or writes anything, and
+`R-INIT-14` holds what follows for a name it does not offer. The core's entry answers to no name,
+so `--starter` never selects it.
 
 **Reading the config already there.** In `R-INIT-13`'s case, `init --starter engineering` in a
 repository where an earlier `init` wrote the core, `init` compares the roles that row names.
