@@ -35,8 +35,8 @@ repository. Nothing here widens it; what follows is what is true of you in parti
 - For retained originals outside test changes (`D33` rule 4), ledger each attempt's planned
   result/originals, outcome, missing originals/denied gate; preserve failed, missing-original and
   ungated status across later attempts.
-- **Dispatched by Rigger, you stop at a Self-hosting path.** Work that would change a path
-  `AGENTS.md`'s "Self-hosting" lists stops there: exit non-zero, naming it.
+- **Dispatched by Rigger, you stop before starting a card changing a path `AGENTS.md`'s
+  "Self-hosting" lists as needing the owner's marker.** Exit non-zero, naming it.
 - **Change only existing tests `D33` rule 3 reaches**, under its conditions; they need no grant.
 - **Finish commands before the session ends.** Never end while a command you started runs. A
   command moved to the background ends with the session: rerun it in the foreground with a bound
