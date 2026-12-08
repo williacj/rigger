@@ -1086,8 +1086,8 @@ ruleset is (`D23`):
   `can_admins_bypass: false`;
 - the variable `GATE_APP_ID` and the secret `GATE_APP_PRIVATE_KEY`, both in that environment;
 - the required contexts: `rigger/gate` and, in this repository, `self-hosting`, each pinned to
-  the App's id; and, in this repository, `check (26)`, pinned to GitHub Actions' integration,
-  15368.
+  the App's id; and, in this repository, `check (26)` and `main-green` (`D42` rule 5), each pinned
+  to GitHub Actions' integration, 15368.
 - in a public repository, an Actions event policy of the repository's own, with `enforcement: active`, that covers the gate's workflow and allows each event that workflow declares; in this repository, it also covers `.github/workflows/self-hosting.yml` and allows each event that workflow declares.
 
 Of the gate's forge-side pieces, `init` forks only the workflow.
