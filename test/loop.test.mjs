@@ -50,6 +50,7 @@ import { reportText } from '../src/cli/report.mjs';
 import { failuresIn, keptUp, keptUpVerb, reportsIn, settledIn } from './kept-up-run.mjs';
 import { keptUpRunVerb } from './kept-up-verb-world.mjs';
 import { l7Trace } from './l7-trace.mjs';
+import { keptUpTrace } from './l7-trace.mjs';
 import { REFUSED as REFUSED_CARD, card as verbCard } from './verb-consumer.mjs';
 import { readEvents as readEventsAt } from '../src/observation/sink.mjs';
 import { EventEmitter } from 'node:events';
@@ -5563,54 +5564,86 @@ test('each hand-over of a clock-held run is handed before the next poll fires', 
   }
 });
 
+/**
+ * The teardown of a kept-up verb world whose card #10 maker holds: stops the verb, releases the
+ * maker, and settles once the verb has answered, tracing each wait with `trace`.
+ */
+async function endHeldVerb({ ended }, trace) {
+  await trace('ended', ended());
+}
+
+// A harness diagnostic (#1615): no requirement describes how a test ends its verb world.
+test('the teardown of a kept-up verb world releases a maker that holds only after the teardown stopped the verb', async (t) => {
+  const trace = keptUpTrace('teardown releases a late hold');
+  const clock = manualClock();
+  const world = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, pr: true } } }, clock, heldStart: true });
+  // The maker is dispatched and waits at its start, so it has not held.
+  await trace('start.reached', world.start.reached);
+  const ending = endHeldVerb(world, trace);
+  // The teardown stopped the verb and looked for a hold within the call above; only now may the
+  // maker go on and hold, as a maker whose start was slow under load does.
+  await trace('start.open', world.start.open());
+  await trace('endHeldVerb', ending);
+  assert.equal(world.agent.held(10), false, 'the maker that held was released');
+  // Whether the verb went on to start the judge the maker's pull request called for depends on
+  // when its stop landed, so the test starts one more agent run through the gate itself: a run
+  // after the first goes straight on, as such a judge's must.
+  t.diagnostic(`the verb started: ${world.agent.runs().map(({ role }) => role).join(', ')}`);
+  const later = await trace('a later start', new Promise((resolve) => {
+    const run = childProcess.execFile(`${world.start.dir}/claude`, [], (failure) => resolve(failure?.code ?? 0));
+    run.stdin.end();
+  }));
+  assert.equal(later, 0, 'a later agent run passed the gate and ended');
+});
+
 test('L7: through the run verb, a clock-held run fires a pull at its slot release', async () => {
+  const trace = keptUpTrace('L7 slot release');
   l7Trace.start();
   const clock = manualClock();
-  const { agent, consumer, running, stop } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, pr: true } } }, clock });
+  const { agent, consumer, running, stop, ended } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, pr: true } } }, clock });
   const pulls = () => (fs.existsSync(streamPath(`${consumer}/.rigger`)) ? readEventsAt(`${consumer}/.rigger`) : []).filter(({ event, trigger }) => event === 'trigger' && trigger === 'pull').length;
   try {
-    await positive(() => agent.held(10));
+    await trace('positive: agent.held(10)', positive(() => agent.held(10)));
     assert.equal(pulls(), 1);
     l7Trace.released();
     agent.release(10);
-    await positive(() => pulls() === 2, 11_961);
+    await trace('positive: pulls() === 2', positive(() => pulls() === 2, 11_961));
     l7Trace.ended();
     assert.equal(clock.now(), CLOCK_START, 'the second pull was the slot release\'s, not a poll');
   } finally {
     l7Trace.ended();
-    const stopped = stop();
-    if (agent.held(10)) agent.release(10);
-    await stopped.catch(() => {});
-    await running.catch(() => {});
+    await endHeldVerb({ agent, running, stop, ended }, trace);
   }
 });
 
 test('L14: at each drain the run verb writes what settled since the previous drain, and does not exit', async () => {
+  const trace = keptUpTrace('L14 admission closed');
   const clock = manualClock();
   const { consumer, written, running, stop } = keptUpRunVerb({ clock });
   const ended = settledOf(running);
   seed(`${consumer}/.rigger`, 'owner-a1.json', closerText({ reason: 'owner paused claims' }));
   try {
-    await positive(() => written.length === 1);
+    await trace('positive: written.length === 1', positive(() => written.length === 1));
     assert.match(written[0], /^rigger run: admission is closed/m);
     assert.match(written[0], /owner paused claims/);
-    await clock.advance(CLOCK_START + 1000);
+    await trace('clock.advance(+1000)', clock.advance(CLOCK_START + 1000));
     assert.equal(ended(), false, 'the verb did not exit at the drain');
   } finally {
-    const answer = await stop();
+    const answer = await trace('stop', stop());
     assert.deepEqual(answer, { text: '', code: 0 }, 'a stopped verb answers nothing it already wrote');
   }
 });
 
 test('L15: the run verb writes a report firing\'s hand-over as it settles, rendered as report renders it, and does not exit', async () => {
+  const trace = keptUpTrace('L15 report firing');
   const clock = manualClock();
   const triggers = { hourly: { interval: 1000, anchor: new Date(CLOCK_START).toISOString(), catchUp: 'skip', job: 'report' } };
   const { consumer, written, running, stop } = keptUpRunVerb({ clock, triggers });
   const ended = settledOf(running);
   try {
-    await positive(() => written.length === 1);
+    await trace('positive: written.length === 1', positive(() => written.length === 1));
     const path = streamPath(`${consumer}/.rigger`);
-    await clock.advance(CLOCK_START + 1000);
+    await trace('clock.advance(+1000)', clock.advance(CLOCK_START + 1000));
     assert.equal(written.length, 2, 'the firing was written as it settled');
     // The report read the stream as it stood before the firing recorded its outcome.
     const lines = fs.readFileSync(path, 'utf8').trimEnd().split('\n');
@@ -5620,7 +5653,7 @@ test('L15: the run verb writes a report firing\'s hand-over as it settles, rende
     assert.equal(written[1], reportText({ ...deriveReport(snapshot), path }));
     assert.equal(ended(), false, 'the verb did not exit at the firing');
   } finally {
-    await stop();
+    await trace('stop', stop());
   }
 });
 
@@ -5665,25 +5698,23 @@ test('L16: one idle poll with admission open makes the forge calls the journal m
 
 // proves R-SCHED-28
 test('L14: a drain that reads admission closed writes each card that settled beside the closers, and a stop answers their status', async () => {
+  const trace = keptUpTrace('L14 closers beside settled');
   const clock = manualClock();
   const triggers = { hourly: { interval: 1000, anchor: new Date(CLOCK_START).toISOString(), catchUp: 'skip', job: 'report' } };
-  const { agent, consumer, written, running, stop } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, exit: 1 } } }, clock, triggers });
+  const { agent, consumer, written, running, stop, ended } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, exit: 1 } } }, clock, triggers });
   try {
-    await positive(() => agent.held(10));
+    await trace('positive: agent.held(10)', positive(() => agent.held(10)));
     seed(`${consumer}/.rigger`, 'owner-a1.json', closerText({ reason: 'owner paused claims' }));
     agent.release(10);
-    await positive(() => written.length === 1);
+    await trace('positive: written.length === 1', positive(() => written.length === 1));
     assert.match(written[0], /^rigger run: claimed #10 from board \d+; its maker exited 1/m, 'the card that settled is written at the drain');
     assert.match(written[0], /^rigger run: admission is closed by owner: owner paused claims/m, 'beside the closer');
-    await clock.advance(CLOCK_START + 1000);
+    await trace('clock.advance(+1000)', clock.advance(CLOCK_START + 1000));
     assert.ok(written.some((text) => text.startsWith('rigger report:')), 'a later report was written');
-    const answer = await stop();
+    const answer = await trace('stop', stop());
     assert.equal(answer.code, 1, 'the card that fell short of review decides the stopped status, whatever was written after it');
   } finally {
-    const ending = stop();
-    if (agent.held(10)) agent.release(10);
-    await ending.catch(() => {});
-    await running.catch(() => {});
+    await endHeldVerb({ agent, running, stop, ended }, trace);
   }
 });
 
@@ -5724,18 +5755,19 @@ test('L2: with no clock declared, a run that fails answers the merge base\'s fai
 
 // proves R-SCHED-28
 test('L14: at a drain the run verb writes each card that settled since the previous drain, and does not exit', BOUNDS[60_000], async () => {
+  const trace = keptUpTrace('L14 settled at drain');
   const clock = manualClock();
   const { written, running, stop } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { pr: true }, reviewer: { findings: true } } }, clock });
   const ended = settledOf(running);
   try {
-    await positive(() => written.length === 1, BOUNDS[60_000].timeout / 2);
+    await trace('positive: written.length === 1', positive(() => written.length === 1, BOUNDS[60_000].timeout / 2));
     const lines = written[0].split('\n');
     assert.match(lines[0], /^rigger run: claimed #10 from board \d+; its maker exited 0 and pull request #\d+ is open from rigger-10, so the card is in review/);
     assert.equal(lines[1], 'rigger run: card #10\'s judge `reviewer` exited 0');
-    await clock.advance(CLOCK_START + 1000);
+    await trace('clock.advance(+1000)', clock.advance(CLOCK_START + 1000));
     assert.equal(ended(), false, 'the verb did not exit at the drain');
   } finally {
-    const answer = await stop();
+    const answer = await trace('stop', stop());
     assert.deepEqual(answer, { text: '', code: 0 }, 'every card delivered, and nothing was left to answer');
   }
 });
@@ -5778,6 +5810,7 @@ const HAND_OVER_WAYS = [
 const NOTICE = /^rigger run: the notice for hold /gm;
 for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.json', closerText({ reason: 'owner paused claims' })], items = [], failingRead, notices = 0, poll = false } of HAND_OVER_WAYS) {
   test(`hand-over ways: ${way}: the verb writes each card that settled, each line beside it, and the status`, BOUNDS[60_000], async (t) => {
+    const trace = keptUpTrace(`hand-over ways: ${way}`);
     const clock = manualClock();
     const append = fs.appendFileSync;
     let refused = 0;
@@ -5797,20 +5830,20 @@ for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.jso
     syncBuiltinESMExports();
     try {
       if (held !== undefined) {
-        await positive(() => agent.held(10, held), BOUNDS[60_000].timeout / 3);
+        await trace('positive: agent.held(10, held)', positive(() => agent.held(10, held), BOUNDS[60_000].timeout / 3));
         seed(`${consumer}/.rigger`, ...closer);
         agent.release(10, held);
       }
-      await positive(() => written.length > 0, BOUNDS[60_000].timeout / 3);
+      await trace('positive: written.length > 0', positive(() => written.length > 0, BOUNDS[60_000].timeout / 3));
       if (poll) {
         // An idle poll after the hand-over hands over only what it read: under a closed
         // admission, its closers (L10), and nothing the previous hand-over already carried.
-        await clock.advance(CLOCK_START + 1000);
+        await trace('clock.advance(+1000)', clock.advance(CLOCK_START + 1000));
         assert.equal(written.length, 2, 'the idle poll under a closed admission named its closers');
         assert.match(written[1], /^rigger run: admission is closed by /m);
         assert.doesNotMatch(written[1], /claimed #10|no card was pullable|the notice for hold|refused/, 'the idle poll repeats nothing');
       }
-      const answer = await stop();
+      const answer = await trace('stop', stop());
       t.diagnostic(JSON.stringify({ written, answer }));
       assert.equal(refused, refuse === undefined ? 0 : 1, 'the refusal the row names applied, once');
       assert.equal(written.length, poll ? 2 : 1, 'one hand-over, written whole, and one more for the idle poll where the row has one');
@@ -5823,39 +5856,41 @@ for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.jso
     } finally {
       fs.appendFileSync = append;
       syncBuiltinESMExports();
-      await ended();
+      await trace('ended', ended());
     }
   });
 }
 
 test('hand-over ways: a card L2 refuses is written at the drain, and an idle poll that refuses it again hands nothing more over', BOUNDS[60_000], async () => {
+  const trace = keptUpTrace('hand-over ways: L2 refusal');
   const clock = manualClock();
   const { written, running, stop } = keptUpRunVerb({ items: [REFUSED_CARD], clock });
   try {
-    await positive(() => written.length === 1, BOUNDS[60_000].timeout / 4);
+    await trace('positive: written.length === 1', positive(() => written.length === 1, BOUNDS[60_000].timeout / 4));
     assert.match(written[0], /^rigger run: from board \d+, no card was pullable$/m);
     assert.equal(written[0].match(/#11\b/g)?.length, 1, 'the refusal is written once, at the drain');
-    for (const at of [1000, 2000, 3000]) await clock.advance(CLOCK_START + at);
+    for (const at of [1000, 2000, 3000]) await trace(`clock.advance(+${at})`, clock.advance(CLOCK_START + at));
     assert.equal(written.length, 1, 'the idle polls hand nothing over');
-    assert.deepEqual(await stop(), { text: '', code: 0 }, 'the stop repeats no refusal the drain already wrote');
+    assert.deepEqual(await trace('stop', stop()), { text: '', code: 0 }, 'the stop repeats no refusal the drain already wrote');
   } finally {
-    await stop();
-    await running.catch(() => {});
+    await trace('stop', stop());
+    await trace('running', running.catch(() => {}));
   }
 });
 
 test('hand-over ways: a refusal met at each of several pulls before the first hand-over is written once in it', BOUNDS[60_000], async (t) => {
+  const trace = keptUpTrace('hand-over ways: several pulls');
   const clock = manualClock();
   const { written, running, stop } = keptUpRunVerb({ items: [verbCard(10, 'Ready'), REFUSED_CARD], plan: DELIVERED, clock });
   try {
-    await positive(() => written.length === 1, BOUNDS[60_000].timeout / 4);
+    await trace('positive: written.length === 1', positive(() => written.length === 1, BOUNDS[60_000].timeout / 4));
     t.diagnostic(JSON.stringify(written));
     assert.match(written[0], IN_REVIEW, 'card #10 delivered, its slot released before the first hand-over');
     assert.equal(written[0].match(/#11\b/g)?.length, 1, 'the refusal is written once in the first hand-over');
-    assert.deepEqual(await stop(), { text: '', code: 0 });
+    assert.deepEqual(await trace('stop', stop()), { text: '', code: 0 });
   } finally {
-    await stop();
-    await running.catch(() => {});
+    await trace('stop', stop());
+    await trace('running', running.catch(() => {}));
   }
 });
 
