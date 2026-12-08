@@ -127,3 +127,21 @@ activity class, the Schedule reconcile and the trigger workflows in the release 
 the mechanism, because none stands without it. `D41` rule 6 states the ruling and defers the
 mechanism and the switch-over to #1638. The inventory gives each piece of the trigger path the
 fate "settled by #1638". The rows only the mechanism needs move to #1638's own rows file.
+
+## The eleventh round
+
+This round narrows rather than designs, being past the round cap.
+
+- Two restart cases go to #1602, which settles each with its restart proof. One is open claims
+  beyond the new invocation's concurrency, or beyond `once`'s one card. The other is a side effect
+  the card workflow scheduled but no worker started before the restart, which must be checked
+  against the board. `D41`'s deferred table names both, and until #1602 merges `R-SCHED-2`,
+  `R-STATE-1` and `once`'s contract bind them.
+- An outage restarts the bounds on cards Rigger holds no claim on. A claim already held keeps its
+  own deadlines, such as the merge's wait on unknown mergeability, as the pinned outage row scopes
+  it.
+- The credential check's three refusals are a list in boundary rule 4. The local Service's three
+  loopback hosts are a list in `D41` rule 9, which `ARCHITECTURE.md` refers to.
+- Boundary rule 2's table gains the PM's row for a request's Namespace and what authenticates it,
+  so `doctor`'s check, which sends the Namespace's name and the credentials, stays within the data
+  rule. The rule now covers every field of every request, as the pinned row does.

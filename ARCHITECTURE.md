@@ -97,10 +97,11 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
 
    L0's Temporal adapter, `src/substrate/temporal.mjs`, is the one module that reaches the Temporal
    Service. L3 reaches it, and so does `doctor`'s check of the Service, as `doctor` reaches the
-   forge's read side and `src/substrate/launchd.mjs`. That check only reads, and hands the Service
-   nothing but the Namespace's name from the config. The Service reads everything L3 hands it as
-   plain text, so L3 hands it only what this table admits. #1600 lands the requirement and the test
-   that proves it:
+   forge's read side and `src/substrate/launchd.mjs`. That check only reads, and its requests carry
+   only the Namespace's name and the request's credentials, which the table's last row admits. The
+   Service reads everything Rigger hands it as plain text, so every field of every request Rigger
+   makes of it holds only what this table admits. #1600 lands the requirement and the test that
+   proves it:
 
    | Where in the Service | What may go there |
    |---|---|
@@ -108,10 +109,11 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
    | Workflow ids, types, task queues, identities | Fixed literals, card numbers, trigger names from the config, Rigger's package version, and the hash of its bundled workflow code |
    | Search attributes | `RiggerStep` alone, holding an enum with a round number |
    | Failures | A type from a closed set, fixed wording with ids, and a log id, with no cause |
+   | A request's Namespace, and what authenticates the request | The Namespace's name, the server name and client certificate `temporal.tls` gives, and the API key `temporal.apiKeyEnv` names. These address and authenticate a request, and carry none of the owner's work |
 
    Everything else stays on the host, named by an id: forge text, diffs, prompts, transcripts,
-   agent output, another tool's error text, absolute paths, host names, user names and tokens.
-   Phase 1 therefore needs no codec (`D41`).
+   agent output, another tool's error text, absolute paths, host names, user names, and every token
+   but the API key the last row admits to authenticate. Phase 1 therefore needs no codec (`D41`).
 
    The gate script reaches only the read side. The gate's workflow, which is no layer, posts the
    gate's status. L4 gives the layers below it names, procedures and settings. If a layer needs to
@@ -143,9 +145,14 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
      live setting's re-read reads it again, as "Live settings" sets out, and hands on a fresh copy.
      The validator and every layer read only such a copy. L0's Temporal adapter is the module that
      reads the environment variable `temporal.apiKeyEnv` names, and the files `temporal.tls`
-     names, at a start. It is the entry point that checks them: it refuses the start, naming the
-     key, where the variable is unset or empty or a file cannot be read, before it connects. The config pin's text enters at the same entry point,
-     through the one parser "Extension points" names for it.
+     names, at a start. It is the entry point that checks them, before it connects. It refuses the
+     start, naming the key, where any of these holds:
+     - the variable is unset;
+     - the variable is empty;
+     - a file `temporal.tls` names cannot be read.
+
+     The config pin's text enters at the same entry point, through the one parser "Extension
+     points" names for it.
    - **The CLI.** Each verb, for its arguments and, for `verdict`, its standard input. Each module
      that reads the environment, for the variables it reads.
 
@@ -423,9 +430,8 @@ The declaration reaches each kind of Service as this table gives:
 | Temporal Cloud or a hosted Service, with client certificates | its address, and `tls: { certFile, keyFile }` |
 | A hosted Service behind a private certificate authority | its address, and `tls: { caFile }` with `serverName` where needed, beside client certificates, `apiKeyEnv`, or both, as it authenticates |
 
-A Service is **local** where the host part of `address` is `localhost`, an IPv4 address from
-127.0.0.0 to 127.255.255.255, or `::1` (`D41` rule 9). Only a local Service has a LaunchAgent on the host
-("Supervising `run`").
+A Service is **local** where the host part of `address` is one of the loopback hosts `D41` rule 9
+lists. Only a local Service has a LaunchAgent on the host ("Supervising `run`").
 
 The config pin is no part of that shape, because a key in the config cannot choose which config is
 read (`D38` rule 4). It is one file at the top level of the consumer's repository, beside
@@ -578,11 +584,20 @@ owns every one.
 - It has no execution timeout and no run timeout.
 
 After a restart, the engine describes `card-<n>` for each card a claim may still hold, as step 1 of
-"The release check" finds them, and awaits a running one as its claim. Where the restart interrupted
+"The release check" finds them, and awaits a running one as its claim, within the limits #1602
+settles. Where the restart interrupted
 a dispatch, the claim carries on and does that dispatch again. Where it interrupted `decide`, a write
 or the merge, that activity's one attempt times out, the claim ends with a typed failure, and the
 engine pulls the card again ("Redo on Temporal"). #1602 lands the requirement saying so. The engine
 never lists workflows to find a claim, because the Service's list lags behind its starts.
+
+#1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
+
+- open claims beyond the new invocation's concurrency, or beyond `once`'s one card;
+- a side effect the card workflow scheduled but no worker started before the restart, which must
+  be checked against the board before it runs.
+
+Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both cases.
 
 ### Activities
 
@@ -2505,7 +2520,9 @@ a worker loses the Service").
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
 up. It reads nothing from the board, claims no card and merges nothing. It records
 the refusal once per outage naming the address, and tries again at each poll. Each bound on how
-soon Rigger acts on a card starts again in full once the Service is reached. `once` claims nothing,
+soon Rigger acts on a card it holds no claim on starts again in full once the Service is reached. A
+claim already held when the outage began keeps its own deadlines, such as the merge's wait on a
+mergeability the forge reads as unknown (`R-SCHED-26`). `once` claims nothing,
 and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs on until
 the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker loses the
 Service"). The Service times it out once it returns, if the timeout has passed (#1599, #1602).
