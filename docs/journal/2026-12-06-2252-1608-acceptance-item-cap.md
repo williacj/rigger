@@ -12,8 +12,9 @@ It counts items with `acceptanceItems` from `src/workflow/form-check.mjs`, the e
 `R-CARD-12`, so the author's count and the engine's never disagree. The engine's admission check
 is unchanged, because `R-CARD-8` makes its two refusals the whole of it.
 
-The live instruction pool stood at 15,300 of 15,300 words at the merge base `05e2b41a`, and at
-15,280 at this card's head, both measured by `npm run budget:instructions`. The words came from
+The live instruction pool stood at 15,300 of 15,300 words at `05e2b41a`, where this card began,
+and at 15,288 at `dec1a544`, the `origin/main` this card's head merges. It is 15,268 at this
+card's head. All three are measured by `npm run budget:instructions`. The words came from
 the skill's "Before you file" checklist. Each question the diff removes from it is listed below
 with the sentence of the head's skill that states the same rule.
 
@@ -28,9 +29,9 @@ with the sentence of the head's skill that states the same rule.
   "For a test without `// proves`, record the infrastructure behaviour, checked registered
   product requirements and why none applies, and bounded guarded semantic discrimination under
   the `tdd` skill."
-- Renumbered, so the diff shows it removed: "22. Did you name bounded grant classes for
-  predictable existing test-line changes?" Under "Before you file", word for word as question
-  20: "Did you name bounded grant classes for predictable existing test-line changes?"
+- Renumbered, so the diff shows it removed: "22. Did you name each test fault class the card
+  fixes (`R-CARD-44`)?" Under "Before you file", word for word as question 20: "Did you name
+  each test fault class the card fixes (`R-CARD-44`)?"
 - Renumbered, so the diff shows its first line removed: question 23. Under "Before you file",
   word for word as question 21: "Where the repository defines them, before maker edits, did
   `npm run check:card` read the draft body, and `npm run preflight -- --body-file <body-file>`
