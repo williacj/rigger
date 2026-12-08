@@ -87,14 +87,15 @@ async function endpoint({ clientCertificate = false, certificate = 'loopback' } 
   const refusals = [];
   let secured = 0;
   const sockets = new Set();
-  const context = createSecureContext({ key: readFileSync(pki.file(`${issued}.key`)), cert: readFileSync(pki.file(`${issued}.pem`)) });
+  // The context a hello naming a server is answered with is the endpoint's own: its key and
+  // certificate, and the authority it checks a client's certificate against.
+  const credentials = { key: readFileSync(pki.file(`${issued}.key`)), cert: readFileSync(pki.file(`${issued}.pem`)), ca: [readFileSync(pki.file('ca.pem'))] };
+  const context = createSecureContext(credentials);
   const listener = tlsServer({
-    key: readFileSync(pki.file(`${issued}.key`)),
-    cert: readFileSync(pki.file(`${issued}.pem`)),
+    ...credentials,
     // Each ClientHello naming a server reaches here before the endpoint answers it, so a hello is
     // a handshake the client began with this endpoint.
     SNICallback: (name, answer) => { hellos.push(name); answer(null, context); },
-    ca: [readFileSync(pki.file('ca.pem'))],
     requestCert: clientCertificate,
     rejectUnauthorized: clientCertificate,
     ALPNProtocols: ['h2'],
