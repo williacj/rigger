@@ -59,6 +59,10 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-SCHED-43 | While a declared clock trigger keeps `rigger run` up, that run skips each card it has set aside, and never claims a skipped card. A run sets a card aside when, having claimed it, it leaves it out of its later pulls. The skip ends when a read of the board that Rigger begins after setting the card aside finds the card in a column other than the one Rigger last knew it in. That column is the one Rigger read when it claimed the card, as changed by each of the run's own column changes of it that the board accepted. A read begun after setting the card aside that finds it in Ready ends the skip where the column Rigger last knew it in is another. A column change undone before Rigger next reads the board can go unseen, and the card then stays skipped. |  | 2026-11-28 | R-SCHED-63 |
 | R-GATE-16 | Every run of `rigger setup-gate` names, in its output, the two steps it leaves to the owner: creating the gate App, and installing it on the repository. | | 2026-12-03 | R-GATE-55 |
 | R-GATE-17 | Every run of `rigger setup-gate` says, in its output, that it cannot tell whether the App id it was given names an App installed on the repository. | | 2026-12-03 | R-GATE-56 |
+| R-GATE-10 | `rigger setup-gate`, given the gate App's id and the file holding its private key, makes these settings hold on the repository the config names, and changes no other setting. What it does in each state it meets is in `### R-GATE-10 — The states setup-gate meets`: |  | 2026-12-08 | R-GATE-70 |
+| R-GATE-27 | However many times `rigger setup-gate` has run on a repository, the repository holds at most one ruleset and at most one Actions event policy that `rigger setup-gate` wrote. |  | 2026-12-08 | R-GATE-74 |
+| R-GATE-38 | `rigger setup-gate` asks the owner once to confirm the gate App's creation in the browser, and creates the App only after that confirmation, in a run for which all of these hold. Its states are in `### R-GATE-38 — Creating the gate App`: |  | 2026-12-08 | R-GATE-73 |
+| R-GATE-51 | A run of `rigger setup-gate` that `R-GATE-22`, `R-GATE-23`, `R-GATE-29` or `R-GATE-36` has write no setting opens no browser, asks the owner for no confirmation, and creates no App. |  | 2026-12-08 | R-GATE-72 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 
@@ -311,3 +315,77 @@ Each row is a card the forge holds a pull request for, from its line of work, cl
 | exits successfully | a read of the card's pull requests that fails | in: stays in coding; Rigger names the card and the read |
 | exits unsuccessfully, or never starts | nothing | out: the forge is not read, and the card stays in coding |
 | starts the card's work from the beginning | any | out: `R-WORK-18` alone governs it |
+
+### R-GATE-10 — The states setup-gate meets
+
+"Its settings" are the ones `R-GATE-10` names for the repository's visibility. The gate's workflow is the one `rigger init` forks, at the path it forks it to. Whether the gate App is installed is a fact neither `rigger setup-gate` nor `rigger doctor` can read (#659). Each row whose outcome exits 0, with the gate's workflow on the default branch and the App installed, is one where `R-GATE-18` holds.
+
+| State | What `rigger setup-gate` does | Governing rows | Scope |
+|---|---|---|---|
+| every setting absent, the gate's workflow on the default branch, the App installed | makes its settings hold and exits 0 | `R-GATE-10`, `R-GATE-18`, `R-GATE-24` | in |
+| the gate's workflow not on the default branch | writes no setting, names why, and exits non-zero | `R-GATE-19`, `R-GATE-36` | in |
+| any read the forge refuses, of the workflow, the default branch, the visibility, a ruleset, branch protection, an Actions event policy, or a setting the verb writes | writes no setting, names the refused read, and exits non-zero | `R-GATE-36` | in |
+| a setting already holding what the run makes hold | leaves it holding that, with no second ruleset or event policy of its own | `R-GATE-10`, `R-GATE-27` | in |
+| `gate` present with `can_admins_bypass` true | leaves `gate` as `R-GATE-11` names it | `R-GATE-11` | in |
+| `gate` present with a deployment-branch policy admitting protected branches, every branch, another branch, a tag, or more than one branch | leaves `gate`'s policy as `R-GATE-37` names it | `R-GATE-37` | in |
+| `GATE_APP_ID` present, holding another value | leaves it holding the App id given | `R-GATE-12` | in |
+| `GATE_APP_PRIVATE_KEY` already present, its value unreadable | leaves it holding the key file's content | `R-GATE-13` | in |
+| a ruleset `rigger setup-gate` wrote in an earlier run, not active, or requiring "rigger/gate" pinned to another App | leaves that ruleset active and pinned to the App id given, and writes no second one | `R-GATE-14`, `R-GATE-27` | in |
+| an Actions event policy `rigger setup-gate` wrote in an earlier run, no longer as `R-GATE-15` names it | leaves that policy as `R-GATE-15` names it, and writes no second one | `R-GATE-15`, `R-GATE-27` | in |
+| a ruleset or branch protection `rigger setup-gate` did not write, holding a conflict `### R-GATE-29 — Conflicts with the gate` names | writes no setting, leaves it unchanged, names the rule, and exits non-zero | `R-GATE-28`, `R-GATE-29`, `R-GATE-34` | in |
+| a ruleset or branch protection `rigger setup-gate` did not write, requiring "rigger/gate" and holding no such conflict | leaves it unchanged and makes its settings hold | `R-GATE-10`, `R-GATE-28` | in |
+| an Actions event policy `rigger setup-gate` did not write, holding a conflict `### R-GATE-29 — Conflicts with the gate` names | writes no setting, leaves the policy unchanged, names it, and exits non-zero | `R-GATE-28`, `R-GATE-29`, `R-GATE-35` | in |
+| an Actions event policy `rigger setup-gate` did not write, holding no such conflict | leaves it unchanged and makes its settings hold | `R-GATE-10`, `R-GATE-28` | in |
+| a private repository on a plan without rulesets or environments, the forge refusing a read with 403 | writes no setting, names the refused read, and exits non-zero | `R-GATE-36` | in |
+| a private repository on a plan without rulesets or environments, the forge refusing a write with 403 | writes each setting the forge accepts, names each it refused with the forge's reason, writes no ruleset requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-26` | in |
+| a private repository | writes no Actions event policy, finds no conflict in one, and exits 0 where its other settings hold | `R-GATE-15`, `R-GATE-24`, `R-GATE-35` | in |
+| a public repository owned by an organization whose own policy covers the gate's workflow | writes the repository's own Actions event policy all the same | `R-GATE-15` | in |
+| `rigger.config.mjs` absent, or one Rigger cannot read or refuses | refused: writes no setting, names the config and why, and exits non-zero | `R-GATE-23` | in |
+| the key file named absent or unreadable | refused: writes no setting, names the file and why, and exits non-zero | `R-GATE-23` | in |
+| the App id given not decimal digits | refused: writes no setting, names the App id and why, and exits non-zero | `R-GATE-23` | in |
+| the App id given naming no App installed on the repository | makes its settings hold as for an installed App, and says it cannot tell whether the App is installed; `R-GATE-33` does not hold, so `R-GATE-18` does not apply | `R-GATE-56` | in |
+| a token whose reads the forge refuses | writes no setting, names the refused read, and exits non-zero | `R-GATE-36` | in |
+| a token that can read the repository's settings and cannot write them | writes each setting the forge accepts, names each it refused with the forge's reason, writes no ruleset requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-26` | in |
+| a run that ended partway, through a refused write or a fault | a later run makes its settings hold again, as a run in the state the repository then holds, with no second ruleset or event policy of its own | `R-GATE-26`, `R-GATE-27` | in |
+| a run by a process descended from a dispatch | writes no setting, names why, and exits non-zero | `R-GATE-22` | in |
+| anything `rigger doctor`'s gate line reads, changed after a run that exited 0 | — | — | out: `R-GATE-31` does not hold; a later run makes the settings hold for the repository as it then stands |
+| a read `rigger doctor` makes that the forge refuses | — | — | out: the line names the refused read, which is no setting `rigger setup-gate` makes hold |
+| two runs at once on one repository | — | — | out: one owner runs it by hand |
+| `internal` visibility | — | — | out: GitHub offers it only to enterprise organizations |
+
+### R-GATE-38 — Creating the gate App
+
+Each row is a run given no App id, except where it says otherwise. "Its settings" are the ones `R-GATE-10` names for the repository's visibility, read as `R-GATE-65` has them. A run exits where it reports its own status. It ends where a fault or a signal stops it, and then prints nothing further.
+
+The first two rows hold where the forge and GitHub accept every read, write and creation the run makes. Where any later row applies, it decides the outcome over those two.
+
+In a run that creates the App, no rule already present names that App's id. So every rule `### R-GATE-29 — Conflicts with the gate` reads as pinned to an integration is pinned to another one. What exists on GitHub before and after an App's creation is measured in the spike report `docs/spikes/app-manifest-flow-on-loopback.md`, under "Answers to #1581's three gaps".
+
+| State | What `rigger setup-gate` does | Governing rows | Scope |
+|---|---|---|---|
+| the repository owned by the user who confirms in the browser | creates the App owned by that user, makes its settings hold, names where to install the App on that repository alone, and exits 0 | `R-GATE-38`, `R-GATE-69`, `R-GATE-39`, `R-GATE-48`, `R-GATE-24` | in |
+| the repository owned by an organization, and the user confirming may create Apps for it | creates the App owned by that organization, makes its settings hold, names where to install the App on that repository alone, and exits 0 | `R-GATE-38`, `R-GATE-69`, `R-GATE-39`, `R-GATE-48`, `R-GATE-24` | in |
+| the App created under an account other than the one owning the repository | names the App and where its owner deletes it, writes no setting, names both accounts, says the App remains and that a later run does not keep it, gives no installation page, and exits non-zero | `R-GATE-39`, `R-GATE-46`, `R-GATE-47`, `R-GATE-48` | in |
+| `gate` holding `GATE_APP_PRIVATE_KEY`, and `GATE_APP_ID` as decimal digits | opens no browser and creates no App. It keeps the App `GATE_APP_ID` names, does what a run given that App id does with `GATE_APP_PRIVATE_KEY` left unchanged, names that App id, and says it cannot tell whether that App is installed | `R-GATE-52`, `R-GATE-58`, `R-GATE-59`, `R-GATE-60` | in |
+| `gate` holding one of `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` alone, or `GATE_APP_ID` not as decimal digits | creates an App as where `gate` holds neither | `R-GATE-38`, `R-GATE-52` | in |
+| an App id given | opens no browser and creates no App; `### R-GATE-10 — The states setup-gate meets` holds what it does | `R-GATE-10`, `R-GATE-55`, `R-GATE-56` | in |
+| no confirmation returned: the owner closes the browser or declines; an organization member who may not create Apps; a name already taken, which the owner edits on GitHub's page before confirming | waits at most one hour from asking, then writes no setting, says no confirmation arrived, and exits non-zero. No App exists on GitHub | `R-GATE-49` | in |
+| a confirmation arriving after the run stopped waiting at `R-GATE-49`'s hour | the run has already exited as in the row above, having written no setting and created no App. Nothing Rigger does afterwards creates an App from that confirmation | `R-GATE-49` | in |
+| GitHub refusing to create the App from the run's confirmation | writes no setting, names GitHub's reason, and exits non-zero | `R-GATE-49` | in |
+| a confirmation that does not answer this run's request | creates no App from it, writes no setting, names it as refused, and goes on waiting for its own. Where the run then ends or its hour passes, `gate` is as the run found it | `R-GATE-49`, `R-GATE-50` | in |
+| the run ending after the owner confirms and before it requests the App's creation from GitHub | no App exists on GitHub, and `gate` is as the run found it. A later run asks for a new confirmation | `R-GATE-38`, `R-GATE-46` | in |
+| the run ending after it requests the App's creation and before its output names an App, GitHub finishing that creation after the run has stopped | the App exists on GitHub, no output names it, and `gate` is as the run found it. A later run asks for a new confirmation and creates another App. No run can name the earlier App, since none kept a record of it, so the owner deletes it from the account's GitHub Apps | `R-GATE-46`, `R-GATE-53` | in |
+| the run ending after GitHub creates the App and before its output names it, whether or not the run received GitHub's answer | as in the row above: the App exists on GitHub, no output names it, `gate` is as the run found it, and the owner deletes it from the account's GitHub Apps | `R-GATE-46`, `R-GATE-53` | in |
+| the run ending after it names the App and before `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` both name it | its output has named the App and where its owner deletes it. `gate` holds no pair of credentials naming two Apps. A later run creates another App | `R-GATE-46`, `R-GATE-52`, `R-GATE-53` | in |
+| the forge refusing a write of `GATE_APP_ID` or `GATE_APP_PRIVATE_KEY` for the App the run created | `gate` holds no pair of credentials naming two Apps. The run names the refused setting and the forge's reason, says the App remains and that a later run does not keep it, gives no installation page, and exits non-zero | `R-GATE-26`, `R-GATE-47`, `R-GATE-48`, `R-GATE-53` | in |
+| `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` both naming the created App, and a later write refused | names the refused setting and the forge's reason, names where to install the App, says the App remains and that a later run keeps it, and exits non-zero | `R-GATE-26`, `R-GATE-47`, `R-GATE-48`, `R-GATE-60` | in |
+| `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` both naming the created App, and the run ending before its other settings hold | a later run keeps that App and makes its other settings hold | `R-GATE-53`, `R-GATE-60` | in |
+| the App created and its settings holding, and the owner not installing it | exits 0, having named where to install it; `R-GATE-64` does not hold, so `R-GATE-54` does not apply | `R-GATE-24`, `R-GATE-48`, `R-GATE-54` | in |
+| the App installed on repositories beyond the one the config names | reports nothing of it: the owner installs after the run, which told them to choose that repository alone | `R-GATE-48` | in |
+| no browser can be opened on the host, as over SSH | says so, names the address where the owner confirms, and names the run given an App id and key file as the other route | `R-GATE-57` | in |
+| a run by a process descended from a dispatch | writes no setting, opens no browser, asks for no confirmation, creates no App, names why, and exits non-zero | `R-GATE-22`, `R-GATE-51` | in |
+| a refused input, a conflict, or a refused read, as `### R-GATE-10 — The states setup-gate meets` and `### R-GATE-29 — Conflicts with the gate` name them | writes no setting, opens no browser, asks for no confirmation, creates no App, names why, and exits non-zero | `R-GATE-23`, `R-GATE-29`, `R-GATE-36`, `R-GATE-51` | in |
+| any secret the flow carries: the confirmation's code, the private key, the webhook secret, the client secret | writes no part of any to its standard output or error, or to any file under the repository or Rigger's state directory; writes the private key nowhere but `GATE_APP_PRIVATE_KEY` | `R-GATE-44`, `R-GATE-45` | in |
+| `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` naming two different Apps, written by a run given an App id or by hand | — | — | out: no run can read a secret's value, so none can tell the pair apart |
+| a setting changing while the run waits for the owner's confirmation | — | — | out: one owner runs it by hand, as for two runs at once |
+| a public App, or one shared across repositories | — | — | out: the App is the gate of one repository (`R-GATE-41`) |
