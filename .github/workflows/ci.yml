@@ -73,7 +73,7 @@ env:
          (row.status === 'M' && row.oldMode === '100644' && row.newMode === '100644'))));
       if (pr.baseRef === 'main' && !pr.draft && ownerRequest && f.label === 'ci:full') return { mode: 'BROAD_EXECUTED', demoNeeded: !irrelevantDemo, sourceValid: true };
 
-      return { mode: pr.baseRef !== 'main' || journal ? 'FAST_ELIGIBLE' : 'BROAD_DEFERRED', demoNeeded: ownerRequest && f.label === 'ci:demo', sourceValid: true };
+      return { mode: 'FAST_ELIGIBLE', demoNeeded: ownerRequest && f.label === 'ci:demo', sourceValid: true };
     }
     export async function requestJson(path, { send = fetch, token = process.env.GH_TOKEN, base = process.env.GITHUB_API_URL ?? 'https://api.github.com' } = {}) {
       const url = new URL(path, base);
@@ -163,9 +163,12 @@ env:
       const results = proof.results ?? {};
       if (results.plan !== 'success' || results.fast !== 'success') return false;
       if (f.event === 'pull_request' && results.cancel_superseded !== 'success') return false;
-      if (!['FAST_ELIGIBLE', 'MAIN_SMOKE', 'BROAD_EXECUTED', 'BROAD_DEFERRED'].includes(fresh.mode)) return false;
-      const required = fresh.mode === 'BROAD_EXECUTED' ? 'success' : 'skipped';
-      return results.full_ordinary === required && results.full_host === required && results.demo === (fresh.demoNeeded ? 'success' : 'skipped');
+      if (!['FAST_ELIGIBLE', 'MAIN_SMOKE', 'BROAD_EXECUTED'].includes(fresh.mode)) return false;
+      // D42 rule 1: a pull request into main requires no slower tier, so one the owner's label ran may conclude as it will.
+      const optional = f.event === 'pull_request' && f.pr.baseRef === 'main';
+      const tier = (result, planned) => !planned ? result === 'skipped' : optional ? ['success', 'failure', 'cancelled', 'skipped'].includes(result) : result === 'success';
+      const full = fresh.mode === 'BROAD_EXECUTED';
+      return tier(results.full_ordinary, full) && tier(results.full_host, full) && tier(results.demo, fresh.demoNeeded);
     }
     export function runPolicy({ action, facts, proof = {}, worker, macosRunner, changes } = {}) {
       const fresh = policy(facts);
@@ -971,7 +974,7 @@ jobs:
           CI_CANCEL_ACTION: run
           CI_EXPECTED_SOURCE: ${{ needs.plan.outputs.snapshot }}
   check:
-    name: ${{ ((needs.plan.result == 'success' && needs.plan.outputs.mode == 'BROAD_DEFERRED') || (github.event_name == 'pull_request' && github.base_ref != 'main')) && 'broad deferred (26)' || 'check (26)' }}
+    name: ${{ (github.event_name == 'pull_request' && github.base_ref != 'main') && 'broad deferred (26)' || 'check (26)' }}
     needs: [plan, fast, full_ordinary, full_host, demo, cancel_superseded]
     if: ${{ always() && !(needs.plan.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.plan.outputs.mode == 'MAIN_FULL') }}
     runs-on: ubuntu-latest

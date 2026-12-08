@@ -73,14 +73,14 @@ test('recorded CI Table A changed head refuses old proof with main moved or unmo
 
 test('recorded CI Table A nonowner full label runs no full worker', async () => {
   const { facts, proof } = ciFullFixture(); facts.sender = 'contributor';
-  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'BROAD_DEFERRED');
+  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'FAST_ELIGIBLE');
   for (const worker of ['full_ordinary', 'full_host']) {
     assert.equal((await evaluateCiPolicy('runPolicy', { action: 'worker', facts, proof, worker })).ok, false, worker);
   }
 });
 
-test('recorded CI Table A draft closed and nonmain remain classified as at base', async () => {
-  for (const [change, mode] of [['draft', 'BROAD_DEFERRED'], ['closed', 'INVALID'], ['nonmain', 'FAST_ELIGIBLE']]) {
+test('recorded CI Table A draft, closed and nonmain pull requests with the owner\'s ci:full run no full worker', async () => {
+  for (const [change, mode] of [['draft', 'FAST_ELIGIBLE'], ['closed', 'INVALID'], ['nonmain', 'FAST_ELIGIBLE']]) {
     const { facts, proof } = ciFullFixture();
     if (change === 'draft') facts.pr.draft = facts.live.draft = true;
     if (change === 'closed') facts.pr.state = facts.live.state = 'closed';
@@ -96,8 +96,8 @@ test('recorded CI nonmain policy retains the original recorded versus current ba
   assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'INVALID', 'updated nonmain PR base remains refused');
 });
 
-test('recorded CI Table A label removal and another-label events remain deferred, and the policy refuses unlabeled', async () => {
-  for (const [change, mode] of [['removed', 'BROAD_DEFERRED'], ['unlabeled', 'INVALID'], ['other-label', 'BROAD_DEFERRED']]) {
+test('recorded CI Table A label removal and another-label events plan fast only, and the policy refuses unlabeled', async () => {
+  for (const [change, mode] of [['removed', 'FAST_ELIGIBLE'], ['unlabeled', 'INVALID'], ['other-label', 'FAST_ELIGIBLE']]) {
     const { facts, proof } = ciFullFixture();
     if (change === 'removed') facts.live.labels = [];
     if (change === 'unlabeled') facts.action = 'unlabeled';
@@ -164,8 +164,8 @@ function aggregateDisplayName(needs) {
   return new Function('needs', 'github', 'return (' + job.name.slice(3, -2).trim() + ')')(context, needs.github ?? { event_name: 'pull_request', base_ref: 'main' });
 }
 
-test('successful deferred plan uses a nonrequired aggregate display name', () => {
-  assert.equal(aggregateDisplayName({ plan: { result: 'success', outputs: { mode: 'BROAD_DEFERRED' } } }), 'broad deferred (26)');
+test('a successful plan for a pull request into main takes the required aggregate name, whatever mode it answers', () => {
+  assert.equal(aggregateDisplayName({ plan: { result: 'success', outputs: { mode: 'BROAD_DEFERRED' } } }), 'check (26)');
 });
 
 test('canonical nondeferred or unsuccessful plans retain the exact required aggregate name', () => {
@@ -186,18 +186,18 @@ test('canonical nondeferred or unsuccessful plans retain the exact required aggr
   ]) assert.equal(aggregateDisplayName(needs), 'check (26)', JSON.stringify(needs));
 });
 
-test('deferred naming verifies at its own name and later source invalidation supplies no proof', async () => {
+test('a code pull request into main verifies at the required name and later source invalidation supplies no proof', async () => {
   const facts = ciFacts(); facts.changes[0].path = 'src/workflow/action.mjs';
-  const proof = ciProof('BROAD_DEFERRED');
-  const planned = { plan: { result: 'success', outputs: { mode: 'BROAD_DEFERRED' } } };
+  const proof = ciProof('FAST_ELIGIBLE');
+  const planned = { plan: { result: 'success', outputs: { mode: 'FAST_ELIGIBLE' } } };
   const verified = await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof });
   assert.equal(verified.ok, true);
   assert.deepEqual(verified.source, proof.source);
-  assert.equal(aggregateDisplayName(planned), 'broad deferred (26)');
+  assert.equal(aggregateDisplayName(planned), 'check (26)');
   facts.live.head = 'e'.repeat(40);
   const invalidated = await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof });
   assert.equal(invalidated.ok, false);
-  assert.equal(aggregateDisplayName(planned), 'broad deferred (26)', 'a selected name does not change after planning');
+  assert.equal(aggregateDisplayName(planned), 'check (26)', 'a selected name does not change after planning');
   const eligible = ciFullFixture(); eligible.facts.live.head = 'e'.repeat(40);
   assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', ...eligible })).ok, false);
   assert.equal(aggregateDisplayName({ plan: { result: 'success', outputs: { mode: 'BROAD_EXECUTED' } } }), 'check (26)');
@@ -380,7 +380,7 @@ test('a real nonjournal candidate never inherits journal-only base classificatio
   const fixture = forwardCollectorFixture();
   fixture.git[JSON.stringify(['diff', '--raw', '-z', '--no-renames', 'e'.repeat(40), 'a'.repeat(40)])] = Buffer.from(':000000 100644 0000000 1234567 A\0src/candidate.mjs\0').toString('base64');
   const { answer } = await evaluateCiPolicy('collect', fixture);
-  assert.equal((await evaluateCiPolicy('policy', answer)).mode, 'BROAD_DEFERRED');
+  assert.equal((await evaluateCiPolicy('policy', answer)).mode, 'FAST_ELIGIBLE');
   assert.deepEqual(answer.changes, [{ oldMode: '000000', newMode: '100644', status: 'A', path: 'src/candidate.mjs' }]);
 });
 
@@ -426,7 +426,7 @@ test('inline CI worker admits exactly major 26 and restores the fixture Node ver
   assert.deepEqual(Object.getOwnPropertyDescriptor(process.versions, 'node'), original, 'restored after the inline policy throws');
 });
 
-/** A main-targeting code pull request: `policy` defers it unless a fresh owner event requests more. */
+/** A main-targeting code pull request: `policy` plans it fast only unless a fresh owner event requests more. */
 function deferredFacts(change = () => {}) {
   const facts = ciFacts(); facts.changes[0].path = 'src/workflow/action.mjs'; change(facts); return facts;
 }
@@ -451,7 +451,7 @@ async function requiredCheckAt(runs) {
 
 const gateRefusals = (checks) => gateAnswer({ comments: [], card: 1, pull: 2, head: 'd'.repeat(40), digest: 'e'.repeat(12), count: 1, judges: [], checks }).refusals.filter(({ check }) => check !== undefined);
 
-test('Table A A1, A7, A8 and A9: a deferred run with its tiers skipped verifies, under the name no rule requires', async () => {
+test('Table A A1, A7, A8 and A9: a code run with its slower tiers skipped verifies, under the required name', async () => {
   for (const [name, change] of [
     ['A1 synchronize', () => {}],
     ['A7 another account adds ci:full', (facts) => { Object.assign(facts, { action: 'labeled', label: 'ci:full' }); facts.live.labels = ['ci:full']; }],
@@ -460,53 +460,53 @@ test('Table A A1, A7, A8 and A9: a deferred run with its tiers skipped verifies,
     ['A9 another label added', (facts) => { Object.assign(facts, { action: 'labeled', sender: 'williacj', label: 'unrelated' }); facts.live.labels = ['unrelated']; }],
     ['A9 reopened', (facts) => { facts.action = 'reopened'; }],
   ]) {
-    const facts = deferredFacts(change), proof = ciProof('BROAD_DEFERRED');
-    assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'BROAD_DEFERRED', name);
+    const facts = deferredFacts(change), proof = ciProof('FAST_ELIGIBLE');
+    assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'FAST_ELIGIBLE', name);
     assert.equal(await evaluateCiPolicy('guard', facts, proof), true, name);
-    const run = await aggregateCheckRun(1, plannedAs('BROAD_DEFERRED'), facts, proof);
-    assert.deepEqual([run.name, run.conclusion], ['broad deferred (26)', 'success'], name);
+    const run = await aggregateCheckRun(1, plannedAs('FAST_ELIGIBLE'), facts, proof);
+    assert.deepEqual([run.name, run.conclusion], ['check (26)', 'success'], name);
     assert.deepEqual([...new Set(Object.values(proof.results))].sort(), ['skipped', 'success'], name + ': no job of the run fails');
   }
 });
 
-test('Table A A3: a green deferred run leaves check (26) absent at its head, and the engine\'s gate refuses absent', async () => {
-  const facts = deferredFacts(), proof = ciProof('BROAD_DEFERRED');
-  const run = await aggregateCheckRun(1, plannedAs('BROAD_DEFERRED'), facts, proof);
+test('Table A A3: a green code run puts a passed check (26) at its head, and the engine\'s gate refuses nothing', async () => {
+  const facts = deferredFacts(), proof = ciProof('FAST_ELIGIBLE');
+  const run = await aggregateCheckRun(1, plannedAs('FAST_ELIGIBLE'), facts, proof);
   assert.equal(run.conclusion, 'success');
   const states = await requiredCheckAt([run]);
-  assert.deepEqual(states, { 'check (26)': { state: 'absent', creator: null } });
-  assert.deepEqual(gateRefusals(states), [{ check: 'check (26)', reason: 'absent' }]);
+  assert.deepEqual(states, { 'check (26)': { state: 'passed', creator: null } });
+  assert.deepEqual(gateRefusals(states), []);
 });
 
-test('Table A A11: a deferred run with an owner ci:demo request verifies only with demo success', async () => {
+test('Table A A11: a code run with an owner ci:demo request verifies whatever demo concludes', async () => {
   const facts = deferredFacts((held) => { Object.assign(held, { action: 'labeled', sender: 'williacj', label: 'ci:demo' }); held.live.labels = ['ci:demo']; });
-  assert.deepEqual(await evaluateCiPolicy('policy', facts), { mode: 'BROAD_DEFERRED', demoNeeded: true, sourceValid: true });
-  const proof = ciProof('BROAD_DEFERRED'); proof.demoNeeded = true;
+  assert.deepEqual(await evaluateCiPolicy('policy', facts), { mode: 'FAST_ELIGIBLE', demoNeeded: true, sourceValid: true });
+  const proof = ciProof('FAST_ELIGIBLE'); proof.demoNeeded = true;
   proof.results.demo = 'success';
   assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof })).ok, true, 'demo success');
   for (const demo of ['failure', 'cancelled', 'skipped']) {
     proof.results.demo = demo;
-    assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof })).ok, false, demo);
+    assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof })).ok, true, demo);
   }
 });
 
-test('Table A A12: a deferred run verifies only with both full tiers skipped', async () => {
+test('Table A A12: a code run without the owner\'s ci:full verifies only with both full tiers skipped', async () => {
   const facts = deferredFacts();
-  assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof: ciProof('BROAD_DEFERRED') })).ok, true, 'both skipped');
+  assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof: ciProof('FAST_ELIGIBLE') })).ok, true, 'both skipped');
   for (const tier of ['full_ordinary', 'full_host']) for (const result of ['success', 'failure', 'cancelled']) {
-    const proof = ciProof('BROAD_DEFERRED'); proof.results[tier] = result;
+    const proof = ciProof('FAST_ELIGIBLE'); proof.results[tier] = result;
     assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof })).ok, false, tier + ':' + result);
   }
 });
 
-test('Table A A2: a deferred run whose fast tier did not succeed fails with a reason that names no missing proof', async () => {
+test('Table A A2: a code run whose fast tier did not succeed fails with a reason that names no missing proof', async () => {
   const facts = deferredFacts();
   for (const fast of ['failure', 'cancelled', 'skipped']) {
-    const proof = ciProof('BROAD_DEFERRED'); proof.results.fast = fast;
+    const proof = ciProof('FAST_ELIGIBLE'); proof.results.fast = fast;
     const answer = await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof });
     assert.equal(answer.ok, false, fast);
     assert.equal(answer.reason, 'current source or required tier result did not verify', fast);
-    assert.equal((await aggregateCheckRun(1, plannedAs('BROAD_DEFERRED'), facts, proof)).name, 'broad deferred (26)', fast);
+    assert.equal((await aggregateCheckRun(1, plannedAs('FAST_ELIGIBLE'), facts, proof)).name, 'check (26)', fast);
   }
 });
 
@@ -590,51 +590,51 @@ test('Table A A4: the owner\'s ci:full labeled event with every tier passing put
   assert.equal((await requiredCheckAt([run]))['check (26)'].state, 'passed');
 });
 
-test('Table A A5: a push after a green check (26) leaves the new head deferred and blocked', async () => {
+test('Table A A5: a push after a green check (26) puts a passed check (26) at the new head from its fast run', async () => {
   const prior = await fullRunAt(1);
   assert.equal((await requiredCheckAt([prior]))['check (26)'].state, 'passed', 'the earlier head');
-  const facts = pushedHead(deferredFacts()), proof = ciProof('BROAD_DEFERRED'); proof.source.head = proof.source.parents[1] = 'e'.repeat(40);
-  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'BROAD_DEFERRED');
-  const states = await requiredCheckAt([await aggregateCheckRun(2, plannedAs('BROAD_DEFERRED'), facts, proof)]);
-  assert.deepEqual(gateRefusals(states), [{ check: 'check (26)', reason: 'absent' }]);
+  const facts = pushedHead(deferredFacts()), proof = ciProof('FAST_ELIGIBLE'); proof.source.head = proof.source.parents[1] = 'e'.repeat(40);
+  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'FAST_ELIGIBLE');
+  const states = await requiredCheckAt([await aggregateCheckRun(2, plannedAs('FAST_ELIGIBLE'), facts, proof)]);
+  assert.deepEqual(gateRefusals(states), []);
 });
 
-test('Table A A6: a push with ci:full already on the pull request is deferred and runs no full tier', async () => {
+test('Table A A6: a push with ci:full already on the pull request plans fast only and runs no full tier', async () => {
   const { facts, proof } = ciFullFixture(); pushedHead(facts); proof.source.head = proof.source.parents[1] = 'e'.repeat(40);
-  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'BROAD_DEFERRED');
-  proof.mode = 'BROAD_DEFERRED';
+  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'FAST_ELIGIBLE');
+  proof.mode = 'FAST_ELIGIBLE';
   for (const worker of ['full_ordinary', 'full_host']) assert.equal((await evaluateCiPolicy('runPolicy', { action: 'worker', facts, proof, worker })).ok, false, worker);
 });
 
-test('Table A A7: ci:full added by any account but the owner\'s is deferred', async () => {
+test('Table A A7: ci:full added by any account but the owner\'s plans fast only', async () => {
   const { facts } = ciFullFixture(); facts.sender = 'rigger-bot';
-  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'BROAD_DEFERRED');
+  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'FAST_ELIGIBLE');
 });
 
-test('Table A A8: a draft code pull request is deferred with or without the owner\'s ci:full', async () => {
+test('Table A A8: a draft code pull request plans fast only with or without the owner\'s ci:full', async () => {
   for (const labeled of [true, false]) {
     const facts = labeled ? ciFullFixture().facts : deferredFacts();
     facts.pr.draft = facts.live.draft = true;
-    assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'BROAD_DEFERRED', String(labeled));
+    assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'FAST_ELIGIBLE', String(labeled));
   }
 });
 
-test('Table A A9: a green check (26) stays green through a deferred run at its head from another label or a reopen', async () => {
+test('Table A A9: a green check (26) stays green through a later fast run at its head from another label or a reopen', async () => {
   const prior = await fullRunAt(1);
   for (const [name, change] of [['labeled unrelated', (facts) => { Object.assign(facts, { action: 'labeled', sender: 'williacj', label: 'unrelated' }); facts.live.labels = ['unrelated']; }], ['reopened', (facts) => { facts.action = 'reopened'; }]]) {
-    const facts = deferredFacts(change), proof = ciProof('BROAD_DEFERRED');
-    const later = await aggregateCheckRun(2, plannedAs('BROAD_DEFERRED'), facts, proof);
-    assert.equal(later.name, 'broad deferred (26)', name);
+    const facts = deferredFacts(change), proof = ciProof('FAST_ELIGIBLE');
+    const later = await aggregateCheckRun(2, plannedAs('FAST_ELIGIBLE'), facts, proof);
+    assert.equal(later.name, 'check (26)', name);
     assert.equal((await requiredCheckAt([prior, later]))['check (26)'].state, 'passed', name);
   }
 });
 
-test('Table A A10: a failed check (26) stays failed through a deferred run at its head, so the merge stays blocked', async () => {
-  const { facts: labeled, proof: failing } = ciFullFixture(); failing.results.full_host = 'failure';
+test('Table A A10: a failed check (26) gives way to a later passing run at its head, so the merge is no longer blocked', async () => {
+  const { facts: labeled, proof: failing } = ciFullFixture(); failing.results.fast = 'failure';
   const prior = await aggregateCheckRun(1, plannedAs('BROAD_EXECUTED'), labeled, failing);
   assert.deepEqual([prior.name, prior.conclusion], ['check (26)', 'failure']);
-  const later = await aggregateCheckRun(2, plannedAs('BROAD_DEFERRED'), deferredFacts(), ciProof('BROAD_DEFERRED'));
-  assert.deepEqual(gateRefusals(await requiredCheckAt([prior, later])), [{ check: 'check (26)', reason: 'failed' }]);
+  const later = await aggregateCheckRun(2, plannedAs('FAST_ELIGIBLE'), deferredFacts(), ciProof('FAST_ELIGIBLE'));
+  assert.deepEqual(gateRefusals(await requiredCheckAt([prior, later])), []);
 });
 
 test('Table A A13: a mode, source or head differing between plan and the aggregate fails under the name plan selected', async () => {
@@ -642,20 +642,20 @@ test('Table A A13: a mode, source or head differing between plan and the aggrega
   const planMode = ciProof('BROAD_EXECUTED');
   assert.equal(await evaluateCiPolicy('guard', facts, planMode), false, 'mode');
   assert.equal((await aggregateCheckRun(1, plannedAs('BROAD_EXECUTED'), facts, planMode)).name, 'check (26)');
-  const journal = ciFacts();
-  assert.equal(await evaluateCiPolicy('guard', journal, ciProof('BROAD_DEFERRED')), false, 'mode the other way');
-  assert.equal((await aggregateCheckRun(2, plannedAs('BROAD_DEFERRED'), journal, ciProof('BROAD_DEFERRED'))).name, 'broad deferred (26)');
-  const stale = ciProof('BROAD_DEFERRED'); stale.source.tree = 'e'.repeat(40);
+  const labeled = ciFullFixture().facts;
+  assert.equal(await evaluateCiPolicy('guard', labeled, ciProof('FAST_ELIGIBLE')), false, 'mode the other way');
+  assert.equal((await aggregateCheckRun(2, plannedAs('FAST_ELIGIBLE'), labeled, ciProof('FAST_ELIGIBLE'))).name, 'check (26)');
+  const stale = ciProof('FAST_ELIGIBLE'); stale.source.tree = 'e'.repeat(40);
   assert.equal(await evaluateCiPolicy('guard', facts, stale), false, 'source');
   const moved = deferredFacts(); moved.live.head = 'e'.repeat(40);
-  assert.equal(await evaluateCiPolicy('guard', moved, ciProof('BROAD_DEFERRED')), false, 'head');
+  assert.equal(await evaluateCiPolicy('guard', moved, ciProof('FAST_ELIGIBLE')), false, 'head');
 });
 
 test('Table A A14: a main-targeting run whose plan did not succeed fails as check (26)', async () => {
   const facts = deferredFacts();
   for (const result of ['failure', 'cancelled', 'skipped']) {
-    const proof = ciProof('BROAD_DEFERRED'); proof.results.plan = result;
-    const run = await aggregateCheckRun(1, { plan: { result, outputs: { mode: 'BROAD_DEFERRED' } } }, facts, proof);
+    const proof = ciProof('FAST_ELIGIBLE'); proof.results.plan = result;
+    const run = await aggregateCheckRun(1, { plan: { result, outputs: { mode: 'FAST_ELIGIBLE' } } }, facts, proof);
     assert.deepEqual([run.name, run.conclusion], ['check (26)', 'failure'], result);
   }
 });
@@ -676,14 +676,14 @@ function mainFacts(event) {
   return facts;
 }
 
-test('Table A A15: every other mode answers every result combination as at the merge base', async () => {
+test('Table A A15: every other mode answers every result combination as the routing requires', async () => {
   const success = 'success', skipped = 'skipped';
   const closed = ciFacts(); closed.pr.state = closed.live.state = 'closed';
-  // The combinations each mode's guard admitted at the merge base, written out from that source.
+  // The combinations each mode's guard admits, written out from the merge base and D42 rule 1: an owner's ci:full into main requires no full tier.
   for (const [mode, facts, passing] of [
     ['FAST_ELIGIBLE', ciFacts(), { plan: success, fast: success, full_ordinary: skipped, full_host: skipped, demo: skipped, cancel_superseded: success }],
     ['MAIN_SMOKE', mainFacts('push'), { plan: success, fast: success, full_ordinary: skipped, full_host: skipped, demo: skipped }],
-    ['BROAD_EXECUTED', ciFullFixture().facts, { plan: success, fast: success, full_ordinary: success, full_host: success, demo: skipped, cancel_superseded: success }],
+    ['BROAD_EXECUTED', ciFullFixture().facts, { plan: success, fast: success, full_ordinary: [success, 'failure', 'cancelled', skipped], full_host: [success, 'failure', 'cancelled', skipped], demo: skipped, cancel_superseded: success }],
     ['MAIN_FULL', mainFacts('schedule'), null],
     ['INVALID', closed, null],
   ]) {
@@ -691,7 +691,7 @@ test('Table A A15: every other mode answers every result combination as at the m
     assert.equal(planned.output.mode, mode);
     const proof = { mode, demoNeeded: mode === 'MAIN_FULL', sourceValid: true, source: planned.output.snapshot === '' ? ciProof().source : JSON.parse(planned.output.snapshot) };
     for (const results of resultCombinations()) {
-      const expected = passing !== null && Object.entries(passing).every(([job, result]) => results[job] === result);
+      const expected = passing !== null && Object.entries(passing).every(([job, result]) => [result].flat().includes(results[job]));
       const held = { ...proof, results };
       assert.equal(await evaluateCiPolicy('guard', facts, held), expected, mode + ':' + JSON.stringify(results));
       const answer = await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof: held });
@@ -707,12 +707,12 @@ test('Table A A15: a journal-only head gets a green check (26) with no ci:full',
   assert.deepEqual([run.name, run.conclusion], ['check (26)', 'success']);
 });
 
-test('Table A A16: no job named check (26) succeeds in a deferred run, whatever its results', async () => {
+test('Table A A16: a job named check (26) succeeds in a code run only where plan, fast and cancellation passed and no slower tier ran', async () => {
   const facts = deferredFacts();
-  const names = new Map(RESULTS.map((result) => [result, aggregateDisplayName({ plan: { result, outputs: { mode: 'BROAD_DEFERRED' } } })]));
+  const names = new Map(RESULTS.map((result) => [result, aggregateDisplayName({ plan: { result, outputs: { mode: 'FAST_ELIGIBLE' } } })]));
   for (const results of resultCombinations()) {
-    const { ok } = await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof: { ...ciProof('BROAD_DEFERRED'), results } });
-    assert.notDeepEqual([names.get(results.plan), ok], ['check (26)', true], JSON.stringify(results));
+    const { ok } = await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof: { ...ciProof('FAST_ELIGIBLE'), results } });
+    assert.equal(names.get(results.plan) === 'check (26)' && ok, ['plan', 'fast', 'cancel_superseded'].every((job) => results[job] === 'success') && ['full_ordinary', 'full_host', 'demo'].every((job) => results[job] === 'skipped'), JSON.stringify(results));
   }
 });
 
@@ -720,7 +720,7 @@ test('Table A A21: a fork\'s deferred run skips the cancellation job and the agg
   const github = { event_name: 'pull_request', repository: 'williacj/rigger', event: { pull_request: { head: { repo: { full_name: 'contributor/rigger' } } } } };
   const needs = { plan: { outputs: { snapshot: '{}' } } };
   assert.equal(jobRuns('cancel_superseded', needs, github), false);
-  const proof = ciProof('BROAD_DEFERRED'); proof.results.cancel_superseded = 'skipped';
+  const proof = ciProof('FAST_ELIGIBLE'); proof.results.cancel_superseded = 'skipped';
   assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts: deferredFacts(), proof })).ok, false);
 });
 
@@ -734,12 +734,12 @@ test('Table A A23: a rerun of a labeled run with the label still on runs the rea
   }
 });
 
-test('Table A A24: a rerun of a labeled run with the label removed plans deferred and leaves a prior check (26) as it was', async () => {
+test('Table A A24: a rerun of a labeled run with the label removed plans fast only and keeps check (26) passed', async () => {
   const prior = await fullRunAt(1);
   const { facts } = ciFullFixture(); facts.live.labels = [];
-  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'BROAD_DEFERRED');
-  const later = await aggregateCheckRun(2, plannedAs('BROAD_DEFERRED'), facts, ciProof('BROAD_DEFERRED'));
-  assert.equal(later.name, 'broad deferred (26)');
+  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'FAST_ELIGIBLE');
+  const later = await aggregateCheckRun(2, plannedAs('FAST_ELIGIBLE'), facts, ciProof('FAST_ELIGIBLE'));
+  assert.equal(later.name, 'check (26)');
   assert.equal((await requiredCheckAt([prior, later]))['check (26)'].state, 'passed');
 });
 
@@ -751,9 +751,9 @@ test('Table A A25: a rerun of only the aggregate with the label removed turns ch
   assert.equal((await requiredCheckAt([prior, later]))['check (26)'].state, 'failed');
 });
 
-test('Table A A26: a rerun of a deferred run after the label was added stays deferred', async () => {
+test('Table A A26: a rerun of a fast-only run after the label was added stays fast only', async () => {
   const facts = deferredFacts((held) => { held.sender = 'williacj'; held.live.labels = ['ci:full']; });
-  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'BROAD_DEFERRED');
+  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'FAST_ELIGIBLE');
 });
 
 test('Table A A27: a rerun at a head that has moved answers INVALID and fails check (26) at the old head', async () => {
@@ -769,7 +769,7 @@ test('Table A A28: the label removed while a run is in flight fails its aggregat
   const { facts, proof } = ciFullFixture(); facts.live.labels = [];
   const run = await aggregateCheckRun(1, plannedAs('BROAD_EXECUTED'), facts, proof);
   assert.deepEqual([run.name, run.conclusion], ['check (26)', 'failure']);
-  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'BROAD_DEFERRED');
+  assert.equal((await evaluateCiPolicy('policy', facts)).mode, 'FAST_ELIGIBLE');
 });
 
 test('Table A A29: check (26) stands at its head after main advances, and the later aggregate still verifies', async () => {
@@ -829,15 +829,126 @@ test('CI policy refuses a pull request fact whose action is unlabeled', async ()
 test('CI policy gives each kept pull request action on a ready main pull request its mode', async () => {
   const owner = (label) => (facts) => { Object.assign(facts, { action: 'labeled', sender: 'williacj', label }); facts.live.labels = [label]; };
   for (const [name, facts, mode] of [
-    ['code opened', deferredFacts((facts) => { facts.action = 'opened'; }), 'BROAD_DEFERRED'],
-    ['code synchronize', deferredFacts(), 'BROAD_DEFERRED'],
-    ['code reopened', deferredFacts((facts) => { facts.action = 'reopened'; }), 'BROAD_DEFERRED'],
-    ['code ready_for_review', deferredFacts((facts) => { facts.action = 'ready_for_review'; }), 'BROAD_DEFERRED'],
+    ['code opened', deferredFacts((facts) => { facts.action = 'opened'; }), 'FAST_ELIGIBLE'],
+    ['code synchronize', deferredFacts(), 'FAST_ELIGIBLE'],
+    ['code reopened', deferredFacts((facts) => { facts.action = 'reopened'; }), 'FAST_ELIGIBLE'],
+    ['code ready_for_review', deferredFacts((facts) => { facts.action = 'ready_for_review'; }), 'FAST_ELIGIBLE'],
     ['code labeled ci:full by the owner', deferredFacts(owner('ci:full')), 'BROAD_EXECUTED'],
-    ['code labeled ci:demo by the owner', deferredFacts(owner('ci:demo')), 'BROAD_DEFERRED'],
+    ['code labeled ci:demo by the owner', deferredFacts(owner('ci:demo')), 'FAST_ELIGIBLE'],
     ['journal-only synchronize', ciFacts(), 'FAST_ELIGIBLE'],
   ]) {
     assert.deepEqual([facts.pr.baseRef, facts.pr.draft], ['main', false], name);
     assert.equal((await evaluateCiPolicy('policy', facts)).mode, mode, name);
   }
+});
+
+/** One modified or added regular file, as `parseRaw` reads it from `git diff --raw`. */
+const changed = (path, status = 'M') => ({ status, oldMode: status === 'A' ? '000000' : '100644', newMode: '100644', path });
+const ownerAdds = (label) => (facts) => { Object.assign(facts, { action: 'labeled', sender: 'williacj', label }); facts.live.labels = [label]; };
+
+/** Card #1640's routing table for `D42` rule 1, one pull_request event to a row, its columns as the card gives them. */
+const ROUTES = [
+  { row: 'A', base: 'main', draft: false, change: changed('docs/testing-macos.md'), event: () => {}, full: false, demo: false, name: 'check (26)' },
+  { row: 'B', base: 'main', draft: false, change: changed('src/workflow/action.mjs'), event: () => {}, full: false, demo: false, name: 'check (26)' },
+  { row: 'C', base: 'main', draft: true, change: changed('src/workflow/action.mjs'), event: () => {}, full: false, demo: false, name: 'check (26)' },
+  { row: 'D', base: 'main', draft: false, change: changed('docs/journal/a.md', 'A'), event: () => {}, full: false, demo: false, name: 'check (26)' },
+  { row: 'E', base: 'main', draft: false, change: changed('src/workflow/action.mjs'), event: ownerAdds('ci:full'), full: true, demo: true, name: 'check (26)' },
+  { row: 'F', base: 'main', draft: false, change: changed('docs/journal/a.md', 'A'), event: ownerAdds('ci:full'), full: true, demo: false, name: 'check (26)' },
+  { row: 'G', base: 'main', draft: true, change: changed('src/workflow/action.mjs'), event: ownerAdds('ci:full'), full: false, demo: false, name: 'check (26)' },
+  { row: 'H', base: 'main', draft: false, change: changed('src/workflow/action.mjs'), event: (facts) => { ownerAdds('ci:full')(facts); facts.sender = 'rigger-bot'; }, full: false, demo: false, name: 'check (26)' },
+  { row: 'I', base: 'main', draft: false, change: changed('src/workflow/action.mjs'), event: ownerAdds('ci:demo'), full: false, demo: true, name: 'check (26)' },
+  { row: 'J', base: 'batch', draft: false, change: changed('src/workflow/action.mjs'), event: () => {}, full: false, demo: false, name: 'broad deferred (26)' },
+  { row: 'K', base: 'main', draft: true, change: changed('src/workflow/action.mjs'), event: ownerAdds('ci:demo'), full: false, demo: true, name: 'check (26)' },
+  { row: 'L', base: 'main', draft: false, change: changed('docs/journal/a.md', 'A'), event: ownerAdds('ci:demo'), full: false, demo: true, name: 'check (26)' },
+  { row: 'M', base: 'main', draft: false, change: changed('src/workflow/action.mjs'), event: (facts) => { ownerAdds('ci:full')(facts); facts.live.labels = []; }, full: false, demo: false, name: 'check (26)' },
+  { row: 'N', base: 'main', draft: false, change: changed('src/workflow/action.mjs'), event: (facts) => { facts.action = 'ready_for_review'; }, full: false, demo: false, name: 'check (26)' },
+];
+
+/** A row's facts, the plan job's outputs as GitHub carries them (strings), and the proof the aggregate is handed. */
+async function routed(route) {
+  const facts = ciFacts();
+  facts.changes = [{ ...route.change }];
+  facts.pr.baseRef = facts.live.baseRef = route.base;
+  facts.pr.draft = facts.live.draft = route.draft;
+  route.event(facts);
+  const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts });
+  const needs = { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  const github = { event_name: 'pull_request', base_ref: route.base };
+  const results = { plan: 'success', fast: 'success', cancel_superseded: 'success', full_ordinary: route.full ? 'success' : 'skipped', full_host: route.full ? 'success' : 'skipped', demo: route.demo ? 'success' : 'skipped' };
+  const proof = { mode: output.mode, demoNeeded: output.demoNeeded, sourceValid: true, source: output.snapshot === '' ? null : JSON.parse(output.snapshot), results };
+  return { facts, needs, github, proof };
+}
+
+const aggregateOk = async (facts, proof) => (await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof })).ok;
+const ranJobs = (route) => [...(route.full ? ['full_ordinary', 'full_host'] : []), ...(route.demo ? ['demo'] : [])];
+const LABELED = ROUTES.filter(({ row }) => ['E', 'F', 'I', 'K', 'L'].includes(row));
+
+test('D42 routing table: each row plans full_ordinary and full_host as its column gives', async () => {
+  for (const route of ROUTES) {
+    const { needs, github } = await routed(route);
+    for (const job of ['full_ordinary', 'full_host']) assert.equal(jobRuns(job, needs, github), route.full, route.row + ':' + job);
+  }
+});
+
+test('D42 routing table: each row plans demo as its column gives', async () => {
+  for (const route of ROUTES) {
+    const { needs, github } = await routed(route);
+    assert.equal(jobRuns('demo', needs, github), route.demo, route.row);
+  }
+});
+
+test('D42 routing table: each row\'s successful plan names the aggregate as its column gives', async () => {
+  for (const route of ROUTES) {
+    const { needs, github } = await routed(route);
+    assert.equal(aggregateDisplayName({ ...needs, github }), route.name, route.row);
+  }
+});
+
+test('D42 routing table: every row but J verifies with fast passing and each slower tier succeeded where it ran and skipped where not', async () => {
+  for (const route of ROUTES.filter(({ row }) => row !== 'J')) {
+    const { facts, proof } = await routed(route);
+    assert.equal(await aggregateOk(facts, proof), true, route.row);
+  }
+});
+
+test('D42 routing table: rows E, F, I, K and L verify when the slower tiers they ran failed', async () => {
+  for (const route of LABELED) {
+    const { facts, proof } = await routed(route);
+    for (const job of ranJobs(route)) proof.results[job] = 'failure';
+    assert.equal(await aggregateOk(facts, proof), true, route.row);
+  }
+});
+
+test('D42 routing table: rows E, F, I, K and L verify when the slower tiers they ran were cancelled', async () => {
+  for (const route of LABELED) {
+    const { facts, proof } = await routed(route);
+    for (const job of ranJobs(route)) proof.results[job] = 'cancelled';
+    assert.equal(await aggregateOk(facts, proof), true, route.row);
+  }
+});
+
+test('D42 routing table: every row but J fails when fast fails', async () => {
+  for (const route of ROUTES.filter(({ row }) => row !== 'J')) {
+    const { facts, proof } = await routed(route);
+    proof.results.fast = 'failure';
+    assert.equal(await aggregateOk(facts, proof), false, route.row);
+  }
+});
+
+test('D42 routing table: rows A to D fail when a full_host nobody planned reports success', async () => {
+  for (const route of ROUTES.filter(({ row }) => ['A', 'B', 'C', 'D'].includes(row))) {
+    const { facts, proof } = await routed(route);
+    proof.results.full_host = 'success';
+    assert.equal(await aggregateOk(facts, proof), false, route.row);
+  }
+});
+
+test('D42 routing table: row B fails on a moved live head, a failed cancellation job, or a mode the policy did not plan', async () => {
+  const row = ROUTES.find(({ row }) => row === 'B');
+  const moved = await routed(row); moved.facts.live.head = 'e'.repeat(40);
+  assert.equal(await aggregateOk(moved.facts, moved.proof), false, 'live head');
+  const cancel = await routed(row); cancel.proof.results.cancel_superseded = 'failure';
+  assert.equal(await aggregateOk(cancel.facts, cancel.proof), false, 'cancel_superseded');
+  const mode = await routed(row); mode.proof.mode = 'BROAD_EXECUTED';
+  assert.equal(await aggregateOk(mode.facts, mode.proof), false, 'expected mode');
 });

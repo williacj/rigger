@@ -95,24 +95,26 @@ commit does not verify it.
 ## Staged CI
 
 The [CI workflow](../.github/workflows/ci.yml) owns the job commands and event routing.
-PR updates get ordinary tests and static checks on GitHub-hosted Ubuntu. Main-targeting
-code PRs remain deferred at the required check until the repository owner explicitly
-adds `ci:full` to an open, non-draft PR. Readiness and an existing label do not request
-another full run. After updating the head or base, remove and re-add the label only
-when the coherent batch is ready and hosted capacity is available.
+PR updates get ordinary tests and static checks on GitHub-hosted Ubuntu. A pull request
+into `main` needs only `fast` for `check (26)` (`D42` rule 1); the routing requires none of
+`full_ordinary`, `full_host` and `demo` of it. The owner adding `ci:full` to an open,
+non-draft PR, or `ci:demo` to an open PR, runs those slower tiers without `check (26)`
+depending on their conclusions; `check (26)` still reports only once they finish. Readiness
+and an existing label do not request another run. After updating the head or base, remove
+and re-add the label only when hosted capacity is available.
 
-A full candidate run executes ordinary and host tiers concurrently on separate
-GitHub-hosted Macs at the same recorded source. Non-main constituent PRs and eligible
-direct regular journal additions/edits can receive fast feedback without that full
-run; this does not waive their cards' evidence obligations before indirect merge.
-Main pushes run portable smoke rather than repeating the full Mac proof.
+A full run executes ordinary and host tiers concurrently on separate GitHub-hosted Macs at
+the same recorded source. Fast feedback does not waive a card's evidence obligations,
+host evidence included, before merge. Main pushes run portable smoke rather than repeating
+the full Mac proof.
 
-Demo recording runs for relevant full batches, an explicit owner `ci:demo` PR label
-request, and protected-main regression. Its existing Homebrew/VHS setup and artifact
-checks remain. A requested demo cannot silently skip and still satisfy the aggregate.
+Demo recording runs for relevant full runs, an explicit owner `ci:demo` PR label request,
+and protected-main regression. Its existing Homebrew/VHS setup and artifact checks remain.
+Where the aggregate requires the demo, in a merge group or on an owner `ci:demo` request to
+a pull request into another branch, the demo cannot silently skip and still satisfy it.
 Only regular additions/edits confined to direct journal files or to
-`test/package-budget.test.mjs` are known recording exemptions; unknown and
-mixed impact requires the demo.
+`test/package-budget.test.mjs` are known recording exemptions; a full run with unknown or
+mixed impact runs the demo.
 
 Daily 03:00 UTC and explicit workflow dispatch run full regression of current
 protected main on the existing personal Mac, with hosted demo recording. Dispatch
