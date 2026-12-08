@@ -111,3 +111,19 @@ none of it.
   admits, and L1 keeps the group on the host.
 - "Extension points" says `poll` is live, and boundary rule 4 places the check of the API-key
   variable and the TLS files in L0's Temporal adapter.
+
+## The split of the trigger mechanism
+
+The design of clock triggers on Schedules drew blocking findings in rounds 8, 9 and 10. The
+findings covered skipped occurrences under the overlap policy, the outage boundary for a firing, a
+stranded marked card's recovery, and Schedule intervals in whole seconds against v0's fractional
+milliseconds. That is past the round cap and inside one subsystem, while the rest of the
+re-platform's design was close to sound. The coordinator therefore moved the mechanism to #1638,
+which settles it before #1601.
+
+`ARCHITECTURE.md` now states only the owner's ruling, that clock triggers move to Schedules, and
+leaves v0's trigger design standing until #1638 merges. The `rigger-clock` worker, the trigger
+activity class, the Schedule reconcile and the trigger workflows in the release check went with
+the mechanism, because none stands without it. `D41` rule 6 states the ruling and defers the
+mechanism and the switch-over to #1638. The inventory gives each piece of the trigger path the
+fate "settled by #1638". The rows only the mechanism needs move to #1638's own rows file.

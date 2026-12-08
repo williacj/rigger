@@ -27,8 +27,8 @@ good, and every layer but L7 reads some part of it without it being part of Rigg
 every layer emits and derives signals. Improvement (L6) turns signals into proposals. The owner
 (L7) decides what only the owner can.
 
-On Temporal, each claim runs as a workflow whose history the Temporal Service holds, and each
-clock trigger wakes on a Temporal Schedule ("Running on Temporal").
+On Temporal, each claim runs as a workflow whose history the Temporal Service holds ("Running on
+Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settles.
 
 ## The layers
 
@@ -37,7 +37,7 @@ clock trigger wakes on a Temporal Schedule ("Running on Temporal").
 | **L0 Substrate** | How to talk to one external system: the forge (board, issues, PRs, CI through `gh`), git, the OS process model, each agent CLI, the Temporal Service. Retries, timeouts, containment mechanics, and which of its own git operations on one repository run one at a time. | Anything about cards or work. L0 does not know what a card is. | Each forge and git call's latency and outcome, process spawn and exit, survivors killed by name and command line | Engineer cards, within the L0 budget | `src/substrate/` |
 | **L1 Execution** | How to run one dispatch in one workspace: isolation, lifetime, result as exit code plus captured output. Making the workspace an attempt at a card runs in. | Whether to run it, or what the result means | Dispatch start, end, duration, exit, timeout, and the workspace each runs in. A workspace made or removed. | Engineer cards, within the L1 budget | `src/execution/` |
 | **L2 Workflow** | The next action for a card from its stage and observable facts, including which kind selects a ready card and the provider each role's dispatch runs on, and whether its acceptance passes the form check. Every change to a card's column; the review loop; the gate rule, and whether a card's pull request merges; escalation routing; whether a failure is the work's, or the environment's, card-local or `out`. Which provisioning steps a card runs, whether a step's failure stops its attempt, and whether a failed attempt is tried again. The card a clock trigger's due firing opens, and whether an earlier firing's card exists. | Which card is next; what good means | Card transitions with cause, verdicts, loop rounds, escalations by category, provisioning failures and attempts, by class | Spec rows, ratified by the owner | `src/workflow/` |
-| **L3 Scheduling** | Pull order by priority; concurrency; claims taken synchronously before any await; the repo lane, which runs the merges L2 decides one at a time. Admission, which is whether any card may be pulled; the hold that closes admission; the three trigger kinds, and when each clock trigger is armed and due. The halt on starts while the sink refuses an event, which is not the admission hold. The stop on a sign of an earlier dispatch's process, which is neither. When Rigger reads the forge again for a write it has not yet shown, and when it stops. On Temporal, how a claim carries out L2's next actions, as the card workflow and its activities, and how a clock trigger wakes, as a Schedule and the trigger workflow. | What a card requires or whether it passed | Triggers by kind and target, queue depth, in-flight count, wait, lock contention, throughput, admission holds and their reason, clock triggers' armings and each firing's outcome | Spec rows and config | `src/scheduling/` |
+| **L3 Scheduling** | Pull order by priority; concurrency; claims taken synchronously before any await; the repo lane, which runs the merges L2 decides one at a time. Admission, which is whether any card may be pulled; the hold that closes admission; the three trigger kinds, and when each clock trigger is armed and due. The halt on starts while the sink refuses an event, which is not the admission hold. The stop on a sign of an earlier dispatch's process, which is neither. When Rigger reads the forge again for a write it has not yet shown, and when it stops. On Temporal, how a claim carries out L2's next actions, as the card workflow and its activities. | What a card requires or whether it passed | Triggers by kind and target, queue depth, in-flight count, wait, lock contention, throughput, admission holds and their reason, clock triggers' armings and each firing's outcome | Spec rows and config | `src/scheduling/` |
 | **L4 Quality** | What the work is and what good means: kinds of work, their maker and judge sets, and the providers those run on, roles, review procedure, provisioning steps, recorded decisions, which improvement roles run and which signals count | How Rigger runs, beyond the engine settings the extension points name | Nothing. L2 records what a role produced: findings by code and judge, rounds per kind of work, rework, later defect escape. L3 records each dispatch's role and tier, from which L5 derives the tier corrections tier accuracy counts ("Telemetry") | The owner, in the consumer's repository | The consumer's repository; Rigger ships templates under `templates/` |
 | **L5 Observation** | How every layer's events are recorded and which signals derive from them. Whether and when the stream is pushed to the data ref | Anything that acts on them. L5 records and derives, never decides | The report. Each push's outcome | Engineer cards | `src/observation/` |
 | **L6 Improvement** | What to propose, and to whom, from L5's signals. The object-level loop reorders L3's queue and re-tiers within L4. The meta-level loop proposes changes to any layer. | It changes no code, in any layer, ever | Proposals with target layer, and their outcome | Spec rows | `src/improvement/` |
@@ -511,11 +511,10 @@ names. Until #1603's switch-over, the v0 engine the rest of this document descri
 
 | Part | Layer | Path | Card |
 |---|---|---|---|
-| The connection and client, the workers' construction, the Schedule calls and describe. The entry point for the Service's answers | L0 | `src/substrate/temporal.mjs` | #1598 |
+| The connection and client, the workers' construction, and describe. The entry point for the Service's answers | L0 | `src/substrate/temporal.mjs` | #1598 |
 | The activities, their classes and timeouts, and the wrapper at their boundary | L3 | `src/scheduling/activities.mjs` | #1599 |
-| The card workflow, and the trigger workflow | L3 | `src/scheduling/workflows.mjs` | #1600, #1601 |
-| The Schedule reconcile | L3 | `src/scheduling/schedules.mjs` | #1601 |
-| The three workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603 |
+| The card workflow, and the trigger workflow | L3 | `src/scheduling/workflows.mjs` | #1600 for the card workflow; #1638 settles what the trigger workflow runs |
+| The two workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603 |
 | The engine: admission, pull order, N claims, holds, set-asides, drain and the board poll | L3 | `src/scheduling/loop.mjs`, as today | #1602 |
 | The live settings' re-read | config | `src/config/` | #1599, #1602 |
 | The local Service's job template, and `doctor`'s check of the Service and of that job | a verb, no layer | `templates/launchd/`, `src/cli/doctor.mjs` | #1617 |
@@ -545,16 +544,14 @@ acts on it when that claim ends rather than mid-claim.
 
 ### The workers
 
-Each verb starts its workers in its own process. `rigger run` starts all three. `rigger once` starts
-`rigger` and `rigger-merge`, and never starts `rigger-clock`, so a Schedule's action waits for a
-`run`. Every worker and client carries one identity, `rigger-<version>-<hash>`, where the hash is of
-the bundled workflow code.
+`rigger run` and `rigger once` each start both workers in their own process. Any worker clock
+triggers need is #1638's. Every worker and client carries one identity, `rigger-<version>-<hash>`,
+where the hash is of the bundled workflow code.
 
 | Worker, and its task queue | Runs | Under |
 |---|---|---|
-| `rigger` | the card workflow, and every activity but merge and `fireTrigger` | `run` and `once` |
+| `rigger` | the card workflow, and every activity but merge | `run` and `once` |
 | `rigger-merge` | the merge activity, one at a time | `run` and `once` |
-| `rigger-clock` | the trigger workflow, and `fireTrigger` one at a time | `run` only |
 
 The engine's N bounds the claims, and no worker's slots bound them. The process installs
 Temporal's runtime with `shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup
@@ -598,7 +595,6 @@ Temporal").
 | Writes | column changes, the status notice, an escalation, and the maker's settle with its re-reads | 15 min | none | try to cancel |
 | Merge | merge | 5 min | none | try to cancel |
 | Dispatch | `dispatchStep`, `dispatchRole` | the role's or the step's time, plus `EXIT_BOUND` | the heartbeat timeout in force | wait for the cancel to complete |
-| Trigger | `fireTrigger` | 5 min | none | try to cancel |
 
 The minute figures are judgments, placed above v0's own forge timeouts and above the merge wait
 `R-SCHED-26` bounds.
@@ -701,14 +697,14 @@ A release redoes each dispatch in flight whatever else it does, because the old 
 ends their groups. The release check is therefore made at every start of `run` and of `once`, before
 any worker polls:
 
-1. L3 lists the open card and trigger workflows. The list lags behind starts, so L3 adds each run
-   it misses. For a card workflow, it describes `card-<n>` for each card a claim may still hold:
+1. L3 lists the open card workflows. The list lags behind starts, so L3 adds each run it misses,
+   describing `card-<n>` for each card a claim may still hold:
    - each card on the board outside Done, Ready among them, because a claim starts `card-<n>`
      before its first activity moves the card out of Ready;
    - each card whose latest `pull` event in the event record has no `slot.release` after it, which
      covers a card a merge moved to Done before its claim's run closed.
 
-   For a trigger workflow, it adds each running action a Schedule's description names.
+   #1638 adds the workflows clock triggers start.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
 3. It terminates each one whose replay fails, by id, with the reason `release <version>:
    replay-incompatible: <failure type>`.
@@ -745,7 +741,7 @@ test of them may reach.
 
 | What is tested | Tier | Why |
 |---|---|---|
-| What the activities decide, `decide` itself, the reconcile's plan, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
+| What the activities decide, `decide` itself, the reconcile's plan where #1638 gives one, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
 | A dispatch activity's effect on a real process, such as a group it ends | host | Its claim is what the operating system did (`D29` rule 2.3) |
 | The card workflow and the trigger workflow | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares its reason under `D29` rule 11 |
 | A replay of a history | deterministic where #1600 measures that it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection |
@@ -800,60 +796,14 @@ below). While a clock trigger is declared, `run` stays up after the board drains
 and fires each trigger as it comes due. Under `once`, no clock trigger arms or fires, and nothing
 in the two subsections below applies (M7-U2 Q12 on #1009).
 
-### Clock triggers on Schedules
+### Clock triggers on Temporal
 
-From #1601's merge, each declared clock trigger wakes on a Temporal Schedule, and the Schedule
-supplies only the wake-up and the view in the Service's UI.
-
-- Its id is `trigger-<name>`. It skips a firing while the trigger's previous one runs, and keeps the
-  Service's default catch-up window. Its spec comes from `interval` and `anchor`, and starts at the
-  start of `run` that first declares it. Its memo holds the declared schedule.
-- At each start of `run`, `src/scheduling/schedules.mjs` reconciles each Schedule with the config. It
-  creates one for a trigger that has none, and deletes one whose trigger is no longer declared. It
-  deletes and recreates a Schedule where any of these differs from the config:
-  - the schedule its memo holds;
-  - its workflow type;
-  - its task queue.
-
-  It leaves a Schedule unchanged where none differs. A changed template, job or catch-up policy
-  changes no Schedule, because `fireTrigger` reads them.
-- Each firing starts the trigger workflow, which calls `fireTrigger` and returns the card it opened
-  or the job it ran. `fireTrigger` decides from the occurrence the Schedule hands it, the memo's
-  schedule and the present alone. It never compares an occurrence with this `run`'s start, so
-  "Catch-up" and "The last firing, and which occurrences are due" in "How a clock trigger fires" go
-  at #1601's merge.
-- An occurrence the Service delivers more than one `poll` after its time counts as missed, and one
-  delivered within one `poll` of its time fires, whether Rigger was down, unreachable or neither at
-  its time (owner's ruling 6 at 1453#7461675490). That lag is the one test of "missed", across a
-  restart as within a run, so `fireTrigger` needs no word of an outage or of a start. A missed
-  occurrence follows the trigger's catch-up policy: `fire` fires it where it is the schedule's
-  newest occurrence at or before the present, so a run of missed occurrences fires once, and `skip`
-  fires none.
-- `fireTrigger` records each firing's `trigger.outcome` as v0 does, adding `lag`, the milliseconds
-  from the occurrence's time to its delivery. That event is the record's evidence of which
-  occurrences fired, and how late.
-- A firing whose `fireTrigger` activity the trigger run's history on the Service shows started
-  before Rigger lost the Service may finish, opening its card or running its job, because its
-  writes go to the forge, not the Service. Its result reaches the Service when the path returns.
-  Where the activity's start-to-close passes first, the Service times it out and the trigger
-  workflow fails, and nothing retries it, under the one-attempt rule. A card it opened stays, and
-  its mark line keeps a later delivery of that occurrence from opening a second.
-- #1601's deterministic test of the decision covers four cases: lags one millisecond under a `poll`
-  and of exactly one `poll`, which each fire; one millisecond over, which counts as missed; and an
-  occurrence at 300 s, a `run` starting at 315 s and a delivery at 320 s under a 60 s `poll`, which
-  fires. Its host test lets a worker start a firing's activity, cuts the worker's path to the dev
-  server, and shows the firing finish, its forge write made and its outcome recorded.
-- Only `run` polls `rigger-clock`, so `once` fires nothing.
-- While `run` cannot reach the Service, no trigger fires, as "Redo on Temporal" says of pulls, but
-  a firing whose activity had started may finish, as above.
-
-What goes at #1601's merge: L3's trigger record, which is `trigger.armed` and each firing's start.
-`trigger.outcome` stays, recorded by `fireTrigger`. "Arming", "Settling a pending firing" and "An
-unreadable record" go with it, and so does
-`clock.mjs`'s wake for a trigger. The mark line stays, as the guard against a second card for one
-occurrence. #1601 rewrites the rows of "A clock trigger in each state" that name the record or an
-arming. The switch-over newly declares each trigger, so an occurrence pending or missed before it
-never fires (`D41` rule 6).
+Clock triggers move to Temporal Schedules, by the owner's ruling, item 4 at 1453#7461675490. #1638
+settles the mechanism before #1601. It decides what the Schedule and its workflow run, and how an
+occurrence counts as missed. It also decides what an outage does to a firing, and what the
+switch-over carries. Until #1638 merges,
+this section's v0 design stands, "How a clock trigger fires" among it, and `rigger run` fires
+clock triggers as v0 does.
 
 ### While a clock trigger keeps `run` up
 
@@ -2553,12 +2503,13 @@ such dispatch has L1 end its group first, and the time asleep counts toward no c
 a worker loses the Service").
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
-up. It reads nothing from the board, claims no card, merges nothing and fires no trigger. It records
+up. It reads nothing from the board, claims no card and merges nothing. It records
 the refusal once per outage naming the address, and tries again at each poll. Each bound on how
 soon Rigger acts on a card starts again in full once the Service is reached. `once` claims nothing,
 and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs on until
 the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker loses the
 Service"). The Service times it out once it returns, if the timeout has passed (#1599, #1602).
+#1638 settles what an outage does to a clock trigger.
 
 ## Telemetry
 
@@ -3508,7 +3459,7 @@ the gate is one rule that holds no opinion ("The gate").
 | **Package** | **12,000** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
-the activities, the reconcile and the workers. Both come from L6's row, which no code spends yet.
+the activities and the workers. Both come from L6's row, which no code spends yet.
 `node scripts/package-budget.mjs` at `9e973055` measured L0 at 3,243 lines, L3 at 1,570, and no
 `src/improvement/`. The sizes of the moves are judgments, and the package total is unchanged.
 

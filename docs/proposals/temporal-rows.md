@@ -54,13 +54,9 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 | `R-SCHED-78` — a no-clock run held up by a waiting card, through an outage | `R-SCHED-57` | #1602 (card 5) |
 | `R-SCHED-79` — no bound on Rigger's action runs through an outage of the Service | — | #1602 (card 5) |
 | `R-SCHED-80` — acting on the owner's answer, except as `R-SCHED-79` gives | `R-SCHED-64` | #1602 (card 5) |
-| `R-SCHED-73` — no trigger fires while the Service is unreachable | `R-SCHED-38` | #1601 (card 6) |
-| `R-SCHED-74` — an occurrence delivered late counts as missed | `R-SCHED-8` | #1601 (card 6) |
-| `R-SCHED-75` — a trigger newly declared on the Service | `R-SCHED-36` | #1601 (card 6) |
 
 **Citations each landing card moves, which change nothing that must be true:**
 
-- #1601 re-cites `R-SCHED-37` from `R-SCHED-36` to `R-SCHED-75`, as the owner took at 1453#7464000783 item 6.
 - #1602 re-cites `R-SCHED-65`'s "as `R-SCHED-64` defines acting on it" to `R-SCHED-80`, whose definition of acting is `R-SCHED-64`'s, unchanged. It moves both citations of `R-SCHED-29` in the row of `### R-SCHED-44 — A card in Ready carrying a hand label` for a card a pull would not claim to `R-SCHED-76`.
 - #1602 re-cites the two rows of `### R-ESCALATE-28 — A card waiting on its checks` that merge "under `R-SCHED-62`" to `R-SCHED-77`.
 - #1602 keeps `R-SCHED-58` to `R-SCHED-61` as the continuation rows of `R-SCHED-78`, in place of `R-SCHED-57`, and `R-SCHED-66` to `R-SCHED-68` as those of `R-SCHED-80`, in place of `R-SCHED-64`. Their text is unchanged.
@@ -147,7 +143,7 @@ The bound is the later of the times in the rows that apply. Each time counts onl
 ### Card 5 (#1602)
 
 ```markdown
-| R-WORK-68 | Each repository Rigger works has a Temporal Namespace of its own, which its configuration names. Two engines never share one Namespace, whether or not they work the same board. Rigger starts and reads each claim's run and each Schedule in that Namespace, and in no other. | the consumer's configuration, and the engine | the test suite | D40 |
+| R-WORK-68 | Each repository Rigger works has a Temporal Namespace of its own, which its configuration names. Two engines never share one Namespace, whether or not they work the same board. Rigger starts and reads each claim's run in that Namespace, and in no other. | the consumer's configuration, and the engine | the test suite | D40 |
 | R-WORK-69 | Rigger refuses a configuration that names no Temporal Namespace, and the refusal names the missing key. No default Namespace applies. | the config validator | the test suite | D40 |
 | R-STATE-52 | The board is the truth for a card's workflow state. A record of a claim held outside the board, such as a run's history on the Temporal Service, decides nothing on its own: each step Rigger takes on a card follows what it read from the board for that step. Withdraws R-STATE-1. | the engine | the test suite | D1, D41 |
 | R-STATE-53 | Except as `R-RECORD-19` gives, Rigger persists only what it cannot rebuild from the board: whether admission is open and why it closed, the processes it must still clean up, and the record. Beside them, the Temporal Service holds each claim's run, which `R-STATE-52` lets decide nothing. Each survives a restart. Withdraws R-STATE-4. | the engine | the test suite | D1, D41 |
@@ -226,13 +222,7 @@ In this table, "the card" is a card waiting on its checks for which `R-SCHED-58`
 
 ### Card 6 (#1601)
 
-```markdown
-| R-SCHED-73 | While `rigger run` cannot reach the Temporal Service, no clock trigger fires, with one exception. A firing whose work its trigger run's history on the Service shows started before Rigger lost the Service may finish, opening its card or running its job. Once it reaches the Service again, each occurrence due in the outage follows `R-SCHED-74`, which says whether it counts as missed. Withdraws R-SCHED-38. | the engine | the test suite | D41 |
-| R-SCHED-74 | A clock trigger's occurrence counts as missed where, and only where, the Temporal Service delivers it to Rigger more than one poll interval in force after its time. An occurrence delivered within that interval is not missed, even where Rigger was down or could not reach the Service at its time. Missed occurrences fire once when Rigger is up and reaches the Service again, or not at all, as that trigger's own catch-up setting says. They never fire once for each occurrence missed. Withdraws R-SCHED-8. | the engine | the event record, by firings after a restart | D40 |
-| R-SCHED-75 | A clock trigger is newly declared at a start of `rigger run` where the Temporal Service holds no Schedule for it under its name and schedule. It first fires at its first scheduled occurrence after that start, and never for an occurrence before it. Withdraws R-SCHED-36. | the engine | the test suite | D40, D41 |
-```
-
-`R-SCHED-75` makes each v0 trigger newly declared at the switch-over (`D41` rule 6).
+No row here lands with #1601. The trigger rows `R-SCHED-73`, `R-SCHED-74` and `R-SCHED-75`, their withdrawals of `R-SCHED-38`, `R-SCHED-8` and `R-SCHED-36`, and how a trigger crosses the switch-over (`D41` rule 6) move to #1638, which settles the clock-trigger mechanism before #1601 builds it.
 
 ### What the PM changed, and why
 
@@ -286,8 +276,8 @@ Rows checked against `R-SCHED-72` and the live poll and found unchanged: `R-SCHE
 **Each other row changed:**
 
 - `R-WORK-67`, `R-WORK-68`, `R-STATE-40` to `R-STATE-43` become `R-WORK-68`, `R-WORK-69` and `R-STATE-50` to `R-STATE-53`, so that they never collide with #1558. Their citations of each other move with them.
-- `R-WORK-68` and `R-WORK-69` land with #1602, not #1598. #1598 leaves the `temporal` key optional, so that v0's configurations stay valid until #1602 makes the engine need it. `R-WORK-69` refuses any configuration naming no Namespace, so at #1598 it would refuse every configuration without the key. `R-WORK-68`'s runs and Schedules first exist from #1602. `R-CONFIG-16` now names `namespace` beside `address` and `tls`, so #1598 still refuses a `temporal` key without one.
-- `R-WORK-68` (the architect's `R-WORK-67`) gains its last sentence, naming what Rigger itself does: it starts and reads runs and Schedules only in the configured Namespace. The architect's draft was made true by the configuration alone and checked by nothing yet, so no test on #1598 could claim it, as `D17` rule 6.1 needs. `made true by` and `checked by` change to match.
+- `R-WORK-68` and `R-WORK-69` land with #1602, not #1598. #1598 leaves the `temporal` key optional, so that v0's configurations stay valid until #1602 makes the engine need it. `R-WORK-69` refuses any configuration naming no Namespace, so at #1598 it would refuse every configuration without the key. `R-WORK-68`'s runs first exist from #1602. `R-CONFIG-16` now names `namespace` beside `address` and `tls`, so #1598 still refuses a `temporal` key without one.
+- `R-WORK-68` (the architect's `R-WORK-67`) gains its last sentence, naming what Rigger itself does: it starts and reads runs only in the configured Namespace. The architect's draft was made true by the configuration alone and checked by nothing yet, so no test on #1598 could claim it, as `D17` rule 6.1 needs. `made true by` and `checked by` change to match.
 - `R-STATE-51` (the architect's `R-STATE-41`, #1599) names the group and the directory together. The draft named only "the card the group's dispatch worked on", which reads badly for a process found by its directory, as the judge observed.
 - `R-STATE-51` is no longer a continuation row of `R-STATE-17`'s list (R7, Codex F6). As one, it added a condition to `R-STATE-17`'s list, which changes what `R-STATE-17` requires, so `R-STATE-17` would take a new id. Every claim of `R-STATE-17` under `test/` would move with it. As a row of its own, `R-STATE-51` adds its requirement and leaves `R-STATE-17` and its claims as they are.
 - `R-STATE-54` is new, and withdraws `R-STATE-2` (R7, Codex F6). `R-STATE-2` has a card interrupted mid-flight done again from the beginning. `D41` rule 8 has a claim's run carry on across a restart of `run`, and an interrupted dispatch done again. `R-STATE-54` keeps `R-STATE-2`'s first sentence and its `R-WORK-55` exception. Where the claim is still open, it narrows the redo to the dispatch a restart interrupted. Round 7's Claude judge (R7-F3) narrowed it to a restart that interrupts a dispatch. `decide`, a write and the merge each have one attempt, so an interrupted one fails the claim and the card is pulled again (`ARCHITECTURE.md`, "Redo on Temporal", the `failure` row). The row allows that, and requires no retry within the claim.
@@ -295,12 +285,10 @@ Rows checked against `R-SCHED-72` and the live poll and found unchanged: `R-SCHE
 - `R-STATE-55` is new (R7, from the architect's text for `R-STATE-50`): the claim is released only once the ended claim's groups have ended. It is a row of its own because it lands with #1602, where Rigger first claims through the Service; `R-STATE-50` lands with #1599, before that. #1602's host test shows no new claim of the card before the groups end.
 - `R-STATE-50` and `R-STATE-55` carry `R-STATE-51`'s clause applying `R-STATE-12`, `R-STATE-13` and `R-STATE-19` (R7-F2). Without it, a process Rigger cannot end would break `R-STATE-50`'s bound and bar the card from a new claim for good, with nothing recorded. `R-STATE-55` also says a process recorded as not ended no longer holds the card. `R-STATE-50`'s table defines a dispatch's last confirmed contact with the Service, which only `ARCHITECTURE.md` defined before.
 - `R-STATE-50`'s bounds count only time the consumer's machine is awake (R8, Codex F3). No process of Rigger's runs while the machine sleeps, so no bound can hold across sleep. The table states that scope edge in a row of its own.
-- `R-SCHED-74` decides a missed occurrence by when the Service delivers it, not by whether an outage covered its time (R8, Codex F4). An occurrence due during an outage but delivered within one poll interval in force is not missed. Ruling 6 at [1453#7461675490](https://github.com/williacj/rigger/issues/1453#issuecomment-7461675490) has "a trigger occurrence that Temporal delivers late after an outage" count as missed, which is a rule about delivery. One due while Rigger was down is decided the same way, so it is missed where Rigger's start delivers it more than one poll interval late. `R-SCHED-73` now hands each occurrence due in an outage to `R-SCHED-74`, rather than calling it missed.
-- `R-SCHED-73` lets a firing whose work had started before Rigger lost the Service finish (R9, from the architect). Its card or job needs the forge, not the Service, so nothing stops it there. "Started" is what the owner reads in the trigger run's history on the Service.
+- The clock-trigger rows move to #1638 (R10, the coordinator's split). #1605's judges found the trigger mechanism losing due work in rounds 8 to 10, so #1638 settles it before #1601 builds it. `R-SCHED-73`, `R-SCHED-74` and `R-SCHED-75` go with it, with `R-SCHED-37`'s re-citation and `D41` rule 6. `R-WORK-68` drops "and each Schedule", because no Schedule exists until #1638's mechanism lands; #1638 may add it back.
 - `R-CONFIG-11` gains its lower refusal, "a value below 1,000", which its range implied and no sentence said.
-- `R-SCHED-74` names the case of a remote Service that is up while Rigger cannot reach it, which ruling 1 makes possible. Missed occurrences fire when Rigger reaches the Service again. "One poll interval" becomes the one in force, because the poll is live.
 
-**Adopted as the architect drafted them:** `R-SAFE-11`, `R-WORK-69`, `R-STATE-50`, `R-STATE-52`, `R-STATE-53`, `R-CONFIG-10`, `R-CONFIG-12`, `R-CONFIG-14`, `R-SCHED-73` and `R-SCHED-75`. The PM read each for the choices the judge named under F3. It keeps each of them. The 60 seconds in `R-STATE-50` is a judgment that #1599 measures. The heartbeat range and default follow `D40` rule 6's tolerance. "Once for each distinct refusal" in `R-CONFIG-14` records each new refusal without repeating one at every re-read.
+**Adopted as the architect drafted them:** `R-SAFE-11`, `R-WORK-69`, `R-STATE-50`, `R-STATE-52`, `R-STATE-53`, `R-CONFIG-10`, `R-CONFIG-12` and `R-CONFIG-14`. The PM read each for the choices the judge named under F3. It keeps each of them. The 60 seconds in `R-STATE-50` is a judgment that #1599 measures. The heartbeat range and default follow `D40` rule 6's tolerance. "Once for each distinct refusal" in `R-CONFIG-14` records each new refusal without repeating one at every re-read.
 
 ## The proposed `README.md` delta
 
