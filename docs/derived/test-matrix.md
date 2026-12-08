@@ -130,9 +130,19 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-79 | **gap** |
 | R-SCHED-80 | **gap** |
 | R-SCHED-81 | **gap** |
+| R-SCHED-87 | **gap** |
+| R-SCHED-88 | **gap** |
+| R-SCHED-89 | **gap** |
 | R-SCHED-82 | **gap** |
 | R-SCHED-83 | **gap** |
+| R-SCHED-90 | **gap** |
+| R-SCHED-91 | **gap** |
+| R-SCHED-92 | **gap** |
 | R-SCHED-84 | **gap** |
+| R-SCHED-93 | **gap** |
+| R-SCHED-94 | **gap** |
+| R-SCHED-95 | **gap** |
+| R-SCHED-96 | **gap** |
 | R-SCHED-85 | **gap** |
 | R-WORK-2 | `test/once.test.mjs` while a card's maker runs, the fake board's write record shows no move of that card by anything but L2, and the stand-in's run writes nothing to the board |
 | R-WORK-3 | `test/workspace.test.mjs` given an absolute root R and the topic rigger-{number}, the workspace L1 makes for card 42 lies at the real path of R/rigger-42<br>`test/workspace.test.mjs` given an absolute root R and the topic rigger-{number}, the workspace L1 makes for card 42 has the branch rigger-42 checked out<br>`test/workspace.test.mjs` given two attempts at card 42 made one after another, both workspaces lie at one real path and check out one branch<br>`test/workspace.test.mjs` given card 42 and card 43 under one topic, their workspaces are two different children of the root's real path, checking out two different branches<br>`test/workspace.test.mjs` given a root spelled in another case than its directory on disk, on a volume that folds case, a second make of card 42 under that same spelling removes the first workspace and makes card 42's workspace again, on rigger-42, at the main line's commit<br>`test/workspace.test.mjs` given a root whose directory on disk is spelled Worktrees, on a volume that folds case, a first make of card 42 under the spelling worktrees and a second under WORKTREES replace the workspace, on rigger-42, at the main line's commit |

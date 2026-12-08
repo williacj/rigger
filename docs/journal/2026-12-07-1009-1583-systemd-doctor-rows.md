@@ -13,7 +13,7 @@ request and that pull request merges (`docs/spec/requirements.md`, preamble).
 
 ## What it adds, and where
 
-- `R-SCHED-72` to `R-SCHED-86`: `doctor`'s line for the unit, one row for each row of the
+- `R-SCHED-72` to `R-SCHED-96`: `doctor`'s line for the unit, one row for each row of the
   host-state table under `ARCHITECTURE.md`'s "The systemd user unit, on Linux and WSL2,
   experimentally", and two rows that table leaves open. Each cites `D39`; `R-SCHED-78` also
   cites `R-SAFE-5`.
@@ -34,7 +34,7 @@ them unbound on Linux and WSL2, and each already reads "each host Rigger support
 WSL2, and `doctor`'s line reports whether it will. `R-SCHED-17`, `doctor`'s admission line, already
 sits there for the same reason. No row anywhere states `doctor`'s launchd check, so no group holds a
 sibling to join. `R-SAFE` holds only `R-SCHED-78`'s premise, which that row cites. `R-SCHED-72` to
-`R-SCHED-86` appear in neither register at the base, and `npm run check:ids` reports none allocated
+`R-SCHED-96` appear in neither register at the base, and `npm run check:ids` reports none allocated
 twice.
 
 ## The choices the rows make
@@ -91,7 +91,10 @@ preamble's test. A new `R-VERDICT-10` would also orphan its claims in
 | `R-SCHED-81` | with every other value healthy, for each of the unit's fields and the lingering read made unreadable alone, and for two of them unreadable together: the line neither passes nor fails, names each unreadable value, and names each one's reason |
 | `R-SCHED-82` | with two or more faults readable at once, such as the unit not enabled and lingering off, the line fails and names each of them |
 | `R-SCHED-83` | with two faults shown and two values unreadable at once, such as the unit not enabled, a stop timeout below the bound, lingering unreadable and the program unreadable: the line fails, names each fault shown, names each unreadable value, and names each one's reason |
-| `R-SCHED-84` | with no `rigger.service` loaded, and with no systemd user manager, `doctor` prints no line for the unit |
+| `R-SCHED-83`, the minimum case | with exactly one fault shown and exactly one value unreadable, such as the unit not enabled and lingering unreadable: the line fails, names that the unit is not enabled, names lingering as unread, and names the reason lingering could not be read |
+| `R-SCHED-87` to `R-SCHED-89`, `R-SCHED-90` to `R-SCHED-92` | each is a condition of `R-SCHED-81` or `R-SCHED-83`, which a test of that lead row sets up; with the unit absent, `R-SCHED-84` holds instead, and with every value read, neither lead row holds |
+| `R-SCHED-84` | with the unit query answering that no `rigger.service` is loaded, and with no systemd user manager running, `doctor` prints no line for the unit |
+| `R-SCHED-93` to `R-SCHED-96` | with a running user manager whose query for the unit fails before its load state is known, `doctor` prints one line for the unit, which neither passes nor fails, and names the failed query's reason |
 | `R-SCHED-85` | on macOS, and on any platform other than Linux, `doctor` prints no line for the unit |
 
 ## The README text the change cards land
@@ -152,6 +155,20 @@ with no fault shown is neutral (`R-SCHED-81`), and an unread value beside a faul
 read. The pinned shipping sentence now qualifies WSL2 by
 systemd being enabled, as "Where it is unavailable" requires. The tests for `R-SCHED-81` and
 `R-SCHED-83` now check each unreadable value and its reason, with more than one at once.
+
+## Round 2
+
+The judges ruled needs revision at `6bc9baf2`. `R-SCHED-81` and `R-SCHED-83` each packed three
+conditions into one cell, which spec-style rule 4 splits into a lead row and continuation rows, as
+`R-SCHED-72` already does; their conditions are now `R-SCHED-87` to `R-SCHED-92`. The test plan
+for `R-SCHED-83` checked only a large mixed case, which an output dropping a single unread value's
+reason could pass; it now also checks exactly one fault beside exactly one unread value.
+
+The judges also found that a query failing before the unit's load state is known fell between the
+rows: none established a loaded unit, and `R-SCHED-84` gave no line only for absence. The card's
+author added item 37. `R-SCHED-93` to `R-SCHED-96` give that state one neutral line naming why,
+the outcome the architecture's table gives a unit unreadable "for another reason". `R-SCHED-84`
+now gives no line only where `doctor` establishes the absence, so the two rows never meet.
 
 ## Open questions
 
