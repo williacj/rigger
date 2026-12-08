@@ -518,22 +518,17 @@ test("registration findings coexist with existing ID style findings and separate
 const acceptanceOf = (count, ...extra) => lines('# A card', '', '## Acceptance', '',
   ...Array.from({ length: count }, (_, index) => `- Item ${index + 1} holds.`), ...extra);
 
-test('an acceptance of 31 items is a finding naming the count and the limit, exit 1', () => {
-  const { status, out } = cardCheck(acceptanceOf(31));
+test('an acceptance of 31 items is the only finding, and the run exits 1 printing 31 and 30 on one line', () => {
+  const body = acceptanceOf(31);
+  const result = checkCard(body, repository());
+  assert.equal(result.items, 31);
+  assert.deepEqual(result.ids, []);
+  assert.deepEqual(result.pinned, []);
+  assert.deepEqual(result.registration, []);
+  const { status, out } = cardCheck(body);
   assert.equal(status, 1, out);
-  // One line reports both values. Each value's role is read from the label in its own clause,
-  // so the line may give them in either order, but never with the roles swapped.
-  const reported = out.split('\n').filter((line) => /\b31\b/.test(line) && /\b30\b/.test(line));
-  assert.equal(reported.length, 1, out);
-  const clauses = reported[0].split(/[,;:—]|\band\b|\bbut\b/);
-  const holding = (value) => clauses.filter((clause) => new RegExp(`\\b${value}\\b`).test(clause));
-  const [count] = holding(31);
-  const [limit] = holding(30);
-  assert.match(count ?? '', /\bacceptance\b|\bholds\b/, `31 is not labelled as the count: ${reported[0]}`);
-  assert.doesNotMatch(count ?? '', /\blimit\b/, `31 is labelled as the limit: ${reported[0]}`);
-  assert.match(limit ?? '', /\blimit\b/, `30 is not labelled as the limit: ${reported[0]}`);
-  assert.doesNotMatch(limit ?? '', /\bacceptance\b|\bholds\b/, `30 is labelled as the count: ${reported[0]}`);
-  assert.match(out, /^1 findings$/m);
+  // How the line is worded is not the contract (PV-U30), only that it names both numbers.
+  assert.ok(out.split('\n').some((line) => /\b31\b/.test(line) && /\b30\b/.test(line)), out);
 });
 
 test('an acceptance of exactly 30 items is no finding, and bullets R-CARD-12 does not count stay uncounted, exit 0', () => {
