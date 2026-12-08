@@ -1,10 +1,12 @@
-// ABOUTME: The shared test helper that starts a Temporal dev server from the `temporal` CLI on PATH,
-// on a free loopback port it chooses with an in-memory store, and stops it. Test-only.
+// ABOUTME: The shared test helper for Temporal: the host tier's global setup, which starts one dev
+// server for the run from the `temporal` CLI on PATH, each test file's Namespace on it, and a
+// short-lived server of a test's own. Test-only.
 
 import { spawn } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { createServer } from 'node:net';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { clientConnection, namespaceDescription } from '../src/substrate/temporal.mjs';
 
@@ -113,4 +115,57 @@ export async function startDevServer({ namespaces = [], path = process.env.PATH 
     throw new Error(`the Temporal dev server at ${address} did not become ready${ended ? `, and exited ${JSON.stringify(ended)}` : ''}: ${failure.message}\n${stderr}`);
   }
   return { address, port, group, temporal, stop };
+}
+
+/** The dev server this process started for the run, which `globalTeardown` stops. */
+let runServer;
+
+/**
+ * `node --test`'s global setup, which `test/suite.sh` names for the host tier: one dev server for
+ * the whole run, its address and group handed to every test file through the environment. A start
+ * that fails is recorded rather than thrown, so that only the tests needing the server fail, each
+ * naming why, and none is skipped.
+ */
+export async function globalSetup() {
+  try {
+    runServer = await startDevServer();
+    process.env.RIGGER_TEMPORAL_DEV_SERVER = runServer.address;
+    process.env.RIGGER_TEMPORAL_DEV_SERVER_GROUP = String(runServer.group);
+  } catch (failure) {
+    process.env.RIGGER_TEMPORAL_DEV_SERVER_REFUSAL = failure.message;
+  }
+}
+
+/** `node --test`'s global teardown: stops the run's dev server once every file has finished. */
+export async function globalTeardown() {
+  await runServer?.stop();
+}
+
+/**
+ * The run's dev server, as `globalSetup` handed it on: its `address` and `group`. It throws what
+ * the setup could not start, or that no setup ran, so a test needing the server fails naming why.
+ */
+export function runDevServer(variables = process.env) {
+  if (variables.RIGGER_TEMPORAL_DEV_SERVER_REFUSAL) throw new Error(variables.RIGGER_TEMPORAL_DEV_SERVER_REFUSAL);
+  const address = variables.RIGGER_TEMPORAL_DEV_SERVER;
+  if (!address) throw new Error('no Temporal dev server serves this run: the host tier starts one through `--test-global-setup=test/temporal-dev-server.mjs`, which `npm run test:host` passes');
+  return { address, group: Number(variables.RIGGER_TEMPORAL_DEV_SERVER_GROUP) };
+}
+
+/**
+ * Registers a Namespace on `server` for the test file at `file`, a URL, named for the file and
+ * `suffix`, and answers its name once it describes. Each file isolates its work in its own
+ * Namespaces on the run's one server.
+ */
+export async function fileNamespace(server, file, suffix) {
+  const stem = basename(fileURLToPath(file)).replace(/(\.test)?\.mjs$/, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  const namespace = ['rigger', stem, suffix].filter(Boolean).join('-');
+  const connection = await clientConnection({ address: server.address, tls: false }, {});
+  try {
+    await connection.workflowService.registerNamespace({ namespace, workflowExecutionRetentionPeriod: { seconds: 86_400 } });
+    await namespaceDescription(connection, namespace);
+  } finally {
+    await connection.close();
+  }
+  return namespace;
 }

@@ -43,7 +43,11 @@ async function started(verb, cwd, variables = {}) {
     throw new Error('the test refuses every forge call');
   };
   const saved = { ...process.env };
-  for (const name of Object.keys(variables)) process.env[name] = variables[name];
+  // A variable given as undefined is unset for the start, whatever the account's environment holds.
+  for (const name of Object.keys(variables)) {
+    if (variables[name] === undefined) delete process.env[name];
+    else process.env[name] = variables[name];
+  }
   try {
     // Git alone may be asked, synchronously so that no deadline is armed in this tier, because
     // naming the consumer's tree is the start's own work before it reads the key.
@@ -72,7 +76,7 @@ const BASE = { address: '127.0.0.1:7233', namespace: 'widgets' };
  * key variable's value, and what the output must name.
  */
 const TABLE_R = [
-  { cell: 'apiKeyEnv naming an unset variable', temporal: { ...BASE, tls: true, apiKeyEnv: 'WIDGETS_KEY_UNSET' }, names: ['`temporal.apiKeyEnv`', 'WIDGETS_KEY_UNSET'] },
+  { cell: 'apiKeyEnv naming an unset variable', temporal: { ...BASE, tls: true, apiKeyEnv: 'WIDGETS_KEY_UNSET' }, variables: { WIDGETS_KEY_UNSET: undefined }, names: ['`temporal.apiKeyEnv`', 'WIDGETS_KEY_UNSET'] },
   { cell: 'apiKeyEnv naming an empty variable', temporal: { ...BASE, tls: true, apiKeyEnv: 'WIDGETS_KEY_EMPTY' }, variables: { WIDGETS_KEY_EMPTY: '' }, names: ['`temporal.apiKeyEnv`', 'WIDGETS_KEY_EMPTY'] },
   { cell: 'caFile naming a path where no file is', temporal: { ...BASE, tls: { caFile: 'certs/absent.pem' } }, names: ['`temporal.tls.caFile`', 'certs/absent.pem'] },
   { cell: 'caFile naming a file that cannot be read', temporal: { ...BASE, tls: { caFile: CA } }, unreadable: CA, names: ['`temporal.tls.caFile`', CA] },
@@ -127,7 +131,7 @@ test('a relative caFile is read from the consumer\'s top level when rigger runs 
     // the key alone where the CA was read from the top level, and names the CA as well where not.
     const consumer = consumerWith({ ...BASE, tls: { caFile: CA }, apiKeyEnv: 'WIDGETS_KEY_BELOW' }, { [CA]: 'ca body\n', 'src/deep/.keep': '' });
     const below = join(consumer, 'src', 'deep');
-    const answer = await started(verb, below);
+    const answer = await started(verb, below, { WIDGETS_KEY_BELOW: undefined });
     assert.notEqual(answer.code, 0, answer.text);
     assert.ok(answer.text.includes('`temporal.apiKeyEnv`'), answer.text);
     assert.ok(!answer.text.includes('`temporal.tls.caFile`'), `the CA at the top level went unread from below it: ${answer.text}`);

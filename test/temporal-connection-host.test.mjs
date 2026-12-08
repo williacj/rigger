@@ -5,20 +5,21 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect as tcpConnect } from 'node:net';
-import { join } from 'node:path';
-import { createServer as tlsServer } from 'node:tls';
+import { basename, join } from 'node:path';
+import { createSecureContext, createServer as tlsServer } from 'node:tls';
+import { fileURLToPath } from 'node:url';
 
 import { clientConnection, namespaceDescription, readCredentials, workerConnection } from '../src/substrate/temporal.mjs';
-import { OWNER_PORTS, groupAlive, startDevServer } from './temporal-dev-server.mjs';
+import { OWNER_PORTS, fileNamespace, groupAlive, runDevServer, temporalOnPath } from './temporal-dev-server.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
-/** This file's own Namespaces on the dev server, each test reading the one its configuration names. */
-const NAMESPACES = ['rigger-host-one', 'rigger-host-two'];
+/** This file's own Namespaces on the run's dev server, each test reading the one its configuration names. */
+const NAMESPACES = [];
 
 /** The one name the endpoint's certificate carries, and one it does not. */
 const ENDPOINT_NAME = 'rigger-endpoint.test';
@@ -29,13 +30,13 @@ let pki;
 const endpoints = [];
 
 before(async () => {
-  server = await startDevServer({ namespaces: NAMESPACES });
+  server = runDevServer();
+  for (const suffix of ['one', 'two']) NAMESPACES.push(await fileNamespace(server, import.meta.url, suffix));
   pki = authority();
 });
 
 after(async () => {
   for (const endpoint of endpoints) await endpoint.close();
-  await server?.stop();
 });
 
 /** Runs `openssl` with `args` in `cwd`, throwing with what it printed where it fails. */
@@ -82,11 +83,17 @@ async function endpoint({ clientCertificate = false, certificate = 'loopback' } 
   const issued = pki.issue(certificate);
   const [devHost, devPort] = server.address.split(':');
   const received = [];
+  const hellos = [];
+  const refusals = [];
   let secured = 0;
   const sockets = new Set();
+  const context = createSecureContext({ key: readFileSync(pki.file(`${issued}.key`)), cert: readFileSync(pki.file(`${issued}.pem`)) });
   const listener = tlsServer({
     key: readFileSync(pki.file(`${issued}.key`)),
     cert: readFileSync(pki.file(`${issued}.pem`)),
+    // Each ClientHello naming a server reaches here before the endpoint answers it, so a hello is
+    // a handshake the client began with this endpoint.
+    SNICallback: (name, answer) => { hellos.push(name); answer(null, context); },
     ca: [readFileSync(pki.file('ca.pem'))],
     requestCert: clientCertificate,
     rejectUnauthorized: clientCertificate,
@@ -103,12 +110,20 @@ async function endpoint({ clientCertificate = false, certificate = 'loopback' } 
     }
     socket.pipe(upstream).pipe(socket);
   });
+  // A handshake the client broke off records what the client said: an alert naming the
+  // certificate it refused, where it refused one.
+  listener.on('tlsClientError', (error) => refusals.push(error));
   await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
   // The address names the endpoint by host name, as a Service's address does: the client's
   // connection, on Node 26, refuses TLS to an address naming an IP, which no SNI may carry.
   const opened = {
     address: `localhost:${listener.address().port}`,
     received,
+    hellos,
+    refusals,
+    // The first refusal the endpoint records, once it arrives: a client's alert can reach the
+    // endpoint after the client has already given up.
+    refused: () => (refusals.length > 0 ? Promise.resolve(refusals[0]) : new Promise((resolve) => listener.once('tlsClientError', resolve))),
     secured: () => secured,
     close: () => new Promise((resolve) => {
       for (const socket of sockets) socket.destroy();
@@ -138,8 +153,8 @@ const reads = async (open, temporal, variables) => (await described(open, tempor
  * The id the `temporal` CLI reads for `namespace` on the dev server, the Service's own answer and
  * no copy of Rigger's, with no profile or variable of the account's in its way.
  */
-function cliNamespaceId(namespace) {
-  const ran = spawnSync(server.temporal, ['operator', 'namespace', 'describe', '--address', server.address, '--namespace', namespace, '--output', 'json'], {
+function cliNamespaceId(namespace, address = server.address) {
+  const ran = spawnSync(temporalOnPath(), ['operator', 'namespace', 'describe', '--address', address, '--namespace', namespace, '--output', 'json'], {
     encoding: 'utf8', env: { PATH: process.env.PATH, HOME: temporaryDirectory('rigger-temporal-cli-home-') },
   });
   assert.equal(ran.status, 0, ran.stderr);
@@ -174,10 +189,12 @@ test('Table C, local: a loopback address with tls false reaches the dev server d
   }
 });
 
+// The dev server asks for no API key, so this proves TLS reachability alone; that the key is sent
+// is test/temporal-adapter.test.mjs's API-key test.
 // Host reason: wiring.
-// Rigger decision: test/temporal-adapter.test.mjs — in the API-key setup, the connection Rigger opens, client and worker alike, carries the variable's value as its API key
-// proves R-CONFIG-17, R-CONFIG-19
-test('Table C, API key: tls naming the test\'s authority with apiKeyEnv reaches the dev server through the TLS endpoint', SETTLES_WITHIN, async () => {
+// Rigger decision: test/temporal-adapter.test.mjs — each form of tls becomes the SDK's TLS option as R-CONFIG-17's table gives it
+// proves R-CONFIG-17
+test('Table C, API key: tls naming the test\'s authority, beside apiKeyEnv, reaches the dev server through the TLS endpoint', SETTLES_WITHIN, async () => {
   const front = await endpoint();
   const temporal = { address: front.address, namespace: NAMESPACES[0], tls: { caFile: 'ca.pem' }, apiKeyEnv: 'RIGGER_HOST_TEMPORAL_KEY' };
   for (const open of Object.values(OPENS)) {
@@ -214,27 +231,46 @@ test('Table C, private authority by another name: tls with caFile and serverName
   for (const open of Object.values(OPENS)) assert.ok(await refusedBy(open, { ...temporal, tls: { caFile: 'ca.pem' } }), 'the address\'s host is accepted, so serverName decided nothing');
 });
 
+/**
+ * Asserts that `open`'s connection for `temporal` began a handshake with `front` and was refused
+ * for `front`'s certificate. The client's connection refuses by hanging up after its hello, saying
+ * only that it could not connect; the worker's sends the endpoint the TLS alert `alert` names. The
+ * same endpoint reached by `control`, which changes only the certificate's check, shows the
+ * refusal was the certificate's alone.
+ */
+async function refusedForCertificate(which, front, temporal, control, alert) {
+  const failure = await refusedBy(OPENS[which], temporal);
+  assert.ok(failure, `the ${which} connection reached the Service`);
+  assert.ok(front.hellos.length > 0, `the ${which} connection began no handshake with the endpoint, so its failure came before one: ${failure.message}`);
+  if (temporal.tls?.serverName) assert.ok(front.hellos.every((name) => name === temporal.tls.serverName), `the ${which} connection offered ${front.hellos.join(', ')}, not serverName`);
+  assert.equal(front.secured(), 0, `the ${which} connection completed a handshake, so its failure was not the handshake's: ${failure.message}`);
+  if (which === 'worker') {
+    await front.refused();
+    assert.ok(front.refusals.some((error) => error.code === alert), `the worker sent no ${alert}: ${front.refusals.map((error) => error.code).join(', ')}`);
+  }
+  assert.equal(await reads(OPENS[which], control), control.namespace, `the ${which} connection did not reach the same endpoint once only the certificate's check changed`);
+  assert.ok(front.secured() > 0, `the ${which} control completed no handshake with the endpoint`);
+}
+
 // Host reason: wiring.
 // Rigger decision: test/temporal-adapter.test.mjs — each form of tls becomes the SDK's TLS option as R-CONFIG-17's table gives it
 // proves R-CONFIG-17
-test('Table C, built-in authorities: tls true is refused at the handshake by an endpoint the test\'s authority certified, by client and worker connection', SETTLES_WITHIN, async () => {
-  for (const [which, open] of Object.entries(OPENS)) {
+test('Table C, built-in authorities: tls true is refused at the handshake for the certificate an authority outside them issued, by client and worker connection', SETTLES_WITHIN, async () => {
+  for (const which of Object.keys(OPENS)) {
     const front = await endpoint();
-    const failure = await refusedBy(open, { address: front.address, namespace: NAMESPACES[0], tls: true });
-    assert.ok(failure, `the ${which} connection reached the Service`);
-    assert.equal(front.secured(), 0, `the ${which} connection completed a handshake, so its failure was not the handshake's: ${failure.message}`);
+    const temporal = { address: front.address, namespace: NAMESPACES[0], tls: true };
+    await refusedForCertificate(which, front, temporal, { ...temporal, tls: { caFile: 'ca.pem' } }, 'ERR_SSL_TLSV1_ALERT_UNKNOWN_CA');
   }
 });
 
 // Host reason: wiring.
 // Rigger decision: test/temporal-adapter.test.mjs — each form of tls becomes the SDK's TLS option as R-CONFIG-17's table gives it
 // proves R-CONFIG-17
-test('Table C, the wrong name: tls with caFile and a serverName the certificate does not carry is refused at the handshake', SETTLES_WITHIN, async () => {
-  for (const [which, open] of Object.entries(OPENS)) {
+test('Table C, the wrong name: tls with caFile and a serverName the certificate does not carry is refused at the handshake, by client and worker connection', SETTLES_WITHIN, async () => {
+  for (const which of Object.keys(OPENS)) {
     const front = await endpoint();
-    const failure = await refusedBy(open, { address: front.address, namespace: NAMESPACES[0], tls: { caFile: 'ca.pem', serverName: OTHER_NAME } });
-    assert.ok(failure, `the ${which} connection reached the Service`);
-    assert.equal(front.secured(), 0, `the ${which} connection completed a handshake, so its failure was not the handshake's: ${failure.message}`);
+    const temporal = { address: front.address, namespace: NAMESPACES[0], tls: { caFile: 'ca.pem', serverName: OTHER_NAME } };
+    await refusedForCertificate(which, front, temporal, { ...temporal, tls: { caFile: 'ca.pem' } }, 'ERR_SSL_TLS_ALERT_BAD_CERTIFICATE');
   }
 });
 
@@ -242,7 +278,7 @@ test('Table C, the wrong name: tls with caFile and a serverName the certificate 
 // Rigger decision: none; the adapter hands on the Namespace the configuration names unchanged, which test/temporal-adapter.test.mjs's API-key test shows of the options it opens with.
 test('two configurations naming two Namespaces on one dev server each read their own Namespace\'s description', SETTLES_WITHIN, async () => {
   const [one, two] = NAMESPACES.map((namespace) => ({ address: server.address, namespace, tls: false }));
-  const [oneId, twoId] = NAMESPACES.map(cliNamespaceId);
+  const [oneId, twoId] = NAMESPACES.map((namespace) => cliNamespaceId(namespace));
   assert.notEqual(oneId, twoId, 'the premise: the dev server holds two Namespaces');
   for (const open of Object.values(OPENS)) {
     assert.deepEqual(await described(open, one), { name: NAMESPACES[0], id: oneId });
@@ -250,74 +286,113 @@ test('two configurations naming two Namespaces on one dev server each read their
   }
 });
 
-// Host reason: OS behaviour.
-// Rigger decision: none; the helper is test infrastructure, and the port is the operating system's answer.
-test('the shared helper\'s address is a free loopback port it chose, never 7233 or 8233', SETTLES_WITHIN, async () => {
-  const match = /^127\.0\.0\.1:(\d+)$/.exec(server.address);
-  assert.ok(match, `the helper's address ${server.address} is not a loopback host and port`);
-  const port = Number(match[1]);
-  assert.ok(!OWNER_PORTS.includes(port), `the helper took ${port}`);
-  // A second helper at once takes a port of its own, which it could not if the port were fixed.
-  const second = await startDevServer();
-  try {
-    assert.notEqual(second.address, server.address);
-    assert.ok(!OWNER_PORTS.includes(second.port), `the second helper took ${second.port}`);
-    assert.equal(await reads(clientConnection, { address: second.address, namespace: 'default', tls: false }), 'default');
-  } finally {
-    await second.stop();
-  }
-});
+const HELPER = new URL('./temporal-dev-server.mjs', import.meta.url);
 
 /**
  * A test file using the shared helper, written at run time so that no tier's `node --test` runs it
- * on its own. `RIGGER_PROBE_GROUP` names the file the group goes to, and `RIGGER_PROBE_STOP` says
- * whether the test registers the helper's stop or leaves the server to the end of the run.
+ * on its own. `RIGGER_PROBE_RECORDS` names the directory it records what it used in, one file to each probe, and
+ * `RIGGER_PROBE_MODE` says which server: `run`, the run's own, or `own`, one the test starts for
+ * itself and never stops.
  */
 const PROBE = [
-  "import { after, test } from 'node:test';",
+  "import { test } from 'node:test';",
   "import { writeFileSync } from 'node:fs';",
-  `import { startDevServer } from ${JSON.stringify(new URL('./temporal-dev-server.mjs', import.meta.url).href)};`,
+  "import { basename, join } from 'node:path';",
+  "import { fileURLToPath } from 'node:url';",
+  `import { clientConnection, namespaceDescription } from ${JSON.stringify(new URL('../src/substrate/temporal.mjs', import.meta.url).href)};`,
+  `import { fileNamespace, runDevServer, startDevServer } from ${JSON.stringify(HELPER.href)};`,
   "test('a test using the shared Temporal dev server helper', async () => {",
-  '  const server = await startDevServer();',
-  "  if (process.env.RIGGER_PROBE_STOP === '1') after(() => server.stop());",
-  '  writeFileSync(process.env.RIGGER_PROBE_GROUP, String(server.group));',
+  "  const server = process.env.RIGGER_PROBE_MODE === 'own' ? await startDevServer() : runDevServer();",
+  '  const namespace = await fileNamespace(server, import.meta.url);',
+  "  const connection = await clientConnection({ address: server.address, tls: false }, {});",
+  '  try { await namespaceDescription(connection, namespace); } finally { await connection.close(); }',
+  "  const record = { address: server.address, group: server.group, variable: process.env.RIGGER_TEMPORAL_DEV_SERVER };",
+  "  writeFileSync(join(process.env.RIGGER_PROBE_RECORDS, `${basename(fileURLToPath(import.meta.url))}.json`), JSON.stringify(record));",
   '});',
   '',
 ].join('\n');
 
-/** Runs the probe as its own `node --test` with `variables` beside the account's, answering its TAP output and exit. */
-function probe(variables) {
-  const file = join(temporaryDirectory('rigger-temporal-probe-file-'), 'probe.test.mjs');
-  writeFileSync(file, PROBE);
-  const environment = { ...process.env, ...variables };
+/**
+ * Runs `files` copies of the probe as one `node --test` run under the helper's global setup, as
+ * `npm run test:host` runs its files, with `variables` beside the account's. It answers the run's
+ * TAP output, its exit, and what each probe recorded, in file order.
+ */
+function probe(variables, files = 1) {
+  const directory = temporaryDirectory('rigger-temporal-probe-');
+  const records = join(directory, 'records');
+  mkdirSync(records);
+  const paths = Array.from({ length: files }, (_, index) => join(directory, `probe-${index + 1}.test.mjs`));
+  for (const path of paths) writeFileSync(path, PROBE);
+  const environment = { ...process.env, RIGGER_PROBE_RECORDS: records, ...variables };
   delete environment.NODE_TEST_CONTEXT;
-  const ran = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { env: environment, encoding: 'utf8', timeout: 60_000 });
-  return { output: `${ran.stdout}${ran.stderr}`, status: ran.status };
+  for (const name of Object.keys(environment)) if (name.startsWith('RIGGER_TEMPORAL_DEV_SERVER')) delete environment[name];
+  const ran = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-concurrency=1', `--test-global-setup=${fileURLToPath(HELPER)}`, ...paths], { env: environment, encoding: 'utf8', timeout: 60_000 });
+  const read = (path) => {
+    const record = join(records, `${basename(path)}.json`);
+    return existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : undefined;
+  };
+  return { output: `${ran.stdout}${ran.stderr}`, status: ran.status, recorded: read(paths[0]), all: paths.map(read) };
 }
+
+// Host reason: wiring.
+// Rigger decision: none; the helper is test infrastructure, and that each file's process inherits the setup's environment is node:test's.
+test('two host test files in one invocation read the same dev server address, and the server serves each its own Namespace', SETTLES_WITHIN, () => {
+  const { output, status, all } = probe({ RIGGER_PROBE_MODE: 'run' }, 2);
+  assert.equal(status, 0, output);
+  assert.equal(all.length, 2);
+  for (const record of all) assert.ok(record?.address, `a probe recorded no address: ${output}`);
+  assert.equal(all[0].address, all[1].address, 'the two files reached two servers');
+  assert.equal(all[0].group, all[1].group, 'the two files reached two server groups');
+});
+
+// Host reason: wiring.
+// Rigger decision: none; the helper is test infrastructure, and the address is read from this run's own environment.
+test('a host test reads the dev server\'s address from the variable the helper sets, and reaches the dev server there', SETTLES_WITHIN, async () => {
+  const address = process.env.RIGGER_TEMPORAL_DEV_SERVER;
+  assert.match(address ?? '', /^127\.0\.0\.1:\d+$/, 'the run set no dev server address');
+  assert.equal(server.address, address, 'the helper handed this file an address other than the variable\'s');
+  // The temporal CLI, independent of Rigger's connection, reads this file's Namespace at that address.
+  const id = cliNamespaceId(NAMESPACES[0], address);
+  assert.deepEqual(await described(clientConnection, { address, namespace: NAMESPACES[0], tls: false }), { name: NAMESPACES[0], id });
+});
+
+// Host reason: OS behaviour.
+// Rigger decision: none; the helper is test infrastructure, and the port is the operating system's answer.
+test('the run\'s dev server listens on a free loopback port the helper chose, never 7233 or 8233', SETTLES_WITHIN, () => {
+  const ports = [server.address];
+  const { output, status, recorded } = probe({ RIGGER_PROBE_MODE: 'run' });
+  assert.equal(status, 0, output);
+  ports.push(recorded.address);
+  for (const address of ports) {
+    const match = /^127\.0\.0\.1:(\d+)$/.exec(address);
+    assert.ok(match, `the run's address ${address} is not a loopback host and port`);
+    assert.ok(!OWNER_PORTS.includes(Number(match[1])), `the helper took ${address}`);
+  }
+  // A second run at once takes a port of its own, which it could not if the port were fixed.
+  assert.notEqual(ports[1], ports[0]);
+});
 
 // Host reason: OS behaviour.
 // Rigger decision: none; the helper is test infrastructure, and whether its processes are gone is the operating system's answer.
-test('a run of a test using the shared helper leaves no process the helper started, whether the test stops it or not', SETTLES_WITHIN, () => {
-  for (const stop of ['1', '0']) {
-    const record = join(temporaryDirectory('rigger-temporal-probe-'), 'group');
-    const { output, status } = probe({ RIGGER_PROBE_GROUP: record, RIGGER_PROBE_STOP: stop });
+test('a run of a test using the shared helper leaves no process the helper started, from the run\'s server or one the test started and never stopped', SETTLES_WITHIN, () => {
+  for (const mode of ['run', 'own']) {
+    const { output, status, recorded } = probe({ RIGGER_PROBE_MODE: mode });
     assert.equal(status, 0, output);
-    assert.ok(existsSync(record), `the probe recorded no group: ${output}`);
-    const group = Number(readFileSync(record, 'utf8'));
-    assert.ok(Number.isInteger(group) && group > 1, `the probe recorded ${group}`);
-    assert.equal(groupAlive(group), false, `a process the helper started in group ${group} is left after the run, stop ${stop}`);
+    const group = recorded?.group;
+    assert.ok(Number.isInteger(group) && group > 1, `the probe recorded group ${group}: ${output}`);
+    assert.equal(groupAlive(group), false, `a process the helper started in group ${group} is left after the run, mode ${mode}`);
   }
 });
 
 // Host reason: wiring.
 // Rigger decision: none; the helper is test infrastructure, and the runner's report is node:test's.
-test('with no temporal on PATH the helper throws naming temporal, and the run reports the test failed, not skipped', SETTLES_WITHIN, () => {
+test('with no temporal on PATH the run\'s helper throws naming temporal, and the run reports the test failed, not skipped', SETTLES_WITHIN, () => {
   const empty = temporaryDirectory('rigger-temporal-no-cli-');
-  const { output, status } = probe({ PATH: empty, RIGGER_PROBE_GROUP: join(empty, 'group'), RIGGER_PROBE_STOP: '1' });
+  const { output, status, recorded } = probe({ PATH: empty, RIGGER_PROBE_MODE: 'run' });
   assert.notEqual(status, 0, output);
   assert.match(output, /^not ok 1 - a test using the shared Temporal dev server helper/m, output);
   assert.match(output, /`temporal` CLI is not on PATH/, output);
   assert.match(output, /^# fail 1$/m, output);
   assert.match(output, /^# skipped 0$/m, output);
-  assert.equal(existsSync(join(empty, 'group')), false, 'the helper started a server with no temporal on PATH');
+  assert.equal(recorded, undefined, 'the probe reached a server with no temporal on PATH');
 });

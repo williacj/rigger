@@ -255,7 +255,7 @@ env:
         }
         const projectSources = {
           ".npmrc": "2ab58d679ddb6c245446999a2ea5fb54783b9aa26c94ce663cb7db0be0a8f7f8",
-          "test/suite.sh": "4080a50cfd1fa6c306499ce11982bb7fef2ac38475b70b3ed4c563a5d6638dbc",
+          "test/suite.sh": "a9acae4446b9a7dafb1d01c16027fb32728bc8477503f2327716291d71c4278f",
           "test/suite-guard.cjs": "11057fb99548ffdfb62cea550d6aa7fb99c310b232a544a9e809d0936ece5370"
         };
         for (const [path, expected] of Object.entries(projectSources)) if (await fingerprint(join(cwd, path)) !== expected) return;
@@ -716,7 +716,8 @@ jobs:
           CI_EXPECTED_MODE: ${{ needs.plan.outputs.mode }}
           CI_WORKER: ${{ github.job }}
       # The Temporal host tests start a dev server from the `temporal` CLI on PATH, and fail without it.
-      - name: Install the temporal CLI
+      - &install-temporal
+        name: Install the temporal CLI
         env:
           TEMPORAL_CLI_VERSION: 1.10.1
           TEMPORAL_CLI_SHA256_DARWIN_ARM64: 94f7f982b26438e8abbde6000ba471b694be6a2413b31f6162f87a9f9c48c738
@@ -784,25 +785,7 @@ jobs:
         with:
           node-version: '26'
       # The Temporal host tests start a dev server from the `temporal` CLI on PATH, and fail without it.
-      - name: Install the temporal CLI
-        env:
-          TEMPORAL_CLI_VERSION: 1.10.1
-          TEMPORAL_CLI_SHA256_DARWIN_ARM64: 94f7f982b26438e8abbde6000ba471b694be6a2413b31f6162f87a9f9c48c738
-          TEMPORAL_CLI_SHA256_DARWIN_AMD64: 8ec6c513ad2177de4eb15d2cb17a4fe5070e6078afd7f80bdfcc37fae459d3c4
-        run: |
-          case "$RUNNER_OS-$RUNNER_ARCH" in
-            macOS-ARM64) arch=arm64; sum=$TEMPORAL_CLI_SHA256_DARWIN_ARM64 ;;
-            macOS-X64) arch=amd64; sum=$TEMPORAL_CLI_SHA256_DARWIN_AMD64 ;;
-            *) echo "no temporal CLI is pinned for $RUNNER_OS $RUNNER_ARCH" >&2; exit 1 ;;
-          esac
-          dir="$RUNNER_TEMP/temporal-cli"
-          rm -rf "$dir" && mkdir -p "$dir"
-          archive="$dir/temporal.tar.gz"
-          curl -fsSL -o "$archive" "https://github.com/temporalio/cli/releases/download/v$TEMPORAL_CLI_VERSION/temporal_cli_${TEMPORAL_CLI_VERSION}_darwin_$arch.tar.gz"
-          printf '%s  %s\n' "$sum" "$archive" | shasum -a 256 -c -
-          tar -xzf "$archive" -C "$dir" temporal
-          "$dir/temporal" --version
-          printf '%s\n' "$dir" >> "$GITHUB_PATH"
+      - *install-temporal
       - run: npm ci
       - run: npm run test:host -- test/process-adapter.test.mjs test/read-deadline.test.mjs test/process-table.test.mjs test/directory-census.test.mjs test/exit-cleanup.test.mjs test/kill-recorded.test.mjs test/suite-reaper.test.mjs test/temporal-connection-host.test.mjs
       - name: Verify Mac containment proof claims
@@ -1106,25 +1089,7 @@ jobs:
           CI_EXPECTED_MODE: ${{ needs.plan.outputs.mode }}
           CI_WORKER: ${{ github.job }}
       # The Temporal host tests start a dev server from the `temporal` CLI on PATH, and fail without it.
-      - name: Install the temporal CLI
-        env:
-          TEMPORAL_CLI_VERSION: 1.10.1
-          TEMPORAL_CLI_SHA256_DARWIN_ARM64: 94f7f982b26438e8abbde6000ba471b694be6a2413b31f6162f87a9f9c48c738
-          TEMPORAL_CLI_SHA256_DARWIN_AMD64: 8ec6c513ad2177de4eb15d2cb17a4fe5070e6078afd7f80bdfcc37fae459d3c4
-        run: |
-          case "$RUNNER_OS-$RUNNER_ARCH" in
-            macOS-ARM64) arch=arm64; sum=$TEMPORAL_CLI_SHA256_DARWIN_ARM64 ;;
-            macOS-X64) arch=amd64; sum=$TEMPORAL_CLI_SHA256_DARWIN_AMD64 ;;
-            *) echo "no temporal CLI is pinned for $RUNNER_OS $RUNNER_ARCH" >&2; exit 1 ;;
-          esac
-          dir="$RUNNER_TEMP/temporal-cli"
-          rm -rf "$dir" && mkdir -p "$dir"
-          archive="$dir/temporal.tar.gz"
-          curl -fsSL -o "$archive" "https://github.com/temporalio/cli/releases/download/v$TEMPORAL_CLI_VERSION/temporal_cli_${TEMPORAL_CLI_VERSION}_darwin_$arch.tar.gz"
-          printf '%s  %s\n' "$sum" "$archive" | shasum -a 256 -c -
-          tar -xzf "$archive" -C "$dir" temporal
-          "$dir/temporal" --version
-          printf '%s\n' "$dir" >> "$GITHUB_PATH"
+      - *install-temporal
       - run: npm ci
       - run: node .github/scripts/check-test-list-growth.mjs
       - run: npm test

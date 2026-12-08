@@ -71,6 +71,8 @@ export function ciCollectorFixture() {
 export function parseWorkflow(text) {
   const lines = text.split('\n').map((line, at) => ({ at: at + 1, text: line, indent: line.length - line.trimStart().length }));
   let next = 0;
+  // A sequence item anchored as `- &name`, and each later item `- *name` that reuses it.
+  const anchors = new Map();
   const content = () => {
     while (next < lines.length && (lines[next].text.trim() === '' || lines[next].text.trim().startsWith('#'))) next += 1;
     return lines[next];
@@ -126,6 +128,20 @@ export function parseWorkflow(text) {
       for (let line = content(); line !== undefined && line.indent === indent && line.text.trimStart().startsWith('- '); line = content()) {
         next += 1;
         const rest = line.text.trimStart().slice(2);
+        const anchor = /^&([A-Za-z0-9_-]+)$/.exec(rest);
+        if (anchor) {
+          const item = block(indent);
+          if (item === null || Array.isArray(item) || typeof item !== 'object') refuse(line, 'an anchor on no mapping');
+          anchors.set(anchor[1], item);
+          items.push(item);
+          continue;
+        }
+        const alias = /^\*([A-Za-z0-9_-]+)$/.exec(rest);
+        if (alias) {
+          if (!anchors.has(alias[1])) refuse(line, `an alias of ${alias[1]}, which no item above anchors`);
+          items.push(anchors.get(alias[1]));
+          continue;
+        }
         if (/^[A-Za-z0-9_-]+:(?: |$)/.test(rest)) {
           const item = {};
           entry(rest, line, indent + 2, item);

@@ -207,7 +207,8 @@ suite_mode=deterministic
 node_flags=
 if [ "${1-}" = --host ]; then
   suite_mode=host
-  node_flags=--test-concurrency=1
+  # One Temporal dev server serves the whole host run; each file takes Namespaces of its own on it.
+  node_flags='--test-concurrency=1 --test-global-setup=test/temporal-dev-server.mjs'
   shift
 fi
 if [ "$suite_mode" = host ]; then

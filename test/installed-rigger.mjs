@@ -3,8 +3,10 @@
 // named from src/.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { relative } from 'node:path';
 
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { packResult } from '../scripts/lib/pack-result.mjs';

@@ -670,6 +670,9 @@ import { parseExpressionAt } from 'acorn';
 import { consumerConfig } from '../src/cli/doctor.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { TEMPORAL_SDK } from './layer-boundaries.mjs';
+import { existsSync } from 'node:fs';
+import { dirname, relative, sep } from 'node:path';
+import { productionFiles } from '../scripts/package-budget.mjs';
 
 // proves R-SAFE-11
 test('N11: consumerConfig loads only the target config outside the guarded closure', async () => {
@@ -2020,6 +2023,36 @@ function temporalImport(file, node, specifier, source) {
   return TEMPORAL_IMPORTS.some((entry) => entry.file === file && entry.text === line);
 }
 
+/**
+ * Every packaged production module under `root`, repository-relative: each source file under
+ * src/, reached from an entry point or not, and each script the manifest ships.
+ */
+function packagedModules(root = PACKAGE_ROOT) {
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const sources = productionFiles(root).map((path) => relative(root, path).split(sep).join('/'));
+  const scripts = manifest.files.filter((entry) => /\.(?:m|c)?js$/.test(entry));
+  return [...new Set([...sources, ...scripts])].sort();
+}
+
+/**
+ * Each naming of a Temporal SDK package in `files` that the adapter's review does not admit, as
+ * `file:line N1 refuses specifier`. Unlike the entry-point closure, it reads every file it is
+ * handed, so a packaged module no entry point reaches is read too.
+ */
+function temporalReport(read, files) {
+  const violations = [];
+  for (const file of files) {
+    const source = read(file);
+    for (const { node } of nodes(parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true }))) {
+      if (!['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type)) continue;
+      const specifier = node.source?.type === 'Literal' ? node.source.value : undefined;
+      if (typeof specifier !== 'string' || !specifier.startsWith('@temporalio/')) continue;
+      if (!temporalImport(file, node, specifier, source)) violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
+    }
+  }
+  return violations;
+}
+
 // proves R-SAFE-11
 test('the Temporal SDK\'s client and NativeConnection are refused in any production module but the Temporal adapter, naming the module', () => {
   const adapter = TEMPORAL_IMPORTS.map(({ text }) => text).join('\n');
@@ -2049,6 +2082,24 @@ test('the Temporal SDK\'s client and NativeConnection are refused in any product
   const tree = new Map([['entry.mjs', "import './src/substrate/temporal.mjs';\nimport './elsewhere.mjs';"], [TEMPORAL_ADAPTER, adapter], ['elsewhere.mjs', "import { NativeConnection } from '@temporalio/worker';"]]);
   const reached = networkReport((file) => tree.get(file), ['entry.mjs']);
   assert.deepEqual(reached.violations.filter((line) => line.includes('@temporalio/')).map((line) => line.split(' ')[0]), ['elsewhere.mjs:1'], 'through the closure, only the module beside the adapter is refused');
+  // The real inventory: every packaged production module, whether an entry point reaches it or not.
+  const inventory = packagedModules();
+  for (const file of [TEMPORAL_ADAPTER, ...ENTRY_POINTS]) assert.ok(inventory.includes(file), `the package inventory holds ${file}`);
+  assert.deepEqual(temporalReport((file) => readFileSync(join(PACKAGE_ROOT, file), 'utf8'), inventory), [], 'no packaged module but the adapter names the Temporal SDK');
+  // A packaged module nothing imports is in the inventory, and refused there, naming it.
+  const copy = temporaryDirectory('rigger-temporal-inventory-');
+  for (const file of ['package.json', TEMPORAL_ADAPTER, 'src/cli/rigger.mjs']) {
+    mkdirSync(join(copy, dirname(file)), { recursive: true });
+    writeFileSync(join(copy, file), readFileSync(join(PACKAGE_ROOT, file)));
+  }
+  const unreached = 'src/substrate/unreached.mjs';
+  for (const text of ["import { Connection } from '@temporalio/client';", "import { NativeConnection } from '@temporalio/worker';"]) {
+    writeFileSync(join(copy, unreached), `${text}\n`);
+    const files = packagedModules(copy);
+    assert.ok(files.includes(unreached), `the inventory misses ${unreached}: ${files.join(', ')}`);
+    const report = temporalReport((file) => (existsSync(join(copy, file)) ? readFileSync(join(copy, file), 'utf8') : ''), files);
+    assert.deepEqual(report.map((line) => line.split(' ')[0]), [`${unreached}:1`], `${text} in a module no entry point reaches is refused, naming it: ${report.join('\n')}`);
+  }
   for (const { file, text, reason } of TEMPORAL_IMPORTS) {
     assert.equal(file, TEMPORAL_ADAPTER, 'every reviewed Temporal import is the adapter\'s');
     assert.ok(reason.trim() && !reason.includes('\n'), `${text} has a one-line reason`);

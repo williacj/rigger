@@ -36,3 +36,11 @@ ran, kept in `test/`, ran on its own in the deterministic tier and started a dev
 host test now writes that file to a temporary directory at run time. The same run showed that a
 start's git question, asked through `doctor`'s `asked`, arms L0's deadline, so the start tests
 answer git synchronously, as `test/once.test.mjs` does.
+
+**One dev server per run, through `node --test`'s global setup.** The owner's testing ruling
+(item 3 at 1453#7461934114) asks for one dev server per test run, isolated per file. Node 24's
+`--test-global-setup` runs once in the runner's own process, and each test file's process inherits
+the environment it sets, measured on Node 26.13.0 on 2026-12-08. `test/suite.sh` passes it for the
+host tier, so the helper hands every file the run's address, and each file registers Namespaces
+named for itself. A setup that cannot start the server records why, rather than throwing, so only
+the tests that need the server fail.
