@@ -506,6 +506,8 @@ test('staged CI preserves finite events, independent full lanes, every command a
 // The smoke set, in order, as card #1306 names it.
 const SMOKE_FILES = ['test/process-adapter.test.mjs', 'test/read-deadline.test.mjs', 'test/process-table.test.mjs',
   'test/directory-census.test.mjs', 'test/exit-cleanup.test.mjs', 'test/kill-recorded.test.mjs', 'test/suite-reaper.test.mjs'];
+// Card #1598 adds its Temporal host tests to the smoke set, last.
+SMOKE_FILES.push('test/temporal-connection-host.test.mjs');
 // The contexts the Main ruleset requires; the forge matches check runs by name alone.
 const REQUIRED_CONTEXTS = ['check (26)', GATE_CONTEXT, 'self-hosting'];
 
