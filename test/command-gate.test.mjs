@@ -892,33 +892,45 @@ test('an unforced local branch delete spelled -d is permitted, wherever the -d s
 });
 
 /**
- * Every forced delete the card enumerates. git documents -D as "Shortcut for --delete --force",
- * and --force with --delete deletes "irrespective of its merged status" (git-branch), so each of
- * these is -D under another spelling. --del and --forc are prefixes git resolves uniquely (gitcli).
+ * The prefixes git resolves to each long option the gate reads. git accepts any unique prefix of a
+ * long option (gitcli). Written out by hand from the long options `git branch -h` lists on git
+ * 2.54.0: `--fo` and `--for` also begin `--format`, and `--r` and `--re` also begin
+ * `--recurse-submodules`, so those resolve to nothing and are not here.
+ */
+const DELETE_PREFIXES = ['--d', '--de', '--del', '--dele', '--delet', '--delete'];
+const FORCE_PREFIXES = ['--forc', '--force'];
+const REMOTES_PREFIXES = ['--rem', '--remo', '--remot', '--remote', '--remotes'];
+
+/**
+ * Every forced delete the card enumerates, each once. git documents -D as "Shortcut for --delete
+ * --force", and --force with --delete deletes "irrespective of its merged status" (git-branch), so
+ * each of these is -D under another spelling.
  */
 const FORCED_DELETES = [
-  ...['-d', '-qd', '--delete', '--del'].flatMap((del) =>
-    ['-f', '--force', '--forc'].flatMap((force) => [
-      `git branch ${force} ${del} a`,
-      `git branch ${del} ${force} a`,
-      `git branch ${del} a ${force}`,
-    ]),
-  ),
-  'git branch -df a',
-  'git branch -fd a',
-  'git branch -qdf a',
-  'git branch -D a',
-  'bash -c "git branch -d -f a"',
+  ...new Set([
+    ...['-d', '-qd', '--delete', '--del'].flatMap((del) =>
+      ['-f', '--force', '--forc'].flatMap((force) => [
+        `git branch ${force} ${del} a`,
+        `git branch ${del} ${force} a`,
+        `git branch ${del} a ${force}`,
+      ]),
+    ),
+    'git branch -df a',
+    'git branch -fd a',
+    'git branch -qdf a',
+    'git branch -D a',
+    'bash -c "git branch -d -f a"',
+    ...DELETE_PREFIXES.flatMap((del) => FORCE_PREFIXES.map((force) => `git branch ${del} a ${force}`)),
+  ]),
 ];
 
 test('a forced branch delete is refused as forced, however it is spelled', () => {
   for (const command of FORCED_DELETES) refusesWith(command, 'force');
 });
 
-test('a delete of remote-tracking branches is refused as remote-tracking', () => {
-  // -r makes -d delete remote-tracking refs (git-branch), which AGENTS.md's rule for a session's
-  // own local branches does not reach. --remote and --rem are prefixes git resolves to --remotes.
-  for (const command of [
+/** Every delete of remote-tracking branches the card enumerates, each once. */
+const REMOTE_TRACKING_DELETES = [
+  ...new Set([
     'git branch -d -r a',
     'git branch -dr a',
     'git branch -rd a',
@@ -927,16 +939,19 @@ test('a delete of remote-tracking branches is refused as remote-tracking', () =>
     'git branch -d --rem a',
     'git branch -d a -r',
     'git branch --delete -r a',
-  ]) {
-    refusesWith(command, 'remote-tracking');
-  }
+    ...REMOTES_PREFIXES.flatMap((remotes) => [`git branch -d ${remotes} a`, `git branch -d a ${remotes}`]),
+  ]),
+];
+
+test('a delete of remote-tracking branches is refused as remote-tracking', () => {
+  // -r makes -d delete remote-tracking refs (git-branch), which AGENTS.md's rule for a session's
+  // own local branches does not reach.
+  for (const command of REMOTE_TRACKING_DELETES) refusesWith(command, 'remote-tracking');
 });
 
 test('an unforced delete spelled --delete, or a prefix of it, is refused naming git branch -d', () => {
-  // One permitted spelling is enough. --del and --d are prefixes git resolves to --delete.
-  for (const command of ['git branch --delete a', 'git branch --del a', 'git branch --d a']) {
-    refusesWith(command, 'git branch -d');
-  }
+  // One permitted spelling is enough.
+  for (const del of DELETE_PREFIXES) refusesWith(`git branch ${del} a`, 'git branch -d');
 });
 
 test('a forced delete of remote-tracking branches is refused naming both', () => {
@@ -949,26 +964,5 @@ test('a forced delete of remote-tracking branches is refused naming both', () =>
     'git branch --delete --force --remotes a',
   ]) {
     refusesWith(command, 'force', 'remote-tracking');
-  }
-});
-
-/**
- * Every unique prefix of the three long options the gate reads. git accepts any unique prefix of
- * a long option (gitcli). Written out by hand from the long options `git branch -h` lists on git
- * 2.54.0: `--fo` and `--for` also begin `--format`, and `--r` and `--re` also begin
- * `--recurse-submodules`, so those resolve to nothing and are not here.
- */
-const DELETE_PREFIXES = ['--d', '--de', '--del', '--dele', '--delet', '--delete'];
-const FORCE_PREFIXES = ['--forc', '--force'];
-const REMOTES_PREFIXES = ['--rem', '--remo', '--remot', '--remote', '--remotes'];
-
-test('every unique prefix of --delete, --force and --remotes is read as that option', () => {
-  for (const del of DELETE_PREFIXES) {
-    refusesWith(`git branch ${del} a`, 'git branch -d');
-    for (const force of FORCE_PREFIXES) refusesWith(`git branch ${del} a ${force}`, 'force');
-  }
-  for (const remotes of REMOTES_PREFIXES) {
-    refusesWith(`git branch -d ${remotes} a`, 'remote-tracking');
-    refusesWith(`git branch -d a ${remotes}`, 'remote-tracking');
   }
 });
