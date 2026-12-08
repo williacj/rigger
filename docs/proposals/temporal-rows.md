@@ -38,12 +38,14 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 | `R-CONFIG-19` — `apiKeyEnv` with TLS off is refused | — | #1598 (card 2) |
 | `R-CONFIG-20` — an unset key variable or an unreadable file refuses a start | — | #1598 (card 2) |
 | `R-CONFIG-21` — `doctor` reports the Service, the Namespace and `RiggerStep` | — | #1617 (card 2b) |
-| `R-STATE-50` — a cancelled or terminated claim ends its groups | — | #1599 (card 3) |
-| `R-STATE-51` — `R-STATE-17` holds before each attempt at a card | — | #1599 (card 3) |
+| `R-STATE-50` — a cancelled or terminated claim ends its groups, through an outage too | — | #1599 (card 3) |
+| `R-STATE-51` — before each attempt at a card, Rigger ends what an earlier attempt at it left | — | #1599 (card 3) |
 | `R-CONFIG-10`, `R-CONFIG-11`, `R-CONFIG-12` — the heartbeat live settings | — | #1599 (card 3) |
 | `R-SAFE-12` — the data rule | — | #1600 (card 4) |
 | `R-STATE-52` — the board stays the truth | `R-STATE-1` | #1602 (card 5) |
 | `R-STATE-53` — what Rigger persists, beside the Service's runs | `R-STATE-4` | #1602 (card 5) |
+| `R-STATE-54` — a restart carries on an open claim, doing again only the step it interrupted | `R-STATE-2` | #1602 (card 5) |
+| `R-STATE-55` — no new claim of a card until a cancelled or terminated claim's groups have ended | — | #1602 (card 5) |
 | `R-CONFIG-13` — the poll interval is live, and its range | — | #1602 (card 5) |
 | `R-CONFIG-14`, `R-CONFIG-15` — a re-read invalid, or changing a setting that is not live | — | #1602 (card 5) |
 | `R-SCHED-72` — `run` and `once` while the Service is unreachable | `R-SCHED-39` | #1602 (card 5) |
@@ -62,7 +64,6 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 - #1602 re-cites `R-SCHED-65`'s "as `R-SCHED-64` defines acting on it" to `R-SCHED-80`, whose definition of acting is `R-SCHED-64`'s, unchanged. It moves both citations of `R-SCHED-29` in the row of `### R-SCHED-44 — A card in Ready carrying a hand label` for a card a pull would not claim to `R-SCHED-76`.
 - #1602 re-cites the two rows of `### R-ESCALATE-28 — A card waiting on its checks` that merge "under `R-SCHED-62`" to `R-SCHED-77`.
 - #1602 keeps `R-SCHED-58` to `R-SCHED-61` as the continuation rows of `R-SCHED-78`, in place of `R-SCHED-57`, and `R-SCHED-66` to `R-SCHED-68` as those of `R-SCHED-80`, in place of `R-SCHED-64`. Their text is unchanged.
-- #1602 moves `R-STATE-2`'s `from` from `D10` to `D41`.
 
 `R-SCHED-65` needs no change: it acts at a pull, and `R-SCHED-72` has a run read nothing from the board while the Service is unreachable, so it begins no pull then.
 
@@ -106,14 +107,24 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 ### Card 3 (#1599)
 
 ```markdown
-| R-STATE-50 | Where the owner cancels or terminates a claim's run on the Temporal Service, Rigger ends every process group that claim started. It does so no later than the heartbeat interval in force for the claim's dispatch, plus 60 seconds, after the cancel or terminate. A cancelled run ends only once those groups have ended. Where Rigger is killed outright meanwhile, `R-STATE-10` governs instead. | the engine | the test suite | D40 |
-| R-STATE-51 | — Rigger is about to start an attempt at the card for whose dispatch it created that group or made that directory. | the engine | the test suite | D40 |
+| R-STATE-50 | Where the owner cancels or terminates a claim's run on the Temporal Service, Rigger ends every process group that claim started. It does so within the bound `### R-STATE-50 — How soon a cancelled claim's groups end` gives. A cancelled run ends only once those groups have ended. Where Rigger is killed outright meanwhile, `R-STATE-10` governs instead. | the engine | the test suite | D40 |
+| R-STATE-51 | Before Rigger starts an attempt at a card, it ends every process in a process group it created for an earlier attempt at that card. It also ends every process of its own user working in a directory it made for that earlier attempt's dispatch, and every process descended from that dispatch, except as `### R-STATE-29 — A dispatch's descendants` allows. A process works in a directory, and descends from a dispatch, as `R-STATE-17` and `R-STATE-29` define each. `R-STATE-12`, `R-STATE-13` and `R-STATE-19` apply to each process this row obliges Rigger to end as to one `R-STATE-17` obliges it to end. | the engine | the test suite | D40 |
 | R-CONFIG-10 | `temporal.heartbeat.timeout` is how long the Temporal Service lets a dispatch's heartbeat lapse before it counts the dispatch dead. It is a whole number of milliseconds from 10,000 to 86,400,000, and 60,000 where the configuration gives none. Rigger refuses a value outside that range, naming the key. | the config validator | the test suite | D40 |
 | R-CONFIG-11 | `temporal.heartbeat.interval` is the time between two heartbeats of a dispatch, as the Temporal Service observes them within the tolerance `D40` rule 6 states. It is a whole number of milliseconds from 1,000, and four fifths of the timeout, rounded down, where the configuration gives none. Rigger refuses a value below 1,000, naming the key. It refuses an interval at or above the timeout, naming both keys. | the engine, and the config validator | the test suite | D40 |
 | R-CONFIG-12 | Both heartbeat settings are live. Rigger reads them again as it starts each dispatch, so a change made while `rigger run` runs applies to each dispatch started after it, without a restart. A dispatch already running keeps both values it started with. | the engine | the test suite | D40 |
+
+### R-STATE-50 — How soon a cancelled claim's groups end
+
+The bound is the later of the times in the rows that apply.
+
+| Where the worker running the claim's dispatch is | The groups have ended no later than | Scope |
+|---|---|---|
+| able or unable to reach the Temporal Service | the heartbeat interval in force for the dispatch, plus 60 seconds, after the cancel or terminate | in |
+| unable to reach the Temporal Service | the heartbeat timeout plus the heartbeat interval in force for the dispatch, plus 60 seconds, after the dispatch's last confirmed contact with the Service | in |
+| in a Rigger killed outright | — | out: `R-STATE-10` governs it |
 ```
 
-`R-STATE-51` is a continuation row of `R-STATE-17`'s list, placed after `R-STATE-9`, whose closing period becomes a semicolon. `R-STATE-17`'s own text is unchanged, so it keeps its id; the new condition is a new row. Its limit: the groups and directories of an earlier attempt at the same card. The 60 seconds in `R-STATE-50` is a judgment, from launchd's exit cap; #1599's host test measures it. #1558 also edits `R-STATE-17`'s list; whichever lands second places its row after the other's.
+`R-STATE-51` is a row of its own, and `R-STATE-17` is unchanged: its list of when Rigger ends a group keeps the three conditions it has. `R-STATE-51` adds a fourth moment, the start of a later attempt at the same card, and states for it the definitions and exceptions `R-STATE-17`'s conditions have. The 60 seconds in `R-STATE-50` is a judgment, from launchd's exit cap; #1599's host test measures it.
 
 ### Card 4 (#1600)
 
@@ -125,7 +136,7 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 | Where in the Service | What may go there | Scope |
 |---|---|---|
 | a workflow's or activity's input and result, heartbeat details, memos | card, pull request and issue numbers, SHAs, enums, counts, durations, times, and paths relative to Rigger's own roots | in |
-| workflow ids, types, task queues, identities | fixed literals, card numbers, and trigger names from the configuration | in |
+| workflow ids, types, task queues, identities | fixed literals, card numbers, trigger names from the configuration, Rigger's package version, and the hash of its bundled workflow code | in |
 | search attributes | one, `RiggerStep`, holding an enum with a round number | in |
 | failures | a type from a closed set, fixed wording with ids, and a log id, with no cause | in |
 | anywhere in the Service, wherever it runs | forge text, diffs, prompts, transcripts, agent output, another tool's error text, absolute paths, host names, user names or tokens | out: never admitted |
@@ -139,6 +150,8 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 | R-WORK-69 | Rigger refuses a configuration that names no Temporal Namespace, and the refusal names the missing key. No default Namespace applies. | the config validator | the test suite | D40 |
 | R-STATE-52 | The board is the truth for a card's workflow state. A record of a claim held outside the board, such as a run's history on the Temporal Service, decides nothing on its own: each step Rigger takes on a card follows what it read from the board for that step. Withdraws R-STATE-1. | the engine | the test suite | D1, D41 |
 | R-STATE-53 | Except as `R-RECORD-19` gives, Rigger persists only what it cannot rebuild from the board: whether admission is open and why it closed, the processes it must still clean up, and the record. Beside them, the Temporal Service holds each claim's run, which `R-STATE-52` lets decide nothing. Each survives a restart. Withdraws R-STATE-4. | the engine | the test suite | D1, D41 |
+| R-STATE-54 | A restart loses no card and completes no partial one. Where a card's claim is still open on the Temporal Service when Rigger starts again, Rigger carries on with that claim. It does again the step the restart interrupted, and no step the claim had finished. Any other card interrupted mid-flight is done again from the beginning, except where `R-WORK-55` refuses to start that card's work again. Withdraws R-STATE-2. | the engine | the test suite | D1, D41 |
+| R-STATE-55 | Where the owner cancels or terminates a claim's run on the Temporal Service, Rigger starts no new claim of that card until every process group the ended claim started has ended. Where Rigger is killed outright meanwhile, `R-STATE-10` governs instead. | the engine | the test suite | D40 |
 | R-CONFIG-13 | `clock.poll` is live. Rigger reads it again as it sets the time of each poll, so a change made while `rigger run` runs sets the time of each poll after it, without a restart. A poll whose time is already set keeps it. `clock.poll` is a whole number of milliseconds from 1 to 86,400,000, and Rigger refuses a value outside that range, naming the key. The poll interval in force is the value of `clock.poll` that Rigger last read from a valid configuration. Its absence stays as `R-SCHED-30` and `R-SCHED-77` give. `R-SCHED-76` and `R-SCHED-77` bound a pull and a merge across a change. | the engine | the test suite | D40 |
 | R-CONFIG-14 | Where the configuration is invalid when Rigger reads it again for a live setting, Rigger keeps the last valid value of each live setting and keeps running. It records the refusal, naming the key, once for each distinct refusal, until a read finds the configuration valid. | the engine | the test suite | D40 |
 | R-CONFIG-15 | Where Rigger reads the configuration again for a live setting and finds a setting that is not live changed, it keeps the value it started with until the next start of `rigger run`. The `temporal` key's connection settings, `address`, `namespace`, `tls` and `apiKeyEnv`, are among them. It records the change once, naming the key. | the engine | the test suite | D40 |
@@ -275,6 +288,10 @@ Rows checked against `R-SCHED-72` and the live poll and found unchanged: `R-SCHE
 - `R-WORK-68` and `R-WORK-69` land with #1602, not #1598. #1598 leaves the `temporal` key optional, so that v0's configurations stay valid until #1602 makes the engine need it. `R-WORK-69` refuses any configuration naming no Namespace, so at #1598 it would refuse every configuration without the key. `R-WORK-68`'s runs and Schedules first exist from #1602. `R-CONFIG-16` now names `namespace` beside `address` and `tls`, so #1598 still refuses a `temporal` key without one.
 - `R-WORK-68` (the architect's `R-WORK-67`) gains its last sentence, naming what Rigger itself does: it starts and reads runs and Schedules only in the configured Namespace. The architect's draft was made true by the configuration alone and checked by nothing yet, so no test on #1598 could claim it, as `D17` rule 6.1 needs. `made true by` and `checked by` change to match.
 - `R-STATE-51` (the architect's `R-STATE-41`, #1599) names the group and the directory together. The draft named only "the card the group's dispatch worked on", which reads badly for a process found by its directory, as the judge observed.
+- `R-STATE-51` is no longer a continuation row of `R-STATE-17`'s list (R7, Codex F6). As one, it added a condition to `R-STATE-17`'s list, which changes what `R-STATE-17` requires, so `R-STATE-17` would take a new id. Every claim of `R-STATE-17` under `test/` would move with it. As a row of its own, `R-STATE-51` adds its requirement and leaves `R-STATE-17` and its claims as they are.
+- `R-STATE-54` is new, and withdraws `R-STATE-2` (R7, Codex F6). `R-STATE-2` has a card interrupted mid-flight done again from the beginning. `D41` rule 8 has a claim's run carry on across a restart of `run`, and an interrupted dispatch done again. `R-STATE-54` keeps `R-STATE-2`'s first sentence and its `R-WORK-55` exception. It narrows the redo to the step a restart interrupted, where the claim is still open.
+- `R-STATE-50` gains its bound through an outage (R7, Codex F4, from the architect's text). A worker that cannot reach the Service cannot learn of a cancel or terminate, so the bound there runs from the dispatch's last confirmed contact with the Service. The two bounds move to a table, so that no sentence carries both. #1599's host test measures the groups gone within the bound, through a refusing and a holding path to the Service.
+- `R-STATE-55` is new (R7, from the architect's text for `R-STATE-50`): the claim is released only once the ended claim's groups have ended. It is a row of its own because it lands with #1602, where Rigger first claims through the Service; `R-STATE-50` lands with #1599, before that. #1602's host test shows no new claim of the card before the groups end.
 - `R-CONFIG-11` gains its lower refusal, "a value below 1,000", which its range implied and no sentence said.
 - `R-SCHED-74` names the case of a remote Service that is up while Rigger cannot reach it, which ruling 1 makes possible. Missed occurrences fire when Rigger reaches the Service again. "One poll interval" becomes the one in force, because the poll is live.
 

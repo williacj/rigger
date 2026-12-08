@@ -63,3 +63,20 @@ none of it.
 - `rigger once` starts the `rigger` and `rigger-merge` workers and never `rigger-clock`, so clock
   firing stays under `run` alone, as the trigger section says.
 - The Schedule reconcile lists its three recreation causes one to an entry.
+
+## The seventh round
+
+- `doctor`'s check of the Service reaches L0's Temporal adapter as `doctor` already reaches the
+  forge's read side and launchd, so boundary rule 2 names it beside L3, and the check hands the
+  Service only the Namespace's name. The Service's job and that check land with #1617, split from
+  #1598.
+- A worker cut off from the Service learns of a cancel or terminate only when the path returns on
+  a refused path, and from the SDK's own timer on a held one (the outage spike's Q1). So a dispatch
+  now confirms contact each interval and ends its group itself once the heartbeat timeout passes
+  without one. The engine releases a claim only after L1 has ended every group recorded for it,
+  which keeps cleanup before release when a terminate closes the run first. `R-STATE-50`'s bound
+  could not hold through an outage as first pinned, so the architect sent the PM a wording. The PM
+  now pins the outage bound in `R-STATE-50` and release after cleanup as `R-STATE-55`.
+- The release check and the restart describe `card-<n>` for every card outside Done, not only in
+  an in-progress column, because a claim starts the workflow before the card leaves Ready.
+- The inventory gives a fate to the six parameter defaults the first count missed.

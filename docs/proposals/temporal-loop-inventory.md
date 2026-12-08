@@ -34,7 +34,11 @@ variable through an operator the script does not follow:
 - `reap`, line 554, bound through a conditional.
 - `pause`, line 578, bound through `??`.
 
-The inventory therefore counts 103 named functions. Four counting rules settle the edge cases:
+A reviewer's walk of assignment patterns found six more: default values of parameters, which the
+script does not follow. They are `readRecord` at line 542, `stamp` at line 659, `freed`,
+`settlePending` and `taken` at line 1380, and `handOver` at line 1468.
+
+The inventory therefore counts 109 named functions. Four counting rules settle the edge cases:
 
 1. The short arrows at lines 382 to 386 (`instant`, `named`, `whole`, `admits`) are bound to
    variables, so each counts once.
@@ -111,6 +115,7 @@ or `-` at the top level.
 | 427 | `triggerRecord` | - | Reads each trigger's arming, last firing and pending firing from the event record | deleted; the Schedule's memo replaces the arming and the clock mark replaces duplicate detection | 6 |
 | 430 | `of` | `triggerRecord` | Gets or makes one trigger's entry in that read | deleted with `triggerRecord` | 6 |
 | 542 | `loop` | - | L3's entry point: builds the engine and answers `pull` and `run` | engine | 5 |
+| 542 | `readRecord` | `loop` | The default read of the event record, answering no events where the verb hands no reader | deleted; `decide` reads the event record for itself in the engine's process, and the trigger record it also fed is deleted with that record | 5, 6 |
 | 546 | `observeSigns` | `loop` | Merges newly reported process signs into the run's stopped signs | engine; it reads each sign from L1's record on the host, never through a history | 5 |
 | 547 | `stopped` | `loop` | Builds the sign-stop failure once and records `sign.stopped` | engine | 5 |
 | 554 | `reap` | `loop` | Wraps the start's kill so that a sign failure stops the run | engine | 5 |
@@ -127,6 +132,7 @@ or `-` at the top level.
 | 618 | `defer` | `loop` | Adds a card's action identity to a no-clock run's deferred set | engine, from the identity the workflow's result reports | 5 |
 | 630 | `dispatchStep` | `loop` | Records a step's `dispatch` event and runs the step through L1 | activity: dispatch (`dispatchStep`) | 5 |
 | 659 | `dispatchRole` | `loop` | Records a role's `dispatch` event, runs the role through L1 and keeps its output | activity: dispatch (`dispatchRole`) | 5 |
+| 659 | `stamp` | `dispatchRole` | The default stamp of a role's answer with its dispatch id, handing the answer back unchanged | activity: dispatch (`dispatchRole`), as its default | 5 |
 | 666 | `run` | `dispatchRole` | Has the provider adapter build the role's command, then has L1 run it | activity: dispatch (`dispatchRole`) | 5 |
 | 694 | `holding` | `loop` | Gives each card's first `hold` one closer, and later holds that same close | engine, on the workflow's `hold` result | 5 |
 | 704 | `closing` | `loop` | Links a hold's closer, then awaits L2's notice for it | engine | 5 |
@@ -154,8 +160,12 @@ or `-` at the top level.
 | 1277 | `kept` | `work` | Keeps what the card reached, for the verb | card workflow result | 5 |
 | 1330 | `merged` | `loop` | One merge claim's work: start, the lane's merge, set-aside | engine for start and set-aside; activity: merge for the merge | 5 |
 | 1380 | `trigger` | `loop` | Fires the pull trigger once, works each claim, and records a drain | engine | 5 |
+| 1380 | `freed` | `trigger` | The default run at each slot release, doing nothing | engine | 5 |
+| 1380 | `settlePending` | `trigger` | The default settling of pending firings before a pull, doing nothing | deleted with pending firings | 6 |
+| 1380 | `taken` | `trigger` | The default note of how many cards a pull claimed, doing nothing | engine | 5 |
 | 1427 | `pull` | `loop` | `rigger once`'s single pull | engine | 5 |
 | 1468 | `run` | `loop` | `rigger run`: refills on each slot release, polls, and fires clock triggers | engine; its clock arming becomes Schedule reconcile (card 6) | 5, 6 |
+| 1468 | `handOver` | `run` | The default hand-over of what settled to the verb, doing nothing | engine | 5 |
 | 1476 | `ending` | `run` | Whether the run is stopping | engine | 5 |
 | 1477 | `active` | `run` | Whether the run goes on | engine | 5 |
 | 1479 | `clockFailed` | `run` | Hands a clock failure over | engine, for reconcile refusals | 6 |

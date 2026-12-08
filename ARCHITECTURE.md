@@ -96,8 +96,11 @@ clock trigger wakes on a Temporal Schedule ("Running on Temporal").
    that did not succeed, which L3 hands to the verb unread ("Pushing the stream").
 
    L0's Temporal adapter, `src/substrate/temporal.mjs`, is the one module that reaches the Temporal
-   Service, and only L3 reaches it. The Service reads everything L3 hands it as plain text, so L3
-   hands it only what this table admits. #1600 lands the requirement and the test that proves it:
+   Service. L3 reaches it, and so does `doctor`'s check of the Service, as `doctor` reaches the
+   forge's read side and `src/substrate/launchd.mjs`. That check only reads, and hands the Service
+   nothing but the Namespace's name from the config. The Service reads everything L3 hands it as
+   plain text, so L3 hands it only what this table admits. #1600 lands the requirement and the test
+   that proves it:
 
    | Where in the Service | What may go there |
    |---|---|
@@ -513,6 +516,7 @@ names. Until #1603's switch-over, the v0 engine the rest of this document descri
 | The three workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603 |
 | The engine: admission, pull order, N claims, holds, set-asides, drain and the board poll | L3 | `src/scheduling/loop.mjs`, as today | #1602 |
 | The live settings' re-read | config | `src/config/` | #1599, #1602 |
+| The local Service's job template, and `doctor`'s check of the Service and of that job | a verb, no layer | `templates/launchd/`, `src/cli/doctor.mjs` | #1617 |
 
 The workflows are L3's because carrying out L2's next actions for one claim is what `loop.mjs` does
 today. Every vocabulary boundary rule 2 names is kept. The card workflow hands L2's next action to an
@@ -574,9 +578,11 @@ owns every one.
   more.
 - It has no execution timeout and no run timeout.
 
-After a restart, the engine describes `card-<n>` for each card in an in-progress column, and awaits
-a running one as its claim. It never lists workflows to find a claim, because the Service's list
-lags behind its starts.
+After a restart, the engine describes `card-<n>` for each card on the board outside Done, and awaits
+a running one as its claim, which carries on and redoes only the step the restart interrupted
+(`R-STATE-54`). That covers a card still in Ready, because a claim starts `card-<n>`
+before the workflow's first activity moves the card. The engine never lists workflows to find a
+claim, because the Service's list lags behind its starts.
 
 ### Activities
 
@@ -619,6 +625,39 @@ typed failure, and the engine pulls the card again.
 - Before a dispatch starts its first process, L1 ends every group still recorded under an earlier
   attempt at the same card (#1599). A host waking from sleep can hold such a group.
 
+**When a worker loses the Service.** A heartbeat never reports its own failure, so each interval a
+dispatch also reads the Service's system information on its worker's own connection, with the
+interval as the read's deadline. A read that succeeds is a confirmed contact. The outage spike's Q1
+(`docs/spikes/temporal-outage-on-the-laptop.md`) measured what else reaches a cut-off worker:
+
+| How the worker is cut off | What the SDK delivers during the outage |
+|---|---|
+| The path refuses, or the Service is stopped | Nothing, until the path returns |
+| The path holds the worker's bytes unanswered | A timeout from its own heartbeat timer, about one heartbeat timeout after the outage began |
+
+On either path, once the heartbeat timeout in force passes with no confirmed contact, the dispatch
+has L1 end its group. It then waits for the SDK to deliver its end, and throws. A cancel or a
+terminate the owner makes meanwhile therefore costs at most the dispatch's last confirmed contact,
+plus that timeout, plus one interval for the read in flight, plus L1's time to end the group.
+`R-STATE-50`'s bound allows L1 60 seconds for that. The
+bound is the heartbeat timeout and not an earlier one, because one host runs every attempt
+(`D41` rule 1), and L1 ends a leftover group before the next attempt's first process.
+
+**Releasing a claim.** The engine releases a claim only once the claim's run has closed and L1 has
+ended every group recorded for that claim, so no new claim of the card starts before (`R-STATE-55`).
+A terminate closes the run before the dispatch learns of
+it, so on every close the engine has L1 end each such group still live, then releases the claim. The
+engine shares the worker's process and host ("The workers"), so this needs no word from the Service.
+While the engine cannot reach the Service it sees no close, and the claim stays held.
+
+Two tests prove these:
+
+- #1599's host test runs a dispatch on a real worker and cuts its path to a dev server through a
+  relay, first one that refuses and then one that holds. It terminates the run from a second client
+  meanwhile, and measures the group gone within the bound above.
+- #1602's test terminates a claim's run while its group lives, and shows the claim released only
+  after the group has ended.
+
 **The wrapper.** One wrapper in `activities.mjs` sits at every activity's boundary. It turns every
 throw into a failure Temporal does not retry. The failure's type comes from a closed set, its
 message is fixed wording with ids and a log id, and it carries no cause. The original goes to the
@@ -651,12 +690,19 @@ ends their groups. The release check is therefore made at every start of `run` a
 any worker polls:
 
 1. L3 lists the open card and trigger workflows. The list lags behind starts, so L3 adds each run
-   it misses: for each card in an in-progress column, a running `card-<n>` that describe shows, and
-   for each Schedule, each running action its description names.
+   it misses: for each card on the board outside Done, a running `card-<n>` that describe shows, and
+   for each Schedule, each running action its description names. Ready is among those columns,
+   because a claim starts `card-<n>` before its first activity moves the card out of Ready.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
 3. It terminates each one whose replay fails, by id, with the reason `release <version>:
    replay-incompatible: <failure type>`.
 4. It records the `release` event ("Telemetry"), then starts the workers.
+
+#1603 proves step 1 for a run the list omits. A deterministic test's Service double lists no
+`card-<n>` for a card left in Ready, describe shows it running, and the check replays it. A host
+test starts `card-<n>` for a Ready card on a real dev server, stops the poller before the first
+activity, and starts a release whose replay of that run fails; the check terminates it before any
+worker polls.
 
 The engine then pulls a terminated run's card again, as any other. Stopping every poller first is
 the owner's release step: the job's `bootout` before a reinstall, and one engine at a time per
@@ -1144,7 +1190,7 @@ cells:
 
 #### The Temporal Service, on macOS
 
-From #1598's merge, where the configured Service is local, a second per-user LaunchAgent keeps it
+From #1617's merge, where the configured Service is local, a second per-user LaunchAgent keeps it
 up (`D41` rule 9). A Service that is not local has no job on the host, and nothing below applies
 to it but `doctor`'s reach of the Service and the exit.
 
@@ -1155,7 +1201,8 @@ to it but `doctor`'s reach of the Service and the exit.
   for `run`'s job.
 - **How it is supervised.** `KeepAlive` and `RunAtLoad` are true, so the Service starts at the
   owner's login and stays up. `run` neither starts nor stops it.
-- **`doctor`'s check.** For every Service, `doctor` reaches it through L0, reading its system
+- **`doctor`'s check.** For every Service, `doctor` reaches it through L0's Temporal adapter, as
+  boundary rule 2 gives, reading its system
   information and the Namespace's description. It checks that `RiggerStep` is registered, and
   reports "unknown" where the Service refuses to list search attributes. It prints "unknown", and
   that leaves its exit status as the other checks set it. Only where the Service is
@@ -2457,8 +2504,9 @@ dispatch carried on after the wake, so this is a change of behaviour (`D40` rule
 up. It reads nothing from the board, claims no card, merges nothing and fires no trigger. It records
 the refusal once per outage naming the address, and tries again at each poll. Each bound on how
 soon Rigger acts on a card starts again in full once the Service is reached. `once` claims nothing,
-and exits non-zero naming the address. A dispatch whose heartbeats cannot reach the Service runs on,
-and the Service times it out once it returns, if the timeout has passed (#1602, #1601).
+and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs on until
+the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker loses the
+Service"). The Service times it out once it returns, if the timeout has passed (#1599, #1602).
 
 ## Telemetry
 
