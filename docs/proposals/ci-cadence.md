@@ -50,7 +50,7 @@ flowchart LR
   R -. "repair PR passes ci:full" .-> M
 ```
 
-The rows are `D42`'s, in `docs/spec/decisions/D42.md` on this branch. In short:
+The rows are `D42`'s, in `docs/spec/decisions/D42.md`. In short:
 
 1. A pull request requires `plan`, `fast` and `cancel_superseded`, and `check (26)` admits it on
    those. `ci:full` stays as optional evidence and as the repair route.
