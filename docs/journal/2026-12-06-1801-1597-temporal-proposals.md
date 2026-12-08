@@ -167,3 +167,38 @@ This round narrows rather than designs, being past the round cap.
   not yet started keeps the pair in force then. `D40` rule 5 says the same.
 - N bounds the dispatching claims, a maker's or a judge's. A merge claim takes no slot and counts
   toward no N, as in v0, and the restart case #1602 settles counts dispatching claims.
+
+## The fourteenth round
+
+- The heartbeat pair has one sampling point: `decide`'s read for that dispatch. A change saved
+  before that read applies to the dispatch, and one saved after it applies from the next dispatch
+  `decide` answers. A dispatch keeps the pair read for it. `D40` rule 5 and its notes say the same,
+  and the PM's row now says it in the same terms.
+- A merge claim holds no slot, so where its fresh `decide` answers anything but its merge, it ends
+  `not merged` with no dispatch, as v0's lane does. The workflow carries whether its claim is a
+  merge claim into `decide`, which answers `not merged`. The inventory keeps the lane test's cases
+  for a changed mergeability and a moved head as workflow tests.
+
+The class sweep checked each of these across the whole delta.
+
+Two candidate sampling points for a live setting or a board fact:
+
+- The heartbeat timeout and interval: fixed above, and the outage, liveness and activity-table
+  passages now name the values `decide` read rather than the ones "in force".
+- `clock.poll`: read once for each poll, as the poll is armed.
+- The connection, N and every setting that is not live: read once at the start of `run`.
+- The release check: the board and the event record are each read once, at step 1.
+- The outage's claim set: no claim can start while the Service is unreachable, so the claims held
+  when the outage began are those held at `run`'s first failed call. The text now says so.
+- A board fact `decide` reads and an activity acts on later: the same read-then-act gap v0 has
+  between L2's answer and L3's write, with the write's own checks unchanged. Nothing new.
+
+A fresh `decide` answer whose action needs a resource the claim does not hold:
+
+- A merge claim answered a dispatch: fixed above.
+- A dispatching claim answered the merge: the merge needs no slot, and waits for the
+  `rigger-merge` worker's one slot on its task queue, so no held resource is assumed.
+- A claim the engine awaits after a restart: whether it holds a slot beyond the new concurrency is
+  one of the two restart cases #1602 settles.
+- A cancelled claim: it writes nothing more and dispatches nothing, so no answer is acted on.
+- No held lock is assumed by any activity, so no answer needs one.

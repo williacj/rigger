@@ -565,10 +565,10 @@ where the hash is of the bundled workflow code.
 | `rigger-merge` | the merge activity, one at a time | `run` and `once` |
 
 The engine's N bounds the dispatching claims, a maker's or a judge's, and no worker's slots bound
-them. A merge claim dispatches nothing, so it takes no slot and counts toward no N, as in v0. The
-process installs
-Temporal's runtime with `shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup
-owns every one.
+them. A merge claim dispatches nothing, so it takes no slot and counts toward no N, as in v0. A
+merge claim never dispatches: where its fresh `decide` answers anything but the merge it was claimed
+for, it ends `not merged` ("The card workflow"). The process installs Temporal's runtime with
+`shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup owns every one.
 
 ### The card workflow
 
@@ -579,8 +579,13 @@ owns every one.
   does not act on. It returns that answer to the engine.
 - It holds no decision logic and no timer. It calls activities and acts on their typed results, and
   every branch on a card's state lives in `decide`.
-- It carries into `decide` only the card's number and a redo's cause, so every step decides from the
-  board (`D41` rule 8).
+- It carries into `decide` only the card's number, a redo's cause and whether the claim is a merge
+  claim, so every step decides from the board (`D41` rule 8).
+- A merge claim holds no slot, so it acts on no answer but its merge. Where its fresh `decide`
+  answers anything else, such as `continue` or `judge`, or a merge of another pull request or head,
+  `decide` returns that as `not merged`. The workflow dispatches nothing and returns it, and the
+  engine records `merge.end` with `outcome` `not merged`, as v0's lane does. The card goes back
+  through admission, where a dispatch needs a slot under N.
 - It sets `RiggerStep` before each activity, to an enum with the round, such as
   `dispatch:reviewer:2`.
 - It ends only by returning or by a typed failure. A catch-all turns any other error into one, so
@@ -616,7 +621,7 @@ Temporal").
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | 5 min | none | try to cancel |
 | Writes | column changes, the status notice, an escalation, and the maker's settle with its re-reads | 15 min | none | try to cancel |
 | Merge | merge | 5 min | none | try to cancel |
-| Dispatch | `dispatchStep`, `dispatchRole` | the role's or the step's time, plus `EXIT_BOUND` | the heartbeat timeout in force | wait for the cancel to complete |
+| Dispatch | `dispatchStep`, `dispatchRole` | the role's or the step's time, plus `EXIT_BOUND` | the heartbeat timeout `decide` read for it | wait for the cancel to complete |
 
 The minute figures are judgments, placed above v0's own forge timeouts and above the merge wait
 `R-SCHED-26` bounds.
@@ -648,23 +653,24 @@ typed failure, and the engine pulls the card again.
 - Before a dispatch starts its first process, L1 ends every group still recorded under an earlier
   attempt at the same card (#1599). A host waking from sleep can hold such a group.
 
-**When a worker loses the Service.** A heartbeat never reports its own failure, so each interval a
-dispatch also reads the Service's system information on its worker's own connection, with the
-interval as the read's deadline. A read that succeeds is a confirmed contact. The outage spike's Q1
-(`docs/spikes/temporal-outage-on-the-laptop.md`) measured what else reaches a cut-off worker:
+**When a worker loses the Service.** A heartbeat never reports its own failure, so at each heartbeat
+interval read for it, a dispatch also reads the Service's system information on its worker's own
+connection, with the interval as the read's deadline. A read that succeeds is a confirmed contact.
+The outage spike's Q1 (`docs/spikes/temporal-outage-on-the-laptop.md`) measured what else reaches a
+cut-off worker:
 
 | How the worker is cut off | What the SDK delivers during the outage |
 |---|---|
 | The path refuses, or the Service is stopped | Nothing, until the path returns |
 | The path holds the worker's bytes unanswered | A timeout from its own heartbeat timer, about one heartbeat timeout after the outage began |
 
-On either path, once the heartbeat timeout in force passes with no confirmed contact, the dispatch
-has L1 end its group. It then waits for the SDK to deliver its end, and throws. A cancel or a
-terminate the owner makes meanwhile therefore costs at most the dispatch's last confirmed contact,
-plus that timeout, plus one interval for the read in flight, plus L1's time to end the group. The
-requirement #1599 lands allows L1 60 seconds for that. The bound is the heartbeat timeout and not an
-earlier one, because one host runs every attempt (`D41` rule 1), and L1 ends a leftover group before
-the next attempt's first process.
+On either path, once the heartbeat timeout read for the dispatch passes with no confirmed contact,
+the dispatch has L1 end its group. It then waits for the SDK to deliver its end, and throws. A
+cancel or a terminate the owner makes meanwhile therefore costs at most the dispatch's last
+confirmed contact, plus that timeout, plus one interval for the read in flight, plus L1's time to
+end the group. The requirement #1599 lands allows L1 60 seconds for that. The bound is the heartbeat
+timeout and not an earlier one, because one host runs every attempt (`D41` rule 1), and L1 ends a
+leftover group before the next attempt's first process.
 
 The dispatch measures the time since its last confirmed contact on the wall clock, which runs on
 while the host sleeps. A sleeping host runs nothing, so the time it is asleep counts toward no
@@ -696,18 +702,21 @@ worker's log on the host, under that log id.
 ### Live settings
 
 Three settings are live: `temporal.heartbeat.timeout`, `temporal.heartbeat.interval` and
-`clock.poll` (`D40` rule 5). Each is read again from the configuration at its point of use:
+`clock.poll` (`D40` rule 5). Each is read again from the configuration once, at one point:
 
-- `decide` reads both heartbeat values each time it answers a dispatch, and returns them in its
-  result. The card workflow schedules the dispatch with that timeout, and hands it that interval. No
-  workflow code reads the configuration.
-- The engine reads `clock.poll` as it arms each poll. A poll already armed keeps its time.
+- `decide` reads both heartbeat values once for each dispatch, as it answers that dispatch, and
+  returns them in its result. That read is the one sampling point. The card workflow schedules the
+  dispatch with the timeout read, and hands it the interval read. No workflow code reads the
+  configuration.
+- The engine reads `clock.poll` once for each poll, as it arms that poll. A poll already armed keeps
+  its time.
 
-The pair is fixed when the card workflow schedules the dispatch. A dispatch keeps both values it
-was scheduled with, whether or not a worker has started it yet. A dispatch heartbeats on its
-own timer, at the interval it was handed. Each worker starts with the SDK's heartbeat throttle at
-the smallest interval the configuration admits, so the throttle never holds back a heartbeat the
-timer sends (`D40` rule 6).
+A change saved before `decide`'s read applies to that dispatch. A change saved after it applies from
+the next dispatch `decide` answers, even where the workflow has not yet scheduled this one. A
+dispatch keeps the pair read for it, whether or not a worker has started it yet. A dispatch
+heartbeats on its own timer, at the interval it was handed. Each worker starts with the SDK's
+heartbeat throttle at the smallest interval the configuration admits, so the throttle never holds
+back a heartbeat the timer sends (`D40` rule 6).
 
 A re-read runs `consumerConfig` and the validator again, in a worker thread, so the process keeps no
 second copy of the config module. Where the validator refuses the re-read, the last valid values
@@ -2537,10 +2546,11 @@ such dispatch has L1 end its group first, and the time asleep counts toward no c
 a worker loses the Service").
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
-up. For each card it held no claim on when the outage began, it reads nothing from the board, claims
-nothing and merges nothing. It records the refusal once per outage naming the address, and tries
-again at each poll. Each bound on how soon Rigger acts on such a card starts again in full once the
-Service is reached.
+up. No claim can start while the Service is unreachable, so the claims held when the outage began
+are those `run` holds at its first failed call to the Service. For each card it held no claim on
+then, it reads nothing from the board, claims nothing and merges nothing. It records the refusal
+once per outage naming the address, and tries again at each poll. Each bound on how soon Rigger acts
+on such a card starts again in full once the Service is reached.
 
 A claim held when the outage began is outside that. Each of its activities in flight carries on:
 the merge activity's reads of mergeability and the merge itself among them, under `R-SCHED-26`,

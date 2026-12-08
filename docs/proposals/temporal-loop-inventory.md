@@ -141,24 +141,24 @@ or `-` at the top level.
 | 786 | `stateOf` | `loop` | Reads one issue's state, tagged readable or not | engine | 5 |
 | 807 | `follow` | `loop` | At a trigger, reads each issue a hold's closer names and hands L2 the notices | engine | 5 |
 | 840 | `heldJudge` | `loop` | Closes admission for a held judge and builds the held failure | engine, on the workflow's `hold` result | 5 |
-| 853 | `made` | `loop` | Has L1 make an attempt's workspace, or asks L2 about a failure to make it | activity: dispatch (workspace make), which records a failure to make it in the card's event record; the card workflow calls activity: decide with only the card number and a redo's cause, and `decide` reads that failure from the event record | 5 |
+| 853 | `made` | `loop` | Has L1 make an attempt's workspace, or asks L2 about a failure to make it | activity: dispatch (workspace make), which records a failure to make it in the card's event record; the card workflow calls activity: decide with only the card number, a redo's cause and whether the claim is a merge claim, and `decide` reads that failure from the event record | 5 |
 | 890 | `attempt` | `loop` | Drives a card's attempts: workspace, steps, maker, settle, escalation role and judges | card workflow | 5 |
 | 893 | `askAttempt` | `attempt` | Asks L2 for the attempt's next action | card workflow, calling activity: decide | 5 |
 | 894 | `escalated` | `attempt` | Remembers an escalation and has L2 write it | card workflow, calling activity: writes | 5 |
 | 900 | `ended` | `attempt` | Builds the failure naming a held or stopped card and each attempt's failure | card workflow, as a typed failure | 5 |
 | 909 | `advance` | `attempt` | Follows L2's `again`, `hold` or `stop` answer | card workflow | 5 |
 | 954 | `settling` | `attempt` | Has L2 settle the maker's outcome | activity: writes; it reads the forge again until the settle stops waiting, waiting between reads inside the activity | 5 |
-| 1052 | `ask` | `attempt` | Asks L2 with the facts the settle answered | card workflow, calling activity: decide with only the card number and a redo's cause; `decide` reads the facts for itself | 5 |
+| 1052 | `ask` | `attempt` | Asks L2 with the facts the settle answered | card workflow, calling activity: decide with only the card number, a redo's cause and whether the claim is a merge claim; `decide` reads the facts for itself | 5 |
 | 1063 | `named` | `loop` | Finds the judge an L2 answer names by role | card workflow | 5 |
 | 1088 | `judgeWork` | `loop` | Drives one judge: its directory, its steps, its dispatch and L2's ruling on it | card workflow | 5 |
 | 1140 | `judged` | `loop` | Runs `judgeWork`, deferring the judge on a recording refusal | card workflow | 5 |
 | 1172 | `judges` | `loop` | Runs every named judge at once, retries one, and settles escalations and failures | card workflow | 5 |
-| 1182 | `repeat` | `judges` | Asks L2 again with the first failure attached to a retried judge | card workflow, calling activity: decide with only the card number and a redo's cause; `decide` reads the first failure from the event record | 5 |
+| 1182 | `repeat` | `judges` | Asks L2 again with the first failure attached to a retried judge | card workflow, calling activity: decide with only the card number, a redo's cause and whether the claim is a merge claim; `decide` reads the first failure from the event record | 5 |
 | 1238 | `work` | `loop` | One claim's work: start, the action L2 answered, set-aside and release | engine for start, set-aside and release; card workflow for the action | 5 |
 | 1246 | `placed` | `work` | Takes a column an L2 change answered into the set-aside memory | engine, from the columns the workflow's result reports | 5 |
 | 1248 | `remember` | `work` | Marks the card for setting aside on an escalate, stop, set-aside or withheld answer | engine, from the workflow's final answer | 5 |
 | 1277 | `kept` | `work` | Keeps what the card reached, for the verb | card workflow result | 5 |
-| 1330 | `merged` | `loop` | One merge claim's work: start, the lane's merge, set-aside | engine for start and set-aside; activity: merge for the merge | 5 |
+| 1330 | `merged` | `loop` | One merge claim's work: start, the lane's merge, set-aside | engine for start and set-aside; activity: merge for the merge; a fresh `decide` answering other than that merge ends the claim `not merged` with no dispatch, and the engine records `merge.end` | 5 |
 | 1380 | `trigger` | `loop` | Fires the pull trigger once, works each claim, and records a drain | engine | 5 |
 | 1380 | `freed` | `trigger` | The default run at each slot release, doing nothing | engine | 5 |
 | 1380 | `settlePending` | `trigger` | The default settling of pending firings before a pull, doing nothing | settled by #1638 | #1638 |
@@ -219,7 +219,7 @@ deterministic today.
 | `test/judge-dispatch.test.mjs` | A card's judges under one claim: directories, steps, concurrency and how a judge ends | rewritten as a host workflow test; directory and dispatch cases move to deterministic dispatch activity tests | 5 |
 | `test/judge-world.mjs` | Helper: the judge harness wired into a loop | rewritten as a workflow test helper | 5 |
 | `test/kept-output.test.mjs` | Local retention of role CLI output under its dispatch id | moved to a deterministic dispatch activity test | 5 |
-| `test/lane.test.mjs` | The repo lane: merge claims with no slot, merge events, merges one at a time | split: merge outcomes move to deterministic merge activity tests; one at a time is rewritten as a host workflow test on the `rigger-merge` worker; the claim with no slot stays an engine test | 5 |
+| `test/lane.test.mjs` | The repo lane: merge claims with no slot, merge events, merges one at a time | split: merge outcomes move to deterministic merge activity tests; one at a time is rewritten as a host workflow test on the `rigger-merge` worker; the claim with no slot stays an engine test. Its cases where re-reading the card changes the action (changed mergeability answers `continue`, a moved head answers `judge`) and record `merge.end` `not merged` with no dispatch are kept, rewritten as host workflow tests of a merge claim answered other than its merge | 5 |
 | `test/loop-admission-observer.mjs` | Helper: imports `loop.mjs` with its admission observed | kept as an engine test helper | 5 |
 | `test/loop-world.mjs` | Helper: the board, L2, a stand-in maker and a sink wired into a loop | split: the engine harness is kept; the maker half is rewritten as a workflow test helper | 5 |
 | `test/loop.test.mjs` | The whole loop: N, claims before any await, refills, failures, set-asides and clock triggers | split: engine cases kept; per-card cases rewritten as host workflow tests (card 5); clock arming and firing cases are settled by #1638 | 5, #1638 |
