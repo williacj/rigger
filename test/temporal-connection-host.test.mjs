@@ -235,9 +235,10 @@ test('Table C, private authority by another name: tls with caFile and serverName
 /**
  * Asserts that `open`'s connection for `temporal` began a handshake with `front` and was refused
  * for `front`'s certificate. The client's connection refuses by hanging up after its hello, saying
- * only that it could not connect; the worker's sends the endpoint the TLS alert `alert` names. The
- * same endpoint reached by `control`, which changes only the certificate's check, shows the
- * refusal was the certificate's alone.
+ * only that it could not connect; the worker's sends the endpoint the TLS alert named `alert`,
+ * which OpenSSL releases spell under different prefixes (`TLSV1_ALERT_`, `TLS_ALERT_`,
+ * `SSL/TLS_ALERT_`). The same endpoint reached by `control`, which changes only the
+ * certificate's check, shows the refusal was the certificate's alone.
  */
 async function refusedForCertificate(which, front, temporal, control, alert) {
   const failure = await refusedBy(OPENS[which], temporal);
@@ -247,7 +248,7 @@ async function refusedForCertificate(which, front, temporal, control, alert) {
   assert.equal(front.secured(), 0, `the ${which} connection completed a handshake, so its failure was not the handshake's: ${failure.message}`);
   if (which === 'worker') {
     await front.refused();
-    assert.ok(front.refusals.some((error) => error.code === alert), `the worker sent no ${alert}: ${front.refusals.map((error) => error.code).join(', ')}`);
+    assert.ok(front.refusals.some((error) => error.code?.endsWith(`_ALERT_${alert}`)), `the worker sent no ${alert}: ${front.refusals.map((error) => error.code).join(', ')}`);
   }
   assert.equal(await reads(OPENS[which], control), control.namespace, `the ${which} connection did not reach the same endpoint once only the certificate's check changed`);
   assert.ok(front.secured() > 0, `the ${which} control completed no handshake with the endpoint`);
@@ -260,7 +261,7 @@ test('Table C, built-in authorities: tls true is refused at the handshake for th
   for (const which of Object.keys(OPENS)) {
     const front = await endpoint();
     const temporal = { address: front.address, namespace: NAMESPACES[0], tls: true };
-    await refusedForCertificate(which, front, temporal, { ...temporal, tls: { caFile: 'ca.pem' } }, 'ERR_SSL_TLSV1_ALERT_UNKNOWN_CA');
+    await refusedForCertificate(which, front, temporal, { ...temporal, tls: { caFile: 'ca.pem' } }, 'UNKNOWN_CA');
   }
 });
 
@@ -271,7 +272,7 @@ test('Table C, the wrong name: tls with caFile and a serverName the certificate 
   for (const which of Object.keys(OPENS)) {
     const front = await endpoint();
     const temporal = { address: front.address, namespace: NAMESPACES[0], tls: { caFile: 'ca.pem', serverName: OTHER_NAME } };
-    await refusedForCertificate(which, front, temporal, { ...temporal, tls: { caFile: 'ca.pem' } }, 'ERR_SSL_TLS_ALERT_BAD_CERTIFICATE');
+    await refusedForCertificate(which, front, temporal, { ...temporal, tls: { caFile: 'ca.pem' } }, 'BAD_CERTIFICATE');
   }
 });
 

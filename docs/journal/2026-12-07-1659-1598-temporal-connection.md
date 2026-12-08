@@ -55,3 +55,21 @@ tests asserted there were none, and change with them:
 - `test/in-process-fixtures-host.test.mjs` now expects exactly the two packages at that version.
 - `test/installed-rigger.mjs`'s `installFromTarball` now installs them offline, from a consumer
   lockfile built from the checkout's own.
+
+**OpenSSL spells one TLS alert differently across Node releases.** The macOS smoke job on Node
+26.14.0 reported the worker's bad-certificate alert as `ERR_SSL_SSL/TLS_ALERT_BAD_CERTIFICATE`,
+where Node 26.13.0 here reports `ERR_SSL_TLS_ALERT_BAD_CERTIFICATE`. The host tests now match the
+alert by its name after `_ALERT_`, so either spelling of the same alert passes and a different
+alert still fails.
+
+**The host run, quoted.** `npm run test:host` through `suite-slot.sh`, on macOS with Node 26.13.0,
+2026-12-08, at the tree committed as this entry's commit: one Temporal dev server for the run,
+exit 0.
+
+```
+ℹ tests 2971
+ℹ pass 2923
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 48
+```
