@@ -51,19 +51,24 @@ if (log) {
   });
 
   // The network, by every route a program reaches it: requests, sockets, datagrams and names.
-  // Each request with the method it would use, GET where the call names none (Fetch Standard;
-  // Node's `http.request` and `http.get`). Node's `get` is its `request` ended at once, so it takes
-  // the method its options give as `request` does: in each call form, `(url)`, `(url, options)` and
-  // `(options)`, with or without a callback, the options are the argument that is an object other
-  // than a URL, and a method they give is sent in upper case.
+  // Each request with the method it would use: `fetch`'s, GET where the call names none (Fetch
+  // Standard); and Node's own for `http` and `https` `get` and `request`. Node builds the request
+  // from the call, whatever its overload, and hands it to its agent. Here every agent's
+  // `addRequest` is held for that one call, so no socket opens, and the request Node built is
+  // recorded with the method Node gave it. A call Node itself rejects makes no request, and its
+  // error is thrown as Node throws it.
   globalThis.fetch = (input, init) => refuse('a request', String(input?.url ?? input), String(init?.method ?? input?.method ?? 'GET').toUpperCase());
   globalThis.WebSocket = function refusedWebSocket(url) { refuse('a connection', String(url)); };
+  const { Agent } = http;
   for (const module of [http, https]) {
     for (const name of ['get', 'request']) {
+      const native = module[name];
       module[name] = (...args) => {
-        const options = args.find((arg) => arg !== null && typeof arg === 'object' && !(arg instanceof URL)) ?? {};
-        const method = options.method === undefined || options.method === null || options.method === '' ? 'GET' : String(options.method).toUpperCase();
-        refuse('a request', String(args[0]?.href ?? args[0]?.hostname ?? args[0]?.host ?? args[0]), method);
+        const addRequest = Agent.prototype.addRequest;
+        Agent.prototype.addRequest = function heldRequest() {};
+        let request;
+        try { request = native(...args); } finally { Agent.prototype.addRequest = addRequest; }
+        refuse('a request', `${request.protocol}//${request.host}${request.path}`, request.method);
       };
     }
   }

@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 
 import { acceptanceItems, checkAcceptanceForm } from '../src/workflow/form-check.mjs';
 import {
-  FIXED, PINS, RELEASE_WORKFLOW, addRelease, branchExists, cardsFor, changeForge, commit, forgeState,
+  FIXED, PINS, addRelease, branchExists, cardsFor, changeForge, commit, forgeState,
   pinFile, publishMain, pullsFor, releaseJob, releaseWorkflow, runRelease, standardWorld, startRun, substitute, topicBranch,
 } from './release-workflow-world.mjs';
 import { gitIn } from './git-repository.mjs';
@@ -137,9 +137,10 @@ function bothBehind() {
 // What a run writes and leaves.
 
 /**
- * A run of every outcome the workflow has, each in a world of its own: a promotion opened, each
- * reason to open none, each refusal of a read or a write, and a rerun that recovers. Answers each
- * outcome's world and runs.
+ * A run of each outcome listed here, each in a world of its own: a promotion opened, reasons to
+ * open none, refusals of reads and writes, and reruns that recover. Outcomes it does not list,
+ * such as a draft or a release the forge no longer holds, are proved by their own tests. Answers
+ * each outcome's world and runs.
  */
 function everyOutcome() {
   const outcome = (name, build, act) => {
@@ -206,6 +207,71 @@ test('across every outcome, each request a run makes of the forge whose method i
       for (const request of run.otherRequests) assert.equal(request.method, 'GET', `${name}: ${request.kind}: ${request.detail}`);
     }
   }
+});
+
+/**
+ * The arguments of one call of `http` or `https` `get` or `request` to `href`, in the overload
+ * `form` names, with `method` where that form carries one and a callback where `callback` says.
+ * Its source is also run inside a recorded `node`, so it names nothing outside itself.
+ */
+function requestCall({ form, method, callback }, href) {
+  const given = method === undefined ? {} : { method };
+  const { hostname, pathname: path } = new URL(href);
+  const forms = {
+    'url': () => [href],
+    'url, options': () => [href, given],
+    'URL': () => [new URL(href)],
+    'URL, options': () => [new URL(href), given],
+    'options': () => [{ hostname, path, ...given }],
+    'URL with its own method': () => [Object.assign(new URL(href), given)],
+    'URL, options inheriting a method': () => [new URL(href), Object.create(given)],
+    'options inheriting a method': () => [Object.assign(Object.create(given), { hostname, path })],
+    'options with no prototype': () => [Object.assign(Object.create(null), given)],
+  };
+  return [...forms[form](), ...(callback ? [() => {}] : [])];
+}
+
+// Host reason: wiring; it runs the recorder inside a node process the test starts.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('the node recorder records, for each call form of http and https get and request, the method node itself gives the request', () => {
+  const forms = ['url', 'url, options', 'URL', 'URL, options', 'options', 'URL with its own method', 'URL, options inheriting a method', 'options inheriting a method', 'options with no prototype'];
+  const cells = [];
+  for (const scheme of ['http', 'https']) {
+    for (const verb of ['get', 'request']) {
+      for (const form of forms) {
+        for (const method of form === 'url' || form === 'URL' ? [undefined] : [undefined, '', 'get', 'pOsT', 'DELETE']) {
+          for (const callback of [false, true]) cells.push({ scheme, verb, form, method, callback });
+        }
+      }
+    }
+  }
+  // Node's own method for each call: the request its agent is handed, through an `addRequest`
+  // that opens no socket (Node, "http.request(url[, options][, callback])").
+  const native = cells.map((cell) => {
+    const transport = process.getBuiltinModule(`node:${cell.scheme}`);
+    let method;
+    transport.globalAgent.addRequest = (request) => { method = request.method; };
+    try { transport[cell.verb](...requestCall(cell, `${cell.scheme}://api.github.test/repos/acme/widgets`)); } finally { delete transport.globalAgent.addRequest; }
+    return method;
+  });
+  assert.ok(native.every((method) => typeof method === 'string'), 'the premise: node made a request for every call');
+  // The same calls in a node with the recorder loaded, each refused and recorded.
+  const log = join(temporaryDirectory('rigger-release-recorder-'), 'record');
+  writeFileSync(log, '');
+  const program = [
+    `const requestCall = ${requestCall.toString()};`,
+    `for (const cell of ${JSON.stringify(cells)}) {`,
+    '  try { process.getBuiltinModule(`node:${cell.scheme}`)[cell.verb](...requestCall(cell, `${cell.scheme}://api.github.test/repos/acme/widgets`)); } catch {}',
+    '}',
+  ].join('\n');
+  const ran = spawnSync(process.execPath, ['--import', new URL('./release-workflow-node-record.mjs', import.meta.url).href, '-e', program], {
+    encoding: 'utf8', env: { RELEASE_NODE_RECORD: log, PATH: process.env.PATH ?? '' },
+  });
+  assert.equal(ran.status, 0, ran.stderr);
+  const recorded = readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.kind === 'a request');
+  assert.equal(recorded.length, cells.length, ran.stderr);
+  const disagreeing = cells.flatMap((cell, at) => (recorded[at].method === native[at] ? [] : [`${cell.scheme}.${cell.verb} ${cell.form} ${String(cell.method)}${cell.callback ? ' with a callback' : ''}: node ${native[at]}, recorded ${recorded[at].method}`]));
+  assert.deepEqual(disagreeing, []);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -358,33 +424,18 @@ test('a promotion\'s pull request changes no line but the pin lines it moves, an
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('a promotion\'s card carries the label type:promotion', () => {
-  // The workflow as it is, and the same workflow giving the card a second label beside it, which
-  // changes nothing the card is for: its steps' shell first reads a file, through BASH_ENV, defining
-  // a `curl` that adds the label to each request body, sent from a file, that carries labels.
-  const text = readFileSync(RELEASE_WORKFLOW, 'utf8');
-  const second = join(temporaryDirectory('rigger-release-label-'), 'second-label.sh');
-  writeFileSync(second, [
-    'curl() {',
-    '  local each',
-    '  for each in "$@"; do',
-    '    case "${each}" in',
-    '      @*) node -e \'const fs = require("fs"); const held = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); if (Array.isArray(held.labels)) fs.writeFileSync(process.argv[1], JSON.stringify({ ...held, labels: [...held.labels, "documentation"] }));\' "${each#@}" ;;',
-    '    esac',
-    '  done',
-    '  command curl "$@"',
-    '}',
-    '',
-  ].join('\n'));
-  const variant = `${text}\nenv:\n  BASH_ENV: '${second}'\n`;
-  for (const [workflow, labels] of [[text, ['type:promotion']], [variant, ['type:promotion', 'documentation']]]) {
+  // The forge as it is, and the same forge giving each issue it opens a second label beside those
+  // the request names, which changes nothing the card is for.
+  for (const added of [[], ['documentation']]) {
     const world = standardWorld();
-    const run = runRelease(world, { workflow });
+    changeForge(world, (state) => { state.addLabels = added; });
+    const run = runRelease(world);
     // The card the run opened, found by its title, not by its label.
     const cards = forgeState(world).issues.filter((issue) => issue.title.split(/\s+/).includes('v0.1.1'));
     assert.equal(cards.length, 1, run.log);
-    const names = cards[0].labels.map((label) => label.name);
-    // The premise: each label the variant gives is on its card.
-    for (const label of labels) assert.ok(names.includes(label), JSON.stringify(cards[0].labels));
+    // The premise: the card carries each label the forge added.
+    for (const label of added) assert.ok(cards[0].labels.some((each) => each.name === label), JSON.stringify(cards[0].labels));
+    assert.ok(cards[0].labels.map((label) => label.name).includes('type:promotion'), JSON.stringify(cards[0].labels));
   }
 });
 

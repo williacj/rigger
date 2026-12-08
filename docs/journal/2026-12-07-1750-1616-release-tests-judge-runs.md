@@ -16,12 +16,19 @@ owner directed that the strict command-reading checks be deleted, not repaired a
   `BASH_WORDS`, `STARTS_UNREAD`), the trace's `programs`, `started` and `recorded`, and the
   runner's `xtrace`, `DEBUG` trap, `declare -F` record, `GIT_TRACE` and `node` command log, which
   only those readings used.
-- **The stand-in `curl`** records each run before it reads its arguments, with no method, and
-  completes the record once it has read the request. A request it refuses on an argument it does
-  not model, or fails on before answering, is recorded, and the write gate fails it.
-- **The `node` recorder** records, for every call form of `http.get`, `http.request`, `https.get`
-  and `https.request`, the method the call's options give, in upper case, and `GET` where they
-  give none. Node's `get` is its `request` ended at once, so a `get` given `POST` sends a POST.
+- **The stand-in `curl`** records each run before it reads its arguments, with no method and no
+  route, and completes the record once it has read the request. A run it refuses on an argument
+  it does not model, or that fails before it records the request in full, keeps the record with
+  no method, and the write gate fails it. A request it refuses once its method is known, to a URL
+  or route it does not model, is recorded with that method and no route: the gate fails it unless
+  it is a `GET`.
+- **The `node` recorder** has Node build each `http` or `https` `get` or `request` from the call,
+  whatever its overload, with every agent's `addRequest` held so no socket opens, and records the
+  method Node gave the request. A new test compares the recorder with Node's own method for nine
+  call forms, five methods and with or without a callback.
+- **The label variant** has the forge add a second label to each issue it opens. It no longer
+  defines a `curl` through `BASH_ENV`, which depended on the request being sent from a file and on
+  the workflow having no top-level `env:`.
 
 ## Each test the card changes, and the behaviour it covers
 
@@ -30,7 +37,8 @@ owner directed that the strict command-reading checks be deleted, not repaired a
 | `across every outcome, each request a run makes of the forge whose method is not GET, or not shown, …` | Every request a run makes, other than a GET, is the mint, the card or the pull request. It reads the doubles' records, no longer command words from a trace. |
 | `each controlled run's trace records no node process loading a module other than one of Node's built-ins` | No `node` the stand-in started loads a module from a file. Its comparison with the `node` commands read from the trace is deleted. |
 | `the one step handed the App's private key is the step that mints the token` | Only the mint step is handed the key, now in its env values or in its `run:` text once evaluated. |
-| `a promotion's card carries the label type:promotion` | The card carries `type:promotion`, alone and beside a second label. The variant gives the second label through a `curl` its steps' shell defines from `BASH_ENV`, not by rewriting the workflow's text. |
+| `a promotion's card carries the label type:promotion` | The card carries `type:promotion`, alone and beside a second label the forge adds, however the request names its labels or sends its body. |
+| `the node recorder records, for each call form of http and https get and request, the method node itself gives the request` | Added. The recorder records Node's own method for each call form; a recorder reading the options itself missed a URL's own `method` and took an inherited one. |
 
 Every other test in `test/release-workflow.test.mjs` runs through the changed harness, and
 asserts what it asserted before.

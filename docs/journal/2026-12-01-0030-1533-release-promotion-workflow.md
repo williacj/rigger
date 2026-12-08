@@ -637,10 +637,10 @@ and what is true at #1616's head.
 - **J1.** "The tests" said the runner records each ref the forge's git side served a step
   (`GIT_TRACE_PACKET`). The runner records no packet trace; round 16 removed it. No test reads the
   refs a step was served.
-- **J2.** "What each test depends on" said four tests run "every outcome the workflow has". They
-  run the outcomes `everyOutcome` in `test/release-workflow.test.mjs` lists, and no others. A
-  draft, a release the forge no longer holds, and the other outcomes it does not list are proved
-  only by their own tests.
+- **J2.** "What the file is read for, and what runs prove" said four tests run "every outcome the
+  workflow has". They run the outcomes `everyOutcome` in `test/release-workflow.test.mjs` lists,
+  and no others. A draft, a release the forge no longer holds, and the other outcomes it does not
+  list are proved only by their own tests.
 - **J3.** "What the trial repository showed" called blob `c34169b7` "the workflow at this card's
   head". `.github/workflows/release.yml` at #1554's merge and at #1616's head is blob `236fc61f`,
   whose reading of the config's topic rule differs from `c34169b7`'s. The trial ran `c34169b7`,
@@ -649,17 +649,25 @@ and what is true at #1616's head.
   write gate, and that the `node` recorder records the method a request would use. At #1554's
   merge the recorder recorded `https.get` given `method: "POST"` as `GET`, and the stand-in
   `curl` recorded nothing for a request it refused on an argument it does not model. At #1616's
-  head the recorder records, for every call form of `http.get`, `http.request`, `https.get` and
-  `https.request`, the method the call's options give, in upper case, and `GET` where they give
-  none. The stand-in `curl` records each run before it reads its arguments, with no method, and
-  completes that record once it has read the request, so a request it refuses or fails on is
-  recorded, and the write gate fails it as a request whose method is not shown.
+  head:
+  - **The `node` recorder.** For `http` and `https` `get` and `request`, Node builds the request
+    from the call, with every agent's `addRequest` held so no socket opens, and the recorder
+    records the method Node gave that request. The test that the node recorder records the method
+    node itself gives compares it with Node's own, for nine call forms with and without a callback.
+    A call Node itself rejects makes no request and is not recorded.
+  - **The stand-in `curl`, before the method is known.** Each run is recorded first, with no
+    method and no route. A run it refuses on an argument it does not model, or one that fails
+    before it records the request in full, keeps a record with no method, and the write gate
+    fails it as a request whose method is not shown.
+  - **The stand-in `curl`, once the method is known.** A request to a URL outside the forge's API,
+    or to a route it does not model, is recorded with its method and no route, then refused. The
+    write gate fails it unless its method is `GET`; a refused `GET` passes the gate.
 - **J5.** The tables under "What the file is read for, and what runs prove" mapped tests to the
   secrets context and to items 56, 57 and 58. #1616 deleted those tests. No file test reads where
   the secrets context is reached; the run test that the one step handed the App's private key is
   the mint step reads each step's env values and its `run:` text once evaluated, for every step
-  the run it makes executes. A reference to the secrets context in a job other than the release job is not run
-  and is proved absent by no test. Items 56, 57 and 58, the program table, start forms and the
+  the run it makes executes. A reference to the secrets context in a job other than the release
+  job is not run and is proved absent by no test. Items 56, 57 and 58, the program table, start forms and the
   program trace, are proved by no test.
 - **J6.** The same tables said, for item 59, that every `node` the steps started had the recorder
   loaded. #1616 deleted that comparison. The module test and the check `startRun` makes after each

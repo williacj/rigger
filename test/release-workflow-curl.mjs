@@ -129,6 +129,8 @@ export function main(statePath, args) {
     // "Create an issue": 201 with the issue.
     if (method === 'POST' && path === `${repo}/issues`) {
       const issue = { number: state.next, title: body.title, body: body.body, state: 'open', labels: (body.labels ?? []).map((name) => ({ name })), created_at: createdAt(state.next) };
+      // Labels a test has the forge add to every issue it opens, beside those the request names.
+      issue.labels.push(...(state.addLabels ?? []).map((name) => ({ name })));
       return ['card', { status: 201, json: issue }, () => { state.next += 1; state.issues.push(issue); }];
     }
     // "List pull requests": `head` filters by `user:ref-name`; `sort=created`, the default, orders by
