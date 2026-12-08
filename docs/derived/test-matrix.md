@@ -263,13 +263,18 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-34 | **gap** |
 | R-GATE-35 | **gap** |
 | R-GATE-36 | **gap** |
-| R-GATE-16 | **gap** |
-| R-GATE-17 | **gap** |
+| R-GATE-55 | **gap** |
+| R-GATE-56 | **gap** |
 | R-GATE-18 | **gap** |
 | R-GATE-30 | **gap** |
 | R-GATE-31 | **gap** |
 | R-GATE-32 | **gap** |
 | R-GATE-33 | **gap** |
+| R-GATE-54 | **gap** |
+| R-GATE-61 | **gap** |
+| R-GATE-62 | **gap** |
+| R-GATE-63 | **gap** |
+| R-GATE-64 | **gap** |
 | R-GATE-19 | **gap** |
 | R-GATE-20 | **gap** |
 | R-GATE-21 | **gap** |
@@ -279,6 +284,31 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-25 | **gap** |
 | R-GATE-26 | **gap** |
 | R-GATE-27 | **gap** |
+| R-GATE-38 | **gap** |
+| R-GATE-66 | **gap** |
+| R-GATE-67 | **gap** |
+| R-GATE-68 | **gap** |
+| R-GATE-69 | **gap** |
+| R-GATE-65 | **gap** |
+| R-GATE-39 | **gap** |
+| R-GATE-40 | **gap** |
+| R-GATE-41 | **gap** |
+| R-GATE-42 | **gap** |
+| R-GATE-43 | **gap** |
+| R-GATE-44 | **gap** |
+| R-GATE-45 | **gap** |
+| R-GATE-46 | **gap** |
+| R-GATE-47 | **gap** |
+| R-GATE-48 | **gap** |
+| R-GATE-49 | **gap** |
+| R-GATE-50 | **gap** |
+| R-GATE-51 | **gap** |
+| R-GATE-52 | **gap** |
+| R-GATE-58 | **gap** |
+| R-GATE-59 | **gap** |
+| R-GATE-60 | **gap** |
+| R-GATE-53 | **gap** |
+| R-GATE-57 | **gap** |
 | R-ESCALATE-4 | `test/escalation-note.test.mjs` a matching note includes the one open pull request and its head<br>`test/loop.test.mjs` L3 stamps the maker id and routes its issue note to Owner without dispatching a judge<br>`test/loop.test.mjs` a refused maker note escalation keeps the card out of later pulls in the invocation<br>`test/once.test.mjs` once names a maker note escalation, its category and acceptance item ordinal |
 | R-ESCALATE-5 | `test/owner-turn.test.mjs` owner-turn: E1 sound agent judges at the head send the card to the configured owner column<br>`test/owner-turn.test.mjs` owner-turn: E2 the ordinary owner turn records no review escalation for the card<br>`test/owner-turn.test.mjs` owner-turn: E3 report excludes the ordinary owner turn from its run escalation count<br>`test/owner-turn.test.mjs` owner-turn: E4 report includes a critical judge verdict beside the ordinary owner turn |
 | R-ESCALATE-6 | `test/facts-pull.test.mjs` run records one L2 escalation and settles without pulling that Review card again<br>`test/judge-answer.test.mjs` agent critical evidence carries each governing role and its actual reason in Review and Owner<br>`test/judge-answer.test.mjs` critical evidence excludes edited unreadable wrong-provider and stale competing markers<br>`test/judge-answer.test.mjs` given one agent judge's governing marker critical and the others sound, L2 answers an escalation in the category critical<br>`test/judge-answer.test.mjs` given one agent judge critical beside one needing revision, one ruling coverage insufficient, or one with no marker, L2 answers an escalation in the category critical, a row each<br>`test/judge-answer.test.mjs` given a governing critical marker with the bound of rounds reached, L2 escalates as critical, not ambiguous<br>`test/judge-answer.test.mjs` given the owner's marker critical, L2 answers an escalation in the category critical for an Owner card<br>`test/judge-answer.test.mjs` owner critical evidence carries the governing owner reason and the current work<br>`test/transitions.test.mjs` L2 records review.escalate under its layer with the card and category |
