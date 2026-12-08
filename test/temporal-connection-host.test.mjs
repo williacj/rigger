@@ -12,7 +12,7 @@ import { createSecureContext, createServer as tlsServer } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
 import { clientConnection, namespaceDescription, readCredentials, workerConnection } from '../src/substrate/temporal.mjs';
-import { OWNER_PORTS, fileNamespace, groupAlive, runDevServer, temporalOnPath } from './temporal-dev-server.mjs';
+import { OWNER_PORTS, fileNamespace, runDevServer, serverLeft, temporalOnPath } from './temporal-dev-server.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -292,9 +292,8 @@ const HELPER = new URL('./temporal-dev-server.mjs', import.meta.url);
 
 /**
  * A test file using the shared helper, written at run time so that no tier's `node --test` runs it
- * on its own. `RIGGER_PROBE_RECORDS` names the directory it records what it used in, one file to each probe, and
- * `RIGGER_PROBE_MODE` says which server: `run`, the run's own, or `own`, one the test starts for
- * itself and never stops.
+ * on its own. `RIGGER_PROBE_RECORDS` names the directory it records what it used in, one file to
+ * each probe.
  */
 const PROBE = [
   "import { test } from 'node:test';",
@@ -302,9 +301,9 @@ const PROBE = [
   "import { basename, join } from 'node:path';",
   "import { fileURLToPath } from 'node:url';",
   `import { clientConnection, namespaceDescription } from ${JSON.stringify(new URL('../src/substrate/temporal.mjs', import.meta.url).href)};`,
-  `import { fileNamespace, runDevServer, startDevServer } from ${JSON.stringify(HELPER.href)};`,
+  `import { fileNamespace, runDevServer } from ${JSON.stringify(HELPER.href)};`,
   "test('a test using the shared Temporal dev server helper', async () => {",
-  "  const server = process.env.RIGGER_PROBE_MODE === 'own' ? await startDevServer() : runDevServer();",
+  '  const server = runDevServer();',
   '  const namespace = await fileNamespace(server, import.meta.url);',
   "  const connection = await clientConnection({ address: server.address, tls: false }, {});",
   '  try { await namespaceDescription(connection, namespace); } finally { await connection.close(); }',
@@ -316,10 +315,11 @@ const PROBE = [
 
 /**
  * Runs `files` copies of the probe as one `node --test` run under the helper's global setup, as
- * `npm run test:host` runs its files, with `variables` beside the account's. It answers the run's
- * TAP output, its exit, and what each probe recorded, in file order.
+ * `npm run test:host` runs its files, with `variables` beside the account's. The run inherits this
+ * run's dev server, so its setup starts none, unless `{ inherit: false }` withholds it. It answers
+ * the run's TAP output, its exit, and what each probe recorded, in file order.
  */
-function probe(variables, files = 1) {
+function probe(variables, files = 1, { inherit = true } = {}) {
   const directory = temporaryDirectory('rigger-temporal-probe-');
   const records = join(directory, 'records');
   mkdirSync(records);
@@ -327,7 +327,7 @@ function probe(variables, files = 1) {
   for (const path of paths) writeFileSync(path, PROBE);
   const environment = { ...process.env, RIGGER_PROBE_RECORDS: records, ...variables };
   delete environment.NODE_TEST_CONTEXT;
-  for (const name of Object.keys(environment)) if (name.startsWith('RIGGER_TEMPORAL_DEV_SERVER')) delete environment[name];
+  if (!inherit) for (const name of Object.keys(environment)) if (name.startsWith('RIGGER_TEMPORAL_DEV_SERVER')) delete environment[name];
   const ran = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-concurrency=1', `--test-global-setup=${fileURLToPath(HELPER)}`, ...paths], { env: environment, encoding: 'utf8', timeout: 60_000 });
   const read = (path) => {
     const record = join(records, `${basename(path)}.json`);
@@ -339,12 +339,13 @@ function probe(variables, files = 1) {
 // Host reason: wiring.
 // Rigger decision: none; the helper is test infrastructure, and that each file's process inherits the setup's environment is node:test's.
 test('two host test files in one invocation read the same dev server address, and the server serves each its own Namespace', SETTLES_WITHIN, () => {
-  const { output, status, all } = probe({ RIGGER_PROBE_MODE: 'run' }, 2);
+  const { output, status, all } = probe({}, 2);
   assert.equal(status, 0, output);
   assert.equal(all.length, 2);
   for (const record of all) assert.ok(record?.address, `a probe recorded no address: ${output}`);
   assert.equal(all[0].address, all[1].address, 'the two files reached two servers');
   assert.equal(all[0].group, all[1].group, 'the two files reached two server groups');
+  assert.equal(all[0].address, server.address, 'the two files reached a server other than the run\'s one');
 });
 
 // Host reason: wiring.
@@ -361,36 +362,31 @@ test('a host test reads the dev server\'s address from the variable the helper s
 // Host reason: OS behaviour.
 // Rigger decision: none; the helper is test infrastructure, and the port is the operating system's answer.
 test('the run\'s dev server listens on a free loopback port the helper chose, never 7233 or 8233', SETTLES_WITHIN, () => {
-  const ports = [server.address];
-  const { output, status, recorded } = probe({ RIGGER_PROBE_MODE: 'run' });
-  assert.equal(status, 0, output);
-  ports.push(recorded.address);
-  for (const address of ports) {
-    const match = /^127\.0\.0\.1:(\d+)$/.exec(address);
-    assert.ok(match, `the run's address ${address} is not a loopback host and port`);
-    assert.ok(!OWNER_PORTS.includes(Number(match[1])), `the helper took ${address}`);
-  }
-  // A second run at once takes a port of its own, which it could not if the port were fixed.
-  assert.notEqual(ports[1], ports[0]);
+  const match = /^127\.0\.0\.1:(\d+)$/.exec(server.address);
+  assert.ok(match, `the run's address ${server.address} is not a loopback host and port`);
+  assert.ok(!OWNER_PORTS.includes(Number(match[1])), `the helper took ${server.address}`);
+  // The temporal CLI, independent of the helper, finds the run's dev server listening there.
+  assert.match(cliNamespaceId(NAMESPACES[0]), /\S/, `the temporal CLI found no dev server at ${server.address}`);
 });
 
 // Host reason: OS behaviour.
 // Rigger decision: none; the helper is test infrastructure, and whether its processes are gone is the operating system's answer.
-test('a run of a test using the shared helper leaves no process the helper started, from the run\'s server or one the test started and never stopped', SETTLES_WITHIN, () => {
-  for (const mode of ['run', 'own']) {
-    const { output, status, recorded } = probe({ RIGGER_PROBE_MODE: mode });
-    assert.equal(status, 0, output);
-    const group = recorded?.group;
-    assert.ok(Number.isInteger(group) && group > 1, `the probe recorded group ${group}: ${output}`);
-    assert.equal(groupAlive(group), false, `a process the helper started in group ${group} is left after the run, mode ${mode}`);
-  }
+test('the check the run\'s teardown makes once it stops the dev server finds the server while it runs', SETTLES_WITHIN, async () => {
+  assert.ok(Number.isInteger(server.group) && server.group > 1, `the run handed on group ${server.group}`);
+  // pgrep, independent of the check, lists the processes of the server's group, and the CLI reaches its listener.
+  const members = spawnSync('pgrep', ['-g', String(server.group)], { encoding: 'utf8' });
+  assert.equal(members.status, 0, `pgrep found no process in group ${server.group}: ${members.stderr}`);
+  assert.match(cliNamespaceId(NAMESPACES[0]), /\S/);
+  // The teardown records "no process left" only where this same check finds nothing; here, with
+  // the run's server still serving, it must find both its process group and its listener.
+  assert.equal(await serverLeft(server), `a process in group ${server.group} and a listener on ${server.address}`);
 });
 
 // Host reason: wiring.
 // Rigger decision: none; the helper is test infrastructure, and the runner's report is node:test's.
 test('with no temporal on PATH the run\'s helper throws naming temporal, and the run reports the test failed, not skipped', SETTLES_WITHIN, () => {
   const empty = temporaryDirectory('rigger-temporal-no-cli-');
-  const { output, status, recorded } = probe({ PATH: empty, RIGGER_PROBE_MODE: 'run' });
+  const { output, status, recorded } = probe({ PATH: empty }, 1, { inherit: false });
   assert.notEqual(status, 0, output);
   assert.match(output, /^not ok 1 - a test using the shared Temporal dev server helper/m, output);
   assert.match(output, /`temporal` CLI is not on PATH/, output);

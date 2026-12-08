@@ -48,6 +48,16 @@ host tier, so the helper hands every file the run's address, and each file regis
 named for itself. A setup that cannot start the server records why, rather than throwing, so only
 the tests that need the server fail.
 
+**The run's own setup and teardown prove the server's lifecycle.** No test file starts a second
+server while the run's is live (#1605's design review). The setup writes a line to the run's
+output once the server is ready, and the teardown writes one once it has stopped the server and
+found no process in its group and nothing listening on its port. Where something is left, the
+teardown says so and sets the run's exit code: a throw from `globalTeardown` fails the run on Node
+26.13.0, but its message is not printed and the teardown runs a second time, measured on
+2026-12-08 with a two-line setup module. A host test shows that same check finds the server while
+it runs, and a probe run started inside the host run takes the run's server through its own
+global setup rather than starting one.
+
 **Rigger's first runtime dependencies.** `package.json`'s `dependencies` were empty before this
 card, and are now exactly `@temporalio/client` and `@temporalio/worker`, each at `1.27.0`. Two
 tests asserted there were none, and change with them:

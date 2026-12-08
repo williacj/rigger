@@ -1,10 +1,10 @@
-// ABOUTME: The shared test helper for Temporal: the host tier's global setup, which starts one dev
-// server for the run from the `temporal` CLI on PATH, each test file's Namespace on it, and a
-// short-lived server of a test's own. Test-only.
+// ABOUTME: The shared test helper for Temporal: the host tier's global setup and teardown, which
+// start and stop the run's one dev server from the `temporal` CLI on PATH and record both, and each
+// test file's Namespace on it. Test-only.
 
 import { spawn } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { basename, delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,7 +48,7 @@ async function freePort() {
 }
 
 /** Whether any process is left in the process group `group`: signal 0 reaches one. */
-export function groupAlive(group) {
+function groupAlive(group) {
   try {
     process.kill(-group, 0);
     return true;
@@ -59,15 +59,31 @@ export function groupAlive(group) {
 }
 
 /**
+ * Whether anything the dev server at `address`, started in process group `group`, ran is still
+ * there: a process left in the group, or a listener on its port. Answers what it found, or
+ * `undefined` where nothing is left.
+ */
+export async function serverLeft({ address, group }) {
+  const [host, port] = [address.slice(0, address.lastIndexOf(':')), Number(address.slice(address.lastIndexOf(':') + 1))];
+  const listening = await new Promise((resolve) => {
+    const socket = connect({ host, port });
+    socket.once('connect', () => { socket.destroy(); resolve(true); });
+    socket.once('error', () => resolve(false));
+  });
+  const found = [groupAlive(group) && `a process in group ${group}`, listening && `a listener on ${address}`].filter(Boolean);
+  return found.length > 0 ? found.join(' and ') : undefined;
+}
+
+/**
  * Starts a dev server on a free loopback port, with an in-memory store, no Web UI, and each of
  * `namespaces` registered beside `default`, and settles once each Namespace describes.
  *
- * It answers `address`, the server's host and port; `temporal`, the CLI it ran; `group`, the process group it started the
- * server in, which it records; and `stop()`, which ends that group and settles once the server
- * has exited. A test registers `stop` with its file's `after`. Should the test file's process exit
+ * It answers `address`, the server's host and port; `temporal`, the CLI it ran; `group`, the
+ * process group it started the server in, which it records; and `stop()`, which ends that group
+ * and settles once the server has exited. `globalTeardown` calls `stop`. Should the process exit
  * first, the group is killed as it exits.
  */
-export async function startDevServer({ namespaces = [], path = process.env.PATH } = {}) {
+async function startDevServer({ namespaces = [], path = process.env.PATH } = {}) {
   const temporal = temporalOnPath(path);
   const port = await freePort();
   const address = `127.0.0.1:${port}`;
@@ -86,7 +102,7 @@ export async function startDevServer({ namespaces = [], path = process.env.PATH 
     try { process.kill(-group, 'SIGKILL'); } catch { /* the group has already gone */ }
   };
   process.once('exit', killAtExit);
-  // The server holds no test file open: a file that never stops it ends, and its exit kills it.
+  // The server holds no process open: a process that ends without stopping it kills it as it exits.
   server.unref();
   server.stderr.unref();
 
@@ -120,25 +136,46 @@ export async function startDevServer({ namespaces = [], path = process.env.PATH 
 /** The dev server this process started for the run, which `globalTeardown` stops. */
 let runServer;
 
+/** Writes one line of the run's record of its dev server, which the run's output keeps. */
+function record(line) {
+  process.stderr.write(`temporal dev server: ${line}\n`);
+}
+
 /**
  * `node --test`'s global setup, which `test/suite.sh` names for the host tier: one dev server for
  * the whole run, its address and group handed to every test file through the environment. A start
  * that fails is recorded rather than thrown, so that only the tests needing the server fail, each
- * naming why, and none is skipped.
+ * naming why, and none is skipped. A run inside a run that already has a server, as a host test
+ * starts to watch the setup hand on an address, takes that server and starts none of its own.
  */
 export async function globalSetup() {
+  if (process.env.RIGGER_TEMPORAL_DEV_SERVER) return;
   try {
     runServer = await startDevServer();
     process.env.RIGGER_TEMPORAL_DEV_SERVER = runServer.address;
     process.env.RIGGER_TEMPORAL_DEV_SERVER_GROUP = String(runServer.group);
+    record(`started at ${runServer.address}, process group ${runServer.group}; ready, the default Namespace describes`);
   } catch (failure) {
     process.env.RIGGER_TEMPORAL_DEV_SERVER_REFUSAL = failure.message;
+    record(`did not start: ${failure.message}`);
   }
 }
 
-/** `node --test`'s global teardown: stops the run's dev server once every file has finished. */
+/**
+ * `node --test`'s global teardown: stops the run's dev server once every file has finished, and
+ * records whether anything it started is left. Something left fails the run, which a throw here
+ * would not report, so it sets the exit code.
+ */
 export async function globalTeardown() {
-  await runServer?.stop();
+  if (!runServer) return;
+  await runServer.stop();
+  const left = await serverLeft(runServer);
+  if (left) {
+    record(`stopped, but ${left} is left`);
+    process.exitCode = 1;
+  } else {
+    record(`stopped at ${runServer.address}; no process left in group ${runServer.group}, and nothing listens there`);
+  }
 }
 
 /**
