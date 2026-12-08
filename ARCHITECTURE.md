@@ -566,8 +566,8 @@ where the hash is of the bundled workflow code.
 
 The engine's N bounds the dispatching claims, a maker's or a judge's, and no worker's slots bound
 them. A merge claim dispatches nothing, so it takes no slot and counts toward no N, as in v0. A
-merge claim never dispatches: where its fresh `decide` answers anything but the merge it was claimed
-for, it ends `not merged` ("The card workflow"). The process installs Temporal's runtime with
+merge claim never dispatches: where its fresh `decide` answers anything but a merge of its target,
+it ends `not merged` ("The card workflow"). The process installs Temporal's runtime with
 `shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup owns every one.
 
 ### The card workflow
@@ -579,13 +579,17 @@ for, it ends `not merged` ("The card workflow"). The process installs Temporal's
   does not act on. It returns that answer to the engine.
 - It holds no decision logic and no timer. It calls activities and acts on their typed results, and
   every branch on a card's state lives in `decide`.
-- It carries into `decide` only the card's number, a redo's cause and whether the claim is a merge
-  claim, so every step decides from the board (`D41` rule 8).
-- A merge claim holds no slot, so it acts on no answer but its merge. Where its fresh `decide`
-  answers anything else, such as `continue` or `judge`, or a merge of another pull request or head,
-  `decide` returns that as `not merged`. The workflow dispatches nothing and returns it, and the
-  engine records `merge.end` with `outcome` `not merged`, as v0's lane does. The card goes back
-  through admission, where a dispatch needs a slot under N.
+- It carries into `decide` only the card's number, a redo's cause and, for a merge claim, its
+  target: the pull request number and head SHA of the merge the admitting decision answered. Every
+  step decides from the board (`D41` rule 8), and the target's two ids are ones the data rule
+  admits.
+- A merge claim holds no slot, so it acts on no answer but a merge of its target. `decide` compares
+  its fresh answer with the target, as v0's lane compares them. It proceeds only on a merge of the
+  same pull request at the same head. Any other answer, such as `continue`, `judge`, or a merge of
+  another pull request or head however mergeable, it returns as `not merged`. The workflow then
+  makes no merge call and no dispatch and returns that answer. The engine records `merge.end` with
+  `outcome` `not merged`, and the card goes back through admission, where a dispatch needs a slot
+  under N.
 - It sets `RiggerStep` before each activity, to an enum with the round, such as
   `dispatch:reviewer:2`.
 - It ends only by returning or by a typed failure. A catch-all turns any other error into one, so

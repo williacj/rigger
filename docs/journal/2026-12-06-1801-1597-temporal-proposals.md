@@ -202,3 +202,17 @@ A fresh `decide` answer whose action needs a resource the claim does not hold:
   one of the two restart cases #1602 settles.
 - A cancelled claim: it writes nothing more and dispatches nothing, so no answer is acted on.
 - No held lock is assumed by any activity, so no answer needs one.
+
+## The fifteenth round
+
+- A merge claim now carries its target, the pull request number and head SHA the admitting
+  decision answered, in place of a flag. `decide` compares its fresh answer with that target, as
+  v0's lane compares `next` with the re-read, and proceeds only on a merge of the same pull request
+  at the same head. Any other answer, a mergeable merge of another pull request or head among them,
+  ends the claim `not merged` with no merge call and no dispatch.
+- Both ids are kinds the data rule's input row already admits, pull request numbers and SHAs, and
+  the row lists no workflow input by name, so no row changes.
+- `D41`'s note to rule 8 and the inventory rows naming `decide`'s inputs, `eligible`, `ask`,
+  `repeat` and `merged`, now name the target. The lane test's row keeps three target cases as
+  workflow proof: the unchanged target, another head on the same pull request, and another pull
+  request at the same head.
