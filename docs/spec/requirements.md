@@ -214,6 +214,31 @@ opens. In this table, that name is the trigger's author setting.
 | R-SCHED-69 | — the pull begins after the owner removes the label; | the engine | the test suite |  |
 | R-SCHED-70 | — admission is open; | the engine | the test suite |  |
 | R-SCHED-71 | — a slot is free for the pull. | the engine | the test suite |  |
+| R-SCHED-72 | On Linux, WSL2 included, where `rigger.service` is loaded, `rigger doctor` prints one line for the unit, which passes where all of these hold. The passing line names the unit, its program, its stop timeout and the exit bound that `ARCHITECTURE.md`'s "Supervising `run`" names. | the engine | the test suite | D39 |
+| R-SCHED-73 | — every value `doctor`'s check of the unit reads is read: the unit's program, its stop timeout, whether it is enabled, its state and result, and whether the owner's user lingers; | the engine | the test suite | D39 |
+| R-SCHED-74 | — the unit is enabled; | the engine | the test suite | D39 |
+| R-SCHED-75 | — lingering is on for the owner's user; | the engine | the test suite | D39 |
+| R-SCHED-86 | — no other row of `doctor`'s check of the unit, from `R-SCHED-76` to `R-SCHED-83`, names a fault for it. | the engine | the test suite | D39 |
+| R-SCHED-76 | On Linux, WSL2 included, where `rigger.service` is loaded and not enabled, `rigger doctor`'s line for the unit fails and names that the unit is not enabled. | the engine | the test suite | D39 |
+| R-SCHED-77 | On Linux, WSL2 included, where `rigger.service` is loaded and lingering is off for the owner's user, `rigger doctor`'s line for the unit fails and names that lingering is off. | the engine | the test suite | D39 |
+| R-SCHED-78 | On Linux, WSL2 included, where the loaded `rigger.service`'s program lies inside the target, `rigger doctor`'s line for the unit fails and names that it does. The target is the repository `rigger doctor` runs against. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-79 | On Linux, WSL2 included, where the loaded `rigger.service`'s stop timeout is below the exit bound that `ARCHITECTURE.md`'s "Supervising `run`" names, `rigger doctor`'s line for the unit fails and names both values. | the engine | the test suite | D39 |
+| R-SCHED-80 | On Linux, WSL2 included, where the loaded `rigger.service` has failed at systemd's start limit, `rigger doctor`'s line for the unit fails. The line names the unit's result, and that a start after the limit's interval, or `systemctl --user reset-failed`, lets it start again. | the engine | the test suite | D39 |
+| R-SCHED-81 | On Linux, WSL2 included, `rigger doctor`'s line for the unit neither passes nor fails where all of these hold. The line names each value it could not read, and why: | the engine | the test suite | D39 |
+| R-SCHED-87 | — `rigger.service` is loaded; | the engine | the test suite | D39 |
+| R-SCHED-88 | — one or more of the values `R-SCHED-73` lists cannot be read; | the engine | the test suite | D39 |
+| R-SCHED-89 | — no value `rigger doctor` read shows a fault `R-SCHED-76` to `R-SCHED-80` name. | the engine | the test suite | D39 |
+| R-SCHED-82 | On Linux, WSL2 included, where `rigger.service` is loaded and the values `rigger doctor` read show two or more of the faults `R-SCHED-76` to `R-SCHED-80` name, its line for the unit fails and names each of them. | the engine | the test suite | D39 |
+| R-SCHED-83 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold. The line names each fault the read values show, and each value it could not read and why: | the engine | the test suite | D39 |
+| R-SCHED-90 | — `rigger.service` is loaded; | the engine | the test suite | D39 |
+| R-SCHED-91 | — one or more of the values `R-SCHED-73` lists cannot be read; | the engine | the test suite | D39 |
+| R-SCHED-92 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76` to `R-SCHED-80` name. | the engine | the test suite | D39 |
+| R-SCHED-84 | On Linux, WSL2 included, where `rigger doctor` establishes that no `rigger.service` is loaded, or that no systemd user manager runs, it prints no line for the unit. | the engine | the test suite | D39 |
+| R-SCHED-93 | On Linux, WSL2 included, `rigger doctor` prints one line for the unit, which neither passes nor fails and names why, where all of these hold, as where the query for the unit fails before its load state is known: | the engine | the test suite | D39 |
+| R-SCHED-94 | — `rigger doctor` does not establish that `rigger.service` is loaded; | the engine | the test suite | D39 |
+| R-SCHED-95 | — it does not establish that no `rigger.service` is loaded; | the engine | the test suite | D39 |
+| R-SCHED-96 | — it does not establish that no systemd user manager runs. | the engine | the test suite | D39 |
+| R-SCHED-85 | On every platform other than Linux and WSL2, `rigger doctor` prints no line for the unit. | the engine | the test suite | D39 |
 
 ### R-SCHED-23 — The status issue and admission
 
@@ -362,7 +387,7 @@ In this table, "the card" is a card waiting on its checks for which `R-SCHED-58`
 | a card waiting on its checks that carries the escalation label, or that the run set aside and that has carried no escalation label since, or any card while admission is closed | it holds the run up not at all | in |
 | a card the run set aside that carried the escalation label then or after, whoever added it, once a read of the board finds the label gone | it waits on its checks as any card does, and holds the run up while `R-SCHED-58` to `R-SCHED-61` hold for it | in |
 | the card, and a pull while the run stays up finds a card in Ready and a slot free | Rigger claims the Ready card under `R-SCHED-6` | in |
-| a signal, or the owner unloading the launchd job | — | out: the signal ends the run, whatever holds it up |
+| a signal, or the owner unloading the launchd job or stopping the systemd unit | — | out: the signal ends the run, whatever holds it up |
 | `rigger once` | — | out: `once` ends after its one card |
 | a clock trigger declared | — | out: `R-SCHED-28` keeps the run up |
 
@@ -780,7 +805,7 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 |---|---|---|---|
 | the owner, at a shell in a terminal | that terminal | the verb shows the verdict, asks, and posts it once the owner confirms | in |
 | the owner, with standard input from a file or a pipe | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
-| a job a scheduler starts, such as launchd or cron | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
+| a job a scheduler starts, such as the launchd job, the systemd unit or a cron job | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
 | a role Rigger dispatched, or a process under it, with the standard input Rigger started it with | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
 | a provisioning step Rigger runs, or a process under it, with the standard input Rigger started it with | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
 | a process under a Rigger dispatch that opens a terminal of its own | that terminal | — | out: `D35` rule 2 |
