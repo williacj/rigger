@@ -752,8 +752,10 @@ what `decide` answered, in order, and ends as "The card workflow" says.
 
 **Isolation.**
 
-- One dev server serves each run of the host tier. A shared helper under `test/` starts it on a free
-  loopback port with an in-memory store, and stops it when the run ends (#1598).
+- One dev server serves each host-tier test file, because `node --test` runs each file in its own
+  process. A shared helper under `test/` starts it on a free loopback port with an in-memory store,
+  and stops it when the file ends (#1598). A test whose subject is the server's own start or stop
+  may start a short-lived one of its own.
 - Each test file uses its own Namespace or task queue.
 - No test reaches the owner's Service or Namespace. The helper's address is the only one a test hands
   Rigger.
