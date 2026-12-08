@@ -77,6 +77,33 @@ if (worker && process.env.RIGGER_SUITE_MODE === 'host' && file?.startsWith('test
   process.exit(0);
 }
 
+// The per-test bound's own line (#1615). Node fails a test or hook that declares no timeout of
+// its own once it has run for `RIGGER_SUITE_TEST_BOUND` ms, and reports only that the test timed
+// out, or that a hook failed; this names the file, the test, the bound it exceeded, and where the
+// run's traces are kept, so a failure the bound made reads apart from any other. It runs after each
+// test, failed ones included, and finds that test among Node's own (only they have `getCtx`) by the
+// context the hook is handed: the test timed out itself, or a hook it ran behind did.
+if (worker && process.env.RIGGER_SUITE_MODE === 'deterministic' && Number(process.env.RIGGER_SUITE_TEST_BOUND) > 0) {
+  const { createHook } = require('node:async_hooks');
+  const { writeSync } = require('node:fs');
+  const bound = Number(process.env.RIGGER_SUITE_TEST_BOUND);
+  const traces = process.env.RIGGER_SUITE_TRACE_ROOT;
+  const running = new Set();
+  createHook({
+    init(_id, type, _trigger, resource) {
+      if (type === 'Test' && typeof resource.getCtx === 'function') running.add(resource);
+    },
+  }).enable();
+  const timedOut = (test) => test?.error?.failureType === 'testTimeoutFailure' && test.timeout === bound;
+  require('node:test').afterEach((context) => {
+    const test = [...running].find((each) => each.getCtx() === context);
+    running.delete(test);
+    const hooks = Object.values(test?.parent?.hooks ?? {}).flat();
+    if (!timedOut(test) && !(test?.error?.failureType === 'hookFailed' && hooks.some(timedOut))) return;
+    writeSync(2, `npm test: ${file}: ${JSON.stringify(context.name)} exceeded the per-test bound of ${bound} ms${traces ? `; traces are kept at ${traces}` : ''}\n`);
+  });
+}
+
 let registerHostHooks = () => {};
 if (worker && process.env.RIGGER_SUITE_MODE === 'host' && !awaitingFiles.has(file)) {
   let starts = 0;

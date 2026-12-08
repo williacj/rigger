@@ -255,8 +255,8 @@ env:
         }
         const projectSources = {
           ".npmrc": "2ab58d679ddb6c245446999a2ea5fb54783b9aa26c94ce663cb7db0be0a8f7f8",
-          "test/suite.sh": "045079861012e99c5ea857f2c9fb33b142aceacf0d72b80e4e8526570752aa12",
-          "test/suite-guard.cjs": "11057fb99548ffdfb62cea550d6aa7fb99c310b232a544a9e809d0936ece5370"
+          "test/suite.sh": "39c050d9135022e98799bccbfc12496de5d4006af302ce8cadb9ac7d98ae57c6",
+          "test/suite-guard.cjs": "05a92701f6563b19102f752e5e63c862b3849e2379354564d2aceb284a805012"
         };
         for (const [path, expected] of Object.entries(projectSources)) if (await fingerprint(join(cwd, path)) !== expected) return;
         const npmSources = npm.version === '11.20.0' ? {
