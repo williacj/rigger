@@ -3,13 +3,16 @@ shared dev server helper taught.
 
 # The Temporal connection and the `temporal` key
 
-**The client refuses TLS to an address that names an IP.** Measured on Node 26.13.0 with
-`@temporalio/client` 1.27.0 (grpc-js 1.14.7), 2026-12-07: `Connection.connect` with
-`address: '127.0.0.1:<port>'` and any TLS form fails every attempt with
-`ERR_INVALID_ARG_VALUE: Setting the TLS ServerName to an IP address is not permitted`, and reports
-only "Failed to connect before the deadline". The worker's `NativeConnection` does not. The host
-tests therefore name their TLS endpoint `localhost`. A consumer whose Service is reached by IP over
-TLS needs `serverName`; a local Service on `127.0.0.1` runs without TLS and is unaffected.
+**The client cannot reach an address that names an IP over TLS without a name to send.**
+Measured on Node 26.13.0 with `@temporalio/client` 1.27.0 and `@grpc/grpc-js` 1.14.7, the latest
+release on 2026-12-08. Without an override, grpc-js sets the TLS `servername` to the address's
+literal host (`build/src/channel-credentials.js`, `getConnectionOptions`), and Node 26 throws
+`ERR_INVALID_ARG_VALUE` for an IP there. The connection reports only "Failed to connect before the
+deadline". The worker's `NativeConnection` sends no IP and verifies an IP SAN. So a certificate
+naming `IP:127.0.0.1`, dialled at `127.0.0.1` with no `serverName`, fails for the client. The SDK
+can check another name (`verificationServerNames`) only beside a CA file, and every route through
+it sends some name as SNI. The host tests name their TLS endpoint `localhost`. Reaching an IP over
+TLS from the client is an open question on #1632.
 
 **A refused handshake looks like a deadline to the client.** grpc-js retries a failed handshake
 until `connectTimeout`, 10 s by default, so each refusal row of Table C costs about 10 s. The
@@ -44,3 +47,11 @@ the environment it sets, measured on Node 26.13.0 on 2026-12-08. `test/suite.sh`
 host tier, so the helper hands every file the run's address, and each file registers Namespaces
 named for itself. A setup that cannot start the server records why, rather than throwing, so only
 the tests that need the server fail.
+
+**Rigger's first runtime dependencies.** `package.json`'s `dependencies` were empty before this
+card, and are now exactly `@temporalio/client` and `@temporalio/worker`, each at `1.27.0`. Two
+tests asserted there were none, and change with them:
+
+- `test/in-process-fixtures-host.test.mjs` now expects exactly the two packages at that version.
+- `test/installed-rigger.mjs`'s `installFromTarball` now installs them offline, from a consumer
+  lockfile built from the checkout's own.
