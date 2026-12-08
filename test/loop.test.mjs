@@ -5594,7 +5594,7 @@ test('the teardown of a kept-up verb world releases a maker that holds only afte
   // The teardown L7 and L14 use stops the verb and looks for a hold within its first, synchronous
   // turn; the maker starts after that turn, and holds.
   await trace('endHeldVerb', endHeldVerb(world, trace));
-  assert.deepEqual(await world.running, { text: '', code: 0 }, 'the verb answered once its maker, released, exited');
+  assert.deepEqual(await trace('running', world.running), { text: '', code: 0 }, 'the verb answered once its maker, released, exited');
   assert.equal(world.agent.held(10), false, 'no maker still holds');
 });
 
