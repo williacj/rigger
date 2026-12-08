@@ -1,5 +1,6 @@
-// ABOUTME: An author's card check: new IDs without claims, pinned spec-style findings, and omitted
-// strict spike-registration scope, with advisory hints apart. It refuses no card.
+// ABOUTME: An author's card check: new IDs without claims, pinned spec-style findings, omitted
+// strict spike-registration scope and an acceptance over 30 items, with advisory hints apart.
+// It refuses no card.
 
 import { readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -9,10 +10,13 @@ import { idRows, retiredIds } from './duplicate-id-check.mjs';
 import { findings, hints, ruledOutTerms, sentenceCeiling } from './spec-style-lint.mjs';
 import { landsIn, covers } from './preflight.mjs';
 import { CONFIG, documentChecking } from './doc-reference-check.mjs';
+import { acceptanceItems } from '../src/workflow/form-check.mjs';
 
 const REQUIREMENTS = 'docs/spec/requirements.md';
 const RETIRED = ['docs/spec/requirements-retired.md', 'docs/spec/decisions-retired.md'];
 const SKILL = '.claude/skills/spec-style/SKILL.md';
+// The most items an acceptance holds in this repository (the acceptance skill).
+const ITEMS = 30;
 
 /**
  * `read`'s answer, with the path it read named in any error. A missing file's error names its
@@ -28,8 +32,7 @@ function named(paths, read) {
 }
 
 // A card body's lines and fences are read as `R-CARD-13`, `R-CARD-35`, `R-CARD-26` and
-// `R-CARD-17` read one. `src/workflow/form-check.mjs` is the engine's reader of the same rules,
-// and a script under `scripts/` imports nothing from `src/`, so the few patterns are written here.
+// `R-CARD-17` read one, for the ids and pinned fences anywhere in the body.
 const SPLIT = /\r?\n/;
 const OPENS = /^ {0,3}(`{3,}|~{3,})(.*)$/s;
 const CLOSES = /^ {0,3}(`+|~+)[ \t]*$/;
@@ -110,6 +113,7 @@ function registrationScope(body, root) {
  * What the body holds: each new id, with the first line naming it and the first line covering it,
  * and each finding the lint makes in a pinned fence, its line moved to the body line it falls on.
  * The advisory hints the lint gives on pinned text come apart from those findings, moved the same way.
+ * Last, how many items its acceptance holds, as `acceptanceItems` reads them (`R-CARD-12`).
  */
 export function check(body, root, { allocated, rules } = inputs(root)) {
   const lines = body.split(SPLIT);
@@ -129,6 +133,7 @@ export function check(body, root, { allocated, rules } = inputs(root)) {
     pinned: moved((text) => findings(text, rules)),
     hints: moved(hints),
     registration: registrationScope(body, root),
+    items: acceptanceItems(body).length,
   };
 }
 
@@ -170,6 +175,10 @@ export function main(args, { out: print = console.log, err = console.error } = {
   for (const report of result.registration) {
     count += 1;
     print(`${report}: strict registration scope is missing from Lands in: ${CONFIG}`);
+  }
+  if (result.items > ITEMS) {
+    count += 1;
+    print(`the acceptance holds ${result.items} items, more than the limit of ${ITEMS}`);
   }
   print(count ? `${count} findings` : 'nothing found');
   // A hint is advisory, so it prints after the count it is no part of and leaves the exit alone.

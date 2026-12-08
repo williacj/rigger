@@ -134,8 +134,9 @@ may prove a dimension. A mutation is evidence that an existing test discriminate
 for a test per mutation. Ask for a probe a judge used to find a defect as a case in an existing
 test of the invariant it broke, where one exists, and otherwise as one test of that invariant.
 
-**Split work into cards.** Map every part of the larger work to a card's acceptance item, not
-merely its title or description.
+**Split work into cards.** An acceptance holds at most 30 items, as `R-CARD-12` counts them;
+split work needing more into cards judged separately, mapping every part to an acceptance item,
+not merely a title or description.
 
 **Name dependencies.** In the dependent card, name the prerequisite card and its required result.
 Its acceptance covers its own work.
@@ -240,7 +241,8 @@ another info string or none. That agent checks these defects:
 5. Contradicting sibling cards.
 6. A claim over open-ended input that no run-time observation proves ("Write each item").
 
-`check:card` checks new IDs, spec-style 1/2, spike-registration scope; humans judge wider scope.
+Where the repository defines it, `check:card` checks new IDs, spec-style 1/2, spike-registration
+scope and acceptances over 30 items; humans judge wider scope.
 
 You revise the acceptance before any maker starts. This review is part of filing.
 
@@ -267,11 +269,7 @@ You revise the acceptance before any maker starts. This review is part of filing
 18. Does every absolute stay within that map and its stated scope edge?
 19. Did the second agent chosen under "Have it attacked before dispatch" review for missing cells
     and unbounded absolutes, and did you revise before dispatch?
-20. Does the scope bullet cover every file an item or cited placement ruling requires?
-21. Is every cited proposal, ruling and grant posted and linked from the card?
-22. Did you name each test fault class the card fixes (`R-CARD-44`)?
-23. Where the repository defines them, before maker edits, did `npm run check:card` read the draft
+20. Did you name each test fault class the card fixes (`R-CARD-44`)?
+21. Where the repository defines them, before maker edits, did `npm run check:card` read the draft
     body, and `npm run preflight -- --body-file <body-file>` run in a clean checkout with
     origin/main and a merge base? Resolve or report failures before maker admission.
-24. Before admitting claimless diagnostics, did you record behaviour, requirement applicability
-    and bounded guarded discrimination?

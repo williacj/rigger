@@ -1,5 +1,6 @@
 // ABOUTME: Tests check:card, the author's pre-filing check of a card body: new requirement ids with
-// no claiming line, and spec-style findings in pinned `markdown` fences. Also the retired-id reader.
+// no claiming line, spec-style findings in pinned `markdown` fences, and an acceptance over 30
+// items. Also the retired-id reader.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -509,4 +510,30 @@ test("registration findings coexist with existing ID style findings and separate
   assert.match(out, /docs\/spikes\/answer\.md: strict registration scope is missing/);
   assert.match(out, /3 findings\nadvisory hints, for rules 4 and 5, which hold by judgment:/);
   assert.match(out, /rule 4: The engine pulls/);
+});
+
+// --- the acceptance's item count, against this repository's limit of 30 ---
+
+/** A body whose acceptance holds `count` plain bullets, each one item as `R-CARD-12` counts them. */
+const acceptanceOf = (count, ...extra) => lines('# A card', '', '## Acceptance', '',
+  ...Array.from({ length: count }, (_, index) => `- Item ${index + 1} holds.`), ...extra);
+
+test('an acceptance of 31 items is the only finding, and the run exits 1 printing 31 and 30 on one line', () => {
+  const body = acceptanceOf(31);
+  const result = checkCard(body, repository());
+  assert.equal(result.items, 31);
+  assert.deepEqual(result.ids, []);
+  assert.deepEqual(result.pinned, []);
+  assert.deepEqual(result.registration, []);
+  const { status, out } = cardCheck(body);
+  assert.equal(status, 1, out);
+  // How the line is worded is not the contract (PV-U30), only that it names both numbers.
+  assert.ok(out.split('\n').some((line) => /\b31\b/.test(line) && /\b30\b/.test(line)), out);
+});
+
+test('an acceptance of exactly 30 items is no finding, and bullets R-CARD-12 does not count stay uncounted, exit 0', () => {
+  // A task-list bullet and a fenced bullet are no items (`R-CARD-12`), so the count stays at 30.
+  const { status, out } = cardCheck(acceptanceOf(30, '- [ ] A task holds.', '', '```', '- A fenced bullet.', '```'));
+  assert.equal(status, 0, out);
+  assert.match(out, /nothing found/);
 });
