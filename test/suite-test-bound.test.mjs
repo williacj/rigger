@@ -21,7 +21,9 @@ const ALLOWANCE = 60_000;
  * Each cell's fixture: a file on no list, so it may start only `git` and `tar` and arm no timer.
  * Each records, at `started`, the wall-clock time its test or hook began. P1 and P2 hold a live
  * handle, a watch on their own directory, so the worker's event loop stays open while they hang,
- * and P1 traces its wait as the kept-up-verb tests do.
+ * and P1 traces its wait as the kept-up-verb tests do. P2's hook is of the `kind` given, on the
+ * file. O1's test declares a timeout of its own equal to the per-test value, holds no handle, and
+ * never settles, so its run ends once Node has failed it.
  */
 const CELLS = {
   C0: (started) => [
@@ -43,15 +45,23 @@ const CELLS = {
     "  await keptUpTrace('P1 never settles')('a wait no process answers', new Promise(() => {}));",
     '});',
   ],
-  P2: (started, directory) => [
-    "import { beforeEach, test } from 'node:test';",
+  P2: (started, directory, kind) => [
+    `import { ${kind}, test } from 'node:test';`,
     "import { watch, writeFileSync } from 'node:fs';",
     `watch(${JSON.stringify(directory)});`,
-    'beforeEach(() => {',
+    `${kind}(() => {`,
     `  writeFileSync(${JSON.stringify(started)}, String(Date.now()));`,
     '  return new Promise(() => {});',
     '});',
     "test('P2 waits behind a hook that never settles', () => {});",
+  ],
+  O1: (started) => [
+    "import { test } from 'node:test';",
+    "import { writeFileSync } from 'node:fs';",
+    `test('O1 never settles within its own timeout', { timeout: ${BOUND} }, () => {`,
+    `  writeFileSync(${JSON.stringify(started)}, String(Date.now()));`,
+    '  return new Promise(() => {});',
+    '});',
   ],
 };
 
@@ -78,19 +88,21 @@ function namingProcesses(directory) {
 /**
  * Runs the deterministic tier over `cell`'s fixture, the only file in its run, with the run's
  * temporary directory inside one this test made. It reads the run's output until the run exits or,
- * where `title` is given, until the output holds the guard's line for `title`, and at the latest `BOUND` plus the allowance and
+ * where `title` is given, until the output holds the guard's line for `title`, a name or a function
+ * of the fixture's path, and at the latest `BOUND` plus the allowance and
  * a margin after the run started; then it ends the run's process group, which it recorded as it
  * started the run, and waits for every process naming that directory to be gone. It answers the
  * run's status, its output, when the fixture's test or hook began and when the line came.
  */
-async function fixtureRun(t, cell, title) {
+async function fixtureRun(t, cell, title, kind) {
   const directory = realpathSync.native(temporaryDirectory('rigger-suite-test-bound-', { context: t }));
   const started = join(directory, 'started');
   const file = join(directory, `${cell.toLowerCase()}.test.mjs`);
-  writeFileSync(file, `${CELLS[cell](started, directory).join('\n')}\n`);
+  writeFileSync(file, `${CELLS[cell](started, directory, kind).join('\n')}\n`);
   const suite = suiteCopy(directory);
   const name = relative(process.cwd(), file);
-  const until = (text) => title !== undefined && boundLine(name, title).test(text);
+  const expected = typeof title === 'function' ? title(name) : title;
+  const until = (text) => expected !== undefined && boundLine(name, expected).test(text);
   const { NODE_TEST_CONTEXT, ...environment } = process.env;
   const run = spawn('sh', [suite, file], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...environment, TMPDIR: directory } });
   let output = '';
@@ -127,7 +139,7 @@ async function fixtureRun(t, cell, title) {
     look();
   });
   t.diagnostic(JSON.stringify({ cell, status, reportedAfter: matched === undefined ? null : matched - Number(readFileSync(started, 'utf8')) }));
-  return { status, output, name, directory, began: existsSync(started) ? Number(readFileSync(started, 'utf8')) : undefined, matched, left };
+  return { status, output, name, expected, directory, began: existsSync(started) ? Number(readFileSync(started, 'utf8')) : undefined, matched, left };
 }
 
 /** The line the guard writes for `title` in `name` exceeding the per-test bound, and where the run's traces are. */
@@ -135,8 +147,8 @@ const boundLine = (name, title) => new RegExp(`^npm test: ${escaped(name)}: ${es
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Asserts `run` reported `title` exceeding the bound within the bound and the allowance of its start, and left nothing running. */
-function reportedWithin(run, title) {
-  assert.ok(run.matched !== undefined, `no line named ${title} as exceeding the per-test bound:\n${run.output}`);
+function reportedWithin(run) {
+  assert.ok(run.matched !== undefined, `no line named ${run.expected} as exceeding the per-test bound:\n${run.output}`);
   assert.ok(run.matched - run.began <= BOUND + ALLOWANCE, `the line came ${run.matched - run.began} ms after the test or hook began`);
   assert.deepEqual(run.left, [], 'no process names the fixture run\'s directory');
 }
@@ -153,15 +165,32 @@ test('C0: a test whose own timeout outlasts the per-test value is reported passi
 // D29 reason: real deadline. Ordinary counterpart: the suite's per-test bound decides no Rigger behaviour, so its claim depends on no decision Rigger makes.
 test('P1: a test that never settles is reported exceeding the per-test bound, and its trace outlives the run', async (t) => {
   const run = await fixtureRun(t, 'P1', 'P1 never settles');
-  reportedWithin(run, 'P1 never settles');
+  reportedWithin(run);
   const traces = run.output.match(boundLine(run.name, 'P1 never settles'))[1];
   const lines = readFileSync(join(traces, KEPT_UP_TRACE), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(lines.filter(({ call }) => call !== undefined).map(({ test, call, state }) => ({ test, call, state })), [{ test: 'P1 never settles', call: 'a wait no process answers', state: 'awaiting' }],
     'the trace names the wait still unresolved when the bound fired');
 });
 
+// Each hook kind the per-test bound applies to, and what its line names: the test the hook ran
+// for, or the file for a hook that runs after the file's tests.
+for (const [kind, title] of [
+  ['before', 'P2 waits behind a hook that never settles'],
+  ['beforeEach', 'P2 waits behind a hook that never settles'],
+  ['afterEach', 'P2 waits behind a hook that never settles'],
+  ['after', (name) => name],
+]) {
+  // D29 reason: real deadline. Ordinary counterpart: the suite's per-test bound decides no Rigger behaviour, so its claim depends on no decision Rigger makes.
+  test(`P2: a ${kind} hook that never settles is reported exceeding the per-test bound, naming ${typeof title === 'string' ? 'the test it ran for' : 'the file'}`, async (t) => {
+    reportedWithin(await fixtureRun(t, 'P2', title, kind));
+  });
+}
+
 // D29 reason: real deadline. Ordinary counterpart: the suite's per-test bound decides no Rigger behaviour, so its claim depends on no decision Rigger makes.
-test('P2: a hook that never settles is reported exceeding the per-test bound, naming the test it ran for', async (t) => {
-  const run = await fixtureRun(t, 'P2', 'P2 waits behind a hook that never settles');
-  reportedWithin(run, 'P2 waits behind a hook that never settles');
+test('O1: a test that times out at a deadline of its own equal to the per-test value is not reported as the bound', async (t) => {
+  const run = await fixtureRun(t, 'O1');
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.output, new RegExp(`test timed out after ${BOUND}ms`), 'Node failed the test at its own deadline');
+  assert.doesNotMatch(run.output, /exceeded the per-test bound/, 'the suite named no bound the test did not run under');
+  assert.deepEqual(run.left, [], 'no process names the fixture run\'s directory');
 });

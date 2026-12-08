@@ -35,7 +35,6 @@ import { nextAction } from '../src/workflow/next-action.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
 import { standInCodex } from './stub-claude.mjs';
-import { standInAgent } from './stub-claude.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { heldCard } from './stop-failure.mjs';
@@ -50,7 +49,6 @@ import { clockVerb } from './clock-report-verb-world.mjs';
 import { reportText } from '../src/cli/report.mjs';
 import { failuresIn, keptUp, keptUpVerb, reportsIn, settledIn } from './kept-up-run.mjs';
 import { keptUpRunVerb } from './kept-up-verb-world.mjs';
-import { releasingHolds } from './kept-up-verb-world.mjs';
 import { l7Trace } from './l7-trace.mjs';
 import { keptUpTrace } from './l7-trace.mjs';
 import { REFUSED as REFUSED_CARD, card as verbCard } from './verb-consumer.mjs';
@@ -5574,26 +5572,30 @@ async function endHeldVerb({ ended }, trace) {
   await trace('ended', ended());
 }
 
+/**
+ * A stand-in for the `run` verb, keeping its contract for a stopped run: it ends once the claim in
+ * flight finishes (src/scheduling/loop.mjs, `run`), here card #10's maker, which it starts only
+ * once the stop has fired and the stopping call has returned, as a maker whose start was slow
+ * under load does. It answers as `run` answers a stopped run with nothing left to write.
+ */
+const verbWithLateMaker = ({ stop }) => new Promise((resolve, reject) => {
+  stop.addEventListener('abort', () => setImmediate(() => {
+    const maker = childProcess.spawn('claude', ['--append-system-prompt-file', 'engineer.md'], { stdio: ['pipe', 'ignore', 'ignore'] });
+    maker.once('error', reject);
+    maker.once('close', (code) => resolve({ text: '', code }));
+    maker.stdin.end('The work for card #10.');
+  }), { once: true });
+});
+
 // A harness diagnostic (#1615): no requirement describes how a test ends its verb world.
 test('the teardown of a kept-up verb world releases a maker that holds only after the teardown stopped the verb', async () => {
   const trace = keptUpTrace('teardown releases a late hold');
-  const plan = { 10: { engineer: { hold: true } } };
-  const agent = standInAgent(plan);
-  // The verb's part, as its contract has it: a stopped run ends once its claims finish
-  // (src/scheduling/loop.mjs, `run`), so it answers once the maker it started has exited.
-  let maker;
-  let answered = false;
-  const running = new Promise((resolve) => { maker = resolve; }).then((code) => { answered = true; return code; });
-  const world = { agent, running, stop: () => running, ended: () => releasingHolds(agent, plan, () => answered) };
-  const ending = endHeldVerb(world, trace);
-  // The teardown stopped the verb and looked for a hold within the call above; only now does the
-  // maker start, and hold, as a maker whose start was slow under load does.
-  const run = childProcess.spawn(`${agent.dir}/claude`, ['--append-system-prompt-file', 'engineer.md'], { stdio: ['pipe', 'ignore', 'ignore'] });
-  run.once('close', (code) => maker(code));
-  run.stdin.end('The work for card #10.');
-  await trace('endHeldVerb', ending);
-  assert.equal(await running, 0, 'the maker that held was released and exited');
-  assert.equal(agent.held(10), false, 'no maker still holds');
+  const world = keptUpRunVerb({ plan: { 10: { engineer: { hold: true } } }, clock: manualClock(), verb: verbWithLateMaker });
+  // The teardown L7 and L14 use stops the verb and looks for a hold within its first, synchronous
+  // turn; the maker starts after that turn, and holds.
+  await trace('endHeldVerb', endHeldVerb(world, trace));
+  assert.deepEqual(await world.running, { text: '', code: 0 }, 'the verb answered once its maker, released, exited');
+  assert.equal(world.agent.held(10), false, 'no maker still holds');
 });
 
 test('L7: through the run verb, a clock-held run fires a pull at its slot release', async () => {
@@ -5871,7 +5873,8 @@ test('hand-over ways: a card L2 refuses is written at the drain, and an idle pol
     assert.equal(written[0].match(/#11\b/g)?.length, 1, 'the refusal is written once, at the drain');
     for (const at of [1000, 2000, 3000]) await trace(`clock.advance(+${at})`, clock.advance(CLOCK_START + at));
     assert.equal(written.length, 1, 'the idle polls hand nothing over');
-    assert.deepEqual(await trace('stop', stop()), { text: '', code: 0 }, 'the stop repeats no refusal the drain already wrote');
+    await trace('stop', stop());
+    assert.deepEqual(await stop(), { text: '', code: 0 }, 'the stop repeats no refusal the drain already wrote');
   } finally {
     await trace('stop', stop());
     await trace('running', running.catch(() => {}));
@@ -5887,7 +5890,8 @@ test('hand-over ways: a refusal met at each of several pulls before the first ha
     t.diagnostic(JSON.stringify(written));
     assert.match(written[0], IN_REVIEW, 'card #10 delivered, its slot released before the first hand-over');
     assert.equal(written[0].match(/#11\b/g)?.length, 1, 'the refusal is written once in the first hand-over');
-    assert.deepEqual(await trace('stop', stop()), { text: '', code: 0 });
+    await trace('stop', stop());
+    assert.deepEqual(await stop(), { text: '', code: 0 });
   } finally {
     await trace('stop', stop());
     await trace('running', running.catch(() => {}));

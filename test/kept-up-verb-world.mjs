@@ -25,8 +25,9 @@ export const HOURLY_REPORT = { hourly: { interval: 3_600_000, anchor: new Date(S
  * its maker or judge started, until the verb has answered. Where
  * `failingRead` is given, the first forge command whose arguments hold that text fails, as a `gh`
  * that exits 1 does, and every other command reaches the fake forge.
+ * Where a test gives `verb`, it stands in for the `run` verb, called as the world calls `run`.
  */
-export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_REPORT, concurrency = 1, failingRead }) {
+export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_REPORT, concurrency = 1, failingRead, verb = runVerb }) {
   const root = temporaryDirectory('rigger-kept-up-verb-');
   const settings = { ...consumerConfig(concurrency), clock: { poll: 1000, triggers } };
   const repository = repositoryAt(join(root, 'consumer'), {
@@ -46,7 +47,7 @@ export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_
   const agent = standInAgent(plan);
   const written = [];
   const controller = new AbortController();
-  const running = onClock(clock, () => withFirstOnPath(dirname(fake.gh), () => withFirstOnPath(dirname(gh), () => withFirstOnPath(agent.dir, () => runVerb({
+  const running = onClock(clock, () => withFirstOnPath(dirname(fake.gh), () => withFirstOnPath(dirname(gh), () => withFirstOnPath(agent.dir, () => verb({
     target: consumer, clock, write: (text) => written.push(text), stop: controller.signal,
   })))));
   running.catch(() => {});
@@ -71,7 +72,7 @@ export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_
  * stand-in still holds until it has heard its release, and a second `SIGUSR1` after its one
  * listener has gone ends it with its marker left behind.
  */
-export async function releasingHolds(agent, plan, answered) {
+async function releasingHolds(agent, plan, answered) {
   const released = new Set();
   await waitFor(() => {
     for (const [card, roles] of Object.entries(plan)) for (const role of Object.keys(roles)) {

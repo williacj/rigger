@@ -78,30 +78,55 @@ if (worker && process.env.RIGGER_SUITE_MODE === 'host' && file?.startsWith('test
 }
 
 // The per-test bound's own line (#1615). Node fails a test or hook that declares no timeout of
-// its own once it has run for `RIGGER_SUITE_TEST_BOUND` ms, and reports only that the test timed
-// out, or that a hook failed; this names the file, the test, the bound it exceeded, and where the
-// run's traces are kept, so a failure the bound made reads apart from any other. It runs after each
-// test, failed ones included, and finds that test among Node's own (only they have `getCtx`) by the
-// context the hook is handed: the test timed out itself, or a hook it ran behind did.
+// its own once it has run for `RIGGER_SUITE_TEST_BOUND` ms, and reports only that a test timed out
+// or that a hook failed. This names the file, the test a timed-out hook ran for (the file, for a
+// hook on the file itself), the bound, and where the run's traces are kept, so a failure the bound
+// made reads apart from any other, a test's own deadline included. It reaches Node's own test
+// class through the root test, which the hook it registers here creates before the file's code
+// runs, so no object the file makes is taken for a test.
 if (worker && process.env.RIGGER_SUITE_MODE === 'deterministic' && Number(process.env.RIGGER_SUITE_TEST_BOUND) > 0) {
   const { createHook } = require('node:async_hooks');
   const { writeSync } = require('node:fs');
   const bound = Number(process.env.RIGGER_SUITE_TEST_BOUND);
   const traces = process.env.RIGGER_SUITE_TRACE_ROOT;
-  const running = new Set();
-  createHook({
-    init(_id, type, _trigger, resource) {
-      if (type === 'Test' && typeof resource.getCtx === 'function') running.add(resource);
-    },
-  }).enable();
-  const timedOut = (test) => test?.error?.failureType === 'testTimeoutFailure' && test.timeout === bound;
-  require('node:test').afterEach((context) => {
-    const test = [...running].find((each) => each.getCtx() === context);
-    running.delete(test);
-    const hooks = Object.values(test?.parent?.hooks ?? {}).flat();
-    if (!timedOut(test) && !(test?.error?.failureType === 'hookFailed' && hooks.some(timedOut))) return;
-    writeSync(2, `npm test: ${file}: ${JSON.stringify(context.name)} exceeded the per-test bound of ${bound} ms${traces ? `; traces are kept at ${traces}` : ''}\n`);
-  });
+  let root;
+  const rooting = createHook({ init(_id, type, _trigger, resource) { if (type === 'Test') root ??= resource; } }).enable();
+  require('node:test').before(() => {});
+  rooting.disable();
+  if (root === undefined) throw new Error(`deterministic tier: ${file}: the per-test bound found no root test`);
+  const testClass = Object.getPrototypeOf(root);
+  const { createSubtest, createHook: addHook, fail } = testClass;
+  // The tests and hooks that declare a timeout of their own, which the bound does not set.
+  const ownDeadline = new WeakSet();
+  testClass.createSubtest = function boundedSubtest(Factory, name, options, ...rest) {
+    const subtest = Reflect.apply(createSubtest, this, [Factory, name, options, ...rest]);
+    const given = name !== null && typeof name === 'object' ? name : options !== null && typeof options === 'object' ? options : undefined;
+    if (given?.timeout != null) ownDeadline.add(subtest);
+    return subtest;
+  };
+  testClass.createHook = function boundedHook(name, fn, options) {
+    const before = new Set(this.hooks?.[name] ?? []);
+    const answer = Reflect.apply(addHook, this, [name, fn, options]);
+    if (options?.timeout != null) for (const hook of this.hooks?.[name] ?? []) if (!before.has(hook)) ownDeadline.add(hook);
+    return answer;
+  };
+  // The tests whose hooks the bound failed: the hook's owner, and every test under it.
+  const hookOwners = new Set();
+  const reported = new WeakSet();
+  const under = (test, owner) => { for (let each = test; each; each = each.parent) if (each === owner) return true; return false; };
+  const bounded = (test) => test.timeout === bound && !ownDeadline.has(test);
+  testClass.fail = function boundedFail(error) {
+    const answer = Reflect.apply(fail, this, [error]);
+    const timedOut = error?.failureType === 'testTimeoutFailure' && bounded(this);
+    if (this.hookType !== undefined) {
+      if (timedOut) hookOwners.add(this.parentTest);
+    } else if (!reported.has(this) && ((timedOut && this.parent) || (error?.failureType === 'hookFailed' && [...hookOwners].some((owner) => under(this, owner))))) {
+      reported.add(this);
+      const title = this.parent ? this.name : file;
+      writeSync(2, `npm test: ${file}: ${JSON.stringify(title)} exceeded the per-test bound of ${bound} ms${traces ? `; traces are kept at ${traces}` : ''}\n`);
+    }
+    return answer;
+  };
 }
 
 let registerHostHooks = () => {};
