@@ -258,7 +258,7 @@ env:
         }
         const projectSources = {
           ".npmrc": "2ab58d679ddb6c245446999a2ea5fb54783b9aa26c94ce663cb7db0be0a8f7f8",
-          "test/suite.sh": "045079861012e99c5ea857f2c9fb33b142aceacf0d72b80e4e8526570752aa12",
+          "test/suite.sh": "523c7f1b66e28f1bf5c4137846207448822d7bd72477571eb7775dd7cba42d0b",
           "test/suite-guard.cjs": "11057fb99548ffdfb62cea550d6aa7fb99c310b232a544a9e809d0936ece5370"
         };
         for (const [path, expected] of Object.entries(projectSources)) if (await fingerprint(join(cwd, path)) !== expected) return;
@@ -1084,6 +1084,7 @@ jobs:
           CI_HOST_REPORT_NAME: host-tests.junit.xml
           CI_HOST_SOURCE: ${{ steps.host_source.outputs.host_source }}
           CI_HOST_ELIGIBLE: ${{ steps.host_source.outputs.host_eligible }}
+          RIGGER_LIVE_GH: '1'
       - name: Verify Mac containment proof claims
         run: node test/verify-mac-containment "$RUNNER_TEMP/containment-proof-26"
       - name: Keep Mac containment proof evidence
