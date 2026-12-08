@@ -44,7 +44,7 @@ is unchanged.
 | An entry names its agent files beside its config's roles, rather than deriving them from the config | `init` does not import its own template today, and deriving them would add that read for one list. A test claiming `R-INIT-11` holds the two together | That test finding the two drifted |
 | The core's config at `templates/core.config.mjs`; the `engineering` config stays at `templates/rigger.config.mjs` | Twenty-one test modules import or name `templates/rigger.config.mjs` as an engineering-shaped fixture, on 22 lines. That is `git grep -F 'templates/rigger.config.mjs' 778213ee -- 'test/*.mjs' 'test/**/*.mjs'`, with `-l` and with `-n`. Three more matches under `test/` are captured board and comment JSON, which a move leaves meaning what they meant. Moving it changes no behaviour and costs each of the 21 modules an edit | A second starter offered, which would hold every starter config under one directory by its starter's name |
 | The CLI reads `--starter`: `init`, in `src/cli/init.mjs` | Boundary rule 4 already makes each verb the entry point for its own arguments, and `init` reads nothing else that names a starter | A starter chosen by anything but `init`'s arguments, such as a key in an existing config |
-| `init` reads a config already there only in `R-INIT-13`'s case, `--starter engineering` over the core, and through `consumerConfig` | Boundary rule 4 makes `consumerConfig` the one import of the consumer's code, and it follows a config pin as `D38` rules 1 to 3 state, so the roles compared are the config in force's. No other case needs the read, so none makes it | A requirement row that has `init` report on a config already there in another case |
+| In `R-INIT-13`'s case, `--starter engineering` over the core, `init` reads the config already there through `consumerConfig` | Boundary rule 4 makes `consumerConfig` the one import of the consumer's code, and it follows a config pin as `D38` rules 1 to 3 state, so the roles compared are the config in force's. The delta decides nothing over a config a person wrote, which `R-INIT-13` leaves open | Nothing new: this applies boundary rule 4 and `D38` and makes no choice of its own |
 
 The card asks for "the layer" that reads `--starter` and holds the declaration. The CLI is none of
 the eight layers, though "The layers" names no other home for a verb's arguments and "Budgets" gives
@@ -84,7 +84,8 @@ what the rows say came up while placing the read. None blocks this card, and all
 - **Which configs count as the core's.** `R-INIT-13` binds where an earlier `init` wrote the core.
   `init` keeps no record of what it wrote, as `src/cli/init.mjs` states above `init`, so it cannot
   tell that config from one a person wrote. No row says whether `--starter engineering` names
-  missing roles over a config written by hand.
+  missing roles over a config written by hand. "The starters `init` writes" says that it leaves
+  this case open, so the PM's row decides it.
 
 ## Round 1
 

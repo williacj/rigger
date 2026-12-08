@@ -474,10 +474,10 @@ name against the starters its entries declare, before it spawns or writes anythi
 name no entry declares, and its refusal names it (`R-INIT-14`). The core's entry answers to no
 name, so `--starter` never selects it.
 
-**Reading the config already there.** `init` reads a config already in the repository only for
-`R-INIT-13`'s case: `init --starter engineering` in a repository where an earlier `init` wrote the
-core. There it compares the roles that row names. In every other case `init` reads no config
-already there.
+**Reading the config already there.** In `R-INIT-13`'s case, `init --starter engineering` in a
+repository where an earlier `init` wrote the core, `init` compares the roles that row names.
+`R-INIT-13` does not decide what `init --starter engineering` does over a config a person wrote,
+and this document does not decide it either.
 
 - **The config compared.** `init` reads the config in force through `consumerConfig`, the config's
   one entry point under boundary rule 4. `consumerConfig` follows a config pin, and refuses one,
