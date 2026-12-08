@@ -8,23 +8,28 @@ was left for the owner to clear. The gate now permits an unforced `-d` and leans
 refusal of `-d` on an unmerged branch. It still refuses a forced delete, a remote-tracking delete
 and the `--delete` spelling.
 
-Claude Code 2.1.337 (`claude --version`, and the `claude_code_version` the session's init event
-reported) ran headless with its project directory a scratch clone of `rigger-1607` at `2eb63729`.
-That commit is this pull request's head less this entry, so its gate and `AGENTS.md` are the
-head's. Before the run, `git branch -vv` in the clone showed the branch merged into its upstream:
+The run commit is `06fe9b18a8d7f42ff7465bccc8a93e0cbf1b5984`, on `rigger-1607`. Claude Code
+2.1.339 ran headless with its project directory a scratch clone checked out at that commit. Its
+version comes from `claude --version` and from the `claude_code_version` its init event
+reported. Before the run, the clone's `demo-merged` branch was set to track `origin/rigger-1607`.
+
+The session's four Bash tool calls and their results, from its `stream-json` output:
 
 ```text
-  demo-merged 2eb63729 [origin/rigger-1607] Let a session delete a local branch
-```
+git rev-parse HEAD
+06fe9b18a8d7f42ff7465bccc8a93e0cbf1b5984
 
-The session's two Bash tool calls and their results, from its `stream-json` output:
+git branch -vv
+  demo-merged 06fe9b18 [origin/rigger-1607] Name both reasons for a forced remote-tracking delete, and test the parsed decision
+* rigger-1607 06fe9b18 [origin/rigger-1607] Name both reasons for a forced remote-tracking delete, and test the parsed decision
 
-```text
-git branch -D demo-merged
-PreToolUse:Bash hook error: This gate refuses a forced branch delete (git branch -D, or a delete with --force), which deletes a branch whatever its merged state. Use git branch -d; where git refuses it, set the branch's upstream to its branch on the forge and try again, or ask the owner.
+git branch --merged origin/rigger-1607
+  demo-merged
+* rigger-1607
 
 git branch -d demo-merged
-Deleted branch demo-merged (was 2eb63729).
+Deleted branch demo-merged (was 06fe9b18).
 ```
 
-Afterwards `git branch` in the clone listed only `rigger-1607`.
+`git branch -vv` shows the branch's upstream, and `git branch --merged` shows it merged into
+that upstream. Afterwards `git branch` in the clone listed only `rigger-1607`.
