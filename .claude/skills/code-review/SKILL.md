@@ -63,7 +63,9 @@ cannot rule on is unmet, and say what would let you rule on it.
 
 **8. Rule on whether the acceptance covered what the card asked** (`R-LOOP-6`). This is a
 separate ruling and it is not optional. If the acceptance was too narrow, too vague, or asked
-for something the card did not, say so and return the card to its author with the reason.
+for something the card did not, say so and return the card to its author with the reason. So
+return an item claiming open-ended input no run-time observation proves (acceptance skill, "Write
+each item"), rather than filing each case you find.
 **Never rewrite the acceptance** — you are not its author (`R-CARD-5`), and a maker judged
 against a bar you moved was judged against nothing.
 
@@ -103,8 +105,10 @@ Then the rules that bind every change in this repository, whatever it touches:
   flagging one that took the second is a false finding (`ARCHITECTURE.md`, "Budgets").
 - **Test-first evidence.** Is there a test, does it truthfully declare each requirement it
   proves or meet the `tdd` skill's diagnostic admission, does it sleep, and was a failing test
-  deleted or weakened (`AGENTS.md`; the `tdd` skill)? Independent oracles and meaningful
-  red/green apply to both.
+  deleted or weakened (`AGENTS.md`; the `tdd` skill)? Was a test deleted or rewritten that
+  `D33` rule 3 does not permit? Independent oracles and meaningful red/green apply to both.
+- **Found test faults.** Rerun at the head each class search the acceptance or your blocking
+  findings name. An unfixed instance outside `D33` rule 2 blocks (`R-VERDICT-14`).
 - **A test a change adds.** Is each one in a class the `tdd` skill's "A test a change adds"
   names? One that is, is a blocking finding. Its probe depends on its class:
   1. the behaviour-keeping change, and the test red under it;
@@ -182,6 +186,8 @@ Give every blocking finding all of these:
 - **why it matters**;
 - **what binds it** — a requirement id, a `D#`, an `ARCHITECTURE.md` or `AGENTS.md` section — **or
   a plain statement that it is your judgement and binds nothing**;
+- **its fault class**, for a test finding (`R-CARD-44`), with its search as narrow as the
+  defect;
 - **what would make it sound** (`R-VERDICT-3`). Where the probe shows a behaviour defect, ask
   for it as a case in an existing test of the invariant it broke, where one exists, and
   otherwise as one test of that invariant, never as a test of the probe.
@@ -203,10 +209,6 @@ Treat a suspicion as a hypothesis and run the smallest check that tells it apart
 alternative — one hypothesis at a time (`AGENTS.md`, "Any role"). If it is still unverified when
 you have to rule, say what evidence is missing and whether its absence stops you ruling on an
 acceptance item. Do not promote speculation into a blocking finding.
-
-Acceptance items are the one place uncertainty resolves against the work rather than for it: an
-item you cannot rule on is unmet (`R-LOOP-5`), and a verdict leaving one unmet is not sound
-(`R-VERDICT-4`).
 
 ## What you return
 

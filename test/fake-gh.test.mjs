@@ -897,16 +897,17 @@ test('the repository read answers each issue the fake gh holds: every label past
   seedRepository(fake, {
     issues: [
       { number: 214, body: 'Why.', labels },
-      // The read selects no state, so the fake holds none: a closed issue is held as an open one is.
+      // The read returns closed issues just as it returns open issues, preserving their state.
       { number: 215, labels: ['type:change'] },
       { number: 216, body: 'Theirs.', labels: ['type:change'], repository: 'someone/elsewhere' },
     ],
+    issueStates: { 215: 'closed' },
     pullRequests: [{ number: 301, head: 'rigger-214', sha: sha(301) }],
   });
 
   await onPath(fake, async () => {
     assert.deepEqual(await reads().readIssue(214), { number: 214, title: 'Card 214', body: 'Why.', state: 'open', author: 'rigger-fake', labels });
-    assert.deepEqual(await reads().readIssue(215), { number: 215, title: 'Card 215', body: '', state: 'open', author: 'rigger-fake', labels: ['type:change'] });
+    assert.deepEqual(await reads().readIssue(215), { number: 215, title: 'Card 215', body: '', state: 'closed', author: 'rigger-fake', labels: ['type:change'] });
     assert.equal(await reads().readIssue(216), null);
     assert.equal(await reads().readIssue(301), null);
     assert.equal(await reads().readIssue(999), null);

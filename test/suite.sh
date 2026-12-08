@@ -67,6 +67,7 @@ test/provider-codex-live.test.mjs
 test/push-hook.test.mjs
 test/read-deadline.test.mjs
 test/record-commit.test.mjs
+test/release-workflow.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
 test/stand-in-agent.test.mjs
