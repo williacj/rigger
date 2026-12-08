@@ -73,13 +73,15 @@ alert by its name after `_ALERT_`, so either spelling of the same alert passes a
 alert still fails.
 
 **The host run, quoted.** `npm run test:host` through `suite-slot.sh`, on macOS with Node 26.13.0,
-2026-12-08, at the tree committed as this entry's commit: one Temporal dev server for the run,
-exit 0.
+2026-12-08, at commit `8cd2d057`, exit 0. The first and last lines are the run's own global setup
+and teardown recording its one dev server:
 
 ```
+temporal dev server: started at 127.0.0.1:51597, process group 84252; ready, the default Namespace describes
 ℹ tests 2971
 ℹ pass 2923
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 48
+temporal dev server: stopped at 127.0.0.1:51597; no process left in group 84252, and nothing listens there
 ```
