@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { countWords } from '../scripts/instruction-budget.mjs';
 import { generate } from '../scripts/build-test-matrix.mjs';
+import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 
 import { gitIn, repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -862,7 +863,7 @@ function measuredCommittedPatch(f, path, minimumBytes = 2_516_423) {
   const result = nativeExecute('git', ['--no-pager', '-c', 'color.ui=false',
     '--no-optional-locks', '--literal-pathspecs', 'diff', '--no-color', '--no-renames',
     '--no-ext-diff', '--no-textconv', '--unified=0', '--output', output,
-    `${f.base}..HEAD`, '--', path], { cwd: f.root, encoding: 'utf8', env: process.env });
+    `${f.base}..HEAD`, '--', path], { cwd: f.root, encoding: 'utf8', env: gitEnvironment() });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
   assert.equal(result.status, 0, result.stderr);
