@@ -701,7 +701,8 @@ ends `not merged` ("The card workflow"). The process installs Temporal's runtime
   with that target, on `rigger-merge`, and no `decide` before it. The merge activity reads the card
   fresh through L2, as `decide` does and as v0's lane does, in v0's order:
   1. While the answer says mergeability is unknown, it waits and reads again within the activity,
-     under the bound `R-SCHED-26` sets. Such an answer is never compared with the target.
+     under the bound `R-SCHED-26` sets, which the Merge deadline covers (below). Such an answer is
+     never compared with the target.
   2. It compares a known answer with the target. It merges only on a merge of the same pull request
      at the same head, and checks that before every merge call.
   3. Any other known answer, such as `continue`, `judge`, or a merge of another pull request or head
@@ -719,8 +720,7 @@ ends `not merged` ("The card workflow"). The process installs Temporal's runtime
 - It has no execution timeout and no run timeout.
 
 After a restart, the engine describes `card-<n>` for each card a claim may still hold, as step 1 of
-"The release check" finds them, and awaits a running one as its claim, within the limits #1602
-settles. It takes up each claim still open on the Service rather than starting another. From then
+"The release check" finds them, and awaits a running one as its claim. It takes up each claim still open on the Service rather than starting another. From then
 on the claim goes on or ends by the ordinary rules, and a restart adds no path of its own. An
 interrupted dispatch follows "Redo on Temporal", whatever timeout type the Service records. An
 interrupted `decide`, write or merge has its one attempt time out, so the claim ends with a typed
@@ -747,7 +747,7 @@ Temporal").
 |---|---|---|---|---|
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | 5 min | none | try to cancel |
 | Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | 15 min | none | try to cancel |
-| Merge | merge | 5 min | none | try to cancel |
+| Merge | merge, with the re-reads `R-SCHED-26` bounds | 10 min | none | try to cancel |
 | Dispatch | `dispatchStep`, `dispatchRole` | the role's or the step's time, plus `EXIT_BOUND` | the heartbeat timeout `decide` read for it | wait for the cancel to complete |
 
 The minute figures are judgments, placed above v0's own forge timeouts and above the merge wait
@@ -767,6 +767,22 @@ forge call at `FORGE_TIMEOUT`, 60 s, and the chained calls in `src/workflow/tran
 
 15 min leaves 175 s for about three more paged calls. A settle that outgrows it ends the claim with a
 typed failure, and the engine pulls the card again.
+
+The Merge figure is sized the same way, for v0's merge in `src/scheduling/lane.mjs` and its fresh
+read in `src/workflow/facts.mjs`, at the same commit. `R-SCHED-26` bounds the re-reads: a read
+answering unknown that ends before 60 s have passed is followed by one more, so the reads are
+finite.
+
+| Part of the worst-case merge | Bound |
+|---|---|
+| The re-read window: a read answering unknown that ends before 60 s have passed is not the last | 60 s |
+| The wait before the next read | 5 s |
+| The last read: the board, the branches, the pull requests, the review reads at once, then the check states | 5 × 60 s = 300 s |
+| The merge call on the original target | 60 s |
+| Total | 425 s, about 7.1 min |
+
+10 min leaves 175 s for about three more paged calls. The last read and the merge stay inside the
+activity, so a mergeable answer there merges the original target, as `R-SCHED-26` requires.
 
 - `decide` reads the facts itself, so facts never enter a history. It returns an action, ids and a
   reason code from a closed set. A failed `decide`, write or merge ends the claim with a typed
@@ -2795,8 +2811,9 @@ and the time asleep counts toward no cleanup bound ("When a worker loses the Ser
 up. No claim can start while the Service is unreachable, so the claims held when the outage began
 are those `run` holds at its first failed call to the Service. For each card it held no claim on
 then, it reads nothing from the board, claims nothing and merges nothing. It records the refusal
-once per outage naming the address, and tries again at each poll. Each bound on how soon Rigger acts
-on such a card starts again in full once the Service is reached.
+once per outage naming the address, and tries the Service again at each poll interval, whether or
+not a clock trigger keeps `run` up. It reads the board again at the first try that reaches the
+Service. Each bound on how soon Rigger acts on such a card starts again in full then.
 
 A claim held when the outage began is outside that. Each of its activities in flight carries on:
 the merge activity's reads of mergeability and the merge itself among them, under `R-SCHED-26`,

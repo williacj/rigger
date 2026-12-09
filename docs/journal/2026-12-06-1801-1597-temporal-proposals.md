@@ -429,3 +429,16 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   what the board still owes. A claim no longer open is worked again under a new claim, subject to
   `R-WORK-55`. `D41` rule 8 says the same. The activity notes, the Writes overrun, the redo table's
   `failure` row and `D40`'s note on rule 2 are back to round 24's text.
+
+## The twenty-seventh round
+
+- Codex r27 F1: the Merge deadline of 5 min could end a merge before `R-SCHED-26`'s last re-read
+  and the merge of the original target finished. Codex's probe merged at 361.5 s with each forge
+  read just under `FORGE_TIMEOUT`. `R-SCHED-26` bounds the re-reads, so the deadline is now derived
+  the way the Writes figure is: a 60 s window, a 5 s wait, a last read of five chained forge calls
+  at 60 s each and the merge call at 60 s, 425 s in all. The Merge row is 10 min, which leaves 175 s.
+  The merge paragraph points at the figure. No heartbeat was needed, since the re-reads are finite.
+- The PM's rows file, committed verbatim, scopes the waiting run's board read to a reachable Service
+  and has an outage read the board at the first try that reaches it. The Failure model's outage
+  paragraph now says the same. `R-STATE-54` dropped its sentence on #1602's limits, so the restart
+  paragraph drops the matching phrase; the two deferred restart cases stay in their own paragraph.
