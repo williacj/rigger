@@ -79,11 +79,18 @@ function ciPolicy(operation, facts, extra = {}) {
   return JSON.parse(result.stdout);
 }
 
+/** The same facts as the owner adding `ci:full` would carry them, so the plan shows the demo exemption the change earns. */
+const ownerFull = (facts) => ({ ...facts, action: 'labeled', sender: 'williacj', label: 'ci:full', live: { ...facts.live, labels: ['ci:full'] } });
+
 
 test('inline CI policy plans an unlabeled complete pull request fast-only, journal or code, into main or another branch, and refuses incomplete facts', () => {
   assert.equal(ciPolicy('policy', ciFacts()).mode, 'FAST_ELIGIBLE');
   const modified = ciFacts(); Object.assign(modified.changes[0], { status: 'M', oldMode: '100644' });
   assert.equal(ciPolicy('policy', modified).mode, 'FAST_ELIGIBLE');
+  for (const facts of [ciFacts(), modified]) {
+    const planned = ciPolicy('runPolicy', { action: 'plan', facts: ownerFull(facts) }).output;
+    assert.deepEqual([planned.journalOnly, planned.demoNeeded], [true, false], 'a regular direct journal entry is journal-only and exempt from the demo');
+  }
   for (const change of [
     { status: 'D', oldMode: '100644', newMode: '000000' },
     { status: 'R', oldMode: '100644', newMode: '100644' },
@@ -94,6 +101,8 @@ test('inline CI policy plans an unlabeled complete pull request fast-only, journ
   ]) {
     const facts = ciFacts(); Object.assign(facts.changes[0], change);
     assert.equal(ciPolicy('policy', facts).mode, 'FAST_ELIGIBLE', JSON.stringify(change));
+    const planned = ciPolicy('runPolicy', { action: 'plan', facts: ownerFull(facts) }).output;
+    assert.deepEqual([planned.journalOnly, planned.demoNeeded], [false, true], 'not journal-only, so ci:full runs the demo: ' + JSON.stringify(change));
   }
   const mixed = ciFacts(); mixed.changes.push({ status: 'M', oldMode: '100644', newMode: '100644', path: 'src/workflow/gate.mjs' });
   assert.equal(ciPolicy('policy', mixed).mode, 'FAST_ELIGIBLE');
@@ -266,6 +275,7 @@ test('inline CI policy reads actual raw Git mode and status bytes completely and
   const raw = ':000000 100644 0000000 1234567 A\0docs/journal/a.md\0';
   const facts = ciFacts(); delete facts.changes; facts.rawBase64 = Buffer.from(raw).toString('base64');
   assert.equal(ciPolicy('policy', facts).mode, 'FAST_ELIGIBLE');
+  assert.deepEqual(ciPolicy('policy', ownerFull(facts)), { mode: 'BROAD_EXECUTED', demoNeeded: false, sourceValid: true }, 'a regular journal addition read from raw bytes is exempt from the demo');
   for (const bytes of [
     Buffer.from(raw.slice(0, -1)), Buffer.from(':000000 100644 0000000 1234567 A\0\0'),
     Buffer.from(':000000 100644 0000000 1234567 Q\0docs/journal/a.md\0'),
@@ -280,6 +290,7 @@ test('inline CI policy reads actual raw Git mode and status bytes completely and
     ':000000 160000 0000000 2345678 A\0docs/journal/a.md\0',
   ]) {
     assert.equal(ciPolicy('policy', { ...facts, rawBase64: Buffer.from(row).toString('base64') }).mode, 'FAST_ELIGIBLE');
+    assert.deepEqual(ciPolicy('policy', ownerFull({ ...facts, rawBase64: Buffer.from(row).toString('base64') })), { mode: 'BROAD_EXECUTED', demoNeeded: true, sourceValid: true }, 'not journal-only, so ci:full runs the demo: ' + JSON.stringify(row));
   }
 });
 

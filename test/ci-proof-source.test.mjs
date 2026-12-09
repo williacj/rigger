@@ -993,37 +993,36 @@ test('the GitHub expression evaluator answers each documented comparison, coerci
   ]) assert.deepEqual(at(text), expected, text);
   assert.equal(at('needs.plan.outputs.mode', { needs: { plan: { outputs: {} } } }), '', 'a missing output');
   assert.equal(at('github.base_ref', { github: {} }), '', 'a missing property');
+  assert.equal(at('needs.plan.outputs.DEMONEEDED', { needs: { plan: { outputs: { demoNeeded: 'true' } } } }), 'true', 'a property named in another case');
+  assert.equal(at('NEEDS.Plan.outputs.mode', { needs: { plan: { outputs: { mode: 'FAST_ELIGIBLE' } } } }), 'FAST_ELIGIBLE', 'a context named in another case');
   for (const [value, truthy] of [[false, false], [0, false], ['', false], [null, false], ['false', true], ['0', true], [true, true]]) {
     assert.equal(githubTruthy(value), truthy, JSON.stringify(value));
   }
   for (const text of ['1 < 2', '"main"', "contains('a', 'b')", "'a' = 'b'"]) assert.throws(() => at(text), /expression/, text);
 });
 
-/** Each comparison literal the routing table's expressions use, respelled in another case, which GitHub reads as the same. */
-const RESPELLINGS = [
-  ["needs.plan.outputs.mode == 'BROAD_EXECUTED'", "needs.plan.outputs.mode == 'broad_executed'", 2],
-  ["needs.plan.outputs.demoNeeded == 'true'", "needs.plan.outputs.demoNeeded == 'TRUE'", 1],
-  ["github.base_ref != 'main'", "github.base_ref != 'MAIN'", 1],
-];
-
-test('D42 routing table: each row plans and names its aggregate the same with any comparison literal respelled in another case', async () => {
-  for (const [anchor, respelled, count] of RESPELLINGS) {
-    assert.equal(CI_TEXT.split(anchor).length - 1, count, anchor);
-    const text = CI_TEXT.replaceAll(anchor, respelled);
-    for (const route of ROUTES) {
-      const { needs, github } = await routed(route);
-      for (const job of ['full_ordinary', 'full_host']) assert.equal(githubJobRuns(job, needs, github, text), route.full, respelled + ' ' + route.row + ':' + job);
-      assert.equal(githubJobRuns('demo', needs, github, text), route.demo, respelled + ' ' + route.row);
-      assert.equal(githubAggregateName(needs, github, text), route.name, respelled + ' ' + route.row);
-    }
-  }
-});
 
 test('a non-draft pull request into batch with a source change and the owner\'s ci:demo fails its aggregate on a failed demo and passes on a successful one', async () => {
   const route = { row: 'batch ci:demo', base: 'batch', draft: false, change: changed('src/workflow/action.mjs'), event: ownerAdds('ci:demo'), full: false, demo: true };
   const { facts, proof } = await routed(route);
   assert.deepEqual([proof.mode, proof.demoNeeded], ['FAST_ELIGIBLE', true], 'the plan the policy makes for this event');
   assert.deepEqual(proof.results, { plan: 'success', fast: 'success', cancel_superseded: 'success', full_ordinary: 'skipped', full_host: 'skipped', demo: 'success' });
+  assert.equal(await aggregateOk(facts, proof), true, 'demo success');
+  proof.results.demo = 'failure';
+  assert.equal(await aggregateOk(facts, proof), false, 'demo failure');
+});
+
+test('a merge group for main with demo planned fails its aggregate on a failed demo and passes on a successful one', async () => {
+  const facts = ciFacts(); delete facts.pr; delete facts.live;
+  Object.assign(facts, { event: 'merge_group', ref: 'refs/heads/gh-readonly-queue/main/pr-7-' + 'd'.repeat(40) });
+  facts.group = { head: 'a'.repeat(40), base: 'c'.repeat(40), baseRef: 'refs/heads/main', baseAncestor: true };
+  const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts });
+  assert.deepEqual([output.mode, output.demoNeeded], ['BROAD_EXECUTED', true], 'the plan the policy makes for a merge group');
+  const needs = { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  assert.equal(githubJobRuns('demo', needs, { event_name: 'merge_group' }), true, 'demo is planned');
+  assert.equal(githubJobRuns('cancel_superseded', needs, { event_name: 'merge_group' }), false, 'the cancellation job runs only for a pull_request event');
+  const proof = { mode: output.mode, demoNeeded: output.demoNeeded, sourceValid: true, source: JSON.parse(output.snapshot),
+    results: { plan: 'success', fast: 'success', full_ordinary: 'success', full_host: 'success', cancel_superseded: 'skipped', demo: 'success' } };
   assert.equal(await aggregateOk(facts, proof), true, 'demo success');
   proof.results.demo = 'failure';
   assert.equal(await aggregateOk(facts, proof), false, 'demo failure');

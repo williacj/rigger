@@ -206,7 +206,9 @@ export async function evaluateCiPolicy(operation, facts, extra = {}, major = ciN
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#operators):
  * strings compare ignoring case, operands of different types compare as numbers, `&&` and `||` hand
  * back an operand, and a missing property is an empty string
- * (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts). It reads literals,
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts). Context and property
+ * names match ignoring case, as the runner's dictionary lookup does
+ * (https://github.com/actions/runner/blob/main/src/Sdk/DTPipelines/Pipelines/ContextData/DictionaryContextData.cs). It reads literals,
  * property paths, `!`, `==`, `!=`, `&&`, `||` and grouping, and refuses anything else by name.
  */
 export function githubExpression(text, contexts) {
@@ -247,6 +249,11 @@ export function githubExpression(text, contexts) {
     }
     return left === right;
   };
+  const member = (object, name) => {
+    if (object === null || typeof object !== 'object') return '';
+    const key = Object.keys(object).find((held) => held.toUpperCase() === name.toUpperCase());
+    return key === undefined ? '' : object[key];
+  };
   const primary = () => {
     const token = tokens[next];
     if (token?.kind === 'value') { next += 1; return token.value; }
@@ -254,13 +261,13 @@ export function githubExpression(text, contexts) {
     if (token?.kind === 'name') {
       next += 1;
       if (peek('(')) throw new Error(`expression function this evaluator does not read: ${token.name}`);
-      let value = Object.hasOwn(contexts, token.name) ? contexts[token.name] : '';
+      let value = member(contexts, token.name);
       while (peek('.')) {
         next += 1;
         const property = tokens[next];
         if (property?.kind !== 'name') throw new Error('expression property name expected');
         next += 1;
-        value = value !== null && typeof value === 'object' && Object.hasOwn(value, property.name) ? value[property.name] : '';
+        value = member(value, property.name);
       }
       return value;
     }
