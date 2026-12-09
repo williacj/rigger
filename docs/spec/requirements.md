@@ -227,10 +227,19 @@ opens. In this table, that name is the trigger's author setting.
 | R-SCHED-105 | — its program lies inside an installed Rigger package. That package is the nearest directory above the program whose last three path segments are `node_modules`, `@williacj` and `rigger`, where two things hold. Its `package.json` parses to an object whose `name` is exactly the string `"@williacj/rigger"`, and no segment of its path is `_npx`; | the engine | the test suite | D39, R-SAFE-5 |
 | R-SCHED-106 | — the target is that package's root, or lies beneath it. | the engine | the test suite | D39, R-SAFE-5 |
 | R-SCHED-99 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold. The line names the program as the unit gives it, and why its real path could not be resolved: | the engine | the test suite | D39, R-SAFE-5 |
-| R-SCHED-107 | — `rigger doctor` reads the loaded `rigger.service`'s program; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-107 | — `rigger.service` is loaded; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-111 | — `rigger doctor` reads its program; | the engine | the test suite | D39, R-SAFE-5 |
 | R-SCHED-108 | — it cannot resolve the program's real path. | the engine | the test suite | D39, R-SAFE-5 |
-| R-SCHED-109 | On Linux, WSL2 included, where `rigger doctor` reads the loaded `rigger.service`'s program and cannot read or parse the `package.json` of the nearest directory `R-SCHED-105` names, its line for the unit fails. The line names why it could not be read or parsed. | the engine | the test suite | D39, R-SAFE-5 |
-| R-SCHED-110 | On Linux, WSL2 included, where `rigger doctor` reads the loaded `rigger.service`'s program and the `package.json` of the nearest directory `R-SCHED-105` names parses to `null`, its line for the unit fails. The line names why the package's name could not be read. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-109 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold. The line names why the `package.json` could not be read or parsed: | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-112 | — `rigger.service` is loaded; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-113 | — `rigger doctor` reads its program; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-114 | — the program's real path resolves, and has a nearest directory above it as `R-SCHED-105` names one; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-115 | — that directory's `package.json` cannot be read or parsed. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-110 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold. The line names why the package's name could not be read: | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-116 | — `rigger.service` is loaded; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-117 | — `rigger doctor` reads its program; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-118 | — the program's real path resolves, and has a nearest directory above it as `R-SCHED-105` names one; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-119 | — that directory's `package.json` parses to `null`. | the engine | the test suite | D39, R-SAFE-5 |
 | R-SCHED-79 | On Linux, WSL2 included, where the loaded `rigger.service`'s stop timeout is below the exit bound that `ARCHITECTURE.md`'s "Supervising `run`" names, `rigger doctor`'s line for the unit fails and names both values. | the engine | the test suite | D39 |
 | R-SCHED-80 | On Linux, WSL2 included, where the loaded `rigger.service` has failed at systemd's start limit, `rigger doctor`'s line for the unit fails. The line names the unit's result, and that a start after the limit's interval, or `systemctl --user reset-failed`, lets it start again. | the engine | the test suite | D39 |
 | R-SCHED-81 | On Linux, WSL2 included, `rigger doctor`'s line for the unit neither passes nor fails where all of these hold. The line names each value it could not read, and why: | the engine | the test suite | D39 |
