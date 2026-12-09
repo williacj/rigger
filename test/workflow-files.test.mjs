@@ -80,7 +80,7 @@ function ciPolicy(operation, facts, extra = {}) {
 }
 
 
-test('inline CI policy plans every complete pull request fast-only, journal or not, and refuses incomplete facts', () => {
+test('inline CI policy plans an unlabeled complete pull request fast-only, journal or code, into main or another branch, and refuses incomplete facts', () => {
   assert.equal(ciPolicy('policy', ciFacts()).mode, 'FAST_ELIGIBLE');
   const modified = ciFacts(); Object.assign(modified.changes[0], { status: 'M', oldMode: '100644' });
   assert.equal(ciPolicy('policy', modified).mode, 'FAST_ELIGIBLE');

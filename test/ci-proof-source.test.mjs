@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { parseWorkflow } from './ci-policy-fixtures.mjs';
 import { evaluateCiPolicy, ciFacts, ciProof, ciFullFixture, ciCollectorFixture } from './ci-policy-fixtures.mjs';
 import { ciNodeMajor } from './ci-policy-fixtures.mjs';
+import { githubExpression, githubTruthy } from './ci-policy-fixtures.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { gateAnswer } from '../src/workflow/gate.mjs';
 
@@ -716,7 +717,7 @@ test('Table A A16: a job named check (26) succeeds in a code run only where plan
   }
 });
 
-test('Table A A21: a fork\'s deferred run skips the cancellation job and the aggregate refuses', async () => {
+test('Table A A21: a fork\'s run skips the cancellation job and the aggregate refuses', async () => {
   const github = { event_name: 'pull_request', repository: 'williacj/rigger', event: { pull_request: { head: { repo: { full_name: 'contributor/rigger' } } } } };
   const needs = { plan: { outputs: { snapshot: '{}' } } };
   assert.equal(jobRuns('cancel_superseded', needs, github), false);
@@ -864,6 +865,14 @@ const ROUTES = [
   { row: 'N', base: 'main', draft: false, change: changed('src/workflow/action.mjs'), event: (facts) => { facts.action = 'ready_for_review'; }, full: false, demo: false, name: 'check (26)' },
 ];
 
+const CI_TEXT = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+
+/** Whether GitHub starts `job` for these plan outputs: its `if:` read from `text`, evaluated by GitHub's documented expression rules. */
+const githubJobRuns = (job, needs, github, text = CI_TEXT) => githubTruthy(githubExpression(parseWorkflow(text).jobs[job].if, { needs, github }));
+
+/** The aggregate's display name: its `name:` read from `text`, evaluated by GitHub's documented expression rules. */
+const githubAggregateName = (needs, github, text = CI_TEXT) => githubExpression(parseWorkflow(text).jobs.check.name, { needs, github });
+
 /** A row's facts, the plan job's outputs as GitHub carries them (strings), and the proof the aggregate is handed. */
 async function routed(route) {
   const facts = ciFacts();
@@ -886,21 +895,21 @@ const LABELED = ROUTES.filter(({ row }) => ['E', 'F', 'I', 'K', 'L'].includes(ro
 test('D42 routing table: each row plans full_ordinary and full_host as its column gives', async () => {
   for (const route of ROUTES) {
     const { needs, github } = await routed(route);
-    for (const job of ['full_ordinary', 'full_host']) assert.equal(jobRuns(job, needs, github), route.full, route.row + ':' + job);
+    for (const job of ['full_ordinary', 'full_host']) assert.equal(githubJobRuns(job, needs, github), route.full, route.row + ':' + job);
   }
 });
 
 test('D42 routing table: each row plans demo as its column gives', async () => {
   for (const route of ROUTES) {
     const { needs, github } = await routed(route);
-    assert.equal(jobRuns('demo', needs, github), route.demo, route.row);
+    assert.equal(githubJobRuns('demo', needs, github), route.demo, route.row);
   }
 });
 
 test('D42 routing table: each row\'s successful plan names the aggregate as its column gives', async () => {
   for (const route of ROUTES) {
     const { needs, github } = await routed(route);
-    assert.equal(aggregateDisplayName({ ...needs, github }), route.name, route.row);
+    assert.equal(githubAggregateName(needs, github), route.name, route.row);
   }
 });
 
@@ -951,4 +960,71 @@ test('D42 routing table: row B fails on a moved live head, a failed cancellation
   assert.equal(await aggregateOk(cancel.facts, cancel.proof), false, 'cancel_superseded');
   const mode = await routed(row); mode.proof.mode = 'BROAD_EXECUTED';
   assert.equal(await aggregateOk(mode.facts, mode.proof), false, 'expected mode');
+});
+
+// GitHub's expression rules, as https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#operators
+// states them: strings compare ignoring case, mismatched types compare as numbers (null 0, true 1,
+// false 0, a string parsed as a JSON number, '' 0, otherwise NaN), and '' escapes a quote inside a
+// single-quoted string. && and || hand back an operand, as the page's `cond && 'a' || 'b'` example
+// relies on. https://docs.github.com/en/actions/reference/workflows-and-actions/contexts gives a
+// missing property as an empty string.
+test('the GitHub expression evaluator answers each documented comparison, coercion and operand rule', () => {
+  const at = (text, contexts = {}) => githubExpression('${{ ' + text + ' }}', contexts);
+  for (const [text, expected] of [
+    ["'BROAD_EXECUTED' == 'broad_executed'", true],
+    ["'main' != 'MAIN'", false],
+    ["'main' != 'batch'", true],
+    ["'true' == 'TRUE'", true],
+    ['true == 1', true],
+    ['false == 0', true],
+    ['null == 0', true],
+    ["'' == 0", true],
+    ["'1.5' == 1.5", true],
+    ["'abc' == 0", false],
+    ["'abc' != 0", true],
+    ["true == 'true'", false],
+    ["'it''s' == 'IT''S'", true],
+    ["'a' && 'b' || 'c'", 'b'],
+    ["'' && 'b' || 'c'", 'c'],
+    ['0 || null', null],
+    ["!''", true],
+    ["!'false'", false],
+    ["(1 == 1) && 'x'", 'x'],
+  ]) assert.deepEqual(at(text), expected, text);
+  assert.equal(at('needs.plan.outputs.mode', { needs: { plan: { outputs: {} } } }), '', 'a missing output');
+  assert.equal(at('github.base_ref', { github: {} }), '', 'a missing property');
+  for (const [value, truthy] of [[false, false], [0, false], ['', false], [null, false], ['false', true], ['0', true], [true, true]]) {
+    assert.equal(githubTruthy(value), truthy, JSON.stringify(value));
+  }
+  for (const text of ['1 < 2', '"main"', "contains('a', 'b')", "'a' = 'b'"]) assert.throws(() => at(text), /expression/, text);
+});
+
+/** Each comparison literal the routing table's expressions use, respelled in another case, which GitHub reads as the same. */
+const RESPELLINGS = [
+  ["needs.plan.outputs.mode == 'BROAD_EXECUTED'", "needs.plan.outputs.mode == 'broad_executed'", 2],
+  ["needs.plan.outputs.demoNeeded == 'true'", "needs.plan.outputs.demoNeeded == 'TRUE'", 1],
+  ["github.base_ref != 'main'", "github.base_ref != 'MAIN'", 1],
+];
+
+test('D42 routing table: each row plans and names its aggregate the same with any comparison literal respelled in another case', async () => {
+  for (const [anchor, respelled, count] of RESPELLINGS) {
+    assert.equal(CI_TEXT.split(anchor).length - 1, count, anchor);
+    const text = CI_TEXT.replaceAll(anchor, respelled);
+    for (const route of ROUTES) {
+      const { needs, github } = await routed(route);
+      for (const job of ['full_ordinary', 'full_host']) assert.equal(githubJobRuns(job, needs, github, text), route.full, respelled + ' ' + route.row + ':' + job);
+      assert.equal(githubJobRuns('demo', needs, github, text), route.demo, respelled + ' ' + route.row);
+      assert.equal(githubAggregateName(needs, github, text), route.name, respelled + ' ' + route.row);
+    }
+  }
+});
+
+test('a non-draft pull request into batch with a source change and the owner\'s ci:demo fails its aggregate on a failed demo and passes on a successful one', async () => {
+  const route = { row: 'batch ci:demo', base: 'batch', draft: false, change: changed('src/workflow/action.mjs'), event: ownerAdds('ci:demo'), full: false, demo: true };
+  const { facts, proof } = await routed(route);
+  assert.deepEqual([proof.mode, proof.demoNeeded], ['FAST_ELIGIBLE', true], 'the plan the policy makes for this event');
+  assert.deepEqual(proof.results, { plan: 'success', fast: 'success', cancel_superseded: 'success', full_ordinary: 'skipped', full_host: 'skipped', demo: 'success' });
+  assert.equal(await aggregateOk(facts, proof), true, 'demo success');
+  proof.results.demo = 'failure';
+  assert.equal(await aggregateOk(facts, proof), false, 'demo failure');
 });
