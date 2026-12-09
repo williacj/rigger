@@ -228,8 +228,13 @@ test('Table C, private authority by another name: tls with caFile and serverName
   assert.ok(front.address.startsWith('localhost:'), 'the address names a host the certificate does not');
   const temporal = { address: front.address, namespace: NAMESPACES[0], tls: { caFile: 'ca.pem', serverName: ENDPOINT_NAME } };
   for (const open of Object.values(OPENS)) assert.equal(await reads(open, temporal), NAMESPACES[0]);
-  // The premise: without serverName the same authority is refused on the name alone.
-  for (const open of Object.values(OPENS)) assert.ok(await refusedBy(open, { ...temporal, tls: { caFile: 'ca.pem' } }), 'the address\'s host is accepted, so serverName decided nothing');
+  // The premise: without serverName the same authority is refused at the handshake on the name
+  // alone, at an endpoint of its own that serves the same certificate.
+  for (const which of Object.keys(OPENS)) {
+    const premise = await endpoint({ certificate: 'named' });
+    const named = { ...temporal, address: premise.address };
+    await refusedForCertificate(which, premise, { ...named, tls: { caFile: 'ca.pem' } }, named, 'BAD_CERTIFICATE');
+  }
 });
 
 /**
