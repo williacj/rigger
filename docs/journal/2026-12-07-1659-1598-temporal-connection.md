@@ -60,10 +60,22 @@ it still runs, and sees it record the server as left and set the exit code of th
 
 **A run owns its server, and records who read it.** Round 2 showed a run that inherited a server's
 variables skipped its own setup, so a probe could pass on an address it never started. The setup
-now clears every inherited server variable and starts its own. Each file that takes a Namespace
+then cleared every inherited server variable and started its own. Each file that takes a Namespace
 records the address it read, and the teardown writes which files read the run's address, failing
 the run where one read another. The probes the host tests still run start no server: one has no
 `temporal` on `PATH`, and one finds only a candidate that cannot be started.
+
+**Clearing everything leaked servers.** Several host tests run the host tier again, and each nested
+run, clearing what it inherited, started a server of its own. A nested runner killed before its
+global teardown, as a timeout kills it, left its detached server running: the coordinator found 8
+after one full host run. Each server started under a run now goes into the run's ledger as it
+starts, and the teardown fails the run on any beyond its own. That check was red at the old setup,
+which started 29 more under one run of two files. A nested run now takes the enclosing run's server
+where that server is live, starting and stopping none, and clears only what is stale.
+
+**The helper's tests have a file of their own.** `test/temporal-dev-server-host.test.mjs` holds the
+helper's own tests, and takes a Namespace on the run's server, so a real host run has two files
+reading one address, which its teardown records.
 
 **Rigger's first runtime dependencies.** `package.json`'s `dependencies` were empty before this
 card, and are now exactly `@temporalio/client` and `@temporalio/worker`, each at `1.27.0`. Two
@@ -80,17 +92,18 @@ alert by its name after `_ALERT_`, so either spelling of the same alert passes a
 alert still fails.
 
 **The host run, quoted.** `npm run test:host` through `suite-slot.sh`, on macOS with Node 26.13.0,
-2026-12-09, at commit `14f69f2c`, exit 0. This entry's own commit changes only this file, so
-`src/`, `test/` and `package.json` are those the run tested. The first line and the last two are the
-run's own global setup and teardown recording its one dev server and the file that read it:
+2026-12-09, at commit `372d28b6`, exit 0. This entry's own commit changes only this file, so
+`src/`, `test/` and `package.json` are those the run tested. `pgrep -f 'temporal server start-dev'`
+gave the same processes before the run and after it. The first line and the last two are the
+run's own global setup and teardown recording its one dev server and the two files that read it:
 
 ```
-temporal dev server: started at 127.0.0.1:51312, process group 83596; ready, the default Namespace describes
-ℹ tests 3034
-ℹ pass 2932
+temporal dev server: started at 127.0.0.1:60384, process group 55998; ready, the default Namespace describes
+ℹ tests 3035
+ℹ pass 2933
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 102
-temporal dev server: stopped at 127.0.0.1:51312; no process left in group 83596, and nothing listens there
-temporal dev server: 1 test file read the run's 127.0.0.1:51312: temporal-connection-host.test.mjs
+temporal dev server: stopped at 127.0.0.1:60384; no process left in group 55998, and nothing listens there
+temporal dev server: 2 test files read the run's 127.0.0.1:60384: temporal-connection-host.test.mjs, temporal-dev-server-host.test.mjs
 ```
