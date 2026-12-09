@@ -94,8 +94,9 @@ commit does not verify it.
 
 ## Staged CI
 
-The [CI workflow](../.github/workflows/ci.yml) owns the event triggers, the routing, which
-runner each job uses and which changes are exempt from demo recording.
+The [CI workflow](../.github/workflows/ci.yml) owns the event triggers, the routing, runner
+selection, including how it uses the repository variable `MACOS_RUNNER`, and which changes are
+exempt from demo recording.
 
 A pull request into `main` needs only `fast` for `check (26)` (`D42` rule 1). On a pull
 request into `main`, the owner adding `ci:full` or `ci:demo` runs the slower tiers without
