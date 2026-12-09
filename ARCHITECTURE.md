@@ -646,8 +646,15 @@ one merge at a time.
 
 The engine stays client code in `rigger run` and `rigger once` (`D41` rule 2). L1's signs stay in
 L1's record on the host, and the engine reads them there, never through a workflow's history. A
-hold or a set-aside a claim answers reaches the engine as the card workflow's result, so the engine
-acts on it when that claim ends rather than mid-claim.
+set-aside a claim answers reaches the engine as the card workflow's result, so the engine acts on it
+when that claim ends rather than mid-claim.
+
+A hold closes admission at the decision, not at the claim's end (`R-FAIL-8`). `decide` runs on the
+`rigger` worker, in the engine's own process. Where L2 answers a hold, `decide` has the engine close
+admission and make the hold's closer before it returns, as v0's `heldJudge` does. No claim is
+admitted once the hold is decided, however late the claim's result arrives. The workflow acts on the
+answer only once `decide` has returned, so the closer exists before an outstanding judge is
+released.
 
 ### The Service
 
@@ -2745,8 +2752,8 @@ redo after any cause below starts from what the board shows (`D1`).
 
 | Cause | What produces it | What follows |
 |---|---|---|
-| `heartbeat` | The Service saw no heartbeat from a dispatch within its timeout. Its `run` was killed or ended, its worker stopped, or the host slept past the timeout | The card workflow's next `decide` answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
-| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a start-to-close timeout, or the catch-all | The engine pulls the card again |
+| `heartbeat` | The Service saw no heartbeat from a dispatch within its timeout, before the dispatch's start-to-close timeout passed. Its `run` was killed or ended, its worker stopped, or the host slept past the heartbeat timeout | The card workflow's next `decide` answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
+| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a start-to-close timeout that passed before any heartbeat timeout, a host's sleep among its causes, or the catch-all | The engine pulls the card again |
 | `release` | A start's release check terminated the claim's run | The engine pulls the card again |
 | `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group, and the engine pulls the card again from the board |
 
@@ -2759,10 +2766,13 @@ redo after any cause below starts from what the board shows (`D1`).
 Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both
 ("The card workflow").
 
-A host asleep past the heartbeat timeout redoes each dispatch in flight when it wakes, dispatching
-again only where the board still owes it. In v0 such a dispatch carried on after the wake, so this
-is a change of behaviour (`D40` rule 7). On waking, each such dispatch has L1 end its group first,
-and the time asleep counts toward no cleanup bound ("When a worker loses the Service").
+A host asleep past a dispatch's deadlines ends that dispatch, and the first deadline to pass decides
+the cause, so one case never has two (`D40` rule 7). Where the heartbeat timeout passes first, the
+cause is `heartbeat`, and the claim's next `decide` dispatches again only where the board still owes
+it. Where the start-to-close timeout passes first, the cause is `failure`: the claim ends, and the
+engine pulls the card again from the board. In v0 such a dispatch carried on after the wake, so
+either is a change of behaviour. On waking, each such dispatch has L1 end its group first, and the
+time asleep counts toward no cleanup bound ("When a worker loses the Service").
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
 up. No claim can start while the Service is unreachable, so the claims held when the outage began

@@ -134,13 +134,13 @@ or `-` at the top level.
 | 659 | `dispatchRole` | `loop` | Records a role's `dispatch` event, runs the role through L1 and keeps its output | activity: dispatch (`dispatchRole`) | 5 |
 | 659 | `stamp` | `dispatchRole` | The default stamp of a role's answer with its dispatch id, handing the answer back unchanged | activity: dispatch (`dispatchRole`), as its default | 5 |
 | 666 | `run` | `dispatchRole` | Has the provider adapter build the role's command, then has L1 run it | activity: dispatch (`dispatchRole`) | 5 |
-| 694 | `holding` | `loop` | Gives each card's first `hold` one closer, and later holds that same close | engine, on the workflow's `hold` result | 5 |
+| 694 | `holding` | `loop` | Gives each card's first `hold` one closer, and later holds that same close | engine, called by activity: decide in the engine's process as `decide` answers the hold, before it returns | 5 |
 | 704 | `closing` | `loop` | Links a hold's closer, then awaits L2's notice for it | engine | 5 |
 | 727 | `notify` | `loop` | Queues L2's notice calls so they run one at a time | engine | 5 |
 | 743 | `noticed` | `loop` | Runs one notice call, making each rename L2 asks and opening on a closed notice | engine | 5 |
 | 786 | `stateOf` | `loop` | Reads one issue's state, tagged readable or not | engine | 5 |
 | 807 | `follow` | `loop` | At a trigger, reads each issue a hold's closer names and hands L2 the notices | engine | 5 |
-| 840 | `heldJudge` | `loop` | Closes admission for a held judge and builds the held failure | engine, on the workflow's `hold` result | 5 |
+| 840 | `heldJudge` | `loop` | Closes admission for a held judge and builds the held failure | engine, called by activity: decide in the engine's process as `decide` answers the hold, before it returns | 5 |
 | 853 | `made` | `loop` | Has L1 make an attempt's workspace, or asks L2 about a failure to make it | activity: dispatch (workspace make), which records a failure to make it in the card's event record; the card workflow calls activity: decide with only the card number and a redo's cause, and `decide` reads that failure from the event record | 5 |
 | 890 | `attempt` | `loop` | Drives a card's attempts: workspace, steps, maker, settle, escalation role and judges | card workflow | 5 |
 | 893 | `askAttempt` | `attempt` | Asks L2 for the attempt's next action | card workflow, calling activity: decide | 5 |
@@ -214,7 +214,7 @@ deterministic today.
 | `test/failed-maker.test.mjs` | Failed-maker memory across releases and polls, through L1, L2 and L3 | split: the memory stays an engine test; the maker's settle paths are rewritten as host workflow tests | 5 |
 | `test/forge-read.test.mjs` | The forge adapter's read side; one pull over failing card reads | kept; the pull case stays an engine test | 5 |
 | `test/hold-close-verbs.test.mjs` (host) | `rigger once` and `rigger run` through the bin on a held card | rewritten as a host workflow test through the Temporal engine | 5 |
-| `test/hold-close.test.mjs` | One closer and one `admission.close` per held card, at the maker's and judges' asks | kept as an engine test, the hold arriving as the workflow's result | 5 |
+| `test/hold-close.test.mjs` | One closer and one `admission.close` per held card, at the maker's and judges' asks | kept as an engine test, the hold arriving from `decide` at the decision, before the claim's result. Its two cases requiring the closer to exist before the outstanding judge is released keep that order | 5 |
 | `test/hold-notice-loop.test.mjs` | L2's notice calls for a hold's closer, renames and the calls at a trigger | kept as an engine test | 5 |
 | `test/judge-dispatch.test.mjs` | A card's judges under one claim: directories, steps, concurrency and how a judge ends | rewritten as a host workflow test; directory and dispatch cases move to deterministic dispatch activity tests | 5 |
 | `test/judge-world.mjs` | Helper: the judge harness wired into a loop | rewritten as a workflow test helper | 5 |

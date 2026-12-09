@@ -310,6 +310,7 @@ Rows checked against `R-SCHED-122` and the live poll and found unchanged: `R-SCH
   - An abbreviated citation, "`-77` and `-78`", now names `R-SCHED-127` and `R-SCHED-128`.
 - Round 18 (Codex F1, on the coordinator's ruling): the Service's job listens on `127.0.0.1` alone. The `README.md` recipe tells the consumer to set `temporal.address` to `127.0.0.1:7233` with `tls: false`, and says an `address` naming `localhost` or `[::1]` does not reach the job. `D41` rule 9 counts a Service local only where that host is `127.0.0.1`, and supervises none for any other host. No pinned row named the hosts the job serves, so no row changes and no id is new.
 - Round 18 (Claude R17-F1 and Codex F2): `R-STATE-54`'s example names the card's current acceptance digest beside the pull request's current head, and its landing-table summary says "only where the board still owes it".
+- Round 19 (Codex F1, on the coordinator's ruling): the `README.md` recipe and the note after it no longer say `localhost` does not reach the job, since it may resolve to `127.0.0.1`. They say Rigger treats the job as the supervised Service only where `temporal.address` names `127.0.0.1` itself, that `localhost` may reach the same listener without being treated as it, and that `[::1]` does not reach the job.
 - `R-CONFIG-11` gains its lower refusal, "a value below 1,000", which its range implied and no sentence said.
 
 **Adopted as the architect drafted them:** `R-SAFE-11`, `R-WORK-69`, `R-STATE-50`, `R-STATE-52`, `R-STATE-53`, `R-CONFIG-10`, `R-CONFIG-12` and `R-CONFIG-14`. The PM read each for the choices the judge named under F3. It keeps each of them. The 60 seconds in `R-STATE-50` is a judgment that #1599 measures. The heartbeat range and default follow `D40` rule 6's tolerance. "Once for each distinct refusal" in `R-CONFIG-14` records each new refusal without repeating one at every re-read.
@@ -334,9 +335,11 @@ Rows checked against `R-SCHED-122` and the live poll and found unchanged: `R-SCH
 Skip this where Rigger connects to Temporal Cloud or to a Service you host, which need nothing
 installed on your Mac. Where the Service runs on your Mac, a second per-user LaunchAgent keeps it
 up. It runs `temporal server start-dev` on `127.0.0.1`, with one Namespace for each repository
-Rigger works. It listens on `127.0.0.1` alone, so to use it, set `temporal.address` to
-`127.0.0.1:7233` and `tls` to `false`. An `address` naming `localhost` or `[::1]` does not reach
-this job, and Rigger supervises no Service there.
+Rigger works. It listens on `127.0.0.1`. Rigger treats it as the supervised Service only where
+`temporal.address` names `127.0.0.1` itself, so to use it, set `temporal.address` to
+`127.0.0.1:7233` and `tls` to `false`. An `address` naming `localhost` may resolve to the same
+listener, but Rigger does not treat it as the supervised Service. An `address` naming `[::1]` does
+not reach this job.
 
 1. Copy `templates/launchd/com.williacj.rigger.temporal.plist` from the installed package to
    `~/Library/LaunchAgents/`.
@@ -380,7 +383,7 @@ terminates each one that fails with a reason naming the release. Rigger then pul
 again. Run one engine per repository at a time, so that no older one is still polling.
 ```
 
-`doctor`'s line in the verb list gains "Temporal Service" with card 2b (#1617). The delta cites no decision for the Service's job; `D41` rule 9 records it. A Service is local where the host in `temporal.address` is `127.0.0.1`, and the job serves that host alone. Rigger supervises no Service for any other host, `localhost` and `[::1]` among them.
+`doctor`'s line in the verb list gains "Temporal Service" with card 2b (#1617). The delta cites no decision for the Service's job; `D41` rule 9 records it. A Service is local where the host in `temporal.address` is `127.0.0.1` written as such, and the job listens on `127.0.0.1`. Rigger supervises no Service for any other host. `localhost` may resolve to the job's listener, but Rigger does not treat it as the supervised Service, and `[::1]` does not reach the job.
 
 **Changed from the architect's draft, and why:**
 

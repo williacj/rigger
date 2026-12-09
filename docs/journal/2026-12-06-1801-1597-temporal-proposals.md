@@ -277,3 +277,21 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   job binds no `::1`, and its address is not derived from the configuration.
 - `R-STATE-54`'s example in the PM's rows now names the current head and the card's current
   acceptance digest.
+
+## The nineteenth round
+
+- `localhost` may resolve to `127.0.0.1` and reach the job's listener, as the judge's probe showed.
+  Rule 9 is unchanged: Rigger treats the job as the supervised Service only where
+  `temporal.address` names `127.0.0.1` itself. `D41`'s note now describes name resolution that way,
+  and its reversal names a Service on this Mac reached by another address.
+- A sleeping host can pass both of a dispatch's deadlines. The first to pass decides the cause: a
+  heartbeat timeout gives a `heartbeat` redo, and a start-to-close timeout gives a `failure`, which
+  ends the claim for the engine to pull again. `D40` rule 7, its note, the redo table and the sleep
+  paragraph say so, and a redo still dispatches only where the board owes it.
+- A hold closes admission at the decision. `decide` runs in the engine's own process, so where L2
+  answers a hold it has the engine close admission and make the closer before it returns, as v0's
+  `heldJudge` does. The workflow acts only after `decide` returns, so the closer exists before an
+  outstanding judge is released. The inventory's `holding` and `heldJudge` rows and the
+  `test/hold-close.test.mjs` row say so, and that test keeps its ordering cases.
+- Neither F2 nor F3 changes a pinned row: no row names a sleep's cause, and `R-FAIL-8` already
+  closes admission when the failure is classified.
