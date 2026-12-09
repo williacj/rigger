@@ -20,8 +20,13 @@ does not let it touch:
 - `gone()` in `test/process-fixtures.mjs` bounds a wait by `Date.now()`. No file here calls it,
   and its callers are all outside "Files", so G4 bars changing it.
 
-They are named in the pull request for their own card. `test/settles-within.mjs` stays, since
-other test files still import it.
+#1654 takes these waits off the real clock for every caller, as its sites H1 to H5.
+`test/settles-within.mjs` stays, since other test files still import it.
+
+Removing a deadline also left comments describing it, such as "a bound on a test ... so one whose
+condition never holds fails here rather than holding the suite". Round 1's judges found them, and
+the card gained grant class G6 to delete or correct them. A conversion that removes a bound should
+search the comments around the bound for its subject in the same change.
 
 ## Helper modules at the head
 

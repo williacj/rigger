@@ -23,8 +23,6 @@ import { refusingWrites } from './notice-forge.mjs';
 /** The stand-in agent every maker in this file runs as, first on the PATH the loop is handed. */
 const agent = standInAgent();
 
-// A bound on a test that waits on real commands, so one whose pull never settles fails here
-// rather than holding the suite.
 
 /** A step `ready` that exits 0, and a step `fails` that exits 3, selected only for a card carrying `area:fails`. */
 const PROVISIONING = {

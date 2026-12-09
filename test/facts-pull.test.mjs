@@ -30,8 +30,6 @@ import { PASSING } from './loop-world.mjs';
 /** The stand-in agent every maker in this file runs as, first on the PATH a loop is handed. */
 const agent = standInAgent();
 
-// A bound on the test that waits on a real step, so one whose condition never holds fails here
-// rather than holding the suite.
 
 /** A pull request from card `number`'s line of work, numbered `pull`, merged where `merged` says. */
 const pullFrom = (number, pull, merged = false) => ({ number: pull, head: `rigger-${number}`, sha: `${pull}`.padStart(40, 'c'), merged });

@@ -26,8 +26,6 @@ import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { OUTLIVED, TAIL, alive, fixture, leaveWorking, read, scratch, until } from './process-fixtures.mjs';
 
-// A bound on the test alone, so that a dispatch which never settles fails here rather than
-// holding the suite: nothing waits on it when the dispatch settles.
 
 /** `answer` with the digest of its evidence L2's evidence digest answers, which L2 hands beside it, unless it carries one. */
 const withDigest = (answer) => ({ digest: evidenceDigest(answer.evidence), ...answer });
@@ -571,7 +569,7 @@ test('given a role dispatch through L1 whose stand-in agent outlives its timeout
   // stand-in. The rejection that may follow is no longer this test's to report.
   running.catch(() => {});
   // The time L1 runs the role for is read off its start, before the dispatch settles, so a dispatch
-  // given longer than the answer allows fails here on that assertion, not on the test's own bound.
+  // given longer than the answer allows fails here on that assertion.
   await until(() => eventsIn(state).some((event) => event.event === 'dispatch.start'), t);
   assert.equal(startIn(state).timeout, OUTLIVED, 'L1 runs the role for a time other than the one its answer allows');
   const result = await running;

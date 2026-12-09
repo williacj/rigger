@@ -28,8 +28,6 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { makingJudgeDirectories } from './loop-world.mjs';
 import { gitUnansweredWorktreeCheck } from './process-fixtures.mjs';
 
-// A bound on a test that waits on real commands and real git, so one whose condition never holds
-// fails here rather than holding the suite.
 
 /** A step that runs `run` in the workspace, required unless `required` is false. */
 const step = (run, required = true) => ({ run, required });

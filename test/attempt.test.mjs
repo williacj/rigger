@@ -30,8 +30,6 @@ import { makingJudgeDirectories } from './loop-world.mjs';
 /** The stand-in agent every maker in this file runs as, first on the PATH each loop is handed. */
 const agent = standInAgent();
 
-// A bound on a test that waits on a real command, so one whose condition never holds fails here
-// rather than holding the suite.
 
 /** The kind every card here carries, listing `steps`, in the order a test gives them. */
 const kindListing = (steps) => ({ change: { ...KINDS.change, provisioning: steps } });
@@ -512,8 +510,8 @@ test('given a card whose kind selects an optional step followed by a second sele
 test('given a step whose command ran and whose record removal L1\'s record refuses, the refusal reaches loop\'s caller naming the card, and neither a later step nor the maker starts', async () => {
   // The step waits until the record names its group, whose leader is its shell, then makes the
   // path the record's next write fills a directory. So L1 shows the record writable and records
-  // the entry, and cannot remove it once the step has run. The step's timeout ends it inside the
-  // test's own bound where the record never names it.
+  // the entry, and cannot remove it once the step has run. The step's timeout ends it where the
+  // record never names it.
   const built = attemptWorld({
     cards: [9],
     steps: ['a', 'b'],
