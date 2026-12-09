@@ -650,15 +650,21 @@ and what is true at #1616's head.
   merge the recorder recorded `https.get` given `method: "POST"` as `GET`, and the stand-in
   `curl` recorded nothing for a request it refused on an argument it does not model. At #1616's
   head:
-  - **The `node` recorder.** For `http` and `https` `get` and `request`, Node builds the request
-    from the call, with every agent's `addRequest` held so no socket opens, and the recorder
-    records the method Node gave that request. The test that the node recorder records the method
-    node itself gives compares it with Node's own, for nine call forms with and without a callback.
-    A call Node itself rejects makes no request and is not recorded.
+  - **The `node` recorder, for the forms #1616's "Call forms" enumerates.** The workflow makes no
+    Node network call; the one form there, `https.get` given one URL string through Node's
+    default agent, is recorded with the method Node gives it, `GET`. The recorder's matrix test
+    shows the same for each form in its table, all through the default agent.
+  - **The `node` recorder, for other forms.** Node builds the request from the call, with every
+    agent's `addRequest` held, and the recorder records the method the request then carries. A
+    call through an agent of its own is recorded with the method its request carries once that
+    agent has run, or not recorded where that agent throws. A call Node itself rejects makes no
+    request and is not recorded. The write gate fails a record whose method is not `GET`.
+  - **The stand-in `curl`, for the forms "Call forms" enumerates.** Each row of its table C is
+    recorded with that row's method and route.
   - **The stand-in `curl`, before the method is known.** Each run is recorded first, with no
     method and no route. A run it refuses on an argument it does not model, or one that fails
-    before it records the request in full, keeps a record with no method, and the write gate
-    fails it as a request whose method is not shown.
+    before it records the request in full, a body that is not JSON among them, keeps a record with
+    no method, and the write gate fails it as a request whose method is not shown.
   - **The stand-in `curl`, once the method is known.** A request to a URL outside the forge's API,
     or to a route it does not model, is recorded with its method and no route, then refused. The
     write gate fails it unless its method is `GET`; a refused `GET` passes the gate. The method is
@@ -683,7 +689,7 @@ and what is true at #1616's head.
   `node` command line and every program git started (`GIT_TRACE`); "How each fact is observed"
   added the `DEBUG` trap. The runner records none of these. For each step it records what the step
   was handed (the key, in its env values or its evaluated `run:` text, and the token, in its env
-  values), every request the stand-in `curl` was asked for, every ref the step created, moved or
+  values), each request the stand-in `curl` recorded, every ref the step created, moved or
   deleted on the forge, its output, and what it wrote to its output, env and path files. Across the
   run it records each program run by name from the system directories, with its arguments; each
   call of the refused `gh` and `wget`; and what each `node` the stand-in started loaded, and

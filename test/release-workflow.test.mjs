@@ -233,7 +233,7 @@ function requestCall({ form, method, callback }, href) {
 
 // Host reason: wiring; it runs the recorder inside a node process the test starts.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('the node recorder records, for each call form of http and https get and request, the method node itself gives the request', () => {
+test('the node recorder records, for each call form in its table of http and https get and request through node\'s default agent, the method node gives the request', () => {
   const forms = ['url', 'url, options', 'URL', 'URL, options', 'options', 'URL with its own method', 'URL, options inheriting a method', 'options inheriting a method', 'options with no prototype'];
   const cells = [];
   for (const scheme of ['http', 'https']) {

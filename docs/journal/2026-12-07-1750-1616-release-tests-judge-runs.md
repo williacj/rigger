@@ -1,6 +1,6 @@
 ABOUTME: Journal entry for #1616: the release-workflow tests stop reading the words of shell and
-expression text, the two request doubles record every request with the method it carries, and
-#1533's entry gains corrections.
+expression text, the two request doubles record the call forms the release workflow makes with
+their methods and fail every other form closed, and #1533's entry gains corrections.
 
 # The release-workflow tests judge what a run does
 
@@ -25,9 +25,12 @@ owner directed that the strict command-reading checks be deleted, not repaired a
   not upper-cased; `--data-raw` sends `@` as written; `-d` strips carriage returns and newlines from
   a file it reads; repeated data joins with `&`; and an option missing its value sends nothing.
 - **The `node` recorder** has Node build each `http` or `https` `get` or `request` from the call,
-  whatever its overload, with every agent's `addRequest` held so no socket opens, and records the
-  method Node gave the request. A new test compares the recorder with Node's own method for nine
-  call forms, five methods and with or without a callback. For `fetch` it records the method of
+  with every agent's `addRequest` held so no socket opens, and records the method the request then
+  carries. Through Node's default agent that is the method Node gave it. A new test compares the
+  two for the forms in its table, all through the default agent: nine call forms, five methods and
+  with or without a callback. A call through an agent of its own is recorded with the method its
+  request carries once that agent has run, or not recorded where that agent throws; this entry
+  claims no particular method for it. For `fetch` it records the method of
   the request `new Request(input, init)` makes, as the Fetch Standard has `fetch` make it; it had
   upper-cased the method it read from `init` or `input` itself.
 - **The label variant** has the forge add a second label to each issue it opens. It no longer
@@ -42,7 +45,7 @@ owner directed that the strict command-reading checks be deleted, not repaired a
 | `each controlled run's trace records no node process loading a module other than one of Node's built-ins` | No `node` the stand-in started loads a module from a file. Its comparison with the `node` commands read from the trace is deleted. |
 | `the one step handed the App's private key is the step that mints the token` | Only the mint step is handed the key, now in its env values or in its `run:` text once evaluated. |
 | `a promotion's card carries the label type:promotion` | The card carries `type:promotion`, alone and beside a second label the forge adds, however the request names its labels or sends its body. |
-| `the node recorder records, for each call form of http and https get and request, the method node itself gives the request` | Added. The recorder records Node's own method for each call form; a recorder reading the options itself missed a URL's own `method` and took an inherited one. |
+| `the node recorder records, for each call form in its table of http and https get and request through node's default agent, the method node gives the request` | Added. The recorder records Node's own method for each call form; a recorder reading the options itself missed a URL's own `method` and took an inherited one. |
 
 Every other test in `test/release-workflow.test.mjs` runs through the changed harness, and
 asserts what it asserted before.
