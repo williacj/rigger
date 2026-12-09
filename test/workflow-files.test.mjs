@@ -79,11 +79,22 @@ function ciPolicy(operation, facts, extra = {}) {
   return JSON.parse(result.stdout);
 }
 
+/** The same facts as the owner adding `ci:full` would carry them, so the plan shows the demo exemption the change earns. */
+const ownerFull = (facts) => ({ ...facts, action: 'labeled', sender: 'williacj', label: 'ci:full', live: { ...facts.live, labels: ['ci:full'] } });
 
-test('inline CI policy admits only complete regular direct journal changes or nonmain constituents to fast-only readiness', () => {
+
+// Host reason: wiring; the one wiring here is a child Node process importing the inline CI_POLICY literal read from ci.yml, in an awaiting-split file (D30 rule 3).
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: the inline policy plans an unlabeled complete pull request fast-only, into main or another branch, and refuses incomplete or inconsistent facts.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 routing table: each row plans full_ordinary and full_host as its column gives.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: a journal entry that is deleted, renamed, retyped, a symlink, a gitlink, executable, nested or hidden is not journal-only, so the owner's ci:full plans the demo.
+test('inline CI policy plans an unlabeled complete pull request fast-only, journal or code, into main or another branch, and refuses incomplete facts', () => {
   assert.equal(ciPolicy('policy', ciFacts()).mode, 'FAST_ELIGIBLE');
   const modified = ciFacts(); Object.assign(modified.changes[0], { status: 'M', oldMode: '100644' });
   assert.equal(ciPolicy('policy', modified).mode, 'FAST_ELIGIBLE');
+  for (const facts of [ciFacts(), modified]) {
+    const planned = ciPolicy('runPolicy', { action: 'plan', facts: ownerFull(facts) }).output;
+    assert.deepEqual([planned.journalOnly, planned.demoNeeded], [true, false], 'a regular direct journal entry is journal-only and exempt from the demo');
+  }
   for (const change of [
     { status: 'D', oldMode: '100644', newMode: '000000' },
     { status: 'R', oldMode: '100644', newMode: '100644' },
@@ -93,14 +104,16 @@ test('inline CI policy admits only complete regular direct journal changes or no
     { path: 'docs/derived/test-matrix.md' }, { path: 'ARCHITECTURE.md' },
   ]) {
     const facts = ciFacts(); Object.assign(facts.changes[0], change);
-    assert.equal(ciPolicy('policy', facts).mode, 'BROAD_DEFERRED', JSON.stringify(change));
+    assert.equal(ciPolicy('policy', facts).mode, 'FAST_ELIGIBLE', JSON.stringify(change));
+    const planned = ciPolicy('runPolicy', { action: 'plan', facts: ownerFull(facts) }).output;
+    assert.deepEqual([planned.journalOnly, planned.demoNeeded], [false, true], 'not journal-only, so ci:full runs the demo: ' + JSON.stringify(change));
   }
   const mixed = ciFacts(); mixed.changes.push({ status: 'M', oldMode: '100644', newMode: '100644', path: 'src/workflow/gate.mjs' });
-  assert.equal(ciPolicy('policy', mixed).mode, 'BROAD_DEFERRED');
+  assert.equal(ciPolicy('policy', mixed).mode, 'FAST_ELIGIBLE');
   const nonmain = structuredClone(mixed); nonmain.pr.baseRef = nonmain.live.baseRef = 'batch';
   assert.equal(ciPolicy('policy', nonmain).mode, 'FAST_ELIGIBLE');
   nonmain.action = 'synchronize'; nonmain.pr.baseRef = nonmain.live.baseRef = 'main';
-  assert.equal(ciPolicy('policy', nonmain).mode, 'BROAD_DEFERRED');
+  assert.equal(ciPolicy('policy', nonmain).mode, 'FAST_ELIGIBLE');
   for (const main of [undefined, { head: '' }, { head: 'e'.repeat(40), defaultBranch: 'other' }]) {
     const unavailable = ciFacts(); unavailable.main = main;
     assert.equal(ciPolicy('policy', unavailable).mode, 'INVALID', 'unavailable actual main');
@@ -130,12 +143,12 @@ test('inline CI policy schedules broad proof only on the fresh owner full-label 
     { action: 'synchronize' }, { action: 'ready_for_review' }, { sender: 'contributor' }, { label: 'unrelated' },
   ]) {
     const facts = structuredClone(full); Object.assign(facts, change);
-    assert.equal(ciPolicy('policy', facts).mode, 'BROAD_DEFERRED', JSON.stringify(change));
+    assert.equal(ciPolicy('policy', facts).mode, 'FAST_ELIGIBLE', JSON.stringify(change));
   }
   const draft = structuredClone(full); draft.pr.draft = draft.live.draft = true;
-  assert.equal(ciPolicy('policy', draft).mode, 'BROAD_DEFERRED');
+  assert.equal(ciPolicy('policy', draft).mode, 'FAST_ELIGIBLE');
   const removed = structuredClone(full); removed.live.labels = [];
-  assert.equal(ciPolicy('policy', removed).mode, 'BROAD_DEFERRED');
+  assert.equal(ciPolicy('policy', removed).mode, 'FAST_ELIGIBLE');
   const journal = structuredClone(full); journal.changes[0].path = 'docs/journal/a.md';
   assert.equal(ciPolicy('policy', journal).mode, 'BROAD_EXECUTED', 'an owner full request precedes journal eligibility');
   const nonmain = structuredClone(full); nonmain.pr.baseRef = nonmain.live.baseRef = 'batch';
@@ -146,7 +159,7 @@ test('inline CI policy schedules broad proof only on the fresh owner full-label 
   assert.equal(ciPolicy('policy', demo).mode, 'FAST_ELIGIBLE');
   assert.equal(ciPolicy('policy', demo).demoNeeded, true);
   demo.changes[0].path = 'src/other.mjs';
-  assert.equal(ciPolicy('policy', demo).mode, 'BROAD_DEFERRED');
+  assert.equal(ciPolicy('policy', demo).mode, 'FAST_ELIGIBLE');
   assert.equal(ciPolicy('policy', demo).demoNeeded, true);
   demo.sender = 'contributor';
   assert.equal(ciPolicy('policy', demo).demoNeeded, false);
@@ -171,7 +184,11 @@ test('inline CI policy keeps smoke and protected-main regression distinct and ha
   assert.equal(ciPolicy('policy', { ...main, event: 'pull_request_target' }).mode, 'INVALID');
 });
 
-test('inline CI policy requires demo for unknown full-batch impact while retaining exact known exemptions', () => {
+// Host reason: wiring; the one wiring here is a child Node process importing the inline CI_POLICY literal read from ci.yml, in an awaiting-split file (D30 rule 3).
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: the owner's ci:full plans the demo for unknown or mixed impact, and not for regular journal-only or package-budget-only changes.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: an owner's ci:full run whose planned demo or full tier result is missing fails its aggregate.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 routing table: rows E, F, I, K and L verify when the slower tiers they ran failed.
+test('inline CI policy plans demo for unknown full-batch impact while retaining exact known exemptions', () => {
   for (const [paths, expectedDemo] of [
     [['unclassified-tool.py'], true],
     [['docs/journal/a.md'], false],
@@ -191,7 +208,7 @@ test('inline CI policy requires demo for unknown full-batch impact while retaini
     proof.results.full_ordinary = proof.results.full_host = 'success';
     proof.results.demo = expectedDemo ? 'success' : 'skipped';
     assert.equal(ciPolicy('guard', facts, proof), true, 'required demo result:' + paths.join(','));
-    if (expectedDemo) for (const result of ['failure', 'cancelled', 'skipped', '', undefined]) {
+    if (expectedDemo) for (const result of ['', undefined]) {
       const rejected = structuredClone(proof);
       rejected.results.demo = result;
       assert.equal(ciPolicy('guard', facts, rejected), false, 'missing demo credit:' + paths.join(',') + ':' + result);
@@ -203,7 +220,7 @@ test('inline CI policy requires demo for unknown full-batch impact while retaini
 test('inline aggregate requires fresh equal source mode and every literally required result, including explicit demo', () => {
   const safe = ciFacts();
   assert.equal(ciPolicy('guard', safe, ciProof()), true);
-  for (const mode of ['BROAD_DEFERRED', 'INVALID', 'MAIN_FULL', '', undefined]) {
+  for (const mode of ['BROAD_EXECUTED', 'INVALID', 'MAIN_FULL', '', undefined]) {
     const proof = ciProof(mode); if (mode === undefined) delete proof.mode;
     assert.equal(ciPolicy('guard', safe, proof), false, String(mode));
   }
@@ -224,13 +241,13 @@ test('inline aggregate requires fresh equal source mode and every literally requ
   const full = ciFacts(); Object.assign(full, { action: 'labeled', sender: 'williacj', label: 'ci:full' }); full.live.labels = ['ci:full']; full.changes[0].path = 'test/package-budget.test.mjs';
   const broad = ciProof('BROAD_EXECUTED'); broad.results.full_ordinary = broad.results.full_host = 'success';
   assert.equal(ciPolicy('guard', full, broad), true);
-  for (const name of ['plan', 'fast', 'full_ordinary', 'full_host']) for (const result of ['failure', 'cancelled', 'skipped', '', undefined]) {
+  for (const name of ['plan', 'fast', 'full_ordinary', 'full_host']) for (const result of name === 'plan' || name === 'fast' ? ['failure', 'cancelled', 'skipped', '', undefined] : ['', undefined]) {
     const proof = structuredClone(broad); proof.results[name] = result;
     assert.equal(ciPolicy('guard', full, proof), false, name + ':' + result);
   }
   full.changes[0].path = 'src/workflow/action.mjs'; broad.demoNeeded = true; broad.results.demo = 'success';
   assert.equal(ciPolicy('guard', full, broad), true);
-  for (const result of ['failure', 'cancelled', 'skipped', '', undefined]) {
+  for (const result of ['', undefined]) {
     const proof = structuredClone(broad); proof.results.demo = result;
     assert.equal(ciPolicy('guard', full, proof), false, 'required demo:' + result);
   }
@@ -240,9 +257,9 @@ test('inline aggregate requires fresh equal source mode and every literally requ
   const demoProof = ciProof(); demoProof.demoNeeded = true; demoProof.results.demo = 'success';
   assert.equal(ciPolicy('guard', demo, demoProof), true);
   demoProof.results.demo = 'skipped';
-  assert.equal(ciPolicy('guard', demo, demoProof), false);
+  assert.equal(ciPolicy('guard', demo, demoProof), true);
   const deferred = ciFacts(); deferred.changes[0].path = 'src/other.mjs';
-  assert.equal(ciPolicy('guard', deferred, ciProof('BROAD_DEFERRED')), true);
+  assert.equal(ciPolicy('guard', deferred, ciProof('FAST_ELIGIBLE')), true);
 });
 
 
@@ -266,6 +283,7 @@ test('inline CI policy reads actual raw Git mode and status bytes completely and
   const raw = ':000000 100644 0000000 1234567 A\0docs/journal/a.md\0';
   const facts = ciFacts(); delete facts.changes; facts.rawBase64 = Buffer.from(raw).toString('base64');
   assert.equal(ciPolicy('policy', facts).mode, 'FAST_ELIGIBLE');
+  assert.deepEqual(ciPolicy('policy', ownerFull(facts)), { mode: 'BROAD_EXECUTED', demoNeeded: false, sourceValid: true }, 'a regular journal addition read from raw bytes is exempt from the demo');
   for (const bytes of [
     Buffer.from(raw.slice(0, -1)), Buffer.from(':000000 100644 0000000 1234567 A\0\0'),
     Buffer.from(':000000 100644 0000000 1234567 Q\0docs/journal/a.md\0'),
@@ -279,7 +297,8 @@ test('inline CI policy reads actual raw Git mode and status bytes completely and
     ':100644 120000 1234567 2345678 T\0docs/journal/a.md\0',
     ':000000 160000 0000000 2345678 A\0docs/journal/a.md\0',
   ]) {
-    assert.equal(ciPolicy('policy', { ...facts, rawBase64: Buffer.from(row).toString('base64') }).mode, 'BROAD_DEFERRED');
+    assert.equal(ciPolicy('policy', { ...facts, rawBase64: Buffer.from(row).toString('base64') }).mode, 'FAST_ELIGIBLE');
+    assert.deepEqual(ciPolicy('policy', ownerFull({ ...facts, rawBase64: Buffer.from(row).toString('base64') })), { mode: 'BROAD_EXECUTED', demoNeeded: true, sourceValid: true }, 'not journal-only, so ci:full runs the demo: ' + JSON.stringify(row));
   }
 });
 
@@ -384,9 +403,9 @@ test('actual inline runtime routes plan worker and aggregate through the same so
   assert.equal(ciPolicy('runPolicy', { action: 'worker', facts, proof: stale, worker: 'fast' }).ok, false);
   assert.equal(ciPolicy('runPolicy', { action: 'aggregate', facts, proof: stale }).ok, false);
   const deferred = ciFacts(); deferred.changes[0].path = 'src/other.mjs';
-  const result = ciPolicy('runPolicy', { action: 'aggregate', facts: deferred, proof: ciProof('BROAD_DEFERRED') });
+  const result = ciPolicy('runPolicy', { action: 'aggregate', facts: deferred, proof: ciProof('FAST_ELIGIBLE') });
   assert.equal(result.ok, true);
-  assert.deepEqual(result.source, ciProof('BROAD_DEFERRED').source);
+  assert.deepEqual(result.source, ciProof('FAST_ELIGIBLE').source);
   assert.equal(ciPolicy('runPolicy', { action: 'unknown', facts, proof }).ok, false);
 });
 
@@ -533,7 +552,7 @@ test('the macOS smoke job starts for a pull request into main that is not journa
   const condition = new Function('github', 'needs', 'cancelled', 'return (' + job.if.slice(3, -2).trim() + ')');
   const notCancelled = () => false;
   const planned = (result, mode, journalOnly) => ({ plan: { result, outputs: { mode, journalOnly } } });
-  for (const [result, mode] of [['success', 'FAST_ELIGIBLE'], ['success', 'BROAD_DEFERRED'], ['success', 'BROAD_EXECUTED'], ['success', 'INVALID'], ['failure', '']]) {
+  for (const [result, mode] of [['success', 'FAST_ELIGIBLE'], ['success', 'BROAD_EXECUTED'], ['success', 'INVALID'], ['failure', '']]) {
     const where = result + ' ' + mode;
     assert.equal(condition({ event_name: 'pull_request', base_ref: 'main' }, planned(result, mode, 'false'), notCancelled), true, 'into main: ' + where);
     assert.equal(condition({ event_name: 'pull_request', base_ref: 'main' }, planned(result, mode, ''), notCancelled), true, 'into main, unplanned: ' + where);
@@ -543,7 +562,7 @@ test('the macOS smoke job starts for a pull request into main that is not journa
   for (const event_name of ['push', 'merge_group', 'schedule', 'workflow_dispatch']) {
     assert.equal(condition({ event_name, base_ref: '' }, planned('success', 'MAIN_SMOKE', 'false'), notCancelled), false, event_name);
   }
-  assert.equal(condition({ event_name: 'pull_request', base_ref: 'main' }, planned('success', 'BROAD_DEFERRED', 'false'), () => true), false, 'a cancelled run');
+  assert.equal(condition({ event_name: 'pull_request', base_ref: 'main' }, planned('success', 'FAST_ELIGIBLE', 'false'), () => true), false, 'a cancelled run');
   for (const [name, other] of Object.entries(ci.jobs)) assert.equal([other.needs ?? []].flat().includes('mac_smoke'), false, name + ' needs the smoke job');
   assert.doesNotMatch(JSON.stringify(ci.jobs.check), /mac_smoke/);
 });
@@ -567,11 +586,11 @@ test('the plan publishes journalOnly true exactly where every change is a regula
   const full = ciFullFixture().facts; full.changes[0].path = 'docs/journal/a.md';
   assert.deepEqual([plan(full).mode, plan(full).journalOnly], ['BROAD_EXECUTED', true]);
   const mixed = ciFacts(); mixed.changes.push({ status: 'M', oldMode: '100644', newMode: '100644', path: 'src/workflow/gate.mjs' });
-  assert.deepEqual([plan(mixed).mode, plan(mixed).journalOnly], ['BROAD_DEFERRED', false]);
+  assert.deepEqual([plan(mixed).mode, plan(mixed).journalOnly], ['FAST_ELIGIBLE', false]);
   const executable = ciFacts(); executable.changes[0].newMode = '100755';
-  assert.deepEqual([plan(executable).mode, plan(executable).journalOnly], ['BROAD_DEFERRED', false]);
+  assert.deepEqual([plan(executable).mode, plan(executable).journalOnly], ['FAST_ELIGIBLE', false]);
   const empty = ciFacts(); empty.changes = [];
-  assert.deepEqual([plan(empty).mode, plan(empty).journalOnly], ['BROAD_DEFERRED', false]);
+  assert.deepEqual([plan(empty).mode, plan(empty).journalOnly], ['FAST_ELIGIBLE', false]);
   const unavailable = ciFacts(); delete unavailable.changes;
   assert.deepEqual([plan(unavailable).mode, plan(unavailable).journalOnly], ['INVALID', false]);
 });
@@ -631,7 +650,7 @@ test('the macOS smoke job reads journalOnly through the actual plan step and job
   for (const [name, change, apiAnswers, mode, starts] of [
     ['journal-only, API answered', 'journal', true, 'FAST_ELIGIBLE', false],
     ['journal-only, API read failed', 'journal', false, 'INVALID', false],
-    ['source change, API answered', 'source', true, 'BROAD_DEFERRED', true],
+    ['source change, API answered', 'source', true, 'FAST_ELIGIBLE', true],
     ['source change, API read failed', 'source', false, 'INVALID', true],
   ]) {
     const fixture = ciCollectorFixture();
