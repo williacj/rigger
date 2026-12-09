@@ -356,3 +356,27 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   group, so that dispatch, where it left no readable verdict, now counts as `judge.failed` under
   `R-LOOP-25` as written, and two such
   stops at one head and acceptance escalate the card. In v0 neither counted. No row changes.
+
+## The twenty-third round
+
+- Each round that restated `R-LOOP-25` in a table of its own found another missing cell, so the
+  restatement is gone. The Service's timeout type names only the redo cause, `heartbeat` or
+  `failure`, and never decides whether a judge failed. Whether the judge started, how it exited and
+  whether it ran past its time come from L1's record on the host, as in v0, so a start-to-close
+  timeout no longer implies the judge ran over.
+- One Writes activity in the engine's process settles a judge's dispatch ended by either timeout.
+  It runs v0's L2 settle and escalation path unchanged, `settledJudge`, then `remember`, then the
+  escalation's write, given L1's record. Every `R-LOOP-25` row is classified as v0 classifies it,
+  the dead-engine row and a refused forge read among them.
+- The activity returns only a typed result from a closed set, which the data rule's input and
+  result row already admits as an enum. The escalation's reason and the dispatch ids stay on the
+  host.
+- Because `remember` runs before the write, a refused escalation write leaves the card set aside
+  for the invocation, and a later invocation retries it (`R-ESCALATE-9`). The claim does not end in
+  a way that pulls the card again.
+- `judge.failed`'s outcome comes from L1's record. Where L1 ended the group itself and observed no
+  exit, it carries no exit code. Whether v0 records a reaped group the same way was not checked
+  against code; the text states the choice.
+- The inventory names the #1602 cases as v0's settle tests carried over: the `1437 B2` pair,
+  `1437 A7`, an on-time readable verdict that start-to-close then ends, a pre-start timeout, a dead
+  engine's reaped group, and a refused escalation write that still sets the card aside.
