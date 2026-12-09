@@ -931,8 +931,6 @@ The states are in two tables. The second holds the rulesets, branch protection a
    - the App id was refused;
    - the forge refused a read;
    - what earlier runs kept could not be read.
-
-   Where such a row's state arises only after the run's first write, as a read the forge refuses midway, the run writes nothing further, names why, and exits non-zero.
 3. Any other run does what each row it meets gives. Where those rows differ over its exit status, it exits non-zero. Where they differ over whether a setting is written or changed, the run neither writes nor changes it.
 
 | State | What `rigger setup-gate` does | Governing rows | Scope |
