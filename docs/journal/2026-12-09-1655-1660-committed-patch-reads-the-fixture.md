@@ -10,6 +10,7 @@ linked worktree is refused.
 #1660's head hands that call `gitEnvironment()` from `src/substrate/git-environment.mjs`, as
 `test/git-repository.mjs`'s `gitIn` does for the other fixture git calls. With the head's test
 file, the four tests pass with the variables exported and without them, and the head's own
-commit, made in a linked worktree, passes the pre-commit hook. A run from a terminal does not
-carry the hook's variables, so only a run under the hook shows the fault. A test that spawns git
-with an environment of its own takes it from `gitEnvironment()`, not from `process.env`.
+commit, made in a linked worktree, passes the pre-commit hook. The inherited linked-worktree
+variables are what trigger the merge-base failure: exported from a terminal, they reproduce it in
+a direct run just as the linked-worktree hook does. A test that spawns git with an environment of
+its own takes it from `gitEnvironment()`, not from `process.env`.
