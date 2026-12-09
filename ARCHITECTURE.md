@@ -453,9 +453,11 @@ explicitly, and infers neither (`D40` rule 8):
   the host). `caFile` names a private certificate authority's certificate, and
   `serverName` the name the Service's certificate must carry. `certFile` and `keyFile` name a
   client certificate and its key, and the validator refuses one without the other.
-- Where `address` names its host by an IP address and TLS is on, the validator refuses a `tls`
-  without `serverName`, naming `address` and `tls.serverName`. The SDK sends an IP address as the
-  TLS server name, which the runtime refuses, and Rigger invents no server name (#1598).
+- Where `address` names its host by an IP address and TLS is on, the validator refuses the
+  declaration unless `tls` is an object giving `serverName`, naming `address` and `tls.serverName`.
+  TLS is on where `tls` is `true` or an object, whatever else the object gives, client certificates
+  and `apiKeyEnv` among them. The SDK sends an IP address as the TLS server name, which the runtime
+  refuses, and Rigger invents no server name (#1598).
 - Each file `tls` names is a path, and a relative one resolves against the top level of the
   consumer's repository, as `worktrees.root` does. The config never holds a certificate or a key.
 - `apiKeyEnv` is optional, and names the environment variable holding an API key. The validator
@@ -475,6 +477,7 @@ The declaration reaches each kind of Service as this table gives:
 | Temporal Cloud, with an API key | Cloud's address, `tls: true` and `apiKeyEnv` |
 | Temporal Cloud or a hosted Service, with client certificates | its address, and `tls: { certFile, keyFile }` |
 | A hosted Service behind a private certificate authority | its address, and `tls: { caFile }` with `serverName` where needed, beside client certificates, `apiKeyEnv`, or both, as it authenticates |
+| Any Service above reached with TLS at an IP address | the row's declaration, with `tls` written as an object that gives `serverName`: `tls: true` becomes `tls: { serverName }`, and client certificates become `tls: { certFile, keyFile, serverName }` |
 
 A Service is **local** where the host part of `address` is one of the loopback hosts `D41` rule 9
 lists. Only a local Service has a LaunchAgent on the host ("Supervising `run`").
@@ -707,11 +710,14 @@ ends `not merged` ("The card workflow"). The process installs Temporal's runtime
 
 After a restart, the engine describes `card-<n>` for each card a claim may still hold, as step 1 of
 "The release check" finds them, and awaits a running one as its claim, within the limits #1602
-settles. Where the restart interrupted
-a dispatch, the claim carries on and does that dispatch again. Where it interrupted `decide`, a write
-or the merge, that activity's one attempt times out, the claim ends with a typed failure, and the
-engine pulls the card again ("Redo on Temporal"). #1602 lands the requirement saying so. The engine
-never lists workflows to find a claim, because the Service's list lags behind its starts.
+settles. Where the restart interrupted a dispatch, the claim carries on. Its workflow runs `decide`
+on the board as it reads then, and dispatches again only where `decide` still owes that dispatch. A
+dispatch whose result the board already shows, such as a judge's sound marker at the current head
+and digest, is not done again, and the workflow acts on `decide`'s fresh answer instead. Where it
+interrupted `decide`, a write or the merge, that activity's one attempt times out, the claim ends
+with a typed failure, and the engine pulls the card again ("Redo on Temporal"). #1602 lands the
+requirement saying so. The engine never lists workflows to find a claim, because the Service's list
+lags behind its starts.
 
 #1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
 
@@ -829,9 +835,13 @@ heartbeat throttle at the smallest interval the configuration admits, so the thr
 back a heartbeat the timer sends (`D40` rule 6).
 
 A re-read runs `consumerConfig` and the validator again, in a worker thread, so the process keeps no
-second copy of the config module. Where the validator refuses the re-read, the last valid values
-stay in force, and L3 records the refusal naming the key. A key that is not live keeps the value
-read at the start until the next start. #1599 and #1602 land what a re-read records.
+second copy of the config module. A key that is not live keeps the value read at the start until
+the next start. The validator therefore judges the configuration in effect: each live setting as
+the re-read finds it, beside each setting that is not live as the start read it. Where that
+configuration is invalid, the re-read is refused whole: L3 records the refusal naming the key, and
+each live setting keeps its last valid value. Removing the `clock` block while `run` keeps a
+trigger read at its start is so refused, naming `clock.poll`, and the poll keeps its last valid interval.
+#1599 and #1602 land what a re-read records.
 
 ### The release check
 
@@ -1615,7 +1625,7 @@ Of the gate's forge-side pieces, `init` forks only the workflow, and no forge se
 starter it is given.
 
 `rigger setup-gate` writes each setting `R-GATE-10` names, through L0's settings-write side
-(boundary rule 2). `R-GATE-16` names the steps it leaves to the owner. In this repository the owner
+(boundary rule 2). `R-GATE-55` names the steps it leaves to the owner. In this repository the owner
 also provisions what no row has the verb write: the `self-hosting` and `check (26)` contexts, and
 the event policy's coverage of `.github/workflows/self-hosting.yml`.
 
@@ -2733,7 +2743,7 @@ redo after any cause below starts from what the board shows (`D1`).
 
 | Cause | What produces it | What follows |
 |---|---|---|
-| `heartbeat` | The Service saw no heartbeat from a dispatch within its timeout. Its `run` was killed or ended, its worker stopped, or the host slept past the timeout | The card workflow's next `decide` answers from the board. L1 ends any group of the earlier attempt still running before the redone dispatch starts |
+| `heartbeat` | The Service saw no heartbeat from a dispatch within its timeout. Its `run` was killed or ended, its worker stopped, or the host slept past the timeout | The card workflow's next `decide` answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
 | `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a start-to-close timeout, or the catch-all | The engine pulls the card again |
 | `release` | A start's release check terminated the claim's run | The engine pulls the card again |
 | `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group, and the engine pulls the card again from the board |
@@ -2747,10 +2757,10 @@ redo after any cause below starts from what the board shows (`D1`).
 Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both
 ("The card workflow").
 
-A host asleep past the heartbeat timeout redoes each dispatch in flight when it wakes. In v0 such a
-dispatch carried on after the wake, so this is a change of behaviour (`D40` rule 7). On waking, each
-such dispatch has L1 end its group first, and the time asleep counts toward no cleanup bound ("When
-a worker loses the Service").
+A host asleep past the heartbeat timeout redoes each dispatch in flight when it wakes, dispatching
+again only where the board still owes it. In v0 such a dispatch carried on after the wake, so this
+is a change of behaviour (`D40` rule 7). On waking, each such dispatch has L1 end its group first,
+and the time asleep counts toward no cleanup bound ("When a worker loses the Service").
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
 up. No claim can start while the Service is unreachable, so the claims held when the outage began

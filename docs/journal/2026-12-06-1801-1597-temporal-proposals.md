@@ -236,8 +236,34 @@ A fresh `decide` answer whose action needs a resource the claim does not hold:
 
 ## Renumbering after merging main
 
-Main took `R-SCHED-72` to `R-SCHED-80` for `doctor`'s checks of the Linux unit while this proposal
-was open, so the PM renumbered this proposal's rows. `R-SCHED-72` to `R-SCHED-80` become
-`R-SCHED-109` to `R-SCHED-117`, in the same order. `R-SCHED-97` to `R-SCHED-108` are skipped
-because open pull request #1651 proposes them. The renumbering is the PM's. The rounds above keep
-the ids they used at the time.
+The PM renumbered this file's `R-SCHED` rows, on the coordinator's rulings. `origin/main` at
+`2f8e22ea` holds `R-SCHED-72` to `R-SCHED-96`, and #1651 at `0d1d935e` proposes `R-SCHED-97` to
+`R-SCHED-121`. This proposal's `R-SCHED-72` to `R-SCHED-80` therefore become `R-SCHED-122` to
+`R-SCHED-130`, in order. A first renumbering to `R-SCHED-109` to `R-SCHED-117` read #1651 as
+proposing only `R-SCHED-97` to `R-SCHED-108`, which was wrong. The rounds above keep the ids they
+used at the time.
+
+Merging main also brought in a citation of the withdrawn `R-GATE-16`, in "What the owner
+provisions". Acceptance item 15 covers the whole of `ARCHITECTURE.md`, so this delta corrects it to
+`R-GATE-55`, the successor the retired register names, on the coordinator's ruling. The sentence
+still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owner.
+
+## The seventeenth round
+
+- An address naming its host by an IP address with TLS on is refused in every shape unless `tls` is
+  an object giving `serverName`: `true`, client certificates and an API key among them. The
+  connection table gains a row saying how each of its declarations is written for such an address,
+  so the client-certificate example no longer has two answers. The three refusals at a start, an
+  unset variable, an empty one and an unreadable file, stay separate bullets, as the PM's rows now
+  split them.
+- After a restart, a claim's workflow runs `decide` on the board and dispatches again only where the
+  board still owes the dispatch. A dispatch whose result the board already shows, such as a sound
+  marker at the current head and digest, is not done again. The failure model's restart paragraph,
+  the redo table's `heartbeat` row, the sleep paragraph, `D41` rule 8 and `D40` rule 7 say the same.
+  The two cases #1602 settles are unchanged.
+- A re-read of the configuration is judged as the configuration in effect: the live settings as
+  read, beside the settings that are not live as the start read them. A re-read that fails is
+  refused whole, naming the key, and each live setting keeps its last valid value. So removing
+  `clock` while a trigger read at the start is kept is refused, naming `clock.poll`.
+- The PM's rows file, committed verbatim, carries these and corrects the abbreviated successor
+  citations.
