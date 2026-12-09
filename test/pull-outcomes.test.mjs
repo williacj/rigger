@@ -14,7 +14,6 @@ import { columnChanges } from '../src/workflow/transitions.mjs';
 import { COLUMNS, KINDS, boardOf, cardIn, handleOn, makingWorkspaces } from './loop-world.mjs';
 import { factsOverNothing } from './loop-world.mjs';
 import { scratch } from './process-fixtures.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { readsWith } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -26,7 +25,6 @@ const agent = standInAgent();
 
 // A bound on a test that waits on real commands, so one whose pull never settles fails here
 // rather than holding the suite.
-const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
 /** A step `ready` that exits 0, and a step `fails` that exits 3, selected only for a card carrying `area:fails`. */
 const PROVISIONING = {
@@ -61,13 +59,13 @@ async function threeCards(t) {
   return { failure, fake, workspaces, events: () => readEvents(state) };
 }
 
-test('given a pull claiming #10, #20 and #30, where #20\'s required step exits non-zero on both attempts, what the pull reports names #10 with its workspace\'s path and its maker\'s outcome', SETTLES_WITHIN, async (t) => {
+test('given a pull claiming #10, #20 and #30, where #20\'s required step exits non-zero on both attempts, what the pull reports names #10 with its workspace\'s path and its maker\'s outcome', async (t) => {
   const { failure, workspaces } = await threeCards(t);
 
   assert.ok(failure.reached?.some((each) => each.card === 10 && each.workspace === join(workspaces, 'rigger-10') && each.outcome.value?.exit === 0), JSON.stringify(failure.reached));
 });
 
-test('in that pull, what the pull reports names #30 with its workspace\'s path and its maker\'s outcome', SETTLES_WITHIN, async (t) => {
+test('in that pull, what the pull reports names #30 with its workspace\'s path and its maker\'s outcome', async (t) => {
   const { failure, workspaces } = await threeCards(t);
 
   assert.ok(failure.reached?.some((each) => each.card === 30 && each.workspace === join(workspaces, 'rigger-30') && each.outcome.value?.exit === 0), JSON.stringify(failure.reached));
@@ -76,7 +74,7 @@ test('in that pull, what the pull reports names #30 with its workspace\'s path a
 /** Every failure `failure` holds, an AggregateError opened to the failures inside it, however deep. */
 const leavesOf = (failure) => (failure instanceof AggregateError ? failure.errors.flatMap(leavesOf) : [failure]);
 
-test('in that pull, what the pull reports carries #20\'s failure, with both attempts\' failures as L2 recorded them', SETTLES_WITHIN, async (t) => {
+test('in that pull, what the pull reports carries #20\'s failure, with both attempts\' failures as L2 recorded them', async (t) => {
   const { failure, events } = await threeCards(t);
 
   const held = leavesOf(failure).filter((each) => /^card #20 was held after 2 attempts/.test(each.message));

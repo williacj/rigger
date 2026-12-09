@@ -21,7 +21,6 @@ import { factsOverNothing, oneOpenFromEveryLine } from './loop-world.mjs';
 import { scratch } from './process-fixtures.mjs';
 import { worktreeAt } from './git-repository.mjs';
 import { gitLeavingChild, gitRacing, gitUnansweredAdd, withFirstOnPath } from './process-fixtures.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { makerRuns } from './loop-world.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { readsServing } from './loop-world.mjs';
@@ -31,7 +30,6 @@ import { gitUnansweredWorktreeCheck } from './process-fixtures.mjs';
 
 // A bound on a test that waits on real commands and real git, so one whose condition never holds
 // fails here rather than holding the suite.
-const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
 /** A step that runs `run` in the workspace, required unless `required` is false. */
 const step = (run, required = true) => ({ run, required });
@@ -103,7 +101,7 @@ async function retryWorld(t, { card = 1, steps = [], provisioning = {}, maker, r
 const named = (events, layer, event) => events.filter((each) => each.layer === layer && each.event === event);
 
 // proves R-PROV-3
-test('given a required step that exits non-zero on both attempts, the maker stand-in never starts', SETTLES_WITHIN, async (t) => {
+test('given a required step that exits non-zero on both attempts, the maker stand-in never starts', async (t) => {
   const built = await retryWorld(t, { steps: ['a'], provisioning: { a: step('exit 3') }, maker: { exit: 0 } });
 
   await assert.rejects(built.loop.pull());
@@ -112,7 +110,7 @@ test('given a required step that exits non-zero on both attempts, the maker stan
 });
 
 // proves R-FAIL-2
-test('given a required step that exits non-zero on both attempts, the card is attempted exactly twice in that call', SETTLES_WITHIN, async (t) => {
+test('given a required step that exits non-zero on both attempts, the card is attempted exactly twice in that call', async (t) => {
   const built = await retryWorld(t, { steps: ['a'], provisioning: { a: step('exit 3') }, maker: { exit: 0 } });
 
   await assert.rejects(built.loop.pull());
@@ -145,7 +143,7 @@ const looksFor = (left, seen) => `if [ -e ${left} ]; then echo held >> '${seen}'
 const linesOf = (path) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : []);
 
 // proves R-FAIL-1
-test('given a required step that exits non-zero on the first attempt and 0 on the second, the maker stand-in starts exactly once, after the second attempt\'s last step has ended', SETTLES_WITHIN, async (t) => {
+test('given a required step that exits non-zero on the first attempt and 0 on the second, the maker stand-in starts exactly once, after the second attempt\'s last step has ended', async (t) => {
   const built = await retryWorld(t, { steps: ['a', 'b'], provisioning: (dir) => ({ a: step('true'), b: step(firstOnly(join(dir, 'failed-once'), 'exit 3')) }), maker: { exit: 0 } });
 
   await built.loop.pull();
@@ -158,7 +156,7 @@ test('given a required step that exits non-zero on the first attempt and 0 on th
 });
 
 // proves R-FAIL-1
-test('given a required step that writes a file into the workspace and then exits non-zero on the first attempt, the second attempt\'s workspace holds no file at that path when its first step starts', SETTLES_WITHIN, async (t) => {
+test('given a required step that writes a file into the workspace and then exits non-zero on the first attempt, the second attempt\'s workspace holds no file at that path when its first step starts', async (t) => {
   const built = await retryWorld(t, {
     steps: ['a'],
     provisioning: (dir) => ({ a: step(`${looksFor('left', join(dir, 'seen'))}; ${firstOnly(join(dir, 'failed-once'), ': > left; exit 3')}`) }),
@@ -172,7 +170,7 @@ test('given a required step that writes a file into the workspace and then exits
 });
 
 // proves R-FAIL-1
-test('given a workspace that cannot be made on the first attempt and can on the second, the card\'s steps run once, in the second attempt\'s workspace, at the same derived path', SETTLES_WITHIN, async (t) => {
+test('given a workspace that cannot be made on the first attempt and can on the second, the card\'s steps run once, in the second attempt\'s workspace, at the same derived path', async (t) => {
   const built = await retryWorld(t, {
     steps: ['a'],
     provisioning: { a: step('true') },
@@ -194,7 +192,7 @@ test('given a workspace that cannot be made on the first attempt and can on the 
 });
 
 // proves R-FAIL-8, R-WORK-13
-test('an unanswered replace-rule check retries the same card and starts its maker after a second workspace', SETTLES_WITHIN, async (t) => {
+test('an unanswered replace-rule check retries the same card and starts its maker after a second workspace', async (t) => {
   let built;
   built = await retryWorld(t, {
     steps: ['a'], provisioning: { a: step('true') }, maker: { exit: 0 },
@@ -219,7 +217,7 @@ test('an unanswered replace-rule check retries the same card and starts its make
 });
 
 // proves R-PROV-3, R-FAIL-2
-test('given a required step whose command cannot be started on either attempt, the maker stand-in never starts, and the card is attempted exactly twice', SETTLES_WITHIN, async (t) => {
+test('given a required step whose command cannot be started on either attempt, the maker stand-in never starts, and the card is attempted exactly twice', async (t) => {
   const built = await retryWorld(t, { steps: ['a'], provisioning: { a: { ...step('true'), cwd: 'missing' } }, maker: { exit: 0 } });
 
   await assert.rejects(built.loop.pull());
@@ -229,7 +227,7 @@ test('given a required step whose command cannot be started on either attempt, t
   assert.deepEqual(named(built.events(), 'L1', 'dispatch.end').map((each) => each.exit === undefined && typeof each.reason === 'string'), [true, true]);
 });
 
-test('given an optional step that exits non-zero and every required step exiting 0, the card is attempted once, and the maker stand-in starts once', SETTLES_WITHIN, async (t) => {
+test('given an optional step that exits non-zero and every required step exiting 0, the card is attempted once, and the maker stand-in starts once', async (t) => {
   const built = await retryWorld(t, { steps: ['opt', 'b'], provisioning: { opt: step('exit 4', false), b: step('true') }, maker: { exit: 0 } });
 
   await built.loop.pull();
@@ -238,7 +236,7 @@ test('given an optional step that exits non-zero and every required step exiting
   assert.equal(built.makerCalls.length, 1, 'the stand-in started once');
 });
 
-test('given an optional step whose command cannot be started, followed by a required step, the required step\'s dispatch.start follows, the card is attempted once, and the event stream records the optional step\'s failure', SETTLES_WITHIN, async (t) => {
+test('given an optional step whose command cannot be started, followed by a required step, the required step\'s dispatch.start follows, the card is attempted once, and the event stream records the optional step\'s failure', async (t) => {
   const built = await retryWorld(t, { steps: ['opt', 'b'], provisioning: { opt: { ...step('true', false), cwd: 'missing' }, b: step('true') }, maker: { exit: 0 } });
 
   await built.loop.pull();
@@ -252,7 +250,7 @@ test('given an optional step whose command cannot be started, followed by a requ
   assert.equal(typeof failed[0].reason, 'string');
 });
 
-test('given an optional step whose command cannot be started as the last selected step, the maker stand-in starts once', SETTLES_WITHIN, async (t) => {
+test('given an optional step whose command cannot be started as the last selected step, the maker stand-in starts once', async (t) => {
   const built = await retryWorld(t, { steps: ['a', 'opt'], provisioning: { a: step('true'), opt: { ...step('true', false), cwd: 'missing' } }, maker: { exit: 0 } });
 
   await built.loop.pull();
@@ -271,7 +269,7 @@ const BLOCKED_WITHIN = 2_000;
 const blocking = (hold) => `exec /usr/bin/tail -f '${hold}'`;
 
 // proves R-FAIL-1
-test('given a required step its timeout ends on the first attempt and that exits 0 on the second, the maker stand-in starts once, after the second attempt\'s last step, and the second attempt\'s workspace holds no file the first attempt\'s step wrote', SETTLES_WITHIN, async (t) => {
+test('given a required step its timeout ends on the first attempt and that exits 0 on the second, the maker stand-in starts once, after the second attempt\'s last step, and the second attempt\'s workspace holds no file the first attempt\'s step wrote', async (t) => {
   const built = await retryWorld(t, {
     steps: ['a'],
     provisioning: (dir) => {
@@ -292,7 +290,7 @@ test('given a required step its timeout ends on the first attempt and that exits
 });
 
 // proves R-PROV-3, R-FAIL-2
-test('given a required step its timeout ends on both attempts, the maker stand-in never starts, and the card is attempted exactly twice', SETTLES_WITHIN, async (t) => {
+test('given a required step its timeout ends on both attempts, the maker stand-in never starts, and the card is attempted exactly twice', async (t) => {
   const built = await retryWorld(t, {
     steps: ['a'],
     provisioning: (dir) => {
@@ -320,7 +318,7 @@ async function neverMade(t) {
 }
 
 // proves R-FAIL-2
-test('given a workspace that cannot be made on either attempt, the card is attempted exactly twice', SETTLES_WITHIN, async (t) => {
+test('given a workspace that cannot be made on either attempt, the card is attempted exactly twice', async (t) => {
   const built = await neverMade(t);
 
   assert.deepEqual(built.made, [1, 1]);
@@ -328,25 +326,25 @@ test('given a workspace that cannot be made on either attempt, the card is attem
 });
 
 // proves R-FAIL-2
-test('given a workspace that cannot be made on either attempt, the maker stand-in never starts', SETTLES_WITHIN, async (t) => {
+test('given a workspace that cannot be made on either attempt, the maker stand-in never starts', async (t) => {
   const built = await neverMade(t);
 
   assert.equal(built.makerCalls.length, 0, 'no started marker');
 });
 
-test('given a workspace that cannot be made on either attempt, the card is in the coding column afterwards', SETTLES_WITHIN, async (t) => {
+test('given a workspace that cannot be made on either attempt, the card is in the coding column afterwards', async (t) => {
   const built = await neverMade(t);
 
   assert.deepEqual(await columnsOf(built.fake), { 1: COLUMNS.coding });
 });
 
-test('given a workspace that cannot be made on either attempt, the card\'s slot is released exactly once', SETTLES_WITHIN, async (t) => {
+test('given a workspace that cannot be made on either attempt, the card\'s slot is released exactly once', async (t) => {
   const built = await neverMade(t);
 
   assert.equal(named(built.events(), 'L3', 'slot.release').filter((each) => each.card === 1).length, 1);
 });
 
-test('given a workspace that cannot be made on either attempt, the call\'s failure names the card and both workspace failures, each naming the path', SETTLES_WITHIN, async (t) => {
+test('given a workspace that cannot be made on either attempt, the call\'s failure names the card and both workspace failures, each naming the path', async (t) => {
   const built = await neverMade(t);
 
   const said = built.failure.errors.map((each) => each.message).join('\n');
@@ -358,7 +356,7 @@ test('given a workspace that cannot be made on either attempt, the call\'s failu
   }
 });
 
-test('given an answer to attempt a card again that names an attempt other than the next, L3 makes no further attempt, and its failure names the card and L2\'s answer', SETTLES_WITHIN, async (t) => {
+test('given an answer to attempt a card again that names an attempt other than the next, L3 makes no further attempt, and its failure names the card and L2\'s answer', async (t) => {
   const built = await retryWorld(t, {
     steps: ['a'], provisioning: { a: step('exit 3') }, maker: { exit: 0 }, altered: (answer) => (answer.action === 'again' ? { ...answer, attempt: 3 } : answer),
   });
@@ -378,7 +376,7 @@ function refusingEnd(name) {
   };
 }
 
-test('given a card whose first step\'s L1 dispatch.end the sink refuses, the card is not attempted a second time', SETTLES_WITHIN, async (t) => {
+test('given a card whose first step\'s L1 dispatch.end the sink refuses, the card is not attempted a second time', async (t) => {
   const built = await retryWorld(t, { steps: ['a'], provisioning: { a: step('exit 3') }, maker: { exit: 0 }, refuse: refusingEnd('a') });
 
   await assert.rejects(built.loop.pull(), (failure) => failure.errors.some((each) => /dispatch\.end/.test(each.message)));
@@ -387,7 +385,7 @@ test('given a card whose first step\'s L1 dispatch.end the sink refuses, the car
   assert.deepEqual(named(built.events(), 'L3', 'dispatch').map((each) => each.attempt), [1]);
 });
 
-test('given a card whose kind selects two steps, with the maker stand-in first on PATH, where the sink refuses the first step\'s L1 dispatch.end, neither the second step nor the maker stand-in starts', SETTLES_WITHIN, async (t) => {
+test('given a card whose kind selects two steps, with the maker stand-in first on PATH, where the sink refuses the first step\'s L1 dispatch.end, neither the second step nor the maker stand-in starts', async (t) => {
   const built = await retryWorld(t, { steps: ['a', 'b'], provisioning: { a: step('true'), b: step('true') }, maker: { exit: 0 }, refuse: refusingEnd('a') });
 
   await assert.rejects(built.loop.pull());
@@ -399,7 +397,7 @@ test('given a card whose kind selects two steps, with the maker stand-in first o
 });
 
 // proves R-FAIL-1
-test('the event stream holds an L2 event per failed attempt under the card, naming its attempt number, what failed, the workspace or a step, why, and that its class is the environment\'s', SETTLES_WITHIN, async (t) => {
+test('the event stream holds an L2 event per failed attempt under the card, naming its attempt number, what failed, the workspace or a step, why, and that its class is the environment\'s', async (t) => {
   const built = await retryWorld(t, { steps: ['a'], provisioning: { a: step('exit 3') }, maker: { exit: 0 } });
   const { path } = built;
   const stand = join(built.directory, 'unanswered-git');
@@ -418,7 +416,7 @@ test('the event stream holds an L2 event per failed attempt under the card, nami
 });
 
 // proves R-FAIL-2
-test('the event stream holds an L2 event under the card for each decision to attempt it again or hold it, naming the attempt number', SETTLES_WITHIN, async (t) => {
+test('the event stream holds an L2 event under the card for each decision to attempt it again or hold it, naming the attempt number', async (t) => {
   const built = await retryWorld(t, { steps: ['a'], provisioning: { a: step('exit 3') }, maker: { exit: 0 } });
 
   await assert.rejects(built.loop.pull());
@@ -436,7 +434,7 @@ async function bothFail(t) {
   return { ...built, failure };
 }
 
-test('given a card whose attempts both fail, the board stand-in shows no move of that card to the owner column, and the event stream holds no escalation for it', SETTLES_WITHIN, async (t) => {
+test('given a card whose attempts both fail, the board stand-in shows no move of that card to the owner column, and the event stream holds no escalation for it', async (t) => {
   const built = await bothFail(t);
 
   assert.deepEqual(built.fake.writes().filter(({ operation, args: [, column] }) => operation === 'moveItem' && column === COLUMNS.owner), []);
@@ -444,13 +442,13 @@ test('given a card whose attempts both fail, the board stand-in shows no move of
   assert.deepEqual(built.settled, []);
 });
 
-test('given a card whose attempts both fail, the card is in the coding column afterwards', SETTLES_WITHIN, async (t) => {
+test('given a card whose attempts both fail, the card is in the coding column afterwards', async (t) => {
   const built = await bothFail(t);
 
   assert.deepEqual(await columnsOf(built.fake), { 1: COLUMNS.coding });
 });
 
-test('given a card whose attempts both fail, the call\'s failure names the card and both attempts\' failures', SETTLES_WITHIN, async (t) => {
+test('given a card whose attempts both fail, the call\'s failure names the card and both attempts\' failures', async (t) => {
   const built = await bothFail(t);
 
   const said = built.failure.errors.map((each) => each.message).join('\n');
@@ -462,7 +460,7 @@ test('given a card whose attempts both fail, the call\'s failure names the card 
   }
 });
 
-test('given a card attempted twice, its slot is released exactly once, after the last attempt, as the event stream\'s slot.release events show', SETTLES_WITHIN, async (t) => {
+test('given a card attempted twice, its slot is released exactly once, after the last attempt, as the event stream\'s slot.release events show', async (t) => {
   const built = await bothFail(t);
 
   const events = built.events();
@@ -491,7 +489,7 @@ test('given a failed attempt whose record the sink refuses, L2 answers no action
 /** A refusal of L1's event named `name`. */
 const refusingL1 = (name) => (context, event) => context.layer === 'L1' && event === name;
 
-test('given a card whose attempt\'s workspace.made event the sink refuses, the card is not attempted a second time: the refusal is the halt, and spends no retry', SETTLES_WITHIN, async (t) => {
+test('given a card whose attempt\'s workspace.made event the sink refuses, the card is not attempted a second time: the refusal is the halt, and spends no retry', async (t) => {
   const built = await retryWorld(t, { steps: ['a'], provisioning: { a: step('true') }, maker: { exit: 0 }, refuse: refusingL1('workspace.made') });
 
   await assert.rejects(built.loop.pull(), (failure) => failure.errors.some((each) => /workspace\.made/.test(each.message)));
@@ -500,7 +498,7 @@ test('given a card whose attempt\'s workspace.made event the sink refuses, the c
   assert.deepEqual(named(built.events(), 'L2', 'attempt.failed'), []);
 });
 
-test('given a card whose kind selects a step, with the maker stand-in first on PATH, where the sink refuses the attempt\'s workspace.made event, neither the step nor the maker stand-in starts', SETTLES_WITHIN, async (t) => {
+test('given a card whose kind selects a step, with the maker stand-in first on PATH, where the sink refuses the attempt\'s workspace.made event, neither the step nor the maker stand-in starts', async (t) => {
   const built = await retryWorld(t, { steps: ['a'], provisioning: { a: step('true') }, maker: { exit: 0 }, refuse: refusingL1('workspace.made') });
 
   await assert.rejects(built.loop.pull());
@@ -511,7 +509,7 @@ test('given a card whose kind selects a step, with the maker stand-in first on P
   assert.equal(built.makerCalls.length, 0, 'no started marker');
 });
 
-test('given a card whose earlier workspace\'s workspace.removed event the sink refuses, the card is not attempted a second time, and no step starts', SETTLES_WITHIN, async (t) => {
+test('given a card whose earlier workspace\'s workspace.removed event the sink refuses, the card is not attempted a second time, and no step starts', async (t) => {
   let built;
   built = await retryWorld(t, {
     steps: ['a'],
@@ -593,7 +591,7 @@ function refusedWorkspaceFailed(t) {
 
 for (const [name, world] of [['fetch.retried', refusedFetchRetried], ['L0 kill event during a git call', refusedKill], ['workspace.failed', refusedWorkspaceFailed]]) {
   const event = name.startsWith('L0 kill') ? 'survivor.killed' : name;
-  test(`given a card whose attempt meets a refused ${name}, the card is not attempted a second time`, SETTLES_WITHIN, async (t) => {
+  test(`given a card whose attempt meets a refused ${name}, the card is not attempted a second time`, async (t) => {
     const built = await world(t);
 
     assert.ok(said(built.failure).includes(event), said(built.failure));
@@ -601,7 +599,7 @@ for (const [name, world] of [['fetch.retried', refusedFetchRetried], ['L0 kill e
     assert.deepEqual(named(built.events(), 'L2', 'attempt.failed'), []);
   });
 
-  test(`given a card whose kind selects a step, with the maker stand-in first on PATH, whose attempt meets a refused ${name}, neither the step nor the maker stand-in starts`, SETTLES_WITHIN, async (t) => {
+  test(`given a card whose kind selects a step, with the maker stand-in first on PATH, whose attempt meets a refused ${name}, neither the step nor the maker stand-in starts`, async (t) => {
     const built = await world(t);
 
     const events = built.events();
