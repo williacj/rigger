@@ -413,3 +413,19 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   `failure` row, `D40`'s note on rule 2 and `D41` rule 8 say the same. #1602's two deferred restart
   cases are unchanged.
 - The PM's rows file, committed verbatim, narrows `R-STATE-54` to match.
+
+## The twenty-sixth round
+
+- Round 25's in-claim redo is reverted, on the coordinator's ruling. Its bound of two timeouts
+  ended claims that were still open, its merge path and a dispatch's start-to-close disagreed with
+  carrying on, and a step redone within the claim left no event and no cause.
+- Round 24's mechanism is back. An interrupted `decide`, write or merge has its one attempt time
+  out, the claim ends with a typed failure, and the engine pulls the card again. The re-pull keeps
+  the merge target's check and `R-SCHED-26`'s re-read, and records the existing `pull` event with
+  the cause `failure`.
+- The restart paragraph now states outcomes only. The engine takes up each claim still open as its
+  claim, and from then on the claim goes on or ends by the ordinary rules, so a restart adds no
+  path of its own. However it goes on or ends, its next step follows the board and does again only
+  what the board still owes. A claim no longer open is worked again under a new claim, subject to
+  `R-WORK-55`. `D41` rule 8 says the same. The activity notes, the Writes overrun, the redo table's
+  `failure` row and `D40`'s note on rule 2 are back to round 24's text.
