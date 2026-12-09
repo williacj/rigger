@@ -247,7 +247,7 @@ workaround.
 |---|---|---|---|
 | **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first | L0 for the repository, the board and the board's owner. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. |
 | **Config pin** | Whether the config in force is the live one or the one at a pinned commit, as the file `rigger.pin.json` beside the config, in the form given below the table (`D38`) | The verbs, for the config they read. The gate script, for the default branch's config, and the `verdict` verb and this repository's `self-hosting` check through it. Every layer reads only the config in force, as the config's entry point hands it on | After v0. Absent by default, so the config is read live |
-| **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, in the form given below the table | L2 for which kind selects a card, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
+| **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, and the card labels that mark hand work, each in the form given below the table | L2 for which kind selects a card, whether a hand label refuses it, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
 | **Roles** | A name, an agent file in the consumer's repository, a provider, a default model tier, the card labels that select another tier, the card labels that select another provider, and the time its dispatch may run | L2 selects the role a card needs and the tier its labels select. L2 selects the provider its labels select. L3 dispatches it. L1 runs it through L0's provider adapter | Yes |
 | **Where provider assets live** | Nothing. A role names its agent file by path, so the directory is whatever the provider reads: Claude Code reads `.claude/` and `.mcp.json`, and a second adapter reads its own. The tools and connectors a dispatched agent may use are among those assets. `init` forks each template where its provider looks for it | L0, through the provider adapter, from the directory the dispatch runs in | Fixed by the provider |
 | | `init` forks a template only where one of these includes it ("The starters `init` writes"): | | |
@@ -355,6 +355,27 @@ reads `epicLabel: 'type:epic',` in the published config shape. Its value is a st
 card label. L2 reads it when it decides which kind selects a card, and `R-SCHED-11` states what
 follows for a card carrying that label. The key is optional. Where it is absent, no label marks an
 epic, and L2 selects every card by the kinds' own labels alone.
+
+The hand-label declaration belongs to Kinds of work too. It is one top-level key beside
+`epicLabel`, written `handLabels: ['hand-work'],`. Its value is a list of strings, each naming
+one card label. The config validator refuses the declarations `R-SCHED-52` to `R-SCHED-55` name.
+The key is optional, and where it is absent no card carries a hand label (`R-SCHED-51`).
+
+L2 reads the key wherever its next action for a card would begin a maker's attempt:
+
+- **In Ready.** L2 answers a refusal naming each hand label the card carries. It answers after
+  Rigger's fixed labels and before it asks which kind selects the card. L3 reports that refusal
+  beside its pull order, as it reports any refusal L2 answers, and neither claims nor moves the
+  card.
+- **Outside Ready.** L2 answers the same refusal in place of a maker's dispatch, in
+  `src/workflow/next-action.mjs` and on the routes in `src/workflow/judges.mjs` that continue a
+  card's work.
+
+A hand label changes no other answer, so L2 dispatches a card's judges and decides its merge as
+for any other card (`R-SCHED-49`). L2 writes nothing to the forge for a hand-label refusal. Rigger
+reads the label, never a card's paths, so `D37`'s note that no engine code reads the paths needing
+the owner's marker still holds. What would reverse this: cards needing hand work dispatched
+because nobody applied the label, often enough that telling them from their paths costs less.
 
 The worktree declaration is one top-level key beside `concurrency`, and it reads `worktrees: {
 root: …, topic: … },` in the published config shape. `root` is a path, and a relative one
@@ -1378,6 +1399,42 @@ The card is then an escalation whose write the forge refused, a case L3 keeps ou
 No code of Rigger's removes the routing comment. A person who deletes it lets the card go to a
 role again.
 
+**An answered escalation.** L2 reads whether the owner has answered a card's escalations, and what
+each answer holds, from the card's issue alone (`R-ESCALATE-30`). It reads them through the read
+side's read of the issue's timeline, and `src/workflow/escalation.mjs` parses that timeline as it
+parses notes. L2 makes the read for a card carrying no escalation label, wherever its next action
+would otherwise be one of these:
+
+- a maker's dispatch;
+- a refusal under `R-WORK-55`;
+- a loop-raised escalation because the card's rounds are spent;
+- a loop-raised escalation for a verdict that the work has a fault that must not merge.
+
+L2 makes it for no other action, so a card's judges, its moves and its merge cost no read.
+
+L2 names each answer by the time the forge gives for the label removal that made it. A maker's
+instruction holds the card's answered escalations (`R-ESCALATE-31`), and L1 delivers it unread. So
+L2 itself records `escalation.answers` under the card, naming the maker's dispatch id and each
+answer by that time, before L3 dispatches the maker. L2 reads whether a maker has been dispatched
+since an answer, and which rounds `R-LOOP-30` counts, from the card's events, which L3 hands it
+unread:
+
+- a maker has been dispatched since an answer where an `escalation.answers` names that answer, and
+  L1's `dispatch.start` names its dispatch id;
+- a round counts where its judges rule after L1's `dispatch.end` of that maker's dispatch, in
+  record order.
+
+L2 compares no time the forge gives with a time the event record holds, because the two come from
+different clocks.
+
+Where the read fails, L2 answers as `R-ESCALATE-33` requires for a card that either holds a
+`review.escalate` among its events, or would otherwise take one of the last three actions above.
+For any other card, it answers as for a card with no answered escalation. A card a person
+labelled, whose events hold no escalation, is the residual. Where its read fails and its next
+action is a maker's dispatch, that maker is given no answer. What would reverse this: a maker in
+the event record dispatched without an answer the card's issue held, often enough to justify a
+read whose failure holds every card.
+
 ## Failure model
 
 Rigger owns every process it starts. Every command Rigger runs, a dispatch or not, runs in a process
@@ -2050,6 +2107,21 @@ the forge held it when L1 made the directory, and the judge's agent CLI runs the
 the head of the card's pull request, and L3 dispatches the card's provisioning steps there.
 A role's escalation directory holds `main`, and the role's agent CLI runs there, as a judge's does.
 It holds `head` only where the card has an open pull request.
+
+L1 removes a judge's leftovers from the judge's directory (`R-WORK-67`). Before the judge's command
+starts, after the card's steps in `head`, L1 lists the entries directly in the directory. The
+listing records the directory's real path, device and inode. Once L0 has settled the judge's
+dispatch, L1 removes each entry the listing did not hold, and follows no symbolic link. It removes
+an entry that is a worktree of the repository through L0's workspace adapter, so the repository's
+record of it goes too. It reaches nothing inside `main` or `head`. L1 removes nothing where the
+directory at its path is no longer the one listed. The operation lives beside L1's
+directory-removal operation in `src/execution/workspace.mjs`. L1 records the dispatch's end after
+it, naming each entry it left and why. L3 hands L2 the dispatch's outcome only after that end, and
+hands the verb the entries left with that outcome. The escalation directory gets no such removal.
+
+What would reverse this: leftovers Rigger cannot show a judge's dispatch made, recurring often
+enough that a person's cleanup costs more than a directory for each dispatch. That would also
+need `R-WORK-47` amended.
 
 Where a process that left its group holds the command's output open once the group is empty, L0 stops
 reading after a bound it sets and records that it did. A dispatch's containment settles once L0
