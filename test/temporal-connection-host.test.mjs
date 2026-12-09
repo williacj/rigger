@@ -378,7 +378,7 @@ test('the run\'s dev server listens on a free loopback port the helper chose, ne
 
 // Host reason: OS behaviour.
 // Rigger decision: none; the helper is test infrastructure, and whether its processes are gone is the operating system's answer.
-test('the teardown\'s check, handed a dev server still running, or files that read another address, records it and fails the run', SETTLES_WITHIN, async () => {
+test('the teardown\'s check, handed a dev server still running, a second server started under the run, or files that read another address, records it and fails the run', SETTLES_WITHIN, async () => {
   assert.ok(Number.isInteger(server.group) && server.group > 1, `the run handed on group ${server.group}`);
   // pgrep and the temporal CLI, independent of the check, show the run's server still running.
   const members = spawnSync('pgrep', ['-g', String(server.group)], { encoding: 'utf8' });
@@ -391,7 +391,7 @@ test('the teardown\'s check, handed a dev server still running, or files that re
     return run;
   };
   const left = handed();
-  await teardownCheck(server, left, [{ file: 'first.test.mjs', address: server.address }, { file: 'second.test.mjs', address: server.address }]);
+  await teardownCheck(server, left, { reads: [{ file: 'first.test.mjs', address: server.address }, { file: 'second.test.mjs', address: server.address }] });
   assert.equal(left.output, [
     `temporal dev server: stopped, but a process in group ${server.group} and a listener on ${server.address} is left`,
     `temporal dev server: 2 test files read the run's ${server.address}: first.test.mjs, second.test.mjs`,
@@ -400,9 +400,16 @@ test('the teardown\'s check, handed a dev server still running, or files that re
   assert.equal(left.exitCode, 1, 'the check left the run passing');
   // A file that read another address fails the run as well, named with the address it read.
   const elsewhere = handed();
-  await teardownCheck(server, elsewhere, [{ file: 'first.test.mjs', address: server.address }, { file: 'second.test.mjs', address: '127.0.0.1:1' }]);
+  await teardownCheck(server, elsewhere, { reads: [{ file: 'first.test.mjs', address: server.address }, { file: 'second.test.mjs', address: '127.0.0.1:1' }] });
   assert.ok(elsewhere.output.includes(`read by second.test.mjs at 127.0.0.1:1, not at the run's ${server.address}`), elsewhere.output);
   assert.equal(elsewhere.exitCode, 1);
+  // A second server started under the run fails it, named, and said to be running where it still
+  // is. Here the check is handed a stopped run server, and the live one as the second.
+  const stopped = { address: '127.0.0.1:1', group: 2 ** 22 + 1 };
+  const second = handed();
+  await teardownCheck(stopped, second, { started: [stopped, { group: server.group, address: server.address }] });
+  assert.ok(second.output.includes(`1 more dev server was started under this run, which has one: ${server.address}, process group ${server.group}, still running`), second.output);
+  assert.equal(second.exitCode, 1);
 });
 
 // Host reason: wiring.
@@ -420,6 +427,23 @@ test('with no temporal on PATH the run\'s own setup, clearing a server and refus
   assert.match(output, /^# fail 1$/m, output);
   assert.match(output, /^# skipped 0$/m, output);
   assert.equal(recorded, undefined, 'the probe reached a server with no temporal on PATH');
+});
+
+// Host reason: wiring.
+// Rigger decision: none; the helper is test infrastructure, and a host test that runs the host tier again is the case it serves.
+test('a run under an enclosing run whose dev server is live takes that server and starts none of its own', SETTLES_WITHIN, () => {
+  const enclosing = runDevServer();
+  const empty = temporaryDirectory('rigger-temporal-no-path-');
+  // No temporal on PATH: a setup that started a server of its own would refuse, and the probe fail.
+  const { output, status, recorded } = probe({
+    PATH: empty,
+    RIGGER_TEMPORAL_DEV_SERVER: enclosing.address,
+    RIGGER_TEMPORAL_DEV_SERVER_GROUP: String(enclosing.group),
+    RIGGER_TEMPORAL_DEV_SERVER_LEDGER: process.env.RIGGER_TEMPORAL_DEV_SERVER_LEDGER,
+  });
+  assert.equal(status, 0, output);
+  assert.ok(!output.includes('temporal dev server: started'), output);
+  assert.deepEqual(recorded, { address: enclosing.address, group: enclosing.group, variable: enclosing.address });
 });
 
 // Host reason: OS behaviour.

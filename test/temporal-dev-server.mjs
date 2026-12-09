@@ -104,6 +104,9 @@ async function startDevServer({ namespaces = [], path = process.env.PATH } = {})
     throw new Error(`the \`temporal\` CLI found at ${temporal} could not be started: ${failure.message}`);
   }
   const group = server.pid;
+  // The run's ledger records every server started under it, nested runs' too, as each starts.
+  const ledger = process.env.RIGGER_TEMPORAL_DEV_SERVER_LEDGER;
+  if (ledger) appendFileSync(ledger, `${JSON.stringify({ group, address })}\n`);
   let stderr = '';
   server.stderr.setEncoding('utf8');
   server.stderr.on('data', (text) => { stderr += text; });
@@ -155,17 +158,26 @@ function record(line, proc = process) {
 
 /**
  * The teardown's check, once it has stopped `server`: records to `proc`'s output whether anything
- * the server ran is left, and which test files read which address, each of `reads` being one
- * file's `{ file, address }`. Where something is left, or a file read another address, it fails the
- * run by setting `proc`'s exit code. A throw from `globalTeardown` would not report it.
+ * the server ran is left, whether any other server was started under the run, and which test files
+ * read which address. `started` holds each server the run's ledger recorded, and `reads` each
+ * file's read, as `{ group, address }` and `{ file, address }`. Where something is left, a second
+ * server was started, or a file read another address, it fails the run by setting `proc`'s exit
+ * code. A throw from `globalTeardown` would not report it.
  */
-export async function teardownCheck(server, proc = process, reads = []) {
+export async function teardownCheck(server, proc = process, { reads = [], started = [] } = {}) {
   const left = await serverLeft(server);
   if (left) {
     record(`stopped, but ${left} is left`, proc);
     proc.exitCode = 1;
   } else {
     record(`stopped at ${server.address}; no process left in group ${server.group}, and nothing listens there`, proc);
+  }
+  const others = started.filter(({ group }) => group !== server.group);
+  if (others.length > 0) {
+    const described = [];
+    for (const other of others) described.push(`${other.address}, process group ${other.group}${(await serverLeft(other)) ? ', still running' : ''}`);
+    record(`${others.length} more dev server${others.length === 1 ? ' was' : 's were'} started under this run, which has one: ${described.join('; ')}`, proc);
+    proc.exitCode = 1;
   }
   const files = [...new Set(reads.map(({ file }) => file))].sort();
   const elsewhere = reads.filter(({ address }) => address !== server.address);
@@ -177,24 +189,43 @@ export async function teardownCheck(server, proc = process, reads = []) {
   }
 }
 
-/** Each test file's read of the run's server, as `fileNamespace` recorded it in `path`. */
+/** The JSON lines in `path`: each test file's read of the run's server, or each server started. */
 function readsIn(path) {
   return readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
 }
 
 /**
+ * Whether the environment hands on a dev server that is running now: an enclosing host run's, in
+ * its own process group, listening at its address. Anything else it hands on is stale.
+ */
+async function enclosingServer(variables) {
+  const address = variables.RIGGER_TEMPORAL_DEV_SERVER;
+  const group = Number(variables.RIGGER_TEMPORAL_DEV_SERVER_GROUP);
+  if (!address || !Number.isInteger(group) || group <= 1 || !variables.RIGGER_TEMPORAL_DEV_SERVER_LEDGER) return false;
+  return (await serverLeft({ address, group })) === `a process in group ${group} and a listener on ${address}`;
+}
+
+/**
  * `node --test`'s global setup, which `test/suite.sh` names for the host tier: one dev server for
  * the whole run, its address and group handed to every test file through the environment, with a
- * file each test file records its read of the server in. A run owns its server: it first clears
- * whatever server, refusal or record an enclosing environment handed it. A start that fails is
+ * ledger of each server started under the run and a file each test file records its read in.
+ *
+ * A host run is one run however it nests: a host test that runs the host tier again, as several do,
+ * runs it under an enclosing run whose server is live, and that inner run takes the enclosing
+ * server, starting none and stopping none. Any other server, refusal or record the environment
+ * hands on is stale, and the run clears it and owns a server of its own. A start that fails is
  * recorded rather than thrown, so that only the tests needing the server fail, each naming why, and
  * none is skipped.
  */
 export async function globalSetup() {
+  if (await enclosingServer(process.env)) return;
   for (const name of Object.keys(process.env)) if (name.startsWith('RIGGER_TEMPORAL_DEV_SERVER')) delete process.env[name];
+  // Files of the run's own, which the teardown removes: each server started, and each file's read.
+  const ledger = join(tmpdir(), `rigger-temporal-servers-${randomUUID()}.jsonl`);
+  process.env.RIGGER_TEMPORAL_DEV_SERVER_LEDGER = ledger;
   try {
     runServer = await startDevServer();
-    // A file of its own, which the teardown removes.
+    runServer.ledger = ledger;
     runServer.reads = join(tmpdir(), `rigger-temporal-reads-${randomUUID()}.jsonl`);
     process.env.RIGGER_TEMPORAL_DEV_SERVER = runServer.address;
     process.env.RIGGER_TEMPORAL_DEV_SERVER_GROUP = String(runServer.group);
@@ -210,14 +241,18 @@ export async function globalSetup() {
 export async function globalTeardown() {
   if (!runServer) return;
   await runServer.stop();
-  let reads = [];
-  try {
-    reads = readsIn(runServer.reads);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  rmSync(runServer.reads, { force: true });
-  await teardownCheck(runServer, process, reads);
+  const [reads, started] = [runServer.reads, runServer.ledger].map((path) => {
+    if (!path) return [];
+    try {
+      return readsIn(path);
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    } finally {
+      rmSync(path, { force: true });
+    }
+  });
+  await teardownCheck(runServer, process, { reads, started });
 }
 
 /**
