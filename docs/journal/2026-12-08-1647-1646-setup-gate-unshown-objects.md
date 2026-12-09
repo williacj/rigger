@@ -50,7 +50,7 @@ an in-scope ruleset holds the name or a rule requiring "rigger/gate", and an in-
 the name. A run that cannot show it wrote one of those refuses, and a run that can show it changes
 it by its identity and writes no second one.
 
-**Precedence.** The `R-GATE-70` table states which row decides where a run meets several:
+**Precedence.** The `R-GATE-70` tables state which row decides where a run meets several:
 
 1. a run `R-GATE-22` covers;
 2. any row writing no setting. The run names what each such row has it name, wherever it could
@@ -59,6 +59,13 @@ it by its identity and writes no second one.
 3. the rest. A non-zero exit wins, and where rows differ over a write, the run makes none. That
    resolves a drifted policy the run can show it wrote in a repository now private. The
    drift row now names a public repository, and the private row says the run changes no policy.
+
+The second table reads each ruleset, branch protection and policy as the run finds it before its
+first write. So a policy the run itself creates, and then cannot keep the fact of, never meets a
+refusal row afterwards. The row for that case decides it, and the run exits non-zero having
+written it (round 2, item 15). The same class holds for any refusal row whose state arises only
+after a first write, such as a read the forge refuses midway: rule 2 then has the run write
+nothing further, name why, and exit non-zero, since writing no setting is no longer possible.
 
 The `R-GATE-73` table gains rule 1, and a sentence putting a row that creates no App over one
 that creates one. `R-GATE-72` now reads off the `R-GATE-70` table: every row there that writes no
@@ -77,7 +84,7 @@ with its row.
 
 | Withdrawn | Replaced by | What changed |
 |---|---|---|
-| `R-GATE-10`, and `### R-GATE-10 — The states setup-gate meets` | `R-GATE-70`, `### R-GATE-70 — The states setup-gate meets` | the row's text is unchanged but its heading. The table gains the "can show" definition, the precedence list, ten in-scope rows and one out-of-scope row. It restricts or rewrites six rows and splits the row for a ruleset or branch protection requiring "rigger/gate" into three |
+| `R-GATE-10`, and `### R-GATE-10 — The states setup-gate meets` | `R-GATE-70`, `### R-GATE-70 — The states setup-gate meets` | the row's text is unchanged but its heading. The section gains the "can show" definition and the precedence list. Its first table rewrites four rows and adds three. A second table, one column to each condition, holds eleven in-scope and two out-of-scope rows for the rulesets, branch protection and policies the run finds. They replace the rows for a ruleset or policy the verb wrote and the row for a ruleset or branch protection requiring "rigger/gate" |
 | `R-GATE-27` | `R-GATE-74` | the count leaves out each object that, at any time since the verb wrote it, held neither its name nor, for a ruleset, a rule requiring "rigger/gate" |
 | `R-GATE-38`, and `### R-GATE-38 — Creating the gate App` | `R-GATE-73`, `### R-GATE-73 — Creating the gate App` | the row's text is unchanged but its heading. The table gains a row for the new refusals, the `R-GATE-22` precedence sentence, and the rule that a row creating no App decides over one creating one |
 | `R-GATE-51` | `R-GATE-72` | it reads its refusals off the `R-GATE-70` table, which adds the `R-GATE-71` rows to the four it named |
@@ -109,53 +116,59 @@ events" has the verb do. The proposal names the change and edits no `ARCHITECTUR
 | the renamed ruleset in the out-of-scope row | `ARCHITECTURE.md:1243-1246` says a ruleset the verb wrote from another checkout, renamed since, "is never duplicated" | narrow that sentence: it holds where the renamed ruleset still requires "rigger/gate". A ruleset renamed and stripped of every such rule may be duplicated, as the out-of-scope row has it |
 | several refusals in one run (precedence rule 2) | each bullet at `ARCHITECTURE.md:1240-1248` has the run name the one object it refuses on | the run names every refusal whose state it could read, so it finishes those reads before it reports |
 | a no-App-id run meeting a row citing `R-GATE-71` | no section places the App-creation flow | when it is placed, the reads, the kept-fact read and the ownership tests come before the browser opens |
-| a creation the forge accepted and the run could not keep | `ARCHITECTURE.md:2537` marks the side's failure `made` and has the verb name the unrecorded event | the verb names the ruleset or policy, says it could not keep that fact and that a later run cannot show it wrote it, and exits non-zero |
+| a creation the forge accepted and the run could not keep | `ARCHITECTURE.md:2537-2538` marks the side's failure `made`, has the verb name the unrecorded event, and says the next run "finds that ruleset or policy by its name alone, and refuses" | replace that sentence with one instruction: the creating run names the ruleset or policy, says it could not keep that fact and that a later run cannot show it wrote it, and exits non-zero; a later run treats that object as one it cannot show it wrote, and does what the `R-GATE-70` second table gives for it. So it refuses on an own ruleset or a public repository's policy, and leaves a private repository's policy unchanged |
+| the second table, read before the first write | the bullets at `ARCHITECTURE.md:1236-1248` fix no order between the ownership tests and the run's writes | the verb makes its ownership tests on what it reads before its first write, so a ruleset or policy the run itself creates is never one it refuses on |
 
 The other new rows agree with the structure: the own-ruleset and public-policy refusals with
 `ARCHITECTURE.md:1240` and `:1243`, and the unreadable-stream refusal with `:1247`.
 
 ## What a test claiming each row asserts
 
-The change card cut from these rows after ratification claims each (`D17` rule 6.1). "Settings
-read back unchanged" means every ruleset, branch protection, event policy and `gate` setting reads
-back as the fixture left it.
+The change card cut from these rows after ratification claims each (`D17` rule 6.1). For each new
+or changed row, the table gives the observable outcome a test claiming it asserts, and one run
+that violates the row and fails that assertion (item 24). "The forge's request log" is the record
+of write requests the forge received during the run, as a test's stand-in for the forge keeps it.
 
-| Row | A test asserts | A run that fails it |
+| Row | The test asserts | A violating run that fails it |
 |---|---|---|
-| `R-GATE-70` | after a run given an App id and key file on an empty repository, each of `R-GATE-11` to `R-GATE-15` and `R-GATE-37` reads back as named, and the exit is 0 | a run that exits 0 leaving `gate` absent |
-| `R-GATE-71` | in each state whose row cites it, settings read back unchanged, the output names the ruleset, policy or unreadable kept facts, and the exit is non-zero | a run that writes `gate` before refusing on a named ruleset; a run that refuses without naming the object |
-| `R-GATE-72` | a no-App-id run in each writes-no-setting state of the `R-GATE-70` table prints no confirmation address, launches no browser and creates no App | a run that prints the confirmation address, then refuses on a named ruleset |
-| `R-GATE-73` | in the runs `R-GATE-66` to `R-GATE-68` cover, the App is created once, after one confirmation | a run that asks twice, or creates before confirmation |
-| `R-GATE-74` | the test records the id of every ruleset and policy the verb creates, from the forge's answers, across a sequence of runs from two checkouts. It renames objects between runs. At the end it counts, by those ids, each object that has held the name, or for a ruleset a rule requiring "rigger/gate", at every read since its creation, and finds at most one of each | checkout A writes ruleset R; R is renamed but keeps its rule; checkout B writes a second ruleset. Both count, so two |
-| `R-GATE-74`, the returning object | A writes policy P; P is renamed; B writes Q; P is renamed back; A runs again. The count by id is one (Q), and A refuses on Q | A adopts P and writes, or the count includes P |
-| `R-GATE-75` | with keeping made to fail after the forge accepts a creation, the output names the object, says it could not keep the fact, says a later run cannot show it wrote it, and the exit is non-zero | a run that exits 0; a run that names the object and exits non-zero but omits either message |
-| table: a setting already holding, can show | a second run in the same checkout writes nothing new and creates no second ruleset or policy | a second run that creates a duplicate |
-| table: a ruleset the run can show it wrote, drifted | the run restores it by its id and creates no second one | a run that refuses on its own ruleset |
-| table: a public repository's policy the run can show it wrote, drifted | the run restores it by its id and creates no second one | a run that creates a second policy |
-| table: own ruleset holding the name, cannot show | refusal per `R-GATE-71`, the ruleset unchanged | a run that adopts the ruleset |
-| table: inherited ruleset holding the name | the settings hold, the inherited ruleset is unchanged, exit 0 | a run that refuses on it |
-| table: own ruleset requiring "rigger/gate", cannot show, active or not, any branch | refusal per `R-GATE-71` | a run that writes its own ruleset beside a disabled one targeting another branch |
-| table: inherited ruleset requiring "rigger/gate", no conflict | the settings hold, exit 0 | a run that refuses |
-| table: classic branch protection requiring "rigger/gate", no conflict | the settings hold, the protection unchanged, exit 0 | a run that refuses, or changes the protection |
-| table: public repository, policy holding the name, cannot show | refusal per `R-GATE-71` | a run that writes a second policy |
-| table: private repository, policy holding the name | no policy written, the policy unchanged, exit 0 where the other settings hold | a run that refuses |
-| table: private repository | no policy is written or changed, including one the run can show it wrote | a run that restores a drifted policy in a private repository |
-| table: renamed object, out of scope | nothing; no test claims an out-of-scope row | — |
-| table: a run that ended partway | a retry in the same checkout restores the settings without a duplicate where the creation was kept. A retry in another checkout refuses on the named ruleset | a retry in another checkout that reactivates the earlier run's ruleset |
-| table: a checkout holding nothing kept | a first run on an empty repository makes the settings hold and exits 0. After deleting the state directory, a run on a repository holding the verb's named ruleset refuses on it | a first run that refuses for want of kept facts; a run after deletion that adopts the named ruleset |
-| table: kept facts existing and unreadable | refusal per `R-GATE-71`, naming what it cannot read | a run that proceeds as if nothing was kept |
-| table: creation accepted, not kept | as `R-GATE-75` | as `R-GATE-75` |
-| table: a run `R-GATE-22` covers, in either table | a descendant run that also meets a conflict says it refuses because it descends from a dispatch, writes nothing and exits non-zero | a descendant run that opens a browser or writes a setting |
+| `R-GATE-70` | after a run given an App id and key file on an empty repository, each setting `R-GATE-11` to `R-GATE-15` and `R-GATE-37` names reads back as named, no other setting changed, and the exit is 0 | a run that also changes the repository's default branch protection |
+| `R-GATE-71` | in a public repository holding a policy with the verb's name that the run cannot show it wrote, the forge's request log holds no write, the output names the policy and says the run cannot show `rigger setup-gate` wrote it, and the exit is non-zero | a run that prints only the policy's name, with no reason, and exits 1 |
+| `R-GATE-72` | a no-App-id run meeting an own ruleset with the verb's name that it cannot show it wrote prints no confirmation request, opens no browser and creates no App | a run that prints a confirmation request without its address, then refuses |
+| `R-GATE-73` | in a run creating an App, the output holds the confirmation request exactly once, and the App is created after the one confirmation | a run that asks twice, receives one confirmation and creates one App |
+| `R-GATE-74` | A writes policy P; P is renamed; B writes Q; P is renamed back; A runs again. At every run's end, counting by the ids the forge answered and leaving out P, at most one policy and one ruleset remain | B writes Q; a later run in B writes a third policy R before Q is removed, so two count at that run's end |
+| `R-GATE-75` | with keeping made to fail after the forge accepts a policy's creation, the output names the policy, says the run could not keep that fact and that a later run cannot show it wrote it, and the exit is non-zero | a run that names the policy and exits 1 without saying it could not keep the fact |
+| precedence rule 1 | a run `R-GATE-22` covers, in a repository also holding a conflict, says it refuses because it descends from a dispatch, and the forge's request log holds no write | a descendant run that writes `gate` before refusing |
+| precedence rule 2 | a run meeting both an own ruleset with the verb's name it cannot show it wrote and classic branch protection pinned to another App names both, with why, and writes nothing | a run that names only the ruleset |
+| precedence rule 2, a refusal after the first write | with the forge refusing a read after `gate` is written, the request log holds no write after that read, the output names the refused read, and the exit is non-zero | a run that goes on to write the ruleset |
+| precedence rule 3 | in a private repository holding a policy the run can show it wrote, drifted, the forge's request log holds no policy write | a run that restores the policy |
+| table one: a setting other than a ruleset or policy already holding what the run makes hold | `GATE_APP_ID` already holding the App id given is not written again | a run that writes `GATE_APP_ID` with the same value |
+| table one: a private repository | no policy is written or changed, and the exit is 0 where the other settings hold | a run that creates a policy in a private repository |
+| table one: a run that ended partway | a retry in another checkout, after the earlier run created its ruleset and kept the fact, refuses on that ruleset | a retry in another checkout that reactivates the earlier run's ruleset |
+| table one: a checkout holding nothing kept, never or lost | a first run on an empty repository makes its settings hold and exits 0 | a first run that refuses for want of kept facts |
+| table one: kept facts existing and unreadable | the forge's request log holds no write, the output names what it cannot read and why, and the exit is non-zero | a run that proceeds as if nothing were kept |
+| table one: creation accepted, not kept | as `R-GATE-75`, and the run's own new policy is not refused on as one it cannot show it wrote | a run that, after its write, refuses on its own policy and says it wrote no setting |
+| table one: a run `R-GATE-22` covers | the forge's request log holds no write, and the output says the run descends from a dispatch | a descendant run that writes `gate` |
+| table two: own ruleset, can show, holding what the run makes hold | the forge's request log holds no ruleset write and the repository holds one ruleset | a run that rewrites the ruleset with the same content |
+| table two: own ruleset, can show, not holding it | the ruleset reads back active, pinned to the App id given, and no second ruleset exists | a run that creates a second ruleset |
+| table two: public policy, can show, holding what the run makes hold | the forge's request log holds no policy write | a run that writes a second policy |
+| table two: public policy, can show, not holding it | the policy reads back as `R-GATE-15` names it, and no second policy exists | a run that creates a second policy |
+| table two: own ruleset holding the name, cannot show | the forge's request log holds no write, the output names the ruleset and why, the exit is non-zero | a run that adopts the ruleset and pins it |
+| table two: own ruleset requiring "rigger/gate", no conflict, cannot show | for a disabled ruleset targeting another branch, the request log holds no write, the output names it and why, the exit is non-zero | a run that writes its own ruleset beside it |
+| table two: inherited ruleset holding the name | the settings hold, the inherited ruleset reads back unchanged, and the exit is 0 | a run that refuses on it |
+| table two: inherited ruleset requiring "rigger/gate", no conflict | the settings hold and the exit is 0 | a run that refuses |
+| table two: classic branch protection requiring "rigger/gate", no conflict | the settings hold, the protection reads back unchanged, and the exit is 0 | a run that changes the protection |
+| table two: public policy holding the name, cannot show | the request log holds no write, the output names the policy and why, the exit is non-zero | a run that writes a second policy |
+| table two: private policy holding the name, cannot show | the policy reads back unchanged, no policy is written, and the exit is 0 where the other settings hold | a run that refuses |
+| table two: the two out-of-scope rows | nothing; no test claims an out-of-scope row | — |
+| `R-GATE-73` table: rule 1 and its descendant row | a descendant no-App-id run prints no confirmation request and creates no App | a descendant run that prints a confirmation request |
 | `R-GATE-73` table: a state citing `R-GATE-71` | as `R-GATE-72` | as `R-GATE-72` |
-| `R-GATE-73` table: refusal over creation | a no-App-id run with `GATE_APP_ID` alone in `gate` and an unshown named public policy creates no App and refuses | a run that creates an App, then refuses |
-| precedence rule 2 | a run meeting both an unshown named ruleset and a conflicting classic protection writes no setting, names both, and exits non-zero | a run that names only one |
-| precedence rule 3 | a run meeting a refused write and an every-setting-absent state writes only what the forge accepts and exits non-zero | a run that exits 0 |
-| `R-GATE-23` | a run with `rigger.config.mjs` absent writes no setting, names the config and why, exits non-zero | a run that writes `gate` first |
+| `R-GATE-73` table: a row creating no App decides | a no-App-id run with `GATE_APP_ID` alone in `gate` and a public policy with the verb's name it cannot show it wrote creates no App and refuses | a run that creates an App, then refuses |
+| `R-GATE-23` | a run with `rigger.config.mjs` absent writes nothing, names the config and why, and exits non-zero | a run that writes `gate` first |
 | `R-GATE-24` | a run whose ruleset write the forge refuses exits non-zero | a run that exits 0 with the ruleset absent |
 | `R-GATE-26` | that run names the ruleset and the forge's reason | a run that exits non-zero naming nothing |
-| `R-GATE-60` | a no-App-id run with both credentials in `gate` opens no browser, reads no key file, leaves `GATE_APP_PRIVATE_KEY` unchanged, and names the App id | a run that asks for confirmation |
+| `R-GATE-60` | a no-App-id run with both credentials in `gate` prints no confirmation request and leaves `GATE_APP_PRIVATE_KEY` unwritten | a run that asks for confirmation |
 | `R-GATE-65` | in a run that creates an App, `GATE_APP_ID` and the ruleset's pin name the created App | a ruleset pinned to another id |
-| `R-GATE-67` | a no-App-id run in a writes-no-setting state of the `R-GATE-70` table asks for no confirmation | a run that asks, then refuses |
+| `R-GATE-67` | a no-App-id run in a writes-no-setting state of the `R-GATE-70` tables prints no confirmation request | a run that asks, then refuses |
 | `R-GATE-69` | after a run that creates the App, the `R-GATE-70` settings hold for that App | a run that creates the App and writes nothing else |
 
 ## Round 1, and the findings not taken
@@ -169,14 +182,29 @@ given here:
   event, stream or record format. The forge cannot say which tool wrote a ruleset or a policy
   (`ARCHITECTURE.md`, "What the owner provisions"). Where it comes to, that is the change that
   reverses the definition, and the row takes a new id then.
-- **State cells combine several conditions (spec-style rule 4).** A dimensions table varies one
-  condition per row against its siblings: own against inherited, public against private, can show
-  against cannot. Splitting a state into lead and continuation rows is the form rule 4 gives
-  requirement rows, and the ratified states tables write combined state cells throughout.
-  `R-GATE-72`, the one requirement row with five conditions, now has one.
+- **State cells combine several conditions (spec-style rule 4).** Round 1 argued the combined
+  cells were the table's form. Round 2 overruled that; see below.
 
 The author revised item 8 after round 1 (1646#7535544319) to cover a checkout whose kept facts
 were lost. The row now covers both.
+
+## Round 2
+
+Round 2's judges (1650#7536083280, 1650#7536073051, 1650#7536076553) ruled items 15, 21, 22
+and 24 unmet, and two found state cells combining conditions. The owner's rulings
+(1650#7537077828) settled item 21 for the definition as written, and the author narrowed item 24
+(1646#7537086047) to one asserted outcome and one failing run per row.
+
+- **Item 15.** The second table reads what the run finds before its first write, so the
+  accepted-but-unkept creation keeps its own outcome.
+- **Item 22.** The hand-off for `ARCHITECTURE.md:2537-2538` is now one instruction, and the cost
+  below agrees with the private-policy row.
+- **Spec-style rule 4.** The rows for rulesets, branch protection and policies moved to a second
+  table with one column to each condition. Precedence rule 2's five reasons are a list. The
+  argument against splitting in round 1 is withdrawn.
+- **Item 24.** The test table gives each new or changed row one asserted outcome and one run that
+  fails it, using the judges' examples: a confirmation asked twice, a refusal without its reason,
+  a write that changes nothing.
 
 ## What it costs
 
@@ -184,7 +212,8 @@ were lost. The row now covers both.
   one has, cannot run `rigger setup-gate` until that ruleset goes. That is the price of never
   duplicating a ruleset the verb wrote from another checkout.
 - A creation the run cannot keep, or a lost state directory, makes every later run refuse on the
-  verb's named objects until the owner removes them.
+  verb's own rulesets and on its named policies in a public repository, until the owner removes
+  them. A named policy in a private repository is left as it is.
 - A renamed object the verb wrote can still sit beside a second one; the proposal says so rather
   than claiming otherwise.
 
