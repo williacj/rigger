@@ -380,3 +380,16 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
 - The inventory names the #1602 cases as v0's settle tests carried over: the `1437 B2` pair,
   `1437 A7`, an on-time readable verdict that start-to-close then ends, a pre-start timeout, a dead
   engine's reaped group, and a refused escalation write that still sets the card aside.
+
+## The twenty-fourth round
+
+- Split at the round cap. Every round on the timed-out judge path found another cell, so its
+  mechanism leaves this proposal for #1602, whose acceptance the PM extends. What stays is one rule,
+  stated once in "Redo on Temporal" and referred to elsewhere: a judge's dispatch the Service ends
+  by either timeout is settled exactly as v0 settles a judge's dispatch, through v0's whole
+  judge-panel path. The Service's timeout type names only the redo cause.
+- The proposal makes no promise beyond v0. The wording that a later invocation retries a refused
+  escalation write is gone. What v0 does when it retries one is a gap that predates this proposal,
+  and the PM files it as its own card, #1663.
+- The inventory names only the test files that carry over with #1602, `test/judge-dispatch.test.mjs`
+  and `test/judge-answer.test.mjs`.

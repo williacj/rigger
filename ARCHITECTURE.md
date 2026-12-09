@@ -745,7 +745,7 @@ Temporal").
 | Class | Activities | Start-to-close | Heartbeat | On a cancel |
 |---|---|---|---|---|
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | 5 min | none | try to cancel |
-| Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and v0's settle of a judge's dispatch the Service ended by a timeout | 15 min | none | try to cancel |
+| Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | 15 min | none | try to cancel |
 | Merge | merge | 5 min | none | try to cancel |
 | Dispatch | `dispatchStep`, `dispatchRole` | the role's or the step's time, plus `EXIT_BOUND` | the heartbeat timeout `decide` read for it | wait for the cancel to complete |
 
@@ -1375,8 +1375,8 @@ to it but `doctor`'s reach of the Service and the exit.
   local does `doctor` also check that the Service's job is loaded, through `src/substrate/launchd.mjs`.
 - **Exit.** `run`'s exit cleanup is unchanged, and so are `EXIT_BOUND` and `ExitTimeOut`. L0 ends
   every group, and no worker drains. Each dispatch in flight then ends by whichever timeout the
-  Service records for it, and takes that timeout's cause. A judge's dispatch is settled first, as v0
-  settles it ("Redo on Temporal").
+  Service records for it, and takes that timeout's cause. A judge's dispatch is settled first, by
+  the rule "Redo on Temporal" states.
 - **Logs.** Its standard output and standard error go under `~/Library/Logs/rigger/`, beside `run`'s.
 
 #### The systemd user unit, on Linux and WSL2, experimentally
@@ -2754,31 +2754,23 @@ redo after any cause below starts from what the board shows (`D1`).
 
 | Cause | What produces it | What follows |
 |---|---|---|
-| `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | A judge's dispatch is first settled as below, and a settle that sets the card aside ends the claim. Otherwise the card workflow's next `decide` answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
-| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | A judge's dispatch so ended is first settled as below, before the claim ends. The engine then pulls the card again, reading the board first, unless the settle set the card aside |
+| `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | A judge's dispatch is first settled as below. Unless that set the card aside, the card workflow's next `decide` then answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
+| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | A judge's dispatch so ended is first settled as below, before the claim ends. Unless that set the card aside, the engine then pulls the card again, reading the board first |
 | `release` | A start's release check terminated the claim's run | The engine pulls the card again |
 | `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group, and the engine pulls the card again from the board |
 
-**A judge's dispatch ended by a timeout.** The timeout type the Service records names only the
-redo cause, `heartbeat` or `failure`. It never decides whether the judge failed. Whether the judge's
-process started, how it exited and whether it ran past its role's time come from L1's own record of
-the dispatch on the host, as in v0.
+**A judge's dispatch ended by a timeout.** A judge's dispatch the Service ends by either timeout is
+settled exactly as v0 settles a judge's dispatch, through v0's whole judge-panel path:
 
-One Writes activity, in the engine's process, settles a judge's dispatch ended by either timeout.
-It runs v0's L2 judge settle and escalation path unchanged, in v0's loop order: `settledJudge`, then
-`remember`, then the escalation's write. It hands the settle L1's record, as v0 does. So each row of
-`R-LOOP-25` is classified exactly as `settledJudge` classifies it in v0.
+- L1 awaits the group's exit after ending it, so the outcome keeps its exit code.
+- A dead engine's group is reaped at a later start, and not settled.
+- A dispatch that never started takes v0's path for an attempt it could not make.
+- `settledJudge` settles each dispatch. Once every judge dispatched has settled, L2 makes its panel
+  decision, then `remember` runs, then the escalation's write, in v0's loop order.
 
-- **What the activity returns.** A typed result from a closed set, such as set aside or pull
-  again, which the data rule admits as an enum. The rendered escalation reason and the dispatch ids
-  stay on the host.
-- **A refused write.** `remember` runs before the escalation's write, as in v0, so a refused write
-  still leaves the card set aside for the invocation. A later invocation retries the write
-  (`R-ESCALATE-9`). The activity reports the refusal in its result, and the claim does not end in a
-  way that pulls the card again.
-- **`judge.failed`'s outcome.** It comes from L1's record. Where L1 observed no exit, because L1
-  ended the group itself, `outcome` carries no exit code, and says whether the dispatch ran past
-  its time as L1's record does.
+The Service's timeout type names only the redo cause. The rendered reason stays on the host, and the
+activity that settles returns only a typed result from a closed set. The mechanism and its proof
+land with #1602.
 
 A dispatch other than a judge's takes its cause's path alone.
 
@@ -2793,10 +2785,10 @@ Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` 
 
 A host asleep past a dispatch's deadline ends that dispatch, and the timeout type the Service
 records for it decides the cause, as "Redo on Temporal" gives (`D40` rule 7): heartbeat is a
-`heartbeat` redo, and start-to-close is a `failure`. A judge's dispatch is settled there first, as
-v0 settles it. The sleep names no cause of its own. In v0 such a dispatch carried on after the wake,
-so either is a change of behaviour. On waking, each such dispatch has L1 end its group first, and
-the time asleep counts toward no cleanup bound ("When a worker loses the Service").
+`heartbeat` redo, and start-to-close is a `failure`. A judge's dispatch is settled first, by the
+rule stated there. The sleep names no cause of its own. In v0 such a dispatch carried on after the
+wake, so either is a change of behaviour. On waking, each such dispatch has L1 end its group first,
+and the time asleep counts toward no cleanup bound ("When a worker loses the Service").
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
 up. No claim can start while the Service is unreachable, so the claims held when the outage began
