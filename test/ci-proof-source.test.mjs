@@ -1027,3 +1027,36 @@ test('a merge group for main with demo planned fails its aggregate on a failed d
   proof.results.demo = 'failure';
   assert.equal(await aggregateOk(facts, proof), false, 'demo failure');
 });
+
+test('the owner\'s ci:full plans the demo for unknown or mixed impact, and not for regular journal-only or package-budget-only changes', async () => {
+  for (const [paths, demo] of [
+    [['unclassified-tool.py'], true],
+    [['src/workflow/action.mjs'], true],
+    [['docs/journal/a.md'], false],
+    [['test/package-budget.test.mjs'], false],
+    [['docs/journal/a.md', 'unclassified-tool.py'], true],
+    [['test/package-budget.test.mjs', 'unclassified-tool.py'], true],
+    [['docs/journal/a.md', 'test/package-budget.test.mjs'], true],
+  ]) for (const status of ['A', 'M']) {
+    const facts = ciFacts(); ownerAdds('ci:full')(facts);
+    facts.changes = paths.map((path) => changed(path, status));
+    assert.deepEqual(await evaluateCiPolicy('policy', facts), { mode: 'BROAD_EXECUTED', demoNeeded: demo, sourceValid: true }, status + ':' + paths.join(','));
+  }
+});
+
+test('a journal entry that is deleted, renamed, retyped, a symlink, a gitlink, executable, nested or hidden is not journal-only, so the owner\'s ci:full plans the demo', async () => {
+  for (const change of [
+    { status: 'D', oldMode: '100644', newMode: '000000' },
+    { status: 'R', oldMode: '100644', newMode: '100644' },
+    { status: 'T', oldMode: '100644', newMode: '120000' },
+    { newMode: '120000' }, { newMode: '160000' }, { newMode: '100755' },
+    { path: 'docs/journal/nested/a.md' }, { path: 'docs/journal/.hidden.md' },
+  ]) {
+    const facts = ciFacts(); ownerAdds('ci:full')(facts); Object.assign(facts.changes[0], change);
+    const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts });
+    assert.deepEqual([output.mode, output.journalOnly, output.demoNeeded], ['BROAD_EXECUTED', false, true], JSON.stringify(change));
+  }
+  const regular = ciFacts(); ownerAdds('ci:full')(regular);
+  const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts: regular });
+  assert.deepEqual([output.mode, output.journalOnly, output.demoNeeded], ['BROAD_EXECUTED', true, false], 'a regular journal addition');
+});

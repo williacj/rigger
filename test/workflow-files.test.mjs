@@ -83,6 +83,9 @@ function ciPolicy(operation, facts, extra = {}) {
 const ownerFull = (facts) => ({ ...facts, action: 'labeled', sender: 'williacj', label: 'ci:full', live: { ...facts.live, labels: ['ci:full'] } });
 
 
+// Host reason: wiring; runs the protected policy literal in a child, in an awaiting-split file (D30 rule 3).
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 routing table: each row plans full_ordinary and full_host as its column gives.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: a journal entry that is deleted, renamed, retyped, a symlink, a gitlink, executable, nested or hidden is not journal-only, so the owner's ci:full plans the demo.
 test('inline CI policy plans an unlabeled complete pull request fast-only, journal or code, into main or another branch, and refuses incomplete facts', () => {
   assert.equal(ciPolicy('policy', ciFacts()).mode, 'FAST_ELIGIBLE');
   const modified = ciFacts(); Object.assign(modified.changes[0], { status: 'M', oldMode: '100644' });
@@ -180,6 +183,9 @@ test('inline CI policy keeps smoke and protected-main regression distinct and ha
   assert.equal(ciPolicy('policy', { ...main, event: 'pull_request_target' }).mode, 'INVALID');
 });
 
+// Host reason: wiring; runs the protected policy literal in a child, in an awaiting-split file (D30 rule 3).
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: the owner's ci:full plans the demo for unknown or mixed impact, and not for regular journal-only or package-budget-only changes.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 routing table: rows E, F, I, K and L verify when the slower tiers they ran failed.
 test('inline CI policy plans demo for unknown full-batch impact while retaining exact known exemptions', () => {
   for (const [paths, expectedDemo] of [
     [['unclassified-tool.py'], true],
