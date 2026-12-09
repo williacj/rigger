@@ -132,7 +132,7 @@ values join it.
 ### How every row was checked against every finding class
 
 Rounds 1 and 2 found four classes. I checked each of the 13 rows, and each new or replaced row,
-against all four.
+against the three this card still holds; the fourth moved to the change card.
 
 1. **One arrangement, two outcomes.** Each row fixes one value in each of five columns, in order:
    the program's real path, the candidate's `package.json`, an `_npx` segment, the target against
@@ -154,9 +154,8 @@ against all four.
    predicate, and each live row is a lead with one condition per continuation, or a single
    two-condition sentence like `R-SCHED-76`. `R-SCHED-105` defines one term, an installed Rigger
    package, and the rule lets a continuation hold one term's parts.
-4. **A witness that survives its row's removal (item 17).** The table under "What a test claiming
-   each new row asserts" pairs each witness with the change that removes the row's condition,
-   and says why the witness then fails.
+The fourth class, a witness that survives its row's removal, moved to the change card with the
+mutation proof (1644#7540114912).
 
 I also paired each row with each state the unit's other rows decide. Not enabled, lingering off, a
 stop timeout below the bound, or the start limit: the row's fault is named beside that one
@@ -165,7 +164,7 @@ stop timeout below the bound, or the start limit: the row's fault is named besid
 names a fault. The program unread, the unit not loaded, or the query failing: the preamble hands
 the line to `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-84` or `R-SCHED-93`, and no row applies.
 
-## What a test claiming each new row asserts
+## An outcome each new or changed row requires
 
 Each row is claimed by the change card cut from it after ratification (`D17` rule 6.1). The
 assertions below drive `doctor`'s check of the unit with the unit's values supplied and the paths
@@ -174,42 +173,39 @@ laid out in a temporary directory.
 "Healthy" means loaded, enabled, lingering on, every value `R-SCHED-73` lists read, the stop
 timeout at the bound and no start-limit failure. A clean unit is healthy, its program lies outside the target, the
 target lies outside any candidate, and any candidate's `package.json` parses to an object, so no row of `doctor`'s check of the unit names a fault for it.
-Where a row expects a pass, or names only one fault, its setup differs from a clean unit only as it
-says, so no other row fails the line. Each row gives one outcome of `rigger doctor`'s
-line that the id's row requires, and one implementation behaviour that violates the row, under which
-that outcome does not appear. Another row may require the same outcome.
+Each row gives one outcome of `rigger doctor`'s line that the id's row requires.
 
-| Id | An outcome the row requires | A violating behaviour, under which that outcome does not appear |
-|---|---|---|
-| `R-SCHED-97` | a healthy unit whose program lies beneath the target, in a git checkout with no candidate above it, gets a failing line naming only that the program and the target share a tree | the forward comparison is skipped, so the line passes |
-| `R-SCHED-98` | a healthy unit in a project's install, with the program outside the target and the target beside the program under the package root, gets a failing line naming only the shared-tree fault, once | the reverse comparison is skipped, so the line passes |
-| `R-SCHED-104` | with the L1 paths and no `rigger.service` loaded, no line for the unit is printed | the shared-tree failing line is printed for a unit that is not loaded |
-| `R-SCHED-105` | a clean unit, except that its candidate has an `_npx` segment and the target lies beside the program inside the candidate, gets a passing line | any candidate counts as an installed package, so the shared-tree fault fails the line |
-| `R-SCHED-106` | a clean unit whose program lies in an installed package, with the target beside the package, gets a passing line | the target's place is ignored, so the shared-tree fault fails the line |
-| `R-SCHED-99` | a clean unit, except that its program path is a dangling link, gets a failing line naming only the program as the unit gives it and why its real path could not be resolved | the failed resolution is ignored, so the line passes |
-| `R-SCHED-107` | with no `rigger.service` loaded and a dangling program path, no line for the unit is printed | the real-path failing line is printed for a unit that is not loaded |
-| `R-SCHED-111` | a clean unit, except that its program cannot be read, gets a line that neither passes nor fails, naming the program as unread | an unread program counts as a failed real-path read, so the line fails |
-| `R-SCHED-108` | a clean unit, except that its program path is a dangling link, gets a failing line naming only the program as the unit gives it and why its real path could not be resolved | the failed resolution is ignored, so the line passes |
-| `R-SCHED-109` | a clean unit, except that its candidate `package.json` is missing, or holds `{`, gets a failing line naming only why it could not be read or parsed | the error is swallowed, so the line passes |
-| `R-SCHED-112` | with no `rigger.service` loaded and a missing candidate `package.json`, no line for the unit is printed | the read-failure line is printed for a unit that is not loaded |
-| `R-SCHED-113` | a clean unit, except that its program cannot be read, gets a line that neither passes nor fails, naming no `package.json` failure | the candidate is sought from an unread program and its failure named, so the line fails |
-| `R-SCHED-114` | a clean unit, except that its program path is a dangling link, gets a failing line naming no `package.json` failure | a candidate is sought above the unresolved path and its missing `package.json` named, so the line names a `package.json` failure |
-| `R-SCHED-120` | a clean unit whose program lies in a git checkout with no candidate above it gets a passing line | a missing candidate counts as an unreadable `package.json`, so the line fails |
-| `R-SCHED-115` | a clean unit, except that its candidate `package.json` holds `{`, gets a failing line naming only why it could not be parsed | the parse error is swallowed, so the line passes |
-| `R-SCHED-110` | a clean unit, except that its candidate `package.json` holds `null`, gets a failing line naming only why the package's name could not be read | `null` is treated as no package, so the line passes |
-| `R-SCHED-116` | with no `rigger.service` loaded and a candidate `package.json` holding `null`, no line for the unit is printed | the name-failure line is printed for a unit that is not loaded |
-| `R-SCHED-117` | a clean unit, except that its program cannot be read, gets a line that neither passes nor fails, naming no name failure | the candidate is sought from an unread program and its name failure named, so the line fails |
-| `R-SCHED-118` | a clean unit, except that its program path is a dangling link, gets a failing line naming no name failure | a candidate is sought above the unresolved path and a name failure named, so the line names a name failure |
-| `R-SCHED-121` | a clean unit whose program lies in a git checkout with no candidate above it gets a passing line | a missing candidate counts as a `null` manifest, so the line fails |
-| `R-SCHED-119` | a clean unit, except that its candidate `package.json` holds `[]`, gets a passing line | every non-object manifest is treated as `null`, so the line fails |
-| `R-SCHED-100` | a healthy unit in L1 gets a line that does not pass | the old pass condition is kept, without `R-SCHED-97` to `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110`, so the line passes |
-| `R-SCHED-101` | a unit with its stop timeout unread, in L1, gets a failing line | the old condition is kept, without the new faults, so the line neither passes nor fails |
-| `R-SCHED-102` | a clean unit, except that it is not enabled and its target lies beside the program inside its installed package, gets a failing line naming both faults, the shared-tree one once | the new faults are left out of the count, so the line names one fault |
-| `R-SCHED-103` | a clean unit, except that its stop timeout is unread and its candidate `package.json` is missing, gets a failing line naming both | the old condition is kept, without `R-SCHED-109`'s fault, so the line neither passes nor fails |
+| Id | An outcome the row requires |
+|---|---|
+| `R-SCHED-97` | a healthy unit whose program lies beneath the target, in a git checkout with no candidate above it, gets a failing line naming only that the program and the target share a tree |
+| `R-SCHED-98` | a healthy unit in a project's install, with the program outside the target and the target beside the program under the package root, gets a failing line naming only the shared-tree fault, once |
+| `R-SCHED-104` | with the L1 paths and no `rigger.service` loaded, no line for the unit is printed |
+| `R-SCHED-105` | a clean unit, except that its candidate has an `_npx` segment and the target lies beside the program inside the candidate, gets a passing line |
+| `R-SCHED-106` | a clean unit whose program lies in an installed package, with the target beside the package, gets a passing line |
+| `R-SCHED-99` | a clean unit, except that its program path is a dangling link, gets a failing line naming only the program as the unit gives it and why its real path could not be resolved |
+| `R-SCHED-107` | with no `rigger.service` loaded and a dangling program path, no line for the unit is printed |
+| `R-SCHED-111` | a clean unit, except that its program cannot be read, gets a line that neither passes nor fails, naming the program as unread |
+| `R-SCHED-108` | a clean unit, except that its program path is a dangling link, gets a failing line naming only the program as the unit gives it and why its real path could not be resolved |
+| `R-SCHED-109` | a clean unit, except that its candidate `package.json` is missing, or holds `{`, gets a failing line naming only why it could not be read or parsed |
+| `R-SCHED-112` | with no `rigger.service` loaded and a missing candidate `package.json`, no line for the unit is printed |
+| `R-SCHED-113` | a clean unit, except that its program cannot be read, gets a line that neither passes nor fails, naming no `package.json` failure |
+| `R-SCHED-114` | a clean unit, except that its program path is a dangling link, gets a failing line naming no `package.json` failure |
+| `R-SCHED-120` | a clean unit whose program lies in a git checkout with no candidate above it gets a passing line |
+| `R-SCHED-115` | a clean unit, except that its candidate `package.json` holds `{`, gets a failing line naming only why it could not be parsed |
+| `R-SCHED-110` | a clean unit, except that its candidate `package.json` holds `null`, gets a failing line naming only why the package's name could not be read |
+| `R-SCHED-116` | with no `rigger.service` loaded and a candidate `package.json` holding `null`, no line for the unit is printed |
+| `R-SCHED-117` | a clean unit, except that its program cannot be read, gets a line that neither passes nor fails, naming no name failure |
+| `R-SCHED-118` | a clean unit, except that its program path is a dangling link, gets a failing line naming no name failure |
+| `R-SCHED-121` | a clean unit whose program lies in a git checkout with no candidate above it gets a passing line |
+| `R-SCHED-119` | a clean unit, except that its candidate `package.json` holds `[]`, gets a passing line |
+| `R-SCHED-100` | a healthy unit in L1 gets a line that does not pass |
+| `R-SCHED-101` | a unit with its stop timeout unread, in L1, gets a failing line |
+| `R-SCHED-102` | a clean unit, except that it is not enabled and its target lies beside the program inside its installed package, gets a failing line naming both faults, the shared-tree one once |
+| `R-SCHED-103` | a clean unit, except that its stop timeout is unread and its candidate `package.json` is missing, gets a failing line naming both |
 
-I checked each row by its third column: under that behaviour, the outcome in the second column does
-not appear. This is a reading of the rows, not a run; the change card's tests
-make it a run.
+The change card cut from this one proves each id with a test claiming it that goes red under a named
+mutation of the implementation removing the behaviour that row requires, as #1644's "Claims" line
+requires.
 
 ## `ARCHITECTURE.md`, and #1648
 
@@ -263,7 +259,7 @@ All three judges ruled the head `98cbd243` needs revision (1651#7535886301, 1651
 - **Item 3, one class.** B1 with a disabled unit, a project under an `_npx` segment, and a target
   at the package root each matched two rows with different outcomes. The table is rebuilt so its
   rows partition, and checked as "How every pair of rows was checked" says.
-- **Item 19.** The journal now links the structure card.
+- **Item 18** (item 19 before the split). The journal now links the structure card.
 - **Rule 4.** `R-SCHED-98` and `R-SCHED-99` each packed several conditions into one sentence. Each is
   now a lead with continuation rows, `R-SCHED-104` to `R-SCHED-108`.
 - **The dangling program's earlier outcome.** "What it costs" said no row decided it; `R-SCHED-72`
@@ -284,7 +280,15 @@ The judges ruled the head `3649d4ac` needs revision (1651#7537291393, 1651#75372
   It now names only the program's real path and the manifest.
 - **Item 17.** The `R-SCHED-108` witness exercised U2 and survived the row's removal. Every witness
   now names the change that removes its row's condition, and why the witness then fails.
-- **Item 18.** The inventory for #1648 now names `ARCHITECTURE.md`'s passing row.
+- **Item 17** (item 18 before the split). The inventory for #1648 now names `ARCHITECTURE.md`'s passing row.
 - **Rule 4.** The table's arrangement cells held several predicates. Each is now its own column.
   `R-SCHED-108` held two alternatives; the manifest's failures are now `R-SCHED-109` and
   `R-SCHED-110`.
+
+## The split after round 3
+
+After round 3 the card's author split the test-plan bar out of this card (1644#7540114912). Items 17
+and 18 became one item: the journal gives each added or changed id one outcome of `rigger doctor`'s
+line that its row requires. The mutation proof, a test per id that goes red under a named mutation,
+moved to the change card through #1644's "Claims" line. The witness table here keeps its outcomes
+and drops the violating-behaviour column, and the old item 18 is now item 17.
