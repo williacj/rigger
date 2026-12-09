@@ -20,9 +20,13 @@ request and that pull request merges (`docs/spec/requirements.md`, preamble).
 | `R-SCHED-104` | `R-SCHED-98`'s continuation: the unit is loaded | — |
 | `R-SCHED-105` | `R-SCHED-98`'s continuation: the program lies inside an installed Rigger package, which it defines by path segments and `package.json` | — |
 | `R-SCHED-106` | `R-SCHED-98`'s continuation: the target is that package's root, or lies beneath it | — |
-| `R-SCHED-99` | lead: where `R-SCHED-107` and `R-SCHED-108` hold, the line fails, naming why each value could not be read or parsed | — |
+| `R-SCHED-99` | lead: where `R-SCHED-107` and `R-SCHED-108` hold, the line fails, naming the program as the unit gives it and why its real path could not be resolved | — |
 | `R-SCHED-107` | `R-SCHED-99`'s continuation: the unit's program is read | — |
-| `R-SCHED-108` | `R-SCHED-99`'s continuation: the program's real path, or the candidate's `package.json`, cannot be read or parsed | — |
+| `R-SCHED-108` | with a healthy unit, a dangling program path fails the line; a resolvable program, in an installed package with the target outside it, gets a passing line | the condition dropped, so `R-SCHED-99` fails every read program; or the resolution error suppressed | the passing case fails; or the dangling case passes |
+| `R-SCHED-109` | with a healthy unit and the target outside the candidate, a missing candidate `package.json` fails the line, and one holding `{` fails it naming the parse error | each error suppressed, so the candidate reads as no package | both cases pass |
+| `R-SCHED-110` | with a healthy unit and the target outside the candidate, a candidate `package.json` holding `null` fails the line, naming why the package's name could not be read. One holding `[]` passes it | the fault suppressed, so `null` reads as no package; or the condition widened to every non-object | the `null` case passes; or the `[]` case fails |
+| `R-SCHED-109` | the candidate's `package.json` cannot be read or parsed: the line fails, naming why | — |
+| `R-SCHED-110` | the candidate's `package.json` parses to `null`: the line fails, naming why the package's name could not be read | — |
 | `R-SCHED-100` | `R-SCHED-72`'s continuation: no other row names a fault, the new rows included | `R-SCHED-86` |
 | `R-SCHED-101` | `R-SCHED-81`'s continuation: no read value shows a fault, the new rows' included | `R-SCHED-89` |
 | `R-SCHED-102` | two or more faults fail the line, which names each, the new rows' faults included | `R-SCHED-82` |
@@ -55,7 +59,7 @@ The test is whether the edit changes what must be true of Rigger, read across th
 | Id | Kept or withdrawn | Why |
 |---|---|---|
 | `R-SCHED-72` | kept | its own text is unchanged; the conditions it leads are separate rows, and the one that changes, `R-SCHED-86`, takes the new id |
-| `R-SCHED-73` | kept | its list of values is untouched. The real paths and `package.json` `R-SCHED-99` reads are not in it, so a failed read of one fails the line rather than leaving it neither passing nor failing |
+| `R-SCHED-73` | kept | its list of values is untouched. The program's real path and the candidate's `package.json` are not in it. A failed resolution of the first fails the line under `R-SCHED-99`, and a failed read, parse or `name` of the second under `R-SCHED-109` or `R-SCHED-110`, rather than leaving the line neither passing nor failing. The target's path is no such read: `R-SCHED-98` compares it as resolved as far as it exists, and an unresolved part adds no fault |
 | `R-SCHED-74` | kept | unchanged condition |
 | `R-SCHED-75` | kept | unchanged condition |
 | `R-SCHED-76` | kept | unchanged fault |
@@ -87,57 +91,70 @@ live row, and no line of `ARCHITECTURE.md`, cites any withdrawn id (`git grep` a
 
 ## How the rows read across the document, case by case
 
-Rows below are numbered in the order `### R-SCHED-98` gives them. The card's table, as its author
-revised it in round 1 (1644#7535911636 and 1644#7535922376), maps to them so:
+Rows below are numbered in the order `### R-SCHED-98` gives them, 1 to 13. The card's table, as
+its author revised it in rounds 1 and 3 (1644#7535911636, 1644#7535922376 and 1644#7537967113),
+maps to them so:
 
 | Card case | Row of `### R-SCHED-98` | Outcome there |
 |---|---|---|
-| L1, L2, L3 | 7, whose instances name the three layouts; 6 or 8 where the target is the root or contains the program | holds |
-| L4 | 5 | no fault |
-| L5 | 4 | no fault |
+| L1, L2, L3 | 10, or 9 or 11 where the target is the root or contains the program; the instances name the three layouts | holds |
+| L4 | 8 | no fault |
+| L5 | 7 | no fault |
+| M1 | 6 | no fault |
+| M2 | 5 | no fault |
+| M3 | 4 | `R-SCHED-110` fails the line, naming why the package's name could not be read |
 | L6 | 2 | no fault |
-| N1 | 11: the candidate is the nearest directory, so a farther one changes nothing | as the nearer one gives |
-| S1, S2 | 7's instances; under real paths they fall in 6, 7 or 8 as the paths lie | holds |
-| S3 | 2's instances | no fault |
-| E1 | 6 | holds, and `R-SCHED-97`'s fault is the same one, named once |
-| E2 | 9: the target strictly contains the root | no fault; `R-SCHED-97`'s holds |
-| U1 | 1 | `R-SCHED-99` fails the line, naming the program's real path and why |
-| U2 | 12, with `R-SCHED-98`'s sentence on the target's path | no fault of its own; rows 6 to 10 decide for the path resolved as far as it exists |
-| U3 | 3 | `R-SCHED-99` fails the line, naming why it could not be read or parsed |
-| B1 | 8 | holds; the shared-tree fault is named once, beside any other fault |
+| N1 | the preamble: only the candidate, the nearest directory, decides, and a farther one is never consulted | as rows 3 to 13 give for the nearer one |
+| S1, S2 | the instances: they take the rows for their real paths, 9 to 11 | holds |
+| S3 | 2, or 3 to 8 where a directory above the interpreter has the three segments | no fault |
+| E1 | 9 | holds, and `R-SCHED-97`'s fault is the same one, named once |
+| E2 | 12: the target strictly contains the root | no fault; `R-SCHED-97`'s holds |
+| U1 | 1 | `R-SCHED-99` fails the line, naming the program as the unit gives it and why its real path could not be resolved |
+| U2 | the preamble: the rows read the target's path resolved as far as it exists | no fault of its own |
+| U3 | 3 | `R-SCHED-109` fails the line, naming why it could not be read or parsed |
+| B1 | 11, or 9 where the target is the root | holds; the shared-tree fault is named once, beside any other fault |
 
-In every case the table gives as holding or failing, a fault of `R-SCHED-97`, `R-SCHED-98` or
-`R-SCHED-99` holds. `R-SCHED-100` then keeps `R-SCHED-72` from passing the line, and `R-SCHED-101`
-keeps `R-SCHED-81` from having it neither pass nor fail. The line fails under that row, or under
-`R-SCHED-102` or `R-SCHED-83` where other faults or unread values join it.
+In every case the table gives as holding or failing, a fault of `R-SCHED-97`, `R-SCHED-98`,
+`R-SCHED-99`, `R-SCHED-109` or `R-SCHED-110` holds. `R-SCHED-100` then keeps `R-SCHED-72` from
+passing the line, and `R-SCHED-101` keeps `R-SCHED-81` from having it neither pass nor fail. The
+line fails under that row, or under `R-SCHED-102` or `R-SCHED-83` where other faults or unread
+values join it.
 
-### How every pair of rows was checked
+### How every row was checked against every finding class
 
-Round 1 found three instances of one class: a single arrangement matching two rows of the table
-with different outcomes. The rebuilt table is checked against that class in three steps.
+Rounds 1 and 2 found four classes. I checked each of the 13 rows, and each new or replaced row,
+against all four.
 
-1. **Rows 1 to 10 partition the arrangements.** Each row fixes one value of each dimension in turn:
-   whether the program's real path resolves (row 1 against the rest); the candidate's state, as
-   none, an unreadable `package.json`, another name, an `_npx` segment, or an installed package
-   (rows 2 to 5 against 6 to 10); and the target's place against the package root. That place is
-   equal (row 6), strictly beneath (rows 7 and 8), strictly containing (row 9), or none of these
-   (row 10), and
-   strictly beneath splits on whether the program lies inside the target (7 against 8). Two rows
-   differ in at least one fixed value, so no arrangement matches two of them. Every row states its
-   full condition and none inherits from another, which is how the earlier `_npx` overlap arose.
-2. **Rows 11 and 12 give no outcome of their own.** Each says which of rows 1 to 10 decides, so it
-   cannot disagree with one. The instances column names examples of a row's own condition, never
-   a further condition.
-3. **Each outcome speaks only of `R-SCHED-98`'s and `R-SCHED-99`'s faults.** The table's preamble
-   says a fault another row names is named beside it, under `R-SCHED-102`. So a unit state that
-   adds a fault cannot contradict a cell. I paired each row with each state the unit's other rows
-   decide:
-   - not enabled, lingering off, a stop timeout below the bound, or failed at the start limit: the
-     cell's fault, where it holds, is named beside that one (`R-SCHED-102`);
-   - a value `R-SCHED-73` lists unread, the program aside: `R-SCHED-103` has `R-SCHED-83` name
-     both, or `R-SCHED-101` leaves `R-SCHED-81` the line where the cell names no fault;
-   - the program unread, the unit not loaded, or the query failing: the preamble hands the line to
-     `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-84` or `R-SCHED-93`, and no cell applies.
+1. **One arrangement, two outcomes.** Each row fixes one value in each of five columns, in order:
+   the program's real path, the candidate's `package.json`, an `_npx` segment, the target against
+   the candidate, and the program against the target. The `package.json` column's seven values
+   exclude one another: no candidate, unreadable or unparsable, `null`, another JSON type, an
+   object with no string `name`, a string `name` other than Rigger's, and Rigger's exact name.
+   The target column's four values do too: equal, strictly beneath, strictly containing, or none
+   of these. "Any" marks a column the outcome does not depend on, and "—" one not reached. Any two
+   rows differ in a column both fix, so no arrangement meets two. The preamble's sentences on the
+   candidate and the target's path say which row decides, and give no outcome of their own. The
+   instances add no condition.
+2. **An arrangement with no row.** Each column's values cover every state: a path resolves or not,
+   a `package.json` that is read and parsed yields one of the six JSON results the column lists,
+   and two directories either are equal, nest one way, nest the other, or do neither. A program
+   inside the target forces the target to be the root or to contain it, or to lie strictly beneath
+   it; rows 9 and 12 say so, and row 13 says the program is never inside. The nameless manifest
+   of round 2 now has rows 5 and 6.
+3. **Several conditions in one cell or sentence (spec-style rule 4).** Each column holds one
+   predicate, and each live row is a lead with one condition per continuation, or a single
+   two-condition sentence like `R-SCHED-76`. `R-SCHED-105` defines one term, an installed Rigger
+   package, and the rule lets a continuation hold one term's parts.
+4. **A witness that survives its row's removal (item 17).** The table under "What a test claiming
+   each new row asserts" pairs each witness with the change that removes the row's condition,
+   and says why the witness then fails.
+
+I also paired each row with each state the unit's other rows decide. Not enabled, lingering off, a
+stop timeout below the bound, or the start limit: the row's fault is named beside that one
+(`R-SCHED-102`). A value `R-SCHED-73` lists unread, the program aside: `R-SCHED-103` has
+`R-SCHED-83` name both, or `R-SCHED-101` leaves `R-SCHED-81` the line where no row of the table
+names a fault. The program unread, the unit not loaded, or the query failing: the preamble hands
+the line to `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-84` or `R-SCHED-93`, and no row applies.
 
 ## What a test claiming each new row asserts
 
@@ -145,33 +162,46 @@ Each row is claimed by the change card cut from it after ratification (`D17` rul
 assertions below drive `doctor`'s check of the unit with the unit's values supplied and the paths
 laid out in a temporary directory.
 
-| Id | What the test asserts | A run that fails it |
-|---|---|---|
-| `R-SCHED-97` | with the program's path beneath the target, the line fails and names that the program and the target share a tree | the line passes, or fails naming another fault only |
-| `R-SCHED-98` | for each row of `### R-SCHED-98`, the line's outcome is the one the row gives; where the program lies inside the target too, the shared-tree fault appears once | the target beside the program in a project's install, and the line passes; or B1 naming the fault twice; or B1 with a disabled unit naming only one fault |
-| `R-SCHED-104` | with no unit loaded, no line is printed, whatever the paths | a line naming the shared-tree fault for an unloaded unit |
-| `R-SCHED-105` | with the target in the candidate, the fault holds only where its `package.json` names Rigger and no segment of its path is `_npx`, and only the nearest candidate counts | the fault named for an `_npx` path, another name, or an outer package behind a nearer non-Rigger candidate |
-| `R-SCHED-106` | the fault holds for a target at the root or beneath it, and not for one strictly containing the root or beside it | the fault named for a target beside the package, or absent at the root |
-| `R-SCHED-99` | with the program's real path, or the candidate's `package.json`, made unreadable or unparsable in turn, the line fails and names why | the line neither passes nor fails, or passes, or names no reason |
-| `R-SCHED-107` | with the program itself unread, no `R-SCHED-99` fault is named; `R-SCHED-81` or `R-SCHED-83` decides | the line names a real-path fault for a program it never read |
-| `R-SCHED-108` | with the target's path missing a directory, the line names no read fault for it | the line fails naming the target's path as unread |
-| `R-SCHED-100` | with every other fault absent and only `R-SCHED-98`'s or `R-SCHED-99`'s holding, the line does not pass | the line passes in L1 |
-| `R-SCHED-101` | with a value `R-SCHED-73` lists unread and `R-SCHED-98`'s fault holding, the line fails rather than neither passing nor failing | the line neither passes nor fails in that case |
-| `R-SCHED-102` | with `R-SCHED-98`'s fault and the unit not enabled, the line fails and names both | the line names only one of them |
-| `R-SCHED-103` | with a value `R-SCHED-73` lists unread and `R-SCHED-99`'s fault holding, the line fails and names both | the line neither passes nor fails, or omits either |
+Each witness is chosen so that deleting its row's condition, or suppressing the fault the row names,
+turns it red. "Healthy" means loaded, enabled, lingering on, every value `R-SCHED-73` lists read, the
+stop timeout at the bound and no start-limit failure. "Removing the condition" is the run in the
+third column, and the fourth says why the witness then fails.
+
+| Id | What the test asserts | A run that fails it | Why that run fails the witness |
+|---|---|---|---|
+| `R-SCHED-97` | a healthy unit whose program lies beneath the target, in no installed package, gets a failing line naming that the program and the target share a tree | the forward comparison dropped | the line passes |
+| `R-SCHED-98` | a healthy unit in a project's install, with the target beside the program under the package root, gets a failing line naming the shared-tree fault once. With the target's last directory missing, the same outcome holds and no read fault is named | the reverse comparison dropped; or the missing directory read as a fault | the line passes; or it names a read fault |
+| `R-SCHED-104` | with the same paths and no unit loaded, no line is printed | the loaded condition dropped, so the fault is reported for an unloaded unit | a line is printed |
+| `R-SCHED-105` | with a healthy unit and the target beside the program, the fault holds for an installed package and not where the nearest candidate has an `_npx` segment, names another package, or has a nearer non-Rigger candidate inside an outer Rigger one | the package condition dropped, so any candidate counts | the fault is named in the three negative arrangements |
+| `R-SCHED-106` | with a healthy unit in an installed package, the fault holds for a target at the root, and not for a target beside the package | the target condition dropped | the fault is named for the target beside the package |
+| `R-SCHED-99` | a healthy unit whose program path is a dangling link outside any target gets a failing line naming the program as the unit gives it and why its real path could not be resolved | the resolution fault suppressed | the line passes |
+| `R-SCHED-107` | a unit whose program cannot be read, its other values healthy, gets a line that neither passes nor fails, under `R-SCHED-81`, naming the program as unread and no real-path fault | the program-read condition dropped, so an unread program counts as a failed real-path read | the line fails |
+| `R-SCHED-108` | with a healthy unit: a dangling program path fails the line; a missing candidate `package.json` fails it; a candidate `package.json` holding `{` fails it, naming the parse error. A resolvable program with a readable Rigger `package.json`, and the target outside the package, gets a passing line | the condition dropped, so `R-SCHED-99` fails every read program; or each read error suppressed | the passing case fails; or the three failing cases pass |
+| `R-SCHED-100` | a healthy unit in L1 does not pass, and nor does a healthy unit in U1 | the old pass condition kept, without `R-SCHED-97` to `R-SCHED-99` | the line passes in both |
+| `R-SCHED-101` | a unit with its stop timeout unread and the L1 arrangement gets a failing line, not one that neither passes nor fails | the old condition kept, without the new faults | the line neither passes nor fails |
+| `R-SCHED-102` | a unit not enabled, in the L1 arrangement, gets a failing line naming both faults, the shared-tree one once | the new faults left out of the count | the line names one fault |
+| `R-SCHED-103` | a unit with its stop timeout unread and a missing candidate `package.json` gets a failing line naming both | the old condition kept, without `R-SCHED-109`'s fault | the line neither passes nor fails |
+
+I checked each row by its third column: with that change made, the witness's asserted outcome no
+longer follows from the register. This is a reading of the rows, not a run; the change card's tests
+make it a run.
 
 ## `ARCHITECTURE.md`, and #1648
 
 [#1648](https://github.com/williacj/rigger/issues/1648) carries the delta to `ARCHITECTURE.md`; this card edits no line of it. The sentences narrower
-than the new rows are both in "The systemd user unit, on Linux and WSL2, experimentally", in the
+than the new rows are all in "The systemd user unit, on Linux and WSL2, experimentally", in the
 table under "`doctor`'s check":
 
 - The host-state row "the unit's program inside the target (`R-SAFE-5`)" names only forward
   containment. It leaves out the target inside the installed package holding the program
   (`R-SCHED-98`), and the reads `R-SCHED-99` makes fail.
+- The passing row, "Linux or WSL2, where all of these hold", with its condition "no row below names
+  a fault". No row below it names reverse containment or a failed read, so it passes a healthy unit
+  in L1, U1, U3 and M3. `R-SCHED-98`, `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` fail each,
+  through `R-SCHED-100`.
 - The host-state row "the unit or lingering unreadable, for another reason", which neither passes
   nor fails, can be read to cover the program's real path or the candidate's `package.json`.
-  `R-SCHED-99` has a failed read of either fail the line.
+  `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` have a failure of either fail the line.
 
 ## Out of scope
 
@@ -195,7 +225,7 @@ now fails, naming the program's real path and why.
 1. **Non-blocking, for the owner.** A program outside an installed package can share a tree with the
    target. Where the program lies in an npx cache or a git checkout, and the target lies inside that
    tree without containing the program, neither `R-SCHED-97` nor `R-SCHED-98` names a fault. The
-   line then passes although `R-SAFE-5` forbids the arrangement. Rows 2 and 5 of `### R-SCHED-98`
+   line then passes although `R-SAFE-5` forbids the arrangement. Rows 2 and 8 of `### R-SCHED-98`
    give it no fault. The launchd check fails it only through its layout fault, which the ruling left out.
    Covering it takes a ruling of the owner's.
 
@@ -215,3 +245,20 @@ All three judges ruled the head `98cbd243` needs revision (1651#7535886301, 1651
 - **The card's revised table.** U2 now adds no fault: the target compares as its path resolved as
   far as it exists. U3 names why the manifest could not be read or parsed. E2 is a strict
   containment. The rows follow each.
+
+## Round 2, and the narrow round 3
+
+The judges ruled the head `3649d4ac` needs revision (1651#7537291393, 1651#7537281067,
+1651#7537273253). The owner narrowed round 3 to these, and made it the last (1651#7537946689).
+
+- **Item 3.** A parsed `package.json` with no string `name` reached no row. The author added M1 to
+  M3 and revised L5, N1 and U1; rows 4 to 7 and `R-SCHED-110` carry them, and `R-SCHED-99` names the
+  program as the unit gives it.
+- **Item 16.** The reason for keeping `R-SCHED-73` treated an unresolved target as a failed read.
+  It now names only the program's real path and the manifest.
+- **Item 17.** The `R-SCHED-108` witness exercised U2 and survived the row's removal. Every witness
+  now names the change that removes its row's condition, and why the witness then fails.
+- **Item 18.** The inventory for #1648 now names `ARCHITECTURE.md`'s passing row.
+- **Rule 4.** The table's arrangement cells held several predicates. Each is now its own column.
+  `R-SCHED-108` held two alternatives; the manifest's failures are now `R-SCHED-109` and
+  `R-SCHED-110`.

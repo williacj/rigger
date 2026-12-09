@@ -140,6 +140,8 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-99 | **gap** |
 | R-SCHED-107 | **gap** |
 | R-SCHED-108 | **gap** |
+| R-SCHED-109 | **gap** |
+| R-SCHED-110 | **gap** |
 | R-SCHED-79 | **gap** |
 | R-SCHED-80 | **gap** |
 | R-SCHED-81 | **gap** |
