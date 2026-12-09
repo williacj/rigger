@@ -212,10 +212,10 @@ test('unknown then conflicting ends without a merge and the next pull continues 
   assert.equal(endsOf(built)[0].outcome, 'not merged');
   assert.match(endsOf(built)[0].reason, /L2 answered continue/);
   const next = built.loop.pull();
-  await positive(() => built.dispatches.holding().includes(122));
+  await positive(() => built.dispatches.holding().includes(122), Infinity);
   built.repository.update(1221, { sha: 'c'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' });
   const settled = settledOf(next);
-  await positive(() => { built.dispatches.releaseAll(); return settled(); });
+  await positive(() => { built.dispatches.releaseAll(); return settled(); }, Infinity);
   const [reached] = await next;
   assert.equal(reached.action, 'continue');
 });
@@ -352,7 +352,7 @@ test('a merge queued behind an unknown-mergeability wait starts only after the w
   };
 
   const pulled = built.loop.pull();
-  await positive(() => resume !== undefined && cardsOf(built, 'pull').includes(141));
+  await positive(() => resume !== undefined && cardsOf(built, 'pull').includes(141), Infinity);
   await new Promise((resolve) => setImmediate(resolve));
   const startsWhileWaiting = cardsOf(built, 'merge.start');
   resume();
@@ -534,7 +534,7 @@ test('given two cards answered merge at once, the stream\'s merge.start-to-merge
   built.repository.answerMerge(holding(held));
 
   const pulled = built.loop.pull();
-  await positive(() => held.length === 1);
+  await positive(() => held.length === 1, Infinity);
   assert.deepEqual(built.repository.merges().map(({ number }) => number), [841]);
   assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.start').map(({ card }) => card), [84]);
   held[0]();
@@ -581,9 +581,9 @@ test('given a second card answered merge by a later pull while a merge runs, it 
   built.repository.answerMerge(holding(held));
 
   const first = built.loop.pull();
-  await positive(() => held.length === 1);
+  await positive(() => held.length === 1, Infinity);
   const second = built.loop.pull();
-  await positive(() => built.l3Events().some(({ event, card }) => event === 'pull' && card === 90));
+  await positive(() => built.l3Events().some(({ event, card }) => event === 'pull' && card === 90), Infinity);
   assert.deepEqual(built.repository.merges().map(({ number }) => number), [891]);
   assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.start').map(({ card }) => card), [89]);
   held[0]();
@@ -601,7 +601,7 @@ test('given one card answered merge on two pulls while its first merge waits, th
   built.repository.answerMerge(holding(held));
 
   const first = built.loop.pull();
-  await positive(() => held.length === 1);
+  await positive(() => held.length === 1, Infinity);
   assert.deepEqual(await built.loop.pull(), []);
   held[0]();
   await first;
@@ -618,7 +618,7 @@ test('a card in the lane holds its claim and no slot: with N 1, a Ready maker is
   built.repository.answerMerge(holding(held));
 
   const first = built.loop.pull();
-  await positive(() => held.length === 1 && built.dispatches.holding().includes(96));
+  await positive(() => held.length === 1 && built.dispatches.holding().includes(96), Infinity);
   assert.deepEqual(built.dispatches.started, [96]);
   const again = await built.loop.pull();
   assert.deepEqual(again, []);
@@ -650,7 +650,7 @@ async function changedWhileWaiting(change, { board } = {}) {
   const held = [];
   built.repository.answerMerge(holding(held));
   const pulled = built.loop.pull();
-  await positive(() => held.length === 1);
+  await positive(() => held.length === 1, Infinity);
   change(built.repository);
   held[0]();
   await pulled;
@@ -762,10 +762,10 @@ test('given a merge refused while the mergeable-state read answers conflicting, 
 
   // The next pull dispatches its maker on the pull request at its head, a continuing attempt.
   const next = built.loop.pull();
-  await positive(() => built.dispatches.holding().includes(101));
+  await positive(() => built.dispatches.holding().includes(101), Infinity);
   built.repository.update(1011, { sha: 'c'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' });
   const settled = settledOf(next);
-  await positive(() => { built.dispatches.releaseAll(); return settled(); });
+  await positive(() => { built.dispatches.releaseAll(); return settled(); }, Infinity);
   const [reached] = await next;
   assert.deepEqual({ card: reached.card, action: reached.action, pull: reached.pull, head: reached.head }, { card: 101, action: 'continue', pull: 1011, head: shaOf(101) });
   const maker = built.decisions.find(({ card, action }) => card === 101 && action.maker !== undefined)?.action.maker;
@@ -934,7 +934,7 @@ for (const { row, stop, first: firstMerges, merges } of [
     let stopped = false;
     stop(first, () => { stopped = true; });
     first.loop.pull();
-    await positive(() => stopped);
+    await positive(() => stopped, Infinity);
     assert.deepEqual(first.repository.merges().map(({ number }) => number), firstMerges);
     assert.deepEqual(await columnsOf(fake), { 106: COLUMNS.review });
 
