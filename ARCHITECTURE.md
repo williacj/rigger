@@ -745,7 +745,7 @@ Temporal").
 | Class | Activities | Start-to-close | Heartbeat | On a cancel |
 |---|---|---|---|---|
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | 5 min | none | try to cancel |
-| Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch ended by its start-to-close timeout | 15 min | none | try to cancel |
+| Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch ended by a heartbeat or a start-to-close timeout | 15 min | none | try to cancel |
 | Merge | merge | 5 min | none | try to cancel |
 | Dispatch | `dispatchStep`, `dispatchRole` | the role's or the step's time, plus `EXIT_BOUND` | the heartbeat timeout `decide` read for it | wait for the cancel to complete |
 
@@ -2760,18 +2760,26 @@ redo after any cause below starts from what the board shows (`D1`).
 | `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group, and the engine pulls the card again from the board |
 
 **A judge's dispatch ended by a timeout.** A judge's dispatch the Service ends by a heartbeat or a
-start-to-close timeout reaches L2's settle, whichever type the Service records. The card workflow
-runs the settle as a Writes activity, before the claim ends and before any further judge dispatch:
+start-to-close timeout reaches L2's settle. The card workflow runs the settle as a Writes activity,
+before the claim ends and before any further judge dispatch. The settle classifies the dispatch by
+`R-LOOP-25`'s own rows, and the timeout type tells it only whether the judge ran past its time.
 
-- L3 hands the settle the Service's timeout in place of L1's report: a dispatch that timed out,
-  with no exit code. The settle reads the judge's marker itself, as v0's does.
-- The settle records `judge.failed` at the head and digest the judge was dispatched for, so
-  `R-LOOP-26` to `R-LOOP-29` count it. Where the judge left a readable verdict, the settle also
-  records its `marker.read`.
-- The one exception is `R-LOOP-25`'s last row. Where L1's record shows the judge's group was ended
-  at a later start, as a process a dead engine left, the settle records no `judge.failed`.
-- Where the settle answers an escalation, the workflow writes it to the board as a Writes activity,
-  as v0's loop does, and dispatches nothing again. Otherwise the recorded cause's path follows.
+L3 hands the settle the Service's timeout in place of L1's report, with L1's record of whether the
+judge's process started under that dispatch. The settle reads the judge's marker itself, as v0's
+`settledJudge` does. Then:
+
+| The dispatch | What the settle records |
+|---|---|
+| the judge's process never started, under either type, as where the worker held the task it received | nothing: `R-LOOP-25`'s never-started row, so no `judge.failed` and no escalation |
+| started, and ended by start-to-close | `judge.failed`, whatever it left, since it ran past its time; and `marker.read` where it left a readable verdict |
+| started, ended by heartbeat, and left a readable verdict | `marker.read`, the verdict read as any other, and no `judge.failed` |
+| started, ended by heartbeat, and left no readable verdict | `judge.failed` |
+| its group was ended at a later start, as a process a dead engine left | no `judge.failed`: `R-LOOP-25`'s last row |
+
+Where the settle answers an escalation, the workflow writes it to the board as a Writes activity, as
+v0's loop does, and dispatches nothing again. It returns the escalation as the claim's result, so
+the engine's `remember` sets the card aside, whichever timeout type ended the dispatch. Otherwise
+the recorded cause's path follows.
 
 A dispatch other than a judge's takes its cause's path alone.
 

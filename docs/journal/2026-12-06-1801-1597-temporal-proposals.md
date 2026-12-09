@@ -336,3 +336,23 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
 - The Writes bound's arithmetic still counts the maker's settle alone. A hold's notice waiting in
   the engine's queue behind other notices has no cheap bound, so that refinement is left out.
 - The PM's rows file, committed verbatim, pins one `README.md` Telemetry sentence for #1598.
+
+## The twenty-second round
+
+- The settle now classifies a timed-out judge dispatch by `R-LOOP-25`'s own rows, and the
+  Service's timeout type tells it only whether the judge ran past its time. A dispatch whose
+  process never started, under either type, is the never-started row: no `judge.failed` and no
+  escalation. L1's record of whether the process started travels with the timeout. A started
+  dispatch ended by start-to-close has failed, whatever it left. One ended by heartbeat that left a
+  readable verdict is read as any other, and one that left none has failed. The dead-engine row
+  stays the exception. `D40` rule 7 says the settle classifies by those rows.
+- The Writes class names the settle of a judge's dispatch ended by either timeout type.
+- An escalation the settle answers is written to the board and returned as the claim's result, so
+  the engine's `remember` sets the card aside, whichever type ended the dispatch.
+- The inventory names three cases #1602 lands for the judge-pair proof: a second failure by
+  heartbeat and by start-to-close each escalate with no further dispatch, and a timeout before the
+  process started records no `judge.failed` and no escalation.
+- A known change from v0, on the coordinator's ruling: a graceful exit of `run` ends a judge's
+  group, so that dispatch, where it left no readable verdict, now counts as `judge.failed` under
+  `R-LOOP-25` as written, and two such
+  stops at one head and acceptance escalate the card. In v0 neither counted. No row changes.
