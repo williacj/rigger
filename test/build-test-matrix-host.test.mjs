@@ -14,7 +14,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { alive, until } from './process-fixtures.mjs';
+import { alive, gone, until } from './process-fixtures.mjs';
+import { matrixTeardown } from './matrix-teardown.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
 const { 20_000: SETTLES_WITHIN } = BOUNDS;
@@ -64,6 +65,7 @@ function nativeRead(t, name, body, { missingSh = false, importOnly = false } = {
   });
   t.diagnostic(JSON.stringify({ nativeMatrixCase: name, generatorPID: child.pid, started }));
   let stdout = '', stderr = '', recorded = false;
+  let recordedDirectGone = false;
   child.stdout.setEncoding('utf8').on('data', (bytes) => { stdout += bytes; });
   child.stderr.setEncoding('utf8').on('data', (bytes) => { stderr += bytes; });
   const closed = new Promise((resolve, reject) => {
@@ -82,6 +84,7 @@ function nativeRead(t, name, body, { missingSh = false, importOnly = false } = {
       generatorSHA256: createHash('sha256').update(readFileSync(generator)).digest('hex'),
       inputs: Object.fromEntries(Object.keys(files).map((path) => [path, readFileSync(join(root, path)).toString('base64')])),
     };
+    recordedDirectGone = observation.directGone;
     t.diagnostic(JSON.stringify(observation));
     if (process.env.RIGGER_MATRIX_HOST_EVIDENCE) {
       mkdirSync(process.env.RIGGER_MATRIX_HOST_EVIDENCE, { recursive: true });
@@ -89,15 +92,17 @@ function nativeRead(t, name, body, { missingSh = false, importOnly = false } = {
     }
     return observation;
   };
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      const pid = directPID();
-      if (Number.isSafeInteger(pid) && pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL');
-      child.kill('SIGKILL');
-    }
-    await closed.catch(() => {});
-    record({ teardownOnly: true, status: child.exitCode, signal: child.signalCode });
-  });
+  t.after(() => matrixTeardown({
+    directGone: recordedDirectGone,
+    directPID,
+    alive,
+    stopDirect: (pid) => process.kill(pid, 'SIGKILL'),
+    gone,
+    generatorRunning: () => child.exitCode === null && child.signalCode === null,
+    stopGenerator: () => child.kill('SIGKILL'),
+    closed,
+    capture: () => record({ teardownOnly: true, status: child.exitCode, signal: child.signalCode }),
+  }));
   return { root, ready, probe, reply, called, directPID,
     async finish() {
       const result = await Promise.race([closed, once(t.signal, 'abort').then(() => { throw new Error('native matrix witness exceeded its existing test bound'); })]);

@@ -233,3 +233,11 @@ A fresh `decide` answer whose action needs a resource the claim does not hold:
   `serverName`, from the coordinator's ruling for #1598. The `temporal` declaration's list of
   refusals in `ARCHITECTURE.md` and `D40` rule 8 now carry it, naming the landing card rather than
   the pinned id.
+
+## Renumbering after merging main
+
+Main took `R-SCHED-72` to `R-SCHED-80` for `doctor`'s checks of the Linux unit while this proposal
+was open, so the PM renumbered this proposal's rows. `R-SCHED-72` to `R-SCHED-80` become
+`R-SCHED-109` to `R-SCHED-117`, in the same order. `R-SCHED-97` to `R-SCHED-108` are skipped
+because open pull request #1651 proposes them. The renumbering is the PM's. The rounds above keep
+the ids they used at the time.

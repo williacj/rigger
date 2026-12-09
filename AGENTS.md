@@ -26,8 +26,8 @@ permission first.
   and merge" permits it.** Proposer, ratifier and reviewer are three people. This holds in an
   interactive session too: if you did the work, dispatch an independent reviewer rather than
   reading it back to yourself.
-- **Never delete or rewrite existing work without the owner's permission.** Ask unless you
-  added it in this same piece of work, or your change orphaned it.
+- **Get owner permission before deleting or rewriting existing work**, except your
+  additions here, work your change orphaned, or test edits `D33` rule 3 permits.
 - **Finished means finished.** Every piece of work states what done means before it starts, and
   you finish against that. A follow-up issue may only cover what falls outside it. Anything
   inside it that you left undone means the work is not done, and a defect you introduced is
@@ -36,10 +36,9 @@ permission first.
   the thing, escalate it in one of the three categories `R-ESCALATE-19` defines, spelled in its
   order as the engine routes them: `recorded-decision`, `critical` or `ambiguous`. Judging it,
   you return a verdict and never an escalation (`R-ESCALATE-4`).
-- **Write the acceptance before the work.** A card states what done means before anything
-  starts, and whoever files it writes that, loading the acceptance skill first. Only its author
-  changes it afterwards — never the maker, who is judged against it. Work you find outside it
-  becomes its own card, with its own acceptance.
+- **Write the acceptance before the work.** The filer loads the acceptance skill first and
+  states what done means. Only the author revises it. Judges apply it to makers. Outside work
+  gets its own card and acceptance unless `R-CARD-42` makes a test fault the card's own.
 - **Answer the question asked.** If the owner is asking rather than instructing, answer it and
   stop.
 - **Honest disagreement beats fake consensus.** Call out bad ideas — the owner depends on it.
@@ -104,11 +103,11 @@ third treatment.
 `npm test` is deterministic verification; `npm run test:host` is host verification. Refer to
 `package.json` and `test/suite.sh` for execution. Hooks verify the deterministic tier only.
 
-Before unrelated work, establish a green deterministic baseline. Before changing an external
-boundary, establish its affected host baseline too. An admitted baseline-repair card may work
-only on its specifically recorded red failure; unrelated maker work stops. That failure is the
-repair premise, never permission for new failures. Commit its repair separately. Full
-deterministic and full host baselines must pass before broader work resumes.
+Before unrelated work establish a green deterministic baseline, and before external boundary
+changes a green affected host baseline too. An admitted baseline repair covers only its
+recorded red failure and test faults `R-CARD-42` makes its own. Stop unrelated maker work.
+That failure grounds repair and permits no new failure. Commit the repair separately. Both
+full baselines must pass before broader work resumes.
 
 Before commit or push, deterministic verification must pass. Never use `--no-verify` without
 the owner's approval. Before handoff or PR review, deterministic and affected host checks must
@@ -144,8 +143,8 @@ until CI supplies evidence. These checks do not replace the review and merge gat
 - **TDD.** Failing test, then the minimal code, then refactor while green; load the
   `.claude/skills/tdd/` skill before the first test body. Spike cards are exempt: throwaway
   work in a gitignored spikes directory, never merged.
-- **Every bug fix starts with the failing test.** Never delete a failing test — raise it with
-  the owner.
+- **Every bug fix starts with the failing test.** Ask the owner before deleting a failing
+  test unless `D33` rule 3 permits it. File flakes once per failure family (`D33` rule 5).
 - **Test behaviour at observable boundaries.** Derive expected values independently and doubles
   from observed or documented contracts. Use injected clocks for algorithmic time decisions;
   retain real-host proof for wiring, OS behaviour and real deadlines. Establish fixture premises
@@ -169,10 +168,10 @@ to guess.
 Ask before any of these.
 
 - Any architectural decision `D18` does not give the architect, or contradicting a recorded one.
-- Restructuring code, or adding backward compatibility.
+- Restructuring code (`D33` rule 6 defines exceptions) or adding backward compatibility.
 - Choosing between approaches where the choice matters.
-- Force-pushing, deleting a branch, or writing to an issue or pull request that is not your
-  card's.
+- Force-pushing, deleting a remote branch, or writing to an issue or pull request that is not
+  your card's.
 - Any time you do not understand the task.
 
 Otherwise act autonomously and finish, including the obvious follow-ups.
@@ -241,8 +240,8 @@ rule in `rigger.config.mjs`. Commit atomically and often, with messages that say
 `git status` before `git add -A`. Commit a journal entry with the work that produced it, as its
 own file in `docs/journal/` named `<date>-<time>-<card>-<slug>.md`.
 
-Remove what you make by hand. Once a pull request merges or closes, remove each worktree and
-scratch clone you made for its work. Where you will hand off or end before then, remove each one
-whose work the forge already holds as you finish. Never remove one you did not make, or one a
-process other than your own command is using. Where one holds uncommitted changes or commits the
-forge does not hold, ask the owner before removing it.
+Remove what you make by hand. Once a pull request merges or closes, remove each worktree,
+scratch clone and local branch you made for its work. Where you will hand off or end before then,
+remove each one whose work the forge already holds as you finish. Never remove one you did not
+make, or one a process other than your own command is using. Where one holds uncommitted changes
+or commits the forge lacks, ask the owner first.

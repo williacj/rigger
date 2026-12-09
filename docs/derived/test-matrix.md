@@ -24,7 +24,13 @@ reports no gap of its own; the register carries the reason.
 | R-CARD-8 | `test/form-check.test.mjs` a card whose every item matches its title after normalising is refused<br>`test/form-check.test.mjs` the refusal of a card whose acceptance only restates its title names the card and restated title<br>`test/form-check.test.mjs` any card whose section holds a plain bullet that does not restate its title is not refused<br>`test/form-check.test.mjs` a stray CR or a U+2028 on a heading or bullet line does not hide a qualifying bullet<br>`test/in-process-entry.test.mjs` plan prints a card whose acceptance only restates its title with a restated title as the reason |
 | R-CARD-9 | `test/role-asset-claims.test.mjs` init forks the rule that spike acceptance describes a complete answer |
 | R-CARD-10 | `test/acceptance-merge.test.mjs` once leaves the pull unmerged when a judge leaves an item unmet<br>`test/acceptance-merge.test.mjs` once leaves the pull unmerged when a sound judge counts too few items<br>`test/role-asset-claims.test.mjs` init keeps follow-ups outside acceptance and undone items on their card |
-| R-CARD-11 | `test/report-acceptance-changes.test.mjs` Table D row 12: a revision after the first pull holding more items than the one current at it grew the acceptance<br>`test/report-acceptance-changes.test.mjs` Table D row 12b: growth compares with the nearest revision carrying items at or before the pull, past a deleted one<br>`test/report-acceptance-changes.test.mjs` Table D row 13: a revision after the first pull with the same items and another digest is a change and no growth<br>`test/report-acceptance-changes.test.mjs` Table D row 14: a revision before the first pull holding more items is a change and no growth<br>`test/report-acceptance-changes.test.mjs` report prints growth after admission and changes during the maker's dispatch, each naming its card |
+| R-CARD-42 | `test/report-acceptance-changes.test.mjs` Table D row 12: a revision after the first pull holding more items than the one current at it grew the acceptance<br>`test/report-acceptance-changes.test.mjs` Table D row 12b: growth compares with the nearest revision carrying items at or before the pull, past a deleted one<br>`test/report-acceptance-changes.test.mjs` Table D row 13: a revision after the first pull with the same items and another digest is a change and no growth<br>`test/report-acceptance-changes.test.mjs` Table D row 14: a revision before the first pull holding more items is a change and no growth<br>`test/report-acceptance-changes.test.mjs` report prints growth after admission and changes during the maker's dispatch, each naming its card |
+| R-CARD-43 | **gap** |
+| R-CARD-44 | **gap** |
+| R-CARD-45 | **gap** |
+| R-CARD-46 | **gap** |
+| R-CARD-47 | **gap** |
+| R-CARD-48 | **gap** |
 | R-CARD-12 | `test/form-check.test.mjs` any card whose section holds a plain bullet that does not restate its title is not refused |
 | R-CARD-13 | `test/form-check.test.mjs` any card whose section holds a plain bullet that does not restate its title is not refused<br>`test/form-check.test.mjs` a stray CR or a U+2028 on a heading or bullet line does not hide a qualifying bullet<br>`test/form-check.test.mjs` a lone CR does not split a line, so a heading and bullet joined by one are no section |
 | R-CARD-34 | `test/form-check.test.mjs` a no-break space is no space, so it neither indents, nor ends a heading run of #, nor follows a list marker |
@@ -119,6 +125,31 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-69 | **gap** |
 | R-SCHED-70 | **gap** |
 | R-SCHED-71 | **gap** |
+| R-SCHED-72 | **gap** |
+| R-SCHED-73 | **gap** |
+| R-SCHED-74 | **gap** |
+| R-SCHED-75 | **gap** |
+| R-SCHED-86 | **gap** |
+| R-SCHED-76 | **gap** |
+| R-SCHED-77 | **gap** |
+| R-SCHED-78 | **gap** |
+| R-SCHED-79 | **gap** |
+| R-SCHED-80 | **gap** |
+| R-SCHED-81 | **gap** |
+| R-SCHED-87 | **gap** |
+| R-SCHED-88 | **gap** |
+| R-SCHED-89 | **gap** |
+| R-SCHED-82 | **gap** |
+| R-SCHED-83 | **gap** |
+| R-SCHED-90 | **gap** |
+| R-SCHED-91 | **gap** |
+| R-SCHED-92 | **gap** |
+| R-SCHED-84 | **gap** |
+| R-SCHED-93 | **gap** |
+| R-SCHED-94 | **gap** |
+| R-SCHED-95 | **gap** |
+| R-SCHED-96 | **gap** |
+| R-SCHED-85 | **gap** |
 | R-WORK-2 | `test/once.test.mjs` while a card's maker runs, the fake board's write record shows no move of that card by anything but L2, and the stand-in's run writes nothing to the board |
 | R-WORK-3 | `test/workspace.test.mjs` given an absolute root R and the topic rigger-{number}, the workspace L1 makes for card 42 lies at the real path of R/rigger-42<br>`test/workspace.test.mjs` given an absolute root R and the topic rigger-{number}, the workspace L1 makes for card 42 has the branch rigger-42 checked out<br>`test/workspace.test.mjs` given two attempts at card 42 made one after another, both workspaces lie at one real path and check out one branch<br>`test/workspace.test.mjs` given card 42 and card 43 under one topic, their workspaces are two different children of the root's real path, checking out two different branches<br>`test/workspace.test.mjs` given a root spelled in another case than its directory on disk, on a volume that folds case, a second make of card 42 under that same spelling removes the first workspace and makes card 42's workspace again, on rigger-42, at the main line's commit<br>`test/workspace.test.mjs` given a root whose directory on disk is spelled Worktrees, on a volume that folds case, a first make of card 42 under the spelling worktrees and a second under WORKTREES replace the workspace, on rigger-42, at the main line's commit |
 | R-WORK-4 | `test/launchd-host.test.mjs` **host** L1 and L2 launchd starts the shipped job once while its instance runs across three StartInterval periods, and again no earlier than that instance exits<br>`test/launchd-host.test.mjs` **host** L3 a second bootstrap of the loaded shipped job is refused |
@@ -235,6 +266,7 @@ reports no gap of its own; the register carries the reason.
 | R-VERDICT-11 | `test/verdict-surface.test.mjs` no module under src/ but src/cli/verbs.mjs imports the verdict verb's module<br>`test/verdict-surface.test.mjs` a module under src/ importing the verdict verb, by a static import, a re-export or a dynamic import(), is named by the check above<br>`test/verdict-surface.test.mjs` a module under src/ importing the verdict verb through a specifier built at run time, or one the check cannot read, is named by the check above<br>`test/verdict-surface.test.mjs` the verdict verb's module importing itself is named by the check above<br>`test/verdict-surface.test.mjs` a module under src/ importing the verdict verb by a specifier carrying a query, a fragment, an escape or a file URL is named by the check above<br>`test/verdict-surface.test.mjs` a module under src/ importing the verdict verb by any spelling Node resolves to it, a scheme in any case, a URL with a host, an absolute path or a data: URL importing it, is named by the check above<br>`test/verdict-surface.test.mjs` a module under src/ importing the verdict verb through a symbolic link to it is named by the check above, and so is one naming another host, which the rules cannot resolve<br>`test/verdict-surface.test.mjs` a module under src/ importing anything the check cannot prove is a module other than the verb, a data: URL in any spelling, another scheme or a bare specifier that is no builtin, is named by the check above<br>`test/verdict-surface.test.mjs` doctor's config load is admitted only while it can load nothing but a file named rigger.config.mjs<br>`test/verdict-surface.test.mjs` every route by which a judge made a module under src/ import the verb past the check, rounds 1 to 6, is named by the check above<br>`test/verdict-surface.test.mjs` a module under src/ using any route Node 26 gives it to run code it names, besides import, is named by the check above<br>`test/verdict-terminal.test.mjs` table A: started by L0's process adapter with no input, as a role's dispatch can be, nothing is posted and it says it has no terminal to ask on<br>`test/verdict-terminal.test.mjs` table A: started by L0's process adapter with y piped in, as a role's dispatch with a prompt is, nothing is posted and it says it has no terminal to ask on<br>`test/verdict-terminal.test.mjs` table A: started under /bin/sh by L0's process adapter, as a provisioning step is, nothing is posted and it says it has no terminal to ask on |
 | R-VERDICT-12 | `test/verdict-forge.test.mjs` table C: the read confirming the pull request before the comment failing says the post failed, and creates no comment<br>`test/verdict-forge.test.mjs` table C: the comment's post refused says the post failed, exits non-zero, and the forge's log holds one request creating a comment<br>`test/verdict-forge.test.mjs` table C: an owner's verdict already on the pull request at the same head and acceptance has a new comment posted beside it, and its body unchanged<br>`test/verdict.test.mjs` the owner running `rigger verdict <pr> sound` at a terminal and answering y leaves exactly one new comment on that pull request |
 | R-VERDICT-13 | `test/verdict-forge.test.mjs` table C: the read confirming the pull request before the comment failing says the post failed, and creates no comment<br>`test/verdict-forge.test.mjs` table C: the head moving between the verb showing the verdict and the owner's answer posts nothing and names both heads<br>`test/verdict-forge.test.mjs` table C: a pull request closed while the owner is asked is refused before any comment is written<br>`test/verdict-forge.test.mjs` table C: the acceptance changing between the verb showing the verdict and the owner's answer posts nothing and says so<br>`test/verdict-forge.test.mjs` table C: the comment's post refused says the post failed, exits non-zero, and the forge's log holds one request creating a comment<br>`test/verdict-forge.test.mjs` table C: an owner's verdict already on the pull request at the same head and acceptance has a new comment posted beside it, and its body unchanged<br>`test/verdict.test.mjs` for a card whose kind names no owner judge, the sound verdict posted is admitted by gateAnswer with the pull request's comments, its round and the judges [{ role: 'owner' }] |
+| R-VERDICT-14 | nothing could |
 | R-GATE-1 | `test/gate-check.test.mjs` the gate rule gives the same answer for every mapped workflow event and actor with admitting and refusing markers |
 | R-GATE-2 | `test/gate.test.mjs` a marker at an older head refuses and names the current and latest older head<br>`test/gate.test.mjs` a governing unreadable marker refuses by judge with the parse reason for missing coverage or item<br>`test/gate.test.mjs` an edited governing marker refuses despite its sound verdict<br>`test/gate.test.mjs` an empty configured judge list refuses<br>`test/gate.test.mjs` each missing, unreadable, stale, unmet, insufficient, revision, critical and edited state refuses at every judge position<br>`test/gate.test.mjs` two judges in different refusing states are both named<br>`test/gate.test.mjs` the latest readable older marker is named, while an unreadable stale marker counts as none |
 | R-GATE-3 | `test/gate.test.mjs` a role outside the configured judge set is ignored at every judge position<br>`test/gate.test.mjs` text outside marker blocks and markers for other cards, pulls or roles do not admit<br>`test/gate.test.mjs` markers posted without write permission count as no marker<br>`test/gate.test.mjs` a revision marker cannot say admit in free text, toSound or coverageReason<br>`test/gate.test.mjs` the gate context is fixed and the rule imports only the marker reader and reads no clock<br>`test/gate.test.mjs` two runs of the gate on the same inputs give equal answers<br>`test/gate.test.mjs` the gate rule reads no config: it imports only the marker reader and names no process, file or config module |
@@ -256,13 +288,18 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-34 | **gap** |
 | R-GATE-35 | **gap** |
 | R-GATE-36 | **gap** |
-| R-GATE-16 | **gap** |
-| R-GATE-17 | **gap** |
+| R-GATE-55 | **gap** |
+| R-GATE-56 | **gap** |
 | R-GATE-18 | **gap** |
 | R-GATE-30 | **gap** |
 | R-GATE-31 | **gap** |
 | R-GATE-32 | **gap** |
 | R-GATE-33 | **gap** |
+| R-GATE-54 | **gap** |
+| R-GATE-61 | **gap** |
+| R-GATE-62 | **gap** |
+| R-GATE-63 | **gap** |
+| R-GATE-64 | **gap** |
 | R-GATE-19 | **gap** |
 | R-GATE-20 | **gap** |
 | R-GATE-21 | **gap** |
@@ -272,6 +309,31 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-25 | **gap** |
 | R-GATE-26 | **gap** |
 | R-GATE-27 | **gap** |
+| R-GATE-38 | **gap** |
+| R-GATE-66 | **gap** |
+| R-GATE-67 | **gap** |
+| R-GATE-68 | **gap** |
+| R-GATE-69 | **gap** |
+| R-GATE-65 | **gap** |
+| R-GATE-39 | **gap** |
+| R-GATE-40 | **gap** |
+| R-GATE-41 | **gap** |
+| R-GATE-42 | **gap** |
+| R-GATE-43 | **gap** |
+| R-GATE-44 | **gap** |
+| R-GATE-45 | **gap** |
+| R-GATE-46 | **gap** |
+| R-GATE-47 | **gap** |
+| R-GATE-48 | **gap** |
+| R-GATE-49 | **gap** |
+| R-GATE-50 | **gap** |
+| R-GATE-51 | **gap** |
+| R-GATE-52 | **gap** |
+| R-GATE-58 | **gap** |
+| R-GATE-59 | **gap** |
+| R-GATE-60 | **gap** |
+| R-GATE-53 | **gap** |
+| R-GATE-57 | **gap** |
 | R-ESCALATE-4 | `test/escalation-note.test.mjs` a matching note includes the one open pull request and its head<br>`test/loop.test.mjs` L3 stamps the maker id and routes its issue note to Owner without dispatching a judge<br>`test/loop.test.mjs` a refused maker note escalation keeps the card out of later pulls in the invocation<br>`test/once.test.mjs` once names a maker note escalation, its category and acceptance item ordinal |
 | R-ESCALATE-5 | `test/owner-turn.test.mjs` owner-turn: E1 sound agent judges at the head send the card to the configured owner column<br>`test/owner-turn.test.mjs` owner-turn: E2 the ordinary owner turn records no review escalation for the card<br>`test/owner-turn.test.mjs` owner-turn: E3 report excludes the ordinary owner turn from its run escalation count<br>`test/owner-turn.test.mjs` owner-turn: E4 report includes a critical judge verdict beside the ordinary owner turn |
 | R-ESCALATE-6 | `test/facts-pull.test.mjs` run records one L2 escalation and settles without pulling that Review card again<br>`test/judge-answer.test.mjs` agent critical evidence carries each governing role and its actual reason in Review and Owner<br>`test/judge-answer.test.mjs` critical evidence excludes edited unreadable wrong-provider and stale competing markers<br>`test/judge-answer.test.mjs` given one agent judge's governing marker critical and the others sound, L2 answers an escalation in the category critical<br>`test/judge-answer.test.mjs` given one agent judge critical beside one needing revision, one ruling coverage insufficient, or one with no marker, L2 answers an escalation in the category critical, a row each<br>`test/judge-answer.test.mjs` given a governing critical marker with the bound of rounds reached, L2 escalates as critical, not ambiguous<br>`test/judge-answer.test.mjs` given the owner's marker critical, L2 answers an escalation in the category critical for an Owner card<br>`test/judge-answer.test.mjs` owner critical evidence carries the governing owner reason and the current work<br>`test/transitions.test.mjs` L2 records review.escalate under its layer with the card and category |

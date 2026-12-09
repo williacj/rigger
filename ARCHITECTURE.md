@@ -69,13 +69,17 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
    `src/substrate/worktrees.mjs`, makes and removes workspaces and reads that tip, and only L1
    reaches it. L0's forge adapter gives L3 the board's items and L2
    a card's facts. It carries L2's column changes back to the board, and no
-   other layer changes a card's column. The forge adapter has four sides. Each sends only through
+   other layer changes a card's column. The forge adapter has five sides. Each sends only through
    its own runner, which refuses any request outside its side:
 
    - The read side changes nothing on the forge, and any layer or verb may use it. One of its
      reads answers an issue's body-edit history: each revision's body, the time of its edit, its
      editor's login, and whether it was deleted. The same read answers when the issue was opened,
-     and the login that opened it.
+     and the login that opened it. Another answers the repository's own rulesets, active or not,
+     each with its id, name, enforcement and rules. A third answers each rule requiring a status
+     check on a branch with its source: a ruleset rule by its ruleset's id and source type, and a
+     classic branch protection rule as protection. That read keeps every rule apart, where
+     `readEffectiveRules` merges them by context for `doctor`.
    - The item-write side changes a board item, and adds an issue to the board, and only L2 reaches
      it.
    - The schema-write side changes the board's fields and their options and the repository's
@@ -88,8 +92,24 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
 
      L2 is the one layer that reaches it. The `verdict` verb also reaches it, for one write: a
      comment on a pull request holding the owner's verdict, which L2's `composeMarker` composes.
+   - The settings-write side, `src/substrate/forge/settings-write.mjs`, writes the gate's
+     settings ("What the owner provisions"). It admits these writes to the repository the config
+     names:
+     - the environment `gate` and its deployment-branch policy mode, sent with
+       `can_admins_bypass` false in every request;
+     - adding a deployment-branch policy to `gate`, and removing one from it;
+     - the variable `GATE_APP_ID` in `gate`;
+     - the secret `GATE_APP_PRIVATE_KEY` in `gate`, whose value its runner hands `gh` on standard
+       input alone;
+     - creating a ruleset, and changing one by its id;
+     - creating an Actions event policy, and changing one by its id.
 
-   Beside the forge adapter's four sides, L0 has a push side, `src/substrate/data-ref.mjs`. It
+     It admits no removal of a ruleset or an event policy, and no write of classic branch
+     protection. For each ruleset or policy it creates, it records `settings.created` in L0's
+     family, naming the kind and the id the forge answered. Only the CLI's `setup-gate` verb
+     reaches it. No layer imports it, so nothing that dispatches a role reaches it.
+
+   Beside the forge adapter's five sides, L0 has a push side, `src/substrate/data-ref.mjs`. It
    admits one write: setting the data ref, `refs/rigger/events` on `origin`, to a commit holding
    the whole stream. Only L5 reaches it. It is no part of `src/substrate/forge/read.mjs`, and it
    sends through no forge runner. L3 has L5 push at each drain trigger, and L5 gives L3 each push
@@ -195,6 +215,15 @@ vocabularies boundary rule 2 names, the exit code rule 1 names, and the events, 
 proposals and escalations the layer table states. Every layer but L7 reads some part of L4, and
 the edge drawn is the one boundary rule 2 names.
 
+The map also places the `setup-gate` verb. Like every verb, it lives in the CLI, under `src/cli/`,
+which is none of the eight layers. It reaches three layers:
+
+- L1, first, which answers whether its own process descends from a dispatch ("Signs of an earlier
+  dispatch's process");
+- L0's forge adapter: its settings-write side to write the gate's settings, and its read side for
+  every read of the forge;
+- L5's reader, for the `settings.created` events that show which ruleset and policy it wrote.
+
 ```mermaid
 flowchart TB
   L5["L5 Observation<br/>records what every layer emits and derives signals"]
@@ -226,6 +255,12 @@ flowchart TB
   L5 -->|signals| L6
   L6 -->|proposals| L7
   L2 -->|escalations| L7
+  SG["The CLI's setup-gate verb<br/>src/cli/setup-gate.mjs, in no layer"]
+  SG -->|does this process descend from a dispatch?| L1
+  L1 -->|descends, or not| SG
+  SG -->|the gate's settings, through the settings-write side| L0
+  L0 -->|rulesets, branch protection, event policies and the gate's settings, through the read side| SG
+  L5 -->|settings.created events, read back| SG
 ```
 
 ## Scenario binding
@@ -252,7 +287,10 @@ workaround.
 | **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, in the form given below the table | L2 for which kind selects a card, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
 | **Roles** | A name, an agent file in the consumer's repository, a provider, a default model tier, the card labels that select another tier, the card labels that select another provider, and the time its dispatch may run | L2 selects the role a card needs and the tier its labels select. L2 selects the provider its labels select. L3 dispatches it. L1 runs it through L0's provider adapter | Yes |
 | **Where provider assets live** | Nothing. A role names its agent file by path, so the directory is whatever the provider reads: Claude Code reads `.claude/` and `.mcp.json`, and a second adapter reads its own. The tools and connectors a dispatched agent may use are among those assets. `init` forks each template where its provider looks for it | L0, through the provider adapter, from the directory the dispatch runs in | Fixed by the provider |
-| **Role skills** | Skills in the consumer's repository, invoked by a role's agent file: the review procedure a judge runs, and how an author writes a card's acceptance | Nothing in Rigger reads them; the role does | Yes |
+| | `init` forks a template only where one of these includes it ("The starters `init` writes"): | | |
+| | — the starter `init` is given; | | |
+| | — the core, where `init` is given no starter. | | |
+| **Role skills** | Skills in the consumer's repository, invoked by a role's agent file: the review procedure a judge runs, and how an author writes a card's acceptance. The core forks no skill, so a role the core's config declares names none | Nothing in Rigger reads them; the role does | Yes |
 | **Verdict vocabulary** | Fixed by Rigger. A judge returns sound, needs revision, or critical | L2 | Fixed |
 | **Escalation categories** | Fixed by Rigger: recorded-decision change, critical, ambiguous. A maker or the loop raises one; a judge does not. A maker raises one by an escalation note on the card's issue. L2's escalate answer carries which raised it, `maker` or `loop` | L2 | Fixed |
 | **Document checking** | Which documents the resolver checks and at what fail level, which sources it reads anchors from, and what each check exempts | The resolver ships under scripts/ in the package. The consumer's own checks invoke it with the consumer repository's root as an argument. No layer reads it | Yes |
@@ -266,7 +304,7 @@ workaround.
 | **Improvement roles** | Per loop: the role, its cadence (drain or clock), and the signals it reads | L6 | After v0 |
 | **Clock triggers** | Per trigger, a schedule, a card template or an internal job, and a catch-up policy. Beside the triggers, the board poll's interval, which `run` waits between two polls of the board while idle. Both in the form given below the table | L3 for the schedule, the catch-up policy, the internal job and the poll. L2 for the card template, its author included | Yes |
 | **Provider adapters** | A module implementing the adapter interface for one agent CLI. It turns an agent file, a tier and a prompt into the CLI's invocation in one directory. It names the one folder its CLI keeps for that directory outside the dispatch's directories, or none. It declares its CLI's prompt limit in UTF-8 bytes, or none. It loads only the tools and connectors that directory declares | L0 for the invocation and folder; L2 for the prompt limit | Claude Code shipped; Codex shipped in M4 |
-| **Forge adapter** | A module implementing the board, issue, PR, and CI interface, with the forge assets `init` forks. The one asset is the gate workflow, and `init` reads its destination from `src/substrate/forge/assets.mjs` | L0, and `init` for each asset's destination | GitHub only; the interface exists so a second forge is an L0 change and nothing else |
+| **Forge adapter** | A module implementing the board, issue, PR, and CI interface, with the forge assets `init` forks. The one asset is the gate workflow, and `init` reads its destination from `src/substrate/forge/assets.mjs`. The gate's workflow is in the core and in every starter, and `init` forks it only under the condition `R-INIT-3` states | L0, and `init` for each asset's destination | GitHub only; the interface exists so a second forge is an L0 change and nothing else |
 | **Deliverable** | Fixed in v0: a pull request merged behind the gate. Content scenarios still deliver by branch and PR. A publish adapter for non-git targets is a later L0 extension | L2 | Fixed |
 
 The config file declares the rows whose v0 column says Yes. The rows marked fixed are Rigger's, and
@@ -459,8 +497,12 @@ One function in `src/config/` parses the pin's text, and both of its readers imp
 names. `rigger init` writes no pin.
 
 A provider adapter is the one place Rigger holds a fact about its agent CLI. That covers how
-`doctor` asks whether the CLI is signed in and where `init` forks its templates. It also covers
-which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
+`doctor` asks whether the CLI is signed in and where `init` forks its templates. Which of those
+templates `init` forks is no fact about the CLI, and depends on the starter ("The starters `init`
+writes"). The core and the `engineering` starter each fork Claude Code's `.claude/settings.json`
+and its hook, and Codex's `.codex/config.toml`. Each forks the Claude Code agent files of the roles
+its own starter config declares. Only the `engineering` starter forks Claude Code's skills. The
+adapter also covers which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
 command line, standard input and environment. The adapter also declares its CLI's prompt limit
 in UTF-8 bytes, or none. A variable the adapter sets holds a path under the
 dispatch's directory or its scratch directory, and is never one that L1 removes. L1 runs that
@@ -514,6 +556,63 @@ to the provider the judge runs on makes it follow the maker's, and it holds a ke
 provider the maker can run on. Where an entry carries a rule, L2 reads neither its role's
 `provider` nor its `providerLabels`. L2 answers every role's provider from one function, and
 the dispatch, the marker's instruction and the gate all take their provider from it.
+
+### The starters `init` writes
+
+A starter is a set of templates `init` forks, with the starter config it writes (`R-INIT-1`). The
+core is the set `init` forks where it is given no starter, and a consumer cannot name it as one.
+`engineering` is the one starter `init` offers. The templates are L4's, shipped under `templates/`;
+which of them each set holds is the CLI's.
+
+**Where each set is declared.** `src/cli/init.mjs` declares the core and each starter, one entry
+each, and no other module declares either. An entry names:
+
+- its starter config;
+- each template file or directory it forks, as a path under `templates/`, a directory forking the
+  whole tree under it;
+- each agent file it forks, one per role its starter config declares (`R-INIT-11`).
+
+`init` forks only what its entry names, and never a template because its directory has an asset
+destination. Each template still lands where its provider's adapter, the forge adapter or `init`
+names its destination. Every entry names the gate's workflow, and `init` forks it only as the
+Forge adapter row states. No entry names the launchd template or the systemd unit's (`R-INIT-15`).
+
+**Where each starter config is held.** The core's starter config, which `init` writes with no
+starter named, is `templates/core.config.mjs`. The `engineering` starter's is
+`templates/rigger.config.mjs`. `init` writes the one its entry names as `rigger.config.mjs`
+(`R-INIT-9`).
+
+**Who reads `--starter`.** The CLI reads it, which is none of the eight layers: `init`, in
+`src/cli/init.mjs`, is the entry point boundary rule 4 names for its arguments. `init` checks the
+name against the starters its entries declare, before it spawns or writes anything, and
+`R-INIT-14` holds what follows for a name it does not offer. The core's entry answers to no name,
+so `--starter` never selects it.
+
+**Reading the config already there.** In `R-INIT-13`'s case, `init --starter engineering` in a
+repository where an earlier `init` wrote the core, `init` compares the roles that row names.
+`R-INIT-13` does not decide what `init --starter engineering` does over a config a person wrote,
+and this document does not decide it either.
+
+- **The config compared.** `init` reads the config in force through `consumerConfig`, the config's
+  one entry point under boundary rule 4. `consumerConfig` follows a config pin, and refuses one,
+  as `D38` rules 1 to 3 state. `init` never imports the file itself.
+- **The roles compared against.** `init` reads its starter config's roles from the template its
+  entry names, which is Rigger's own file.
+
+**What would reverse each choice:**
+
+- **The declaration in `src/cli/init.mjs`:** a starter a consumer declares itself, which would make
+  starters an extension point read from the consumer's repository.
+- **One template tree that every entry draws from:** two entries needing different contents at one
+  path other than the starter config, which would split the tree by starter.
+- **One whole config file per entry:** a third entry, which would make the keys the configs share
+  worth extracting.
+- **Agent files named in the entry, beside the config's roles:** a test claiming `R-INIT-11`
+  finding the two drifted, which would have `init` derive the agent files from the config.
+- **The `engineering` config left at `templates/rigger.config.mjs`:** a second starter offered,
+  which would hold every starter config under one directory by its starter's name.
+- **The CLI reading `--starter`:** a starter chosen by anything but `init`'s arguments, such as a
+  key in an existing config, which would move the read to the config's entry point.
 
 ## Running on Temporal
 
@@ -1184,7 +1283,9 @@ Spike #744's report measured launchd on the owner's host, and each cell named be
 cells:
 - **What `init` does.** `init` neither forks the template into the consumer's repository nor loads
   it. A plist carries host paths, and loading a job changes the host, which is the owner's act.
-  `init` forks only the directories under `templates/` that have an asset destination.
+  `init` forks only the templates, directories included, that the core or the starter it is given
+  names, rather than every directory with an asset destination ("The starters `init` writes"). No
+  starter and not the core includes the launchd template (`R-INIT-15`).
 - **How `run` is supervised.** `StartInterval` re-launches the unchanged `rigger run`, and
   `RunAtLoad` is true. launchd never starts the job while a run is in progress, and starts it again
   one interval after it exits, with no firing queued (Q-a3). Without `RunAtLoad`, the first start
@@ -1270,7 +1371,8 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
 
 - **What `init` does.** `init` neither forks the unit's template into the consumer's repository nor
   enables it, as for the plist. A unit carries host paths, and enabling it and lingering change
-  the host, which is the owner's act.
+  the host, which is the owner's act. No starter and not the core includes the unit's template
+  (`R-INIT-15`).
 - **How `run` is supervised.** The unit's `ExecStart` runs the unchanged `rigger run` from the
   installed package, as a service of the default type. `Restart=always` starts it again after
   every exit, a clean one included, once `RestartSec` has passed. systemd never starts a second
@@ -1509,12 +1611,64 @@ ruleset is (`D23`):
   15368.
 - in a public repository, an Actions event policy of the repository's own, with `enforcement: active`, that covers the gate's workflow and allows each event that workflow declares; in this repository, it also covers `.github/workflows/self-hosting.yml` and allows each event that workflow declares.
 
-Of the gate's forge-side pieces, `init` forks only the workflow.
+Of the gate's forge-side pieces, `init` forks only the workflow, and no forge setting, whichever
+starter it is given.
+
+`rigger setup-gate` writes each setting `R-GATE-10` names, through L0's settings-write side
+(boundary rule 2). `R-GATE-16` names the steps it leaves to the owner. In this repository the owner
+also provisions what no row has the verb write: the `self-hosting` and `check (26)` contexts, and
+the event policy's coverage of `.github/workflows/self-hosting.yml`.
 
 `doctor` reads each of those settings through L0's read side but the App and its installation,
 which a user's token cannot read (#659). Of the required contexts it checks only `rigger/gate`:
 that the rules require it, and, in the App's place, that its pin matches the variable
-`GATE_APP_ID`. Of the event policies, it reads only the repository's own, and judges only whether one covers the gate's workflow and allows its events. A policy the repository inherits from its organization or enterprise is outside that read. No verb writes any of them.
+`GATE_APP_ID`. Of the event policies, it reads only the repository's own, and judges only whether one covers the gate's workflow and allows its events. A policy the repository inherits from its organization or enterprise is outside that read.
+
+`setup-gate` and `doctor`'s gate line read the gate's settings through one module, the read side's
+`repositoryReads` in `src/substrate/forge/read.mjs`. `setup-gate` also reads there the rulesets,
+classic branch protection and Actions event policies it did not write, to find a conflict
+(`R-GATE-28`, `R-GATE-29`, `R-GATE-34`). The read side admits no write, so no read `setup-gate`
+makes can change any of them.
+
+`setup-gate` finds a rule's conflict through the read that keeps each rule's source (boundary
+rule 2), never through `readEffectiveRules`. A rule is the verb's own only where its ruleset's id
+is one the verb wrote. Every other rule is not, whether its ruleset is the repository's own or
+inherited, or it is classic branch protection. So a rule an inherited ruleset holds is judged
+under `R-GATE-34`, whatever pin it shares with the verb's own ruleset.
+
+The two callers share reads and predicates, and each draws its own conclusion. They share:
+
+- the reads above;
+- `covers` in `src/cli/doctor.mjs`, which answers whether a policy covers the gate's workflow:
+  yes, no, or the patterns it did not judge;
+- the events the gate's workflow declares, and the test of which of them a policy's rule lacks.
+
+`setup-gate` imports those from `src/cli/doctor.mjs`, as `setup-board` imports `sharedWith`. Its
+conflict test lives in `src/cli/setup-gate.mjs`, and follows `### R-GATE-29 — Conflicts with the
+gate`. Where `covers` answers anything but no, the policy may cover the workflow, so a lacking
+event makes it a conflict. There `doctor` reports a pattern it did not judge. A rule pinned to no
+integration is no conflict for the verb, where `doctor` fails the line on one.
+
+The settings-write side cannot tell a ruleset or an event policy the verb wrote from one it did
+not, and neither can the forge. `setup-gate` therefore holds `R-GATE-28` itself, on this evidence:
+
+- A ruleset or policy is the verb's own only where a `settings.created` event in the state
+  directory's stream names its id. L5's reader, `readEvents` in `src/observation/sink.mjs`, reads
+  those events back.
+- The verb changes a ruleset or a policy only by an id such an event names.
+- The verb gives what it creates a name it fixes. A ruleset or policy holding that name, whose id
+  no event names, is neither changed nor duplicated. The run writes no setting, names it and why,
+  and exits non-zero.
+- The verb creates no ruleset where a ruleset of the repository's own, active or not, already
+  requires "rigger/gate" and no event names its id. The run writes no setting, names that ruleset
+  and why, and exits non-zero. So a ruleset the verb wrote from another checkout, renamed since,
+  is never duplicated.
+- Where the verb cannot read the stream, the run writes no setting, names the stream and why, and
+  exits non-zero.
+
+The stream holds the events of the checkout the verb ran in, so a run from another checkout finds
+its earlier ruleset only by that name or by the context it requires, and refuses there. What would
+reverse each: the forge answering which tool or App wrote a ruleset or a policy.
 
 In this repository the owner also provisions three pieces that are no part of the gate:
 
@@ -2520,6 +2674,45 @@ nothing, and so does a signal's answer. A read that lists no process at the pid 
 whether or not a start time was recorded. Where the read lists a live process at the pid, and no
 start time was recorded or the read gives none, L0 cannot tell, and the sign stands.
 
+**Whether the CLI's own process descends from a dispatch.** `R-GATE-22` has `setup-gate` refuse
+in a process descended from a dispatch, as `R-STATE-29` defines descent. L1 answers it, in
+`src/execution/run.mjs`, from two tests. The verb asks before it reads or writes anything, and
+refuses where either holds:
+
+1. **The variable.** At the one point above, `dispatch` sets `RIGGER_DISPATCH` in the environment
+   of every dispatch's command, holding the dispatch's id. A process inherits its parent's
+   environment, so a descendant carries it after its parent exits, in whatever group or directory
+   it runs. One function in the module answers whether an environment carries it.
+2. **The record.** The verb's process, or one of its ancestors, is in a dispatch's group or tracked
+   set that a record of process groups names. L1 reads that from one whole-table read L0's process
+   adapter makes, walking the parent of each process from the verb's own. It reads the record in the
+   state directory of each working tree git lists for the repository the verb runs in. Every
+   workspace L1 makes is a linked worktree of the repository the engine works, so the engine's
+   record is among them.
+
+The variable covers a descendant whose ancestors have exited, and the record covers one whose
+environment was replaced. The first row of `### R-STATE-29 — A dispatch's descendants` puts in
+scope a descendant a read showed. The tracker adds such a process to its dispatch's tracked set,
+so the record names it once L1 has written it, whatever its environment. One module writes the
+variable and reads both, so the tests cannot drift from what L1 records.
+
+A descendant whose environment was replaced escapes both in either of these cases:
+
+- no record the verb reads places it, or an ancestor, in a group or tracked set, as for a process
+  no read showed;
+- a read showed it, L1's write of it into the record failed, and its parent has exited, so L1's
+  memory alone holds it and no ancestor is recorded;
+- the verb runs in a repository whose working trees hold no record of the dispatching engine.
+
+The check therefore does not cover every descendant `### R-STATE-29 — A dispatch's descendants`
+puts in scope. The second case is in that table's first row, and the check misses it.
+
+The dispatched agent can write the settings through `gh` regardless (`R-GATE-22`).
+
+That each provider's CLI passes the variable to the commands its agent runs is an assumption. A
+command run through either shipped adapter that does not see it falsifies the assumption. The
+record still covers that agent's commands while they run in a recorded group or tracked set.
+
 **What would reverse each choice:**
 
 - **L1's `dispatch` as the one point:** a path that starts a dispatch's command without passing it.
@@ -2529,6 +2722,9 @@ start time was recorded or the read gives none, L0 cannot tell, and the sign sta
   a sign, which would have L2 answer the refusal.
 - **An entry marked `settled` reaped for its signs alone:** a process found working in a settled
   dispatch's directory at a later start that no sign named.
+- **The variable and the record as the answer to descent:** a run of `setup-gate` by a descendant
+  of a dispatch, of a kind `### R-STATE-29 — A dispatch's descendants` puts in scope, that the
+  verb did not refuse.
 
 ### Redo on Temporal
 
@@ -2775,7 +2971,7 @@ L0 records one `call.end` as each forge call and each git call ends. A forge cal
 command, and a git call is a `git` command, each run through L0's process adapter. Two paths emit
 it, and no other:
 
-- **Forge:** `src/substrate/forge/runners.mjs`'s `throughL0`, the one spawn all four runners send
+- **Forge:** `src/substrate/forge/runners.mjs`'s `throughL0`, the one spawn all five runners send
   through.
 - **Git:** `src/substrate/worktrees.mjs`'s `call`, the one path every git call in that module takes.
   `answer` and `fetched` reach it through `call`, so neither emits one of its own.
@@ -2785,10 +2981,22 @@ The emitting layer gives `call.end` these fields:
 | Field | What it holds | Absent from the line |
 |---|---|---|
 | `system` | `forge` or `git` | Never |
-| `side` | The runner that sent a forge call: `read`, `schema-write`, `item-write` or `repository-write` | On a git call |
+| `side` | The runner that sent a forge call: `read`, `schema-write`, `item-write`, `repository-write` or `settings-write` | On a git call |
 | `operation` | A git call's subcommand, its first argument after any `-C` and the path that names | On a forge call |
 | `ms` | The milliseconds from L0 handing the command to the process adapter until the call settles or rejects | Never |
 | `outcome` | How the call ended: `ok`, `failed` or `timed-out` | Never |
+
+No call event carries the gate App's private key, or any part of it (`R-GATE-21`). `call.end`
+holds none of a call's arguments or input. L0 records a process its kill ended by its command line
+("Failure model"), so the key never enters a command line. The settings-write side's runner hands
+it to `gh` on standard input alone, never in an argument or a variable. A failure that side reports
+names a request by its arguments, which hold no key.
+
+Beside `call.end`, the settings-write side records one `settings.created` for each ruleset or
+event policy the forge answers it created. It holds `kind`, `ruleset` or `policy`, and `id`, the
+id the forge answered, and no other field. Where the sink refuses it, the side's failure is marked
+`made`, as for any write side, and the verb names the unrecorded event. The next run finds that
+ruleset or policy by its name alone, and refuses, as "What the owner provisions" sets out.
 
 The outcome takes three values, and two of them count as a fault:
 
@@ -3409,7 +3617,7 @@ run it terminated.
 
 ### Acceptance changes and who made them
 
-`R-CARD-6`, `R-CARD-11` and `R-CARD-5` ask what changed in a card's acceptance, and who changed it.
+`R-CARD-6`, `R-CARD-42` and `R-CARD-5` ask what changed in a card's acceptance, and who changed it.
 `report` derives the answers across the stream, from L2's `acceptance.history` and the dispatch
 events that bound each dispatch's window. It reads these events by these fields, and no other:
 
@@ -3428,7 +3636,7 @@ The derivation's terms:
   `dispatch.end`.
 - **Who made a change** is the revision's `editor`, and each role dispatch whose window holds its
   `editedAt`, by id and `role`. Those dispatches are `D20` rule 3's session.
-- An acceptance **grew after admission** (`R-CARD-11`) where a revision after the card's first
+- An acceptance **grew after admission** (`R-CARD-42`) where a revision after the card's first
   `pull` holds more `items` than the revision current at that pull. The revision current at a pull
   is the newest whose `editedAt` is at or before the pull's `ts`.
 - An acceptance **changed during the maker's dispatch** (`R-CARD-5`) where a change's `editedAt`
@@ -3506,6 +3714,10 @@ every read that L2's records rest on, the read of a card's body-edit history amo
 acceptance, escalation and merge events"). The process adapter carries the one read that shows a
 process gone ("Signs of an earlier dispatch's process"). The gate's row is the smallest, because
 the gate is one rule that holds no opinion ("The gate").
+
+The forge adapter's settings-write side counts against L0's row, as every side of the forge
+adapter does. The `setup-gate` verb counts against the CLI and config row, and the two tests that
+answer descent count against L1's.
 
 | Budget | Production lines |
 |---|---|

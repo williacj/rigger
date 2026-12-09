@@ -22,8 +22,7 @@ Acceptance states what done means in the issue body, not a board field (`D2` rul
 ## The one test
 
 **A judge must be able to rule on the item without asking you.** That is `R-CARD-2`'s test, and
-every rule below is a way of passing it. Its other half — one condition per item — is under
-"Write each item".
+every rule below is a way of passing it.
 
 You will not be there when the card is judged. A judge that cannot rule on an item records it
 unmet (`R-LOOP-5`), and a verdict leaving any item unmet is not sound (`R-VERDICT-4`). An item
@@ -71,6 +70,11 @@ sanctioned members may appear. An item enumerating what must not appear is met e
 absence of what it listed — the list under "Cut the words that hand the ruling back to you",
 written into one, is satisfied by any synonym.
 
+**Bound open-ended input.** An item may claim a property over open-ended input, such as any
+program, argument list or text, only where run-time observation of the real behaviour proves it.
+Otherwise it states a finite table of cases, each with its outcome. No static oracle closes over
+open-ended input: each round of judges can find another case.
+
 **Name the threshold, where there is one.** Where the card turns on quantity, duration, capacity,
 compatibility or another threshold, name the value and how it is measured. Never invent a number
 to look precise — derive it from the card, or from a source you cite.
@@ -78,8 +82,7 @@ to look precise — derive it from the card, or from a source you cite.
 **Say what done means, never how to do it.** The maker chooses the mechanism. An item that names
 one bars a better route and is not a statement about done.
 
-Every item is mandatory — one left unmet is not sound (`R-VERDICT-4`) — so order them for reading
-rather than for priority.
+Every item is mandatory (`R-VERDICT-4`), so order them for reading rather than for priority.
 
 ## Choose a format
 
@@ -106,8 +109,7 @@ holds, so one item carries one independently ruleable outcome, never a scenario 
 ```
 
 Those are `R-CARD-7`'s two halves, one apiece; `plan` is the verb the README gives for showing
-what a run refuses. Each bullet repeats its own context rather than borrowing it from the one
-above: standing alone is worth the words it costs.
+what a run refuses.
 
 ## A spike card
 
@@ -121,16 +123,20 @@ and on what evidence, and what would reverse the recommendation.
 ## Scope, and what a change costs
 
 **Bound the card.** Put all requested work in acceptance. Found work outside it gets its own
-card (`R-CARD-11`); follow-ups cover only outside work. An undone item leaves this card unfinished
-(`R-CARD-10`).
+card, except a test fault `R-CARD-42` makes this card's own; follow-ups cover only outside work.
+An undone item leaves this card unfinished (`R-CARD-10`).
+
+**Name each test fault class the card fixes** as `R-CARD-44` defines one, with its search as
+narrow as the defect.
 
 Ask for every cell to be proved, never for a test per cell: one table-driven or generated test
 may prove a dimension. A mutation is evidence that an existing test discriminates; never ask
 for a test per mutation. Ask for a probe a judge used to find a defect as a case in an existing
 test of the invariant it broke, where one exists, and otherwise as one test of that invariant.
 
-**Split work into cards.** Map every part of the larger work to a card's acceptance item, not
-merely its title or description.
+**Split work into cards.** An acceptance holds at most 30 items, as `R-CARD-12` counts them;
+split work needing more into cards judged separately, mapping every part to an acceptance item,
+not merely a title or description.
 
 **Name dependencies.** In the dependent card, name the prerequisite card and its required result.
 Its acceptance covers its own work.
@@ -151,17 +157,13 @@ merge; `AGENTS.md`'s "Review and merge" still applies.
 Classify cited prior attempts as offered proof, context, or unresolved/noncredit; later
 results grant no retroactive credit.
 
-For required retained originals, predeclare finite offered results before maker work: originals,
+Outside test changes (`D33` rule 4), for required retained originals, predeclare finite offered
+results before maker work: originals,
 private-safe access, exact ref, behavior scope and retention event through final independent ruling or
 longer card requirement.
 
-**Name predictable test edits at filing.** An author may name bounded grant classes, each
-stating what it covers and the existing `test/` lines it can reach, checkable in `git diff`.
-Examples: assertion lines in a named test file may retarget the old result of this card's
-changed behaviour; fixture lines in a named test file may mirror the real error from a named
-layer. A class cannot admit deletion of a test or weaken what it proves; those go to the owner.
-With classes, word the test-line item as: `git diff` against the base changes no existing line under
-`test/` that the table does not list and no named class covers.
+**Tests `D33` rule 3 reaches need no grant.** Word any test-line item as: `git diff` against the
+base changes no existing line under `test/` outside a test `D33` rule 3 reaches.
 
 **Admit harness diagnostics before work.** For a test without `// proves`, record the
 infrastructure behaviour, checked registered product requirements and why none applies, and
@@ -237,8 +239,10 @@ another info string or none. That agent checks these defects:
 3. An unbounded negative guarantee ("Write each item"; "Systems outside Rigger's code").
 4. A request no item covers.
 5. Contradicting sibling cards.
+6. A claim over open-ended input that no run-time observation proves ("Write each item").
 
-`check:card` checks defect 1 and spec-style rules 1 and 2, not scope.
+Where the repository defines it, `check:card` checks new IDs, spec-style 1/2, spike-registration
+scope and acceptances over 30 items; humans judge wider scope.
 
 You revise the acceptance before any maker starts. This review is part of filing.
 
@@ -253,7 +257,7 @@ You revise the acceptance before any maker starts. This review is part of filing
 7. Does each say what done means rather than how to reach it?
 8. Where an item lists instances of a class, does it ask for the positive check instead?
 9. Where the card turns on a threshold, is the value named and its source cited?
-10. Does the set cover everything this card is asking for (`R-CARD-10`, `R-CARD-11`)?
+10. Does the set cover everything this card is asking for (`R-CARD-10`, `R-CARD-42`)?
 11. Does the set name every axis this card varies on, rather than exhausting one of them?
 12. For a spike: does it describe a complete answer rather than the answer (`R-CARD-9`)?
 13. When splitting work, is each part mapped to an acceptance item?
@@ -265,11 +269,7 @@ You revise the acceptance before any maker starts. This review is part of filing
 18. Does every absolute stay within that map and its stated scope edge?
 19. Did the second agent chosen under "Have it attacked before dispatch" review for missing cells
     and unbounded absolutes, and did you revise before dispatch?
-20. Does the scope bullet cover every file an item or cited placement ruling requires?
-21. Is every cited proposal, ruling and grant posted and linked from the card?
-22. Did you name bounded grant classes for predictable existing test-line changes?
-23. Where the repository defines them, before maker edits, did `npm run check:card` read the draft
+20. Did you name each test fault class the card fixes (`R-CARD-44`)?
+21. Where the repository defines them, before maker edits, did `npm run check:card` read the draft
     body, and `npm run preflight -- --body-file <body-file>` run in a clean checkout with
     origin/main and a merge base? Resolve or report failures before maker admission.
-24. Before admitting claimless diagnostics, did you record behaviour, requirement applicability
-    and bounded guarded discrimination?

@@ -23,7 +23,7 @@ The decision check below is the architect's, carried here so that every part of 
 
 Each row is pinned here and lands with the card whose test claims it (`D17` rule 6.1). A row that changes what an existing row requires takes a new id and names the id it withdraws. Only the owner withdraws a row, so each withdrawal below is proposed to the owner. The landing card moves a withdrawn row to `docs/spec/requirements-retired.md` once the owner has ratified it here.
 
-**Ids.** None of the ids below appears in `docs/spec/requirements.md` or `docs/spec/requirements-retired.md` at the base `9e973055`, at `origin/main` or at #1605's head. Open pull request #1558 already proposes `R-STATE-40` to `R-STATE-49` and `R-WORK-67`, so these rows in those groups start at `R-STATE-50` and `R-WORK-68`, and the two never collide when both land. The preamble asks only that an id be new in its group and never reused, so a gap is allowed.
+**Ids.** None of the ids below appears in `docs/spec/requirements.md` or `docs/spec/requirements-retired.md` at the base `9e973055`, at `origin/main` or at #1605's head. Open pull request #1558 already proposes `R-STATE-40` to `R-STATE-49` and `R-WORK-67`, so these rows in those groups start at `R-STATE-50` and `R-WORK-68`, and the two never collide when both land. Main has since allocated `R-SCHED-72` to `R-SCHED-96`, and open pull request #1651 proposes `R-SCHED-97` to `R-SCHED-108`, so this file's `R-SCHED` rows start at `R-SCHED-109`. The preamble asks only that an id be new in its group and never reused, so a gap is allowed.
 
 ### Which card lands each row
 
@@ -49,20 +49,20 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 | `R-STATE-55` — no new claim of a card until a cancelled or terminated claim's groups have ended | — | #1602 (card 5) |
 | `R-CONFIG-13` — the poll interval is live, and its range | — | #1602 (card 5) |
 | `R-CONFIG-14`, `R-CONFIG-15` — a re-read invalid, or changing a setting that is not live | — | #1602 (card 5) |
-| `R-SCHED-72` — `run` and `once` while the Service is unreachable | `R-SCHED-39` | #1602 (card 5) |
-| `R-SCHED-76` — the pull bound of a clock-held run, through an outage and a live poll | `R-SCHED-29` | #1602 (card 5) |
-| `R-SCHED-77` — the merge bound, through an outage and a live poll | `R-SCHED-62` | #1602 (card 5) |
-| `R-SCHED-78` — a no-clock run held up by a waiting card, through an outage | `R-SCHED-57` | #1602 (card 5) |
-| `R-SCHED-79` — no bound on Rigger's action runs through an outage of the Service | — | #1602 (card 5) |
-| `R-SCHED-80` — acting on the owner's answer, except as `R-SCHED-79` gives | `R-SCHED-64` | #1602 (card 5) |
+| `R-SCHED-109` — `run` and `once` while the Service is unreachable | `R-SCHED-39` | #1602 (card 5) |
+| `R-SCHED-113` — the pull bound of a clock-held run, through an outage and a live poll | `R-SCHED-29` | #1602 (card 5) |
+| `R-SCHED-114` — the merge bound, through an outage and a live poll | `R-SCHED-62` | #1602 (card 5) |
+| `R-SCHED-115` — a no-clock run held up by a waiting card, through an outage | `R-SCHED-57` | #1602 (card 5) |
+| `R-SCHED-116` — no bound on Rigger's action runs through an outage of the Service | — | #1602 (card 5) |
+| `R-SCHED-117` — acting on the owner's answer, except as `R-SCHED-116` gives | `R-SCHED-64` | #1602 (card 5) |
 
 **Citations each landing card moves, which change nothing that must be true:**
 
-- #1602 re-cites `R-SCHED-65`'s "as `R-SCHED-64` defines acting on it" to `R-SCHED-80`, whose definition of acting is `R-SCHED-64`'s, unchanged. It moves both citations of `R-SCHED-29` in the row of `### R-SCHED-44 — A card in Ready carrying a hand label` for a card a pull would not claim to `R-SCHED-76`.
-- #1602 re-cites the two rows of `### R-ESCALATE-28 — A card waiting on its checks` that merge "under `R-SCHED-62`" to `R-SCHED-77`.
-- #1602 keeps `R-SCHED-58` to `R-SCHED-61` as the continuation rows of `R-SCHED-78`, in place of `R-SCHED-57`, and `R-SCHED-66` to `R-SCHED-68` as those of `R-SCHED-80`, in place of `R-SCHED-64`. Their text is unchanged.
+- #1602 re-cites `R-SCHED-65`'s "as `R-SCHED-64` defines acting on it" to `R-SCHED-117`, whose definition of acting is `R-SCHED-64`'s, unchanged. It moves both citations of `R-SCHED-29` in the row of `### R-SCHED-44 — A card in Ready carrying a hand label` for a card a pull would not claim to `R-SCHED-113`.
+- #1602 re-cites the two rows of `### R-ESCALATE-28 — A card waiting on its checks` that merge "under `R-SCHED-62`" to `R-SCHED-114`.
+- #1602 keeps `R-SCHED-58` to `R-SCHED-61` as the continuation rows of `R-SCHED-115`, in place of `R-SCHED-57`, and `R-SCHED-66` to `R-SCHED-68` as those of `R-SCHED-117`, in place of `R-SCHED-64`. Their text is unchanged.
 
-`R-SCHED-65` needs no change: it acts at a pull, and `R-SCHED-72` has a run read nothing from the board while the Service is unreachable, so it begins no pull then.
+`R-SCHED-65` needs no change: it acts at a pull, and `R-SCHED-109` has a run read nothing from the board while the Service is unreachable, so it begins no pull then.
 
 ### Card 2 (#1598)
 
@@ -154,20 +154,20 @@ The bound is the later of the times in the rows that apply. Each time counts onl
 | R-STATE-53 | Except as `R-RECORD-19` gives, Rigger persists only what it cannot rebuild from the board: whether admission is open and why it closed, the processes it must still clean up, and the record. Beside them, the Temporal Service holds each claim's run, which `R-STATE-52` lets decide nothing. Each survives a restart. Withdraws R-STATE-4. | the engine | the test suite | D1, D41 |
 | R-STATE-54 | A restart loses no card and completes no partial one. Where a restart interrupts a card's dispatch, and the card's claim is still open on the Temporal Service when Rigger starts again, Rigger carries on with that claim. It does that dispatch again, and no step the claim had finished. Rigger does any other card interrupted mid-flight again, either by carrying on its claim in the same way or from the beginning. A start from the beginning is subject to `R-WORK-55`, which may refuse to start that card's work again. Withdraws R-STATE-2. | the engine | the test suite | D1, D41 |
 | R-STATE-55 | Where the owner cancels or terminates a claim's run on the Temporal Service, Rigger starts no new claim of that card until every process group the ended claim started has ended. `R-STATE-12`, `R-STATE-13` and `R-STATE-19` apply to each process this row obliges Rigger to end as to one `R-STATE-17` obliges it to end. A process Rigger records as not ended under `R-STATE-19` no longer holds the card from a new claim. Where Rigger is killed outright meanwhile, `R-STATE-10` governs instead. | the engine | the test suite | D40 |
-| R-CONFIG-13 | `clock.poll` is live. Rigger reads it again as it sets the time of each poll, so a change made while `rigger run` runs sets the time of each poll after it, without a restart. A poll whose time is already set keeps it. `clock.poll` is a whole number of milliseconds from 1 to 86,400,000, and Rigger refuses a value outside that range, naming the key. The poll interval in force is the value of `clock.poll` that Rigger last read from a valid configuration. Its absence stays as `R-SCHED-30` and `R-SCHED-77` give. `R-SCHED-76` and `R-SCHED-77` bound a pull and a merge across a change. | the engine | the test suite | D40 |
+| R-CONFIG-13 | `clock.poll` is live. Rigger reads it again as it sets the time of each poll, so a change made while `rigger run` runs sets the time of each poll after it, without a restart. A poll whose time is already set keeps it. `clock.poll` is a whole number of milliseconds from 1 to 86,400,000, and Rigger refuses a value outside that range, naming the key. The poll interval in force is the value of `clock.poll` that Rigger last read from a valid configuration. Its absence stays as `R-SCHED-30` and `R-SCHED-114` give. `R-SCHED-113` and `R-SCHED-114` bound a pull and a merge across a change. | the engine | the test suite | D40 |
 | R-CONFIG-14 | Where the configuration is invalid when Rigger reads it again for a live setting, Rigger keeps the last valid value of each live setting and keeps running. It records the refusal, naming the key, once for each distinct refusal, until a read finds the configuration valid. | the engine | the test suite | D40 |
 | R-CONFIG-15 | Where Rigger reads the configuration again for a live setting and finds a setting that is not live changed, it keeps the value it started with until the next start of `rigger run`. The `temporal` key's connection settings, `address`, `namespace`, `tls` and `apiKeyEnv`, are among them. It records the change once, naming the key. | the engine | the test suite | D40 |
-| R-SCHED-72 | While `rigger run` cannot reach the Temporal Service its configuration names, at its start or later, it stays up. Meanwhile it claims no card, merges none and reads nothing from the board. An outage runs from a try that fails to reach the Service to the next try that reaches it. Rigger records each outage once, naming the Service's address. It tries the Service again at each of the run's intervals, as `R-SCHED-77` defines them, and pulls again from the first try that reaches it. A claim Rigger already holds when an outage begins, and a configuration Rigger refuses, are outside this row. `rigger once` that cannot reach the Service claims no card, and exits non-zero naming the address. Withdraws R-SCHED-39. | the engine | the test suite | D41 |
-| R-SCHED-76 | While a declared clock trigger keeps `rigger run` up and that run holds no claim, Rigger pulls a card in Ready no later than the bound after the card's start. A card's start is the later of when it enters Ready and when `R-SCHED-63` last ended a skip of it. The bound is the poll interval in force, plus one pull's reads of the board. A poll whose reads fail claims nothing, and the bound then runs from the next poll whose reads succeed. `R-SCHED-79` gives the bound through an outage of the Temporal Service. Where the poll interval in force changes after a card's start and before its bound has passed, the bound takes the larger of the two intervals. The cards it binds are in `### R-SCHED-76 — The Ready cards a clock-held run pulls`. Withdraws R-SCHED-29. | the engine | the test suite | D40, D41 |
-| R-SCHED-77 | Where the checks of a card waiting on them all pass while `rigger run` is up, Rigger merges the card no later than the bound after they passed. The bound is the run's interval plus one pull's reads of the board. A run's interval is the poll interval in force, or 60 seconds where the configuration declares none. Where the run's interval changes after the checks pass and before the bound has passed, the bound takes the larger of the two intervals. Its states are in `### R-SCHED-77 — How soon a card whose checks pass merges`. Withdraws R-SCHED-62. | the engine | the test suite | D40, D41 |
-| R-SCHED-78 | A run with no clock trigger declared does not end when the board drains while a card waits on its checks and all of these hold for it. The run ends at the first drain at which no such card remains. Withdraws R-SCHED-57. Its states are in `### R-SCHED-78 — A no-clock run held up by a card waiting on its checks`: | the engine | the test suite | D41 |
-| R-SCHED-79 | While `rigger run` is in an outage of the Temporal Service, as `R-SCHED-72` defines one, no bound runs within which another row requires Rigger to act. That holds for each bound measured from a change to a card, its issue or its pull request, or from an action there. Each such bound starts again, in full, from the first try that reaches the Service. A bound on a card Rigger held a claim on when the outage began is outside this row. So is a wait a row compares with a threshold at a read, such as `R-ESCALATE-29`'s. | the engine | the test suite | D41 |
-| R-SCHED-80 | Except as `R-SCHED-79` gives, while a declared clock trigger keeps `rigger run` up, Rigger acts on the owner's answer to an escalation of a card no later than `R-SCHED-76`'s bound, counted from the owner's removal of the label. Acting on it is answering the card as Rigger answers any card in its column. Withdraws R-SCHED-64. The bound runs only while all of these hold: | the engine | the test suite | D41 |
+| R-SCHED-109 | While `rigger run` cannot reach the Temporal Service its configuration names, at its start or later, it stays up. Meanwhile it claims no card, merges none and reads nothing from the board. An outage runs from a try that fails to reach the Service to the next try that reaches it. Rigger records each outage once, naming the Service's address. It tries the Service again at each of the run's intervals, as `R-SCHED-114` defines them, and pulls again from the first try that reaches it. A claim Rigger already holds when an outage begins, and a configuration Rigger refuses, are outside this row. `rigger once` that cannot reach the Service claims no card, and exits non-zero naming the address. Withdraws R-SCHED-39. | the engine | the test suite | D41 |
+| R-SCHED-113 | While a declared clock trigger keeps `rigger run` up and that run holds no claim, Rigger pulls a card in Ready no later than the bound after the card's start. A card's start is the later of when it enters Ready and when `R-SCHED-63` last ended a skip of it. The bound is the poll interval in force, plus one pull's reads of the board. A poll whose reads fail claims nothing, and the bound then runs from the next poll whose reads succeed. `R-SCHED-116` gives the bound through an outage of the Temporal Service. Where the poll interval in force changes after a card's start and before its bound has passed, the bound takes the larger of the two intervals. The cards it binds are in `### R-SCHED-113 — The Ready cards a clock-held run pulls`. Withdraws R-SCHED-29. | the engine | the test suite | D40, D41 |
+| R-SCHED-114 | Where the checks of a card waiting on them all pass while `rigger run` is up, Rigger merges the card no later than the bound after they passed. The bound is the run's interval plus one pull's reads of the board. A run's interval is the poll interval in force, or 60 seconds where the configuration declares none. Where the run's interval changes after the checks pass and before the bound has passed, the bound takes the larger of the two intervals. Its states are in `### R-SCHED-114 — How soon a card whose checks pass merges`. Withdraws R-SCHED-62. | the engine | the test suite | D40, D41 |
+| R-SCHED-115 | A run with no clock trigger declared does not end when the board drains while a card waits on its checks and all of these hold for it. The run ends at the first drain at which no such card remains. Withdraws R-SCHED-57. Its states are in `### R-SCHED-115 — A no-clock run held up by a card waiting on its checks`: | the engine | the test suite | D41 |
+| R-SCHED-116 | While `rigger run` is in an outage of the Temporal Service, as `R-SCHED-109` defines one, no bound runs within which another row requires Rigger to act. That holds for each bound measured from a change to a card, its issue or its pull request, or from an action there. Each such bound starts again, in full, from the first try that reaches the Service. A bound on a card Rigger held a claim on when the outage began is outside this row. So is a wait a row compares with a threshold at a read, such as `R-ESCALATE-29`'s. | the engine | the test suite | D41 |
+| R-SCHED-117 | Except as `R-SCHED-116` gives, while a declared clock trigger keeps `rigger run` up, Rigger acts on the owner's answer to an escalation of a card no later than `R-SCHED-113`'s bound, counted from the owner's removal of the label. Acting on it is answering the card as Rigger answers any card in its column. Withdraws R-SCHED-64. The bound runs only while all of these hold: | the engine | the test suite | D41 |
 
-### R-SCHED-76 — The Ready cards a clock-held run pulls
+### R-SCHED-113 — The Ready cards a clock-held run pulls
 
 Each row of this table is one state of the card and of the run. A card is in scope only where its
-state matches the in-scope row at every moment from its start under `R-SCHED-76` until its bound
+state matches the in-scope row at every moment from its start under `R-SCHED-113` until its bound
 ends. A state matching an out-of-scope row at any moment in that span takes the card out of scope.
 
 | A pull would claim the card | `R-SCHED-63` keeps the card skipped | Admission | A slot | Scope |
@@ -178,7 +178,7 @@ ends. A state matching an out-of-scope row at any moment in that span takes the 
 | yes | no | closed | any | out: `R-SCHED-3` governs it |
 | yes | no | open | none free | out |
 
-### R-SCHED-77 — How soon a card whose checks pass merges
+### R-SCHED-114 — How soon a card whose checks pass merges
 
 The bound runs from the moment the card's checks have all passed, except where a row below moves its start.
 
@@ -187,7 +187,7 @@ The bound runs from the moment the card's checks have all passed, except where a
 | the run holds no claim, and no row below applies | the checks passing | in |
 | the run holds a claim | the end of the first of its claims to end after the checks pass | in |
 | a read of the board fails | the next read of the board that succeeds | in |
-| the run cannot reach the Temporal Service, then or later before the merge | as `R-SCHED-79` gives | in |
+| the run cannot reach the Temporal Service, then or later before the merge | as `R-SCHED-116` gives | in |
 | the card carries the escalation label | the owner's removal of the label (`R-ESCALATE-11`) | in |
 | the forge reads the pull request's mergeability as unknown | — | out: `R-SCHED-26` governs it |
 | the forge reads the pull request as conflicting | — | out: `R-CONFLICT-1` governs it |
@@ -200,21 +200,21 @@ The bound runs from the moment the card's checks have all passed, except where a
 | the forge refuses the merge | — | out: `R-RECORD-10` names why |
 | a person merges the pull request | — | out: `R-WORK-35` governs it |
 
-### R-SCHED-78 — A no-clock run held up by a card waiting on its checks
+### R-SCHED-115 — A no-clock run held up by a card waiting on its checks
 
 In this table, "the card" is a card waiting on its checks for which `R-SCHED-58` to `R-SCHED-61` hold.
 
 | At a drain of a run with no clock trigger declared | What follows | Scope |
 |---|---|---|
 | no card waits on its checks | the run ends | in |
-| the card | the run stays up, and reads the board again within its interval (`R-SCHED-77`) | in |
-| the card, whose checks then all pass | Rigger merges it under `R-SCHED-77`, and the run ends at the first drain at which no such card remains | in |
+| the card | the run stays up, and reads the board again within its interval (`R-SCHED-114`) | in |
+| the card, whose checks then all pass | Rigger merges it under `R-SCHED-114`, and the run ends at the first drain at which no such card remains | in |
 | the card, one of whose checks then fails | Rigger escalates it under `R-ESCALATE-28`, and it holds the run up no longer | in |
 | the card, whose wait then reaches the bound | Rigger escalates it under `R-ESCALATE-29`, and it holds the run up no longer | in |
 | the card, whose head or acceptance then changes | it waits on its checks no longer, and Rigger answers it as any card whose verdicts are stale | in |
 | the card, whose escalation the forge then refuses | the run sets it aside, and it holds the run up no longer | in |
 | the card, while a read of the board fails | the run stays up until the card's wait, as Rigger last read it, reaches the bound | in |
-| the card, while the run cannot reach the Temporal Service | the run stays up under `R-SCHED-72`, and reads the board again within its interval as `R-SCHED-79` gives | in |
+| the card, while the run cannot reach the Temporal Service | the run stays up under `R-SCHED-109`, and reads the board again within its interval as `R-SCHED-116` gives | in |
 | a card waiting on its checks that carries the escalation label, or that the run set aside and that has carried no escalation label since, or any card while admission is closed | it holds the run up not at all | in |
 | a card the run set aside that carried the escalation label then or after, whoever added it, once a read of the board finds the label gone | it waits on its checks as any card does, and holds the run up while `R-SCHED-58` to `R-SCHED-61` hold for it | in |
 | the card, and a pull while the run stays up finds a card in Ready and a slot free | Rigger claims the Ready card under `R-SCHED-6` | in |
@@ -223,56 +223,56 @@ In this table, "the card" is a card waiting on its checks for which `R-SCHED-58`
 | a clock trigger declared | — | out: `R-SCHED-28` keeps the run up |
 ```
 
-`R-SCHED-76`'s table is `R-SCHED-29`'s, moved under the new heading with no cell changed. The outage sits in the bound's text beside the failed read it parallels. `R-SCHED-77`'s and `R-SCHED-78`'s tables are `R-SCHED-62`'s and `R-SCHED-57`'s, each with the one row for the Service unreachable added and the citations of `R-SCHED-62` moved to `R-SCHED-77`.
+`R-SCHED-113`'s table is `R-SCHED-29`'s, moved under the new heading with no cell changed. The outage sits in the bound's text beside the failed read it parallels. `R-SCHED-114`'s and `R-SCHED-115`'s tables are `R-SCHED-62`'s and `R-SCHED-57`'s, each with the one row for the Service unreachable added and the citations of `R-SCHED-62` moved to `R-SCHED-114`.
 
 ### Card 6 (#1601)
 
-No row here lands with #1601. The trigger rows `R-SCHED-73`, `R-SCHED-74` and `R-SCHED-75`, their withdrawals of `R-SCHED-38`, `R-SCHED-8` and `R-SCHED-36`, and how a trigger crosses the switch-over (`D41` rule 6) move to #1638, which settles the clock-trigger mechanism before #1601 builds it.
+No row here lands with #1601. The trigger rows `R-SCHED-110`, `R-SCHED-111` and `R-SCHED-112`, their withdrawals of `R-SCHED-38`, `R-SCHED-8` and `R-SCHED-36`, and how a trigger crosses the switch-over (`D41` rule 6) move to #1638, which settles the clock-trigger mechanism before #1601 builds it.
 
 ### What the PM changed, and why
 
-**F1: the bounds an outage and a live poll change.** `R-SCHED-72` has a run claim nothing while the Service is unreachable, and `R-CONFIG-13` makes the poll interval live. Read against the dimension tables at the head, four existing rows break:
+**F1: the bounds an outage and a live poll change.** `R-SCHED-109` has a run claim nothing while the Service is unreachable, and `R-CONFIG-13` makes the poll interval live. Read against the dimension tables at the head, four existing rows break:
 
 | Row | What breaks | Answer |
 |---|---|---|
-| `R-SCHED-29` | Its table puts in scope a Ready card whose board reads succeed while admission is open and a slot free, whatever the Service's state. Its bound is "the poll interval the consumer declares", one fixed value | Successor `R-SCHED-76`: a poll while the Service is unreachable claims nothing, as a failed read does, and the bound takes the larger interval across a change. The table is unchanged |
-| `R-SCHED-62` | Its table has no row for an unreachable Service, so a card whose checks pass during an outage is in scope from the checks passing. Its interval is fixed in the same way | Successor `R-SCHED-77`: a table row moving the bound's start to the first try that reaches the Service, and the larger interval across a change |
-| `R-SCHED-57` | Its table's row "the card" requires a no-clock run to read the board again within its interval, and `R-SCHED-72` has the run read nothing while the Service is unreachable | Successor `R-SCHED-78`: one table row for the outage. Its lead text is unchanged |
-| `R-SCHED-39` | Already withdrawn by `R-SCHED-72`, as the owner accepted at 1453#7464000783 item 4 | — |
+| `R-SCHED-29` | Its table puts in scope a Ready card whose board reads succeed while admission is open and a slot free, whatever the Service's state. Its bound is "the poll interval the consumer declares", one fixed value | Successor `R-SCHED-113`: a poll while the Service is unreachable claims nothing, as a failed read does, and the bound takes the larger interval across a change. The table is unchanged |
+| `R-SCHED-62` | Its table has no row for an unreachable Service, so a card whose checks pass during an outage is in scope from the checks passing. Its interval is fixed in the same way | Successor `R-SCHED-114`: a table row moving the bound's start to the first try that reaches the Service, and the larger interval across a change |
+| `R-SCHED-57` | Its table's row "the card" requires a no-clock run to read the board again within its interval, and `R-SCHED-109` has the run read nothing while the Service is unreachable | Successor `R-SCHED-115`: one table row for the outage. Its lead text is unchanged |
+| `R-SCHED-39` | Already withdrawn by `R-SCHED-109`, as the owner accepted at 1453#7464000783 item 4 | — |
 
-`R-CONFIG-13` no longer states the bounds from outside the rows it changes: the larger-interval rule now lives in `R-SCHED-76` and `R-SCHED-77`, as the judge's F1 asked. The architect's draft took the larger of the intervals for a card "whose start falls before the first poll armed after a change". That left a gap: a change made long after the bound had already passed would excuse a late pull retroactively. The successors take the larger interval only for a change made before the bound has passed. `R-CONFIG-13` also said `clock.poll` has no default, which holds only where a clock trigger is declared. `R-SCHED-77` gives 60 seconds for a run with none, so the row now cites both.
+`R-CONFIG-13` no longer states the bounds from outside the rows it changes: the larger-interval rule now lives in `R-SCHED-113` and `R-SCHED-114`, as the judge's F1 asked. The architect's draft took the larger of the intervals for a card "whose start falls before the first poll armed after a change". That left a gap: a change made long after the bound had already passed would excuse a late pull retroactively. The successors take the larger interval only for a change made before the bound has passed. `R-CONFIG-13` also said `clock.poll` has no default, which holds only where a clock trigger is declared. `R-SCHED-114` gives 60 seconds for a run with none, so the row now cites both.
 
-`R-SCHED-72` now says what a run does while unreachable in terms the other rows can be read against. It reads nothing from the board and merges no card, beside claiming none. Reading nothing is what keeps `R-ESCALATE-28`, `R-ESCALATE-29` and `R-SCHED-65` unchanged: each acts at a read or a pull, and none happens during an outage. The other way, reading the board without answering it, would have broken `R-ESCALATE-28` and `R-ESCALATE-29` instead, which escalate at the first read that finds a failed check or an expired wait. `R-SCHED-72` also defines an outage, and puts a held claim and a refused configuration outside it.
+`R-SCHED-109` now says what a run does while unreachable in terms the other rows can be read against. It reads nothing from the board and merges no card, beside claiming none. Reading nothing is what keeps `R-ESCALATE-28`, `R-ESCALATE-29` and `R-SCHED-65` unchanged: each acts at a read or a pull, and none happens during an outage. The other way, reading the board without answering it, would have broken `R-ESCALATE-28` and `R-ESCALATE-29` instead, which escalate at the first read that finds a failed check or an expired wait. `R-SCHED-109` also defines an outage, and puts a held claim and a refused configuration outside it.
 
-**Round 2: the outage clash as a class (R2-F1).** Patching one row at a time missed `R-SCHED-64`, so this proposal now pins one general row, `R-SCHED-79`. While the Service is unreachable, no bound runs within which another row requires Rigger to act after a change to a card, its issue or its pull request. Each such bound starts again, in full, from the first try that reaches the Service. `R-SCHED-64` also takes a successor, `R-SCHED-80`, which opens "Except as `R-SCHED-79` gives". That is the `R-WORK-19`→`R-WORK-55` pattern the round-1 verdict cited.
+**Round 2: the outage clash as a class (R2-F1).** Patching one row at a time missed `R-SCHED-64`, so this proposal now pins one general row, `R-SCHED-116`. While the Service is unreachable, no bound runs within which another row requires Rigger to act after a change to a card, its issue or its pull request. Each such bound starts again, in full, from the first try that reaches the Service. `R-SCHED-64` also takes a successor, `R-SCHED-117`, which opens "Except as `R-SCHED-116` gives". That is the `R-WORK-19`→`R-WORK-55` pattern the round-1 verdict cited.
 
 The sweep read every row and dimension table of `docs/spec/requirements.md` at `fdd8d343`. It searched for a time bound or a deadline: "no later than", "within", "bound", "interval", a count of seconds, minutes or hours, "first read", "next read", "later pull" and "first pull". It then sorted each hit:
 
 | Row | What its bound runs from | Under an outage |
 |---|---|---|
-| `R-SCHED-29` | a card entering Ready, or a skip ending | withdrawn by `R-SCHED-76`, which cites `R-SCHED-79` |
-| `R-SCHED-62` | a waiting card's checks passing | withdrawn by `R-SCHED-77`, whose outage row cites `R-SCHED-79` |
-| `R-SCHED-57` | a drain, which its table has re-read within the run's interval | withdrawn by `R-SCHED-78`, whose outage row cites `R-SCHED-79` |
-| `R-SCHED-64` | the owner's removal of the escalation label | withdrawn by `R-SCHED-80`, which opens "Except as `R-SCHED-79` gives". Its conditions `R-SCHED-66` to `R-SCHED-68` stay |
-| `R-SCHED-65` | no clock: it acts at the first pull where its conditions hold | covered: no deadline, and `R-SCHED-72` has no pull begin during an outage |
+| `R-SCHED-29` | a card entering Ready, or a skip ending | withdrawn by `R-SCHED-113`, which cites `R-SCHED-116` |
+| `R-SCHED-62` | a waiting card's checks passing | withdrawn by `R-SCHED-114`, whose outage row cites `R-SCHED-116` |
+| `R-SCHED-57` | a drain, which its table has re-read within the run's interval | withdrawn by `R-SCHED-115`, whose outage row cites `R-SCHED-116` |
+| `R-SCHED-64` | the owner's removal of the escalation label | withdrawn by `R-SCHED-117`, which opens "Except as `R-SCHED-116` gives". Its conditions `R-SCHED-66` to `R-SCHED-68` stay |
+| `R-SCHED-65` | no clock: it acts at the first pull where its conditions hold | covered: no deadline, and `R-SCHED-109` has no pull begin during an outage |
 | `R-SCHED-63` | a skip ends at a read that finds the card moved | covered: acts at a read, and none happens during an outage |
-| `R-SCHED-26` | 60 seconds from the first read of unknown mergeability | outside: a merge in flight is a held claim, which `R-SCHED-72` and `R-SCHED-79` exclude |
+| `R-SCHED-26` | 60 seconds from the first read of unknown mergeability | outside: a merge in flight is a held claim, which `R-SCHED-109` and `R-SCHED-116` exclude |
 | `R-WORK-58` | 60 seconds from the first read of the head after a maker exits | outside: a held claim |
 | `R-LOOP-15` | a dispatch's start | outside: a held claim, and not measured from a board change |
 | `R-ESCALATE-28` | acts at the first read that finds a check failed | covered: acts at a read |
-| `R-ESCALATE-29`, with `R-SCHED-61` | a waiting card's wait, compared with a threshold at a read | outside by `R-SCHED-79`'s last sentence: it is a threshold, not a deadline on Rigger |
+| `R-ESCALATE-29`, with `R-SCHED-61` | a waiting card's wait, compared with a threshold at a read | outside by `R-SCHED-116`'s last sentence: it is a threshold, not a deadline on Rigger |
 | `R-ESCALATE-33` | reads again at a later pull | covered: acts at a pull |
 | the rows of the `R-WORK-35` and `R-WORK-56` tables that remove "at a later pull" or "at the first pull"; the `R-WORK-57` table, which reads again at a later pull | a merge, a close or a failed read, acted on at a pull | covered: acts at a pull |
 | `R-RECORD-12`, `R-RECORD-16` | a record of reads made, and the next push of the record | outside: neither is a bound on acting on a card |
 | `R-GATE`, `R-VERDICT`, `R-EVIDENCE`, `R-STATE`, `R-IMPROVE`, `R-PROV`, `R-CONFLICT`, `R-SAFE`, `R-INIT`, `R-CONFIG`, `R-OPTION`, `R-CARD` | — | no hit. The gate runs on the forge and has no bound measured from the engine |
 
-**Keep or simplify the clauses in `R-SCHED-76` to `R-SCHED-78`: simplified.** Round 1 gave each its own outage wording, and the wordings differed: "the next poll that reaches the Service", "the first try after the outage". Two statements of one rule can drift. So each successor now points at `R-SCHED-79` and states nothing of its own about an outage. `R-SCHED-77`'s and `R-SCHED-78`'s outage rows stay in their tables, citing `R-SCHED-79`, so each table still marks the cell. `R-SCHED-76`, `-77` and `-78` remain successors under new ids, for the live poll and those table rows.
+**Keep or simplify the clauses in `R-SCHED-113` to `R-SCHED-115`: simplified.** Round 1 gave each its own outage wording, and the wordings differed: "the next poll that reaches the Service", "the first try after the outage". Two statements of one rule can drift. So each successor now points at `R-SCHED-116` and states nothing of its own about an outage. `R-SCHED-114`'s and `R-SCHED-115`'s outage rows stay in their tables, citing `R-SCHED-116`, so each table still marks the cell. `R-SCHED-113`, `-77` and `-78` remain successors under new ids, for the live poll and those table rows.
 
 **The poll's range (R2-F2).** `R-CONFIG-13` now states `clock.poll` as a whole number of milliseconds from 1 to 86,400,000, refused outside that range, naming the key. The floor is 1, not `R-CONFIG-11`'s 1,000. The heartbeat floor follows `D40` rule 6's tolerance of the larger of 1 second and a tenth of the interval, below which a cadence on the Service cannot be told apart. The poll has no cadence the Service observes. The validator at `fdd8d343` accepts any positive whole number (`src/config/validate.mjs`, `milliseconds`), and host tests run at 100 ms (`test/loop-host.test.mjs`, `test/failed-maker.test.mjs`). A 1,000 floor would refuse configs that work today for no requirement's sake. The ceiling, one day, is the heartbeat timeout's ceiling in `R-CONFIG-10`; today's validator has none, so a config above a day is refused from #1602. That ceiling is a judgment.
 
 **`doctor`'s "unknown".** `R-CONFIG-21` now says a Service that refuses to list search attributes makes `doctor` print the `RiggerStep` check as unknown, and that check leaves the exit status as it is, as `R-SCHED-17` does for a closed admission.
 
-Rows checked against `R-SCHED-72` and the live poll and found unchanged: `R-SCHED-63`, `R-SCHED-65`, which re-cites, `R-ESCALATE-28`, `R-ESCALATE-29` and `R-ESCALATE-33`.
+Rows checked against `R-SCHED-109` and the live poll and found unchanged: `R-SCHED-63`, `R-SCHED-65`, which re-cites, `R-ESCALATE-28`, `R-ESCALATE-29` and `R-ESCALATE-33`.
 
 **Ruling 1: the connection.** `R-CONFIG-16` to `R-CONFIG-22` are new. They pin the explicit `tls` field and its three forms, the two refusals the owner named, the refusals at a start for an unset key variable or an unreadable file, and `doctor`'s report. `R-CONFIG-15` now names the connection settings among those that are not live, so a change waits for the next start, as the owner ruled. `R-SAFE-1` is checked and not contradicted: Rigger stores neither the key nor the certificate, and reads each from where the owner put it.
 
@@ -290,10 +290,11 @@ Rows checked against `R-SCHED-72` and the live poll and found unchanged: `R-SCHE
 - `R-STATE-55` is new (R7, from the architect's text for `R-STATE-50`): the claim is released only once the ended claim's groups have ended. It is a row of its own because it lands with #1602, where Rigger first claims through the Service; `R-STATE-50` lands with #1599, before that. #1602's host test shows no new claim of the card before the groups end.
 - `R-STATE-50` and `R-STATE-55` carry `R-STATE-51`'s clause applying `R-STATE-12`, `R-STATE-13` and `R-STATE-19` (R7-F2). Without it, a process Rigger cannot end would break `R-STATE-50`'s bound and bar the card from a new claim for good, with nothing recorded. `R-STATE-55` also says a process recorded as not ended no longer holds the card. `R-STATE-50`'s table defines a dispatch's last confirmed contact with the Service, which only `ARCHITECTURE.md` defined before.
 - `R-STATE-50`'s bounds count only time the consumer's machine is awake (R8, Codex F3). No process of Rigger's runs while the machine sleeps, so no bound can hold across sleep. The table states that scope edge in a row of its own.
-- The clock-trigger rows move to #1638 (R10, the coordinator's split). #1605's judges found the trigger mechanism losing due work in rounds 8 to 10, so #1638 settles it before #1601 builds it. `R-SCHED-73`, `R-SCHED-74` and `R-SCHED-75` go with it, with `R-SCHED-37`'s re-citation and `D41` rule 6. `R-WORK-68` drops "and each Schedule", because no Schedule exists until #1638's mechanism lands; #1638 may add it back.
+- The clock-trigger rows move to #1638 (R10, the coordinator's split). #1605's judges found the trigger mechanism losing due work in rounds 8 to 10, so #1638 settles it before #1601 builds it. `R-SCHED-110`, `R-SCHED-111` and `R-SCHED-112` go with it, with `R-SCHED-37`'s re-citation and `D41` rule 6. `R-WORK-68` drops "and each Schedule", because no Schedule exists until #1638's mechanism lands; #1638 may add it back.
 - `R-SAFE-12` covers what Rigger writes into what the Service stores, not what the connection carries (R11 and R12, Claude R11-F2 and Codex r12 F3, on the coordinator's ruling). Round 11's "every field of every request" swept in the Service's address, the TLS server name and the SDK's own protocol metadata, which no row could admit. The table now names those, with the Namespace and the credentials, as outside the row, and `R-CONFIG-16` to `R-CONFIG-20` govern them. It admits a cancel or terminate reason composed only from fixed wording, the package version, a failure type and ids, as the release check's termination needs. The `README.md` Security bullet says what Rigger stores there.
-- `R-CONFIG-12` reads the heartbeat settings once for each dispatch, as Rigger decides it (R13 and R14, Codex F2 and F1, on the coordinator's rulings). Round 13's "as it schedules" left a change saved between the decision and the scheduling with two answers. The decision is the one read, so a dispatch keeps the values read for it, even where a worker starts it after a later change (`D40` rule 5). `R-CONFIG-13`, `R-SCHED-76` and `R-SCHED-77` were checked; none ties a live value to a dispatch's start.
+- `R-CONFIG-12` reads the heartbeat settings once for each dispatch, as Rigger decides it (R13 and R14, Codex F2 and F1, on the coordinator's rulings). Round 13's "as it schedules" left a change saved between the decision and the scheduling with two answers. The decision is the one read, so a dispatch keeps the values read for it, even where a worker starts it after a later change (`D40` rule 5). `R-CONFIG-13`, `R-SCHED-113` and `R-SCHED-114` were checked; none ties a live value to a dispatch's start.
 - `R-CONFIG-22` is new (R16, on the coordinator's ruling from #1598's pull request #1632). The SDK's TLS library sends an IP address in `address` as the TLS server name, which the runtime refuses, and every route through the SDK sends some name. Rigger invents no server name, so it refuses an IP address over TLS unless `serverName` gives the name to check. `R-CONFIG-17`'s table marks that shape out of its scope, and the `README.md` delta says so.
+- This file's `R-SCHED` rows are renumbered (R16, on the coordinator's ruling). `origin/main` at `2f8e22ea` holds `R-SCHED-72` to `R-SCHED-96`, and #1651 proposes `R-SCHED-97` to `R-SCHED-108`. `R-SCHED-72` to `R-SCHED-80` become `R-SCHED-109` to `R-SCHED-117`, in order, and every citation of them here moves with them. No row's text changes otherwise.
 - `R-CONFIG-11` gains its lower refusal, "a value below 1,000", which its range implied and no sentence said.
 
 **Adopted as the architect drafted them:** `R-SAFE-11`, `R-WORK-69`, `R-STATE-50`, `R-STATE-52`, `R-STATE-53`, `R-CONFIG-10`, `R-CONFIG-12` and `R-CONFIG-14`. The PM read each for the choices the judge named under F3. It keeps each of them. The 60 seconds in `R-STATE-50` is a judgment that #1599 measures. The heartbeat range and default follow `D40` rule 6's tolerance. "Once for each distinct refusal" in `R-CONFIG-14` records each new refusal without repeating one at every re-read.

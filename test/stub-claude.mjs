@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
+import { watch } from 'node:fs';
 import { closeSync, constants, lstatSync, openSync, rmSync, writeSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { basename, delimiter, dirname } from 'node:path';
@@ -225,18 +226,19 @@ const following = (args, flag) => {
 
 /**
  * Writes this run's pid to `held`, whole, and settles once the run hears `SIGUSR1`. The listener is added
- * before the file is written, and a timer that never fires keeps the run alive while it waits.
+ * before the file is written, and a watch on the file's directory, which arms no timer, keeps the
+ * run alive while it waits.
  */
 async function holding(held) {
   const heard = new Promise((resolve) => { process.once('SIGUSR1', resolve); });
-  const alive = setInterval(() => {}, 2 ** 30);
+  const alive = watch(dirname(held));
   // Written whole and then renamed into place, so `held` never shows a reader a pid half written.
   writeFileSync(`${held}.partial`, String(process.pid));
   renameSync(`${held}.partial`, held);
   await heard;
   // Gone once heard, so no later `alive` or `release` reads a pid another process may have taken.
   unlinkSync(held);
-  clearInterval(alive);
+  alive.close();
 }
 
 /**
