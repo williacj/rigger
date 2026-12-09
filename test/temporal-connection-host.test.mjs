@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect as tcpConnect } from 'node:net';
-import { basename, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { createSecureContext, createServer as tlsServer } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
@@ -332,19 +332,21 @@ const PROBE = [
 
 /**
  * Runs `files` copies of the probe as one `node --test` run under the helper's global setup, as
- * `npm run test:host` runs its files, with `variables` beside the account's. The run inherits this
- * run's dev server, so its setup starts none, unless `{ inherit: false }` withholds it. It answers
- * the run's TAP output, its exit, and what each probe recorded, in file order.
+ * `npm run test:host` runs its files, with `variables` beside the account's and none of this run's
+ * dev server variables but those `variables` gives. Each probe run here is one whose setup can
+ * start no server. It answers the
+ * run's TAP output, its exit, and what each probe recorded, in file order.
  */
-function probe(variables, files = 1, { inherit = true } = {}) {
+function probe(variables, files = 1) {
   const directory = temporaryDirectory('rigger-temporal-probe-');
   const records = join(directory, 'records');
   mkdirSync(records);
   const paths = Array.from({ length: files }, (_, index) => join(directory, `probe-${index + 1}.test.mjs`));
   for (const path of paths) writeFileSync(path, PROBE);
-  const environment = { ...process.env, RIGGER_PROBE_RECORDS: records, ...variables };
+  const environment = { ...process.env };
   delete environment.NODE_TEST_CONTEXT;
-  if (!inherit) for (const name of Object.keys(environment)) if (name.startsWith('RIGGER_TEMPORAL_DEV_SERVER')) delete environment[name];
+  for (const name of Object.keys(environment)) if (name.startsWith('RIGGER_TEMPORAL_DEV_SERVER')) delete environment[name];
+  Object.assign(environment, { RIGGER_PROBE_RECORDS: records }, variables);
   const ran = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-concurrency=1', `--test-global-setup=${fileURLToPath(HELPER)}`, ...paths], { env: environment, encoding: 'utf8', timeout: 60_000 });
   const read = (path) => {
     const record = join(records, `${basename(path)}.json`);
@@ -352,18 +354,6 @@ function probe(variables, files = 1, { inherit = true } = {}) {
   };
   return { output: `${ran.stdout}${ran.stderr}`, status: ran.status, recorded: read(paths[0]), all: paths.map(read) };
 }
-
-// Host reason: wiring.
-// Rigger decision: none; the helper is test infrastructure, and that each file's process inherits the setup's environment is node:test's.
-test('two host test files in one invocation read the same dev server address, and the server serves each its own Namespace', SETTLES_WITHIN, () => {
-  const { output, status, all } = probe({}, 2);
-  assert.equal(status, 0, output);
-  assert.equal(all.length, 2);
-  for (const record of all) assert.ok(record?.address, `a probe recorded no address: ${output}`);
-  assert.equal(all[0].address, all[1].address, 'the two files reached two servers');
-  assert.equal(all[0].group, all[1].group, 'the two files reached two server groups');
-  assert.equal(all[0].address, server.address, 'the two files reached a server other than the run\'s one');
-});
 
 // Host reason: wiring.
 // Rigger decision: none; the helper is test infrastructure, and the address is read from this run's own environment.
@@ -388,29 +378,66 @@ test('the run\'s dev server listens on a free loopback port the helper chose, ne
 
 // Host reason: OS behaviour.
 // Rigger decision: none; the helper is test infrastructure, and whether its processes are gone is the operating system's answer.
-test('the teardown\'s check, handed a dev server still running, records it as left and fails the run', SETTLES_WITHIN, async () => {
+test('the teardown\'s check, handed a dev server still running, or files that read another address, records it and fails the run', SETTLES_WITHIN, async () => {
   assert.ok(Number.isInteger(server.group) && server.group > 1, `the run handed on group ${server.group}`);
   // pgrep and the temporal CLI, independent of the check, show the run's server still running.
   const members = spawnSync('pgrep', ['-g', String(server.group)], { encoding: 'utf8' });
   assert.equal(members.status, 0, `pgrep found no process in group ${server.group}: ${members.stderr}`);
   assert.match(cliNamespaceId(NAMESPACES[0]), /\S/);
   // The check writes to, and sets the exit code of, the run it is handed; here a stand-in for it.
-  let output = '';
-  const run = { exitCode: undefined, stderr: { write: (text) => { output += text; } } };
-  await teardownCheck(server, run);
-  assert.equal(output, `temporal dev server: stopped, but a process in group ${server.group} and a listener on ${server.address} is left\n`);
-  assert.equal(run.exitCode, 1, 'the check left the run passing');
+  const handed = () => {
+    const run = { exitCode: undefined, output: '' };
+    run.stderr = { write: (text) => { run.output += text; } };
+    return run;
+  };
+  const left = handed();
+  await teardownCheck(server, left, [{ file: 'first.test.mjs', address: server.address }, { file: 'second.test.mjs', address: server.address }]);
+  assert.equal(left.output, [
+    `temporal dev server: stopped, but a process in group ${server.group} and a listener on ${server.address} is left`,
+    `temporal dev server: 2 test files read the run's ${server.address}: first.test.mjs, second.test.mjs`,
+    '',
+  ].join('\n'));
+  assert.equal(left.exitCode, 1, 'the check left the run passing');
+  // A file that read another address fails the run as well, named with the address it read.
+  const elsewhere = handed();
+  await teardownCheck(server, elsewhere, [{ file: 'first.test.mjs', address: server.address }, { file: 'second.test.mjs', address: '127.0.0.1:1' }]);
+  assert.ok(elsewhere.output.includes(`read by second.test.mjs at 127.0.0.1:1, not at the run's ${server.address}`), elsewhere.output);
+  assert.equal(elsewhere.exitCode, 1);
 });
 
 // Host reason: wiring.
 // Rigger decision: none; the helper is test infrastructure, and the runner's report is node:test's.
-test('with no temporal on PATH the run\'s helper throws naming temporal, and the run reports the test failed, not skipped', SETTLES_WITHIN, () => {
+test('with no temporal on PATH the run\'s own setup, clearing a server and refusal it inherited, throws naming temporal, and the run reports the test failed, not skipped', SETTLES_WITHIN, () => {
   const empty = temporaryDirectory('rigger-temporal-no-cli-');
-  const { output, status, recorded } = probe({ PATH: empty }, 1, { inherit: false });
+  // A server, a group and a refusal left in the environment by some enclosing run are stale: the
+  // run's own setup clears them and answers for itself.
+  const stale = { RIGGER_TEMPORAL_DEV_SERVER: '127.0.0.1:1', RIGGER_TEMPORAL_DEV_SERVER_GROUP: '1', RIGGER_TEMPORAL_DEV_SERVER_REFUSAL: 'a stale refusal from an enclosing run' };
+  const { output, status, recorded } = probe({ PATH: empty, ...stale });
   assert.notEqual(status, 0, output);
   assert.match(output, /^not ok 1 - a test using the shared Temporal dev server helper/m, output);
   assert.match(output, /`temporal` CLI is not on PATH/, output);
+  assert.ok(!output.includes('a stale refusal'), `the run answered with a refusal it inherited: ${output}`);
   assert.match(output, /^# fail 1$/m, output);
   assert.match(output, /^# skipped 0$/m, output);
   assert.equal(recorded, undefined, 'the probe reached a server with no temporal on PATH');
+});
+
+// Host reason: OS behaviour.
+// Rigger decision: none; the helper is test infrastructure, and what PATH holds and what starts is the operating system's answer.
+test('the helper passes over a directory and a file that cannot run named temporal on PATH, and a candidate that cannot be started fails the run\'s tests through the setup\'s refusal', SETTLES_WITHIN, () => {
+  const root = temporaryDirectory('rigger-temporal-candidates-');
+  const [folder, plain, broken] = ['folder', 'plain', 'broken'].map((name) => join(root, name));
+  mkdirSync(join(folder, 'temporal'), { recursive: true });
+  mkdirSync(plain);
+  writeFileSync(join(plain, 'temporal'), '#!/bin/sh\n', { mode: 0o644 });
+  mkdirSync(broken);
+  // An executable file whose interpreter is absent: found as the CLI, and refused by the kernel at the start.
+  writeFileSync(join(broken, 'temporal'), `#!${join(root, 'absent-interpreter')}\n`, { mode: 0o755 });
+  const { output, status, recorded } = probe({ PATH: [folder, plain, broken].join(delimiter) });
+  assert.notEqual(status, 0, output);
+  assert.match(output, /^not ok 1 - a test using the shared Temporal dev server helper/m, output);
+  assert.ok(output.includes(`the \`temporal\` CLI found at ${join(broken, 'temporal')} could not be started`), output);
+  assert.match(output, /^# fail 1$/m, output);
+  assert.match(output, /^# skipped 0$/m, output);
+  assert.equal(recorded, undefined, 'the probe reached a server');
 });

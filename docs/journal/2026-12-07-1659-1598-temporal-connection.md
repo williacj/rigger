@@ -56,8 +56,14 @@ found no process in its group and nothing listening on its port. Where something
 teardown says so and sets the run's exit code (`teardownCheck`): a throw from `globalTeardown` fails the run on Node
 26.13.0, but its message is not printed and the teardown runs a second time, measured on
 2026-12-08 with a two-line setup module. A host test hands that same check the run's server while
-it still runs, and sees it record the server as left and set the exit code of the run it was handed, and a probe run started inside the host run takes the run's server through its own
-global setup rather than starting one.
+it still runs, and sees it record the server as left and set the exit code of the run it was handed.
+
+**A run owns its server, and records who read it.** Round 2 showed a run that inherited a server's
+variables skipped its own setup, so a probe could pass on an address it never started. The setup
+now clears every inherited server variable and starts its own. Each file that takes a Namespace
+records the address it read, and the teardown writes which files read the run's address, failing
+the run where one read another. The probes the host tests still run start no server: one has no
+`temporal` on `PATH`, and one finds only a candidate that cannot be started.
 
 **Rigger's first runtime dependencies.** `package.json`'s `dependencies` were empty before this
 card, and are now exactly `@temporalio/client` and `@temporalio/worker`, each at `1.27.0`. Two

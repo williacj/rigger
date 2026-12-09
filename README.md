@@ -319,6 +319,7 @@ The `temporal` key says which Temporal Service Rigger connects to, and how:
 - `namespace`, your repository's own Namespace. It is required, and has no default.
 - `tls`, required: `false` for no TLS, `true` for TLS, or an object of the optional keys `caFile`,
   `certFile`, `keyFile` and `serverName`. Give `certFile` and `keyFile` together or not at all.
+  Where `address` names its host by an IP address, TLS also needs `serverName`.
 - `apiKeyEnv`, optional: the environment variable holding an API key. Rigger refuses it while `tls`
   is `false`.
 

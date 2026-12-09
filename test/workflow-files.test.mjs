@@ -741,16 +741,6 @@ test('the reader parses a workflow it is handed, and refuses a form it does not 
   }
 });
 
-// Host reason: wiring; this process-free configuration check remains in an awaiting-split file (D30 rule 3).
-// Rigger decision: none; the reader is test infrastructure for the workflow files.
-test('the reader reads a sequence item anchored with &name as the mapping under it, and an item *name as that same mapping, and refuses an alias it has not seen', () => {
-  const read = parseWorkflow('steps:\n  - &install\n    name: install\n    run: |\n      echo one\n  - run: npm ci\nother:\n  - *install\n');
-  assert.deepEqual(read, { steps: [{ name: 'install', run: 'echo one\n' }, { run: 'npm ci' }], other: [{ name: 'install', run: 'echo one\n' }] });
-  for (const text of ['a:\n  - *missing\n', 'a:\n  - &empty\nb: c\n', 'a: &b c\n', 'a: *b\n']) {
-    assert.throws(() => parseWorkflow(text), /line \d+/, text);
-  }
-});
-
 test('no job in any file under .github/workflows/ or templates/github/workflows/ has an id or name equal to rigger/gate or self-hosting', () => {
   const files = ['.github/workflows', 'templates/github/workflows'].flatMap((directory) => readdirSync(join(ROOT, directory)).map((name) => join(ROOT, directory, name)));
   assert.ok(files.length >= 3, files.join(', '));

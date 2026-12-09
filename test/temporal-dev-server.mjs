@@ -3,8 +3,10 @@
 // test file's Namespace on it. Test-only.
 
 import { spawn } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { accessSync, appendFileSync, constants, readFileSync, rmSync, statSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { basename, delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +16,8 @@ import { clientConnection, namespaceDescription } from '../src/substrate/tempora
 export const OWNER_PORTS = Object.freeze([7233, 8233]);
 
 /**
- * The `temporal` CLI found on `path`, as the shell would find it, or a throw naming it. A host test
+ * The `temporal` CLI found on `path`, as the shell would find it: the first executable file of that
+ * name, past any directory or file that is not one. Otherwise it throws naming it, and a host test
  * that needs the dev server then fails rather than skips (`ARCHITECTURE.md`, "Testing Temporal
  * components").
  */
@@ -23,6 +26,7 @@ export function temporalOnPath(path = process.env.PATH ?? '') {
     if (directory === '') continue;
     const candidate = join(directory, 'temporal');
     try {
+      if (!statSync(candidate).isFile()) continue;
       accessSync(candidate, constants.X_OK);
       return candidate;
     } catch {
@@ -91,6 +95,14 @@ async function startDevServer({ namespaces = [], path = process.env.PATH } = {})
     ...namespaces.flatMap((namespace) => ['--namespace', namespace])];
   // The server sees the PATH its CLI was found on, and the account's environment besides.
   const server = spawn(temporal, args, { detached: true, env: { ...process.env, PATH: path }, stdio: ['ignore', 'ignore', 'pipe'] });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('spawn', resolve);
+      server.once('error', reject);
+    });
+  } catch (failure) {
+    throw new Error(`the \`temporal\` CLI found at ${temporal} could not be started: ${failure.message}`);
+  }
   const group = server.pid;
   let stderr = '';
   server.stderr.setEncoding('utf8');
@@ -143,10 +155,11 @@ function record(line, proc = process) {
 
 /**
  * The teardown's check, once it has stopped `server`: records to `proc`'s output whether anything
- * the server ran is left, and where something is, fails the run by setting `proc`'s exit code. A
- * throw from `globalTeardown` would not report it.
+ * the server ran is left, and which test files read which address, each of `reads` being one
+ * file's `{ file, address }`. Where something is left, or a file read another address, it fails the
+ * run by setting `proc`'s exit code. A throw from `globalTeardown` would not report it.
  */
-export async function teardownCheck(server, proc = process) {
+export async function teardownCheck(server, proc = process, reads = []) {
   const left = await serverLeft(server);
   if (left) {
     record(`stopped, but ${left} is left`, proc);
@@ -154,21 +167,38 @@ export async function teardownCheck(server, proc = process) {
   } else {
     record(`stopped at ${server.address}; no process left in group ${server.group}, and nothing listens there`, proc);
   }
+  const files = [...new Set(reads.map(({ file }) => file))].sort();
+  const elsewhere = reads.filter(({ address }) => address !== server.address);
+  if (elsewhere.length > 0) {
+    record(`read by ${elsewhere.map(({ file, address }) => `${file} at ${address}`).join(', ')}, not at the run's ${server.address}`, proc);
+    proc.exitCode = 1;
+  } else {
+    record(`${files.length} test file${files.length === 1 ? '' : 's'} read the run's ${server.address}: ${files.join(', ') || 'none'}`, proc);
+  }
+}
+
+/** Each test file's read of the run's server, as `fileNamespace` recorded it in `path`. */
+function readsIn(path) {
+  return readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
 }
 
 /**
  * `node --test`'s global setup, which `test/suite.sh` names for the host tier: one dev server for
- * the whole run, its address and group handed to every test file through the environment. A start
- * that fails is recorded rather than thrown, so that only the tests needing the server fail, each
- * naming why, and none is skipped. A run inside a run that already has a server, as a host test
- * starts to watch the setup hand on an address, takes that server and starts none of its own.
+ * the whole run, its address and group handed to every test file through the environment, with a
+ * file each test file records its read of the server in. A run owns its server: it first clears
+ * whatever server, refusal or record an enclosing environment handed it. A start that fails is
+ * recorded rather than thrown, so that only the tests needing the server fail, each naming why, and
+ * none is skipped.
  */
 export async function globalSetup() {
-  if (process.env.RIGGER_TEMPORAL_DEV_SERVER) return;
+  for (const name of Object.keys(process.env)) if (name.startsWith('RIGGER_TEMPORAL_DEV_SERVER')) delete process.env[name];
   try {
     runServer = await startDevServer();
+    // A file of its own, which the teardown removes.
+    runServer.reads = join(tmpdir(), `rigger-temporal-reads-${randomUUID()}.jsonl`);
     process.env.RIGGER_TEMPORAL_DEV_SERVER = runServer.address;
     process.env.RIGGER_TEMPORAL_DEV_SERVER_GROUP = String(runServer.group);
+    process.env.RIGGER_TEMPORAL_DEV_SERVER_READS = runServer.reads;
     record(`started at ${runServer.address}, process group ${runServer.group}; ready, the default Namespace describes`);
   } catch (failure) {
     process.env.RIGGER_TEMPORAL_DEV_SERVER_REFUSAL = failure.message;
@@ -180,7 +210,14 @@ export async function globalSetup() {
 export async function globalTeardown() {
   if (!runServer) return;
   await runServer.stop();
-  await teardownCheck(runServer);
+  let reads = [];
+  try {
+    reads = readsIn(runServer.reads);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  rmSync(runServer.reads, { force: true });
+  await teardownCheck(runServer, process, reads);
 }
 
 /**
@@ -202,6 +239,8 @@ export function runDevServer(variables = process.env) {
 export async function fileNamespace(server, file, suffix) {
   const stem = basename(fileURLToPath(file)).replace(/(\.test)?\.mjs$/, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
   const namespace = ['rigger', stem, suffix].filter(Boolean).join('-');
+  const reads = process.env.RIGGER_TEMPORAL_DEV_SERVER_READS;
+  if (reads) appendFileSync(reads, `${JSON.stringify({ file: basename(fileURLToPath(file)), address: server.address })}\n`);
   const connection = await clientConnection({ address: server.address, tls: false }, {});
   try {
     await connection.workflowService.registerNamespace({ namespace, workflowExecutionRetentionPeriod: { seconds: 86_400 } });

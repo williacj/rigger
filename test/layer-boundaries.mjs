@@ -1313,8 +1313,7 @@ export function boundaryReport(tree) {
       return path;
     }
     if (builtinModules.includes(specifier.replace(/^node:/, ''))) return null;
-    // L0's Temporal adapter alone names the Temporal SDK, which is no module under src/
-    // (`ARCHITECTURE.md`, boundary rule 2; `test/network-boundary.test.mjs` reviews its imports).
+    // Boundary rule 2: L0's Temporal adapter alone names the Temporal SDK, which is no module under src/.
     if (file === TEMPORAL_SDK.adapter && TEMPORAL_SDK.packages.includes(specifier)) return null;
     throw new Error(`\`${specifier}\` is neither a module under src/ nor a Node built-in`);
   };

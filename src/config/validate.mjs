@@ -919,8 +919,9 @@ function readTemporal(config, refusals) {
   // TLS to an IP address checks the certificate against `serverName`, as the TLS library cannot send
   // an IP address as the name it asks for, and Rigger invents no name (`R-CONFIG-22`).
   const unnamed = () => {
-    if (namesIpAddress(temporal.address) && (tls === true || !Object.hasOwn(tls, 'serverName'))) {
-      refusals.push('`temporal.address` names its host by an IP address, so TLS needs `temporal.tls.serverName` to name the server the certificate must carry, and the config gives none');
+    const name = tls === true ? undefined : tls.serverName;
+    if (namesIpAddress(temporal.address) && (typeof name !== 'string' || name === '')) {
+      refusals.push(`\`temporal.address\` names its host by an IP address, so TLS needs \`temporal.tls.serverName\` to name the server the certificate must carry, and the config gives ${name === undefined ? 'none' : inspect(name)}`);
     }
   };
   if (tls === true) {
