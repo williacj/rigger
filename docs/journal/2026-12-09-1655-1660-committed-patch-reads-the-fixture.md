@@ -1,14 +1,15 @@
-<!-- ABOUTME: Records why #1363's committed-patch measurement broke commits from a linked worktree, and the one-line fix card 1660 made. -->
+<!-- ABOUTME: Records why #1363's committed-patch measurement fails under a linked worktree's commit hook, and the repair card 1660 makes. -->
 # The committed-patch measurement reads the fixture, not the worktree being committed
 
-#1363 added `measuredCommittedPatch` to `test/preflight.test.mjs`, and its `git diff` ran with
+At `5d11e7c4`, `measuredCommittedPatch` in `test/preflight.test.mjs` runs its `git diff` with
 `env: process.env`. A pre-commit hook in a linked worktree exports `GIT_DIR` and
-`GIT_INDEX_FILE`, so under the hook's `npm test` that diff read the worktree being committed
-rather than the fixture, and four tests failed with `Invalid revision range`. Commits from every
-linked worktree went red until #1660 merged.
+`GIT_INDEX_FILE`, so under the hook's `npm test` that diff reads the worktree being committed
+rather than the fixture. Four tests then fail with `Invalid revision range`, and a commit from a
+linked worktree is refused.
 
-The fix hands the call `gitEnvironment()` from `src/substrate/git-environment.mjs`, as
-`test/git-repository.mjs`'s `gitIn` already does for every other fixture git call. A test that
-spawns git with an environment of its own needs that function, not `process.env`: the hook
-environment is the one the suite runs under in this repository's own workflow, and a direct run
-from a terminal does not have it, so the fault passed review and CI.
+#1660's head hands that call `gitEnvironment()` from `src/substrate/git-environment.mjs`, as
+`test/git-repository.mjs`'s `gitIn` does for the other fixture git calls. With the head's test
+file, the four tests pass with the variables exported and without them, and the head's own
+commit, made in a linked worktree, passes the pre-commit hook. A run from a terminal does not
+carry the hook's variables, so only a run under the hook shows the fault. A test that spawns git
+with an environment of its own takes it from `gitEnvironment()`, not from `process.env`.
