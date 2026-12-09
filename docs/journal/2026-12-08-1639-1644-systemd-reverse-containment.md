@@ -24,15 +24,17 @@ request and that pull request merges (`docs/spec/requirements.md`, preamble).
 | `R-SCHED-107` | `R-SCHED-99`'s continuation: the unit is loaded | — |
 | `R-SCHED-111` | `R-SCHED-99`'s continuation: `rigger doctor` reads its program | — |
 | `R-SCHED-108` | `R-SCHED-99`'s continuation: the program's real path cannot be resolved | — |
-| `R-SCHED-109` | lead: where `R-SCHED-112` to `R-SCHED-115` hold, the line fails, naming why the candidate's `package.json` could not be read or parsed | — |
+| `R-SCHED-109` | lead: where `R-SCHED-112` to `R-SCHED-115` and `R-SCHED-120` hold, the line fails, naming why the candidate's `package.json` could not be read or parsed | — |
 | `R-SCHED-112` | `R-SCHED-109`'s continuation: the unit is loaded | — |
 | `R-SCHED-113` | `R-SCHED-109`'s continuation: `rigger doctor` reads its program | — |
-| `R-SCHED-114` | `R-SCHED-109`'s continuation: the program's real path resolves to a nearest directory as `R-SCHED-105` names it | — |
+| `R-SCHED-114` | `R-SCHED-109`'s continuation: the program's real path resolves | — |
+| `R-SCHED-120` | `R-SCHED-109`'s continuation: a directory above that real path is the nearest one `R-SCHED-105` names | — |
 | `R-SCHED-115` | `R-SCHED-109`'s continuation: that directory's `package.json` cannot be read or parsed | — |
-| `R-SCHED-110` | lead: where `R-SCHED-116` to `R-SCHED-119` hold, the line fails, naming why the package's name could not be read | — |
+| `R-SCHED-110` | lead: where `R-SCHED-116` to `R-SCHED-119` and `R-SCHED-121` hold, the line fails, naming why the package's name could not be read | — |
 | `R-SCHED-116` | `R-SCHED-110`'s continuation: the unit is loaded | — |
 | `R-SCHED-117` | `R-SCHED-110`'s continuation: `rigger doctor` reads its program | — |
-| `R-SCHED-118` | `R-SCHED-110`'s continuation: the program's real path resolves to a nearest directory as `R-SCHED-105` names it | — |
+| `R-SCHED-118` | `R-SCHED-110`'s continuation: the program's real path resolves | — |
+| `R-SCHED-121` | `R-SCHED-110`'s continuation: a directory above that real path is the nearest one `R-SCHED-105` names | — |
 | `R-SCHED-119` | `R-SCHED-110`'s continuation: that directory's `package.json` parses to `null` | — |
 | `R-SCHED-100` | `R-SCHED-72`'s continuation: no other row names a fault, the new rows included | `R-SCHED-86` |
 | `R-SCHED-101` | `R-SCHED-81`'s continuation: no read value shows a fault, the new rows' included | `R-SCHED-89` |
@@ -170,35 +172,40 @@ assertions below drive `doctor`'s check of the unit with the unit's values suppl
 laid out in a temporary directory.
 
 "Healthy" means loaded, enabled, lingering on, every value `R-SCHED-73` lists read, the stop
-timeout at the bound and no start-limit failure. Each row gives one outcome of `rigger doctor`'s
+timeout at the bound and no start-limit failure. A clean unit is healthy, its program lies outside the target, the
+target lies outside any candidate, and any candidate's `package.json` parses to an object, so no row of `doctor`'s check of the unit names a fault for it.
+Where a row expects a pass, or names only one fault, its setup differs from a clean unit only as it
+says, so no other row fails the line. Each row gives one outcome of `rigger doctor`'s
 line that the id's row requires, and one implementation behaviour that violates the row, under which
 that outcome does not appear. Another row may require the same outcome.
 
 | Id | An outcome the row requires | A violating behaviour, under which that outcome does not appear |
 |---|---|---|
-| `R-SCHED-97` | a healthy unit whose program lies beneath the target, in no installed package, gets a failing line naming that the program and the target share a tree | the forward comparison is skipped, so the line passes |
-| `R-SCHED-98` | a healthy unit in a project's install, with the target beside the program under the package root, gets a failing line naming the shared-tree fault once | the reverse comparison is skipped, so the line passes |
+| `R-SCHED-97` | a healthy unit whose program lies beneath the target, in a git checkout with no candidate above it, gets a failing line naming only that the program and the target share a tree | the forward comparison is skipped, so the line passes |
+| `R-SCHED-98` | a healthy unit in a project's install, with the program outside the target and the target beside the program under the package root, gets a failing line naming only the shared-tree fault, once | the reverse comparison is skipped, so the line passes |
 | `R-SCHED-104` | with the L1 paths and no `rigger.service` loaded, no line for the unit is printed | the shared-tree failing line is printed for a unit that is not loaded |
-| `R-SCHED-105` | a healthy unit whose candidate has an `_npx` segment, with the target beside the program inside the candidate, gets no shared-tree fault | any candidate counts as an installed package, so the shared-tree fault is named |
-| `R-SCHED-106` | a healthy unit in an installed package, with the target beside the package, gets no shared-tree fault | the target's place is ignored, so the shared-tree fault is named |
-| `R-SCHED-99` | a healthy unit whose program path is a dangling link gets a failing line naming the program as the unit gives it and why its real path could not be resolved | the failed resolution is ignored, so the line passes |
+| `R-SCHED-105` | a clean unit, except that its candidate has an `_npx` segment and the target lies beside the program inside the candidate, gets a passing line | any candidate counts as an installed package, so the shared-tree fault fails the line |
+| `R-SCHED-106` | a clean unit whose program lies in an installed package, with the target beside the package, gets a passing line | the target's place is ignored, so the shared-tree fault fails the line |
+| `R-SCHED-99` | a clean unit, except that its program path is a dangling link, gets a failing line naming only the program as the unit gives it and why its real path could not be resolved | the failed resolution is ignored, so the line passes |
 | `R-SCHED-107` | with no `rigger.service` loaded and a dangling program path, no line for the unit is printed | the real-path failing line is printed for a unit that is not loaded |
-| `R-SCHED-111` | a loaded unit whose program cannot be read, its other values healthy, gets a line that neither passes nor fails, naming the program as unread | an unread program counts as a failed real-path read, so the line fails |
-| `R-SCHED-108` | a healthy unit whose program path is a dangling link gets a failing line naming the program as the unit gives it and why its real path could not be resolved | the failed resolution is ignored, so the line passes |
-| `R-SCHED-109` | a healthy unit whose candidate `package.json` is missing, or holds `{`, gets a failing line naming why it could not be read or parsed | the error is swallowed, so the line passes |
+| `R-SCHED-111` | a clean unit, except that its program cannot be read, gets a line that neither passes nor fails, naming the program as unread | an unread program counts as a failed real-path read, so the line fails |
+| `R-SCHED-108` | a clean unit, except that its program path is a dangling link, gets a failing line naming only the program as the unit gives it and why its real path could not be resolved | the failed resolution is ignored, so the line passes |
+| `R-SCHED-109` | a clean unit, except that its candidate `package.json` is missing, or holds `{`, gets a failing line naming only why it could not be read or parsed | the error is swallowed, so the line passes |
 | `R-SCHED-112` | with no `rigger.service` loaded and a missing candidate `package.json`, no line for the unit is printed | the read-failure line is printed for a unit that is not loaded |
-| `R-SCHED-113` | a loaded unit whose program cannot be read gets a line that neither passes nor fails, naming no `package.json` failure | the candidate is sought from an unread program and its failure named, so the line fails |
-| `R-SCHED-114` | a healthy unit whose program lies in a git checkout, with no candidate above it, gets a passing line | a missing candidate counts as an unreadable `package.json`, so the line fails |
-| `R-SCHED-115` | a healthy unit whose candidate `package.json` holds `{` gets a failing line naming why it could not be parsed | the parse error is swallowed, so the line passes |
-| `R-SCHED-110` | a healthy unit whose candidate `package.json` holds `null` gets a failing line naming why the package's name could not be read | `null` is treated as no package, so the line passes |
+| `R-SCHED-113` | a clean unit, except that its program cannot be read, gets a line that neither passes nor fails, naming no `package.json` failure | the candidate is sought from an unread program and its failure named, so the line fails |
+| `R-SCHED-114` | a clean unit, except that its program path is a dangling link, gets a failing line naming no `package.json` failure | a candidate is sought above the unresolved path and its missing `package.json` named, so the line names a `package.json` failure |
+| `R-SCHED-120` | a clean unit whose program lies in a git checkout with no candidate above it gets a passing line | a missing candidate counts as an unreadable `package.json`, so the line fails |
+| `R-SCHED-115` | a clean unit, except that its candidate `package.json` holds `{`, gets a failing line naming only why it could not be parsed | the parse error is swallowed, so the line passes |
+| `R-SCHED-110` | a clean unit, except that its candidate `package.json` holds `null`, gets a failing line naming only why the package's name could not be read | `null` is treated as no package, so the line passes |
 | `R-SCHED-116` | with no `rigger.service` loaded and a candidate `package.json` holding `null`, no line for the unit is printed | the name-failure line is printed for a unit that is not loaded |
-| `R-SCHED-117` | a loaded unit whose program cannot be read gets a line that neither passes nor fails, naming no name failure | the candidate is sought from an unread program and its name failure named, so the line fails |
-| `R-SCHED-118` | a healthy unit whose program lies in a git checkout, with no candidate above it, gets a passing line | a missing candidate counts as a `null` manifest, so the line fails |
-| `R-SCHED-119` | a healthy unit whose candidate `package.json` holds `[]`, with the target outside the candidate, gets a passing line | every non-object manifest is treated as `null`, so the line fails |
+| `R-SCHED-117` | a clean unit, except that its program cannot be read, gets a line that neither passes nor fails, naming no name failure | the candidate is sought from an unread program and its name failure named, so the line fails |
+| `R-SCHED-118` | a clean unit, except that its program path is a dangling link, gets a failing line naming no name failure | a candidate is sought above the unresolved path and a name failure named, so the line names a name failure |
+| `R-SCHED-121` | a clean unit whose program lies in a git checkout with no candidate above it gets a passing line | a missing candidate counts as a `null` manifest, so the line fails |
+| `R-SCHED-119` | a clean unit, except that its candidate `package.json` holds `[]`, gets a passing line | every non-object manifest is treated as `null`, so the line fails |
 | `R-SCHED-100` | a healthy unit in L1 gets a line that does not pass | the old pass condition is kept, without `R-SCHED-97` to `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110`, so the line passes |
 | `R-SCHED-101` | a unit with its stop timeout unread, in L1, gets a failing line | the old condition is kept, without the new faults, so the line neither passes nor fails |
-| `R-SCHED-102` | a unit not enabled, in L1, gets a failing line naming both faults, the shared-tree one once | the new faults are left out of the count, so the line names one fault |
-| `R-SCHED-103` | a unit with its stop timeout unread and a missing candidate `package.json` gets a failing line naming both | the old condition is kept, without `R-SCHED-109`'s fault, so the line neither passes nor fails |
+| `R-SCHED-102` | a clean unit, except that it is not enabled and its target lies beside the program inside its installed package, gets a failing line naming both faults, the shared-tree one once | the new faults are left out of the count, so the line names one fault |
+| `R-SCHED-103` | a clean unit, except that its stop timeout is unread and its candidate `package.json` is missing, gets a failing line naming both | the old condition is kept, without `R-SCHED-109`'s fault, so the line neither passes nor fails |
 
 I checked each row by its third column: under that behaviour, the outcome in the second column does
 not appear. This is a reading of the rows, not a run; the change card's tests

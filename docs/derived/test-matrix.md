@@ -145,11 +145,13 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-112 | **gap** |
 | R-SCHED-113 | **gap** |
 | R-SCHED-114 | **gap** |
+| R-SCHED-120 | **gap** |
 | R-SCHED-115 | **gap** |
 | R-SCHED-110 | **gap** |
 | R-SCHED-116 | **gap** |
 | R-SCHED-117 | **gap** |
 | R-SCHED-118 | **gap** |
+| R-SCHED-121 | **gap** |
 | R-SCHED-119 | **gap** |
 | R-SCHED-79 | **gap** |
 | R-SCHED-80 | **gap** |
