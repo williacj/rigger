@@ -69,7 +69,8 @@ const CA = 'certs/ca.pem';
 const CERT = 'certs/client.pem';
 const KEY = 'certs/client.key';
 const FILES = { [CA]: 'ca body\n', [CERT]: 'cert body\n', [KEY]: 'key body\n' };
-const BASE = { address: '127.0.0.1:7233', namespace: 'widgets' };
+// A host name, since an IP address over TLS without serverName is refused before any file is read (R-CONFIG-22).
+const BASE = { address: 'temporal.widgets.test:7233', namespace: 'widgets' };
 
 /**
  * Table R: each cell's `temporal` key, the files the consumer holds, a file made unreadable, the

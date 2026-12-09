@@ -882,6 +882,16 @@ export const TEMPORAL_KEYS = ['address', 'namespace', 'tls', 'apiKeyEnv'];
 export const TLS_KEYS = ['caFile', 'certFile', 'keyFile', 'serverName'];
 
 /**
+ * Whether `address`, a host and port, names its host by an IP address: dotted IPv4, or IPv6, which
+ * holds a colon of its own and is bracketed before a port.
+ */
+function namesIpAddress(address) {
+  if (typeof address !== 'string') return false;
+  const host = address.startsWith('[') ? address.slice(1, address.indexOf(']')) : address.slice(0, address.lastIndexOf(':'));
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':');
+}
+
+/**
  * The Temporal declaration's keys: the Service's address, its Namespace and TLS, each required with
  * no default, and the variable holding an API key, which TLS must be on to carry (`D40` rule 8).
  */
@@ -906,7 +916,17 @@ function readTemporal(config, refusals) {
     }
     return;
   }
-  if (tls === true) return;
+  // TLS to an IP address checks the certificate against `serverName`, as the TLS library cannot send
+  // an IP address as the name it asks for, and Rigger invents no name (`R-CONFIG-22`).
+  const unnamed = () => {
+    if (namesIpAddress(temporal.address) && (tls === true || !Object.hasOwn(tls, 'serverName'))) {
+      refusals.push('`temporal.address` names its host by an IP address, so TLS needs `temporal.tls.serverName` to name the server the certificate must carry, and the config gives none');
+    }
+  };
+  if (tls === true) {
+    unnamed();
+    return;
+  }
   if (!declares(tls)) {
     refusals.push(`\`temporal.tls\` must be \`false\`, \`true\` or an object of ${TLS_KEYS.map((key) => `\`${key}\``).join(', ')}, and the config gives ${inspect(tls)}`);
     return;
@@ -917,6 +937,7 @@ function readTemporal(config, refusals) {
   if (Object.hasOwn(tls, 'certFile') !== Object.hasOwn(tls, 'keyFile')) {
     refusals.push('`temporal.tls.certFile` and `temporal.tls.keyFile` name a client certificate and its key, so the config gives both or neither');
   }
+  unnamed();
 }
 
 /** Every refusal this config earns. An accepted config earns none, so the list is empty. */

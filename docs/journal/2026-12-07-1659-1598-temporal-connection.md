@@ -11,8 +11,9 @@ literal host (`build/src/channel-credentials.js`, `getConnectionOptions`), and N
 deadline". The worker's `NativeConnection` sends no IP and verifies an IP SAN. So a certificate
 naming `IP:127.0.0.1`, dialled at `127.0.0.1` with no `serverName`, fails for the client. The SDK
 can check another name (`verificationServerNames`) only beside a CA file, and every route through
-it sends some name as SNI. The host tests name their TLS endpoint `localhost`. Reaching an IP over
-TLS from the client is an open question on #1632.
+it sends some name as SNI. The coordinator chose that Rigger invents no name: `R-CONFIG-22`, which
+#1605 pins, refuses an IP address over TLS without `serverName`, and Table C shows the loopback IP
+with `serverName` reaching.
 
 **A refused handshake looks like a deadline to the client.** grpc-js retries a failed handshake
 until `connectTimeout`, 10 s by default, so each refusal row of Table C costs about 10 s. The
@@ -52,10 +53,10 @@ the tests that need the server fail.
 server while the run's is live (#1605's design review). The setup writes a line to the run's
 output once the server is ready, and the teardown writes one once it has stopped the server and
 found no process in its group and nothing listening on its port. Where something is left, the
-teardown says so and sets the run's exit code: a throw from `globalTeardown` fails the run on Node
+teardown says so and sets the run's exit code (`teardownCheck`): a throw from `globalTeardown` fails the run on Node
 26.13.0, but its message is not printed and the teardown runs a second time, measured on
-2026-12-08 with a two-line setup module. A host test shows that same check finds the server while
-it runs, and a probe run started inside the host run takes the run's server through its own
+2026-12-08 with a two-line setup module. A host test hands that same check the run's server while
+it still runs, and sees it record the server as left and set the exit code of the run it was handed, and a probe run started inside the host run takes the run's server through its own
 global setup rather than starting one.
 
 **Rigger's first runtime dependencies.** `package.json`'s `dependencies` were empty before this

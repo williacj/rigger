@@ -12,7 +12,7 @@ import { createSecureContext, createServer as tlsServer } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
 import { clientConnection, namespaceDescription, readCredentials, workerConnection } from '../src/substrate/temporal.mjs';
-import { OWNER_PORTS, fileNamespace, runDevServer, serverLeft, temporalOnPath } from './temporal-dev-server.mjs';
+import { OWNER_PORTS, fileNamespace, runDevServer, teardownCheck, temporalOnPath } from './temporal-dev-server.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -115,10 +115,11 @@ async function endpoint({ clientCertificate = false, certificate = 'loopback' } 
   // certificate it refused, where it refused one.
   listener.on('tlsClientError', (error) => refusals.push(error));
   await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  // The address names the endpoint by host name, as a Service's address does: the client's
-  // connection, on Node 26, refuses TLS to an address naming an IP, which no SNI may carry.
+  // The address names the endpoint by host name, as a Service's address does. The client's
+  // connection, on Node 26, reaches an IP address over TLS only with serverName (R-CONFIG-22).
   const opened = {
     address: `localhost:${listener.address().port}`,
+    port: listener.address().port,
     received,
     hellos,
     refusals,
@@ -262,6 +263,17 @@ async function refusedForCertificate(which, front, temporal, control, alert) {
 // Host reason: wiring.
 // Rigger decision: test/temporal-adapter.test.mjs — each form of tls becomes the SDK's TLS option as R-CONFIG-17's table gives it
 // proves R-CONFIG-17
+test('Table C, an IP address, by name: an address naming the endpoint by its loopback IP address, with tls naming caFile and serverName, reaches where the certificate names serverName', SETTLES_WITHIN, async () => {
+  const front = await endpoint({ certificate: 'named' });
+  const temporal = { address: `127.0.0.1:${front.port}`, namespace: NAMESPACES[0], tls: { caFile: 'ca.pem', serverName: ENDPOINT_NAME } };
+  for (const open of Object.values(OPENS)) assert.equal(await reads(open, temporal), NAMESPACES[0]);
+  assert.ok(front.hellos.length > 0 && front.hellos.every((name) => name === ENDPOINT_NAME), `the connections offered ${front.hellos.join(', ')}, not serverName`);
+  assert.ok(front.secured() >= Object.keys(OPENS).length, 'the connections did not reach through the endpoint');
+});
+
+// Host reason: wiring.
+// Rigger decision: test/temporal-adapter.test.mjs — each form of tls becomes the SDK's TLS option as R-CONFIG-17's table gives it
+// proves R-CONFIG-17
 test('Table C, built-in authorities: tls true is refused at the handshake for the certificate an authority outside them issued, by client and worker connection', SETTLES_WITHIN, async () => {
   for (const which of Object.keys(OPENS)) {
     const front = await endpoint();
@@ -376,15 +388,18 @@ test('the run\'s dev server listens on a free loopback port the helper chose, ne
 
 // Host reason: OS behaviour.
 // Rigger decision: none; the helper is test infrastructure, and whether its processes are gone is the operating system's answer.
-test('the check the run\'s teardown makes once it stops the dev server finds the server while it runs', SETTLES_WITHIN, async () => {
+test('the teardown\'s check, handed a dev server still running, records it as left and fails the run', SETTLES_WITHIN, async () => {
   assert.ok(Number.isInteger(server.group) && server.group > 1, `the run handed on group ${server.group}`);
-  // pgrep, independent of the check, lists the processes of the server's group, and the CLI reaches its listener.
+  // pgrep and the temporal CLI, independent of the check, show the run's server still running.
   const members = spawnSync('pgrep', ['-g', String(server.group)], { encoding: 'utf8' });
   assert.equal(members.status, 0, `pgrep found no process in group ${server.group}: ${members.stderr}`);
   assert.match(cliNamespaceId(NAMESPACES[0]), /\S/);
-  // The teardown records "no process left" only where this same check finds nothing; here, with
-  // the run's server still serving, it must find both its process group and its listener.
-  assert.equal(await serverLeft(server), `a process in group ${server.group} and a listener on ${server.address}`);
+  // The check writes to, and sets the exit code of, the run it is handed; here a stand-in for it.
+  let output = '';
+  const run = { exitCode: undefined, stderr: { write: (text) => { output += text; } } };
+  await teardownCheck(server, run);
+  assert.equal(output, `temporal dev server: stopped, but a process in group ${server.group} and a listener on ${server.address} is left\n`);
+  assert.equal(run.exitCode, 1, 'the check left the run passing');
 });
 
 // Host reason: wiring.

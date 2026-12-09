@@ -63,7 +63,7 @@ function groupAlive(group) {
  * there: a process left in the group, or a listener on its port. Answers what it found, or
  * `undefined` where nothing is left.
  */
-export async function serverLeft({ address, group }) {
+async function serverLeft({ address, group }) {
   const [host, port] = [address.slice(0, address.lastIndexOf(':')), Number(address.slice(address.lastIndexOf(':') + 1))];
   const listening = await new Promise((resolve) => {
     const socket = connect({ host, port });
@@ -136,9 +136,24 @@ async function startDevServer({ namespaces = [], path = process.env.PATH } = {})
 /** The dev server this process started for the run, which `globalTeardown` stops. */
 let runServer;
 
-/** Writes one line of the run's record of its dev server, which the run's output keeps. */
-function record(line) {
-  process.stderr.write(`temporal dev server: ${line}\n`);
+/** Writes one line of the run's record of its dev server to `proc`'s output, which the run keeps. */
+function record(line, proc = process) {
+  proc.stderr.write(`temporal dev server: ${line}\n`);
+}
+
+/**
+ * The teardown's check, once it has stopped `server`: records to `proc`'s output whether anything
+ * the server ran is left, and where something is, fails the run by setting `proc`'s exit code. A
+ * throw from `globalTeardown` would not report it.
+ */
+export async function teardownCheck(server, proc = process) {
+  const left = await serverLeft(server);
+  if (left) {
+    record(`stopped, but ${left} is left`, proc);
+    proc.exitCode = 1;
+  } else {
+    record(`stopped at ${server.address}; no process left in group ${server.group}, and nothing listens there`, proc);
+  }
 }
 
 /**
@@ -161,21 +176,11 @@ export async function globalSetup() {
   }
 }
 
-/**
- * `node --test`'s global teardown: stops the run's dev server once every file has finished, and
- * records whether anything it started is left. Something left fails the run, which a throw here
- * would not report, so it sets the exit code.
- */
+/** `node --test`'s global teardown: stops the run's dev server once every file has finished, then checks it. */
 export async function globalTeardown() {
   if (!runServer) return;
   await runServer.stop();
-  const left = await serverLeft(runServer);
-  if (left) {
-    record(`stopped, but ${left} is left`);
-    process.exitCode = 1;
-  } else {
-    record(`stopped at ${runServer.address}; no process left in group ${runServer.group}, and nothing listens there`);
-  }
+  await teardownCheck(runServer);
 }
 
 /**

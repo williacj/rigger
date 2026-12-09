@@ -18,6 +18,9 @@ const holding = (temporal) => ({ ...rigger, temporal });
 /** A `temporal` key that gives every required key, local and without TLS. */
 const LOCAL = { address: '127.0.0.1:7233', namespace: 'widgets', tls: false };
 
+/** The same, at a host name, where TLS needs no `serverName` (`R-CONFIG-22`). */
+const NAMED = { ...LOCAL, address: 'temporal.widgets.test:7233' };
+
 /** The refusals a config earns that name `key`, written as a refusal names a key. */
 const naming = (refusals, key) => refusals.filter((refusal) => refusal.includes(`\`${key}\``));
 
@@ -59,7 +62,7 @@ test('a tls that is not false, true or an object is refused, naming temporal.tls
     assert.equal(naming(refusals, 'temporal.tls').length, 1, `${JSON.stringify(tls)} is named: ${refusals.join('; ')}`);
   }
   for (const tls of [false, true, {}, { caFile: 'ca.pem' }, { serverName: 'temporal.example' }, { caFile: 'ca.pem', certFile: 'c.pem', keyFile: 'k.pem', serverName: 'temporal.example' }]) {
-    assert.deepEqual(validate(holding({ ...LOCAL, tls })), [], `${JSON.stringify(tls)} is accepted`);
+    assert.deepEqual(validate(holding({ ...NAMED, tls })), [], `${JSON.stringify(tls)} is accepted`);
   }
 });
 
@@ -68,16 +71,32 @@ test('a tls object holding a key other than caFile, certFile, keyFile and server
   for (const key of ['ca', 'rootCertificate', 'serverNameOverride', 'valueOf']) {
     const tls = { caFile: 'ca.pem' };
     Object.defineProperty(tls, key, { value: 'x', enumerable: true, configurable: true, writable: true });
-    const refusals = validate(holding({ ...LOCAL, tls }));
+    const refusals = validate(holding({ ...NAMED, tls }));
     assert.equal(refusals.length, 1, `${key}: ${refusals.join('; ')}`);
     assert.equal(naming(refusals, `temporal.tls.${key}`).length, 1, `${key} is named: ${refusals.join('; ')}`);
+  }
+});
+
+// R-CONFIG-22 (#1605 pins the row): its proves line is added once the row lands in docs/spec/requirements.md.
+test('an address whose host is an IP address, beside tls true or a tls object without serverName, is refused naming temporal.address and temporal.tls.serverName, and accepted beside tls false or a serverName', () => {
+  for (const address of ['127.0.0.1:7233', '10.0.0.5:7233', '[::1]:7233']) {
+    for (const tls of [true, {}, { caFile: 'ca.pem' }, { caFile: 'ca.pem', certFile: 'client.pem', keyFile: 'client.key' }]) {
+      const refusals = validate(holding({ ...LOCAL, address, tls }));
+      assert.equal(refusals.length, 1, `${address} ${JSON.stringify(tls)}: ${refusals.join('; ')}`);
+      assert.ok(refusals[0].includes('`temporal.address`') && refusals[0].includes('`temporal.tls.serverName`'), `${address} ${JSON.stringify(tls)} names both keys: ${refusals[0]}`);
+      // The same tls at a host name is accepted, so the refusal is the IP address's.
+      assert.deepEqual(validate(holding({ ...NAMED, tls })), [], `${NAMED.address} ${JSON.stringify(tls)}`);
+    }
+    for (const tls of [false, { serverName: 'temporal.widgets.test' }, { caFile: 'ca.pem', serverName: 'temporal.widgets.test' }]) {
+      assert.deepEqual(validate(holding({ ...LOCAL, address, tls })), [], `${address} ${JSON.stringify(tls)} is accepted`);
+    }
   }
 });
 
 // proves R-CONFIG-18
 test('a tls object giving certFile without keyFile, or keyFile without certFile, is refused, naming both keys', () => {
   for (const tls of [{ certFile: 'client.pem' }, { keyFile: 'client.key' }, { caFile: 'ca.pem', certFile: 'client.pem' }, { caFile: 'ca.pem', keyFile: 'client.key' }]) {
-    const refusals = validate(holding({ ...LOCAL, tls }));
+    const refusals = validate(holding({ ...NAMED, tls }));
     assert.equal(refusals.length, 1, `${JSON.stringify(tls)}: ${refusals.join('; ')}`);
     assert.ok(refusals[0].includes('`temporal.tls.certFile`') && refusals[0].includes('`temporal.tls.keyFile`'), `${JSON.stringify(tls)} names both keys: ${refusals[0]}`);
   }
@@ -88,8 +107,8 @@ test('apiKeyEnv beside tls: false is refused, naming both keys, and is accepted 
   const refusals = validate(holding({ ...LOCAL, apiKeyEnv: 'TEMPORAL_API_KEY' }));
   assert.equal(refusals.length, 1, refusals.join('; '));
   assert.ok(refusals[0].includes('`temporal.apiKeyEnv`') && refusals[0].includes('`temporal.tls`'), refusals[0]);
-  assert.deepEqual(validate(holding({ ...LOCAL, tls: true, apiKeyEnv: 'TEMPORAL_API_KEY' })), []);
-  assert.deepEqual(validate(holding({ ...LOCAL, tls: { caFile: 'ca.pem', certFile: 'client.pem', keyFile: 'client.key' }, apiKeyEnv: 'TEMPORAL_API_KEY' })), []);
+  assert.deepEqual(validate(holding({ ...NAMED, tls: true, apiKeyEnv: 'TEMPORAL_API_KEY' })), []);
+  assert.deepEqual(validate(holding({ ...NAMED, tls: { caFile: 'ca.pem', certFile: 'client.pem', keyFile: 'client.key' }, apiKeyEnv: 'TEMPORAL_API_KEY' })), []);
 });
 
 test('a temporal key that holds no declarations is refused once, naming temporal', () => {
