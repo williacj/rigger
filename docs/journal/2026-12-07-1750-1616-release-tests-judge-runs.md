@@ -21,7 +21,9 @@ owner directed that the strict command-reading checks be deleted, not repaired a
   it does not model, or that fails before it records the request in full, keeps the record with
   no method, and the write gate fails it. A request it refuses once its method is known, to a URL
   or route it does not model, is recorded with that method and no route: the gate fails it unless
-  it is a `GET`.
+  it is a `GET`. It reads its arguments as curl's man page says: `-X` sends the method as written,
+  not upper-cased; `--data-raw` sends `@` as written; `-d` strips carriage returns and newlines from
+  a file it reads; repeated data joins with `&`; and an option missing its value sends nothing.
 - **The `node` recorder** has Node build each `http` or `https` `get` or `request` from the call,
   whatever its overload, with every agent's `addRequest` held so no socket opens, and records the
   method Node gave the request. A new test compares the recorder with Node's own method for nine

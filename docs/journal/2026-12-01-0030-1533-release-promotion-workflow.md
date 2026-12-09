@@ -661,7 +661,8 @@ and what is true at #1616's head.
     fails it as a request whose method is not shown.
   - **The stand-in `curl`, once the method is known.** A request to a URL outside the forge's API,
     or to a route it does not model, is recorded with its method and no route, then refused. The
-    write gate fails it unless its method is `GET`; a refused `GET` passes the gate.
+    write gate fails it unless its method is `GET`; a refused `GET` passes the gate. The method is
+    the one `-X` names, as written, so `-X get` is not a `GET` to the gate.
 - **J5.** The tables under "What the file is read for, and what runs prove" mapped tests to the
   secrets context and to items 56, 57 and 58. #1616 deleted those tests. No file test reads where
   the secrets context is reached; the run test that the one step handed the App's private key is
