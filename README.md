@@ -203,7 +203,10 @@ evidence that would bring it back.
 - A Temporal Service for Rigger to connect to: one on your Mac, Temporal Cloud, or one you host.
   A Service on your Mac also needs the [`temporal`](https://docs.temporal.io/cli) CLI, which runs it.
 - **macOS** today. **Windows** is planned through WSL2, pending a spike; native Windows is not in
-  v0. Linux is untested as a host in its own right, though the WSL2 route runs on it.
+  v0.
+- Linux and WSL2 are not hosts Rigger supports. `D39` records an experimental systemd user unit
+  supervising unattended runs on Linux, and on WSL2 with systemd enabled. Whole-tree containment
+  on Linux is unproven until [#1502](https://github.com/williacj/rigger/issues/1502) reports.
 - The owner provisions the forge settings needed by the required check; see
   [What the owner provisions](ARCHITECTURE.md#what-the-owner-provisions). Run `rigger doctor` to
   check that setup.
