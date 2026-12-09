@@ -311,13 +311,14 @@ Rows checked against `R-SCHED-122` and the live poll and found unchanged: `R-SCH
 - Round 18 (Codex F1, on the coordinator's ruling): the Service's job listens on `127.0.0.1` alone. The `README.md` recipe tells the consumer to set `temporal.address` to `127.0.0.1:7233` with `tls: false`, and says an `address` naming `localhost` or `[::1]` does not reach the job. `D41` rule 9 counts a Service local only where that host is `127.0.0.1`, and supervises none for any other host. No pinned row named the hosts the job serves, so no row changes and no id is new.
 - Round 18 (Claude R17-F1 and Codex F2): `R-STATE-54`'s example names the card's current acceptance digest beside the pull request's current head, and its landing-table summary says "only where the board still owes it".
 - Round 19 (Codex F1, on the coordinator's ruling): the `README.md` recipe and the note after it no longer say `localhost` does not reach the job, since it may resolve to `127.0.0.1`. They say Rigger treats the job as the supervised Service only where `temporal.address` names `127.0.0.1` itself, that `localhost` may reach the same listener without being treated as it, and that `[::1]` does not reach the job.
+- Round 21 (Codex F2): the `README.md` delta replaces Telemetry's "Rigger makes no network calls except through `gh`, `git` and your agent CLI.", which excluded the Temporal Service, with a sentence adding the Service the configuration names. It lands with card 2 (#1598), which lands `R-SAFE-11`.
 - `R-CONFIG-11` gains its lower refusal, "a value below 1,000", which its range implied and no sentence said.
 
 **Adopted as the architect drafted them:** `R-SAFE-11`, `R-WORK-69`, `R-STATE-50`, `R-STATE-52`, `R-STATE-53`, `R-CONFIG-10`, `R-CONFIG-12` and `R-CONFIG-14`. The PM read each for the choices the judge named under F3. It keeps each of them. The 60 seconds in `R-STATE-50` is a judgment that #1599 measures. The heartbeat range and default follow `D40` rule 6's tolerance. "Once for each distinct refusal" in `R-CONFIG-14` records each new refusal without repeating one at every re-read.
 
 ## The proposed `README.md` delta
 
-**The PM proposes this delta.** The architect drafted it, and the PM revised it for rulings 1 and 8 and added the Security bullet. `README.md` is the owner's, and each part lands with the card named. No verb is added: the release check runs at each start.
+**The PM proposes this delta.** The architect drafted it, and the PM revised it for rulings 1 and 8 and added the Security bullet and the Telemetry sentence. `README.md` is the owner's, and each part lands with the card named. No verb is added: the release check runs at each start.
 
 ```markdown
 <!-- Prerequisites, a new bullet: card 2 (#1598) -->
@@ -328,6 +329,10 @@ Rows checked against `R-SCHED-122` and the live poll and found unchanged: `R-SCH
 - connects to the Temporal Service your configuration names, with the Namespace and credentials it
   gives, and stores there only ids, numbers, states, versions, times and paths relative to Rigger's
   own roots, never your code, prompts or forge text;
+
+<!-- Telemetry, replacing its last sentence: card 2 (#1598) -->
+Rigger makes no network calls except through `gh`, `git` and your agent CLI, and to the Temporal
+Service your configuration names.
 
 <!-- Install and usage, a new subsection after "Installing the launchd job": card 2b (#1617) -->
 ### Installing the Temporal Service job

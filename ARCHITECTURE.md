@@ -1375,7 +1375,8 @@ to it but `doctor`'s reach of the Service and the exit.
   local does `doctor` also check that the Service's job is loaded, through `src/substrate/launchd.mjs`.
 - **Exit.** `run`'s exit cleanup is unchanged, and so are `EXIT_BOUND` and `ExitTimeOut`. L0 ends
   every group, and no worker drains. Each dispatch in flight then ends by whichever timeout the
-  Service records for it, and takes that timeout's cause ("Redo on Temporal").
+  Service records for it, and takes that timeout's cause. A judge's dispatch takes the judge's path
+  first ("Redo on Temporal").
 - **Logs.** Its standard output and standard error go under `~/Library/Logs/rigger/`, beside `run`'s.
 
 #### The systemd user unit, on Linux and WSL2, experimentally
@@ -2753,10 +2754,26 @@ redo after any cause below starts from what the board shows (`D1`).
 
 | Cause | What produces it | What follows |
 |---|---|---|
-| `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | The card workflow's next `decide` answers from the board, and the dispatch is done again only where that answer still owes it. No judge failure is counted. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
-| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | Before the claim ends, a judge's dispatch so ended reaches L2's settle, which the card workflow runs as a Writes activity. The settle records `judge.failed` at the head and digest the judge was dispatched for, so `R-LOOP-26` to `R-LOOP-29` count it. The engine then pulls the card again |
+| `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | A judge's dispatch first takes the judge's path below. The card workflow's next `decide` then answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
+| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | A judge's dispatch so ended first takes the judge's path below, before the claim ends. The engine then pulls the card again, reading the board first |
 | `release` | A start's release check terminated the claim's run | The engine pulls the card again |
 | `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group, and the engine pulls the card again from the board |
+
+**A judge's dispatch ended by a timeout.** A judge's dispatch the Service ends by a heartbeat or a
+start-to-close timeout reaches L2's settle, whichever type the Service records. The card workflow
+runs the settle as a Writes activity, before the claim ends and before any further judge dispatch:
+
+- L3 hands the settle the Service's timeout in place of L1's report: a dispatch that timed out,
+  with no exit code. The settle reads the judge's marker itself, as v0's does.
+- The settle records `judge.failed` at the head and digest the judge was dispatched for, so
+  `R-LOOP-26` to `R-LOOP-29` count it. Where the judge left a readable verdict, the settle also
+  records its `marker.read`.
+- The one exception is `R-LOOP-25`'s last row. Where L1's record shows the judge's group was ended
+  at a later start, as a process a dead engine left, the settle records no `judge.failed`.
+- Where the settle answers an escalation, the workflow writes it to the board as a Writes activity,
+  as v0's loop does, and dispatches nothing again. Otherwise the recorded cause's path follows.
+
+A dispatch other than a judge's takes its cause's path alone.
 
 **Two restart cases.** #1602 settles each, with its restart proof:
 
@@ -2769,10 +2786,11 @@ Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` 
 
 A host asleep past a dispatch's deadline ends that dispatch, and the timeout type the Service
 records for it decides the cause, as "Redo on Temporal" gives (`D40` rule 7): heartbeat is a
-`heartbeat` redo, and start-to-close is a `failure`. The sleep names no cause of its own. In v0 such
-a dispatch carried on after the wake, so either is a change of behaviour. On waking, each such
-dispatch has L1 end its group first, and the time asleep counts toward no cleanup bound ("When a
-worker loses the Service").
+`heartbeat` redo, and start-to-close is a `failure`. A judge's dispatch takes the judge's path there
+first, whichever type it is. The sleep names no cause of its own. In v0 such a dispatch carried on
+after the wake, so either is a change of behaviour. On waking, each such dispatch has L1 end its
+group first, and the time asleep counts toward no cleanup bound ("When a worker loses the
+Service").
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
 up. No claim can start while the Service is unreachable, so the claims held when the outage began
@@ -3754,9 +3772,8 @@ answer descent count against L1's.
 | **Package** | **12,000** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
-the activities and the workers. Both come from L6's row, which no code spends yet.
-`node scripts/package-budget.mjs` at `9e973055` measured L0 at 3,243 lines, L3 at 1,570, and no
-`src/improvement/`. The sizes of the moves are judgments, and the package total is unchanged.
+the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
+moves are judgments, and the package total is unchanged.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.

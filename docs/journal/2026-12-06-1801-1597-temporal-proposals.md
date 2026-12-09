@@ -317,3 +317,22 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   engine one at a time. The inventory's `holding`, `closing` and `notify` rows say so, and the
   closer still exists before an outstanding judge is released.
 - No pinned row changes.
+
+## The twenty-first round
+
+- A judge's dispatch the Service ends by a heartbeat or a start-to-close timeout now takes one path,
+  correcting round 20's heartbeat row: it reaches L2's settle and is recorded as `judge.failed`. The
+  one exception is `R-LOOP-25`'s last row, a process a dead engine left that a later start ended.
+  The redo cause is still the recorded timeout type, and other dispatches are unchanged.
+- L3 hands the settle the Service's timeout in place of L1's report, as a dispatch that timed out
+  with no exit code, and the settle reads the judge's marker itself, as v0's `settledJudge` does.
+- The workflow acts on the settle's answer before the claim ends and before any further judge
+  dispatch. An escalation is written to the board as a Writes activity, as v0's loop does, and
+  nothing is dispatched again. Otherwise the recorded cause's path follows, reading the board
+  first. The inventory carries the judge-pair escalation proof, `1437 B2`, over to that path.
+- `ARCHITECTURE.md` no longer asserts measured line counts. At `9e973055`,
+  `node scripts/package-budget.mjs` measured L0 at 3,243 production lines, L3 at 1,570, and no
+  `src/improvement/`. The budget moves and their sizes stay in the architecture as judgments.
+- The Writes bound's arithmetic still counts the maker's settle alone. A hold's notice waiting in
+  the engine's queue behind other notices has no cheap bound, so that refinement is left out.
+- The PM's rows file, committed verbatim, pins one `README.md` Telemetry sentence for #1598.
