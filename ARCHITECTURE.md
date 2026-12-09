@@ -651,7 +651,8 @@ when that claim ends rather than mid-claim.
 
 A hold closes admission at the decision, not at the claim's end (`R-FAIL-8`). `decide` runs on the
 `rigger` worker, in the engine's own process. Where L2 answers a hold, `decide` has the engine close
-admission and make the hold's closer before it returns, as v0's `heldJudge` does. No claim is
+admission and link the hold's closer before it returns, as v0's `heldJudge` closes admission.
+`decide` sends no status notice. The hold's notice runs afterwards as a Writes activity. No claim is
 admitted once the hold is decided, however late the claim's result arrives. The workflow acts on the
 answer only once `decide` has returned, so the closer exists before an outstanding judge is
 released.
@@ -744,7 +745,7 @@ Temporal").
 | Class | Activities | Start-to-close | Heartbeat | On a cancel |
 |---|---|---|---|---|
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | 5 min | none | try to cancel |
-| Writes | column changes, the status notice, an escalation, and the maker's settle with its re-reads | 15 min | none | try to cancel |
+| Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch ended by its start-to-close timeout | 15 min | none | try to cancel |
 | Merge | merge | 5 min | none | try to cancel |
 | Dispatch | `dispatchStep`, `dispatchRole` | the role's or the step's time, plus `EXIT_BOUND` | the heartbeat timeout `decide` read for it | wait for the cancel to complete |
 
@@ -1373,8 +1374,8 @@ to it but `doctor`'s reach of the Service and the exit.
   that leaves its exit status as the other checks set it. Only where the Service is
   local does `doctor` also check that the Service's job is loaded, through `src/substrate/launchd.mjs`.
 - **Exit.** `run`'s exit cleanup is unchanged, and so are `EXIT_BOUND` and `ExitTimeOut`. L0 ends
-  every group, and no worker drains. Each dispatch's heartbeat then lapses, and the next `run` redoes
-  it under the cause `heartbeat` ("Redo on Temporal").
+  every group, and no worker drains. Each dispatch in flight then ends by whichever timeout the
+  Service records for it, and takes that timeout's cause ("Redo on Temporal").
 - **Logs.** Its standard output and standard error go under `~/Library/Logs/rigger/`, beside `run`'s.
 
 #### The systemd user unit, on Linux and WSL2, experimentally
@@ -2752,8 +2753,8 @@ redo after any cause below starts from what the board shows (`D1`).
 
 | Cause | What produces it | What follows |
 |---|---|---|
-| `heartbeat` | The Service saw no heartbeat from a dispatch within its timeout, before the dispatch's start-to-close timeout passed. Its `run` was killed or ended, its worker stopped, or the host slept past the heartbeat timeout | The card workflow's next `decide` answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
-| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a start-to-close timeout that passed before any heartbeat timeout, a host's sleep among its causes, or the catch-all | The engine pulls the card again |
+| `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | The card workflow's next `decide` answers from the board, and the dispatch is done again only where that answer still owes it. No judge failure is counted. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
+| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | Before the claim ends, a judge's dispatch so ended reaches L2's settle, which the card workflow runs as a Writes activity. The settle records `judge.failed` at the head and digest the judge was dispatched for, so `R-LOOP-26` to `R-LOOP-29` count it. The engine then pulls the card again |
 | `release` | A start's release check terminated the claim's run | The engine pulls the card again |
 | `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group, and the engine pulls the card again from the board |
 
@@ -2766,13 +2767,12 @@ redo after any cause below starts from what the board shows (`D1`).
 Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both
 ("The card workflow").
 
-A host asleep past a dispatch's deadlines ends that dispatch, and the first deadline to pass decides
-the cause, so one case never has two (`D40` rule 7). Where the heartbeat timeout passes first, the
-cause is `heartbeat`, and the claim's next `decide` dispatches again only where the board still owes
-it. Where the start-to-close timeout passes first, the cause is `failure`: the claim ends, and the
-engine pulls the card again from the board. In v0 such a dispatch carried on after the wake, so
-either is a change of behaviour. On waking, each such dispatch has L1 end its group first, and the
-time asleep counts toward no cleanup bound ("When a worker loses the Service").
+A host asleep past a dispatch's deadline ends that dispatch, and the timeout type the Service
+records for it decides the cause, as "Redo on Temporal" gives (`D40` rule 7): heartbeat is a
+`heartbeat` redo, and start-to-close is a `failure`. The sleep names no cause of its own. In v0 such
+a dispatch carried on after the wake, so either is a change of behaviour. On waking, each such
+dispatch has L1 end its group first, and the time asleep counts toward no cleanup bound ("When a
+worker loses the Service").
 
 **The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
 up. No claim can start while the Service is unreachable, so the claims held when the outage began

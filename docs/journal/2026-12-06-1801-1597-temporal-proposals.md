@@ -295,3 +295,25 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   `test/hold-close.test.mjs` row say so, and that test keeps its ordering cases.
 - Neither F2 nor F3 changes a pinned row: no row names a sleep's cause, and `R-FAIL-8` already
   closes admission when the failure is classified.
+
+## The twentieth round
+
+- The second round to find gaps in the deadline rule, so it is narrowed rather than given more
+  cases. A dispatch the Service ends by a timeout takes its cause from the timeout type the Service
+  records for it, and no text compares deadline times. Temporal's `TimeoutFailureInfo` holds a single
+  `timeout_type` (temporalio/api, `temporal/api/failure/v1/message.proto`, and the enum in
+  `temporal/api/enums/v1/workflow.proto`), so one ended attempt has one cause, and coincident
+  deadlines need no rule. A worker's exit or a host's sleep is only a reason a timeout passes.
+- A heartbeat timeout is a `heartbeat` redo: the board is read first, the dispatch is done again
+  only where the board still owes it, and no judge failure is counted.
+- A start-to-close timeout is a `failure`. A judge's dispatch so ended reaches L2's settle, which
+  the card workflow runs as a Writes activity before the claim ends, so L2 records `judge.failed` at
+  the head and digest it dispatched and `R-LOOP-26` to `R-LOOP-29` count it. The engine then pulls
+  the card under the cause `failure`, as before.
+- "Supervising `run`" no longer gives every dispatch in flight at an exit a `heartbeat` redo. Each
+  takes the cause of the timeout the Service records.
+- A hold: `decide` closes admission and links the closer before it returns, and sends no status
+  notice. The notice runs afterwards as a Writes activity, whose calls still queue through the
+  engine one at a time. The inventory's `holding`, `closing` and `notify` rows say so, and the
+  closer still exists before an outstanding judge is released.
+- No pinned row changes.

@@ -134,9 +134,9 @@ or `-` at the top level.
 | 659 | `dispatchRole` | `loop` | Records a role's `dispatch` event, runs the role through L1 and keeps its output | activity: dispatch (`dispatchRole`) | 5 |
 | 659 | `stamp` | `dispatchRole` | The default stamp of a role's answer with its dispatch id, handing the answer back unchanged | activity: dispatch (`dispatchRole`), as its default | 5 |
 | 666 | `run` | `dispatchRole` | Has the provider adapter build the role's command, then has L1 run it | activity: dispatch (`dispatchRole`) | 5 |
-| 694 | `holding` | `loop` | Gives each card's first `hold` one closer, and later holds that same close | engine, called by activity: decide in the engine's process as `decide` answers the hold, before it returns | 5 |
-| 704 | `closing` | `loop` | Links a hold's closer, then awaits L2's notice for it | engine | 5 |
-| 727 | `notify` | `loop` | Queues L2's notice calls so they run one at a time | engine | 5 |
+| 694 | `holding` | `loop` | Gives each card's first `hold` one closer, and later holds that same close | engine, called by activity: decide in the engine's process as `decide` answers the hold, before it returns; the closer is linked there and its notice is sent afterwards by activity: writes | 5 |
+| 704 | `closing` | `loop` | Links a hold's closer, then awaits L2's notice for it | engine links the closer, called by activity: decide before it returns; the notice runs afterwards as activity: writes | 5 |
+| 727 | `notify` | `loop` | Queues L2's notice calls so they run one at a time | engine: activity: writes, running a hold's notice after `decide` returns, queues its calls here in the engine's process, so they still run one at a time | 5 |
 | 743 | `noticed` | `loop` | Runs one notice call, making each rename L2 asks and opening on a closed notice | engine | 5 |
 | 786 | `stateOf` | `loop` | Reads one issue's state, tagged readable or not | engine | 5 |
 | 807 | `follow` | `loop` | At a trigger, reads each issue a hold's closer names and hands L2 the notices | engine | 5 |
