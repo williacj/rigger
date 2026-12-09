@@ -267,3 +267,13 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   `clock` while a trigger read at the start is kept is refused, naming `clock.poll`.
 - The PM's rows file, committed verbatim, carries these and corrects the abbreviated successor
   citations.
+
+## The eighteenth round
+
+- The local Service's job serves `127.0.0.1` alone, so a Service is local only where the host
+  part of `temporal.address` is `127.0.0.1`. For any other host, `localhost` and `::1` among them,
+  Rigger supervises no Service. `D41` rule 9 drops its list of loopback hosts, which governed
+  nothing but supervision; no requirement ties a connection without TLS to a loopback host. The
+  job binds no `::1`, and its address is not derived from the configuration.
+- `R-STATE-54`'s example in the PM's rows now names the current head and the card's current
+  acceptance digest.

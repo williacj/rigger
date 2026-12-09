@@ -479,8 +479,9 @@ The declaration reaches each kind of Service as this table gives:
 | A hosted Service behind a private certificate authority | its address, and `tls: { caFile }` with `serverName` where needed, beside client certificates, `apiKeyEnv`, or both, as it authenticates |
 | Any Service above reached with TLS at an IP address | the row's declaration, with `tls` written as an object that gives `serverName`: `tls: true` becomes `tls: { serverName }`, and client certificates become `tls: { certFile, keyFile, serverName }` |
 
-A Service is **local** where the host part of `address` is one of the loopback hosts `D41` rule 9
-lists. Only a local Service has a LaunchAgent on the host ("Supervising `run`").
+A Service is **local** only where the host part of `address` is `127.0.0.1`, the one address the
+supervised job serves (`D41` rule 9). For any other host, `localhost` and `[::1]` among them, Rigger
+supervises no Service. Only a local Service has a LaunchAgent on the host ("Supervising `run`").
 
 The config pin is no part of that shape, because a key in the config cannot choose which config is
 read (`D38` rule 4). It is one file at the top level of the consumer's repository, beside
@@ -650,9 +651,10 @@ acts on it when that claim ends rather than mid-claim.
 
 ### The Service
 
-- In phase 1, a local Service is `temporal server start-dev` on SQLite, listening on loopback only,
-  under a LaunchAgent of its own ("Supervising `run`"). One local Service serves every repository on
-  the host. A Service at Temporal Cloud or hosted elsewhere needs nothing installed on the host.
+- In phase 1, a local Service is `temporal server start-dev` on SQLite, listening on `127.0.0.1`
+  only, under a LaunchAgent of its own ("Supervising `run`"). One local Service serves every
+  repository on the host. A Service at Temporal Cloud or hosted elsewhere needs nothing installed on
+  the host.
 - Each repository has its own Namespace, and the Service registers one search attribute,
   `RiggerStep`, a keyword.
 - Rigger uses nothing that only the dev server or a self-hosted Service offers, so a move to Temporal

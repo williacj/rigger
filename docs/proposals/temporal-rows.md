@@ -47,7 +47,7 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 | `R-SAFE-12` — the data rule | — | #1600 (card 4) |
 | `R-STATE-52` — the board stays the truth | `R-STATE-1` | #1602 (card 5) |
 | `R-STATE-53` — what Rigger persists, beside the Service's runs | `R-STATE-4` | #1602 (card 5) |
-| `R-STATE-54` — a restart that interrupts a dispatch carries on the open claim, doing again only that dispatch | `R-STATE-2` | #1602 (card 5) |
+| `R-STATE-54` — a restart that interrupts a dispatch carries on the open claim, doing that dispatch again only where the board still owes it | `R-STATE-2` | #1602 (card 5) |
 | `R-STATE-55` — no new claim of a card until a cancelled or terminated claim's groups have ended | — | #1602 (card 5) |
 | `R-CONFIG-13` — the poll interval is live, and its range | — | #1602 (card 5) |
 | `R-CONFIG-14`, `R-CONFIG-15` — a re-read invalid, or changing a setting that is not live | — | #1602 (card 5) |
@@ -159,7 +159,7 @@ The bound is the later of the times in the rows that apply. Each time counts onl
 | R-WORK-69 | Rigger refuses a configuration that names no Temporal Namespace, and the refusal names the missing key. No default Namespace applies. | the config validator | the test suite | D40 |
 | R-STATE-52 | The board is the truth for a card's workflow state. A record of a claim held outside the board, such as a run's history on the Temporal Service, decides nothing on its own: each step Rigger takes on a card follows what it read from the board for that step. Withdraws R-STATE-1. | the engine | the test suite | D1, D41 |
 | R-STATE-53 | Except as `R-RECORD-19` gives, Rigger persists only what it cannot rebuild from the board: whether admission is open and why it closed, the processes it must still clean up, and the record. Beside them, the Temporal Service holds each claim's run, which `R-STATE-52` lets decide nothing. Each survives a restart. Withdraws R-STATE-4. | the engine | the test suite | D1, D41 |
-| R-STATE-54 | A restart loses no card and completes no partial one. Where a restart interrupts a card's dispatch, and the card's claim is still open on the Temporal Service when Rigger starts again, Rigger carries on with that claim, and its next step follows what it reads from the board then. It does that dispatch again only where the board still owes it, and does no step the claim had finished. A dispatch whose result the board already shows, such as a judge's sound marker at the pull request's current head, is not done again. Rigger does any other card interrupted mid-flight again, either by carrying on its claim in the same way or from the beginning. A start from the beginning is subject to `R-WORK-55`, which may refuse to start that card's work again. Withdraws R-STATE-2. | the engine | the test suite | D1, D41 |
+| R-STATE-54 | A restart loses no card and completes no partial one. Where a restart interrupts a card's dispatch, and the card's claim is still open on the Temporal Service when Rigger starts again, Rigger carries on with that claim, and its next step follows what it reads from the board then. It does that dispatch again only where the board still owes it, and does no step the claim had finished. A dispatch whose result the board already shows, such as a judge's sound marker at the pull request's current head and the card's current acceptance digest, is not done again. Rigger does any other card interrupted mid-flight again, either by carrying on its claim in the same way or from the beginning. A start from the beginning is subject to `R-WORK-55`, which may refuse to start that card's work again. Withdraws R-STATE-2. | the engine | the test suite | D1, D41 |
 | R-STATE-55 | Where the owner cancels or terminates a claim's run on the Temporal Service, Rigger starts no new claim of that card until every process group the ended claim started has ended. `R-STATE-12`, `R-STATE-13` and `R-STATE-19` apply to each process this row obliges Rigger to end as to one `R-STATE-17` obliges it to end. A process Rigger records as not ended under `R-STATE-19` no longer holds the card from a new claim. Where Rigger is killed outright meanwhile, `R-STATE-10` governs instead. | the engine | the test suite | D40 |
 | R-CONFIG-13 | `clock.poll` is live. Rigger reads it again as it sets the time of each poll, so a change made while `rigger run` runs sets the time of each poll after it, without a restart. A poll whose time is already set keeps it. `clock.poll` is a whole number of milliseconds from 1 to 86,400,000, and Rigger refuses a value outside that range, naming the key. The poll interval in force is the value of `clock.poll` that Rigger last read from a valid configuration. Its absence stays as `R-SCHED-30` and `R-SCHED-127` give. `R-SCHED-126` and `R-SCHED-127` bound a pull and a merge across a change. | the engine | the test suite | D40 |
 | R-CONFIG-14 | Where Rigger reads the configuration again for a live setting, it judges the configuration in effect: each live setting as read, and each setting that is not live as `R-CONFIG-15` keeps it. Where that configuration is invalid, Rigger keeps the last valid value of each live setting and keeps running. It records the refusal, naming the key, once for each distinct refusal, until a read finds the configuration valid. So a read that finds `clock` removed, while `R-CONFIG-15` keeps a declared trigger, is refused, naming `clock.poll`, and the poll keeps its last valid interval. | the engine | the test suite | D40 |
@@ -308,6 +308,8 @@ Rows checked against `R-SCHED-122` and the live poll and found unchanged: `R-SCH
   - `R-STATE-54` no longer does an interrupted dispatch again unconditionally. After a restart the claim's next step follows the board, so a dispatch whose result the board already shows is not done again, and one the board still owes is.
   - `R-CONFIG-14` judges a re-read configuration as the one in effect, the live settings as read beside the non-live settings `R-CONFIG-15` keeps. Removing `clock` while a declared trigger is kept is therefore refused, naming `clock.poll`, and the poll keeps its last valid interval.
   - An abbreviated citation, "`-77` and `-78`", now names `R-SCHED-127` and `R-SCHED-128`.
+- Round 18 (Codex F1, on the coordinator's ruling): the Service's job listens on `127.0.0.1` alone. The `README.md` recipe tells the consumer to set `temporal.address` to `127.0.0.1:7233` with `tls: false`, and says an `address` naming `localhost` or `[::1]` does not reach the job. `D41` rule 9 counts a Service local only where that host is `127.0.0.1`, and supervises none for any other host. No pinned row named the hosts the job serves, so no row changes and no id is new.
+- Round 18 (Claude R17-F1 and Codex F2): `R-STATE-54`'s example names the card's current acceptance digest beside the pull request's current head, and its landing-table summary says "only where the board still owes it".
 - `R-CONFIG-11` gains its lower refusal, "a value below 1,000", which its range implied and no sentence said.
 
 **Adopted as the architect drafted them:** `R-SAFE-11`, `R-WORK-69`, `R-STATE-50`, `R-STATE-52`, `R-STATE-53`, `R-CONFIG-10`, `R-CONFIG-12` and `R-CONFIG-14`. The PM read each for the choices the judge named under F3. It keeps each of them. The 60 seconds in `R-STATE-50` is a judgment that #1599 measures. The heartbeat range and default follow `D40` rule 6's tolerance. "Once for each distinct refusal" in `R-CONFIG-14` records each new refusal without repeating one at every re-read.
@@ -332,7 +334,9 @@ Rows checked against `R-SCHED-122` and the live poll and found unchanged: `R-SCH
 Skip this where Rigger connects to Temporal Cloud or to a Service you host, which need nothing
 installed on your Mac. Where the Service runs on your Mac, a second per-user LaunchAgent keeps it
 up. It runs `temporal server start-dev` on `127.0.0.1`, with one Namespace for each repository
-Rigger works.
+Rigger works. It listens on `127.0.0.1` alone, so to use it, set `temporal.address` to
+`127.0.0.1:7233` and `tls` to `false`. An `address` naming `localhost` or `[::1]` does not reach
+this job, and Rigger supervises no Service there.
 
 1. Copy `templates/launchd/com.williacj.rigger.temporal.plist` from the installed package to
    `~/Library/LaunchAgents/`.
@@ -376,7 +380,7 @@ terminates each one that fails with a reason naming the release. Rigger then pul
 again. Run one engine per repository at a time, so that no older one is still polling.
 ```
 
-`doctor`'s line in the verb list gains "Temporal Service" with card 2b (#1617). The delta cites no decision for the Service's job; `D41` rule 9 records it, and what counts as a local Service.
+`doctor`'s line in the verb list gains "Temporal Service" with card 2b (#1617). The delta cites no decision for the Service's job; `D41` rule 9 records it. A Service is local where the host in `temporal.address` is `127.0.0.1`, and the job serves that host alone. Rigger supervises no Service for any other host, `localhost` and `[::1]` among them.
 
 **Changed from the architect's draft, and why:**
 
