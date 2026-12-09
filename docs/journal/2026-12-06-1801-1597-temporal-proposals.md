@@ -216,3 +216,20 @@ A fresh `decide` answer whose action needs a resource the claim does not hold:
   `repeat` and `merged`, now name the target. The lane test's row keeps three target cases as
   workflow proof: the unchanged target, another head on the same pull request, and another pull
   request at the same head.
+
+## The sixteenth round
+
+- A merge claim's fresh read now runs in v0's order, inside the merge activity, where the
+  inventory already puts the lane's re-reads and the waits between them. While the answer says
+  mergeability is unknown, the activity waits and reads again under `R-SCHED-26`'s bound, and
+  never compares that answer with the target. Only a known answer is compared, and the target is
+  checked before every merge call.
+- The merge claim's workflow therefore runs no `decide` before the merge activity, and hands the
+  target to the activity instead. `D41`'s note to rule 8 says so, and the inventory's `decide`
+  input rows are back to the card number and a redo's cause.
+- The lane test's row keeps a fourth target case: a first read after admission that is unknown,
+  then the required wait, after which the original target merges.
+- The PM's rows add a refusal of TLS over an address naming its host by an IP address without
+  `serverName`, from the coordinator's ruling for #1598. The `temporal` declaration's list of
+  refusals in `ARCHITECTURE.md` and `D40` rule 8 now carry it, naming the landing card rather than
+  the pinned id.

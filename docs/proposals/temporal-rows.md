@@ -37,6 +37,7 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 | `R-CONFIG-18` — `certFile` without `keyFile`, or the reverse, is refused | — | #1598 (card 2) |
 | `R-CONFIG-19` — `apiKeyEnv` with TLS off is refused | — | #1598 (card 2) |
 | `R-CONFIG-20` — an unset key variable or an unreadable file refuses a start | — | #1598 (card 2) |
+| `R-CONFIG-22` — an IP address over TLS without `serverName` is refused | — | #1598 (card 2) |
 | `R-CONFIG-21` — `doctor` reports the Service, the Namespace and `RiggerStep` | — | #1617 (card 2b) |
 | `R-STATE-50` — a cancelled or terminated claim ends its groups, through an outage too | — | #1599 (card 3) |
 | `R-STATE-51` — before each attempt at a card, Rigger ends what an earlier attempt at it left | — | #1599 (card 3) |
@@ -75,6 +76,7 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 | R-CONFIG-18 | Rigger refuses a `temporal.tls` object that gives one of `certFile` and `keyFile` without the other, and the refusal names both keys. | the config validator | the test suite | D40 |
 | R-CONFIG-19 | Rigger refuses a configuration that gives `temporal.apiKeyEnv` while `temporal.tls` is `false`, and the refusal names both keys. Where TLS is on, `apiKeyEnv` is optional, and Rigger authenticates to the Service with the key held in the variable it names. | the config validator, and the engine | the test suite | D40 |
 | R-CONFIG-20 | `rigger run` and `rigger once` refuse to start, and exit non-zero, where `temporal.apiKeyEnv` names a variable that is unset or empty, or where a file `temporal.tls` names cannot be read. The refusal names the key, and the variable or the file. It never shows the variable's value or the file's contents. A relative path in `temporal.tls` is taken from the top level of the consumer's repository. | the engine | the test suite | D40 |
+| R-CONFIG-22 | Rigger refuses a configuration whose `temporal.address` names its host by an IP address while `temporal.tls` is `true` or an object without `serverName`, and the refusal names `temporal.address` and `temporal.tls.serverName`. | the config validator | the test suite | D40 |
 
 ### R-CONFIG-17 — How Rigger connects under temporal.tls
 
@@ -89,6 +91,7 @@ Each row is pinned here and lands with the card whose test claims it (`D17` rule
 | an object with one of `certFile` and `keyFile` alone | — | out: `R-CONFIG-18` refuses it |
 | any other value, or an object with a key this table does not name | — | out: `R-SCHED-10` refuses it, naming the key |
 | `false`, beside a `temporal.apiKeyEnv` | — | out: `R-CONFIG-19` refuses it |
+| `true` or an object without `serverName`, beside an `address` naming its host by an IP address | — | out: `R-CONFIG-22` refuses it |
 | `true` or an object, beside a `temporal.apiKeyEnv` | as the row for that form gives, and authenticating with the key as well | in |
 ```
 
@@ -271,7 +274,7 @@ The sweep read every row and dimension table of `docs/spec/requirements.md` at `
 
 Rows checked against `R-SCHED-72` and the live poll and found unchanged: `R-SCHED-63`, `R-SCHED-65`, which re-cites, `R-ESCALATE-28`, `R-ESCALATE-29` and `R-ESCALATE-33`.
 
-**Ruling 1: the connection.** `R-CONFIG-16` to `R-CONFIG-21` are new. They pin the explicit `tls` field and its three forms, the two refusals the owner named, the refusals at a start for an unset key variable or an unreadable file, and `doctor`'s report. `R-CONFIG-15` now names the connection settings among those that are not live, so a change waits for the next start, as the owner ruled. `R-SAFE-1` is checked and not contradicted: Rigger stores neither the key nor the certificate, and reads each from where the owner put it.
+**Ruling 1: the connection.** `R-CONFIG-16` to `R-CONFIG-22` are new. They pin the explicit `tls` field and its three forms, the two refusals the owner named, the refusals at a start for an unset key variable or an unreadable file, and `doctor`'s report. `R-CONFIG-15` now names the connection settings among those that are not live, so a change waits for the next start, as the owner ruled. `R-SAFE-1` is checked and not contradicted: Rigger stores neither the key nor the certificate, and reads each from where the owner put it.
 
 **Ruling 8: a local Service only.** `R-SAFE-12`'s table had "the Service's own log … stays on the machine", which holds only for a Service on the consumer's machine. That row now names the worker's log alone; what Rigger sends to the Service, wherever it runs, stays bound by the rows above it. No other row names the LaunchAgent. The `README.md` delta now installs the Service's job only for a local Service.
 
@@ -290,6 +293,7 @@ Rows checked against `R-SCHED-72` and the live poll and found unchanged: `R-SCHE
 - The clock-trigger rows move to #1638 (R10, the coordinator's split). #1605's judges found the trigger mechanism losing due work in rounds 8 to 10, so #1638 settles it before #1601 builds it. `R-SCHED-73`, `R-SCHED-74` and `R-SCHED-75` go with it, with `R-SCHED-37`'s re-citation and `D41` rule 6. `R-WORK-68` drops "and each Schedule", because no Schedule exists until #1638's mechanism lands; #1638 may add it back.
 - `R-SAFE-12` covers what Rigger writes into what the Service stores, not what the connection carries (R11 and R12, Claude R11-F2 and Codex r12 F3, on the coordinator's ruling). Round 11's "every field of every request" swept in the Service's address, the TLS server name and the SDK's own protocol metadata, which no row could admit. The table now names those, with the Namespace and the credentials, as outside the row, and `R-CONFIG-16` to `R-CONFIG-20` govern them. It admits a cancel or terminate reason composed only from fixed wording, the package version, a failure type and ids, as the release check's termination needs. The `README.md` Security bullet says what Rigger stores there.
 - `R-CONFIG-12` reads the heartbeat settings once for each dispatch, as Rigger decides it (R13 and R14, Codex F2 and F1, on the coordinator's rulings). Round 13's "as it schedules" left a change saved between the decision and the scheduling with two answers. The decision is the one read, so a dispatch keeps the values read for it, even where a worker starts it after a later change (`D40` rule 5). `R-CONFIG-13`, `R-SCHED-76` and `R-SCHED-77` were checked; none ties a live value to a dispatch's start.
+- `R-CONFIG-22` is new (R16, on the coordinator's ruling from #1598's pull request #1632). The SDK's TLS library sends an IP address in `address` as the TLS server name, which the runtime refuses, and every route through the SDK sends some name. Rigger invents no server name, so it refuses an IP address over TLS unless `serverName` gives the name to check. `R-CONFIG-17`'s table marks that shape out of its scope, and the `README.md` delta says so.
 - `R-CONFIG-11` gains its lower refusal, "a value below 1,000", which its range implied and no sentence said.
 
 **Adopted as the architect drafted them:** `R-SAFE-11`, `R-WORK-69`, `R-STATE-50`, `R-STATE-52`, `R-STATE-53`, `R-CONFIG-10`, `R-CONFIG-12` and `R-CONFIG-14`. The PM read each for the choices the judge named under F3. It keeps each of them. The 60 seconds in `R-STATE-50` is a judgment that #1599 measures. The heartbeat range and default follow `D40` rule 6's tolerance. "Once for each distinct refusal" in `R-CONFIG-14` records each new refusal without repeating one at every re-read.
@@ -331,6 +335,7 @@ The `temporal` key says which Temporal Service Rigger connects to, and how:
 - `namespace`, your repository's own Namespace. It is required, and has no default.
 - `tls`, required: `false` for no TLS, `true` for TLS, or an object of the optional keys `caFile`,
   `certFile`, `keyFile` and `serverName`. Give `certFile` and `keyFile` together or not at all.
+  Where `address` names its host by an IP address, TLS also needs `serverName`.
 - `apiKeyEnv`, optional: the environment variable holding an API key. Rigger refuses it while `tls`
   is `false`.
 

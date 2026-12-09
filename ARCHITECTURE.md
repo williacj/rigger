@@ -415,6 +415,9 @@ explicitly, and infers neither (`D40` rule 8):
   the host). `caFile` names a private certificate authority's certificate, and
   `serverName` the name the Service's certificate must carry. `certFile` and `keyFile` name a
   client certificate and its key, and the validator refuses one without the other.
+- Where `address` names its host by an IP address and TLS is on, the validator refuses a `tls`
+  without `serverName`, naming `address` and `tls.serverName`. The SDK sends an IP address as the
+  TLS server name, which the runtime refuses, and Rigger invents no server name (#1598).
 - Each file `tls` names is a path, and a relative one resolves against the top level of the
   consumer's repository, as `worktrees.root` does. The config never holds a certificate or a key.
 - `apiKeyEnv` is optional, and names the environment variable holding an API key. The validator
@@ -566,8 +569,8 @@ where the hash is of the bundled workflow code.
 
 The engine's N bounds the dispatching claims, a maker's or a judge's, and no worker's slots bound
 them. A merge claim dispatches nothing, so it takes no slot and counts toward no N, as in v0. A
-merge claim never dispatches: where its fresh `decide` answers anything but a merge of its target,
-it ends `not merged` ("The card workflow"). The process installs Temporal's runtime with
+merge claim never dispatches: where its fresh read answers anything but a merge of its target, it
+ends `not merged` ("The card workflow"). The process installs Temporal's runtime with
 `shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup owns every one.
 
 ### The card workflow
@@ -575,21 +578,25 @@ it ends `not merged` ("The card workflow"). The process installs Temporal's runt
 - A claim starts `card-<n>` under the Service's default id policies. A start the Service refuses as
   already started means the card is already claimed. A card may show as several runs of `card-<n>`,
   one per claim.
-- The workflow runs `decide`, then acts on its answer, and repeats until `decide` answers something it
-  does not act on. It returns that answer to the engine.
+- A dispatching claim's workflow runs `decide`, then acts on its answer, and repeats until `decide`
+  answers something it does not act on. It returns that answer to the engine.
 - It holds no decision logic and no timer. It calls activities and acts on their typed results, and
-  every branch on a card's state lives in `decide`.
-- It carries into `decide` only the card's number, a redo's cause and, for a merge claim, its
-  target: the pull request number and head SHA of the merge the admitting decision answered. Every
-  step decides from the board (`D41` rule 8), and the target's two ids are ones the data rule
-  admits.
-- A merge claim holds no slot, so it acts on no answer but a merge of its target. `decide` compares
-  its fresh answer with the target, as v0's lane compares them. It proceeds only on a merge of the
-  same pull request at the same head. Any other answer, such as `continue`, `judge`, or a merge of
-  another pull request or head however mergeable, it returns as `not merged`. The workflow then
-  makes no merge call and no dispatch and returns that answer. The engine records `merge.end` with
-  `outcome` `not merged`, and the card goes back through admission, where a dispatch needs a slot
-  under N.
+  every branch on a card's state lives in `decide`, or in the merge activity for a merge claim.
+- It carries into `decide` only the card's number and a redo's cause, so every step decides from the
+  board (`D41` rule 8).
+- A merge claim's workflow carries its target instead: the pull request number and head SHA of the
+  merge the admitting decision answered, two ids the data rule admits. It runs the merge activity
+  with that target, on `rigger-merge`, and no `decide` before it. The merge activity reads the card
+  fresh through L2, as `decide` does and as v0's lane does, in v0's order:
+  1. While the answer says mergeability is unknown, it waits and reads again within the activity,
+     under the bound `R-SCHED-26` sets. Such an answer is never compared with the target.
+  2. It compares a known answer with the target. It merges only on a merge of the same pull request
+     at the same head, and checks that before every merge call.
+  3. Any other known answer, such as `continue`, `judge`, or a merge of another pull request or head
+     however mergeable, it returns as `not merged`, with no merge call.
+- A merge claim holds no slot, so its workflow dispatches nothing, whatever the merge activity
+  returns. It returns that result. The engine records `merge.end` with its outcome, and a card not
+  merged goes back through admission, where a dispatch needs a slot under N.
 - It sets `RiggerStep` before each activity, to an enum with the round, such as
   `dispatch:reviewer:2`.
 - It ends only by returning or by a typed failure. A catch-all turns any other error into one, so
