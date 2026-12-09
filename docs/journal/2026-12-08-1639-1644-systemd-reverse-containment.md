@@ -259,7 +259,7 @@ All three judges ruled the head `98cbd243` needs revision (1651#7535886301, 1651
 - **Item 3, one class.** B1 with a disabled unit, a project under an `_npx` segment, and a target
   at the package root each matched two rows with different outcomes. The table is rebuilt so its
   rows partition, and checked as "How every pair of rows was checked" says.
-- **Item 18** (item 19 before the split). The journal now links the structure card.
+- **Item 19.** The journal now links the structure card.
 - **Rule 4.** `R-SCHED-98` and `R-SCHED-99` each packed several conditions into one sentence. Each is
   now a lead with continuation rows, `R-SCHED-104` to `R-SCHED-108`.
 - **The dangling program's earlier outcome.** "What it costs" said no row decided it; `R-SCHED-72`
@@ -280,15 +280,17 @@ The judges ruled the head `3649d4ac` needs revision (1651#7537291393, 1651#75372
   It now names only the program's real path and the manifest.
 - **Item 17.** The `R-SCHED-108` witness exercised U2 and survived the row's removal. Every witness
   now names the change that removes its row's condition, and why the witness then fails.
-- **Item 17** (item 18 before the split). The inventory for #1648 now names `ARCHITECTURE.md`'s passing row.
+- **Item 18.** The inventory for #1648 now names `ARCHITECTURE.md`'s passing row.
 - **Rule 4.** The table's arrangement cells held several predicates. Each is now its own column.
   `R-SCHED-108` held two alternatives; the manifest's failures are now `R-SCHED-109` and
   `R-SCHED-110`.
 
-## The split after round 3
+## The split after round 5
 
-After round 3 the card's author split the test-plan bar out of this card (1644#7540114912). Items 17
-and 18 became one item: the journal gives each added or changed id one outcome of `rigger doctor`'s
-line that its row requires. The mutation proof, a test per id that goes red under a named mutation,
-moved to the change card through #1644's "Claims" line. The witness table here keeps its outcomes
-and drops the violating-behaviour column, and the old item 18 is now item 17.
+After round 3 the card's author split the old item 17 into items 17 and 18. Round 5 failed item 17
+again (re-check 1651#7540087742), and the author then moved the test-plan bar out of this card
+(1644#7540114912). Items 17 and 18 became one item 17: the journal gives each added or changed id
+one outcome of `rigger doctor`'s line that its row requires, and later items moved up by one. The
+mutation proof, a test per id that goes red under a named mutation, moved to the change card
+through #1644's "Claims" line. The outcome table here keeps its outcomes and drops the
+violating-behaviour column.
