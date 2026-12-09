@@ -78,6 +78,7 @@ test/suite-record.test.mjs
 test/suite-test-bound.test.mjs
 test/suite-tiers.test.mjs
 test/temporal-connection-host.test.mjs
+test/temporal-dev-server-host.test.mjs
 test/test-list-growth-host.test.mjs
 test/verb-forge-kill.test.mjs
 test/workflow-files.test.mjs

@@ -2,7 +2,7 @@
 // start and stop the run's one dev server from the `temporal` CLI on PATH and record both, and each
 // test file's Namespace on it. Test-only.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { accessSync, appendFileSync, constants, readFileSync, rmSync, statSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
@@ -11,6 +11,7 @@ import { basename, delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { clientConnection, namespaceDescription } from '../src/substrate/temporal.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The ports a Service on the owner's Mac listens on, the gRPC port and the Web UI's, which no test takes. */
 export const OWNER_PORTS = Object.freeze([7233, 8233]);
@@ -284,4 +285,17 @@ export async function fileNamespace(server, file, suffix) {
     await connection.close();
   }
   return namespace;
+}
+
+/**
+ * The id the `temporal` CLI reads for `namespace` on the dev server at `address`, the Service's own
+ * answer and no copy of Rigger's, with no profile or variable of the account's in its way. It
+ * throws with what the CLI printed where the CLI reads none.
+ */
+export function cliNamespaceId(namespace, address) {
+  const ran = spawnSync(temporalOnPath(), ['operator', 'namespace', 'describe', '--address', address, '--namespace', namespace, '--output', 'json'], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: temporaryDirectory('rigger-temporal-cli-home-') },
+  });
+  if (ran.status !== 0) throw new Error(`the temporal CLI read no Namespace ${namespace} at ${address}: ${ran.stderr}`);
+  return JSON.parse(ran.stdout).namespaceInfo.id;
 }
