@@ -720,14 +720,26 @@ ends `not merged` ("The card workflow"). The process installs Temporal's runtime
 
 After a restart, the engine describes `card-<n>` for each card a claim may still hold, as step 1 of
 "The release check" finds them, and awaits a running one as its claim, within the limits #1602
-settles. Where the restart interrupted a dispatch, the claim carries on. Its workflow runs `decide`
-on the board as it reads then, and dispatches again only where `decide` still owes that dispatch. A
-dispatch whose result the board already shows, such as a judge's sound marker at the current head
-and digest, is not done again, and the workflow acts on `decide`'s fresh answer instead. Where it
-interrupted `decide`, a write or the merge, that activity's one attempt times out, the claim ends
-with a typed failure, and the engine pulls the card again ("Redo on Temporal"). #1602 lands the
-requirement saying so. The engine never lists workflows to find a claim, because the Service's list
-lags behind its starts.
+settles. Whatever step the restart interrupted, a dispatch, `decide`, a write or the merge, the
+claim carries on. Its workflow runs `decide` on the board as it reads then, and does only what the
+board still owes. A step whose result the board already shows is not done again, such as a judge's
+sound marker at the current head and digest, or a write or merge the board shows made. One the board
+does not show is done again within the same claim. A claim no longer open, such as one the release
+check terminated, is not carried on: the card starts again from the beginning under a new claim,
+subject to `R-WORK-55`. #1602 lands the requirement saying so.
+
+The workflow tells an interrupted step from a refused one by how its activity ended:
+
+- **Interrupted.** The Service ended a `decide`, write or merge activity by its timeout, because its
+  worker went away or stopped answering. A dispatch so ended follows "Redo on Temporal". The
+  workflow runs `decide` again, in the same claim. A second timeout of the same step in a row ends
+  the claim with a typed failure, so a step that hangs on a live worker cannot hold the claim for
+  ever.
+- **Refused.** The activity returned a typed failure of its own, such as a write the forge refused.
+  The claim ends with that failure, and the engine pulls the card again ("Redo on Temporal").
+
+The engine never lists workflows to find a claim, because the Service's list lags behind its
+starts.
 
 #1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
 
@@ -764,12 +776,13 @@ forge call at `FORGE_TIMEOUT`, 60 s, and the chained calls in `src/workflow/tran
 | The last read: those four calls, then the board read and the move, then the history read after a refused move | 7 × 60 s = 420 s |
 | Total | 725 s, about 12.1 min |
 
-15 min leaves 175 s for about three more paged calls. A settle that outgrows it ends the claim with a
-typed failure, and the engine pulls the card again.
+15 min leaves 175 s for about three more paged calls. A settle that outgrows it times out, and the
+claim carries on as after an interrupted write ("The card workflow").
 
 - `decide` reads the facts itself, so facts never enter a history. It returns an action, ids and a
-  reason code from a closed set. A failed `decide`, write or merge ends the claim with a typed
-  failure, and the engine pulls the card again.
+  reason code from a closed set. A `decide`, write or merge that returns a typed failure ends the
+  claim, and the engine pulls the card again. One that times out is an interrupted step ("The card
+  workflow").
 - A dispatch heartbeats with the details `{ role, round }`, an enum and a count, for observability
   alone. Nothing resumes from them (`D1`). A process group's id stays in L1's record on the host,
   and never enters a heartbeat. The test of the data rule that #1600 lands reads a dispatch's
@@ -2755,7 +2768,7 @@ redo after any cause below starts from what the board shows (`D1`).
 | Cause | What produces it | What follows |
 |---|---|---|
 | `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | A judge's dispatch is first settled as below. Unless that set the card aside, the card workflow's next `decide` then answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
-| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | A judge's dispatch so ended is first settled as below, before the claim ends. Unless that set the card aside, the engine then pulls the card again, reading the board first |
+| `failure` | A claim's run ended by a typed failure. A `decide`, write or merge returned one, such as a write the forge refused, or timed out twice in a row. Or the Service ended a dispatch and recorded the timeout type start-to-close, or the catch-all caught an error | A judge's dispatch so ended is first settled as below, before the claim ends. Unless that set the card aside, the engine then pulls the card again, reading the board first |
 | `release` | A start's release check terminated the claim's run | The engine pulls the card again |
 | `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group, and the engine pulls the card again from the board |
 

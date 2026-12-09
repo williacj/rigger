@@ -393,3 +393,23 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   and the PM files it as its own card, #1663.
 - The inventory names only the test files that carry over with #1602, `test/judge-dispatch.test.mjs`
   and `test/judge-answer.test.mjs`.
+
+## The twenty-fifth round
+
+- One rule for every interruption. Where a restart finds a claim still open on the Service, the
+  claim carries on whatever step was interrupted, a dispatch, `decide`, a write or the merge. Its
+  workflow runs `decide` on the board and does only what the board still owes. A write or merge
+  the board shows made is not done again, and one it does not show is done again in the same
+  claim. A claim no longer open, such as one the release check terminated, starts again from the
+  beginning under a new claim, subject to `R-WORK-55`. Round 24 had ended the claim on an
+  interrupted `decide`, write or merge instead.
+- The workflow tells an interrupted step from a refused one by how its activity ended. One the
+  Service ended by its timeout, because its worker went away, is decided again within the claim.
+  One that returned a typed failure of its own, such as a write the forge refused, ends the claim
+  as before. A second timeout of the same step in a row ends the claim with a typed failure, so a
+  step hanging on a live worker cannot hold it for ever. That bound is a choice, the smallest that
+  keeps the loop finite.
+- The restart paragraph, the activity notes, the Writes figure's overrun, the redo table's
+  `failure` row, `D40`'s note on rule 2 and `D41` rule 8 say the same. #1602's two deferred restart
+  cases are unchanged.
+- The PM's rows file, committed verbatim, narrows `R-STATE-54` to match.
