@@ -95,8 +95,9 @@ commit does not verify it.
 ## Staged CI
 
 The [CI workflow](../.github/workflows/ci.yml) owns the job commands and event routing,
-which runner each job uses, and which changes are exempt from demo recording.
-PR updates get ordinary tests and static checks on GitHub-hosted Ubuntu. A pull request
+which runner each job uses, and which changes are exempt from demo recording. For
+`full_ordinary`, `full_host` and `demo` it reads the runner from the repository variable
+`MACOS_RUNNER`. PR updates get ordinary tests and static checks. A pull request
 into `main` needs only `fast` for `check (26)` (`D42` rule 1); the routing requires none of
 `full_ordinary`, `full_host` and `demo` of it. On a pull request into `main`, the owner
 adding `ci:full` or `ci:demo` runs the slower tiers the table below names without
@@ -112,12 +113,11 @@ finish.
 
 A merge group runs `full_ordinary`, `full_host` and `demo`, and its `check (26)` requires
 each of them to succeed. Readiness and an existing label do not request another run. After
-updating the head or base, remove and re-add the label only when hosted capacity is
-available.
+updating the head or base, remove and re-add the label only when the runners `ci.yml`
+selects have capacity.
 
 Fast feedback does not waive a card's evidence obligations, host evidence included, before
-merge. Main pushes run portable smoke rather than repeating
-the full Mac proof.
+merge. Main pushes run portable smoke rather than the full tiers.
 
 Demo recording runs where the table above starts it, in a merge group, and in
 protected-main regression. Its existing Homebrew/VHS setup and artifact checks remain.
@@ -125,12 +125,12 @@ Where the aggregate requires the demo, in a merge group or on an owner `ci:demo`
 a pull request into another branch, the demo cannot silently skip and still satisfy it.
 
 Daily 03:00 UTC and explicit workflow dispatch run full regression of current
-protected main on the existing personal Mac, with hosted demo recording. Dispatch
-has no custom ref inputs; a non-main dispatch is rejected. No candidate PR is
-intentionally routed to the personal runner. An offline personal runner leaves
-regression queued; there is no automatic fallback or cancellation.
+protected main, with demo recording, on the runners `ci.yml` names for those jobs.
+Dispatch has no custom ref inputs; a non-main dispatch is rejected. A job whose
+self-hosted runner is offline stays queued; there is no automatic fallback or
+cancellation.
 
-Candidate jobs use hosted machines and a minimal read token. Repository approval
+Candidate jobs run with a minimal read token, on the runners `ci.yml` selects. Repository approval
 for external contributors remains the trust boundary: review workflow changes before
 approving fork runs. A PR can change workflow routing, so its conditions alone are
 not a security boundary protecting a persistent runner.
