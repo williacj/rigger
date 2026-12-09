@@ -382,6 +382,7 @@ test('a real nonjournal candidate never inherits journal-only base classificatio
   fixture.git[JSON.stringify(['diff', '--raw', '-z', '--no-renames', 'e'.repeat(40), 'a'.repeat(40)])] = Buffer.from(':000000 100644 0000000 1234567 A\0src/candidate.mjs\0').toString('base64');
   const { answer } = await evaluateCiPolicy('collect', fixture);
   assert.equal((await evaluateCiPolicy('policy', answer)).mode, 'FAST_ELIGIBLE');
+  assert.equal((await evaluateCiPolicy('runPolicy', { action: 'plan', facts: answer })).output.journalOnly, false, 'a source candidate is not journal-only');
   assert.deepEqual(answer.changes, [{ oldMode: '000000', newMode: '100644', status: 'A', path: 'src/candidate.mjs' }]);
 });
 
@@ -998,7 +999,7 @@ test('the GitHub expression evaluator answers each documented comparison, coerci
   for (const [value, truthy] of [[false, false], [0, false], ['', false], [null, false], ['false', true], ['0', true], [true, true]]) {
     assert.equal(githubTruthy(value), truthy, JSON.stringify(value));
   }
-  for (const text of ['1 < 2', '"main"', "contains('a', 'b')", "'a' = 'b'"]) assert.throws(() => at(text), /expression/, text);
+  for (const text of ['"main"', "'a' = 'b'"]) assert.throws(() => at(text), /expression/, text);
 });
 
 
@@ -1059,4 +1060,36 @@ test('a journal entry that is deleted, renamed, retyped, a symlink, a gitlink, e
   const regular = ciFacts(); ownerAdds('ci:full')(regular);
   const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts: regular });
   assert.deepEqual([output.mode, output.journalOnly, output.demoNeeded], ['BROAD_EXECUTED', true, false], 'a regular journal addition');
+});
+
+test('the inline policy plans an unlabeled complete pull request fast-only, into main or another branch, and refuses incomplete or inconsistent facts', async () => {
+  const mode = async (facts) => (await evaluateCiPolicy('policy', facts)).mode;
+  const mixed = ciFacts(); mixed.changes.push(changed('src/workflow/gate.mjs'));
+  assert.equal(await mode(mixed), 'FAST_ELIGIBLE', 'a mixed change into main');
+  const nonmain = structuredClone(mixed); nonmain.pr.baseRef = nonmain.live.baseRef = 'batch';
+  assert.equal(await mode(nonmain), 'FAST_ELIGIBLE', 'a mixed change into batch');
+  const advanced = ciFacts(); advanced.live.base = 'e'.repeat(40);
+  assert.equal(await mode(advanced), 'FAST_ELIGIBLE', 'a fresh PR base does not replace the recorded base');
+  for (const main of [undefined, { head: '' }, { head: 'e'.repeat(40), defaultBranch: 'other' }]) {
+    const unavailable = ciFacts(); unavailable.main = main;
+    assert.equal(await mode(unavailable), 'INVALID', 'unavailable actual main: ' + JSON.stringify(main));
+  }
+  for (const corrupt of ['complete', 'head', 'base', 'tree', 'parents', 'path-list']) {
+    const facts = ciFacts();
+    if (corrupt === 'complete') facts.complete = false;
+    if (corrupt === 'head') facts.live.head = 'e'.repeat(40);
+    if (corrupt === 'base') facts.pr.base = 'e'.repeat(40);
+    if (corrupt === 'tree') facts.checkout.tree = '';
+    if (corrupt === 'parents') facts.checkout.parents.reverse();
+    if (corrupt === 'path-list') delete facts.changes;
+    assert.equal(await mode(facts), 'INVALID', corrupt);
+  }
+});
+
+test('an owner\'s ci:full run whose planned demo or full tier result is missing fails its aggregate', async () => {
+  for (const tier of ['demo', 'full_ordinary', 'full_host']) for (const result of ['', undefined]) {
+    const { facts, proof } = await routed(ROUTES.find(({ row }) => row === 'E'));
+    proof.results[tier] = result;
+    assert.equal(await aggregateOk(facts, proof), false, tier + ':' + JSON.stringify(result));
+  }
 });

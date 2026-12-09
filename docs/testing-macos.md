@@ -99,6 +99,6 @@ selection, including how it uses the repository variable `MACOS_RUNNER`, and whi
 exempt from demo recording.
 
 A pull request into `main` needs only `fast` for `check (26)` (`D42` rule 1). On a pull
-request into `main`, the owner adding `ci:full` or `ci:demo` runs the slower tiers without
-`check (26)` depending on their conclusions; `check (26)` still reports only once they
-finish.
+request into `main`, the owner can request the slower tiers by adding `ci:full` or `ci:demo`.
+Where the slower tiers run, `check (26)` does not depend on their conclusions, though it still
+reports only once they finish.
