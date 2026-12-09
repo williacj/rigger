@@ -78,17 +78,23 @@ test('a tls object holding a key other than caFile, certFile, keyFile and server
 });
 
 // R-CONFIG-22 (#1605 pins the row): its proves line is added once the row lands in docs/spec/requirements.md.
-test('an address whose host is an IP address, beside tls true or a tls object without serverName, is refused naming temporal.address and temporal.tls.serverName, and accepted beside tls false or a serverName', () => {
+test('an address whose host is an IP address, with TLS on, is refused naming temporal.address and temporal.tls.serverName unless tls is an object giving serverName', () => {
+  const certificate = { certFile: 'client.pem', keyFile: 'client.key' };
+  const name = { serverName: 'temporal.widgets.test' };
+  const key = { apiKeyEnv: 'TEMPORAL_API_KEY' };
+  // Table V's IP-address rows: each TLS shape, beside apiKeyEnv or not, without serverName and with it.
+  const refused = [{ tls: true }, { tls: {} }, { tls: { caFile: 'ca.pem' } }, { tls: certificate }, { tls: { caFile: 'ca.pem', ...certificate } }, { tls: true, ...key }, { tls: { caFile: 'ca.pem' }, ...key }, { tls: certificate, ...key }];
+  const accepted = [{ tls: false }, { tls: name }, { tls: { caFile: 'ca.pem', ...name } }, { tls: { ...certificate, ...name } }, { tls: { caFile: 'ca.pem', ...name }, ...key }, { tls: { ...certificate, ...name }, ...key }];
   for (const address of ['127.0.0.1:7233', '10.0.0.5:7233', '[::1]:7233']) {
-    for (const tls of [true, {}, { caFile: 'ca.pem' }, { caFile: 'ca.pem', certFile: 'client.pem', keyFile: 'client.key' }]) {
-      const refusals = validate(holding({ ...LOCAL, address, tls }));
-      assert.equal(refusals.length, 1, `${address} ${JSON.stringify(tls)}: ${refusals.join('; ')}`);
-      assert.ok(refusals[0].includes('`temporal.address`') && refusals[0].includes('`temporal.tls.serverName`'), `${address} ${JSON.stringify(tls)} names both keys: ${refusals[0]}`);
-      // The same tls at a host name is accepted, so the refusal is the IP address's.
-      assert.deepEqual(validate(holding({ ...NAMED, tls })), [], `${NAMED.address} ${JSON.stringify(tls)}`);
+    for (const shape of refused) {
+      const refusals = validate(holding({ ...LOCAL, address, ...shape }));
+      assert.equal(refusals.length, 1, `${address} ${JSON.stringify(shape)}: ${refusals.join('; ')}`);
+      assert.ok(refusals[0].includes('`temporal.address`') && refusals[0].includes('`temporal.tls.serverName`'), `${address} ${JSON.stringify(shape)} names both keys: ${refusals[0]}`);
+      // The same shape at a host name is accepted, so the refusal is the IP address's.
+      assert.deepEqual(validate(holding({ ...NAMED, ...shape })), [], `${NAMED.address} ${JSON.stringify(shape)}`);
     }
-    for (const tls of [false, { serverName: 'temporal.widgets.test' }, { caFile: 'ca.pem', serverName: 'temporal.widgets.test' }]) {
-      assert.deepEqual(validate(holding({ ...LOCAL, address, tls })), [], `${address} ${JSON.stringify(tls)} is accepted`);
+    for (const shape of accepted) {
+      assert.deepEqual(validate(holding({ ...LOCAL, address, ...shape })), [], `${address} ${JSON.stringify(shape)} is accepted`);
     }
   }
 });
