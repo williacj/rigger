@@ -80,15 +80,17 @@ alert by its name after `_ALERT_`, so either spelling of the same alert passes a
 alert still fails.
 
 **The host run, quoted.** `npm run test:host` through `suite-slot.sh`, on macOS with Node 26.13.0,
-2026-12-08, at commit `8cd2d057`, exit 0. The first and last lines are the run's own global setup
-and teardown recording its one dev server:
+2026-12-09, at commit `14f69f2c`, exit 0. This entry's own commit changes only this file, so
+`src/`, `test/` and `package.json` are those the run tested. The first line and the last two are the
+run's own global setup and teardown recording its one dev server and the file that read it:
 
 ```
-temporal dev server: started at 127.0.0.1:51597, process group 84252; ready, the default Namespace describes
-ℹ tests 2971
-ℹ pass 2923
+temporal dev server: started at 127.0.0.1:51312, process group 83596; ready, the default Namespace describes
+ℹ tests 3034
+ℹ pass 2932
 ℹ fail 0
 ℹ cancelled 0
-ℹ skipped 48
-temporal dev server: stopped at 127.0.0.1:51597; no process left in group 84252, and nothing listens there
+ℹ skipped 102
+temporal dev server: stopped at 127.0.0.1:51312; no process left in group 83596, and nothing listens there
+temporal dev server: 1 test file read the run's 127.0.0.1:51312: temporal-connection-host.test.mjs
 ```
