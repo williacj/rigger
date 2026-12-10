@@ -1416,8 +1416,9 @@ would otherwise be one of these:
 - a dispatch of the card's judges.
 
 L2 makes it for no other action, so a card's moves and its merge cost no read. Where the read
-before a dispatch of the judges fails, L2 dispatches them anyway, and their rulings come before any
-answer that read would have shown.
+before a dispatch of the judges fails, L2 dispatches them anyway. Their rulings come before any
+answer no `escalation.answers` yet records. An answer already recorded keeps its place, so a judge
+started after it rules after it.
 
 L2 names each answer by its ordinal among the removals of the escalation label from the issue, in
 the order the timeline read answers them. That order is the forge's, and no time sets it, so two
