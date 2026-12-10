@@ -772,6 +772,11 @@ test('D42 main run: the declared plan and slow-job steps, run in bash, plan the 
     assert.equal(githubTruthy(githubExpression(ci.jobs[job].if, { needs, github: mainRunGithub(job) })), true, job + ' is planned');
     const worker = await runWorkflowStep(t, { job, pick: policyStep, contexts: { github: mainRunGithub(job), needs, vars: {} }, repository, forge, event: MAIN_RUN_EVENT });
     assert.equal(worker.status, 0, job + ': ' + worker.stdout + worker.stderr);
+    // The worker verifies the plan's snapshot against its checkout: one naming another commit is refused.
+    const other = { ...JSON.parse(needs.plan.outputs.snapshot), sha: repository.moved };
+    const forged = { plan: { ...needs.plan, outputs: { ...needs.plan.outputs, snapshot: JSON.stringify(other) } } };
+    const refused = await runWorkflowStep(t, { job, pick: policyStep, contexts: { github: mainRunGithub(job), needs: forged, vars: {} }, repository, forge, event: MAIN_RUN_EVENT });
+    assert.notEqual(refused.status, 0, job + ' refuses a snapshot of another commit');
   }
   const marked = mainRunForgeAnswer(repository, { statuses: [{ context: 'ci/main-run', state: 'failure' }] });
   const again = await plannedMainRun(t, repository, await localForge(t, marked.answer));
