@@ -25,8 +25,8 @@ never make fails at that point, with the same message, however fast or loaded th
 Before this change, the 5 000 ms only let the stand-ins start in time. Now the clock moves only
 after they have.
 
-The first version of the clock moved whenever the loop could make no more starts. Nine tests
-failed with it, among them tests whose waits were bound to hold. A wait reads its condition and
+The first version of the clock moved whenever the loop could make no more starts. Tests failed
+with it, among them tests whose waits were bound to hold. A wait reads its condition and
 then its clock, and the last start could land between the two reads. The clock then saw "no more
 starts" and failed a wait that its next turn would have passed. The clock now moves only while
 the wait's own condition still fails, read after the settled check. That is safe because a
@@ -37,7 +37,9 @@ thing it measures when the clock is computed from the same state as the conditio
 value is still the `timeout` field of the controlled `dispatch.start` record that
 `nativeCloseWaiter` writes. That line is outside every grant class, and the value bounds nothing.
 The comment above the destructuring line now says so. The `spawnSync` calls keep their
-`killSignal` option, which no longer acts without a timeout. No grant class covers removing it.
+`killSignal` option. It still acts without a timeout: when a child's output passes `maxBuffer`,
+Node's synchronous runner fails with `ENOBUFS` and kills the child with that signal. No grant
+class covers removing it, and it still has that effect.
 
 V220 in `test/verb-facts.test.mjs` keeps its `SETTLES_WITHIN` declaration. Its lines belong to
 #1561, which is still open and converts V220 to in-process answers. The card's scope leaves them
