@@ -477,6 +477,7 @@ reports no gap of its own; the register carries the reason.
 | R-INIT-14 | nothing yet |
 | R-INIT-15 | nothing yet |
 | R-INIT-16 | nothing yet |
+| R-INIT-25 | nothing yet |
 | R-INIT-17 | nothing yet |
 | R-INIT-18 | nothing yet |
 | R-INIT-19 | nothing yet |
