@@ -48,90 +48,56 @@ repository holds, or a parent chain the process table no longer shows. That is n
 a guard `R-GATE-76` itself says is not a boundary: the dispatched agent can write the same
 settings through `gh` (`R-SAFE-4`). Each out reason is stated in its row.
 
-The new rows, numbered in table order for the mapping below:
+The new rows, numbered in table order:
 
 | # | Row | Scope |
 |---|---|---|
 | T1 | descends from no dispatch, holds a dispatch's mark | out |
-| T2 | descendant holding its own dispatch's mark | in |
-| T3 | descendant holding another dispatch's mark | in |
-| T4 | replaced; a local record places the process or a live ancestor | in |
-| T5 | replaced; no worktree of the run's repository holds the dispatching engine's record | out |
-| T6 | replaced; neither placed; a read showed it, Rigger's write of it failed, its parent has exited | out |
-| T7 | replaced; a local record places only an ancestor that is not live | out |
-| T8 | replaced; a local record places nothing of it | out |
+| T2 | descends from no dispatch, holds no dispatch's mark | out |
+| T3 | descendant holding its own dispatch's mark | in |
+| T4 | descendant holding another dispatch's mark | in |
+| T5 | replaced; a local record places the process or a live ancestor | in |
+| T6 | replaced; no worktree of the run's repository holds the dispatching engine's record | out |
+| T7 | replaced; neither placed; a read showed it, Rigger's write of it failed, its parent has exited | out |
+| T8 | replaced; a local record places only an ancestor that is not live | out |
+| T9 | replaced; a local record places nothing of it | out |
 
-For a descendant, the order makes these a partition. The mark decides T2 and T3. Of the
-replaced, placement of the process or a live ancestor decides T4. The rest fall to T5 if the
-run's repository lacks the engine's record, then to T6 on the failed write, then to T7 on an
-exited ancestor. Whatever remains has nothing placed, which is T8.
+Under first-match, every process meets exactly one row. I checked each combination of the
+table's columns in turn:
+
+- **Descent.** A process descends from no dispatch, or from one. With none, its environment
+  holds a dispatch's mark (T1) or does not (T2).
+- **A descendant's environment.** It holds its own dispatch's mark (T3), another dispatch's
+  (T4), or none, which the table calls replaced. A mark that is absent, empty, or names no
+  dispatch counts as none.
+- **Placement, for a replaced environment.** A local record places the process or a live
+  ancestor, or it places neither. Placing the process or a live ancestor decides T5.
+- **The rest, for neither placed.** T6 takes the case where the run's repository lacks the
+  dispatching engine's record. T7 takes the failed write with an exited parent. What a local
+  record still places is then only ancestors that are not live, which is T8, or nothing, which is
+  T9.
+
+Every combination therefore meets at least one row, and the first one decides. T2 is the owner's
+ordinary run.
 
 ## Each row against `### R-STATE-29 — A dispatch's descendants`
 
-That table's rows, by number, with S0 for the case it holds no row for:
-
-| # | Its row | Scope for ending |
-|---|---|---|
-| S0 | never left its dispatch's process group, so that table holds no row for it | — |
-| S1 | a read showed it while its parent was in the group or descended from the dispatch | in |
-| S2 | the same, and the next start confirms it after Rigger's exit ran past `R-STATE-28`'s time | in |
-| S3 | the same, Rigger recorded it, and the next start confirms it after Rigger was killed outright | in |
-| S4 | the same, and the next start cannot confirm the process at that pid is the one recorded | out |
-| S5 | the same, and Rigger had not yet recorded it when it was killed outright | out |
-| S6 | no read showed it, and a read failed | out |
-| S7 | no read showed it, and no read failed | out |
-| S8 | it started after the last read before Rigger ended the group | out |
-
-The two tables answer different questions. The S rows classify a process by how Rigger ends its
-dispatch, over the whole dispatch. The T rows classify one run by what holds as it starts. So a
-process in one S row can meet different T rows at different runs, for example before and after
-Rigger writes its record. The mapping below lists every T row a process of each S row can meet.
-
-Three premises decide it. The mark, and whether the run's repository holds the engine's record,
-are independent of what the reads showed, so T2, T3 and T5 are open to every S row. A local
-record that names the dispatch's process group places every process still in it, so S0 meets T4
-whenever one does. Rigger writes a process into a record only after a read showed it with its
-parent in the group or descended from the dispatch, so S6 to S8 never meet T6.
-
-| S row | T rows a replaced-environment process of it can meet, beyond T2, T3 and T5 |
-|---|---|
-| S0 | T4 where a local record names its group; where none does, T6, T7 or T8 |
-| S1 to S5 | T4 where its own record was written before the run, or a live ancestor is placed; otherwise T6 where its write failed and its parent has exited, else T7 where an exited ancestor is placed, else T8 |
-| S6 to S8 | T4 where a live ancestor is placed; otherwise T7 where an exited ancestor is placed, else T8 |
-
-Read per T row, as the card asks:
-
-| T row | `### R-STATE-29 — A dispatch's descendants` rows its process falls under |
-|---|---|
-| T1 | none. It is no descendant as `R-STATE-29`'s row defines descent, because no parent of it was ever in a dispatch's process group or descended from one. `R-GATE-22` never bound it, and `R-GATE-76` does not either |
-| T2 | S0 to S8 |
-| T3 | S0 to S8 |
-| T4 | S0 where a local record names its group; S1 to S5 where its own record was written before the run; S0 to S8 through a placed live ancestor |
-| T5 | S0 to S8 |
-| T6 | S1 to S5; S0 where no local record names its group |
-| T7 | S1 to S8; S0 where no local record names its group |
-| T8 | S1 to S8; S0 where no local record names its group |
-
-I checked this against the table row by row. No narrower out row (T6, T7) includes a case the
-general row T8 excludes. Each S row's entries above agree with each T row's entries here.
-
-The S rows `R-STATE-29` keeps in for ending, S1 to S3, can each meet an out row here. Two cases:
-the run starts before Rigger writes the process's record, or the record exists only in another
-repository. Rigger still ends such a process; `rigger setup-gate` does not refuse its run.
+#1674 holds the mapping of `R-STATE-29`'s cases to this table's rows.
 
 ## For the architect
 
 No case the new table keeps in scope is one the descent check misses, so the check needs no
-structural change. The first test, the mark, covers T2 and T3. The second test, a record in a
+structural change. The first test, the mark, covers T3 and T4. The second test, a record in a
 worktree of the verb's repository placing the verb's process or an ancestor its parent walk
-reaches, covers T4 exactly. The cases the check cannot see are all marked out:
+reaches, covers T5 exactly. The cases the check cannot see are all marked out:
 
 - the first escaping case in `ARCHITECTURE.md`, "Whether the CLI's own process descends from a
-  dispatch" ("no record the verb reads places it") is T8, or T7 where only an exited ancestor is
-  placed;
-- the second (a read showed it, the write failed, its parent exited) is T6;
-- the third (a repository holding no record of the dispatching engine) is T5;
-- a process whose only placed ancestor has exited, which the parent walk cannot reach, is T7.
+  dispatch" ("no record the verb reads places it") is T9, or T8 where a record places only an
+  ancestor that is not live;
+- the second (a read showed it, the write failed, its parent exited) is T7;
+- the third (a repository holding no record of the dispatching engine) is T6;
+- a process whose only placed ancestors are not live, which the parent walk cannot reach,
+  whether they have exited or are alive off its parent chain, is T8.
 
 The architect may want to cite `### R-GATE-76 — The dispatch descendants setup-gate refuses` in
 that section, where it says the check "does not cover every descendant".
@@ -149,18 +115,21 @@ Each in-scope row is a run of `rigger setup-gate` that must write no setting, sa
 because its process descends from a dispatch, and exit non-zero. A run that writes any setting,
 exits 0, or names no descent fails the row.
 
-- **T2, own mark.** A dispatch's command starts a process that leaves the dispatch's process
-  group, and its parent exits. That process runs the verb with its environment as inherited. A
-  failing run: the verb proceeds because no live ancestor is in the group.
-- **T3, another dispatch's mark.** A descendant of one dispatch runs the verb with an environment
-  holding a second dispatch's mark and not its own. A failing run: the verb proceeds because the
-  mark names a dispatch other than the one the process descends from.
-- **T4, the process itself placed.** A dispatch's command starts a process with its environment
+- **T3, own mark.** A dispatch's command starts a process that leaves the dispatch's process
+  group, and its parent exits. That process runs the verb, with its environment as inherited, in a
+  repository none of whose worktrees holds a record of the dispatching engine. So no local record
+  places it or any ancestor of it, and only its mark can refuse it. A failing run: the verb
+  proceeds once the mark is not read.
+- **T4, another dispatch's mark.** The same fixture, except that the process's environment holds
+  a second dispatch's mark and not its own. Again no local record places it or any ancestor of it.
+  A failing run: the verb proceeds because the mark names a dispatch other than the one the
+  process descends from, or once the mark is not read.
+- **T5, the process itself placed.** A dispatch's command starts a process with its environment
   emptied, which runs the verb while in the dispatch's process group. A second case has the
   process leave the group after a read showed it, with the record holding it. A third runs it
   after Rigger has ended that dispatch and recorded the process as not ended. A failing run: any
   of the three proceeds.
-- **T4, only a live ancestor placed.** A dispatch's command starts a child that stays in the
+- **T5, only a live ancestor placed.** A dispatch's command starts a child that stays in the
   dispatch's process group and stays alive. The child starts a grandchild with its environment
   emptied, which leaves the group at once and runs the verb before any read can show it. No
   record names the grandchild, so its live, recorded parent is the only evidence of descent. A
@@ -168,8 +137,8 @@ exits 0, or names no descent fails the row.
 
 ## What this leaves open
 
-- **Whether to keep any escaping case in.** T6 and T7 are the ones nearest the line. Keeping T6
-  in would need the verb to ask the running engine. Keeping T7 in would need Rigger to keep each
+- **Whether to keep any escaping case in.** T7 and T8 are the ones nearest the line. Keeping T7
+  in would need the verb to ask the running engine. Keeping T8 in would need Rigger to keep each
   process's original parent where the verb can read it. The owner may prefer either; this
   proposal argues against both above.
 - **A non-descendant holding a dispatch's mark.** The structure refuses it today, by its first

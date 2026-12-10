@@ -1058,17 +1058,18 @@ Each source is one `rigger setup-gate` did not write. A rule is pinned to no int
 
 ### R-GATE-76 — The dispatch descendants setup-gate refuses
 
-Each row is one process that runs `rigger setup-gate`, as it stands when the run starts. A descendant is a process descended from a dispatch, as `R-STATE-29` defines descent. A dispatch's mark is what Rigger gave that dispatch's command to mark the dispatch. A process's environment is replaced where it holds no dispatch's mark, because the mark is absent from it or empty.
+Each row is one process that runs `rigger setup-gate`, as it stands when the run starts. A descendant is a process descended from a dispatch, as `R-STATE-29` defines descent. A dispatch's mark is what Rigger gave that dispatch's command to mark the dispatch. A process's environment is replaced where it holds no dispatch's mark, whether the mark is absent from it, empty, or names no dispatch.
 
 A local record is a record of a dispatch's processes, as `### R-STATE-29 — A dispatch's descendants` uses the word, that Rigger keeps in a worktree of the repository the run is in. A local record places a process where it puts that process in a dispatch's process group or among that dispatch's descendants. It places it whether or not Rigger has ended that dispatch.
 
 A live ancestor is one a read of the process table, taken as the run starts, reaches from the process by following the parent it lists for each process. An ancestor that has exited is not live, and a process whose parent has exited no longer reaches the ancestors above it.
 
-The first row that applies decides, so each process meets one row.
+The first row that applies decides. Every process that runs `rigger setup-gate` meets at least one row, so each meets exactly one.
 
 | Descends from a dispatch | Its environment | What a local record places | Its own record | Its parent | Scope |
 |---|---|---|---|---|---|
 | no | holds a dispatch's mark | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. This table neither requires nor forbids that `rigger setup-gate` refuse it |
+| no | holds no dispatch's mark | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. The owner's own run of `rigger setup-gate` is one |
 | yes | holds its own dispatch's mark | any | any | any | in: refused |
 | yes | holds another dispatch's mark | any | any | any | in: refused |
 | yes | replaced | the process, or a live ancestor of it | any | any | in: refused |
