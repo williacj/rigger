@@ -737,9 +737,17 @@ ends `not merged` ("The card workflow"). The process installs Temporal's runtime
      at the same head, and checks that before every merge call.
   3. Any other known answer, such as `continue`, `judge`, or a merge of another pull request or head
      however mergeable, it returns as `not merged`, with no merge call.
-- A merge claim holds no slot, so its workflow dispatches nothing, whatever the merge activity
-  returns. It returns that result. The engine records `merge.end` with its outcome, and a card not
-  merged goes back through admission, where a dispatch needs a slot under N.
+- A merge claim holds no slot, so its workflow dispatches no role, whatever the merge activity
+  returns. The merge activity records `merge.end` with its outcome before it returns, as v0's lane
+  does. A card not merged goes back through admission, where a dispatch needs a slot under N.
+- Once `merge.end` is accepted, the merge claim keeps its claim through v0's order before its
+  workflow returns. For a merge that ended merged or already merged, workspace removal removes the
+  card's directories first (`R-WORK-35`). The merge's settle then runs as a Writes activity: the
+  move to Done, or the move a conflict answers. Rule 2 of "Activities" covers that removal and that
+  settle like any other mutating activity.
+- Where the event sink refuses `merge.end`, the claim removes nothing and moves nothing. A later pull
+  that reads the merge does the cleanup, under `R-WORK-35`. #1602 carries v0's order and refusal
+  tests forward.
 - It sets `RiggerStep` before each activity, to an enum with the round, such as
   `dispatch:reviewer:2`.
 - It ends only by returning or by a typed failure. A catch-all turns any other error into one, so

@@ -15,9 +15,9 @@ the mechanism on Schedules before card 6 (#1601) builds it, so its pieces carry 
 | engine | Client code in `rigger run` and `rigger once`, staying in `src/scheduling/loop.mjs`: admission, pull order, N claims, holds and their closers, set-asides and their memory, drain, the board poll, signs stopping a run, and the outcomes handed to the verb. A claim starts the card workflow `card-<n>`. | 5 |
 | card workflow | Orchestration in `card-<n>`, in `src/scheduling/workflows.mjs`. It calls activities and acts on their typed results, and holds no I/O. | 5 |
 | activity: decide | The `decide` activity in `src/scheduling/activities.mjs`. It reads the card's facts itself and returns an action, ids and a reason code. | 5 |
-| activity: writes | A writes activity: a column change, the status notice or an escalation. | 5 |
+| activity: writes | A writes activity: a column change, the status notice, an escalation or a merge's settle. | 5 |
 | activity: merge | The merge activity, run one at a time on the `rigger-merge` worker with one slot. It replaces `src/scheduling/lane.mjs`. | 5 |
-| activity: dispatch | `dispatchStep` or `dispatchRole`, heartbeated, or the L1 call that prepares one. | 5 |
+| activity: dispatch | `dispatchStep` or `dispatchRole`, heartbeated, or an L1 call that prepares a workspace or removes a card's directories. | 5 |
 | settled by #1638 | Part of the clock-trigger path. #1638 decides where it lands, and until then it stays as v0 has it. | #1638 |
 | deleted | Gone. Each row names what replaces it. | 5 |
 
@@ -124,7 +124,7 @@ or `-` at the top level.
 | 561 | `follow` | `loop` | Hands `claiming` the loop's `follow` | engine | 5 |
 | 561 | `halted` | `loop` | Reads standing signs and says whether a hold or a sign halts claims | engine | 5 |
 | 564 | `endedAt` | `loop` | Keeps the column a merge's end left its card in, for the set-aside memory | engine, reading the column from the workflow's result | 5 |
-| 568 | `value` | `loop` | `laneL2.mergeEnded`: L2's merge settle, keeping the column even on failure | deleted; the merge activity returns the column in its typed result | 5 |
+| 568 | `value` | `loop` | `laneL2.mergeEnded`: L2's merge settle, keeping the column even on failure | activity: writes, the merge's settle, run after workspace removal once `merge.end` is accepted; it returns the column in its typed result | 5 |
 | 578 | `pause` | `loop` | Waits a delay on the injected clock, or on a held timer | deleted; each wait between forge reads runs inside the activity that reads, the writes activity's settle or the merge activity, so the card workflow holds no timer | 5 |
 | 603 | `answerFrom` | `loop` | Calls an L2 answer and marks a halting refusal it throws | card workflow, acting on the decide activity's typed `halt` | 5 |
 | 610 | `refusedStart` | `loop` | Builds the halting failure for a dispatch start the sink refused | activity: dispatch, as a typed failure | 5 |
@@ -158,7 +158,7 @@ or `-` at the top level.
 | 1246 | `placed` | `work` | Takes a column an L2 change answered into the set-aside memory | engine, from the columns the workflow's result reports | 5 |
 | 1248 | `remember` | `work` | Marks the card for setting aside on an escalate, stop, set-aside or withheld answer | engine, from the workflow's final answer, or from the Writes activity settling a judge's dispatch the Service timed out, in the engine's process | 5 |
 | 1277 | `kept` | `work` | Keeps what the card reached, for the verb | card workflow result | 5 |
-| 1330 | `merged` | `loop` | One merge claim's work: start, the lane's merge, set-aside | engine for start and set-aside; activity: merge for the merge, given the claim's target, the pull request number and head SHA it was claimed for; the activity reads the card fresh through L2, waits and re-reads while mergeability is unknown under `R-SCHED-26`'s bound, merges only a known merge of that pull request at that head, and otherwise returns `not merged` with no merge call; the workflow dispatches nothing, and the engine records `merge.end` | 5 |
+| 1330 | `merged` | `loop` | One merge claim's work: start, the lane's merge, set-aside | engine for start and set-aside; activity: merge for the merge, given the claim's target, the pull request number and head SHA it was claimed for; the activity reads the card fresh through L2, waits and re-reads while mergeability is unknown under `R-SCHED-26`'s bound, merges only a known merge of that pull request at that head, and otherwise returns `not merged` with no merge call, recording `merge.end` before it returns; once `merge.end` is accepted, the workflow runs activity: dispatch (workspace removal) for a merge that ended merged or already merged, then the merge's settle as activity: writes, and only then returns; where `merge.end` is refused it removes and moves nothing | 5 |
 | 1380 | `trigger` | `loop` | Fires the pull trigger once, works each claim, and records a drain | engine | 5 |
 | 1380 | `freed` | `trigger` | The default run at each slot release, doing nothing | engine | 5 |
 | 1380 | `settlePending` | `trigger` | The default settling of pending firings before a pull, doing nothing | settled by #1638 | #1638 |

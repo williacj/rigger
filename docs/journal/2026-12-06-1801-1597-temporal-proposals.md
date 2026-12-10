@@ -538,3 +538,18 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
 - #1602's test bullet names its five cases. The inventory's sign rows (`observeSigns`, `stopped`,
   `reap`, `hasSigns`, `halted`) keep the sign stop in the engine, reading each sign from L1's record
   on the host, which agrees with the new text. The PM's rows file is committed verbatim.
+
+## The thirty-third round
+
+- Codex r33 F1: the merge claim returned the merge activity's result and left the cleanup after a
+  merge without a fate. v0's lane records `merge.end`, then, only once it is accepted, removes the
+  card's directories for a merge that ended merged or already merged, then runs L2's settle. The
+  card workflow now keeps that order: the merge activity records `merge.end` before it returns, and
+  the claim runs workspace removal (Dispatch class) and then the merge's settle (Writes class)
+  before its workflow returns. Rule 2's release condition covers both.
+- Where the sink refuses `merge.end`, the claim removes and moves nothing, and a later pull that
+  reads the merge does the cleanup under `R-WORK-35`. #1602 carries v0's order and refusal tests
+  forward.
+- The inventory's `merged` row and its `value` row (`laneL2.mergeEnded`) give the same fates. The
+  `value` row was "deleted" before; the settle now runs as a Writes activity. The target
+  definitions for the Writes and Dispatch activities name a merge's settle and the removal.
