@@ -27,9 +27,10 @@ Each of the other nine starts a program other than `git` or `tar`, or reaches a 
 under `src/` arms on its behalf, as this card's pull request quotes from their guarded runs.
 Taking those off real processes and the real clock is #1308's, #1316's and #1611's work.
 
-The two `performance.now()` reads in `test/workspace.test.mjs` stay. Each is the upper limit an
-event's own `ms` is checked against, so a slow host only widens it, and no class covers the
-`assert` line that reads it.
+The two interval assertions in `test/workspace.test.mjs` stay, and each takes two
+`performance.now()` reads. One is `began`, read before the removal it measures, and the other is
+inside the `assert` line, where the elapsed time is the upper limit an event's own `ms` is checked
+against. A slow host only widens that limit, and no class covers the `assert` line.
 
 The bounds that remain in helper modules are #1654's sites. `test/lane.test.mjs` reaches H1,
 `world()`'s teardown, and `test/mixed-judges.test.mjs` reaches H2, `judgeWorld()`'s teardown.
@@ -66,13 +67,15 @@ column, at `dec1a544` and at this card's head. Each cell reads base → head.
 | `test/verdict-input.test.mjs` | 1 → 1 | 0 → 0 | 0 → 0 | 1 → 0 | 0 → 0 | 0 → 0 | 1 → 0 |
 | `test/verdict-forge.test.mjs` | 11 → 11 | 0 → 0 | 0 → 0 | 1 → 0 | 0 → 0 | 0 → 0 | 1 → 0 |
 | `test/judge-directory.test.mjs` | 30 → 30 | 0 → 0 | 0 → 0 | 1 → 1 | 0 → 0 | 0 → 0 | 1 → 1 |
+| **11 files** | 329 → 329 | 0 → 0 | 19 → 0 | 9 → 7 | 24 → 21 | 4 → 4 | 56 → 32 |
 
 The text counts still match lines that hold no deadline:
 
-- Every remaining "timeout:" is an input handed to code under `src/`: an L0 command's or a
-  dispatch's timeout in `test/workspace.test.mjs` and `test/step-run.test.mjs`, and a role
-  answer's in `test/foreground-suite-settle.test.mjs` and `test/judge-directory.test.mjs`.
+- Every remaining "timeout:" is an input handed to code under `src/`: a workspace make's, a
+  directory removal's or a dispatch's timeout in `test/workspace.test.mjs` and
+  `test/step-run.test.mjs`, and a role answer's in `test/foreground-suite-settle.test.mjs` and
+  `test/judge-directory.test.mjs`.
 - The "bounded waits" left in `test/workspace.test.mjs` are a variable named `within`, and those in
   `test/lane.test.mjs` are its twelve `positive` calls, each now passing `Infinity`.
-- The four "clock reads" in `test/workspace.test.mjs` are the two pairs of `performance.now()`
-  reads above.
+- The four "clock reads" in `test/workspace.test.mjs` are the two interval assertions' reads
+  above, two to each.
