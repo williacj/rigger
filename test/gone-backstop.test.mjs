@@ -4,22 +4,22 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import { lookedAgain, settledAfterSteps, steppedClock } from './loop-world.mjs';
 import { gone } from './process-fixtures.mjs';
 
 /**
- * The deterministic tier's per-test bound, in ms, as `test/suite.sh` assigns it to
- * `suite_test_bound`, written bare or in single or double quotes: the backstop `gone` keeps.
+ * The deterministic tier's per-test bound, in ms, as the shell running `test/suite.sh` evaluated
+ * `suite_test_bound` and exported it to this worker as `RIGGER_SUITE_TEST_BOUND`, however the
+ * assignment is quoted or commented: the backstop `gone` keeps.
  */
-const BACKSTOP = Number(readFileSync(new URL('./suite.sh', import.meta.url), 'utf8').match(/^suite_test_bound=(['"]?)(\d+)\1\s*$/m)?.[2]);
+const BACKSTOP = Number(process.env.RIGGER_SUITE_TEST_BOUND);
 
 /** A pid no process holds on a host whose pids stay below 2^22, which macOS's and Linux's do. */
 const STAYS = 2 ** 22 + 1;
 
 test('gone, given no within for a process that stays alive, is still looking while its clock has advanced by less than the suite\'s per-test bound, and answers false once it has advanced by that bound', async (t) => {
-  assert.ok(Number.isSafeInteger(BACKSTOP), 'test/suite.sh assigns suite_test_bound no whole number of ms this test can read');
+  assert.ok(Number.isSafeInteger(BACKSTOP) && BACKSTOP > 0, `RIGGER_SUITE_TEST_BOUND is ${JSON.stringify(process.env.RIGGER_SUITE_TEST_BOUND)}, not the per-test bound test/suite.sh exports to a deterministic-tier run`);
   const clock = steppedClock(t, Date);
   // A process that stays alive while `live` holds: signal 0 reaches it, as `process.kill(pid, 0)`
   // returns for a process that exists (Node's `process.kill` documentation). Every other call

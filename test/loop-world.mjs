@@ -96,7 +96,8 @@ export async function settledAfterSteps(clock, settled, steps) {
  * teardown waits on that dispatch. Answers whether the teardown had settled once `clock` was
  * stepped to each of `steps` ms on, and how many L1 `dispatch.end` events were tried by then. The
  * subtest is `todo`: a teardown that gives up fails it, which the caller asserts on, not the run.
- * A setup that fails rejects naming its failure. Either way a teardown still waiting is ended.
+ * A setup that fails rejects naming its failure. Either way the held dispatch is then given its
+ * end, so a teardown still waiting on it ends whatever its bound.
  */
 export async function teardownOverHeldStart(t, clock, build, steps) {
   let built;
@@ -115,7 +116,9 @@ export async function teardownOverHeldStart(t, clock, build, steps) {
     bodyEnded = true;
   }).finally(() => { settled = true; });
   try {
-    while (!bodyEnded && !settled) await oneTurn();
+    // A setup that failed after the world's teardown had something to wait on leaves the subtest
+    // unsettled, so its failure, and not the subtest, ends this wait.
+    while (!bodyEnded && !settled && setup === undefined) await oneTurn();
     if (setup !== undefined || !bodyEnded) throw new Error(`the world's setup failed: ${setup?.message}`, { cause: setup });
     // Once the teardown has read its wait's first clock reading and looked again.
     await lookedAgain(clock, () => settled);
@@ -790,10 +793,17 @@ export async function drive(built, now) {
 export async function stoppedRun({ directory, scratch, now } = {}) {
   const fake = boardOf([1, 2, 3]);
   const first = world({ fake, concurrency: 2, directory, run: 'r-first', scratch });
-  first.loop.run().catch(() => {});
+  // The first run's failure, where it has one: a wait for makers that never held carries it as its
+  // failure's cause, so a caller can tell why they never held.
+  let failed;
+  first.loop.run().catch((failure) => { failed = failure; });
   // Positive: until cards 1 and 2 are held.
   // A caller passing no clock waits up to the backstop; one passing `now` keeps `waitFor`'s.
-  await positive(() => first.dispatches.held() === 2, now === undefined ? BACKSTOP : undefined, now);
+  try {
+    await positive(() => first.dispatches.held() === 2, now === undefined ? BACKSTOP : undefined, now);
+  } catch (expired) {
+    throw failed === undefined ? expired : Object.assign(expired, { cause: failed });
+  }
   if (first.dispatches.holding().join() !== '1,2') throw new Error(`the first run was not stopped mid-dispatch of cards 1 and 2: ${first.dispatches.holding()}`);
   return fake;
 }

@@ -29,10 +29,10 @@ bound. The sink now marks each attempt it accepts, and H2 counts only accepted s
 
 | Site | At the merge base `59590888` | At the head |
 |---|---|---|
-| H1 | `test/loop-world.mjs:351` | `test/loop-world.mjs:428`, `await waitFor(() => inFlight() === 0, BACKSTOP);` |
+| H1 | `test/loop-world.mjs:351` | `test/loop-world.mjs:431`, `await waitFor(() => inFlight() === 0, BACKSTOP);` |
 | H2 | `test/judge-world.mjs:65` to `:66` | `test/judge-world.mjs:69` to `:70`, counting only starts with `each.accepted`, bound `BACKSTOP`; `:99` marks an accepted attempt |
-| H3 | `test/loop-world.mjs:697` | `test/loop-world.mjs:775`, `settling`'s bound is `now === undefined ? BACKSTOP : undefined` |
-| H4 | `test/loop-world.mjs:717` | `test/loop-world.mjs:796`, `positive`'s bound is `now === undefined ? BACKSTOP : undefined` |
+| H3 | `test/loop-world.mjs:697` | `test/loop-world.mjs:778`, `settling`'s bound is `now === undefined ? BACKSTOP : undefined` |
+| H4 | `test/loop-world.mjs:717` | `test/loop-world.mjs:803`, `positive`'s bound is `now === undefined ? BACKSTOP : undefined` |
 | H5 | `test/process-fixtures.mjs:311` to `:313` | `test/process-fixtures.mjs:319`, `within = BACKSTOP` (`:316`); the merge base's `:312` to `:313` stand unchanged at `:321` to `:322` |
 
 The line numbers come from `grep -n` on the three files at the head, and from
@@ -40,10 +40,10 @@ The line numbers come from `grep -n` on the three files at the head, and from
 
 ## The tests this card adds
 
-All seven are harness diagnostics. They prove how the test harness waits, and no product
+All six are harness diagnostics. They prove how the test harness waits, and no product
 behaviour. `docs/spec/requirements.md` states what must be true of Rigger, and none of its
 requirements describes a test fixture's teardown, its drive and stop helpers, or its
-process-liveness helper. So none of the seven carries a `// proves` declaration.
+process-liveness helper. So none of the six carries a `// proves` declaration.
 
 Each stepped-clock test mocks `performance.now`, or `Date.now` for `gone`, with `steppedClock` in
 `test/loop-world.mjs`. A test moves the clock only after the wait has read it twice more, which
@@ -56,13 +56,22 @@ that yields uses `oneTurn`, which `test/loop-world.mjs` defines once and exports
   subtest and records an L1 start that gets no end through the world's sink. It asserts that the
   world's `after` hook is still waiting 405 999 ms on and has given up 406 000 ms on, with no
   end tried. The subtest is `todo`, because the hook's expected failure at the backstop would
-  otherwise fail the run. A failed setup rejects with its failure, and a hook still waiting is
-  ended. The test catches a teardown that gives up before the backstop, or never.
+  otherwise fail the run. A setup that fails, even after its start was accepted, ends the
+  helper's wait for the subtest's body, and the helper rejects naming that failure. It then
+  records the held dispatch's end, so a teardown still waiting on it ends whatever its bound.
+  The test catches a teardown that gives up before the backstop, or never.
 - **H3:** `test/loop-world.test.mjs`, "drive's wait, given no clock, …". **H4:** "stoppedRun's
   wait, given no clock, …". On a run whose claims never reach a stand-in, each wait is still
   pending at 405 999 ms and rejects at 406 000 ms, naming its condition and `406000 ms`. Each
   catches a default-path bound that is not the backstop. A failure before the wait begins is
-  reported with its message.
+  reported with its message. Neither test awaits the wait under test in its cleanup:
+  - H3's cleanup has the world report itself settled, which ends `drive`'s wait whatever its
+    bound.
+  - H4's cleanup steps the clock past the backstop.
+- **H4's fixture.** Its first run always fails, because it can make no workspace. `stoppedRun`
+  used to drop that failure. It now carries it as the cause of the wait's failure. The H4 test
+  asserts the cause is that run's own: cards #1 and #2 held before their makers. Any other cause,
+  such as a run that fails before it pulls, fails the test naming it.
 - **The refused-start test:** `test/judge-dispatch.test.mjs`, "judgeWorld's teardown settles when
   the only L1 dispatch.start with no L1 dispatch.end is one its refuse refused". It covers H2's
   count. L1's own `dispatch`, handed the world's sink, has its start refused, which leaves one
@@ -73,6 +82,9 @@ that yields uses `oneTurn`, which `test/loop-world.mjs` defines once and exports
   from arming any. Preflight's added-timer step at `ad780b63` reported two.
 - **H5:** `test/gone-backstop.test.mjs`, "gone, given no within for a process that stays alive,
   …". For a pid whose signal 0 the test answers as alive, `gone` is still looking 1 ms before the
-  backstop and answers `false` at it. The test reads the backstop from `test/suite.sh`, whether
-  the value is written bare or quoted. It ends a `gone` still looking by answering that the
+  backstop and answers `false` at it. The test reads the backstop as the shell evaluated it.
+  `test/suite.sh` exports `suite_test_bound` to every deterministic-tier worker as
+  `RIGGER_SUITE_TEST_BOUND`, and the test reads that variable. So any quoting, or a trailing
+  comment, gives the same value. The deterministic tier lets this file start only `git` and
+  `tar`, so it cannot run `sh` itself. It ends a `gone` still looking by answering that the
   process has gone, while its mocks still stand.

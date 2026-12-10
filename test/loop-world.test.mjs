@@ -339,7 +339,7 @@ test('drive\'s wait, given no clock, on a run that never settles is still pendin
   const built = world({ cards: [1], concurrency: 1, workspace: () => new Promise(() => {}) });
   let settled = false;
   let failure;
-  const driving = drive(built).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
+  drive(built).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
   try {
     // Once drive's wait has read its first clock reading and looked again.
     await lookedAgain(clock, () => settled);
@@ -348,9 +348,9 @@ test('drive\'s wait, given no clock, on a run that never settles is still pendin
     assert.match(failure?.message ?? '', /settles\(\)/);
     assert.match(failure?.message ?? '', /\b406000 ms\b/);
   } finally {
-    // Moves the clock far past any bound, so a wait still going gives up and a failing run ends.
-    clock.step(10 * 406_000);
-    await driving;
+    // Has the world report itself settled, so a wait still going ends whatever its bound. The drive
+    // is not awaited: the test's verdict is its own assertions'.
+    built.settles = () => true;
   }
 });
 
@@ -361,7 +361,7 @@ test('stoppedRun\'s wait, given no clock, on makers that never hold is still pen
   writeFileSync(join(scratch, 'workspaces'), '');
   let settled = false;
   let failure;
-  const stopping = stoppedRun({ scratch }).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
+  stoppedRun({ scratch }).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
   try {
     // Once stoppedRun's wait has read its first clock reading and looked again.
     await lookedAgain(clock, () => settled);
@@ -369,9 +369,13 @@ test('stoppedRun\'s wait, given no clock, on makers that never hold is still pen
     assert.deepEqual(await settledAfterSteps(clock, () => settled, [405_999, 406_000]), [false, true], 'whether stoppedRun had settled with its clock 405999 and 406000 ms on');
     assert.match(failure?.message ?? '', /held\(\) === 2/);
     assert.match(failure?.message ?? '', /\b406000 ms\b/);
+    // The first run failed as a run that can make no workspace does: each card it claimed was held
+    // before its maker. Any other failure is the fixture's setup failing, named here.
+    const reasons = [failure?.cause].flatMap(function flat(error) { return error === undefined ? [] : [error.message, ...(error.errors ?? []).flatMap(flat)]; });
+    assert.ok([1, 2].every((card) => reasons.some((reason) => new RegExp(`card #${card} was held .*before the maker`).test(reason))), `the first run's setup failed: ${JSON.stringify(reasons)}`);
   } finally {
-    // Moves the clock far past any bound, so a wait still going gives up and a failing run ends.
+    // Moves the clock past the backstop, so a wait still going gives up. The stop is not awaited:
+    // the test's verdict is its own assertions'.
     clock.step(10 * 406_000);
-    await stopping;
   }
 });
