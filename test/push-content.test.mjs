@@ -36,6 +36,11 @@ test('C2 refuses an email address outside its passing cell, beside a passing one
     at('ana', 'notexample.com'),
     at('ana', 'post.service.zone'),
     at('noreply.ana', 'post.zone'),
+    // Card #1690: a real domain after a package-like name, beside a lock filename, and `lock`
+    // anywhere but the last label.
+    at('rigger', 'post.zone'),
+    `${at('rigger', 'latest.lock')} ${at('ana.quill', 'post.zone')}`,
+    at('ana', 'post.locker'), at('ana', 'lock.zone'), at('ana', 'post.lock.zone'),
   ]) assert.deepEqual(rowsIn(line, []), ['C2'], line);
 });
 
@@ -47,6 +52,11 @@ test('C2 passes a no-reply address, a reserved domain, a host path, a version an
     `${at('git', 'forge.zone')}:owner/name.git`, at('pkg', '1.2.3-beta.xy'),
     at('unit', '1000.service'), at('unit', 'seat.scope'), at('unit', 'a.slice'), at('unit', 'a.socket'),
     at('unit', 'a.target'), at('unit', 'a.timer'), '@decorator', 'a @ b.zone', at('ana', 'nodots'),
+    // Card #1690: a lock filename, whose last label `lock` is no top-level domain, in any case and
+    // beside package specs and service units that pass already.
+    at('rigger', 'latest.lock'), at('.bun/install/cache/rigger', 'latest.lock'), at('@scope/name', 'latest.lock'),
+    at('rigger', 'latest'), at('@scope/name', '0.0.0-stage'), at('user', '1000.service'), at('getty', 'tty1.service'),
+    at('rigger', 'next.lock'), at('ana.quill', 'mail.vendor.lock'), at('rigger', 'LATEST.LOCK'),
   ]) assert.deepEqual(rowsIn(line, []), [], line);
 });
 
