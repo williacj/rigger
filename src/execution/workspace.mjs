@@ -362,10 +362,10 @@ function nearestReal(path) {
 /** The failure for `path`, which `lstat` read as `there`, no directory: a symbolic link, which is never followed, or anything else. */
 const notDirectory = (path, there) => replacementRefused(`${path} is ${there.isSymbolicLink() ? 'a symbolic link' : 'not a directory'}, so L1 leaves it as it is`, 'R-WORK-27');
 
-/** What `lstat` reads at `path`, or nothing where nothing is there; anything else unreadable throws naming it. */
-function lstatOrAbsent(path) {
+/** What `lstat` reads at `path`, with `options`, or nothing where nothing is there; anything else unreadable throws naming it. */
+function lstatOrAbsent(path, options) {
   try {
-    return lstatSync(path);
+    return lstatSync(path, options);
   } catch (error) {
     if (error.code === 'ENOENT') return undefined;
     throw new Error(`${path} cannot be read: ${error.message}`, { cause: error });
@@ -380,14 +380,19 @@ function folderIdentity(path) {
   return { real, device: String(held.dev), inode: String(held.ino) };
 }
 
-/** Paths already under a folder, read without following any link. */
-function pathsInFolder(path, found = new Set(), prefix = '') {
+/**
+ * Paths already under a folder, read without following any link, each by its path relative to
+ * the folder and mapped to its device and inode. Names in `outside` are left out of the folder's
+ * own entries, with everything under them.
+ */
+function pathsInFolder(path, found = new Map(), prefix = '', outside = []) {
   for (const name of readdirSync(path).sort()) {
+    if (prefix === '' && outside.includes(name)) continue;
     const relativePath = prefix === '' ? name : join(prefix, name);
     const at = join(path, name);
-    const held = lstatOrAbsent(at);
+    const held = lstatOrAbsent(at, { bigint: true });
     if (held === undefined) throw new Error(`${at} disappeared while its folder was listed`);
-    found.add(relativePath);
+    found.set(relativePath, { device: String(held.dev), inode: String(held.ino) });
     if (held.isDirectory()) pathsInFolder(at, found, relativePath);
   }
   return found;
@@ -442,8 +447,7 @@ export function sweepCliFolder(listing) {
     const anchor = root === undefined ? dirname(path) : path;
     if (root === undefined && lstatOrAbsent(anchor) === undefined) return [];
     const expected = root ?? parent;
-    const now = folderIdentity(anchor);
-    if (now.real !== expected.real || now.device !== expected.device || now.inode !== expected.inode) {
+    if (!sameFolder(folderIdentity(anchor), expected)) {
       return [{ path, reason: 'the folder anchor is no longer the directory listed before the session' }];
     }
     const held = lstatOrAbsent(path);
@@ -455,6 +459,96 @@ export function sweepCliFolder(listing) {
   } catch (error) {
     return [{ path, reason: `the folder could not be removed: ${error.message}` }];
   }
+}
+
+/** Whether two folder identities `folderIdentity` read name one directory: its real path, device and inode. */
+const sameFolder = (one, other) => one.real === other.real && one.device === other.device && one.inode === other.inode;
+
+/** The worktrees L1 makes in a judge's directory, whose contents its leftover removal never reads. */
+const JUDGE_TREES = ['main', 'head'];
+
+/**
+ * Lists the judge's directory `path` before the judge's command starts (`R-WORK-67`): every path
+ * in it at any depth, outside `main` and `head`, with its device and inode, and the directory's own
+ * real path, device and inode. A directory that cannot be read answers why, and no later removal
+ * runs there.
+ */
+export function listJudgeDirectory(path) {
+  try {
+    return { path, root: folderIdentity(path), before: pathsInFolder(path, new Map(), '', JUDGE_TREES) };
+  } catch (error) {
+    return { path, reason: `the judge's directory could not be listed before its command started, so L1 removes nothing there: ${error.message}` };
+  }
+}
+
+/**
+ * Removes a judge's leftovers from the directory `listing` listed, once the dispatch has settled,
+ * and answers each path it leaves there, with `named`'s card and role and why (`R-WORK-67`).
+ *
+ * A leftover is a path the listing did not hold, or held with another device or inode, at any
+ * depth outside `main` and `head`. Each leftover not inside another is removed, children first,
+ * without following a symbolic link, unless it is a git checkout or lies in one: it is a `.git`,
+ * lies in a directory holding a `.git`, or holds one at any depth. Those stay, since the only
+ * checkouts L1 makes there are `main` and `head`. So does any leftover whose removal fails. Each
+ * entry the listing held directly in the directory, and still holds, stays as it was and is named,
+ * since L1 did not make it. Where the directory at its path is no longer the one listed, nothing is
+ * removed and the directory is named.
+ *
+ * Where it can be wrong (`D16` rule 3): a worktree of the repository whose `.git` was moved aside
+ * reads as a plain directory, and is removed.
+ */
+export function sweepJudgeDirectory(listing, named) {
+  const left = [];
+  const keep = (path, reason) => left.push({ path, ...named, reason });
+  if (listing.reason !== undefined) {
+    keep(listing.path, listing.reason);
+    return left;
+  }
+  const { path, root, before } = listing;
+  try {
+    if (!sameFolder(folderIdentity(path), root)) {
+      keep(path, 'the judge\'s directory is no longer the one L1 listed before its command started, so L1 removes nothing there');
+      return left;
+    }
+    const added = [...pathsInFolder(path, new Map(), '', JUDGE_TREES)]
+      .filter(([relativePath, held]) => before.get(relativePath)?.device !== held.device || before.get(relativePath)?.inode !== held.inode)
+      .map(([relativePath]) => relativePath);
+    const outermost = added.filter((relativePath) => !added.includes(dirname(relativePath)));
+    for (const relativePath of outermost) {
+      const at = join(path, relativePath);
+      const checkout = checkoutAt(path, relativePath);
+      if (checkout !== undefined) keep(at, checkout);
+      else {
+        const failed = [];
+        removeAdded(at, '', new Set(), true, failed);
+        for (const each of failed) keep(each.path, each.reason);
+      }
+    }
+    for (const name of readdirSync(path).sort()) {
+      if (!before.has(name) || added.includes(name)) continue;
+      keep(join(path, name), 'was in the judge\'s directory before the dispatch began, and is no worktree L1 made there, so L1 keeps it as it is');
+    }
+  } catch (error) {
+    keep(path, `the judge's leftovers could not be removed: ${error.message}`);
+  }
+  return left;
+}
+
+/**
+ * Why L1 keeps the leftover at `relativePath` in the directory `path` as a git checkout, or nothing
+ * where it is none and lies in none: it is a `.git`, a directory on its way down from `path` holds
+ * a `.git`, or it is a directory holding a `.git` at any depth. No symbolic link is followed.
+ */
+function checkoutAt(path, relativePath) {
+  const at = join(path, relativePath);
+  const kept = (checkout, how) => `${how} ${checkout}, a git checkout L1 did not make there, so L1 keeps it`;
+  if (basename(relativePath) === '.git') return kept(dirname(at), 'is the .git of');
+  for (let above = dirname(relativePath); above !== '.'; above = dirname(above)) {
+    if (lstatOrAbsent(join(path, above, '.git')) !== undefined) return kept(join(path, above), 'lies in');
+  }
+  if (!lstatOrAbsent(at).isDirectory()) return undefined;
+  const found = checkoutIn(at);
+  return found === undefined ? undefined : kept(dirname(found), dirname(found) === at ? 'is' : 'holds');
 }
 
 /**

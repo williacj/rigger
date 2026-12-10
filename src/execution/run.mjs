@@ -6,7 +6,7 @@ import { isAbsolute, join, sep } from 'node:path';
 
 import { addGroup, addTracked, holdsDispatch, recordPath, partialPath, readGroups, writeGroups } from './groups.mjs';
 import { failedWriteSigns, readPartial, entrySigns, signFailure, settleGroup } from './groups.mjs';
-import { listCliFolder, sweepCliFolder } from './workspace.mjs';
+import { listCliFolder, listJudgeDirectory, sweepCliFolder, sweepJudgeDirectory } from './workspace.mjs';
 import { gitEnvironment } from '../substrate/git-environment.mjs';
 import { EVENT_REFUSED, NOT_STARTED, identityOf, killRecordedGroup, runCommand } from '../substrate/process.mjs';
 import { processSigns } from '../substrate/process.mjs';
@@ -53,6 +53,12 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * that listing once L0 settles. `dispatch.end` names paths or a reason in `folderLeft` only where
  * a sweep left something or could not safely run.
  *
+ * For a judge's dispatch, `roleDispatch` also hands `judge`, the judge's role, and `workspace` is
+ * then the judge's directory. L1 lists it before L0 starts the command, and once L0 settles, and
+ * before `dispatch.end`, removes the dispatch's leftovers there (`R-WORK-67`, `sweepJudgeDirectory`).
+ * `dispatch.end` names each path L1 left there in `judgeLeft`, with the card, the role and why, and
+ * the result, or the failure, carries the same `judgeLeft` for the verb to print.
+ *
  * The order is fixed (the architect's ruling 2, §4, on #332): L1 appends `dispatch.start`; shows
  * the record writable; has L0 spawn the command, and writes the entry; L0 runs the command, kills
  * what is left of its group, and settles; L1 retains any signs or removes the sign-free entry,
@@ -94,7 +100,7 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * call rejects with a `RECORD_REFUSED` failure carrying the result, and the record's failure as
  * `recordFailure`.
  */
-export async function dispatch({ id, card, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
+export async function dispatch({ id, card, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, judge, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
   // L3 allocates the id (the architect's ruling 1, P4 on #332), and an entry without one could
   // not be told from another dispatch's. Null and the empty string are no id either.
   if (id === undefined || id === null || id === '') throw startFailure(Object.assign(new Error(`L1 was given no dispatch id, so it did not start ${command}`), { code: NOT_STARTED }), 'dispatch-identity');
@@ -112,6 +118,7 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
   let recorded;
   let attemptedEntry;
   let folderListing;
+  let judgeListing;
   let result;
   let failure;
   let containmentSigns;
@@ -135,6 +142,7 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     const { unread, held } = scratch === undefined ? {} : scratchHeld(scratch);
     if (unread !== undefined) throw startFailure(Object.assign(new Error(`dispatch ${id} did not start ${command}: ${unread}`), { code: NOT_STARTED }), 'directory-unusable');
     if (folder !== undefined) folderListing = listCliFolder(folder);
+    if (judge !== undefined) judgeListing = listJudgeDirectory(workspace);
     result = await runCommand({
       command,
       args,
@@ -190,6 +198,8 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
         ended = true;
         const fields = { ...ending, ms: Math.round(clock() - began) };
         if (folder !== undefined) fields.folderLeft = [unsweptFolder(folder, folderListing, 'Rigger exited before the CLI folder sweep')];
+        const judgeLeft = judge === undefined ? [] : sweepJudgeDirectory(judgeListing, { card, role: judge });
+        if (judgeLeft.length > 0) fields.judgeLeft = judgeLeft;
         try {
           // A group L0 killed bare has directories nothing swept, so the next start's kill needs its entry.
           if (unswept === undefined) settleGroup(directory, group, containmentSigns);
@@ -255,8 +265,17 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     ? [unsweptFolder(folder, folderListing, `the command did not start or settle, so its CLI folder was not swept: ${failure.message}`)]
     : sweepCliFolder(folderListing);
   const folderFields = folderLeft.length === 0 ? {} : { folderLeft };
-  record('dispatch.end', result === undefined ? { reason: failure.message, ms, ...folderFields } : { exit: result.exit, ms, ...folderFields });
+  // A judge's leftovers go once the dispatch has settled, and its end names what stays (`R-WORK-67`).
+  const judgeLeft = judgeListing === undefined ? [] : result === undefined
+    ? [{ path: workspace, card, role: judge, reason: `the judge's command did not start or settle, so L1 removed nothing from its directory: ${failure.message}` }]
+    : sweepJudgeDirectory(judgeListing, { card, role: judge });
+  const judgeFields = judgeLeft.length === 0 ? {} : { judgeLeft };
+  record('dispatch.end', result === undefined ? { reason: failure.message, ms, ...folderFields, ...judgeFields } : { exit: result.exit, ms, ...folderFields, ...judgeFields });
   if (unrecorded.length > 0) failure = alongside(failure, refused(id, card, unrecorded, result));
+  if (judgeLeft.length > 0) {
+    if (failure !== undefined) failure.judgeLeft = judgeLeft;
+    else result = { ...result, judgeLeft };
+  }
   const signs = failure?.signs ?? signsStanding(directory, { host, readTimeout });
   if (signs.length > 0) {
     if (failure !== undefined) failure.signs = signs;
