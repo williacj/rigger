@@ -20,6 +20,7 @@ import { shellQuote } from './process-fixtures.mjs';
 import { PS } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { assertUntouched, gone, holding, tailIn } from './process-fixtures.mjs';
 
 // A bound on the test alone, so that a call which never settles fails here rather than holding
 // the suite: nothing waits on it when the call settles.
@@ -281,38 +282,43 @@ function leavePartial(directory) {
   writeFileSync(join(state, 'groups.json.partial'), '[{"group":');
 }
 
-test('given a leftover partial record beside a record holding no entry, or beside no record, the call leaves no partial record in the state directory', SETTLES_WITHIN, async (t) => {
+// Host reason: wiring; under D30's awaiting-split exception, the real record reader preserves the malformed partial and both record-presence cases.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: S16: an unreadable unfinished write stops a start before any kill or rewrite
+test('given an unreadable partial record beside an empty or absent record, the start keeps both files and names the sign', SETTLES_WITHIN, async (t) => {
   for (const record of ['[]', undefined]) {
     const directory = scratch(t);
     leavePartial(directory);
     if (record !== undefined) writeFileSync(join(stateOf(directory), 'groups.json'), record);
 
-    await killIn(directory);
-
-    assert.deepEqual(readdirSync(stateOf(directory)).filter((file) => file.startsWith('groups.json')), record === undefined ? [] : ['groups.json'], `with the record ${record}`);
+    const failure = await failureOf(killIn(directory));
+    assertPartialSign(failure, directory);
+    assert.equal(existsSync(recordPath(stateOf(directory))), record !== undefined);
+    if (record !== undefined) assert.equal(readFileSync(recordPath(stateOf(directory)), 'utf8'), record);
+    assert.equal(readFileSync(join(stateOf(directory), 'groups.json.partial'), 'utf8'), '[{"group":');
   }
 });
 
-test('given a leftover partial record beside a record holding an entry, the call kills the entry\'s group, clears its entry, and leaves no partial record', SETTLES_WITHIN, async (t) => {
+// Host reason: OS behaviour; a real recorded group remains alive when the actual malformed partial is refused before cleanup.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: S16: an unreadable unfinished write stops a start before any kill or rewrite
+test('given an unreadable partial record beside a recorded group, the start keeps the group alive and writes nothing', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const started = await startGroup(t, directory, 'group');
   writeGroups(stateOf(directory), [entryFor(started)]);
   leavePartial(directory);
 
-  await killIn(directory);
-
-  assert.equal(alive(started.leader) || alive(started.member), false, 'a process of the recorded group is alive');
-  assert.deepEqual(readGroups(stateOf(directory)), []);
-  assert.deepEqual(readdirSync(stateOf(directory)).filter((file) => file.startsWith('groups.json')), ['groups.json']);
+  const failure = await failureOf(killIn(directory));
+  assertPartialSign(failure, directory);
+  assert.equal(alive(started.leader) && alive(started.member), true, 'a process was killed before the partial record was read');
+  assert.deepEqual(readGroups(stateOf(directory)), [entryFor(started)]);
+  assert.equal(readFileSync(join(stateOf(directory), 'groups.json.partial'), 'utf8'), '[{"group":');
 });
 
-/**
- * The L1 events in the stream in `directory`'s state directory recording a partial record the
- * call could not remove, as the fields a reader names them by.
- */
-const partialsKeptIn = (directory) => readEvents(stateOf(directory))
-  .filter((event) => event.event === 'record.partial-kept')
-  .map(({ layer, path, reason }) => ({ layer, path, reason: typeof reason }));
+/** An unreadable unfinished write is named without relying on the event sink. */
+function assertPartialSign(failure, directory) {
+  const path = join(stateOf(directory), 'groups.json.partial');
+  assert.ok(failure.signs?.some((sign) => sign.kind === 'record' && sign.path === path && typeof sign.reason === 'string'), failure.message);
+  assert.equal(existsSync(path), true, 'the unreadable partial file was removed');
+}
 
 /**
  * The two partial records a start cannot remove: a file in a state directory that refuses writes,
@@ -329,7 +335,9 @@ const UNREMOVABLE = {
 };
 
 for (const [unremovable, leave] of Object.entries(UNREMOVABLE)) {
-  test(`given a leftover partial record the call cannot remove, ${unremovable}, beside a record holding an entry, the call still kills the entry's group, and records why the partial record stayed`, SETTLES_WITHIN, async (t) => {
+  // Host reason: OS behaviour; the actual unwritable file or directory is refused before signalling the real recorded group.
+  // Deterministic counterpart: test/sign-refusal.test.mjs :: S16: an unreadable unfinished write stops a start before any kill or rewrite
+  test(`given an unreadable partial record, ${unremovable}, beside an entry, the start leaves its group alive and names the sign`, SETTLES_WITHIN, async (t) => {
     const directory = scratch(t);
     const state = stateOf(directory);
     const started = await startGroup(t, directory, 'group');
@@ -337,10 +345,10 @@ for (const [unremovable, leave] of Object.entries(UNREMOVABLE)) {
     writeFileSync(streamPath(state), '');
     leave(state, t);
 
-    await killIn(directory).catch(() => {});
-
-    assert.equal(alive(started.leader) || alive(started.member), false, 'a process of the recorded group is alive');
-    assert.deepEqual(partialsKeptIn(directory), [{ layer: 'L1', path: join(state, 'groups.json.partial'), reason: 'string' }]);
+    const failure = await failureOf(killIn(directory));
+    assert.equal(alive(started.leader) && alive(started.member), true, 'a recorded process was killed');
+    assert.deepEqual(readGroups(state), [entryFor(started)]);
+    assertPartialSign(failure, directory);
   });
 }
 
@@ -746,19 +754,23 @@ test('FM-ready-C0(1) launch, failed ps, and delayed marker finish before C1 reje
   console.log(`C595_CELL ${JSON.stringify({ cell: 'FM-ready-C0(1)', recordCell: 'R-C1', content, completedPrefix: [], beforeScratch, beforeStart, events, started })}`);
 });
 
-test('given a leftover partial record the call cannot remove beside a record holding no entry, the call settles without failing, and records why the partial record stayed', SETTLES_WITHIN, async (t) => {
+// Host reason: wiring; under D30's awaiting-split exception, the actual partial directory is refused and the real empty record stays unchanged.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: S16: an unreadable unfinished write stops a start before any kill or rewrite
+test('given an unreadable partial record beside an empty record, the start writes nothing and names the sign', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const state = stateOf(directory);
   writeGroups(state, []);
   writeFileSync(streamPath(state), '');
   UNREMOVABLE['where the partial record is a directory'](state);
 
-  await killIn(directory);
-
-  assert.deepEqual(partialsKeptIn(directory), [{ layer: 'L1', path: join(state, 'groups.json.partial'), reason: 'string' }]);
+  const failure = await failureOf(killIn(directory));
+  assert.deepEqual(readGroups(state), []);
+  assertPartialSign(failure, directory);
 });
 
-test('given a leftover partial record the call cannot remove and a sink that refuses every append, the call rejects naming the unrecorded event and the partial record', SETTLES_WITHIN, async (t) => {
+// Host reason: wiring; under D30's awaiting-split exception, the actual partial directory stays named without depending on the sink.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: S16: an unreadable unfinished write stops a start before any kill or rewrite
+test('given an unreadable partial record and a refusing sink, the start still names the partial record and writes nothing', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const state = stateOf(directory);
   writeGroups(state, []);
@@ -766,7 +778,8 @@ test('given a leftover partial record the call cannot remove and a sink that ref
 
   const failure = await failureOf(killRecordedGroups({ directory: state, sink: refusingSink(directory) }));
 
-  assert.ok(failure.message.includes('record.partial-kept') && failure.message.includes(join(state, 'groups.json.partial')), failure.message);
+  assertPartialSign(failure, directory);
+  assert.deepEqual(readGroups(state), []);
 });
 
 // proves R-STATE-11
@@ -1342,4 +1355,154 @@ test('given a sink that refuses every append and a record that refuses its rewri
   assertNamesKills(failure, named);
   assert.equal(failure.recordFailure?.code, 'EACCES', 'the rewrite\'s failure is not carried on the failure');
   assert.ok(failure.message.includes(state), `the failure does not say the record in ${state} was not rewritten: ${failure.message}`);
+});
+
+/** M6 of #1430: a `tail` in a session of its own, working in `/`, outside every group Rigger made. */
+const escapedIn = (t, directory) => tailIn(t, directory, '/');
+
+/** Every event the stream in `directory`'s state directory holds naming `pid`, by the fields a reader names it by. */
+const namingIn = (directory, pid) => (existsSync(streamPath(stateOf(directory))) ? readEvents(stateOf(directory)) : [])
+  .filter((event) => event.pid === pid)
+  .map(({ layer, dispatch, card, event, name, cmd }) => ({ layer, dispatch, card, event, name, cmd }));
+
+/** The kill of M6, as a later start records it under the entry's dispatch and card. */
+const escapedKill = (directory) => ({ layer: 'L0', dispatch: 'd-1', card: 1412, event: 'recorded.killed', name: 'tail', cmd: `/usr/bin/tail -f ${join(directory, 'hold')}` });
+
+// Host reason: OS behaviour; a real stop, start-time read and kill must end a real process in a session of its own.
+// Deterministic counterpart: test/exit-budget.test.mjs :: a later start ends a recorded tracked process it confirms, leaves one it cannot, and refuses a malformed tracked set
+// proves R-STATE-29
+test('R3: given an entry recording M6 by pid and start time, with its group confirmed, a later start ends M6 and records its kill', SETTLES_WITHIN, async (t) => {
+  const directory = holding(t);
+  const started = await startGroup(t, directory, 'group');
+  const escaped = await escapedIn(t, directory);
+  writeGroups(stateOf(directory), [entryFor(started, { tracked: [{ pid: escaped, started: startOf(escaped) }] })]);
+
+  await killIn(directory);
+
+  assert.equal(await gone(escaped), true, 'M6 outlived the later start');
+  assert.equal(alive(started.leader) || alive(started.member), false, 'the confirmed group outlived the later start');
+  assert.deepEqual(namingIn(directory, escaped), [escapedKill(directory)]);
+});
+
+// Host reason: OS behaviour; a real process outside an unconfirmed group must be ended while the group's real processes are left running.
+// Deterministic counterpart: test/exit-budget.test.mjs :: a later start ends a recorded tracked process it confirms, leaves one it cannot, and refuses a malformed tracked set
+// proves R-STATE-29
+test('R4: given an entry recording M6 whose recorded leader\'s start time differs, so its group is not confirmed, a later start still ends M6 and records its kill', SETTLES_WITHIN, async (t) => {
+  const directory = holding(t);
+  const started = await startGroup(t, directory, 'group');
+  const escaped = await escapedIn(t, directory);
+  writeGroups(stateOf(directory), [entryFor(started, { started: started.started - 1, tracked: [{ pid: escaped, started: startOf(escaped) }] })]);
+
+  await killIn(directory);
+
+  assert.equal(await gone(escaped), true, 'M6 outlived the later start');
+  assertUntouched(started.leader, 'the unconfirmed group\'s leader');
+  assertUntouched(started.member, 'the unconfirmed group\'s member');
+  assert.deepEqual(namingIn(directory, escaped), [escapedKill(directory)]);
+});
+
+// Host reason: OS behaviour; a real process whose start time differs from the record's must be left running and unstopped.
+// Deterministic counterpart: test/exit-budget.test.mjs :: a later start ends a recorded tracked process it confirms, leaves one it cannot, and refuses a malformed tracked set
+// proves R-STATE-29
+test('R5: given an entry recording a pid whose live process started at another time, a later start leaves that process alive and not stopped, and records it as not ended', SETTLES_WITHIN, async (t) => {
+  const directory = holding(t);
+  const started = await startGroup(t, directory, 'group');
+  const other = await escapedIn(t, directory);
+  writeGroups(stateOf(directory), [entryFor(started, { tracked: [{ pid: other, started: startOf(other) - 1 }] })]);
+
+  await killIn(directory);
+
+  assertUntouched(other, 'the process at the recorded pid');
+  assert.deepEqual(namingIn(directory, other).map(({ event, dispatch, card }) => ({ event, dispatch, card })), [{ event: 'recorded.unended', dispatch: 'd-1', card: 1412 }]);
+});
+
+// Host reason: wiring; an entry as the record held it before the tracked set must still end a real group.
+// Deterministic counterpart: test/exit-budget.test.mjs :: a later start ends a recorded tracked process it confirms, leaves one it cannot, and refuses a malformed tracked set
+test('R7: given an entry with no tracked-set field, as the record held it before it named tracked processes, a later start ends its group, records each kill and clears the record', SETTLES_WITHIN, async (t) => {
+  const directory = scratch(t);
+  const started = await startGroup(t, directory, 'group');
+  writeGroups(stateOf(directory), [entryFor(started)]);
+
+  await killIn(directory);
+
+  assert.equal(alive(started.leader) || alive(started.member), false, 'the group outlived the later start');
+  assert.deepEqual(killsIn(directory).map(({ pid }) => pid).sort(), [started.leader, started.member].sort());
+  assert.deepEqual(readEvents(stateOf(directory)).filter(({ event }) => event === 'recorded.unended'), []);
+  assert.deepEqual(readGroups(stateOf(directory)), []);
+});
+
+// Host reason: wiring; a refused record must leave a real group and a real process outside it running.
+// Deterministic counterpart: test/exit-budget.test.mjs :: a later start ends a recorded tracked process it confirms, leaves one it cannot, and refuses a malformed tracked set
+test('R8: given a record whose tracked process has no start time, or a pid of 0, -1, 1 or no integer, a later start ends nothing and fails naming the record', SETTLES_WITHIN, async (t) => {
+  const directory = holding(t);
+  const started = await startGroup(t, directory, 'group');
+  const escaped = await escapedIn(t, directory);
+  for (const tracked of [{ pid: escaped }, ...[0, -1, 1, escaped + 0.5, String(escaped)].map((pid) => ({ pid, started: startOf(escaped) }))]) {
+    writeGroups(stateOf(directory), [entryFor(started, { tracked: [tracked] })]);
+
+    await assert.rejects(killIn(directory), (failure) => {
+      assert.ok(failure.message.includes(recordPath(stateOf(directory))), `the failure does not name the record for ${JSON.stringify(tracked)}: ${failure.message}`);
+      return true;
+    });
+
+    for (const [pid, what] of [[started.leader, 'leader'], [started.member, 'member'], [escaped, 'M6']]) assertUntouched(pid, `the ${what}, for ${JSON.stringify(tracked)}`);
+  }
+});
+
+// Host reason: OS behaviour; a macOS table read must show that an unended pid has exited or belongs to another process, without signalling its replacement.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: S8: a successful gone read including an unreaped exit permits the next dispatch
+// proves R-STATE-38
+test('S4-S6: a later start works after an exited or reused unended pid, including a prior recorded.unended', SETTLES_WITHIN, async (t) => {
+  const { dispatch } = await import('../src/execution/run.mjs');
+  for (const observation of ['S4 exited', 'S5 reused', 'S6 previously unended']) await t.test(observation, async (t) => {
+    const directory = holding(t);
+    const group = await reapedPid();
+    let pid;
+    let started;
+    if (observation === 'S4 exited') { pid = await reapedPid(); started = 0; }
+    else { pid = await tailIn(t, directory, join(directory, 'foreign')); started = startOf(pid) - 1; }
+    const entry = { group, started: 0, dispatch: 'd-earlier', card: 1479,
+      ...(observation === 'S6 previously unended' ? { tracked: [{ pid, started }] } : { settled: true, unended: [{ pid, started, name: 'tail', cmd: '/usr/bin/tail -f hold' }] }) };
+    writeGroups(stateOf(directory), [entry]);
+    const signals = [];
+    const host = { ...realHost, signal: (target, name) => { if (name !== 0) signals.push({ target, name }); return realHost.signal(target, name); } };
+    if (observation === 'S6 previously unended') {
+      await assert.doesNotReject(killIn(directory, { host }), 'a start with only a shown-gone identity must proceed');
+      assert.ok(readEvents(stateOf(directory)).some(({ event, pid: named }) => event === 'recorded.unended' && named === pid), 'the R5 recorded.unended premise was not established');
+    }
+    await assert.doesNotReject(killIn(directory, { host }), 'a start with only a shown-gone identity must proceed');
+    assert.deepEqual(readGroups(stateOf(directory)), [], 'the shown-gone process remained a sign');
+    assert.equal(signals.some(({ target }) => target === pid || target === -pid), false, 'the replacement was signalled');
+    if (observation !== 'S4 exited') assertUntouched(pid, 'the real replacement process');
+    const sink = openSink({ directory: stateOf(directory), run: 'r-after-sign', now: Date.now });
+    const result = await dispatch({ id: 'd-after-sign', card: 1479, directory: stateOf(directory), sink, command: '/usr/bin/true', args: [], cwd: directory, env: {}, timeout: 10_000, host });
+    assert.equal(result.exit, 0);
+    assert.ok(readEvents(stateOf(directory)).some(({ event, dispatch }) => event === 'dispatch.start' && dispatch === 'd-after-sign'), 'the start did not work');
+    if (observation !== 'S4 exited') assertUntouched(pid, 'the real replacement after dispatch');
+  });
+});
+
+// Host reason: OS behaviour; a macOS table read must show that a tracked pid of a dispatch whose census failed now holds a real process of another start, without signalling it.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: C1 C2 C6 C9 Z1: a start goes ahead past a read sign whose tracked pids a whole-table read shows are not the processes recorded
+// proves R-STATE-32, R-STATE-38
+test('C1: a later start goes ahead past a dispatch read sign whose tracked pid now holds another process, leaving that process alive', SETTLES_WITHIN, async (t) => {
+  const { dispatch } = await import('../src/execution/run.mjs');
+  const directory = holding(t);
+  const group = await reapedPid();
+  const pid = await tailIn(t, directory, join(directory, 'foreign'));
+  writeGroups(stateOf(directory), [{ group, started: 0, dispatch: 'd-reused', card: 1507, settled: true,
+    tracked: [{ pid, started: startOf(pid) - 1 }], unread: [{ kind: 'dispatch', reason: 'the earlier dispatch census failed' }] }]);
+  const signals = [];
+  const host = { ...realHost, signal: (target, name) => { if (name !== 0) signals.push({ target, name }); return realHost.signal(target, name); } };
+
+  await assert.doesNotReject(killIn(directory, { host }), 'a start whose read sign names only a reused pid must go ahead');
+
+  assert.deepEqual(readGroups(stateOf(directory)), [], 'the record kept the entry for d-reused');
+  assert.deepEqual(signals.filter(({ target }) => target === pid || target === -pid), [], 'the start signalled the process at the tracked pid');
+  assertUntouched(pid, 'the process at the tracked pid after the start');
+  assert.ok(readEvents(stateOf(directory)).some(({ event, pid: named, dispatch: id }) => event === 'recorded.unended' && named === pid && id === 'd-reused'), 'no recorded.unended named the tracked pid');
+  const sink = openSink({ directory: stateOf(directory), run: 'r-after-reuse', now: Date.now });
+  const result = await dispatch({ id: 'd-after-reuse', card: 1507, directory: stateOf(directory), sink, command: '/usr/bin/true', args: [], cwd: directory, env: {}, timeout: 10_000, host });
+  assert.equal(result.exit, 0, 'the later dispatch did not run its command');
+  assertUntouched(pid, 'the process at the tracked pid after the later dispatch');
 });

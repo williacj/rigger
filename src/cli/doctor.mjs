@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { types } from 'node:util';
 
 import { gitEnvironment } from '../substrate/git-environment.mjs';
-import { boardOf, readSide } from '../substrate/forge/read.mjs';
+import { GH_MINIMUM, boardOf, readGhVersion, readSide } from '../substrate/forge/read.mjs';
 import { COLUMNS, FORGE_TIMEOUT, readRunner } from '../substrate/forge/runners.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runCommand } from '../substrate/process.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
@@ -22,8 +22,8 @@ import { loadedJob } from '../substrate/launchd.mjs';
 /**
  * Runs a command through L0's process adapter and hands back what it answered: its exit code as
  * `status`, its output as text, and whether the timeout ended it. This is every authority the
- * guard, `doctor` and `init` ask but the forge, which `ghAuth` asks through the forge adapter's
- * read runner. The command runs in a group of its own, ended at `timeout`, and every process it
+ * guard, `doctor` and `init` ask but the forge, which `ghVersion` and `ghAuth` ask through the
+ * forge adapter's read runner. The command runs in a group of its own, ended at `timeout`, and every process it
  * leaves is killed and recorded through `emitter`. A command that never started, and a kill the sink
  * refused, reject as the adapter rejects, each failure's `code` naming which.
  *
@@ -288,6 +288,38 @@ export async function ghAuth({ ask, emitter } = {}) {
     return { name, ok: null, detail: `\`gh auth status\` could not be run here: ${oneLine(failure.message)}` };
   }
   return { name, ok: said.status === 0, detail: `\`gh auth status\` exited ${said.status}: ${firstLine(said)}` };
+}
+
+/**
+ * Whether the installed gh is a release at or above the minimum Rigger requires, which is the
+ * forge adapter's reading of `gh --version` reported by `versionLine`.
+ *
+ * The read goes through the forge adapter's read runner, as `ghAuth`'s does, with `emitter` for
+ * L0's kills, and `ask` stands in for the runner's spawn in tests.
+ */
+export async function ghVersion({ ask, emitter } = {}) {
+  try {
+    return versionLine(await readGhVersion({ send: ask, emitter }));
+  } catch (failure) {
+    if (failure.code !== NOT_STARTED) throw failure;
+    return versionLine({ unstarted: oneLine(failure.message) });
+  }
+}
+
+/**
+ * The `gh version` line for a version read, `readGhVersion`'s plain data or `{ unstarted }` naming
+ * why gh could not be run, its version compared with the minimum number by number. A gh that
+ * could not be run, exited non-zero, ran past its timeout, or named no release is reported as
+ * unasked: no comparison was made. Every detail is one line.
+ */
+export function versionLine(read) {
+  const line = (ok, detail) => ({ name: 'gh version', ok, detail });
+  if (read.unstarted !== undefined) return line(null, `\`gh --version\` could not be run here: ${read.unstarted}`);
+  if (read.timedOut) return line(null, `\`gh --version\` ran past its timeout of ${read.timeout} ms, and L0 ended it`);
+  if (read.status !== 0) return line(null, `\`gh --version\` exited ${read.status}, so no version was read`);
+  if (read.version === null) return line(null, `\`gh --version\` began \`${printable(read.line)}\`, which names no release as \`gh version <major>.<minor>.<patch>\`; Rigger requires gh ${GH_MINIMUM} or later`);
+  const ok = reaches(read.version, GH_MINIMUM);
+  return line(ok, ok ? `gh ${read.version} against the ${GH_MINIMUM} Rigger requires` : `gh ${read.version} is below the ${GH_MINIMUM} Rigger requires; install gh ${GH_MINIMUM} or later`);
 }
 
 /** The verdict a set of them folds to: unknown if any is, failed if any is, passed otherwise. */
@@ -635,7 +667,97 @@ const GATE_ENVIRONMENT = 'gate';
 const GATE_APP_ID = 'GATE_APP_ID';
 const GATE_APP_PRIVATE_KEY = 'GATE_APP_PRIVATE_KEY';
 
-/** The required gate context and its environment, read only through L0's repository side. */
+/** The gate workflow `init` forks, by the path a `workflow_path` condition names it with. */
+const GATE_WORKFLOW = '.github/workflows/rigger-gate.yml';
+
+/** The events the gate workflow declares under `on:`, in its order, guarded against the template in tests. */
+const GATE_EVENTS = ['pull_request_target', 'issue_comment', 'issues'];
+
+/** Whether a `workflow_path` pattern is one this check does not judge: a glob, or `~ALL`, which only `include` may hold. */
+const unjudgedPattern = (pattern) => /[*?[\]{}!]/.test(pattern) || pattern === '~ALL';
+
+/**
+ * Whether `policy` covers the gate workflow: true, false, or the patterns coverage turns on that
+ * this check does not judge. No `workflow_path` condition targets every workflow, and so does an
+ * empty `include` or one holding `~ALL`, less what `exclude` names (GitHub's REST page for Actions
+ * policies, read 2026-11-09).
+ */
+function covers({ workflowPath }) {
+  if (workflowPath === null) return true;
+  const { include, exclude } = workflowPath;
+  const unjudged = [];
+  const every = include.length === 0 || include.includes('~ALL');
+  if (!every && !include.includes(GATE_WORKFLOW)) {
+    unjudged.push(...include.filter(unjudgedPattern));
+    if (unjudged.length === 0) return false;
+  }
+  if (exclude.includes(GATE_WORKFLOW)) return false;
+  unjudged.push(...exclude.filter(unjudgedPattern));
+  return unjudged.length === 0 ? true : unjudged;
+}
+
+/**
+ * The event-policy axis of the gate line (`ARCHITECTURE.md`, "What the owner provisions"), as
+ * `{ unjudged, passes }`: what could not be judged, and what the line says where it passes. What
+ * fails it is added to `faults`, the line's own. Only the repository's own policies are read. Any
+ * covering active event rule that lacks one of the gate's events fails it, whatever another policy
+ * allows. `obtain` makes each read, adding a failed one to `faults` and answering undefined.
+ */
+async function eventPolicyAxis(repo, obtain, faults) {
+  const axis = { unjudged: [], passes: null };
+  const held = await obtain('readVisibility');
+  if (held === undefined) return axis;
+  if (held.visibility !== 'public') return { ...axis, passes: `${repo} is ${held.visibility}, so no Actions event policy is required` };
+  const policies = await obtain('readEventPolicies');
+  if (policies === undefined) return axis;
+  if (policies.length === 0) {
+    if (held.owner === 'organization') {
+      axis.unjudged.push(`${repo} holds no Actions event policy of its own, and only the repository's own policies were read, so one its organization or enterprise holds was not judged`);
+    } else {
+      faults.push(`${repo} is public and holds no Actions event policy of its own; add one that covers ${GATE_WORKFLOW} and allows its events (ARCHITECTURE.md, "What the owner provisions")`);
+    }
+    return axis;
+  }
+  const named = (policy) => `Actions event policy "${printable(policy.name)}"`;
+  const missing = (events) => GATE_EVENTS.filter((event) => !events.includes(event));
+  const judged = policies.map((policy) => ({ policy, covering: covers(policy), active: policy.enforcement === 'active' }));
+  const lacking = [];
+  for (const { policy, covering, active } of judged) {
+    if (covering !== true || !active) continue;
+    for (const events of policy.events) {
+      if (missing(events).length > 0) lacking.push(`${named(policy)} covers ${GATE_WORKFLOW} and does not allow ${missing(events).join(', ')}`);
+    }
+  }
+  if (lacking.length > 0) {
+    faults.push(...lacking);
+    return axis;
+  }
+  const notJudged = ({ policy, covering }) => covering.map((pattern) => `${named(policy)} has the workflow_path pattern ${printable(pattern)}, which was not judged against ${GATE_WORKFLOW}`);
+  const unknown = judged.filter(({ covering, active }) => Array.isArray(covering) && active);
+  const passing = judged.find(({ policy, covering, active }) => covering === true && active && policy.events.some((events) => missing(events).length === 0));
+  if (passing) {
+    const doubtful = unknown.filter(({ policy }) => policy.events.some((events) => missing(events).length > 0));
+    if (doubtful.length > 0) axis.unjudged.push(...doubtful.flatMap(notJudged));
+    else axis.passes = `${named(passing.policy)} covers ${GATE_WORKFLOW} and allows its events`;
+    return axis;
+  }
+  if (unknown.length > 0) {
+    axis.unjudged.push(...unknown.flatMap(notJudged));
+    return axis;
+  }
+  const covering = judged.filter((each) => each.covering === true);
+  const enforced = covering.filter((each) => each.active);
+  if (enforced.length > 0) faults.push(...enforced.map(({ policy }) => `${named(policy)} covers ${GATE_WORKFLOW} and has no restrict_action_events rule allowing its events`));
+  else if (covering.length > 0) faults.push(...covering.map(({ policy }) => `${named(policy)} covers ${GATE_WORKFLOW} but its enforcement is ${printable(policy.enforcement)}`));
+  else faults.push(`no active Actions event policy of ${repo}'s own covers ${GATE_WORKFLOW}`);
+  return axis;
+}
+
+/**
+ * The required gate context, its environment, and the repository's own Actions event policy,
+ * read only through L0's repository side. The line fails on any fault, is not asked where only
+ * the event policy could not be judged, and passes otherwise.
+ */
 export async function gateCheck({ target = process.cwd(), ask, emitter } = {}) {
   const name = 'gate check required';
   const valid = await configValidity({ target });
@@ -674,8 +796,10 @@ export async function gateCheck({ target = process.cwd(), ask, emitter } = {}) {
     else if (environment !== null && !appKnown) faults.push(`${GATE_CONTEXT}'s integration pin was not judged against ${GATE_APP_ID}`);
     else if (environment !== null && BigInt(rule.integration_id) !== BigInt(app)) faults.push(`${GATE_CONTEXT} is pinned to integration ${rule.integration_id}, rather than the gate App`);
   }
-  return { name, ok: faults.length === 0, detail: faults.length ? faults.join('; ')
-    : `${GATE_CONTEXT} is required on ${branch.name}; environment ${GATE_ENVIRONMENT}, ${GATE_APP_ID} and ${GATE_APP_PRIVATE_KEY} pass` };
+  const { unjudged, passes } = await eventPolicyAxis(config.repo, obtain, faults);
+  const said = [...faults, ...unjudged];
+  return { name, ok: faults.length > 0 ? false : unjudged.length > 0 ? null : true, detail: said.length ? said.join('; ')
+    : `${GATE_CONTEXT} is required on ${branch.name}; environment ${GATE_ENVIRONMENT}, ${GATE_APP_ID} and ${GATE_APP_PRIVATE_KEY} pass; ${passes}` };
 }
 
 /**
@@ -799,15 +923,15 @@ export async function launchdCheck({ target = process.cwd(), platform = process.
 }
 
 /**
- * The checks `doctor` runs: the four its card lists, in that order, then the board checks, and
- * then board sharing, the required gate, admission and the launchd job. The forge
+ * The checks `doctor` runs: the Node version and the gh version, then gh authentication, agent
+ * CLI authentication and config validity, then the board checks, and then board sharing, the required gate, admission and the launchd job. The forge
  * checks read only once the config earns no refusals.
  *
  * Each takes the same options and reads the ones it needs, so this list is the whole of what
  * decides which checks there are and what order they are reported in. A check answers one line,
  * a list of lines, or null, which has nothing to report and prints no line.
  */
-export const CHECKS = [nodeVersion, ghAuth, agentAuth, configValidity, boardChecks, boardSharing, gateCheck, admissionCheck, launchdCheck];
+export const CHECKS = [nodeVersion, ghVersion, ghAuth, agentAuth, configValidity, boardChecks, boardSharing, gateCheck, admissionCheck, launchdCheck];
 
 /**
  * What a verb named `verb` prints and exits with where `here` and the source tree this Rigger is
@@ -855,7 +979,8 @@ export async function sourceTreeGuard(verb, { target = process.cwd(), packageRoo
  * asks git with an `L0` emitter on `sink`, and where it accepts the target, `name` names the state
  * directory there, which writes every event the sink held. As `{ named }`, or `{ refusal }`, what
  * the verb prints and exits with where the guard refused, or where the state directory refused
- * what the sink held, which names each event that went unrecorded (`R-RECORD-9`).
+ * what the sink held, which names each held event not yet recorded. The sink still holds those,
+ * and its next append writes them first (`R-RECORD-9`).
  */
 export async function settled(verb, { sink, name }, options = {}) {
   const guarded = await sourceTreeGuard(verb, { ...options, emitter: sink.emitter({ layer: 'L0' }) });
@@ -872,18 +997,7 @@ export async function settled(verb, { sink, name }, options = {}) {
  * What the command prints for a `doctor` run, and the status it exits with. Each check is handed
  * an `L0` emitter on the sink `recording` opens, for L0's kills in the forge calls it makes.
  */
-export const doctor = (options) => recording((opened) => checking(opened, options), options?.push);
-
-/**
- * Names to `opened` the config `named` holds, where the validator admits it, so L5 reads
- * `telemetry.push` from it. A config refused or unreadable is named to none: the config validity
- * check reports each.
- */
-async function admitting(named, opened) {
-  const { config } = await consumerConfig(named);
-  if (config === undefined) return;
-  if (validate(config).length === 0) opened.admitted(config);
-}
+export const doctor = (options) => recording((opened) => checking(opened, options));
 
 /** `doctor`'s work, recording through the sink `opened` holds once `settled` has named its state directory. */
 async function checking(opened, {
@@ -891,7 +1005,6 @@ async function checking(opened, {
 } = {}) {
   const { named, refusal } = await settled('doctor', opened, { target, packageRoot, ask });
   if (refusal) return refusal;
-  await admitting(named, opened);
   const emitter = opened.sink.emitter({ layer: 'L0' });
   const results = [];
   for (const check of checks) {

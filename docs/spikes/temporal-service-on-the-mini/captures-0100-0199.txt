@@ -1,0 +1,330 @@
+ABOUTME: Card #1463 masked captures for command-record entries 0100 to 0199, bundled losslessly: each section is one
+original capture file, under a header line giving its name, byte count and sha256, followed by exactly those bytes.
+===== FILE 0103-laptop-wait-load.txt bytes=185 sha256=663848fd7618b9fd316e734d58dde253cf4880bcbaf8d80b1fa27e4ae6b67122 =====
+ABOUTME: Card #1463 capture 0103-laptop-wait-load.txt: the masked output of command-record entry 0103.
+2026-11-30T17:08:11.637Z load1=24.63 waiting
+2026-11-30T17:09:51.709Z load1=11.91
+===== FILE 0133-laptop-wait-load2.txt bytes=140 sha256=3e4fc4d4145fa15d15f7071fa5f0fab1d77fd0a7e850b4cdd73d7ca3d5e033c8 =====
+ABOUTME: Card #1463 capture 0133-laptop-wait-load2.txt: the masked output of command-record entry 0133.
+2026-11-30T17:20:13.833Z load1=9.72
+===== FILE 0134-laptop-case-R1-r3.txt bytes=205 sha256=55bf15a79c4b0b95b478797aad2d339da441c18805462a41fac0073a1540b86d =====
+ABOUTME: Card #1463 capture 0134-laptop-case-R1-r3.txt: the masked output of command-record entry 0134.
+CASE r1-r3 2026-11-30T17:20:19Z WT due 2026-11-30T17:21:03.939Z
+CASE r1-r3 2026-11-30T17:23:28Z done
+===== FILE 0135-laptop-r1-r3-ci-start.txt bytes=180 sha256=e44a45f31cd77843a3ecd1d5ec37c46c8438624ff5cb43d5d867801495f27256 =====
+ABOUTME: Card #1463 capture 0135-laptop-r1-r3-ci-start.txt: the masked output of command-record entry 0135.
+active runs (any workflow): 1
+self-hosted jobs queued or in progress: 0
+===== FILE 0136-laptop-r1-r3-state-start.txt bytes=229 sha256=e2d4d6f8a86edee7f9d3380309d8da1006467adeb3bb4f670c3472f7c606ffd8 =====
+ABOUTME: Card #1463 capture 0136-laptop-r1-r3-state-start.txt: the masked output of command-record entry 0136.
+STATE	2026-11-30T17:20:17.163Z	load1=9.50	loadavg={ 9.50 16.17 18.24 }	uptime_raw=1565916.041	realtime=1796059217.164
+===== FILE 0137-mini-r1-r3-state-start.txt bytes=225 sha256=d4ab80410cf3849b43e7730760774ec021b5cd34de5b03be60d7c96ef0d27a82 =====
+ABOUTME: Card #1463 capture 0137-mini-r1-r3-state-start.txt: the masked output of command-record entry 0137.
+STATE	2026-11-30T17:20:17.564Z	load1=1.41	loadavg={ 1.41 1.53 1.77 }	uptime_raw=1654215.757	realtime=1796059217.565
+===== FILE 0138-laptop-r1-r3-worker-start.txt bytes=147 sha256=671aaa4426b216edb4be6c16c0315c6f973b8d3bfafac6944959585334af86c6 =====
+ABOUTME: Card #1463 capture 0138-laptop-r1-r3-worker-start.txt: the masked output of command-record entry 0138.
+89280 Mon Nov 30 17:07:36 2026    
+===== FILE 0139-laptop-r1-r3-caff-laptop.txt bytes=201 sha256=addf83c8c7fe914a1637b38b6e7ac78cbbd15f63c206ea33a39d5117fefef620 =====
+ABOUTME: Card #1463 capture 0139-laptop-r1-r3-caff-laptop.txt: the masked output of command-record entry 0139.
+PROCREC	laptop	23106	23105	2026-11-30T17:20:17Z	start	caff-r1-r3	2026-11-30T17:20:17.962Z
+===== FILE 0140-mini-r1-r3-caff-mini.txt bytes=259 sha256=be34c51c1331323b88c02cff1ec5d9474f94523f84aef9a4a24a5876bec8d342 =====
+ABOUTME: Card #1463 capture 0140-mini-r1-r3-caff-mini.txt: the masked output of command-record entry 0140.
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	97694	97689	2026-11-30T17:20:18Z	start	caff-r1-r3	2026-11-30T17:20:18.287Z
+===== FILE 0141-laptop-r1-r3-wc.txt bytes=172 sha256=502380f7a64ac863458f09fa8a958136a534d8c9b7fb68898959e872cc3f6c92 =====
+ABOUTME: Card #1463 capture 0141-laptop-r1-r3-wc.txt: the masked output of command-record entry 0141.
+{"runId":"01a22d78-c2aa-7ba0-8724-c5f28b49b7fd","status":"COMPLETED"}
+===== FILE 0142-laptop-r1-r3-wa.txt bytes=258 sha256=0c5129d65b8a52ff5c87285746b17b0f8284667e128c1cacd9354b440464000c =====
+ABOUTME: Card #1463 capture 0142-laptop-r1-r3-wa.txt: the masked output of command-record entry 0142.
+{
+  "workflowId": "r1-r3-wa",
+  "runId": "01a22d78-c357-7261-84b4-22c8f1857852",
+  "type": "wa",
+  "namespace": "spike-1463",
+  "taskQueue": "spike-1463"
+}
+===== FILE 0143-laptop-r1-r3-wt.txt bytes=258 sha256=07a5bc12fa37e35808432f5b76b68b753e00203b158219fd3b55888fdb1727a2 =====
+ABOUTME: Card #1463 capture 0143-laptop-r1-r3-wt.txt: the masked output of command-record entry 0143.
+{
+  "workflowId": "r1-r3-wt",
+  "runId": "01a22d78-c3df-72a7-9f05-78c2fde5f018",
+  "type": "wt",
+  "namespace": "spike-1463",
+  "taskQueue": "spike-1463"
+}
+===== FILE 0144-laptop-r1-r3-wt-due.txt bytes=140 sha256=e7ea4bf796eff5ab4653304fb93de80c1161d25ef94f27ee8ceec64b7f74f70e =====
+ABOUTME: Card #1463 capture 0144-laptop-r1-r3-wt-due.txt: the masked output of command-record entry 0144.
+5	2026-11-30T17:20:18.939134Z	45s
+===== FILE 0145-laptop-r1-r3-h-wa-prestop.txt bytes=174 sha256=44be0274c1001cd2f438e8c9670a99049d1dacc41538df7bf077f0708333fb25 =====
+ABOUTME: Card #1463 capture 0145-laptop-r1-r3-h-wa-prestop.txt: the masked output of command-record entry 0145.
+wa prestop events=5 last=5 EVENT_TYPE_ACTIVITY_TASK_SCHEDULED
+===== FILE 0146-laptop-r1-r3-h-wt-prestop.txt bytes=164 sha256=cda187adbb3153fc2f1726ef4d988dd70a32772d76fc6760ae5836f23065c268 =====
+ABOUTME: Card #1463 capture 0146-laptop-r1-r3-h-wt-prestop.txt: the masked output of command-record entry 0146.
+wt prestop events=5 last=5 EVENT_TYPE_TIMER_STARTED
+===== FILE 0147-mini-r1-r3-svc-stop.txt bytes=417 sha256=74d6ffa8059f2167e61caa6bb3c5b7aadc248123a36732d42f76e6b8b88bc1aa =====
+ABOUTME: Card #1463 capture 0147-mini-r1-r3-svc-stop.txt: the masked output of command-record entry 0147.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 97477 start 2026-11-30T17:10:54Z matches; kill -TERM at 2026-11-30T17:20:59.218Z
+temporal pid 97477 exited by 2026-11-30T17:21:00.437Z
+PROCREC	mini	97477	-	2026-11-30T17:10:54Z	exit	temporal exited (seen gone)	2026-11-30T17:21:00.437Z
+===== FILE 0148-mini-r1-r3-svc-start.txt bytes=307 sha256=7a5db6a49f0bfdf38d3bc4cbf7625d4625940d4de4b01b977039a6a7c157285e =====
+ABOUTME: Card #1463 capture 0148-mini-r1-r3-svc-start.txt: the masked output of command-record entry 0148.
+2026-11-30T17:21:10.838Z starting Service v1.30.9
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	97805	97800	2026-11-30T17:21:10Z	start	temporal	2026-11-30T17:21:10.860Z
+===== FILE 0149-laptop-r1-r3-probe-back.txt bytes=408 sha256=1f808dd3185189c87e8fc667d9e61f4aad779f1e4a811841c8a089c586167c78 =====
+ABOUTME: Card #1463 capture 0149-laptop-r1-r3-probe-back.txt: the masked output of command-record entry 0149.
+LAST_OK_BEFORE	2026-11-30T17:20:59.120Z	2026-11-30T17:20:59.130Z	ok
+FIRST_FAIL	2026-11-30T17:20:59.621Z	2026-11-30T17:21:01.441Z	err	4	Deadline exceeded after 0.000s,waiting for metadata filters	CHANGE
+FIRST_OK_AFTER	2026-11-30T17:21:11.371Z	2026-11-30T17:21:11.848Z	ok	CHANGE
+unavailable_s	12.241
+===== FILE 0150-laptop-r1-r3-wait-done.txt bytes=1220 sha256=384c8e0dbac2ca1f3043696ecaeb5fe80ece3733a2d51378a4903b40ac800fe8 =====
+ABOUTME: Card #1463 capture 0150-laptop-r1-r3-wait-done.txt: the masked output of command-record entry 0150.
+2026-11-30T17:21:12.415Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_RUNNING
+2026-11-30T17:21:22.748Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:21:33.114Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:21:43.289Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:21:54.287Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:22:04.646Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:22:14.992Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:22:25.324Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:22:35.576Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:22:45.797Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:22:56.129Z wa=WORKFLOW_EXECUTION_STATUS_COMPLETED wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+===== FILE 0151-laptop-r1-r3-describe-wa.txt bytes=294 sha256=97dbf8a650659ee93e9668c1cf107af18b284fb0d1e5e3ff89ac9198fec72a74 =====
+ABOUTME: Card #1463 capture 0151-laptop-r1-r3-describe-wa.txt: the masked output of command-record entry 0151.
+{"workflowId":"r1-r3-wa","runId":"01a22d78-c357-7261-84b4-22c8f1857852","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED","closeTime":"2026-11-30T17:22:49.185616Z","historyLength":"11"}
+===== FILE 0152-laptop-r1-r3-describe-wt.txt bytes=294 sha256=47d9e686806228370f601236cb4289f6cf4a06427b62bf59523193d071466219 =====
+ABOUTME: Card #1463 capture 0152-laptop-r1-r3-describe-wt.txt: the masked output of command-record entry 0152.
+{"workflowId":"r1-r3-wt","runId":"01a22d78-c3df-72a7-9f05-78c2fde5f018","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED","closeTime":"2026-11-30T17:21:13.498323Z","historyLength":"10"}
+===== FILE 0153-laptop-r1-r3-describe-wc.txt bytes=293 sha256=7959bef7f13b896ccde877eab6c43cbb4545b8d9b815ef779572fbf6001add3c =====
+ABOUTME: Card #1463 capture 0153-laptop-r1-r3-describe-wc.txt: the masked output of command-record entry 0153.
+{"workflowId":"r1-r3-wc","runId":"01a22d78-c2aa-7ba0-8724-c5f28b49b7fd","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED","closeTime":"2026-11-30T17:20:18.638255Z","historyLength":"5"}
+===== FILE 0154-laptop-r1-r3-list.txt bytes=464 sha256=61ed2a903edacfd2d5a417598a96a7ad00600ae180f5756fb7830f23b2429a94 =====
+ABOUTME: Card #1463 capture 0154-laptop-r1-r3-list.txt: the masked output of command-record entry 0154.
+{"workflowId":"r1-r3-wa","runId":"01a22d78-c357-7261-84b4-22c8f1857852","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+{"workflowId":"r1-r3-wt","runId":"01a22d78-c3df-72a7-9f05-78c2fde5f018","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+{"workflowId":"r1-r3-wc","runId":"01a22d78-c2aa-7ba0-8724-c5f28b49b7fd","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+===== FILE 0155-laptop-r1-r3-h-wa-final.txt bytes=177 sha256=2ed6d63ba8af35b26d0c5239982d04511a1fa382bfe5e00e2418656643b08bfc =====
+ABOUTME: Card #1463 capture 0155-laptop-r1-r3-h-wa-final.txt: the masked output of command-record entry 0155.
+wa final events=11 last=11 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED
+===== FILE 0156-laptop-r1-r3-h-wt-final.txt bytes=177 sha256=311e447f1242f0f25c4b6da912e16923f6c0a834aacd811c31d11f680377d2ed =====
+ABOUTME: Card #1463 capture 0156-laptop-r1-r3-h-wt-final.txt: the masked output of command-record entry 0156.
+wt final events=10 last=10 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED
+===== FILE 0157-laptop-r1-r3-h-wc-final.txt bytes=175 sha256=6ae73bdfdf86ecae0725f7eef501a41c583bdd2a995afe2e61d2482863b6d316 =====
+ABOUTME: Card #1463 capture 0157-laptop-r1-r3-h-wc-final.txt: the masked output of command-record entry 0157.
+wc final events=5 last=5 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED
+===== FILE 0158-laptop-r1-r3-standins.txt bytes=412 sha256=f2eb8550bb54cf17095bf4fd896dc513a3193735565dc7626797c171226c78d5 =====
+ABOUTME: Card #1463 capture 0158-laptop-r1-r3-standins.txt: the masked output of command-record entry 0158.
+laptop	23494	89280	2026-11-30T17:20:18.903Z	start	standin r1-r3-a1 run=150s	2026-11-30T17:20:18.915Z
+2026-11-30T17:20:18.829Z	r1-r3-wa/01a22d78-c357-7261-84b4-22c8f1857852/a1 spawned stand-in pid=23494
+2026-11-30T17:22:49.062Z	r1-r3-wa/01a22d78-c357-7261-84b4-22c8f1857852/a1 stand-in pid=23494 exited 0
+===== FILE 0159-laptop-r1-r3-ci-span.txt bytes=192 sha256=c463b89e7ea02bc4960057a084ca72caf04f6f068596d64c9b34fd1207f6bebb =====
+ABOUTME: Card #1463 capture 0159-laptop-r1-r3-ci-span.txt: the masked output of command-record entry 0159.
+self-hosted jobs overlapping 2026-11-30T17:20:13.993Z .. 2026-11-30T17:22:57.610Z: 0
+===== FILE 0160-laptop-r1-r3-worker-end.txt bytes=145 sha256=708c72957804214c2f432411cf13a67e09bc826a22ccbb101e74cdeda8178160 =====
+ABOUTME: Card #1463 capture 0160-laptop-r1-r3-worker-end.txt: the masked output of command-record entry 0160.
+89280 Mon Nov 30 17:07:36 2026    
+===== FILE 0161-laptop-r1-r3-state-end.txt bytes=227 sha256=28ea1ee768127dd37e8a3bbd2eefc1e1ce7bf29487d66ad1ce7b54dfb0d00b2a =====
+ABOUTME: Card #1463 capture 0161-laptop-r1-r3-state-end.txt: the masked output of command-record entry 0161.
+STATE	2026-11-30T17:23:28.208Z	load1=5.60	loadavg={ 5.60 11.63 15.95 }	uptime_raw=1566107.085	realtime=1796059408.209
+===== FILE 0162-mini-r1-r3-state-end.txt bytes=223 sha256=ab4f5e8d3fce726f3243b2179e0d827b5b10e6cf9d01f083a0f8ae3bda0a8d1b =====
+ABOUTME: Card #1463 capture 0162-mini-r1-r3-state-end.txt: the masked output of command-record entry 0162.
+STATE	2026-11-30T17:23:28.551Z	load1=1.85	loadavg={ 1.85 1.58 1.73 }	uptime_raw=1654406.743	realtime=1796059408.552
+===== FILE 0163-laptop-r1-r3-clocks.txt bytes=246 sha256=8dd32113df4627e96d619b76f22aea06c7272aa5b8e9d1c637a48aad07a5ce4f =====
+ABOUTME: Card #1463 capture 0163-laptop-r1-r3-clocks.txt: the masked output of command-record entry 0163.
+laptop: wall 191.045 s, uptime_raw 191.044 s, difference 0.001 s -> ok
+mini: wall 190.987 s, uptime_raw 190.986 s, difference 0.001 s -> ok
+===== FILE 0164-laptop-wait-load3.txt bytes=140 sha256=6bab1aa68d835ebf7c391841175b3001742e7103b3990fb8ad45a36ec3f0a16d =====
+ABOUTME: Card #1463 capture 0164-laptop-wait-load3.txt: the masked output of command-record entry 0164.
+2026-11-30T17:23:39.045Z load1=5.52
+===== FILE 0165-laptop-case-B1L-r1.txt bytes=283 sha256=4cae1c0fef7ab71ba9885f83a41bd0774883b87ec647236cbcf4373599d1391b =====
+ABOUTME: Card #1463 capture 0165-laptop-case-B1L-r1.txt: the masked output of command-record entry 0165.
+CASE b1-l-r1 2026-11-30T17:23:44Z WT due 2026-11-30T17:24:24.433Z
+CASE b1-l-r1 2026-11-30T17:23:46Z serving until 2026-11-30T17:24:45.951Z
+CASE b1-l-r1 2026-11-30T17:31:34Z done
+===== FILE 0166-laptop-b1-l-r1-ci-start.txt bytes=182 sha256=3fa08433e4ee870e3de38b378119fd71936e82aec92aa7679014d010752222c1 =====
+ABOUTME: Card #1463 capture 0166-laptop-b1-l-r1-ci-start.txt: the masked output of command-record entry 0166.
+active runs (any workflow): 1
+self-hosted jobs queued or in progress: 0
+===== FILE 0167-laptop-b1-l-r1-state-start.txt bytes=231 sha256=38281762cb88f8184919ad6e678fd5bc26626a21d41e495c1cdc947599e46e54 =====
+ABOUTME: Card #1463 capture 0167-laptop-b1-l-r1-state-start.txt: the masked output of command-record entry 0167.
+STATE	2026-11-30T17:23:42.605Z	load1=5.48	loadavg={ 5.48 11.31 15.75 }	uptime_raw=1566121.483	realtime=1796059422.606
+===== FILE 0168-mini-b1-l-r1-state-start.txt bytes=227 sha256=1d8a81da9254f2aeac192b117ec442c75b7709ecdbbde9e78d247a3a9bced862 =====
+ABOUTME: Card #1463 capture 0168-mini-b1-l-r1-state-start.txt: the masked output of command-record entry 0168.
+STATE	2026-11-30T17:23:43.086Z	load1=1.82	loadavg={ 1.82 1.58 1.73 }	uptime_raw=1654421.278	realtime=1796059423.087
+===== FILE 0169-laptop-b1-l-r1-worker-start.txt bytes=149 sha256=b9a6b1216ad1d0cc47ec23be90bb900bd196da125f124d1a89466fc79a74ab3e =====
+ABOUTME: Card #1463 capture 0169-laptop-b1-l-r1-worker-start.txt: the masked output of command-record entry 0169.
+89280 Mon Nov 30 17:07:36 2026    
+===== FILE 0170-laptop-b1-l-r1-caff-laptop.txt bytes=205 sha256=99294c51957d4c1b46945408717e74c665b219ef77127e1749a7321ea0192a10 =====
+ABOUTME: Card #1463 capture 0170-laptop-b1-l-r1-caff-laptop.txt: the masked output of command-record entry 0170.
+PROCREC	laptop	51188	51187	2026-11-30T17:23:43Z	start	caff-b1-l-r1	2026-11-30T17:23:43.525Z
+===== FILE 0171-mini-b1-l-r1-caff-mini.txt bytes=263 sha256=1db13047bda4a3cc62b1d318ea7c0b3fe8352120eb979a0203d41ae6931761eb =====
+ABOUTME: Card #1463 capture 0171-mini-b1-l-r1-caff-mini.txt: the masked output of command-record entry 0171.
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	97955	97950	2026-11-30T17:23:43Z	start	caff-b1-l-r1	2026-11-30T17:23:43.793Z
+===== FILE 0172-laptop-b1-l-r1-wc.txt bytes=174 sha256=f0384ce362ad0a3a7a5b480c9e755987bd9e7abd5f2ea9fce8c8f603a1b51982 =====
+ABOUTME: Card #1463 capture 0172-laptop-b1-l-r1-wc.txt: the masked output of command-record entry 0172.
+{"runId":"01a22d7b-e57c-73e0-b9f3-46b4d7004347","status":"COMPLETED"}
+===== FILE 0173-laptop-b1-l-r1-wa.txt bytes=262 sha256=a8757ece3d190d8e420b39a7d1e276d615f23c855602a6be2f45614636db2fc6 =====
+ABOUTME: Card #1463 capture 0173-laptop-b1-l-r1-wa.txt: the masked output of command-record entry 0173.
+{
+  "workflowId": "b1-l-r1-wa",
+  "runId": "01a22d7b-e61a-7649-bee7-87389783fb7d",
+  "type": "wa",
+  "namespace": "spike-1463",
+  "taskQueue": "spike-1463"
+}
+===== FILE 0174-laptop-b1-l-r1-wt.txt bytes=262 sha256=0b02d2872c5cc12c1ba831a1a48d2af36a75362c6205a43a9729e8095c4404aa =====
+ABOUTME: Card #1463 capture 0174-laptop-b1-l-r1-wt.txt: the masked output of command-record entry 0174.
+{
+  "workflowId": "b1-l-r1-wt",
+  "runId": "01a22d7b-e699-7a29-96bb-69d7f4773b76",
+  "type": "wt",
+  "namespace": "spike-1463",
+  "taskQueue": "spike-1463"
+}
+===== FILE 0175-laptop-b1-l-r1-wt-due.txt bytes=142 sha256=5bccbe0c57d25db11ef964710e3a8da1d97bbf9499cf13c2758c1ee640c1e40e =====
+ABOUTME: Card #1463 capture 0175-laptop-b1-l-r1-wt-due.txt: the masked output of command-record entry 0175.
+5	2026-11-30T17:23:44.433767Z	40s
+===== FILE 0176-laptop-b1-l-r1-h-wa-prebackup.txt bytes=180 sha256=85f9fa8fe54ab21bef932bd7274c2220e5462f50a1a0c9594cfa092dd9ba0804 =====
+ABOUTME: Card #1463 capture 0176-laptop-b1-l-r1-h-wa-prebackup.txt: the masked output of command-record entry 0176.
+wa prebackup events=5 last=5 EVENT_TYPE_ACTIVITY_TASK_SCHEDULED
+===== FILE 0177-laptop-b1-l-r1-h-wt-prebackup.txt bytes=170 sha256=d554c0b9300a709cf1218262802521e210f61ec4f6cde95010ff5a08db33f19b =====
+ABOUTME: Card #1463 capture 0177-laptop-b1-l-r1-h-wt-prebackup.txt: the masked output of command-record entry 0177.
+wt prebackup events=5 last=5 EVENT_TYPE_TIMER_STARTED
+===== FILE 0178-mini-b1-l-r1-backup.txt bytes=164 sha256=403ec8c596748eb43c80933832893e7e34035ec9e32f037b6b359894a8ce130d =====
+ABOUTME: Card #1463 capture 0178-mini-b1-l-r1-backup.txt: the masked output of command-record entry 0178.
+942 globals.sql
+67825 temporal.dump
+44321 visibility.dump
+===== FILE 0179-laptop-b1-l-r1-h-wa-postbackup.txt bytes=182 sha256=d7c5205d49a9cc25614b7897a166c7cb215225d811dff15a47a9cb5d1a0ee493 =====
+ABOUTME: Card #1463 capture 0179-laptop-b1-l-r1-h-wa-postbackup.txt: the masked output of command-record entry 0179.
+wa postbackup events=5 last=5 EVENT_TYPE_ACTIVITY_TASK_SCHEDULED
+===== FILE 0180-laptop-b1-l-r1-h-wt-postbackup.txt bytes=172 sha256=1e12171d422638305fdb9843b398ac6f8525e58c6a074ee3c1a3497caa543bdf =====
+ABOUTME: Card #1463 capture 0180-laptop-b1-l-r1-h-wt-postbackup.txt: the masked output of command-record entry 0180.
+wt postbackup events=5 last=5 EVENT_TYPE_TIMER_STARTED
+===== FILE 0181-laptop-b1-l-r1-h-wa-prestop.txt bytes=176 sha256=7b7c9bd5a648ced9faed7d7b247ddd875f02fee77ef4bfa3a75b27592c8d666f =====
+ABOUTME: Card #1463 capture 0181-laptop-b1-l-r1-h-wa-prestop.txt: the masked output of command-record entry 0181.
+wa prestop events=5 last=5 EVENT_TYPE_ACTIVITY_TASK_SCHEDULED
+===== FILE 0182-laptop-b1-l-r1-h-wt-prestop.txt bytes=183 sha256=501d51bd43602d581da18a34e8421bc1f81705f021c92d016e5e17e5932f85d5 =====
+ABOUTME: Card #1463 capture 0182-laptop-b1-l-r1-h-wt-prestop.txt: the masked output of command-record entry 0182.
+wt prestop events=10 last=10 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED
+===== FILE 0183-mini-b1-l-r1-svc-stop.txt bytes=419 sha256=8455440141d5ca6ab36a3045681dcc1a58c76fd8bc68acc38c7b92f9cc608d42 =====
+ABOUTME: Card #1463 capture 0183-mini-b1-l-r1-svc-stop.txt: the masked output of command-record entry 0183.
+Warning: Ignoring 4 extraneous characters in date string (    )
+sigpid: pid 97805 start 2026-11-30T17:21:10Z matches; kill -TERM at 2026-11-30T17:24:45.869Z
+temporal pid 97805 exited by 2026-11-30T17:24:47.101Z
+PROCREC	mini	97805	-	2026-11-30T17:21:10Z	exit	temporal exited (seen gone)	2026-11-30T17:24:47.101Z
+===== FILE 0184-mini-b1-l-r1-pg-stop.txt bytes=319 sha256=95e6872982298c0ac245fe6467246ec1c62b7e8423be006de84f2e3ba4c917b7 =====
+ABOUTME: Card #1463 capture 0184-mini-b1-l-r1-pg-stop.txt: the masked output of command-record entry 0184.
+waiting for server to shut down.... done
+server stopped
+postmaster pid 97080 exited by 2026-11-30T17:24:47.540Z
+PROCREC	mini	97080	-	2026-11-30T17:07:11Z	exit	postgres exited (seen gone)	2026-11-30T17:24:47.540Z
+===== FILE 0185-mini-b1-l-r1-newcluster.txt bytes=804 sha256=5ea3b01b3fd88f4e75d03ccc64c89f3c511dc4057fcee45a9d8c7b0f74f1b2c1 =====
+ABOUTME: Card #1463 capture 0185-mini-b1-l-r1-newcluster.txt: the masked output of command-record entry 0185.
+creating directory <mini-home>/1463-spike-engineer/data/b1-l-r1 ... ok
+creating subdirectories ... ok
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+local   all             all                                     scram-sha-256
+host    all             all             127.0.0.1/32            scram-sha-256
+host    all             all             ::1/128                 scram-sha-256
+local   replication     all                                     scram-sha-256
+host    replication     all             127.0.0.1/32            scram-sha-256
+host    replication     all             ::1/128                 scram-sha-256
+b1-l-r1
+===== FILE 0186-mini-b1-l-r1-pg-start.txt bytes=476 sha256=06b5541d7d3d73fb994504890679d787adbb66f091145f1dbea27f2de70b79e7 =====
+ABOUTME: Card #1463 capture 0186-mini-b1-l-r1-pg-start.txt: the masked output of command-record entry 0186.
+2026-11-30T17:24:48.447Z pg_ctl start on data/current -> b1-l-r1
+waiting for server to start.... done
+server started
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	98171	1	2026-11-30T17:24:48Z	start	postgres (postmaster, data b1-l-r1)	2026-11-30T17:24:48.590Z
+postmaster children now: 5
+pg ready at 2026-11-30T17:24:48.628Z after 1 tries
+===== FILE 0187-mini-b1-l-r1-globals.txt bytes=190 sha256=db580793e04afe0ceff9c733a84d5c93c763b854864606fa2bb0b850095e59d7 =====
+ABOUTME: Card #1463 capture 0187-mini-b1-l-r1-globals.txt: the masked output of command-record entry 0187.
+   1 psql:backups/b1-l-r1/globals.sql:16: ERROR:  role "spikeadmin" already exists
+===== FILE 0188-mini-b1-l-r1-createdb.txt bytes=197 sha256=3ca60591accc0076abc0e4023b8464de2117ddfafa5c2a727a3c9a024c628ab5 =====
+ABOUTME: Card #1463 capture 0188-mini-b1-l-r1-createdb.txt: the masked output of command-record entry 0188.
+temporal user tables before restore: 0
+temporal_visibility user tables before restore: 0
+===== FILE 0189-mini-b1-l-r1-restore.txt bytes=195 sha256=91b085f8107c04736d66ade61295d8a7554fa7f3d440f11e5426e0eb9e584e95 =====
+ABOUTME: Card #1463 capture 0189-mini-b1-l-r1-restore.txt: the masked output of command-record entry 0189.
+temporal user tables after restore: 39
+temporal_visibility user tables after restore: 3
+===== FILE 0190-mini-b1-l-r1-svc-start.txt bytes=309 sha256=998e92cc474e337f2f2ce8592227db2c7235811cc865adb5dc3d253fd785ce34 =====
+ABOUTME: Card #1463 capture 0190-mini-b1-l-r1-svc-start.txt: the masked output of command-record entry 0190.
+2026-11-30T17:24:50.579Z starting Service v1.30.9
+Warning: Ignoring 4 extraneous characters in date string (    )
+PROCREC	mini	98313	98309	2026-11-30T17:24:50Z	start	temporal	2026-11-30T17:24:50.602Z
+===== FILE 0191-laptop-b1-l-r1-probe-back.txt bytes=409 sha256=02da71732161b9e5c94c62430d2c61e1f1898d5028c605cc466fe20ba6d26702 =====
+ABOUTME: Card #1463 capture 0191-laptop-b1-l-r1-probe-back.txt: the masked output of command-record entry 0191.
+LAST_OK_BEFORE	2026-11-30T17:24:45.636Z	2026-11-30T17:24:45.646Z	ok
+FIRST_FAIL	2026-11-30T17:24:46.137Z	2026-11-30T17:24:47.814Z	err	4	Deadline exceeded after 0.000s,waiting for metadata filters	CHANGE
+FIRST_OK_AFTER	2026-11-30T17:24:50.822Z	2026-11-30T17:24:51.344Z	ok	CHANGE
+unavailable_s	5.176
+===== FILE 0192-laptop-b1-l-r1-wait-done.txt bytes=3747 sha256=fe29d84d83ddffa8fc6499ec111236cf39ca9041d5050984e908041e67c73f7e =====
+ABOUTME: Card #1463 capture 0192-laptop-b1-l-r1-wait-done.txt: the masked output of command-record entry 0192.
+2026-11-30T17:24:52.272Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_RUNNING
+2026-11-30T17:25:02.579Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:25:12.833Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:25:23.244Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:25:33.668Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:25:43.916Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:25:54.367Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:26:04.788Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:26:15.213Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:26:25.468Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:26:35.689Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:26:45.908Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:26:56.754Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:27:07.137Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:27:17.512Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:27:27.993Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:27:38.223Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:27:48.696Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:27:59.665Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:28:09.970Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:28:20.219Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:28:30.518Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:28:40.854Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:28:51.091Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:29:01.602Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:29:11.942Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:29:22.291Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:29:32.527Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:29:42.946Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:29:53.262Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:30:03.507Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:30:13.782Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:30:24.165Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:30:34.422Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:30:44.674Z wa=WORKFLOW_EXECUTION_STATUS_RUNNING wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+2026-11-30T17:30:54.962Z wa=WORKFLOW_EXECUTION_STATUS_COMPLETED wt=WORKFLOW_EXECUTION_STATUS_COMPLETED
+===== FILE 0193-laptop-b1-l-r1-describe-wa.txt bytes=298 sha256=aab3966a7431b78522398ea304a570f4b9bd0f62ef8713d0bf50e4876e318bde =====
+ABOUTME: Card #1463 capture 0193-laptop-b1-l-r1-describe-wa.txt: the masked output of command-record entry 0193.
+{"workflowId":"b1-l-r1-wa","runId":"01a22d7b-e61a-7649-bee7-87389783fb7d","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED","closeTime":"2026-11-30T17:30:53.412506Z","historyLength":"11"}
+===== FILE 0194-laptop-b1-l-r1-describe-wt.txt bytes=298 sha256=7dfe58a812521080ca1cae2fd33ce32e376e8e6153beb7983335c89c049078ab =====
+ABOUTME: Card #1463 capture 0194-laptop-b1-l-r1-describe-wt.txt: the masked output of command-record entry 0194.
+{"workflowId":"b1-l-r1-wt","runId":"01a22d7b-e699-7a29-96bb-69d7f4773b76","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED","closeTime":"2026-11-30T17:24:53.023268Z","historyLength":"10"}
+===== FILE 0195-laptop-b1-l-r1-describe-wc.txt bytes=297 sha256=13fde356ffa0bacf781efd38a9efb6078667d3e656aaa7d9f206437e61fa31d3 =====
+ABOUTME: Card #1463 capture 0195-laptop-b1-l-r1-describe-wc.txt: the masked output of command-record entry 0195.
+{"workflowId":"b1-l-r1-wc","runId":"01a22d7b-e57c-73e0-b9f3-46b4d7004347","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED","closeTime":"2026-11-30T17:23:44.152891Z","historyLength":"5"}
+===== FILE 0196-laptop-b1-l-r1-list.txt bytes=472 sha256=55b09fb071e54c12f542fb52246948f570f332f532fc7d2049b110b032693707 =====
+ABOUTME: Card #1463 capture 0196-laptop-b1-l-r1-list.txt: the masked output of command-record entry 0196.
+{"workflowId":"b1-l-r1-wa","runId":"01a22d7b-e61a-7649-bee7-87389783fb7d","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+{"workflowId":"b1-l-r1-wt","runId":"01a22d7b-e699-7a29-96bb-69d7f4773b76","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+{"workflowId":"b1-l-r1-wc","runId":"01a22d7b-e57c-73e0-b9f3-46b4d7004347","status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+===== FILE 0197-laptop-b1-l-r1-h-wa-final.txt bytes=179 sha256=2154be05989a247960513e8759f3ff7121c4a1e0a32469d068824e0134980942 =====
+ABOUTME: Card #1463 capture 0197-laptop-b1-l-r1-h-wa-final.txt: the masked output of command-record entry 0197.
+wa final events=11 last=11 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED
+===== FILE 0198-laptop-b1-l-r1-h-wt-final.txt bytes=179 sha256=b4db79870ed63c4f0006c15f1627060f26624a6a782168f1a125ff8240c266a6 =====
+ABOUTME: Card #1463 capture 0198-laptop-b1-l-r1-h-wt-final.txt: the masked output of command-record entry 0198.
+wt final events=10 last=10 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED
+===== FILE 0199-laptop-b1-l-r1-h-wc-final.txt bytes=177 sha256=c19d1be9c85bc235c0d0985ae4a76c5d012a7085d87b1c9dbbbb87fdf7b21d7c =====
+ABOUTME: Card #1463 capture 0199-laptop-b1-l-r1-h-wc-final.txt: the masked output of command-record entry 0199.
+wc final events=5 last=5 EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED

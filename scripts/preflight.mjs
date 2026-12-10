@@ -9,15 +9,19 @@ import { fileURLToPath } from 'node:url';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { retiredIds } from './duplicate-id-check.mjs';
 import { documentChecking } from './doc-reference-check.mjs';
+import { addedTimers, gitFacts, modifiedConversionFiles, readRecord } from '../.github/scripts/check-host-declarations.mjs';
 
 export const SCRIPT_CHECKS = [
   { name: 'matrix', command: ['npm', 'run', 'matrix:check'] },
   { name: 'spec-style', command: ['npm', 'run', 'lint:spec-style'] },
   { name: 'paths', command: ['npm', 'run', 'check:paths'] },
+  // Runs the conversion-list files the change adds tests to, with the files appended, before the
+  // added-timer mode reads the record that run writes (D30 rule 6).
+  { name: 'added-timer', command: ['npm', 'test', '--'] },
 ];
 
 /** Backticked paths in the card's Lands in bullet, including its nested bullets. */
-function landsIn(body) {
+export function landsIn(body) {
   const lines = body.split('\n');
   const start = lines.findIndex((line) => /^- \*\*Lands in:\*\*/.test(line));
   if (start === -1) return [];
@@ -26,7 +30,7 @@ function landsIn(body) {
     .map((match) => match[1]).filter((path) => path.includes('/') || /\.[A-Za-z0-9]+$/.test(path));
 }
 
-function covers(named, path) {
+export function covers(named, path) {
   const expression = named.split(/(<[^/<>]+>)/).map((part) =>
     /^<[^/<>]+>$/.test(part) ? '[^/]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
   return new RegExp(`^${expression}${named.endsWith('/') ? '[\\s\\S]*' : ''}$`).test(path);
@@ -64,17 +68,7 @@ function qualifyCommittedEvidence(root, head, policy, git, readBlob) {
     || mode !== policy.gitMode || type !== 'blob' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid ?? '')) {
     throw new Error('committed evidence is missing or is not mode 100644');
   }
-  const temporary = realpathSync.native(tmpdir());
-  const source = realpathSync.native(fileURLToPath(new URL('../', import.meta.url)));
-  const inside = (parent) => {
-    const path = relative(parent, temporary);
-    return path === '' || (path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path));
-  };
-  if ([root, source].some(inside)) throw new Error('evidence spool must be outside the repository and checker source');
-  let directory, descriptor, failure;
-  try {
-    directory = mkdtempSync(join(temporary, 'rigger-preflight-'));
-    descriptor = openSync(join(directory, 'evidence.blob'), 'wx+', 0o600);
+  withCommittedFile(root, (descriptor) => {
     const result = readBlob(oid, descriptor);
     if (result.status !== 0 || result.error) {
       throw new Error((result.error?.message ?? result.stderr?.trim()) || `blob read exited ${result.status}`);
@@ -87,6 +81,24 @@ function qualifyCommittedEvidence(root, head, policy, git, readBlob) {
       position += length;
     }
     if (hash.digest('hex') !== policy.sha256) throw new Error('committed evidence SHA-256 does not match qualification');
+  });
+}
+
+/** Own the external spool, preserving the first failure while closing and removing it. */
+function withCommittedFile(root, consume) {
+  const temporary = realpathSync.native(tmpdir());
+  const source = realpathSync.native(fileURLToPath(new URL('../', import.meta.url)));
+  const inside = (parent) => {
+    const path = relative(parent, temporary);
+    return path === '' || (path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path));
+  };
+  if ([root, source].some(inside)) throw new Error('evidence spool must be outside the repository and checker source');
+  let directory, descriptor, failure, value;
+  try {
+    directory = mkdtempSync(join(temporary, 'rigger-preflight-'));
+    const path = join(directory, 'evidence.blob');
+    descriptor = openSync(path, 'wx+', 0o600);
+    value = consume(descriptor, path);
   } catch (error) {
     failure = error;
   } finally {
@@ -98,6 +110,20 @@ function qualifyCommittedEvidence(root, head, policy, git, readBlob) {
     }
   }
   if (failure) throw failure;
+  return value;
+}
+
+/** Consume a complete successful Git patch without capturing stdout in a child-process pipe. */
+function readCommittedPatch(root, acquire) {
+  return withCommittedFile(root, (descriptor, path) => {
+    const result = acquire(descriptor);
+    if (result.error || result.signal || result.status !== 0) {
+      throw new Error(result.error?.message
+        ?? (result.signal ? `git patch interrupted by ${result.signal}`
+          : result.stderr?.trim() || `git patch exited ${result.status}`));
+    }
+    return readFileSync(path, 'utf8');
+  });
 }
 
 export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CHECKS, env = process.env, write = console.log, execute } = {}) {
@@ -139,6 +165,35 @@ export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CH
     return 1;
   }
   let failing = false;
+  // The added-timer step: an npm test run of the conversion-list files the change modifies, with a
+  // record directory of its own, then the mode over that record. A failed run stops it there.
+  const addedTimerStep = (command) => {
+    if (git('ls-tree', '-z', head, '--', 'test/suite.sh') === '') {
+      write('added-timer: passed (no test/suite.sh at the head, so no conversion list)');
+      return true;
+    }
+    const facts = gitFacts(root);
+    const modified = modifiedConversionFiles({ base, head, facts });
+    const files = modified.filter(({ error }) => !error).map(({ file }) => file);
+    if (modified.length === 0) {
+      write('added-timer: passed (no conversion-list file modified)');
+      return true;
+    }
+    const record = mkdtempSync(join(tmpdir(), 'rigger-timer-record-'));
+    try {
+      const result = files.length === 0 ? { status: 0 }
+        : run([...command, ...files], { env: { ...gitEnvironment(env), GIT_OPTIONAL_LOCKS: '0', RIGGER_SUITE_TIMER_RECORD: record } });
+      if (result.status !== 0) {
+        write(`added-timer: failed (${[...command, ...files].join(' ')} exited ${result.status})`);
+        if (result.stdout) write(result.stdout.trimEnd());
+        if (result.stderr) write(result.stderr.trimEnd());
+        return false;
+      }
+      const checked = addedTimers({ base, head, facts, record: readRecord(record) });
+      report('added-timer', checked.errors);
+      return checked.ok;
+    } finally { rmSync(record, { recursive: true, force: true }); }
+  };
   const report = (name, findings) => {
     write(`${name}: ${findings.length ? 'failed' : 'passed'}`);
     for (const finding of findings) write(finding);
@@ -185,7 +240,14 @@ export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CH
   const retired = retiredIds(root);
   const citations = changed.flatMap((path) => {
     if ((omitEvidencePatch && path === HISTORICAL_AUDIT) || path.startsWith('docs/spec/') || path.startsWith('docs/journal/') || path.startsWith('docs/derived/')) return [];
-    const diff = git('diff', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', '--unified=0', `${base}..${head}`, '--', path);
+    let diff;
+    try {
+      diff = readCommittedPatch(root, (descriptor) =>
+        run(gitCommand('diff', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv',
+          '--unified=0', `${base}..${head}`, '--', path), { stdio: ['ignore', descriptor, 'pipe'] }));
+    } catch (error) {
+      return [`${JSON.stringify(path)} patch read failed: ${error.message}`];
+    }
     return addedLines(diff).flatMap(({ number, text }) =>
       [...text.matchAll(/\b(?:R-[A-Z][A-Z0-9]*-\d+|D\d+)\b/g)]
         .filter((match) => retired.has(match[0]))
@@ -193,6 +255,14 @@ export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CH
   });
   report('retired ids', citations);
   for (const { name, command } of scriptChecks) {
+    if (name === 'added-timer') {
+      try { if (!addedTimerStep(command)) failing = true; }
+      catch (error) {
+        write(`added-timer: failed (${error.message})`);
+        failing = true;
+      }
+      continue;
+    }
     const result = run(command);
     write(`${name}: ${result.status === 0 ? 'passed' : 'failed'} (exit ${result.status})`);
     if (result.stdout) write(result.stdout.trimEnd());

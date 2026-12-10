@@ -16,6 +16,12 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { repositoryWriteSide } from '../src/substrate/forge/repository-write.mjs';
 import { itemWriteSide } from '../src/substrate/forge/item-write.mjs';
+import { dirname } from 'node:path';
+import { repositoryReads } from '../src/substrate/forge/read.mjs';
+import { GH_MINIMUM, readGhVersion } from '../src/substrate/forge/read.mjs';
+import { ghVersion } from '../src/cli/doctor.mjs';
+import { stubGh } from './stub-gh.mjs';
+import { UNKILLED } from './process-fixtures.mjs';
 
 /**
  * A stand-in for the one spawn a runner makes, recording every command it is handed and answering
@@ -113,7 +119,7 @@ test('the read runner sends `gh api <path>` given an explicit GET and nothing el
 
 test("the read runner sends `gh api <path> -X GET` carrying the header that asks for a pull request's diff", async () => {
   // The one header a read needs: GitHub serves a pull request as its diff under this media type.
-  const args = ['api', 'repos/williacj/rigger/pulls/12', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff'];
+  const args = ['api', 'repos/williacj/rigger/pulls/12', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences'];
   const send = recording();
 
   await readRunner(args, { send });
@@ -121,22 +127,50 @@ test("the read runner sends `gh api <path> -X GET` carrying the header that asks
   assert.deepEqual(send.sent, [['gh', ...args]]);
 });
 
-test('the read runner refuses `gh api <path>` carrying any header but the diff media type, or that header anywhere but after `-X GET`, and sends nothing', async () => {
+test('the read runner refuses `gh api <path>` carrying any header but the diff media type or the policy API version, or either header anywhere but alone after `-X GET`, and sends nothing', async () => {
   // The defect this catches is a runner admitting any `-H` once it admits one: a header can
-  // override the method, or ask for another media type than the diff.
+  // override the method, ask for another media type than the diff, or another policy API version.
   const refused = [
+    ['api', 'rate_limit', '-X', 'GET', '--allow-escape-sequences'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-10', '--allow-escape-sequences'],
+    ['api', 'rate_limit', '-X', 'GET', '--allow-escape-sequences', '-H', 'Accept: application/vnd.github.diff'],
+    ['api', 'rate_limit', '--method', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences'],
     ['api', 'rate_limit', '-X', 'GET', '-H', 'Accept: application/vnd.github.raw'],
     ['api', 'rate_limit', '-X', 'GET', '-H', 'accept: application/vnd.github.diff'],
     ['api', 'rate_limit', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '-H', 'X-HTTP-Method-Override: DELETE'],
     ['api', 'rate_limit', '--method', 'GET', '-H', 'Accept: application/vnd.github.diff'],
     ['api', 'rate_limit', '-H', 'Accept: application/vnd.github.diff', '-X', 'GET'],
     ['api', 'rate_limit', '-X', 'POST', '-H', 'Accept: application/vnd.github.diff'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2022-11-28'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-11'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-10 '],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'x-github-api-version: 2026-03-10'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version:2026-03-10'],
+    ['api', 'rate_limit', '--method', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-10'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-10', '-H', 'Accept: application/vnd.github.diff'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '-H', 'X-GitHub-Api-Version: 2026-03-10'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-10', '-H', 'X-HTTP-Method-Override: DELETE'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-10', '-f', 'a=b'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-10', '--paginate'],
+    ['api', 'rate_limit', '-H', 'X-GitHub-Api-Version: 2026-03-10', '-X', 'GET'],
+    ['api', 'rate_limit', '-X', 'POST', '-H', 'X-GitHub-Api-Version: 2026-03-10'],
   ];
   for (const args of refused) {
     const send = recording();
     await assert.rejects(readRunner(args, { send }), (error) => error.message.includes(args.join(' ')), args.join(' '));
     assert.deepEqual(send.sent, [], args.join(' '));
   }
+});
+
+test('the read runner sends `gh api <path> -X GET` carrying the API version the Actions policy endpoints are read at', async () => {
+  // GitHub serves the Actions policy endpoints at API version 2026-03-10 (docs.github.com, "REST
+  // API endpoints for GitHub Actions policies", read 2026-11-09), so `doctor`'s policy reads send it.
+  const args = ['api', 'repos/williacj/rigger/actions/policies?per_page=100&page=1', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-10'];
+  const send = recording();
+
+  await readRunner(args, { send });
+
+  assert.deepEqual(send.sent, [['gh', ...args]]);
 });
 
 /** Forms of `gh api <path>` the read runner refuses: every one but an explicit GET alone. */
@@ -306,6 +340,127 @@ async function methodGhSends(gh, args, cwd = process.cwd()) {
   return seen[0];
 }
 
+// Host reason: wiring; real gh must print the proxy's non-JSON diff through the default read transport.
+// Rigger decision: none; this observes the unconditional diff request and gh's printed bytes.
+test('real gh refuses an ESC byte diff without the flag and readDiff preserves it byte for byte', { timeout: 60_000 }, async (t) => {
+  const gh = installedGh();
+  if (!gh) return t.skip('no real gh on PATH; raw diff escape probe not run');
+  const served = 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+é\x1b[31m "quoted" \\ tail\n';
+  const seen = [];
+  const proxy = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; });
+    request.on('end', () => {
+      seen.push({ method: request.method, body, accept: request.headers.accept, path: request.url });
+      response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      response.end(served);
+    });
+  });
+  await new Promise((listening) => proxy.listen(0, '127.0.0.1', listening));
+  const environment = {
+    PATH: `${dirname(gh)}${delimiter}${process.env.PATH}`,
+    GH_CONFIG_DIR: temporaryDirectory('rigger-gh-diff-'),
+    GH_HOST: 'github.localhost', GH_ENTERPRISE_TOKEN: 'not-a-token', GH_TOKEN: 'not-a-token',
+    GITHUB_TOKEN: 'not-a-token', GITHUB_ENTERPRISE_TOKEN: 'not-a-token', GH_NO_UPDATE_NOTIFIER: '1',
+    HTTP_PROXY: `http://127.0.0.1:${proxy.address().port}`, HTTPS_PROXY: `http://127.0.0.1:${proxy.address().port}`, NO_PROXY: '',
+  };
+  const held = Object.fromEntries(Object.keys(environment).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, environment);
+  try {
+    const base = await new Promise((done) => execFile(gh,
+      ['api', 'repos/williacj/rigger/pulls/301', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff'],
+      { env: { ...process.env } }, (error, stdout, stderr) => done({ exit: error?.code ?? 0, stdout, stderr })));
+    assert.equal(typeof base.exit, 'number', 'real gh started and returned an exit code');
+    assert.notEqual(base.exit, 0, 'the unflagged raw ESC diff is refused by real gh');
+    assert.equal(base.stdout, '');
+    assert.match(base.stderr, /terminal escape sequences/);
+    let read;
+    await assert.doesNotReject(async () => {
+      read = await repositoryReads({ repo: 'williacj/rigger' }, { emitter: UNKILLED }).readDiff(301);
+    }, 'the default transport must read the ESC diff through real gh');
+    assert.deepEqual(Buffer.from(read), Buffer.from(served), 'real gh preserves every served byte, including ESC');
+    assert.equal(seen.length, 2, 'the proxy answered the base request and the adapter request');
+    for (const request of seen) {
+      assert.deepEqual({ method: request.method, body: request.body, accept: request.accept }, {
+        method: 'GET', body: '', accept: 'application/vnd.github.diff',
+      });
+      assert.ok(request.path.endsWith('/repos/williacj/rigger/pulls/301'), request.path);
+    }
+  } finally {
+    for (const [name, value] of Object.entries(held)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await new Promise((closed) => proxy.close(closed));
+  }
+});
+
+// Host reason: wiring; the version read must reach the host's real gh through the read runner and L0, and read what it prints.
+// Rigger decision: test/gh-version.test.mjs — the gh version line reaches the minimum exactly where the version gh reports does, compared by number and never as text.
+test("the forge adapter's version read is the release on real gh's own first line, and a gh at the minimum takes the diff read's flag", { timeout: 60_000 }, async (t) => {
+  // `D16` rule 2: gh owns which release it is, and the read is a copy of its answer, so the host's
+  // gh is asked each run and the relation asserted, never today's number. The defects this catches
+  // are a read that takes its version from anywhere but gh's first line, and a minimum below the
+  // release that first accepts `--allow-escape-sequences`, which `readDiff` sends.
+  const gh = installedGh();
+  if (!gh) return t.skip('no real gh on PATH; version read probe not run');
+  const environment = { PATH: `${dirname(gh)}${delimiter}${process.env.PATH}`, GH_CONFIG_DIR: temporaryDirectory('rigger-gh-version-'), GH_NO_UPDATE_NOTIFIER: '1' };
+  const ask = (args) => new Promise((done) => execFile(gh, args, { env: { ...process.env, ...environment } },
+    (error, stdout, stderr) => done({ exit: error ? error.code : 0, stdout, stderr })));
+  const own = await ask(['--version']);
+  assert.equal(own.exit, 0, own.stderr);
+  const printed = own.stdout.split('\n')[0].match(/^gh version (\d+)\.(\d+)\.(\d+)/);
+  assert.ok(printed, `real gh's first line names no release: ${own.stdout}`);
+
+  const held = Object.fromEntries(Object.keys(environment).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, environment);
+  let read;
+  try {
+    read = await readGhVersion({ emitter: UNKILLED });
+  } finally {
+    for (const [name, value] of Object.entries(held)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  assert.equal(read.version, printed.slice(1).join('.'), `the read gave ${read.version} for ${own.stdout}`);
+
+  const [major, minor, patch] = printed.slice(1).map(Number);
+  const [wantMajor, wantMinor, wantPatch] = GH_MINIMUM.split('.').map(Number);
+  const reaches = major !== wantMajor ? major > wantMajor : minor !== wantMinor ? minor > wantMinor : patch >= wantPatch;
+  if (reaches) {
+    const help = await ask(['api', '--help']);
+    assert.equal(help.exit, 0, help.stderr);
+    assert.match(help.stdout + help.stderr, /--allow-escape-sequences/, `gh ${read.version} reaches ${GH_MINIMUM} and its \`gh api --help\` lists no --allow-escape-sequences`);
+  }
+});
+
+// Host reason: wiring; doctor's version check must reach a gh found on the path through the read runner's real L0 spawn, which a scripted host cannot show.
+// Rigger decision: test/gh-version.test.mjs — the version read records one forge read call.end, ok, for the gh it started through L0.
+test('the gh version check reaches gh only through the forge read runner, which records the read as a forge call', async () => {
+  // This test owns the wiring: the defect it catches is a version check that reaches gh by a
+  // route of its own, around the read runner's allowlist, while still reaching the gh on the path
+  // and reporting a line. Only the forge adapter's runner records a forge `call.end`
+  // (`ARCHITECTURE.md`, "L0's call events"), so a gh reached any other way leaves none. Which side
+  // and outcome that record carries is `test/gh-version.test.mjs`'s to prove, and the verdict is
+  // that file's too, so neither is asserted here. The gh asked is a stand-in first on the path.
+  // `gh --version` as gh 2.103.3 answered it on macOS on 2026-11-21 (#1448, "Measured").
+  const gh = stubGh({ status: 0, stdout: 'gh version 2.103.3 (2026-10-26)\nhttps://github.com/cli/cli/releases/tag/v2.103.3\n', stderr: '' });
+  const events = [];
+  const emitter = { emit: (event, fields) => { events.push({ event, ...fields }); } };
+  const held = process.env.PATH;
+  process.env.PATH = gh.first();
+  let line;
+  try {
+    line = await ghVersion({ emitter });
+  } finally {
+    process.env.PATH = held;
+  }
+  assert.equal(line.name, 'gh version', line.detail);
+  assert.deepEqual(gh.calls(), ['--version']);
+  assert.equal(events.filter(({ event, system }) => event === 'call.end' && system === 'forge').length, 1, JSON.stringify(events));
+});
+
 test('the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body', async (t) => {
   const gh = installedGh();
   traceGh('live-first', { selected: gh });
@@ -324,6 +479,8 @@ test('the read runner admits a `gh api <path>` form only where gh itself sends i
     ['api', 'rate_limit', '-X', 'GET'],
     ['api', 'rate_limit', '--method', 'GET'],
     ['api', 'rate_limit', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'X-GitHub-Api-Version: 2026-03-10'],
+    ['api', 'rate_limit', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences'],
     ...REFUSED_PATH_FORMS.map((form) => form.map((word) => (word === 'body.json' ? body : word))),
     FLAG_IN_PATH_SLOT[0],
   ];
@@ -717,7 +874,7 @@ test('the read runner refuses a GraphQL mutation that changes an item\'s title, 
 });
 
 test('the read runner refuses a GraphQL request carrying more than one operation, naming them, and sends nothing', async () => {
-  refuses(
+  await refuses(
     readRunner,
     graphql('query Items { viewer { login } } mutation Archive { archiveProjectV2Item(input: {projectId: "P", itemId: "I"}) { item { id } } }'),
     ['Items', 'Archive'],

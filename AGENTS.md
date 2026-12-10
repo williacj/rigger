@@ -26,8 +26,8 @@ permission first.
   and merge" permits it.** Proposer, ratifier and reviewer are three people. This holds in an
   interactive session too: if you did the work, dispatch an independent reviewer rather than
   reading it back to yourself.
-- **Never delete or rewrite existing work without the owner's permission.** Ask unless you
-  added it in this same piece of work, or your change orphaned it.
+- **Get owner permission before deleting or rewriting existing work**, except your
+  additions here, work your change orphaned, or test edits `D33` rule 3 permits.
 - **Finished means finished.** Every piece of work states what done means before it starts, and
   you finish against that. A follow-up issue may only cover what falls outside it. Anything
   inside it that you left undone means the work is not done, and a defect you introduced is
@@ -36,10 +36,9 @@ permission first.
   the thing, escalate it in one of the three categories `R-ESCALATE-19` defines, spelled in its
   order as the engine routes them: `recorded-decision`, `critical` or `ambiguous`. Judging it,
   you return a verdict and never an escalation (`R-ESCALATE-4`).
-- **Write the acceptance before the work.** A card states what done means before anything
-  starts, and whoever files it writes that, loading the acceptance skill first. Only its author
-  changes it afterwards — never the maker, who is judged against it. Work you find outside it
-  becomes its own card, with its own acceptance.
+- **Write the acceptance before the work.** The filer loads the acceptance skill first and
+  states what done means. Only the author revises it. Judges apply it to makers. Outside work
+  gets its own card and acceptance unless `R-CARD-42` makes a test fault the card's own.
 - **Answer the question asked.** If the owner is asking rather than instructing, answer it and
   stop.
 - **Honest disagreement beats fake consensus.** Call out bad ideas — the owner depends on it.
@@ -63,7 +62,8 @@ it established.
 | `README.md` | The CLI contract — the verb list is the spec | verb |
 | `docs/spec/requirements.md` | What must be true, grouped by subject | `R-GROUP-#` |
 | `ARCHITECTURE.md` | The structure that satisfies them — everything in it | `L#`, extension point, section |
-| `docs/spec/decisions.md` | What was chosen, and what would reverse it | `D#` |
+| `docs/spec/decisions/` | What was chosen, and what would reverse it, one decision to a file | `D#` |
+| `docs/spec/decisions.md` | How a decision is allocated, ratified and retired | preamble |
 | `docs/v0-build-plan.md` | Order and exit tests, until v0 ships | `M#` |
 | `docs/spec/requirements-retired.md` | Withdrawn requirements. Binds nothing; keeps their ids allocated | `R-GROUP-#` |
 | `docs/spec/decisions-retired.md` | Superseded decisions. Binds nothing; kept for the reasoning | `D#` |
@@ -72,8 +72,7 @@ it established.
 
 Where a requirement and the architecture disagree, the requirement is right. Changing an
 authored document in the table above needs the owner's ratification under "Review and merge".
-The generated one regenerates, and a hand edit there is a lint failure (`D8`). A change to a
-recorded decision is written in the register; a change to the others is written where it lives. Two documents in
+The generated one regenerates, and a hand edit there is a lint failure (`D8`). Two documents in
 conflict, or a gap neither resolves, goes to the owner — never to whoever noticed it.
 
 ## Documents own their facts
@@ -104,11 +103,11 @@ third treatment.
 `npm test` is deterministic verification; `npm run test:host` is host verification. Refer to
 `package.json` and `test/suite.sh` for execution. Hooks verify the deterministic tier only.
 
-Before unrelated work, establish a green deterministic baseline. Before changing an external
-boundary, establish its affected host baseline too. An admitted baseline-repair card may work
-only on its specifically recorded red failure; unrelated maker work stops. That failure is the
-repair premise, never permission for new failures. Commit its repair separately. Full
-deterministic and full host baselines must pass before broader work resumes.
+Before unrelated work establish a green deterministic baseline, and before external boundary
+changes a green affected host baseline too. An admitted baseline repair covers only its
+recorded red failure and test faults `R-CARD-42` makes its own. Stop unrelated maker work.
+That failure grounds repair and permits no new failure. Commit the repair separately. Both
+full baselines must pass before broader work resumes.
 
 Before commit or push, deterministic verification must pass. Never use `--no-verify` without
 the owner's approval. Before handoff or PR review, deterministic and affected host checks must
@@ -135,14 +134,17 @@ until CI supplies evidence. These checks do not replace the review and merge gat
 - **End only recorded processes.** A session may end a process by a command it runs only if it,
   or the tool that started the process, recorded its pid at start. A process it did not start
   goes to the owner. This binds commands a session runs, not code it writes.
+- **Never publish private content from a personal machine** (`docs/host-bootstrap.md`, "Spikes
+  on a personal machine", "Terms"; "the spike" means your work). A spike card that uses one
+  adopts that section.
 
 ## When you write code
 
 - **TDD.** Failing test, then the minimal code, then refactor while green; load the
   `.claude/skills/tdd/` skill before the first test body. Spike cards are exempt: throwaway
   work in a gitignored spikes directory, never merged.
-- **Every bug fix starts with the failing test.** Never delete a failing test — raise it with
-  the owner.
+- **Every bug fix starts with the failing test.** Ask the owner before deleting a failing
+  test unless `D33` rule 3 permits it. File flakes once per failure family (`D33` rule 5).
 - **Test behaviour at observable boundaries.** Derive expected values independently and doubles
   from observed or documented contracts. Use injected clocks for algorithmic time decisions;
   retain real-host proof for wiring, OS behaviour and real deadlines. Establish fixture premises
@@ -166,10 +168,10 @@ to guess.
 Ask before any of these.
 
 - Any architectural decision `D18` does not give the architect, or contradicting a recorded one.
-- Restructuring code, or adding backward compatibility.
+- Restructuring code (`D33` rule 6 defines exceptions) or adding backward compatibility.
 - Choosing between approaches where the choice matters.
-- Force-pushing, deleting a branch, or writing to an issue or pull request that is not your
-  card's.
+- Force-pushing, deleting a remote branch, or writing to an issue or pull request that is not
+  your card's.
 - Any time you do not understand the task.
 
 Otherwise act autonomously and finish, including the obvious follow-ups.
@@ -185,59 +187,61 @@ Every agent judge, whatever its role, loads `.claude/skills/code-review/` and ru
 
 Once "rigger/gate" and "self-hosting" are green, anyone may merge: the engine's lane or a
 person. A pull request changing an authored document in "What binds", or a path "Self-hosting"
-lists, also needs a sound owner marker at its head (`D25` rules 5 and 7). The owner's merge is no
-verdict; the owner's marker is.
+lists as needing the owner's marker, also needs a sound owner marker at its head (`D37` rules 5
+and 7). Every other path merges on its judges alone. The owner's merge is no verdict; the owner's
+marker is.
 
 ## Self-hosting
 
-Rigger builds Rigger, so two rules have teeth here. **Never run Rigger from this checkout**
-(`R-SAFE-5`). The engine runs from a tarball installed outside the source tree, because an
-agent it dispatches can delete the runtime it is running under. `npm link` does not satisfy
-this, and the worktree root belongs outside both the checkout and the package. **The engine
-never dispatches a card that changes a path listed below** (`D25` rule 5); "Review and merge"
-says how one merges. The paths:
+**Never run Rigger from this checkout** (`R-SAFE-5`). The engine runs from a tarball installed
+outside the source tree, because an agent it dispatches can delete the runtime it runs under.
+`npm link` does not satisfy this, and the worktree root belongs outside the checkout and the
+package. **No maker is dispatched for a card that changes a path needing the owner's marker**
+(`D37` rule 5), whoever dispatches it. Each path below takes effect on merge, except the
+release workflow, which needs the owner's marker but takes effect at a release whose tagged commit
+carries it (`D36`). "Review and merge" says how one merges.
 
-- The live gate: `.github/workflows/rigger-gate.yml` and
-  `templates/github/workflows/rigger-gate.yml`; `.github/workflows/self-hosting.yml` and
-  `.github/scripts/self-hosting-check.mjs`; `.github/workflows/ci.yml`.
-- The git hooks: `.githooks/`, and `templates/githooks/` with it, and what decides what they run:
-  `test/suite.sh` and `package.json`, with any file the suite loads to place a test in a tier
-  (`test/suite-guard.cjs` and `test/suite-path.cjs`), and the check that refuses growth in the two transitional lists: `.github/scripts/check-test-list-growth.mjs`.
+The source of the next version is not listed: `src/`, `templates/`, `scripts/gate-check.mjs`,
+and `.github/scripts/` other than `.github/scripts/check-test-list-growth.mjs` and
+`.github/scripts/self-hosted-job-guard.cjs`.
+It takes effect only when the installed tarball is reinstalled (`R-SAFE-5`) or a pin moves
+(`D37` rule 6). After v0, a published release opens the pull request moving each pin behind its
+tagged commit (`D36`). A maker may be dispatched for it, and it merges on its judges alone.
+
+### Paths needing the owner's marker
+
+A merge here can change the enforcer at once (`D37` rules 6 and 7; `ARCHITECTURE.md`, "The
+gate"). Moving the gate's pin or the check's is such a merge:
+
+- The workflows: `.github/workflows/`. Any of them can reach the App's key that posts
+  `self-hosting`, and the enforcer's own, `.github/workflows/self-hosting.yml`, pins the check's
+  code.
+- The live config, which the check imports and runs: `rigger.config.mjs`.
+
+### Paths that merge on their judges alone
+
+- The script CI runs from a pull request's own checkout:
+  `.github/scripts/check-test-list-growth.mjs`.
 - The self-hosted runner's job guard: `.github/scripts/self-hosted-job-guard.cjs`.
-- The live config: `rigger.config.mjs`.
-- The live Codex configuration: `.codex/config.toml`, and the directory `templates/codex/` with it.
-- The CLI entry point: `src/cli/rigger.mjs`, which the package manifest declares as its bin.
-- The gate's code: the import closure of `scripts/gate-check.mjs` and
-  `.github/scripts/self-hosting-check.mjs`, as .github/scripts/gate-closure.mjs measures it:
-  `src/cli/doctor.mjs`, `src/cli/init.mjs`, `src/cli/recording.mjs`, `src/config/validate.mjs`,
-  `src/execution/groups.mjs`, `src/execution/run.mjs`, `src/execution/workspace.mjs`,
-  `src/observation/sink.mjs`, `src/scheduling/admission.mjs`, `src/substrate/forge/assets.mjs`,
-  `src/substrate/forge/graphql.mjs`, `src/substrate/forge/read.mjs`,
-  `src/substrate/forge/runners.mjs`, `src/substrate/git-environment.mjs`,
-  `src/substrate/host.mjs`, `src/substrate/launchd.mjs`, `src/substrate/process.mjs`,
-  `src/substrate/providers/adapters.mjs`,
-  `src/substrate/providers/claude.mjs`, `src/substrate/providers/codex.mjs`,
-  `src/substrate/standard-error.mjs`, `src/substrate/worktrees.mjs`, `src/workflow/escalation.mjs`,
-  `src/workflow/form-check.mjs`, `src/workflow/gate.mjs`, `src/workflow/judges.mjs`,
-  `src/workflow/marker.mjs`, `src/workflow/next-action.mjs`.
-- The closure guard: `.github/scripts/gate-closure.mjs` and `test/gate-closure.test.mjs`.
-  The executable the live checks run outside that closure: `src/substrate/process-table.sh`.
+- The git hooks: `.githooks/`, and what decides what they run: `test/suite.sh` and
+  `package.json`, with any file the suite loads to place a test in a tier
+  (`test/suite-guard.cjs` and `test/suite-path.cjs`).
+- The live Codex configuration: `.codex/config.toml`.
 - The coordinator's tooling, which launches its Codex makers and judges: `tools/coordinator/`.
-
-The gate's code is listed because it runs live (`D25` rule 6; `ARCHITECTURE.md`, "The gate").
+- The Claude Code configuration its sessions load: `.claude/`.
 
 ## Version control
 
 Working by hand, create your own worktree; a dispatched session is already in one. The main
 checkout is not a workspace. Branch for every piece of work. Nothing reaches `main` except
 through the gate, the forge's required checks, "rigger/gate" and "self-hosting" among them
-(`D25` rule 7). Every pull request into `main` comes from its card's branch, named by the topic
+(`D37` rule 7). Every pull request into `main` comes from its card's branch, named by the topic
 rule in `rigger.config.mjs`. Commit atomically and often, with messages that say why.
 `git status` before `git add -A`. Commit a journal entry with the work that produced it, as its
 own file in `docs/journal/` named `<date>-<time>-<card>-<slug>.md`.
 
-Remove what you make by hand. Once a pull request merges or closes, remove each worktree and
-scratch clone you made for its work. Where you will hand off or end before then, remove each one
-whose work the forge already holds as you finish. Never remove one you did not make, or one a
-process other than your own command is using. Where one holds uncommitted changes or commits the
-forge does not hold, ask the owner before removing it.
+Remove what you make by hand. Once a pull request merges or closes, remove each worktree,
+scratch clone and local branch you made for its work. Where you will hand off or end before then,
+remove each one whose work the forge already holds as you finish. Never remove one you did not
+make, or one a process other than your own command is using. Where one holds uncommitted changes
+or commits the forge lacks, ask the owner first.

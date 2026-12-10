@@ -116,7 +116,7 @@ test('once names the card it claimed, its workspace and its maker\'s outcome', (
   const line = ran.err.split('\n').find((held) => /#10\b/.test(held));
   assert.ok(line, ran.err);
   assert.ok(line.includes(join(dirname(realpathSync(ran.consumer)), 'widgets-worktrees', 'rigger-10')), line);
-  assert.match(line, /; its maker exited 0 and opened no pull request from rigger-10, in its workspace, /, line);
+  assert.match(line, /; Rigger escalated it as ambiguous: card #10's maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10, in its workspace, /, line);
 });
 
 // proves R-LOOP-2, R-ESCALATE-4
@@ -445,7 +445,7 @@ test('once, given N 3, an unclaimed review card L2 would dispatch and a ready ca
   const events = eventsOf(ran);
   assert.ok(events.some((event) => event.layer === 'L3' && event.event === 'pull' && event.card === 40), JSON.stringify(events));
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event === 'transition').map(({ event, card, from, to }) => ({ event, card, from, to })), [{ event: 'transition', card: 40, from: 'review', to: 'coding' }]);
-  assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event !== 'transition').map(({ event, card }) => ({ event, card })), [{ event: 'review.withheld', card: 40 }]);
+  assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event !== 'transition').map(({ event, card }) => ({ event, card })), [{ event: 'acceptance.history', card: 40 }, { event: 'review.escalate', card: 40 }]);
 });
 
 // proves R-SAFE-5
@@ -575,14 +575,14 @@ function onceWithAgent(t, agent, board, { settings = config(), files = {}, env =
 /** The line `once` prints for card `number` claimed from the consumer's board, with `outcome` and the workspace at its end. */
 const makerLine = (consumer, number, outcome) => `rigger once: claimed #${number} from board ${PROJECT}; ${outcome}, in its workspace, ${join(dirname(realpathSync(consumer)), 'widgets-worktrees', `rigger-${number}`)}`;
 
-test('given once over a fake board with one ready card and a stand-in maker exiting 0 with no pull request, once prints one line for the card in the verbs\' form, and exits non-zero', SETTLES_WITHIN, async (t) => {
+test('given once over a fake board with one ready card and a stand-in maker exiting 0 with no pull request, once prints one line for the card in the verbs\' form, escalating it', SETTLES_WITHIN, async (t) => {
   const agent = standInAgent();
-  const { consumer, ran } = onceWithAgent(t, agent, { items: [card(10, 'Ready')] });
+  const { ran } = onceWithAgent(t, agent, { items: [card(10, 'Ready')] }, { prepare: ({ fake }) => seedRepository(fake, {}) });
 
   const { code, out, err } = await ran;
 
-  assert.notEqual(code, 0, out);
-  assert.deepEqual(err.split('\n').filter((line) => /#10\b/.test(line)), [makerLine(consumer, 10, 'its maker exited 0 and opened no pull request from rigger-10')]);
+  assert.equal(code, 0, err);
+  assert.deepEqual(out.split('\n').filter((line) => /#10\b/.test(line)), ['rigger once: card #10 escalated ambiguous by Rigger: card #10\'s maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10']);
 });
 
 // proves R-WORK-6
@@ -697,7 +697,7 @@ test('once exits non-zero when a continuing maker exits non-zero', SETTLES_WITHI
   assert.match(err, /exited 4/);
 });
 
-// proves R-WORK-43
+// proves R-WORK-58
 test('once names a continuing card whose maker left no checked-out line tip and keeps it in Coding', SETTLES_WITHIN, async (t) => {
   const script = join(temporaryDirectory('rigger-no-tip-'), 'detach.sh');
   writeFileSync(script, '#!/bin/sh\ngit checkout --detach -q HEAD\n');
@@ -1275,7 +1275,7 @@ test('once reads the owner removing an escalation label before its next invocati
   const resumed = ran.rerun();
 
   assert.equal(resumed.code, 1, `${resumed.out}\n${resumed.err}`);
-  assert.match(resumed.err, /claimed #151.*maker exited 0 and opened no pull request/, resumed.err);
+  assert.match(resumed.err, /claimed #151.*Rigger escalated it as ambiguous: card #151's maker started its work from the beginning and exited 0, and the forge holds no open pull request/, resumed.err);
   assert.equal(resumed.agentRuns().length, 1);
   assert.deepEqual(await columnsOf(resumed), { 151: 'Coding' });
   assert.equal(existsSync(join(dirname(realpathSync(resumed.consumer)), 'widgets-worktrees', 'rigger-151')), true);
@@ -1365,7 +1365,7 @@ async function withheldDispatch(column) {
       const resumed = ran.rerun();
 
       assert.equal(resumed.code, 1, `${column}: ${resumed.out}\n${resumed.err}`);
-      assert.match(resumed.err, /claimed #181.*maker exited 0 and opened no pull request/);
+      assert.match(resumed.err, /claimed #181.*Rigger escalated it as ambiguous: card #181's maker started its work from the beginning and exited 0, and the forge holds no open pull request/);
       assert.equal(resumed.agentRuns().length, 1);
       assert.deepEqual(await columnsOf(resumed), { 181: 'Coding' });
       assert.equal(existsSync(join(dirname(realpathSync(resumed.consumer)), 'widgets-worktrees', 'rigger-181')), true);
@@ -1548,7 +1548,7 @@ test('the owner label control updates seeded issue facts by repository and issue
 });
 
 
-// proves R-WORK-41
+// proves R-WORK-56
 test('once reports the ordinary refusal after closed cleanup exactly once with the existing refusal exit status', async () => {
   const directory = temporaryDirectory('rigger-once-closed-refusal-');
   const settings = config();
@@ -1578,7 +1578,7 @@ test('once reports the ordinary refusal after closed cleanup exactly once with t
 
 import { lockWorktreeAt } from './git-repository.mjs';
 
-// proves R-WORK-41, R-WORK-38
+// proves R-WORK-56, R-WORK-38
 test('once and run report the ordinary Owner result plus every real remaining cleanup path and wait for label acknowledgement', SETTLES_WITHIN, async () => {
   const number = 92;
   const directory = temporaryDirectory('rigger-once-closed-remaining-');
@@ -1627,7 +1627,7 @@ test('once and run report the ordinary Owner result plus every real remaining cl
 });
 
 
-// proves R-WORK-41
+// proves R-WORK-56
 test('once removes closed history directories before Coding and a normal redo opens its new pull without removing that new workspace', SETTLES_WITHIN, async (t) => {
   const number = 93;
   const settings = { ...config(), kinds: { change: { ...KINDS.change, judges: ['owner'] } } };
@@ -1660,7 +1660,7 @@ test('once removes closed history directories before Coding and a normal redo op
 });
 
 
-// proves R-SCHED-11, R-WORK-41
+// proves R-SCHED-11, R-WORK-56
 test('once ignores closed cards without a kind or carrying the epic label while selected equivalents remove their old directories', SETTLES_WITHIN, async () => {
   for (const column of ['Review', 'Owner']) for (const branch of [false, true]) {
     for (const labels of [[], ['type:epic', 'type:change'], ['type:change']]) {
@@ -1675,11 +1675,11 @@ test('once ignores closed cards without a kind or carrying the epic label while 
         },
       });
       const redo = selected && column === 'Review' && !branch;
-      assert.equal(ran.code, redo ? 1 : 0, ran.out + ran.err);
+      assert.equal(ran.code, 0, ran.out + ran.err);
       if (selected) {
         assert.equal(existsSync(marker), false, JSON.stringify({ column, branch, labels }));
         assert.equal(ran.agentRuns().length, redo ? 1 : 0);
-        assert.equal((await columnsOf(ran))[95], redo ? 'Coding' : 'Owner');
+        assert.equal((await columnsOf(ran))[95], 'Owner');
       } else {
         assert.match(ran.out, /no card was pullable/, ran.out + ran.err);
         assert.equal(readFileSync(marker, 'utf8'), 'closed card content');
@@ -1815,7 +1815,7 @@ test('once works a Ready issue on its next read after the status label is remove
   const resumed = ran.rerun();
 
   assert.equal(resumed.code, 1, `${resumed.out}\n${resumed.err}`);
-  assert.match(resumed.err, /claimed #980.*maker exited 0 and opened no pull request/);
+  assert.match(resumed.err, /claimed #980.*Rigger escalated it as ambiguous: card #980's maker started its work from the beginning and exited 0, and the forge holds no open pull request/);
   assert.equal(resumed.agentRuns().length, 1);
   assert.deepEqual(await columnsOf(resumed), { 980: 'Coding' });
   assert.deepEqual((await (await resumed.model()).operations.readItems())[0].labels, ['type:change']);
@@ -1890,6 +1890,45 @@ test('once keeps a Review peer verdict beside a real scratch refusal and escalat
   assert.equal(events.filter(({ event }) => event === 'review.escalate').length, 1);
   assert.equal(events.filter(({ event }) => event === 'transition').at(-1).to, 'owner');
   assert.equal(events.filter(({ event }) => event === 'dispatch.end').length, 1);
+});
+
+import { pathToFileURL } from 'node:url';
+
+/** The first actual maker dispatch, with its L1 start correlated to L3's dispatch id. */
+function assertFirstRecordedDispatch(ran) {
+  assert.equal(ran.agentRuns().length, 1, 'the fixture maker must actually run');
+  assert.equal(ran.code, 1, ran.out + ran.err);
+  assert.match(ran.err, /Rigger escalated it as ambiguous: card #10's maker started its work from the beginning and exited 0, and the forge holds no open pull request/);
+  assert.ok(existsSync(join(ran.consumer, '.rigger', 'events.jsonl')), 'recording requires no opt-in');
+  const events = eventsOf(ran);
+  const maker = events.find(({ event, role, card }) => event === 'dispatch' && role === 'engineer' && card === 10);
+  assert.ok(maker, 'L3 must identify the dispatched fixture maker');
+  assert.equal(typeof maker.dispatch, 'string');
+  const starts = events.filter(({ event, dispatch }) => event === 'dispatch.start' && dispatch === maker.dispatch);
+  assert.equal(starts.length, 1, 'the first dispatch must have its recorded dispatch.start');
+  assert.equal(starts[0].card, 10);
+}
+
+// Disabling the recording of dispatch.start must fail even when the telemetry key is absent.
+// proves R-RECORD-1
+test('R1: once records its first dispatch with no telemetry key', async () => {
+  const { telemetry, ...settings } = config();
+  const ran = once({ items: [card(10, 'Ready')] }, { settings });
+  const loaded = (await import(pathToFileURL(join(ran.consumer, 'rigger.config.mjs')).href)).default;
+
+  assert.equal(Object.hasOwn(loaded, 'telemetry'), false, 'the parsed consumer config must omit telemetry');
+  assertFirstRecordedDispatch(ran);
+});
+
+// Turning push off must leave the first dispatch recorded locally.
+// proves R-RECORD-1
+test('R2: once records its first dispatch with telemetry.push false', async () => {
+  const settings = { ...config(), telemetry: { push: false } };
+  const ran = once({ items: [card(10, 'Ready')] }, { settings });
+  const loaded = (await import(pathToFileURL(join(ran.consumer, 'rigger.config.mjs')).href)).default;
+
+  assert.deepEqual(loaded.telemetry, { push: false }, 'the parsed consumer config must turn push off');
+  assertFirstRecordedDispatch(ran);
 });
 
 import { optionalDispatches, optionalOnce, optionalWorld } from './optional-config-world.mjs';
@@ -2121,4 +2160,237 @@ test('Table O O17 step.timeout: once dispatches the step for 1800000 millisecond
   const dispatches = optionalDispatches(world, ({ step }) => step === 'probe');
   assert.ok(dispatches.length > 0);
   assert.ok(dispatches.every(({ start }) => start.timeout === 1800000));
+});
+
+import { acceptanceFirst } from './acceptance-world.mjs';
+import { manualClock } from './clock-report-world.mjs';
+
+// proves R-CARD-1
+test('acceptance-first: once C1 gives no work to a heading inside a fence', SETTLES_WITHIN, (t) => acceptanceFirst(t, onceVerb, 'C1', manualClock()));
+
+// proves R-CARD-1
+test('acceptance-first: once C2 gives no work to only task-list items', SETTLES_WITHIN, (t) => acceptanceFirst(t, onceVerb, 'C2', manualClock()));
+
+// proves R-CARD-1
+test('acceptance-first: once C3 gives no work to only fenced bullets', SETTLES_WITHIN, (t) => acceptanceFirst(t, onceVerb, 'C3', manualClock()));
+
+// proves R-CARD-1
+test('acceptance-first: once C4 gives no work to every item comparing to the title', SETTLES_WITHIN, (t) => acceptanceFirst(t, onceVerb, 'C4', manualClock()));
+
+import { standInCodex } from './stub-claude.mjs';
+import { judgeAnswer } from '../src/workflow/judges.mjs';
+import { dispatched } from '../src/workflow/marker.mjs';
+import { createHash } from 'node:crypto';
+
+/** The real CLI runs a fresh consumer and the shared Codex executable double, never an installed agent. */
+function judgePromptOnce({ bytes = 1048577, title = 'Card 10', judges = ['reviewer'], reviewerProvider = 'codex' } = {}) {
+  const settings = config();
+  settings.roles = { ...settings.roles, reviewer: { ...settings.roles.reviewer, provider: reviewerProvider } };
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges } };
+  const consumer = consumerRepository(settings);
+  // A non-main default exposes a fixture push that updates a different remote branch.
+  gitIn(consumer, 'branch', '-m', 'fixture-mainline');
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/fixture-mainline');
+  gitIn(join(dirname(consumer), 'origin.git'), 'symbolic-ref', 'HEAD', 'refs/heads/fixture-mainline');
+  mkdirSync(join(consumer, '.claude', 'agents'), { recursive: true });
+  writeFileSync(join(consumer, '.claude', 'agents', 'reviewer.md'), '# Fixture reviewer\n');
+  writeFileSync(join(consumer, '.claude', 'agents', 'architect.md'), '# Fixture architect\n');
+  gitIn(consumer, 'add', '-A');
+  gitIn(consumer, 'commit', '-qm', 'Declare the consumer judges');
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD');
+  for (const role of ['reviewer', 'architect']) assert.equal(
+    gitIn(join(dirname(consumer), 'origin.git'), 'show', `HEAD:.claude/agents/${role}.md`), `# Fixture ${role}\n`,
+    'the remote default branch holds each judge instruction before the CLI runs',
+  );
+  const head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+  const directory = temporaryDirectory('rigger-prompt-once-');
+  const fake = installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Review', { title })] } });
+  const read = (value) => ({ status: 'fulfilled', value });
+  const header = 'diff --git a/widget.txt b/widget.txt\n+changed-line-1437 ';
+  const given = { ...card(10, 'Review', { title }), forge: { pull: read({ number: 11, base: head, head }), diff: read(header), comments: read([]) } };
+  const answer = () => judgeAnswer(given, settings.kinds, undefined, { roles: settings.roles, provisioning: {}, sink: { emitter: () => ({ emit() {} }) } }).judges.find(({ role }) => role === 'reviewer');
+  const trial = dispatched(answer(), 'd-01234567-89ab-cdef-0123-456789abcdef');
+  const padding = Math.max(0, bytes - Buffer.byteLength(trial.instruction + trial.evidence));
+  given.forge.diff = read(header + 'x'.repeat(padding));
+  const full = answer();
+  seedRepository(fake, { pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: head, diff: given.forge.diff.value }] });
+  const stand = standInCodex();
+  const env = { ...process.env, PATH: stand.first(directory + delimiter + process.env.PATH),
+    CODEX_HOME: temporaryDirectory('rigger-prompt-owner-'), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-prompt-claude-') };
+  const invoke = () => spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, env, encoding: 'utf8', maxBuffer: 4 * 1048576 });
+  const ran = invoke();
+  assert.equal(ran.error, undefined);
+  return { consumer, stand, ran, fake, full, diff: given.forge.diff.value, invoke };
+}
+
+// proves R-LOOP-26, R-LOOP-27
+test('1437 B1 CLI: two fresh once processes escalate the second failure naming the judge and both dispatches', SETTLES_WITHIN, async () => {
+  const settings = config();
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer'] } };
+  const consumer = consumerRepository(settings);
+  const head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+  const directory = temporaryDirectory('rigger-failure-pair-once-');
+  const fake = installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Review')] } });
+  seedRepository(fake, { pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: head, diff: '' }] });
+  const agent = standInAgent({ 10: { reviewer: { exit: 7 } } });
+  const env = { ...process.env, PATH: agent.first(directory + delimiter + process.env.PATH), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-failure-pair-home-') };
+  const events = () => readEvents(join(consumer, '.rigger'));
+  for (let invocation = 1; invocation <= 2; invocation += 1) {
+    const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, env, encoding: 'utf8' });
+    assert.equal(ran.error, undefined);
+    assert.equal(ran.signal, null, 'each independent CLI process must settle naturally');
+    const failures = events().filter(({ event }) => event === 'judge.failed');
+    assert.equal(failures.length, invocation, ran.stdout + ran.stderr);
+    assert.ok(failures.every(({ outcome }) => outcome.exit === 7 && !outcome.timedOut));
+    const raised = events().filter(({ event }) => event === 'review.escalate');
+    assert.equal(raised.length, invocation - 1, 'only the second CLI invocation escalates');
+  }
+  const failures = events().filter(({ event }) => event === 'judge.failed');
+  assert.notEqual(failures[0].run, failures[1].run, 'the invocations share no in-process loop memory');
+  assert.notEqual(failures[0].dispatch, failures[1].dispatch);
+  const [raised] = events().filter(({ event }) => event === 'review.escalate');
+  assert.equal(raised.category, 'ambiguous');
+  assert.equal(raised.raiser, 'loop');
+  for (const text of ['reviewer', ...failures.map(({ dispatch }) => dispatch)]) assert.ok(raised.reason.includes(text), text);
+  const items = await (await fake.model()).operations.readItems();
+  assert.equal(items[0].column, 'Owner');
+  assert.ok(items[0].labels.includes('rigger:escalated'));
+});
+
+// A dropped decide option, a pre-UUID measurement, or an unchanged evidence digest each breaks this verb case.
+// proves R-EVIDENCE-7
+test('1437 C2 once: the adapter receives paths at L plus one bytes and dispatch.start hashes those paths', SETTLES_WITHIN, () => {
+  const built = judgePromptOnce();
+  const sessions = built.stand.sessions();
+  assert.equal(sessions.length, 1, built.ran.stderr);
+  const input = sessions[0].input;
+  const id = input.match(/^dispatch: (d-[0-9a-f-]+)$/m)?.[1];
+  assert.match(id ?? '', /^d-[0-9a-f-]{36}$/);
+  const withLines = dispatched(built.full, id);
+  assert.equal(Buffer.byteLength(withLines.instruction + withLines.evidence), 1048577, 'the full prompt with its actually minted dispatch id would be L + 1 bytes');
+  for (const line of built.diff.split('\n')) assert.equal(input.includes(line), false, 'no diff line reaches the provider through once');
+  assert.ok(input.includes('widget.txt'));
+  const evidence = input.slice(input.indexOf('Card #10: Card 10'));
+  const digest = createHash('sha256').update(evidence, 'utf8').digest('hex');
+  const start = readEvents(join(built.consumer, '.rigger')).find(({ event, dispatch }) => event === 'dispatch.start' && dispatch === id);
+  assert.equal(start.digest, digest, 'dispatch.start records the paths evidence digest');
+  assert.notEqual(start.digest, createHash('sha256').update(built.full.evidence, 'utf8').digest('hex'));
+  assert.ok(input.includes(`evidence: ${digest}\n`));
+});
+
+// Equality must retain lines in the actual adapter input, including the minted id's bytes.
+// proves R-EVIDENCE-3
+test('1437 C1 once: exactly L bytes reaches Codex with the complete diff', SETTLES_WITHIN, () => {
+  const built = judgePromptOnce({ bytes: 1048576 });
+  const sessions = built.stand.sessions();
+  assert.equal(sessions.length, 1, built.ran.stderr);
+  assert.equal(Buffer.byteLength(sessions[0].input, 'utf8'), 1048576);
+  assert.ok(sessions[0].input.includes(built.diff));
+});
+
+// A provider declaring no bound must keep changed lines even above the other provider's limit.
+// proves R-EVIDENCE-3
+test('1437 C5: the Claude adapter receives the complete diff beyond 1048576 bytes', SETTLES_WITHIN, () => {
+  const built = judgePromptOnce({ bytes: 1048577, reviewerProvider: 'claude' });
+  const sessions = built.stand.runs().filter(({ name, role }) => name === 'claude' && role === 'reviewer');
+  assert.equal(sessions.length, 1, built.ran.stderr);
+  assert.ok(Buffer.byteLength(sessions[0].input, 'utf8') > 1048576);
+  assert.ok(sessions[0].input.includes(built.diff));
+  assert.equal(built.stand.probes().length, 0);
+});
+
+// One card's providers choose their own evidence; narrowing one must not narrow the other.
+// proves R-EVIDENCE-7
+test('1437 C7: a mixed-provider card sends paths to Codex and the changed lines to Claude', SETTLES_WITHIN, () => {
+  const built = judgePromptOnce({ judges: ['reviewer', 'architect'] });
+  const codex = built.stand.sessions();
+  const claude = built.stand.runs().filter(({ name, role }) => name === 'claude' && role === 'architect');
+  assert.equal(codex.length, 1, built.ran.stderr);
+  assert.equal(claude.length, 1, built.ran.stderr);
+  assert.equal(codex[0].input.includes(built.diff), false);
+  assert.ok(codex[0].input.includes('widget.txt'));
+  assert.ok(claude[0].input.includes(built.diff));
+});
+
+// Even the adapter's preparation probe must be withheld, and later invocations respect the label.
+// proves R-EVIDENCE-8
+test('1437 C4 C8: oversized paths escalate without invoking Codex and the labelled card starts no later judge', SETTLES_WITHIN, async (t) => {
+  for (const mixed of [false, true]) await t.test(mixed ? 'C8' : 'C4', async () => {
+    const built = judgePromptOnce({ title: 'x'.repeat(1048576), judges: mixed ? ['reviewer', 'architect'] : ['reviewer'] });
+    assert.equal(built.stand.probes().length, 0, 'the oversized provider is never invoked');
+    assert.equal(built.stand.sessions().length, 0);
+    const raised = readEvents(join(built.consumer, '.rigger')).filter(({ event }) => event === 'review.escalate');
+    assert.equal(raised.length, 1);
+    assert.equal(raised[0].category, 'ambiguous');
+    assert.match(raised[0].reason, /reviewer/);
+    assert.match(raised[0].reason, /1048576 UTF-8 bytes/);
+    const items = await (await built.fake.model()).operations.readItems();
+    assert.equal(items[0].column, 'Owner');
+    assert.ok(items[0].labels.includes('rigger:escalated'));
+    const before = built.stand.runs().length;
+    const next = built.invoke();
+    assert.equal(next.error, undefined);
+    assert.equal(built.stand.runs().length, before, 'no judge starts after the escalation label is present');
+    assert.doesNotMatch(built.ran.stdout + built.ran.stderr, /judge `reviewer` undefined/);
+  });
+});
+
+import { spentRounds } from './judge-world.mjs';
+import { waitFor } from './loop-world.mjs';
+
+/** A real consumer engine held at its judge, interrupted only after its recorded child reaches readiness. */
+async function interruptedJudge(t, signal) {
+  const settings = config();
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer'] } };
+  const consumer = consumerRepository(settings);
+  const head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+  const directory = temporaryDirectory('rigger-interrupted-judge-');
+  const fake = installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Review')] } });
+  seedRepository(fake, { pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: head, diff: '' }] });
+  const agent = standInAgent({ 10: { reviewer: { hold: true } } });
+  const env = { ...process.env, PATH: agent.first(directory + delimiter + process.env.PATH), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-interrupted-home-') };
+  const child = spawn(process.execPath, [bin, 'once'], { cwd: consumer, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.ok(child.pid > 0, 'record the engine child pid before any signal');
+  const ended = ownedChild(t, child, () => sweep(agent.dir));
+  child.stdout.resume();
+  child.stderr.resume();
+  await waitFor(() => agent.held(10, 'reviewer'), 20_000);
+  const state = join(consumer, '.rigger');
+  const events = () => readEvents(state);
+  const dispatch = events().find(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'reviewer').dispatch;
+  const comments = () => JSON.parse(readFileSync(join(directory, 'board.json'), 'utf8')).repository.pullRequests[0].comments ?? [];
+  const round = { number: 10, pull: 11, body: ADMITTED };
+  const before = spentRounds(comments(), round);
+  child.kill(signal);
+  const [, endedBy] = await ended;
+  assert.equal(endedBy, signal, 'the recorded engine child ended by the requested signal');
+  return { agent, events, dispatch, before, spent: () => spentRounds(comments(), round),
+    restart() {
+      agent.plan(10, 'reviewer', { exit: 7 });
+      const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, env, encoding: 'utf8' });
+      assert.equal(ran.error, undefined);
+      return ran;
+    } };
+}
+
+// A dead engine cannot settle its orphan judge; the next engine's recorded kill is no judge failure.
+// proves R-LOOP-25
+test('1437 A9: a later start kills a dead engine judge without counting that dispatch as failed or spending a round', SETTLES_WITHIN, async (t) => {
+  const built = await interruptedJudge(t, 'SIGKILL');
+  built.restart();
+  assert.ok(built.events().some(({ event, dispatch }) => event === 'recorded.killed' && dispatch === built.dispatch), 'the later engine actually ended the orphan');
+  assert.deepEqual(built.events().filter(({ event, dispatch }) => event === 'judge.failed' && dispatch === built.dispatch), []);
+  assert.equal(built.spent(), built.before);
+});
+
+// Exit cleanup records an L1 end, while the ending engine has no L2 judge settle to classify it.
+// proves R-LOOP-25
+test('1437 A12: engine exit cleanup ends its judge without a failure event or a spent round', SETTLES_WITHIN, async (t) => {
+  const built = await interruptedJudge(t, 'SIGTERM');
+  assert.ok(built.events().some(({ event, dispatch }) => event === 'dispatch.end' && dispatch === built.dispatch), 'exit cleanup records the judge dispatch end');
+  assert.deepEqual(built.events().filter(({ event, dispatch }) => event === 'judge.failed' && dispatch === built.dispatch), []);
+  assert.equal(built.spent(), built.before);
 });

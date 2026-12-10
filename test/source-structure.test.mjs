@@ -28,19 +28,22 @@ test('import bindings admit order, layout, quotes, whitespace and comments and r
   for (const [label, source, expected] of cases) await t.test(label, () => classified((text) => importBindings(text, REQUIRED), source, expected, label));
 });
 
-test('verdict input keys admit either order and reject extra channels or changed defaults', async (t) => {
+test('verdict input keys admit formatting and reject extra channels or changed defaults', async (t) => {
   const cases = [
-    ['args first', '{ args = [], push } = {}', true],
-    ['push first', '{ push, args = [] } = {}', true],
-    ['missing args', '{ push } = {}', false],
-    ['missing push', '{ args = [] } = {}', false],
-    ['additional key', '{ args = [], push, yes } = {}', false],
-    ['rest channel', '{ args = [], push, ...rest } = {}', false],
-    ['positional channel', '{ args = [], push } = {}, other', false],
-    ['missing args default', '{ args, push } = {}', false],
-    ['changed args default', '{ args = [1], push } = {}', false],
-    ['missing outer default', '{ args = [], push }', false],
-    ['changed outer default', '{ args = [], push } = { yes: true }', false],
+    ['canonical args only', '{ args = [] } = {}', true],
+    ['multiline args only', '{\n  args = []\n} = {}', true],
+    ['args whitespace', '{args=[]} = {}', true],
+    ['args token comments', '{ /* parameter */ args = /* default */ [] } = {}', true],
+    ['args trailing comma', '{ args = [], } = {}', true],
+    ['missing args', '{} = {}', false],
+    ['retired push channel', '{ args = [], push } = {}', false],
+    ['additional key', '{ args = [], yes } = {}', false],
+    ['rest channel', '{ args = [], ...rest } = {}', false],
+    ['positional channel', '{ args = [] } = {}, other', false],
+    ['missing args default', '{ args } = {}', false],
+    ['changed args default', '{ args = [1] } = {}', false],
+    ['missing outer default', '{ args = [] }', false],
+    ['changed outer default', '{ args = [] } = { yes: true }', false],
   ];
   for (const [label, parameters, expected] of cases) await t.test(label, () => classified(verdictInputs, `export function verdict(${parameters}) {}`, expected, label));
 });

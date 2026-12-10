@@ -553,7 +553,7 @@ test('src/cli/verdict.mjs reads no environment variable', () => {
 // proves R-VERDICT-9
 test('src/cli/verdict.mjs takes no option but the words after the verb, and reads no config key but the repository', () => {
   const nodes = [...nodesOf(verbProgram())];
-  assert.ok(verdictInputs(verbSource()), 'verdict must retain exactly args = [] and push with the outer {} default');
+  assert.ok(verdictInputs(verbSource()), 'verdict must retain exactly args = [] with the outer {} default');
   // A config is read as `config` or as the default branch's `main.config`; only `repo` is read of
   // either here, and the topic rule through `worktreeTopic`, as the gate reads it.
   const keys = nodes.filter((node) => node.type === 'MemberExpression' && ((node.object.type === 'Identifier' && node.object.name === 'config')

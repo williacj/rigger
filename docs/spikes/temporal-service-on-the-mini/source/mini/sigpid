@@ -1,0 +1,9 @@
+#!/bin/bash
+# ABOUTME: Sends a signal only to a pid whose start time matches the process record's, checked just before.
+# Usage: sigpid <pid> <start-iso-utc-to-the-second> <signal>
+pid=$1 want=$2 sig=$3
+st=$(TZ=UTC ps -o lstart= -p "$pid") || { echo "sigpid: pid $pid not running"; exit 3; }
+got=$(TZ=UTC date -j -f '%a %b %d %T %Y' "$st" +%FT%TZ)
+if [ "$got" != "${want%%.*}Z" ] && [ "$got" != "$want" ]; then echo "sigpid: pid $pid started $got, record says $want; no signal"; exit 4; fi
+echo "sigpid: pid $pid start $got matches; kill -$sig at $($(dirname $0)/utcnow)"
+kill -"$sig" "$pid"

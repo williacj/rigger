@@ -7,7 +7,7 @@ A feature, writing a doc, website change or even deep analysis: the loop is the 
 
 [![CI](https://github.com/williacj/rigger/actions/workflows/ci.yml/badge.svg)](https://github.com/williacj/rigger/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Status: pre-alpha](https://img.shields.io/badge/Status-pre--alpha-orange.svg)](#status)
+[![Status: v0](https://img.shields.io/badge/Status-v0-blue.svg)](#status)
 
 It decides which of your cards to work on next, keeps the agent that made a change from being the
 agent that approves it, and recognizes the decisions that are not its to make. Everything else it
@@ -57,7 +57,7 @@ when to stop and ask. Rigger is that something.
 
 ## A piece of work, start to finish
 
-![rigger once claims card #12 from board 3 and dispatches its maker in its workspace; the maker exits 0 and opens no pull request, and once exits 1, naming that workspace](docs/demo.gif)
+![rigger once claims card #12 from board 3 and dispatches its maker; the maker exits 0 and opens no pull request, so Rigger escalates the card as ambiguous and once exits 1, naming its workspace](docs/demo.gif)
 
 1. A piece of work starts as a **card**: an issue on your board. You write it, a clock trigger
    creates it, or an intake role breaks a larger need into several — ex. a product manager
@@ -145,7 +145,10 @@ process left in its group or working in its directory, unless Rigger itself is k
 Where Rigger's own exit runs past a fixed time, it ends each remaining group without searching that group's directories, and its next start ends what remains in them. Until that start, such a process keeps running.
 Otherwise, Rigger ends a process of yours working in a running dispatch's directory, such as a shell, when
 that dispatch ends. A process that leaves its group and works elsewhere is outside that
-containment. Rigger cannot make an agent more restricted than the account it runs under.
+containment. While Rigger holds a sign that a dispatch's process may have outlived the dispatch,
+it starts no further dispatch for your repository and names the sign;
+`docs/spec/requirements.md` says what counts as a sign. Rigger cannot make an agent more
+restricted than the account it runs under.
 An agent running as you can still post a verdict in your name with `gh`, or confirm one with
 `rigger verdict` at a terminal it opens itself, and the gate cannot tell either from yours.
 
@@ -161,8 +164,8 @@ acts with your account. So that rule gives the agent your account.
 
 ## Status
 
-**Pre-alpha, built in the open.** Rigger is being built fresh in this repository. There have been
-several private versions of Rigger to prove out the concept and identify key requirements.
+**v0, released on npm.** Rigger is built in the open in this repository. There have been several
+private versions of Rigger to prove out the concept and identify key requirements.
 
 Milestones, in order:
 
@@ -185,21 +188,31 @@ its own. Each milestone's exit test is in `docs/v0-build-plan.md`, which owns th
 through M8.
 The improvement loops follow as M9 and M10. Not planned for v0: an adjudicator role and the
 triage lane that routes to it, conflict domains declared per card, resume,
-multi-host coordination, and native Windows. `docs/spec/decisions.md` records each one and the
+multi-host coordination, and native Windows.
+`docs/spec/decisions/` records each one, one decision to a file, with the
 evidence that would bring it back.
 
 ## Prerequisites
 
 - A GitHub repository with a Projects v2 board. `rigger setup-board` creates the columns, fields
   and labels.
-- [`gh`](https://cli.github.com/), authenticated with access to that repository and board.
+- [`gh`](https://cli.github.com/) version 2.97.0 or later, authenticated with access to that
+  repository and board.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
 - **macOS** today. **Windows** is planned through WSL2, pending a spike; native Windows is not in
-  v0. Linux is untested as a host in its own right, though the WSL2 route runs on it.
+  v0.
+- Linux and WSL2 are not hosts Rigger supports. `D39` records an experimental systemd user unit
+  supervising unattended runs on Linux, and on WSL2 with systemd enabled. Whole-tree containment
+  on Linux is unproven until [#1502](https://github.com/williacj/rigger/issues/1502) reports.
 - The owner provisions the forge settings needed by the required check; see
   [What the owner provisions](ARCHITECTURE.md#what-the-owner-provisions). Run `rigger doctor` to
   check that setup.
+- In a private repository, the gate's ruleset and environment need a paid GitHub plan. Rulesets
+  need GitHub Pro, GitHub Team or GitHub Enterprise Cloud ([About
+  rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)).
+  Environments need GitHub Pro, GitHub Team or GitHub Enterprise ([REST API endpoints for
+  deployment environments](https://docs.github.com/en/rest/deployments/environments)).
 
 For repository development and testing, see the [macOS guide](docs/testing-macos.md) or the
 [experimental Windows/WSL guide](docs/testing-windows.md). Windows uses Ubuntu on WSL 2 for
@@ -207,15 +220,14 @@ the ordinary test suite; engine installation and supported engine hosts are sepa
 
 ## Install and usage
 
-> Nothing is published yet. The commands below are the target interface. They become true as the
-> milestones in [Status](#status) land, and the first milestone's exit test is that
-> `rigger --help` lists exactly these verbs, in this order.
+> Published on npm as `@williacj/rigger`. `rigger --help` lists exactly the verbs below, in this
+> order.
 
 ```bash
-npx @williacj/rigger init          # write a starter config, fork the role templates
-npx @williacj/rigger doctor        # check Node, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
+npx @williacj/rigger init          # write the core by default: a starter config with one example kind of work, its maker and judge, the agent settings, the hooks and the gate workflow; `init --starter engineering` adds the engineering roles and skills, with a config declaring them in place of the example
+npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
 npx @williacj/rigger setup-board   # create the board columns, fields, and labels
-npx @williacj/rigger plan          # show what the next run would pull, and what it refuses
+npx @williacj/rigger plan          # show what the next run would pull, and what it refuses, though no sign that would stop that run
 npx @williacj/rigger once          # pull and finish one card, then exit
 npx @williacj/rigger run           # run until the board drains, or, while a clock trigger is declared, until stopped
 npx @williacj/rigger pause         # stop admitting new cards; in-flight cards finish
@@ -303,9 +315,12 @@ Almost every feature is optional. A project with a dozen roles and binding decis
 the full set. A project with one command that checks its work runs the minimum, and an absent
 block is a tested state, not a degraded one. The exception is acceptance: no card is admitted
 without one. Role
-prompts, the review skill, the default-branch push hook, and the gate workflow are forked into
-your repository by `rigger init` and are yours from then on. Rigger ships them as templates and
-never reads them at runtime from the package.
+prompts, the default-branch push hook, and the gate workflow are forked into your repository by
+`rigger init` and are yours from then on. With no starter named, it forks the core, whose one
+example kind of work has a maker and a judge and provisions nothing.
+`rigger init --starter engineering` forks the roles and skills Rigger uses to build itself in the
+example's place. Rigger ships each as a template and never reads them at runtime from the
+package.
 
 ## Support
 
@@ -325,8 +340,8 @@ Three documents hold the rest, and they read in this order:
 2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — the structure that satisfies them: what each layer
    decides, what it may never decide, what it emits, who may change it, and every extension point
    a consumer has.
-3. [`docs/spec/decisions.md`](docs/spec/decisions.md) — what was chosen, why, and what would
-   reverse it.
+3. [`docs/spec/decisions/`](docs/spec/decisions/) — what was chosen, why, and what would
+   reverse it, one decision to a file.
 
 Read them before changing anything.
 
@@ -351,9 +366,9 @@ Rigger makes no network calls except through `gh`, `git` and your agent CLI.
 
 ## Contributing
 
-Rigger is not accepting pull requests during v0. Open an issue if you have found a bug or want
-to discuss a direction. When contributions open, the process will be: discuss in an issue first,
-then a PR that follows this repository's TDD and review rules.
+Rigger is not accepting pull requests until the improvement loops land (M9 and M10). Open an issue
+if you have found a bug or want to discuss a direction. When contributions open, the process will
+be: discuss in an issue first, then a PR that follows this repository's TDD and review rules.
 
 **Developing Rigger.** Clone, `npm ci`, `npm test`. One rule specific to agent tooling: never run
 Rigger against the checkout it is running from, and never point a consumer's worktree root inside

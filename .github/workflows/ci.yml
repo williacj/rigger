@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, edited, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   merge_group:
   schedule:
     - cron: '0 3 * * *'
@@ -61,7 +61,7 @@ env:
       }
       if (f.event !== 'pull_request' || !f.pr || !f.live || !f.main || f.main.defaultBranch !== 'main' || !sha(f.main.head)) return invalid;
       const { pr, live } = f;
-      if (!['opened', 'synchronize', 'reopened', 'edited', 'ready_for_review', 'labeled', 'unlabeled'].includes(f.action) || typeof f.sender !== 'string' || !f.sender) return invalid;
+      if (!['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled'].includes(f.action) || typeof f.sender !== 'string' || !f.sender) return invalid;
       if (!Number.isSafeInteger(pr.number) || pr.number <= 0 || f.ref !== 'refs/pull/' + pr.number + '/merge' || !sha(pr.head) || !sha(pr.base) || !['open', 'closed'].includes(pr.state) || typeof pr.draft !== 'boolean' || typeof pr.baseRef !== 'string' || !pr.baseRef || !Array.isArray(live.labels) || !live.labels.every((name) => typeof name === 'string')) return invalid;
       if (pr.state !== 'open' || (pr.baseRef !== 'main' && pr.baseRef.toLowerCase() === 'main') || !sha(live.base) || !sha(pr.testedBase) || f.checkout.parents[0] !== pr.testedBase || (pr.baseRef !== 'main' && pr.base !== live.base) || ['head', 'baseRef', 'state', 'draft'].some((key) => pr[key] !== live[key]) || f.checkout.parents.length !== 2 || (pr.baseRef === 'main' ? (pr.testedBase !== pr.base && pr.eventBaseAncestor !== true) : pr.testedBase !== pr.base) || f.checkout.parents[1] !== pr.head) return invalid;
       if (!f.changes.every((row) => row && typeof row.path === 'string' && row.path.length > 0 && !row.path.includes(String.fromCharCode(0)) && /^[AMDRT]$/.test(row.status) && /^(000000|100644|100755|120000|160000)$/.test(row.oldMode) && /^(000000|100644|100755|120000|160000)$/.test(row.newMode))) return invalid;
@@ -248,15 +248,15 @@ env:
         const npmRoot = dirname(dirname(npmCli));
         const npm = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await read(join(npmRoot, 'package.json'))));
         if (npm.name !== 'npm' || !['11.20.0', '12.2.2'].includes(npm.version) || npm.bin?.npm !== 'bin/npm-cli.js') return;
-        if (npm.version === '11.20.0' && (project.name !== '@williacj/rigger' || project.version !== '0.0.0')) return;
+        if (npm.version === '11.20.0' && (project.name !== '@williacj/rigger' || project.version !== '0.1.0')) return;
         for (const path of [join(npmRoot, 'npmrc'), join(env.HOME || homedir(), '.npmrc'), join(dirname(dirname(execPath)), 'etc/npmrc')]) {
           try { await read(path); return; }
           catch (error) { if (error.code !== 'ENOENT') return; }
         }
         const projectSources = {
           ".npmrc": "2ab58d679ddb6c245446999a2ea5fb54783b9aa26c94ce663cb7db0be0a8f7f8",
-          "test/suite.sh": "a8396006c5c6b4c3f1892bf7287307e60176e17094f9455ec5396312d81925f1",
-          "test/suite-guard.cjs": "11057fb99548ffdfb62cea550d6aa7fb99c310b232a544a9e809d0936ece5370"
+          "test/suite.sh": "bdd44553ced2c868cbf01409b688b110df54f352148306ed27418ba4bd2b7eb0",
+          "test/suite-guard.cjs": "98cc4386ef4ea64e02c7e1f61e301e18f36b8d4ef814d777258db33c3b4da91e"
         };
         for (const [path, expected] of Object.entries(projectSources)) if (await fingerprint(join(cwd, path)) !== expected) return;
         const npmSources = npm.version === '11.20.0' ? {
@@ -278,7 +278,7 @@ env:
         };
         for (const [path, expected] of Object.entries(npmSources)) if (await fingerprint(join(npmRoot, path)) !== expected) return;
         return { argv, npmVersion: npm.version,
-          stdoutPrefix: npm.version === '11.20.0' ? '\n> @williacj/rigger@0.0.0 test:host\n> sh test/suite.sh --host ' + argv.slice(4).join(' ') + '\n\n' : '' };
+          stdoutPrefix: npm.version === '11.20.0' ? '\n> @williacj/rigger@0.1.0 test:host\n> sh test/suite.sh --host ' + argv.slice(4).join(' ') + '\n\n' : '' };
       } catch { return; }
     }
     export async function executeScript({ spawnChild = spawn, stdoutSink = process.stdout, stderrSink = process.stderr, inspection, onStart } = {}) {
@@ -649,6 +649,11 @@ jobs:
       - run: npm ci
       - run: node .github/scripts/check-test-list-growth.mjs
       - run: npm test
+        env:
+          RIGGER_SUITE_TIMER_RECORD: ${{ runner.temp }}/rigger-timer-record
+      - run: node .github/scripts/check-host-declarations.mjs --added-timer
+        env:
+          RIGGER_SUITE_TIMER_RECORD: ${{ runner.temp }}/rigger-timer-record
       - run: npm run budget:package
       - run: npm run budget:instructions
       - run: npm run lint:spec-style
@@ -701,7 +706,7 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-node@v5
         with:
-          node-version: '26'
+          node-version: '26.13.1'
       - run: node --input-type=module -e "$CI_POLICY"
         id: host_source
         env:
@@ -834,7 +839,7 @@ jobs:
           const diagnostic = entry => console.error(JSON.stringify(entry));
           const pr = event?.pull_request;
           if (context?.eventName !== 'pull_request' || context.repository !== 'williacj/rigger' || !repository(event?.repository) || context.repositoryId !== event.repository.id || !positive(event.number) || !positive(pr?.id) || pr.number !== event.number || pr.state !== 'open' || !repository(pr.head?.repo) || !repository(pr.base?.repo) || pr.head.repo.id !== event.repository.id || pr.base.repo.id !== event.repository.id || !sha(pr.head.sha) || !sha(pr.base.sha) || typeof pr.head.ref !== 'string' || !pr.head.ref || typeof pr.base.ref !== 'string' || !pr.base.ref) refuse('controller source scope invalid');
-          if (!['opened', 'synchronize', 'reopened', 'edited', 'ready_for_review', 'labeled', 'unlabeled'].includes(event.action) || !event.sender?.login || context.actor !== event.sender.login || !positive(context.runId) || !positive(context.runNumber) || !positive(context.runAttempt) || context.ref !== 'refs/pull/' + event.number + '/merge' || context.workflowRef !== 'williacj/rigger/.github/workflows/ci.yml@' + context.ref) refuse('controller source context invalid');
+          if (!['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled'].includes(event.action) || !event.sender?.login || context.actor !== event.sender.login || !positive(context.runId) || !positive(context.runNumber) || !positive(context.runAttempt) || context.ref !== 'refs/pull/' + event.number + '/merge' || context.workflowRef !== 'williacj/rigger/.github/workflows/ci.yml@' + context.ref) refuse('controller source context invalid');
           if (!plan || plan.event !== context.eventName || plan.ref !== context.ref || plan.sha !== context.sha || !sha(plan.sha) || !sha(plan.tree) || plan.head !== pr.head.sha || !sha(plan.base) || !sha(plan.eventBase) || plan.eventBase !== pr.base.sha || plan.baseRef !== pr.base.ref || !Array.isArray(plan.parents) || plan.parents.length !== 2 || plan.parents[0] !== plan.base || plan.parents[1] !== plan.head) refuse('controller source plan invalid');
           const get = async path => { const response = await request(path); if (response?.status !== 200) refuse('API read failed'); links(response.link); return response.body; };
           const own = await get(ROOT + '/actions/runs/' + context.runId);
@@ -914,8 +919,14 @@ jobs:
               continue;
             }
             const detailed = await get(ROOT + '/actions/runs/' + listed.id);
-            identity(detailed);
-            if (sourceIdentity(detailed) !== entry.source || entry.association && associationIdentity(detailed) !== entry.association) refuse('conflicting run identity');
+            if (sourceIdentity(detailed) !== entry.source) refuse('conflicting run identity');
+            const association = associationIdentity(detailed);
+            if (association === null) {
+              log({ action: 'exclude', target: detailed.id, reason: 'no pull request association' });
+              found.delete(listed.id);
+              continue;
+            }
+            if (entry.association && association !== entry.association) refuse('conflicting run identity');
             entry.frozen = detailed;
           }
           const result = { accepted: [], completed: [] };
@@ -935,8 +946,9 @@ jobs:
               log({ action: 'cancel-accepted', target: target.id, status: 202 });
             } else if (response?.status === 409) {
               const concurrent = await get(ROOT + '/actions/runs/' + target.id);
-              if (identity(concurrent) !== identity(frozen) || concurrent.status !== 'completed') refuse('cancel request conflict unresolved');
-              result.completed.push(target.id);
+              if (identity(concurrent) !== identity(frozen)) refuse('cancel request conflict unresolved');
+              if (concurrent.status === 'completed') result.completed.push(target.id);
+              else log({ action: 'cancel-conflict', target: target.id, status: 409, runStatus: concurrent.status });
             } else refuse('cancel request failed');
           }
           return result;
@@ -1010,7 +1022,7 @@ jobs:
       - run: test -s docs/demo.gif
       # Double-quoted for YAML, whose plain scalars can carry neither `: ` nor ` #`.
       # The screen wraps at the tape's width, so the pattern ends where the line fits its first row.
-      - run: "grep -E '^rigger once: claimed #[0-9]+ from board [0-9]+; its maker exited 0 and opened no pull request from rigger-[0-9]+,' docs/demo.txt"
+      - run: "grep -E '^rigger once: claimed #[0-9]+ from board [0-9]+; Rigger escalated it as ambiguous: card #[0-9]+' docs/demo.txt"
       # The status is the line after the last `echo exit $?` the tape typed, which comes after
       # anything the verb printed, so no line of its output can stand in for it.
       - run: awk '$0 == "> echo exit $?" { getline status } END { exit status !~ /^exit [1-9][0-9]*$/ }' docs/demo.txt
@@ -1044,7 +1056,7 @@ jobs:
           ref: ${{ github.sha }}
       - uses: actions/setup-node@v5
         with:
-          node-version: '26'
+          node-version: '26.13.1'
       - run: node --input-type=module -e "$CI_POLICY"
         id: host_source
         env:
@@ -1056,6 +1068,11 @@ jobs:
       - run: npm ci
       - run: node .github/scripts/check-test-list-growth.mjs
       - run: npm test
+        env:
+          RIGGER_SUITE_TIMER_RECORD: ${{ runner.temp }}/rigger-timer-record
+      - run: node .github/scripts/check-host-declarations.mjs --added-timer
+        env:
+          RIGGER_SUITE_TIMER_RECORD: ${{ runner.temp }}/rigger-timer-record
       - run: npm run test:host -- --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination="$RUNNER_TEMP/$CI_HOST_REPORT_NAME"
         id: host_tests
         shell: node --input-type=module -e "await import('data:text/javascript;base64,' + Buffer.from(process.env.CI_HOST).toString('base64'))" {0}
@@ -1064,6 +1081,7 @@ jobs:
           CI_HOST_REPORT_NAME: host-tests.junit.xml
           CI_HOST_SOURCE: ${{ steps.host_source.outputs.host_source }}
           CI_HOST_ELIGIBLE: ${{ steps.host_source.outputs.host_eligible }}
+          RIGGER_LIVE_GH: '1'
       - name: Verify Mac containment proof claims
         run: node test/verify-mac-containment "$RUNNER_TEMP/containment-proof-26"
       - name: Keep Mac containment proof evidence

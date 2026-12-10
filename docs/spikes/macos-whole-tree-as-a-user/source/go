@@ -1,0 +1,10 @@
+#!/bin/bash
+# ABOUTME: Card #1501 entry point for every spike command: records itself with bash builtins only, points the
+# temporary directory, npm's cache and clang's module cache into the spike's own directories, and runs one step under caffeinate.
+S=/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer
+O=/Users/cjwilliams/rigger-1501-spike
+export FX_PREC=$S/record/processes.jsonl FX_PTOOL=$S/bin/ptool FX_S=$S FX_O=$O
+export TMPDIR=$S/tmp npm_config_cache=$S/npm-cache CLANG_MODULE_CACHE_PATH=$S/clang-cache
+printf '{"pid":%d,"start_us":null,"ev":"self","ppid":%d,"prog":"go","argv":"%s","note":"written before exec; orch writes the time"}\n' $$ $PPID "$*" >> "$FX_PREC"
+cd "$S" || exit 70
+exec /usr/bin/caffeinate -i /usr/bin/env node --import "$S/src/rec.mjs" "$S/src/orch.mjs" "$@"

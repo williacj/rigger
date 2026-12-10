@@ -1,0 +1,17 @@
+#!/bin/bash
+# ABOUTME: Keeps the laptop's SSH local forward to the mini's loopback frontend up: respawns ssh when it exits,
+# records each ssh at its start and exit, and stops when the run/tunnel.stop file exists.
+S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+: "${MINI_SSH:?}"
+while [ ! -e $S/run/tunnel.stop ]; do
+  ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=2 -o ServerAliveCountMax=2 -o ConnectTimeout=3 \
+    -L 127.0.0.1:17233:127.0.0.1:17233 "$MINI_SSH" &
+  pid=$!
+  st=$(TZ=UTC ps -o lstart= -p $pid 2>/dev/null)
+  [ -n "$st" ] && printf 'laptop\t%s\t%s\t%s\tstart\tssh forward\t%s\n' $pid $$ "$(TZ=UTC date -j -f '%a %b %d %T %Y' "$st" +%FT%TZ)" "$($S/bin/utcnow)" >> $S/process-record.tsv
+  wait $pid; rc=$?
+  printf 'laptop\t%s\t%s\t%s\texit\tssh forward rc=%s\t%s\n' $pid $$ "${st:+$(TZ=UTC date -j -f '%a %b %d %T %Y' "$st" +%FT%TZ)}" $rc "$($S/bin/utcnow)" >> $S/process-record.tsv
+  echo "$($S/bin/utcnow) ssh forward pid $pid exited rc=$rc"
+  sleep 1
+done
+echo "$($S/bin/utcnow) tunnel-loop stopping: stop file present"

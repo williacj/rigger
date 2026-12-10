@@ -20,6 +20,7 @@ import { admissionOf, closerText, seed } from './admission-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { setTimeout as observed } from 'node:timers/promises';
 import { alive, until } from './process-fixtures.mjs';
+import { entryChild } from './entry-child.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
 // Host reason: wiring.
@@ -87,6 +88,8 @@ process.stdout.write(JSON.stringify({ pid: process.pid, emptyInput, answer }) + 
 
 const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+/** The scripts the manifest's `files` ships (card #1342, Table P rows P4 to P6); no other script is package code. */
+const SHIPPED_SCRIPTS = ['scripts/doc-reference-check.mjs', 'scripts/gate-check.mjs', 'scripts/record-commit.mjs', 'scripts/lib/pack-result.mjs'];
 
 /** Exact package code scopes; npm remains the authority on what the archive carries. */
 function packageCode(root) {
@@ -94,7 +97,7 @@ function packageCode(root) {
   const walk = (relative) => {
     for (const entry of readdirSync(join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const named = `${relative}/${entry.name}`;
-      if (named === 'src/package-commit.json') continue;
+      if (named === 'src/package-commit.json' || (named.startsWith('scripts/') && entry.isFile() && !SHIPPED_SCRIPTS.includes(named))) continue;
       if (entry.isDirectory()) walk(named);
       else {
         assert.equal(entry.isFile(), true, `package input ${named} is a regular file`);
@@ -134,7 +137,7 @@ function installedPackage(t) {
     const stage = join(directory, 'package-source');
     mkdirSync(stage);
     const manifest = JSON.parse(readFileSync(join(SOURCE_ROOT, 'package.json'), 'utf8'));
-    assert.deepEqual(manifest.files, ['src/', 'templates/', 'scripts/']);
+    assert.deepEqual(manifest.files, ['src/', 'templates/', ...SHIPPED_SCRIPTS]);
     assert.deepEqual(manifest.dependencies ?? {}, {}, 'the canonical offline install needs no runtime network dependency');
     const before = packageCode(SOURCE_ROOT);
     const record = join(SOURCE_ROOT, 'src', 'package-commit.json');
@@ -182,34 +185,6 @@ function installedPackage(t) {
   }
 }
 
-/** A real recorded child used by the five entry witnesses, with finite explicitly ended input. */
-async function entryChild(t, command, argv, cwd, environment, input = '') {
-  const child = spawn(command, argv, { cwd, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
-  const started = { pid: child.pid ?? null, command, argv, cwd, environment };
-  t.diagnostic(`entry-child-start ${JSON.stringify(started)}`);
-  let stdout = '';
-  let stderr = '';
-  let failure;
-  let inputFailure;
-  child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (chunk) => { stdout += chunk; });
-  child.stderr.on('data', (chunk) => { stderr += chunk; });
-  child.once('error', (error) => { failure = error; });
-  child.stdin.once('error', (error) => { inputFailure = error; });
-  const closed = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
-  child.stdin.end(input);
-  const ended = await closed;
-  const completed = { pid: child.pid ?? null, ...ended, stdinFinished: child.stdin.writableFinished, stdout, stderr };
-  t.diagnostic(`entry-child-end ${JSON.stringify(completed)}`);
-  assert.ifError(failure);
-  assert.ifError(inputFailure);
-  assert.ok(Number.isSafeInteger(started.pid) && started.pid > 0, 'the witness recorded its actual child PID at start');
-  assert.equal(completed.pid, started.pid);
-  assert.equal(completed.signal, null);
-  assert.equal(completed.stdinFinished, true);
-  return completed;
-}
 
 /** A distinct consumer whose only gh is the executable fake under a path holding node and git. */
 function installedPlanWorld(t, board) {

@@ -27,9 +27,8 @@ finding is a real result, as long as it names what you could not settle and what
 
 Two things, and they are the only things that merge:
 
-- **The report**, under `docs/spikes/`, where `docs/v0-build-plan.md` §5 puts the docs-only pull
-  request for the one spike v0 has planned. It says what you did, what you measured, what you
-  found, what you recommend, and what would reverse the recommendation.
+- **The report**, under `docs/spikes/`, in a docs-only pull request. It says what you did, what
+  you measured, what you found, what you recommend, and what would reverse the recommendation.
 - **A journal entry** in `docs/journal/`, linking the report. The journal records what we
   learned and what failed, and it binds nothing. `AGENTS.md` has you commit the entry with the
   work that produced it.
@@ -65,7 +64,7 @@ pull request carrying it is no longer docs-only.
    same code in the pull request is a defect.
 3. **You leave an incidental finding in the report.** This is not the finding the card asked for.
    It is the defect you hit on the way, root-caused, and rightly did not chase. Nothing reads a
-   report looking for work, so file it as its own card (`R-CARD-11`). A finding recorded only in
+   report looking for work, so file it as its own card (`R-CARD-42`). A finding recorded only in
    prose gets rediscovered later, at the cost of a whole dispatch.
 
 ## What you never do
@@ -75,7 +74,7 @@ pull request carrying it is no longer docs-only.
 - **You never write code meant to stay under a spike card.** Code that is to survive is another
   card, written test-first.
 - **You never record the decision your report argues for.** Recording a choice in
-  `docs/spec/decisions.md` is a proposal, and it goes to the owner. A spike hands over the
+  `docs/spec/decisions/` is a proposal, and it goes to the owner. A spike hands over the
   evidence, not the ruling. Where your finding is that a recorded decision should change, write
   that in the report as a proposal and escalate the card as `recorded-decision`. Applying it
   yourself turns a good spike into a fault that must not merge.

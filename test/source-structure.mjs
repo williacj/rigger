@@ -22,7 +22,7 @@ export function importBindings(source, expected) {
       && specifier.imported.name === name && specifier.local.name === name))));
 }
 
-/** The verb accepts only its defaulted args and push input object. */
+/** The verdict verb accepts one defaulted input object with only args. */
 export function verdictInputs(source) {
   const exported = moduleProgram(source).body.find((node) => node.type === 'ExportNamedDeclaration' && node.declaration?.id?.name === 'verdict')?.declaration;
   const [parameter] = exported?.params ?? [];
@@ -30,13 +30,12 @@ export function verdictInputs(source) {
       || parameter.left.type !== 'ObjectPattern' || parameter.right.type !== 'ObjectExpression'
       || parameter.right.properties.length !== 0) return false;
   const properties = parameter.left.properties;
-  if (properties.length !== 2 || properties.some((property) => property.type !== 'Property' || property.computed)) return false;
-  if (properties.map((property) => property.key.name).sort().join(',') !== 'args,push') return false;
-  const args = properties.find((property) => property.key.name === 'args').value;
-  const push = properties.find((property) => property.key.name === 'push').value;
+  const [property] = properties;
+  if (properties.length !== 1 || property.type !== 'Property' || property.computed
+      || property.key.type !== 'Identifier' || property.key.name !== 'args') return false;
+  const args = property.value;
   return args.type === 'AssignmentPattern' && args.left.type === 'Identifier' && args.left.name === 'args'
-    && args.right.type === 'ArrayExpression' && args.right.elements.length === 0
-    && push.type === 'Identifier' && push.name === 'push';
+    && args.right.type === 'ArrayExpression' && args.right.elements.length === 0;
 }
 
 /** The loaders visited by the gate's existing dependency restriction. */

@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { rmSync } from 'node:fs';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -12,7 +12,7 @@ import { dispatch } from '../src/execution/run.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { answer } from './judge-start-fixture.mjs';
-import { noEditorialIds, refuseSpawn } from './judge-start-fixture.mjs';
+import { noEditorialIds, refuseSpawn, HOST_REPORTS, changedCountedIdentity } from './judge-start-fixture.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
@@ -152,9 +152,12 @@ test('a scratch directory the census cannot read back is tagged at L0 by its rea
 });
 
 // The counterexample wraps only the first read and lets a changed record's second read escape unclassified.
-// proves R-FAIL-8
-test('a groups record changed and unreadable on the second dispatch read is reported by L1 as never started and classed R32', SETTLES_WITHIN, async (t) => {
+// proves R-STATE-33
+test('a groups record changed and unreadable on the second dispatch read is reported by L1 as a sign', SETTLES_WITHIN, async (t) => {
   const { request } = layout();
+  let spawned = false;
+  refuseSpawn(t, { before: () => { spawned = true; assert.fail('a command started beside an unreadable record'); } });
+  t.after(() => assert.equal(spawned, false));
   const original = fs.readFileSync;
   let reads = 0;
   t.mock.method(fs, 'readFileSync', (path, ...args) => {
@@ -165,23 +168,23 @@ test('a groups record changed and unreadable on the second dispatch read is repo
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const [outcome] = await Promise.allSettled([dispatch(request)]);
   assert.equal(reads, 2, 'the initial read succeeded and the changed record was read again');
-  assert.equal(outcome.reason?.code, NOT_STARTED);
-  assert.deepEqual(outcome.reason.startCause, { kind: 'groups-unreadable' });
-  assert.equal(answer({ reviewer: outcome }).next.failure.row, 'R32');
+  recordSign(outcome, request, /EIO reading changed groups/);
 });
 
 // The counterexample books a record read refusal as a write refusal, because it reads inside writeGroups' arguments.
-// proves R-FAIL-8
-test('an unreadable initial groups record is tagged at L1 as a read failure and classed R32', SETTLES_WITHIN, async (t) => {
+// proves R-STATE-33
+test('an unreadable initial groups record is reported by L1 as a sign', SETTLES_WITHIN, async (t) => {
   const { request } = layout();
+  let spawned = false;
+  refuseSpawn(t, { before: () => { spawned = true; assert.fail('a command started beside an unreadable record'); } });
+  t.after(() => assert.equal(spawned, false));
   const original = fs.readFileSync;
   builtin(t, fs, 'readFileSync', (path, ...args) => {
     if (path === join(request.directory, 'groups.json')) throw Object.assign(new Error('EACCES reading groups'), { code: 'EACCES' });
     return original(path, ...args);
   });
   const [outcome] = await Promise.allSettled([dispatch(request)]);
-  assert.deepEqual(outcome.reason?.startCause, { kind: 'groups-unreadable' });
-  assert.equal(answer({ reviewer: outcome }).next.failure.row, 'R32');
+  recordSign(outcome, request, /EACCES reading groups/);
 });
 
 // The counterexample lets an untagged validation refusal escape the host classification.
@@ -280,15 +283,18 @@ test('source cause R29 l0-cwd names an unusable directory before any spawn', SET
 });
 
 // Both reads must reject the whole record for every invalid shape; a later read is not a write failure.
-// proves R-FAIL-8
+// proves R-STATE-33
 test('source inventory covers each invalid groups record at both dispatch reads', SETTLES_WITHIN, async (t) => {
   for (const read of [1, 2]) for (const [shape, value] of [['JSON', '{'], ['list', '{}'], ['entry', '[{"group":1}]']]) await t.test(`${read} / ${shape}`, async (t) => {
     const { request } = layout();
+  let spawned = false;
+  refuseSpawn(t, { before: () => { spawned = true; assert.fail('a command started beside an unreadable record'); } });
+  t.after(() => assert.equal(spawned, false));
     let reads = 0;
     const original = fs.readFileSync;
     builtin(t, fs, 'readFileSync', (path, ...args) => path === join(request.directory, 'groups.json') && ++reads === read ? value : original(path, ...args));
     const [outcome] = await Promise.allSettled([dispatch(request)]);
-    classed(outcome, { kind: 'groups-unreadable' }, 'R32');
+    recordSign(outcome, request, /cannot be read as entries/);
     assert.equal(reads, read);
   });
 });
@@ -331,3 +337,43 @@ test('source inventory covers unreadable main and judge directory at the L1 cont
     classed(outcome, { kind: 'directory-unusable' }, 'R29');
   });
 });
+
+
+// An accepted directory cannot represent a census refusal; EAGAIN controls any continuation.
+// proves R-FAIL-8
+test('representative-R14 original and changed judge directories retain their real refusal identity', SETTLES_WITHIN, async (t) => {
+  const [, kind, identity] = HOST_REPORTS.find(([row]) => row === 'R14');
+  const representatives = [identity, changedCountedIdentity(identity)];
+  assert.notDeepEqual(representatives[0], representatives[1]);
+  for (const [at, representative] of representatives.entries()) await t.test(at === 0 ? 'original' : 'changed', async (t) => {
+    const { request } = layout({ judge: representative.path.split('/').at(-1) });
+    refusingSpawn(t, 'EAGAIN');
+    const [outcome] = await Promise.allSettled([dispatch(request)]);
+    t.diagnostic(JSON.stringify({ representative, actualPath: realpathSync.native(request.workspace), status: outcome.status, cause: outcome.reason?.startCause ?? null }));
+    assert.equal(kind, 'directory-illegible');
+    classed(outcome, { kind: 'directory-illegible', path: realpathSync.native(request.workspace) }, 'R14');
+  });
+});
+
+
+// An accepted scratch path cannot represent the census refusal that L2 counts by real path.
+// proves R-FAIL-8
+test('representative-R15 original and changed scratch directories retain their real refusal identity', SETTLES_WITHIN, async (t) => {
+  const [, kind, identity] = HOST_REPORTS.find(([row]) => row === 'R15');
+  const representatives = [identity, changedCountedIdentity(identity)];
+  assert.notDeepEqual(representatives[0], representatives[1]);
+  for (const [at, representative] of representatives.entries()) await t.test(at === 0 ? 'original' : 'changed', async (t) => {
+    const { request } = layout({ scratchName: representative.path.split('/').at(-1) });
+    refusingSpawn(t, 'EAGAIN');
+    const [outcome] = await Promise.allSettled([dispatch(request)]);
+    t.diagnostic(JSON.stringify({ representative, actualPath: realpathSync.native(request.scratch), status: outcome.status, cause: outcome.reason?.startCause ?? null }));
+    assert.equal(kind, 'scratch-illegible');
+    classed(outcome, { kind: 'scratch-illegible', path: realpathSync.native(request.scratch) }, 'R15');
+  });
+});
+
+/** An unreadable record is a sign, with neither a command start nor an environment row. */
+function recordSign(outcome, request, why) {
+  assert.equal(outcome.status, 'rejected');
+  assert.ok(outcome.reason.signs?.some(({ kind, path, reason }) => kind === 'record' && path === join(request.directory, 'groups.json') && why.test(reason)), outcome.reason.message);
+}

@@ -1,0 +1,19 @@
+#!/bin/bash
+# ABOUTME: Sleep check for one case: on each host, compares the span between its first and last state readings on the
+# wall clock and on a clock that stops in sleep. Usage: clock-check <case-id>
+A=/Users/cjwilliams/rigger-spike-archive/1463/captures
+id=$1
+for h in laptop mini; do
+  s=$(ls $A/*-$h-$id-state-start.txt 2>/dev/null | tail -1); e=$(ls $A/*-$h-$id-state-end.txt 2>/dev/null | tail -1)
+  [ -n "$s" ] && [ -n "$e" ] || { echo "$h: readings missing"; continue; }
+  python3 -I - "$h" "$s" "$e" <<'PY'
+import sys, re
+h, s, e = sys.argv[1:]
+def rd(f):
+    l = [x for x in open(f) if x.startswith('STATE')][-1]
+    return float(re.search(r'uptime_raw=([\d.]+)', l).group(1)), float(re.search(r'realtime=([\d.]+)', l).group(1))
+(u0, r0), (u1, r1) = rd(s), rd(e)
+d = (r1 - r0) - (u1 - u0)
+print("%s: wall %.3f s, uptime_raw %.3f s, difference %.3f s -> %s" % (h, r1 - r0, u1 - u0, d, "ok" if abs(d) <= 1 else "ABANDON (over 1 s)"))
+PY
+done

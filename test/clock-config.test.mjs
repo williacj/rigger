@@ -400,7 +400,7 @@ test('template labels enter declaredLabels after provider labels and before fixe
   const value = clocked({ poll: 1000, triggers: { first, report: job(), second } });
   assert.deepEqual(refusals(value), []);
   assert.deepEqual(config.declaredLabels(value), [
-    'type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'area:demo',
+    'type:change', 'type:spec', 'type:structure', 'type:intake', 'type:spike', 'type:promotion', 'area:demo',
     'type:epic', 'maker:codex', 'area:first', 'RIGGER:ESCALATED', 'area:second\n# text', 'rigger:status',
   ]);
   const inherited = Object.assign(Object.create({ clock: value.clock }), structuredClone(rigger));
