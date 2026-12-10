@@ -621,3 +621,17 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   instead of restating it.
 - Claude N37-1: the restart paragraph's two board re-reads are one sentence, covering a claim ended
   by a typed failure and one no longer open.
+
+## The thirty-ninth round
+
+- The Codex engineer marker's F1: boundary rule 2's table had no row for an activity's scheduling
+  fields, which the Service stores. It now admits them as the PM's new `R-SAFE-12` row does,
+  committed verbatim: the activity's id, its type name from the closed set, its start-to-close and
+  heartbeat timeouts as durations, and its retry policy as a count of attempts, each a duration,
+  count or name Rigger's code fixes, and nothing else.
+- The Codex architect marker's B1: "The release check" and `D41`'s note on rule 4 said a release
+  redoes each dispatch in flight whatever else it does, against `D41` rule 8 and the redo table. Both
+  now say the old process groups end at shutdown, and what runs next, a second dispatch among it,
+  follows what the board still owes, so a judge whose sound marker is already posted at the current
+  head and acceptance is not dispatched again. The check still runs at every start, before any
+  worker polls.

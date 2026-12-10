@@ -130,6 +130,7 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
    |---|---|
    | A workflow's or activity's input and result, heartbeat details, memos | Card, pull request and issue numbers, SHAs, enums, counts, durations, times, and paths relative to Rigger's own roots |
    | Workflow ids, types, task queues, identities | Fixed literals, card numbers, trigger names from the config, Rigger's package version, and the hash of its bundled workflow code |
+   | An activity's scheduling fields: its id, its type name, its timeouts and its retry policy | The activity's id; its type name from the closed set of Rigger's activities; its start-to-close and heartbeat timeouts as durations; and its retry policy as a count of attempts. Each is a duration, count or name Rigger's code fixes, and nothing else |
    | Search attributes | `RiggerStep` alone, holding an enum with a round number |
    | Failures Rigger's code emits | A type from a closed set, fixed wording with the run's ids, a log id, or more than one of these, with no stack trace and no cause |
    | A workflow task failure the Temporal SDK's core composes, such as non-determinism | Its cause from the Service's closed set, and the core's own wording over activity types, ids and history event ids, and nothing else |
@@ -906,9 +907,10 @@ read at its start is so refused, naming `clock.poll`, and the poll keeps its las
 
 ### The release check
 
-A release redoes each dispatch in flight whatever else it does, because the old `run`'s exit cleanup
-ends their groups. The release check is therefore made at every start of `run` and of `once`, before
-any worker polls:
+A release ends the old process groups at shutdown, because the old `run`'s exit cleanup ends them.
+What runs next, a second dispatch among it, follows what the board still owes: a judge whose sound
+marker is already posted at the current head and acceptance is not dispatched again. The release
+check is made at every start of `run` and of `once`, before any worker polls:
 
 1. L3 lists the open card workflows. The list lags behind starts, so L3 also describes each
    workflow that may still be open and the list omits. Step 1 is stated by its outcomes, and #1603
