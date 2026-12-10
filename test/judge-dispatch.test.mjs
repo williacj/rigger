@@ -812,3 +812,36 @@ test('1437 unreadable record: once records the second failure without escalation
   assert.deepEqual(events.filter(({ event }) => event === 'review.escalate'), []);
   assert.ok(result.text.includes(stream), 'the verb names the record it could not read');
 });
+
+/** One turn of the event loop: every step already queued runs before it ends. */
+const oneTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+/**
+ * The turns a world's teardown is given to settle once its test's body has ended. A judgment: the
+ * hook ends its stand-ins synchronously and then checks its condition once at once, so a teardown
+ * whose condition holds settles in a few turns, and one whose condition never holds settles in none.
+ */
+const TEARDOWN_TURNS = 100;
+
+test('judgeWorld\'s teardown settles when the only L1 dispatch.start with no L1 dispatch.end is one its refuse refused', async (t) => {
+  let built;
+  let bodyEnded = false;
+  let settled = false;
+  const world = t.test('a world whose maker\'s L1 dispatch.start is refused', async () => {
+    built = judgeWorld({ cards: [cardIn(3, COLUMNS.ready)], refuse: ({ layer, event }) => layer === 'L1' && event === 'dispatch.start' });
+    await built.loop.pull().catch(() => {});
+    bodyEnded = true;
+  });
+  world.then(() => { settled = true; }, () => { settled = true; });
+  try {
+    await waitFor(() => bodyEnded, Infinity);
+    const tried = (event) => built.attempts.filter((each) => each.layer === 'L1' && each.event === event).length;
+    assert.deepEqual({ starts: tried('dispatch.start'), ends: tried('dispatch.end'), recorded: recorded(built, 'L1', 'dispatch.start').length }, { starts: 1, ends: 0, recorded: 0 }, 'the world did not leave one refused L1 start and no end, so the test proves nothing');
+    for (let turn = 0; turn < TEARDOWN_TURNS && !settled; turn += 1) await oneTurn();
+    assert.equal(settled, true, `the teardown had not settled ${TEARDOWN_TURNS} turns after the test's body ended, waiting on a start the sink refused`);
+  } finally {
+    // Ends a teardown that still waits on the refused start, so a failing run still ends.
+    built?.attempts.push({ layer: 'L1', event: 'dispatch.end', fields: {} });
+    await world;
+  }
+});

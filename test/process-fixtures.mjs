@@ -307,9 +307,17 @@ export function firstChildIn(directory) {
   return first === undefined ? undefined : Number(read(directory, first));
 }
 
+/**
+ * How long `gone` looks with no `within` of its own: 406,000 ms, the deterministic tier's per-test
+ * bound, `suite_test_bound` in `test/suite.sh`. Every caller of `gone` is a host-tier file, where no
+ * per-test bound runs, so this backstop is what still brings a surviving process to a verdict
+ * (PV-K26 item 3).
+ */
+export const GONE_BACKSTOP = 406_000;
+
 /** Whether `pid` has gone within `within` ms, looked at once per turn of the event loop. */
-export async function gone(pid, within = Infinity) {
-  // With no `within` the deadline is never reached: it looks until `pid` has gone (PV-U31).
+export async function gone(pid, within = GONE_BACKSTOP) {
+  // With no `within` it looks until `pid` has gone or the backstop has passed (PV-U31, PV-K26).
   const deadline = Date.now() + within;
   while (alive(pid) && Date.now() < deadline) await new Promise((resolve) => setImmediate(resolve));
   return !alive(pid);

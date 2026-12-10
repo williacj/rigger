@@ -63,8 +63,9 @@ export function judgeWorld({
   after(async () => {
     sweep(agent.dir);
     // No real-clock bound: a dispatch a slow host keeps in flight is waited out, and one that
-    // never ends is the test's own bound to report (PV-U31).
-    await waitFor(() => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start').length
+    // never ends is the test's own bound to report (PV-U31). A start the sink refused started no
+    // run and gets no end, so only accepted starts count, as `world()`'s `inFlight` counts them.
+    await waitFor(() => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length
       <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length, Infinity);
   });
   const log = [];
@@ -94,6 +95,7 @@ export function judgeWorld({
           attempts.push(attempt);
           if (refuse(attempt)) throw new Error(`the test refuses ${context.layer}'s ${event}`);
           emitter.emit(event, fields);
+          attempt.accepted = true;
           log.push({ append: attempt });
           // A maker's dispatch is the role dispatch that carries an attempt number, and a judge's the
           // one that carries neither an attempt nor a step.
