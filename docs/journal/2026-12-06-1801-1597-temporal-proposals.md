@@ -635,3 +635,6 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   follows what the board still owes, so a judge whose sound marker is already posted at the current
   head and acceptance is not dispatched again. The check still runs at every start, before any
   worker polls.
+- The scheduling-fields row first said each field is one "Rigger's code fixes", which a dispatch's
+  heartbeat timeout, read from the live configuration, is not. The PM's row and boundary rule 2 now
+  say "fixed by Rigger's code or read from Rigger's configuration".
