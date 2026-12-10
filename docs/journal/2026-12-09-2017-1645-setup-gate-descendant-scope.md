@@ -112,35 +112,11 @@ that section, where it says the check "does not cover every descendant".
 | 2258 | `R-GATE-22` ("`R-GATE-22` has `setup-gate` refuse in a process descended from a dispatch") | `R-GATE-76` |
 | 2291 | `R-GATE-22` ("The dispatched agent can write the settings through `gh` regardless") | `R-GATE-76` |
 
-## What a test claiming `R-GATE-76` asserts
+## The test that claims `R-GATE-76`
 
-Each in-scope row is a run of `rigger setup-gate` that must write no setting, say it refuses
-because its process descends from a dispatch, and exit non-zero. A run that writes any setting,
-exits 0, or names no descent fails the row.
-
-- **T3, own mark.** A dispatch's command starts a process that leaves the dispatch's process
-  group, and its parent exits. That process runs the verb, with its environment as inherited, in a
-  repository none of whose worktrees holds a record of the dispatching engine. So no local record
-  places it or any ancestor of it, and only its mark can refuse it. A failing run: the verb
-  proceeds once the mark is not read.
-- **T4, another dispatch's mark.** The same fixture, except that the process's environment holds
-  a second dispatch's mark and not its own. Again no local record places it or any ancestor of it.
-  A failing run: the verb proceeds because the mark names a dispatch other than the one the
-  process descends from, or once the mark is not read.
-- **T5, only the process itself placed.** A dispatch's command starts a process with its
-  environment emptied, which leaves the group, is shown by a read and held by the record. Its
-  parent then exits, so no live ancestor is placed. A second case runs it after Rigger has ended
-  that dispatch and recorded the process as not ended, its parent having exited. A failing run:
-  the verb proceeds, as a check that reads only ancestors would let it.
-- **T5, only the direct parent placed.** A dispatch's command starts a child that stays in the
-  dispatch's process group and stays alive. The child starts a grandchild with its environment
-  emptied, which leaves the group at once and runs the verb before any read can show it. A failing
-  run: the verb proceeds, as a check that looks up only its own process would let it.
-- **T5, only a more distant live ancestor placed.** As the last case, except that the child
-  first starts an intermediate process that leaves the group at once and stays alive, and that
-  intermediate starts the process running the verb. No record names the intermediate or the
-  process, so the live child two steps up is the only evidence. A failing run: the verb proceeds,
-  as a check that looks only at its own process and its direct parent would let it.
+This card carries no test plan. The change card cut from it after ratification holds the test
+bar: a test claiming `R-GATE-76` that goes red under named mutations removing what each in-scope
+row requires (#1645, "Claims").
 
 ## What this leaves open
 
