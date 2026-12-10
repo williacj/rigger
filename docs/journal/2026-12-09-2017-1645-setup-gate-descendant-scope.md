@@ -112,12 +112,12 @@ process table lists.
 The architect may want to cite `### R-GATE-76 — The dispatch descendants setup-gate refuses` in
 that section, where it says the check "does not cover every descendant".
 
-`ARCHITECTURE.md` lines citing the withdrawn id, at `c0122569`:
+`ARCHITECTURE.md` lines citing the withdrawn id, at `c0122569`, and where they stand at `8d23466e`, the `main` this branch last merged:
 
-| Line | Cites | Replacement |
-|---|---|---|
-| 2258 | `R-GATE-22` ("`R-GATE-22` has `setup-gate` refuse in a process descended from a dispatch") | `R-GATE-76` |
-| 2291 | `R-GATE-22` ("The dispatched agent can write the settings through `gh` regardless") | `R-GATE-76` |
+| Line | Line at `8d23466e` | Cites | Replacement |
+|---|---|---|---|
+| 2258 | 2377 | `R-GATE-22` ("`R-GATE-22` has `setup-gate` refuse in a process descended from a dispatch") | `R-GATE-76` |
+| 2291 | 2410 | `R-GATE-22` ("The dispatched agent can write the settings through `gh` regardless") | `R-GATE-76` |
 
 ## The test that claims `R-GATE-76`
 

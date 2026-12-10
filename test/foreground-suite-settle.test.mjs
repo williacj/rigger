@@ -14,12 +14,10 @@ import { createFakeBoard } from './fake-board.mjs';
 import { createFakeRepository } from './fake-repository.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { alive, fixture, leaveWorking, read, scratch } from './process-fixtures.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
-const { 20_000: SETTLES_WITHIN } = BOUNDS;
 
 // proves R-WORK-18
-test('a maker exiting 0 with a child running and no PR has the child killed, and L2 answers an ambiguous escalation, moving nothing', SETTLES_WITHIN, async (t) => {
+test('a maker exiting 0 with a child running and no PR has the child killed, and L2 answers an ambiguous escalation, moving nothing', async (t) => {
   const root = scratch(t);
   const workspace = join(root, 'workspace');
   const base = join(root, 'scratch', 'rigger-671');

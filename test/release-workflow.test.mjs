@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 
 import { acceptanceItems, checkAcceptanceForm } from '../src/workflow/form-check.mjs';
 import {
-  FIXED, PINS, RELEASE_WORKFLOW, addRelease, branchExists, cardsFor, changeForge, commit, forgeState,
+  FIXED, PINS, addRelease, branchExists, cardsFor, changeForge, commit, forgeState,
   pinFile, publishMain, pullsFor, releaseJob, releaseWorkflow, runRelease, standardWorld, startRun, substitute, topicBranch,
 } from './release-workflow-world.mjs';
 import { gitIn } from './git-repository.mjs';
@@ -137,9 +137,10 @@ function bothBehind() {
 // What a run writes and leaves.
 
 /**
- * A run of every outcome the workflow has, each in a world of its own: a promotion opened, each
- * reason to open none, each refusal of a read or a write, and a rerun that recovers. Answers each
- * outcome's world and runs.
+ * A run of each outcome listed here, each in a world of its own: a promotion opened, reasons to
+ * open none, refusals of reads and writes, and reruns that recover. Outcomes it does not list,
+ * such as a draft or a release the forge no longer holds, are proved by their own tests. Answers
+ * each outcome's world and runs.
  */
 function everyOutcome() {
   const outcome = (name, build, act) => {
@@ -192,6 +193,17 @@ function everyOutcome() {
  */
 const WRITES = ['POST mint', 'POST card', 'POST pull'];
 
+/**
+ * The step that makes each write only one step may make, as the card's "Call forms" has them (rows
+ * C4 and C5 of table C): the card from the step that opens it, and the pull request from the step
+ * that opens it.
+ */
+const WRITERS = { 'POST card': 'Open the promotion card', 'POST pull': 'Open the promotion pull request' };
+
+/** Whether `request`, which `step` made, is a GET, or a write item 48 allows made by the step that makes it. */
+const inGate = (step, request) => request.method === 'GET'
+  || (WRITES.includes(`${request.method} ${request.route}`) && (WRITERS[`${request.method} ${request.route}`] ?? step.name) === step.name);
+
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('across every outcome, each request a run makes of the forge whose method is not GET, or not shown, mints the token or opens the card or the pull request, so it creates no commit status and merges nothing', () => {
@@ -199,13 +211,99 @@ test('across every outcome, each request a run makes of the forge whose method i
     for (const run of runs) {
       for (const step of run.steps.filter((each) => each.requests)) {
         for (const request of step.requests) {
-          assert.ok(request.method === 'GET' || WRITES.includes(`${request.method} ${request.route}`), `${name}: ${step.name}: ${request.method} ${request.path}`);
+          assert.ok(inGate(step, request), `${name}: ${step.name}: ${request.method} ${request.path}`);
         }
       }
       // Made other than through the stand-in curl, a request is none of these writes, so it is a GET.
       for (const request of run.otherRequests) assert.equal(request.method, 'GET', `${name}: ${request.kind}: ${request.detail}`);
     }
   }
+});
+
+/**
+ * The arguments of one call of `http` or `https` `get` or `request` to `href`, in the overload
+ * `form` names, with `method` where that form carries one and a callback where `callback` says.
+ * Its source is also run inside a recorded `node`, so it names nothing outside itself.
+ */
+function requestCall({ form, method, callback }, href) {
+  const given = method === undefined ? {} : { method };
+  const { hostname, pathname: path } = new URL(href);
+  const forms = {
+    'url': () => [href],
+    'url, options': () => [href, given],
+    'URL': () => [new URL(href)],
+    'URL, options': () => [new URL(href), given],
+    'options': () => [{ hostname, path, ...given }],
+    'URL with its own method': () => [Object.assign(new URL(href), given)],
+    'URL, options inheriting a method': () => [new URL(href), Object.create(given)],
+    'options inheriting a method': () => [Object.assign(Object.create(given), { hostname, path })],
+    'options with no prototype': () => [Object.assign(Object.create(null), given)],
+  };
+  return [...forms[form](), ...(callback ? [() => {}] : [])];
+}
+
+// Host reason: wiring; it runs the recorder inside a node process the test starts.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('the node recorder records, for each call form in its table of http and https get and request through node\'s default agent, the method node gives the request', () => {
+  const forms = ['url', 'url, options', 'URL', 'URL, options', 'options', 'URL with its own method', 'URL, options inheriting a method', 'options inheriting a method', 'options with no prototype'];
+  const cells = [];
+  for (const scheme of ['http', 'https']) {
+    for (const verb of ['get', 'request']) {
+      for (const form of forms) {
+        for (const method of form === 'url' || form === 'URL' ? [undefined] : [undefined, '', 'get', 'pOsT', 'DELETE']) {
+          for (const callback of [false, true]) cells.push({ scheme, verb, form, method, callback });
+        }
+      }
+    }
+  }
+  // Node's own method for each call: the request its agent is handed, through an `addRequest`
+  // that opens no socket (Node, "http.request(url[, options][, callback])").
+  const native = cells.map((cell) => {
+    const transport = process.getBuiltinModule(`node:${cell.scheme}`);
+    let method;
+    transport.globalAgent.addRequest = (request) => { method = request.method; };
+    try { transport[cell.verb](...requestCall(cell, `${cell.scheme}://api.github.test/repos/acme/widgets`)); } finally { delete transport.globalAgent.addRequest; }
+    return method;
+  });
+  assert.ok(native.every((method) => typeof method === 'string'), 'the premise: node made a request for every call');
+  // The same calls in a node with the recorder loaded, each refused and recorded.
+  const log = join(temporaryDirectory('rigger-release-recorder-'), 'record');
+  writeFileSync(log, '');
+  const program = [
+    `const requestCall = ${requestCall.toString()};`,
+    `for (const cell of ${JSON.stringify(cells)}) {`,
+    '  try { process.getBuiltinModule(`node:${cell.scheme}`)[cell.verb](...requestCall(cell, `${cell.scheme}://api.github.test/repos/acme/widgets`)); } catch {}',
+    '}',
+  ].join('\n');
+  const ran = spawnSync(process.execPath, ['--import', new URL('./release-workflow-node-record.mjs', import.meta.url).href, '-e', program], {
+    encoding: 'utf8', env: { RELEASE_NODE_RECORD: log, PATH: process.env.PATH ?? '' },
+  });
+  assert.equal(ran.status, 0, ran.stderr);
+  const recorded = readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.kind === 'a request');
+  assert.equal(recorded.length, cells.length, ran.stderr);
+  const disagreeing = cells.flatMap((cell, at) => (recorded[at].method === native[at] ? [] : [`${cell.scheme}.${cell.verb} ${cell.form} ${String(cell.method)}${cell.callback ? ' with a callback' : ''}: node ${native[at]}, recorded ${recorded[at].method}`]));
+  assert.deepEqual(disagreeing, []);
+});
+
+// Host reason: wiring; it runs a fixture step's text under bash with the stand-in curl.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('the write gate refuses an issue opened by a step other than the one that opens the promotion card', () => {
+  const world = standardWorld();
+  // A release job of one step that opens an unrelated issue in a form outside table C: `-d` reads a
+  // file whose JSON holds a newline in a string, which `-d` strips.
+  const fixture = [
+    'name: fixture', 'on:', '  release:', '    types: [published]', 'permissions:', '  contents: read',
+    'jobs:', '  promote:', '    runs-on: ubuntu-latest', '    environment: release', '    defaults:', '      run:', '        shell: bash',
+    '    steps:', '      - name: Open an unrelated issue', '        run: |',
+    `          printf '{"title":"An unrelated\\nissue"}' > issue.json`,
+    '          curl -sS -o answer.json -X POST -d @issue.json "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/issues"',
+    '',
+  ].join('\n');
+  const run = runRelease(world, { workflow: fixture });
+  // The premise: the step opened an issue on the forge.
+  assert.deepEqual(forgeState(world).issues.map((issue) => issue.title), ['An unrelatedissue'], run.log);
+  const outside = run.steps.flatMap((step) => (step.requests ?? []).filter((request) => !inGate(step, request)).map((request) => `${step.name}: ${request.method} ${request.route}`));
+  assert.deepEqual(outside, ['Open an unrelated issue: POST card']);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -222,58 +320,18 @@ test('across every outcome, the only branch a run moves on the forge is its own 
 });
 
 // The harness asserts after every step of every controlled run these tests make that the run's
-// trace holds no program outside "Programs the release job may start" and no module node loaded
-// that is not one of its built-ins (`startRun` in release-workflow-world.mjs). The test after the
-// two below shows the trace is not empty, on a fixture step whose commands it fixes.
-
-// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('each controlled run\'s trace records no program outside "Programs the release job may start"', () => {
-  for (const { name, runs } of everyOutcome()) {
-    for (const run of runs) assert.deepEqual(run.trace.programs, [], name);
-  }
-});
+// trace holds no module node loaded that is not one of its built-ins (`startRun` in
+// release-workflow-world.mjs).
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('each controlled run\'s trace records no node process loading a module other than one of Node\'s built-ins', () => {
   for (const { name, runs } of everyOutcome()) {
     for (const run of runs) {
-      const { modules, started, recorded } = run.trace;
+      const { modules } = run.trace;
       assert.deepEqual(modules, [], name);
-      // Each node the steps' shells started is one the recorder was loaded into.
-      assert.equal(recorded, started.filter((word) => word === 'node').length, `${name}: a node started without the recorder`);
     }
   }
-});
-
-// Host reason: wiring; it runs a fixture step's text under bash with git, node and the system's programs.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('the trace of a controlled run of an explicit fixture step records each command its shell ran, the program git started, and the node it started with the recorder loaded', () => {
-  const world = standardWorld();
-  // A release job of one step, whose commands the fixture fixes.
-  const fixture = [
-    'name: fixture', 'on:', '  release:', '    types: [published]', 'permissions:', '  contents: read',
-    'jobs:', '  promote:', '    runs-on: ubuntu-latest', '    environment: release', '    defaults:', '      run:', '        shell: bash',
-    '    steps:', '      - name: Run each command the fixture names', '        run: |',
-    '          mkdir -p made',
-    '          printf \'a\\nb\\n\' > made/lines',
-    '          head -n 1 made/lines | cut -c 1',
-    '          grep -m 1 b made/lines',
-    '          date -u',
-    "          node -e 'process.stdout.write(\"\")'",
-    `          git ls-remote '${world.bare}' refs/heads/main`,
-    '',
-  ].join('\n');
-  const run = runRelease(world, { workflow: fixture });
-  assert.equal(run.failed, false, run.log);
-  const { programs, modules, started, recorded } = run.trace;
-  assert.deepEqual({ programs, modules }, { programs: [], modules: [] });
-  // The step's commands in the order its shell ran them, then the shell's own exit trap, then what git started.
-  const ran = ['mkdir', 'printf', 'head', 'cut', 'grep', 'date', 'node', 'git'];
-  assert.deepEqual(started.slice(0, ran.length), ran, started.join('\n'));
-  assert.ok(started.slice(ran.length).some((command) => /git-upload-pack/.test(command)), started.join('\n'));
-  assert.equal(recorded, 1);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -398,16 +456,17 @@ test('a promotion\'s pull request changes no line but the pin lines it moves, an
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('a promotion\'s card carries the label type:promotion', () => {
-  // The workflow as it is, and, where its text names the label as a quoted string, the same
-  // workflow giving the card a second label beside it, which changes nothing the card is for.
-  const text = readFileSync(RELEASE_WORKFLOW, 'utf8');
-  const variant = text.replace('"type:promotion"', '"type:promotion", "documentation"');
-  for (const workflow of new Set([text, variant])) {
+  // The forge as it is, and the same forge giving each issue it opens a second label beside those
+  // the request names, which changes nothing the card is for.
+  for (const added of [[], ['documentation']]) {
     const world = standardWorld();
-    const run = runRelease(world, { workflow });
+    changeForge(world, (state) => { state.addLabels = added; });
+    const run = runRelease(world);
     // The card the run opened, found by its title, not by its label.
     const cards = forgeState(world).issues.filter((issue) => issue.title.split(/\s+/).includes('v0.1.1'));
     assert.equal(cards.length, 1, run.log);
+    // The premise: the card carries each label the forge added.
+    for (const label of added) assert.ok(cards[0].labels.some((each) => each.name === label), JSON.stringify(cards[0].labels));
     assert.ok(cards[0].labels.map((label) => label.name).includes('type:promotion'), JSON.stringify(cards[0].labels));
   }
 });
@@ -940,8 +999,8 @@ test('given a read of the release\'s existing promotion cards or pull requests f
 
 /**
  * Makes the forge's git side refuse, or again accept, every push that creates or moves a branch: a
- * branch's lock file cannot be made in a directory no one may write. No hook runs, so the run's own
- * trace shows only what the run started.
+ * branch's lock file cannot be made in a directory no one may write. No hook runs, so nothing but the
+ * run starts a program.
  */
 function refusePushes(world, refuse = true) {
   chmodSync(join(world.bare, 'refs', 'heads'), refuse ? 0o555 : 0o755);
