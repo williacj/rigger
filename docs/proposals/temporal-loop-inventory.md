@@ -154,7 +154,7 @@ or `-` at the top level.
 | 1140 | `judged` | `loop` | Runs `judgeWork`, deferring the judge on a recording refusal | card workflow | 5 |
 | 1172 | `judges` | `loop` | Runs every named judge at once, retries one, and settles escalations and failures | card workflow | 5 |
 | 1182 | `repeat` | `judges` | Asks L2 again with the first failure attached to a retried judge | card workflow, calling activity: decide with only the card number and a redo's cause; `decide` reads the first failure from the event record | 5 |
-| 1238 | `work` | `loop` | One claim's work: start, the action L2 answered, set-aside and release | engine for start, set-aside and release; card workflow for the action | 5 |
+| 1238 | `work` | `loop` | One claim's work: start, the action L2 answered, set-aside and release | engine for start, set-aside and release; card workflow for the action, whose removal of the card's directories under the claim is activity: dispatch (workspace removal) | 5 |
 | 1246 | `placed` | `work` | Takes a column an L2 change answered into the set-aside memory | engine, from the columns the workflow's result reports | 5 |
 | 1248 | `remember` | `work` | Marks the card for setting aside on an escalate, stop, set-aside or withheld answer | engine, from the workflow's final answer, or from the Writes activity settling a judge's dispatch the Service timed out, in the engine's process | 5 |
 | 1277 | `kept` | `work` | Keeps what the card reached, for the verb | card workflow result | 5 |

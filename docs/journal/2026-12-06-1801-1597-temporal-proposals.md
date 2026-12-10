@@ -524,3 +524,17 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
 - #1602's test bullet names its four cases: a group alive, a Writes call pending with no group,
   workspace preparation holding a change with no group, and a process recorded as not ended. No
   other text used the "forge write" release wording. The PM's rows file is committed verbatim.
+
+## The thirty-second round
+
+- Codex r32: the poll and the exception to `R-STATE-19` for a process recorded as not ended are
+  gone, following the PM's rewritten `R-STATE-55`. Such a process now stands as a sign until L1
+  shows it gone, and "Releasing a claim" points at "Signs of an earlier dispatch's process" for the
+  run's stop rather than restating it.
+- Workspace removal joins the mutating activities beside preparation. The inventory placed the
+  removal L1 does under the claim nowhere but in `work`'s card-workflow action, so it goes with
+  preparation in the Dispatch class. The Activities table and the inventory's `work` row both name
+  it "workspace removal".
+- #1602's test bullet names its five cases. The inventory's sign rows (`observeSigns`, `stopped`,
+  `reap`, `hasSigns`, `halted`) keep the sign stop in the engine, reading each sign from L1's record
+  on the host, which agrees with the new text. The PM's rows file is committed verbatim.
