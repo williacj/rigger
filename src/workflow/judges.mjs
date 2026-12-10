@@ -12,6 +12,7 @@ import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { GATE_CONTEXT, gateAnswer } from './gate.mjs';
 import { acceptanceDigest, evidenceDigest, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
 import { failed, kindOf, panelOf, selectedSteps, stepAnswer, tierOf } from './next-action.mjs';
+import { LINE_HELD } from './next-action.mjs';
 import { failedAttempt, recordingHalt } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
 import { ruledAfterAnswer, ruledAfterExit } from './escalation.mjs';
@@ -511,7 +512,7 @@ function codingAnswer(card, pull, states, governing, items) {
     if (mergeable === 'conflicting') return continued(pull, [], items, governing.map(({ comment }) => comment));
     if (mergeable === 'unknown') return { action: 'ignore', reason: `the forge reads pull request #${pull.number}'s mergeability as unknown` };
   }
-  return { action: 'refuse', card: card.number, reason: `the forge holds its line of work, ${card.forge.line}, so its work would not start from the beginning` };
+  return { action: 'refuse', card: card.number, reason: LINE_HELD(card.forge.line) };
 }
 
 /**
@@ -528,7 +529,8 @@ function ownerAnswer(card, panel, pull, comments, round, owner, items) {
   if (owner.state === 'marker' && !owner.edited && owner.marker.provider !== undefined) {
     return { action: 'ignore', reason: `the owner's marker ${at} names a provider, ${owner.marker.provider}, and the owner's names none` };
   }
-  const state = stateOf(owner);
+  // The owner's marker carries no dispatch id, so it is ordered before an answer (`R-ESCALATE-34`).
+  const state = stateOf(owner) === 'critical' && card.answered !== undefined && !ruledAfterAnswer(card.answered, owner.marker.dispatch) ? 'revision' : stateOf(owner);
   if (state === 'owed') {
     const why = owner.state === 'marker' ? 'edited' : `unreadable: ${owner.reason}`;
     return { action: 'ignore', reason: `the owner's marker ${at} is ${why}` };

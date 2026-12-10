@@ -675,6 +675,15 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     return { ...outcome, dispatch: id };
   };
 
+  /** The facts call each claimed card was decided by at its pull, by card. */
+  const asking = new Map();
+
+  /**
+   * `card` with what L2's facts call read of the owner's answers to it at its pull, which L3 hands
+   * L2 unread within the card's attempts and after its maker, as the facts call's `answering` says.
+   */
+  const answering = (card) => asking.get(card.number)?.answering?.(card) ?? card;
+
   /** Each claimed card's close for its first `hold` answer under its claim, by card, until the claim is released. */
   const holds = new Map();
 
@@ -888,11 +897,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * `placed` takes each column an L2 column change answered, as `work` says.
    */
   const attempt = async (card, next, kept, remember, placed, scope) => {
-    // An answered card's maker continues from the head of its line of work L2 names (`R-WORK-66`).
+    // An answered card's maker continues from the head of its line of work L2 names (`R-WORK-66`),
+    // and is settled as an attempt that continues the card's work (`R-WORK-58`).
     if (next.from !== undefined) card = { ...card, from: next.from };
+    const resuming = next.action === 'continue' || card.from !== undefined;
     const continuing = next.action === 'continue' ? next : undefined;
     const failures = [];
-    const askAttempt = (outcomes, options) => answerFrom(decide, card, outcomes, { ...options, firstFailure: failures[0], continuing });
+    const askAttempt = (outcomes, options) => answerFrom(decide, answering(card), outcomes, { ...options, firstFailure: failures[0], continuing });
     const escalated = async (answer) => {
       remember(answer);
       placed(await l2.escalated(card, answer));
@@ -946,7 +957,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const makerId = `d-${randomUUID()}`;
       if (answer.maker.answers !== undefined) {
         try {
-          recordAnswers(sink, card.number, answer.maker.answers, makerId);
+          recordAnswers(sink, card.number, answer.maker.answers, makerId, card.from);
         } catch (refusal) {
           throw refusedStart(`card #${card.number}'s maker was not started, because the event sink refused to record the answers it is given`, refusal);
         }
@@ -977,14 +988,14 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           tipFailure = failure;
         }
       }
-      if (continuing !== undefined && exitedZero) {
+      if (resuming && exitedZero) {
         const first = now();
         let reads = 0;
         let lastForgeHead;
         for (;;) {
           const elapsedMs = now() - first;
           reads += 1;
-          [settled] = await settling({ continuing: true, startHead: continuing.head, rulings: continuing.markers, expectedHead, tipFailure, lastForgeHead, last: elapsedMs >= 60_000, reads, elapsedMs });
+          [settled] = await settling({ continuing: true, startHead: continuing?.head ?? card.from, rulings: continuing?.markers ?? [], expectedHead, tipFailure, lastForgeHead, last: elapsedMs >= 60_000, reads, elapsedMs });
           if (settled.status !== 'fulfilled' || !settled.value?.waiting) break;
           lastForgeHead = settled.value.forgeHead;
           // D16 rule 3: the forge can still show the old head after a push. #664's journal/P58
@@ -993,7 +1004,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           await pause(5_000);
         }
       } else {
-        [settled] = await settling({ continuing: continuing !== undefined, ...(scope === undefined ? {} : { noClock: true }),
+        [settled] = await settling({ continuing: resuming, ...(scope === undefined ? {} : { noClock: true }),
           ...(exitedZero ? { tip: expectedHead, tipUnread: tipFailure, workspace: path } : {}) });
       }
       // Only L2's settlement answer supplies this halt; a generic L1 failure is not terminal.
@@ -1060,7 +1071,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       if (settled.status !== 'fulfilled' || settled.value === undefined) return reached;
       // The facts L2's settle answered go back to L2 unread, so one read decides both the move and
       // the judges (the architect's ruling 3, AQ4, on #467).
-      const ask = (options) => answerFrom(decide, card, [], { ...options, forge: settled.value });
+      const ask = (options) => answerFrom(decide, answering(card), [], { ...options, forge: settled.value });
       const judging = eligible(card, ask({}), scope?.memory);
       if (judging.action !== 'judge') return reached;
       return { ...reached, judges: await judges(card, judging, ask, (ended) => kept({ ...reached, judges: ended }), remember, placed, scope) };
@@ -1248,6 +1259,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    */
   const work = async (claim, freed, setAsides) => {
     const { card, decide: atPull, scope } = claim;
+    asking.set(card.number, atPull);
     let next = claim.next;
     // Whether the run sets the card aside once its work ends, and whether its claim ended at a stop
     // for its line of work, which counts in place of every other rule.

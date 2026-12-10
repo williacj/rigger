@@ -166,3 +166,14 @@ export async function ruleAs(world, request, verdict) {
   const answer = await world.store.answer(['pr', 'comment', asked.pull, '--body', body], { now: () => '2026-12-02T00:00:00Z', cwd: request.cwd });
   if (answer.status !== 0) throw new Error(`the judge's marker was refused: ${answer.stderr}`);
 }
+
+/**
+ * Seeds `world`'s fake repository with `PERMISSIONS` again: the fake gh keeps only the facts its
+ * model holds once an agent writes, as its forge case F4-Q8 records, and its permissions are not
+ * among them.
+ */
+export function permitAgain(world) {
+  const state = JSON.parse(readFileSync(world.statePath, 'utf8'));
+  state.repository.permissions = PERMISSIONS;
+  writeFileSync(world.statePath, JSON.stringify(state));
+}

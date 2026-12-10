@@ -430,8 +430,10 @@ export const GH_CASES = [
     // GitHub answers every kind of issue event; the read takes the label changes, so the case ties their form.
     name: 'an issue\'s label changes, read from its events over REST',
     run: async (ask, target) => {
+      // A label event must carry what the read takes; any other kind of event only its kind.
       const change = rest({ event: either(exactly('labeled'), exactly('unlabeled')), actor: either(nul, rest({ login: str })), created_at: str, label: rest({ name: str }) });
-      const events = printed(await ask(restGet(target, `issues/${FACTS.issue.number}/events?per_page=100&page=1`)), list(either(change, rest({ event: str }))));
+      const other = rest({ event: (value, path) => (typeof value === 'string' && !['labeled', 'unlabeled'].includes(value)) || unlike(path, `${JSON.stringify(value)} is a label event or no kind`) });
+      const events = printed(await ask(restGet(target, `issues/${FACTS.issue.number}/events?per_page=100&page=1`)), list(either(change, other)));
       assert.ok(events.some((event) => event.event === 'labeled' && event.label?.name === FACTS.label), `issue #${FACTS.issue.number}'s events hold no addition of ${FACTS.label}`);
     },
   },

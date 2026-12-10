@@ -24,6 +24,9 @@ const routed = (answer) => answer.action === 'escalate'
 /** The escalation status of an already-read board item, without reading its workflow facts. */
 export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) ? { escalated: true } : undefined;
 
+/** Why L2 refuses a Ready or Coding card whose line of work `line` the forge holds: its work would start again from the beginning over what was pushed (`R-WORK-55`). */
+export const LINE_HELD = (line) => `the forge holds its line of work, ${line}, so its work would not start from the beginning`;
+
 /** The maker action selected by L2, before L3 allocates any dispatch id. */
 export const actionIdentity = (answer) => JSON.stringify(answer);
 
@@ -110,8 +113,10 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
     && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
   /** Carries the ordinary answer through an eligible closed-card removal, preserving its origin. */
   const removing = (given, forgeRefusal = false) => {
-    // An answered card's maker continues from its line of work where L2's facts call read its head (`R-WORK-66`).
-    const ordinary = given.action === 'dispatch' && card.answered?.from !== undefined ? { ...given, from: card.answered.from } : given;
+    // An answered card's dispatch names the answers it carries, so a new answer makes a new action
+    // (`R-WORK-60`), and the head its maker continues from where L2's facts call read one (`R-WORK-66`).
+    const ordinary = given.action === 'dispatch' && card.answered?.escalations !== undefined
+      ? { ...given, answered: card.answered.escalations.map(({ ordinal }) => ordinal), ...(card.answered.from === undefined ? {} : { from: card.answered.from }) } : given;
     const facts = card.forge;
     const following = forgeRefusal && escalation === undefined
       ? routed({ action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: ordinary.reason, line: facts.line })
@@ -196,7 +201,7 @@ function fromTheForge(card) {
     if (open.length > 1) return refuse(`the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
   }
   if (stage === 'owner') return refuse(branch ? `the forge holds its line of work ${line} with no pull request from it` : `the forge holds no pull request from its line of work ${line}, open or merged`);
-  if (branch || open.length > 0) return refuse(`the forge holds its line of work, ${line}, so its work would not start from the beginning`);
+  if (branch || open.length > 0) return refuse(LINE_HELD(line));
   return undefined;
 }
 

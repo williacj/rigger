@@ -7,11 +7,22 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readFileSync } from 'node:fs';
+
 import { gitIn, worktreeAt } from './git-repository.mjs';
 import {
-  ANSWERED, ESCALATED, answeredWorld, answering, by, cardOf, commentOnPull, dispatchId, failedRead, inLine, issueOf, mainHead,
-  pushLine, recordBefore, ruleAs, ruling,
+  ANSWERED, ESCALATED, PERMISSIONS, answeredWorld, answering, by, cardOf, dispatchId, failedRead, inLine, issueOf, mainHead,
+  permitAgain, pushLine, recordBefore, ruleAs, ruling,
 } from './answered-escalation-world.mjs';
+import { minimalConfig } from './optional-config.mjs';
+import { markerComment } from './fake-repository.mjs';
+import { ADMITTED, card as boardCard } from './verb-consumer.mjs';
+import { createFakeRepository } from './fake-repository.mjs';
+import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
+import { factsCall } from '../src/workflow/facts.mjs';
+import { actionIdentity, nextAction } from '../src/workflow/next-action.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+import { seedRepositoryAt } from './fake-gh.mjs';
 
 /** The four columns an answered card may be in (`R-WORK-63`), as the board names them. */
 const COLUMNS = ['Ready', 'Coding', 'Review', 'Owner'];
@@ -37,13 +48,27 @@ const pullRead = (world, args) => args.some((arg) => arg.includes(`pullRequests(
  * Asserts the one maker `world`'s run dispatched started from `start` and left the forge holding an
  * open pull request from the line of work, with the card in Review.
  */
-async function startedFrom(world, start, what) {
+async function startedFrom(world, start, what, cause) {
   assert.equal(world.makers().length, 1, `${what}: one maker was dispatched`);
   assert.equal(world.makers()[0].head, start, `${what}: the maker's workspace started at ${start}`);
+  const [moved] = transitionsOf(world).filter(({ to }) => to === 'coding');
+  const from = { Ready: 'ready', Coding: undefined, Review: 'review', Owner: 'owner' }[world.column];
+  if (from === undefined) assert.equal(moved, undefined, `${what}: a Coding card moves nowhere to start`);
+  else {
+    assert.equal(moved?.from, from, `${what}: the move to coding is recorded from the column the card was in`);
+    if (cause !== undefined) assert.equal(moved.cause, cause[from], `${what}: the move is recorded as ${cause[from]}`);
+  }
   const held = await cardOf(world);
   assert.equal(held.pulls.filter((pull) => !pull.closed && !pull.merged).length, 1, `${what}: the forge holds one open pull request from the line`);
   assert.equal(held.column, 'Review', `${what}: the card moved to Review`);
 }
+
+/** The transitions `world`'s record holds under its card, in order. */
+const transitionsOf = (world) => world.events().filter((event) => event.event === 'transition' && event.card === world.number);
+
+/** How a move into coding is recorded for a maker that starts again from the beginning, and for one that continues the line, by the column it leaves. */
+const RESTARTED = { ready: 'claimed', review: 'redone', owner: 'continuedFromOwner' };
+const RESUMED = { ready: 'claimed', review: 'continued', owner: 'continuedFromOwner' };
 
 /** Asserts `world`'s run dispatched no maker and escalated the card, its comment matching each of `names`. */
 async function escalatedNaming(world, names, what) {
@@ -63,7 +88,7 @@ const ROWS = [
   {
     row: 'nothing | none', columns: COLUMNS,
     arrange: () => {},
-    check: (world, what) => startedFrom(world, mainHead(world), what),
+    check: (world, what) => startedFrom(world, mainHead(world), what, RESTARTED),
   },
   {
     row: 'nothing | one or more closed without merging, none open or merged', columns: COLUMNS,
@@ -79,14 +104,14 @@ const ROWS = [
     // The maker pushes as its instruction says, so its line replaces the earlier one.
     beforeAgent: (request, world) => {
       if (!/as the maker for card/.test(request.input)) return;
-      const push = /`(git push --force-with-lease=[^`]+)`/.exec(request.input);
-      assert.ok(push, `the maker was told how its line replaces the earlier one: ${request.input}`);
+      const lease = /--force-with-lease=([^\s:`]+):([0-9a-f]{40})/.exec(request.input);
+      assert.ok(lease, `the maker was told the lease its push replaces the earlier line under: ${request.input}`);
+      assert.deepEqual([lease[1], lease[2]], [world.line, world.earlier], 'the lease names the line and the head the forge holds it at');
       gitIn(request.cwd, 'commit', '-q', '--allow-empty', '-m', 'The work, from the beginning.');
-      const [, , lease, remote, branch] = push[1].split(' ');
-      gitIn(request.cwd, 'push', '-q', lease, remote, branch);
+      gitIn(request.cwd, 'push', '-q', `--force-with-lease=${lease[1]}:${lease[2]}`, 'origin', lease[1]);
     },
     check: async (world, what) => {
-      await startedFrom(world, mainHead(world), what);
+      await startedFrom(world, mainHead(world), what, RESTARTED);
       assert.ok(!inLine(world, world.earlier), `${what}: the new line of work replaced the earlier one on the forge`);
       const closed = (await cardOf(world)).pulls.find((pull) => pull.number === 101);
       assert.equal(closed.sha, world.earlier, `${what}: the closed pull request still holds the earlier head`);
@@ -96,7 +121,7 @@ const ROWS = [
     row: 'the line, at a head no pull request from it holds | none', columns: COLUMNS,
     arrange: (world) => { world.earlier = pushLine(world); },
     check: async (world, what) => {
-      await startedFrom(world, world.earlier, what);
+      await startedFrom(world, world.earlier, what, RESUMED);
       assert.ok(inLine(world, world.earlier), `${what}: the maker continued from the line as the forge held it`);
     },
   },
@@ -108,7 +133,7 @@ const ROWS = [
       return { pullRequests: [pullOf(world, 101, closedAt, { closed: true })] };
     },
     check: async (world, what) => {
-      await startedFrom(world, world.earlier, what);
+      await startedFrom(world, world.earlier, what, RESUMED);
       assert.ok(inLine(world, world.earlier), `${what}: the maker continued from the line as the forge held it`);
     },
   },
@@ -153,13 +178,23 @@ const ROWS = [
   {
     row: 'a read of the line of work, or of its pull requests, that fails | —', columns: COLUMNS,
     arrange: (world) => {
-      answering(world, (args, forge) => (pullRead(world, args) && !world.readable ? failedRead('gh: HTTP 502') : forge()));
+      world.earlier = pushLine(world);
+      world.failing = 'pulls';
+      answering(world, (args, forge) => {
+        if (world.failing === 'pulls' && pullRead(world, args)) return failedRead('gh: HTTP 502 on the pull requests');
+        if (world.failing === 'head' && args.some((arg) => arg.includes('ref(qualifiedName:'))) return failedRead('gh: HTTP 502 on the head');
+        return forge();
+      });
     },
     check: async (world, what, answer) => {
-      assert.equal(world.makers().length, 0, `${what}: no maker was dispatched`);
+      assert.equal(world.makers().length, 0, `${what}: no maker was dispatched while the pull requests could not be read`);
       assert.ok(answer.text.includes(`#${world.number}`) && answer.text.includes(`the pull requests from branch ${world.line}`), `${what}: the card and the read are named: ${answer.text}`);
+      world.failing = 'head';
+      const head = await world.start();
+      assert.equal(world.makers().length, 0, `${what}: no maker was dispatched while the line's head could not be read`);
+      assert.ok(head.text.includes(`card #${world.number}`) && head.text.includes(`branch ${world.line}'s head`), `${what}: the card and the read are named: ${head.text}`);
       assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, `${what}: nothing was escalated`);
-      world.readable = true;
+      world.failing = undefined;
       await world.start();
       assert.equal(world.makers().length, 1, `${what}: a later pull read the forge again and dispatched the maker`);
     },
@@ -173,6 +208,7 @@ test('every in-scope row of where an answered card\'s maker starts holds in each
       await t.test(`${row} / ${column}`, async (t) => {
         let world;
         world = answeredWorld(t, { column, beforeAgent: (request) => beforeAgent?.(request, world) });
+        world.column = column;
         world.seed(arrange(world) ?? {});
         const answer = await world.start();
         assert.deepEqual(world.fixtureErrors, [], `${row} / ${column}: the logical collaborators completed`);
@@ -188,31 +224,161 @@ const recorded = (world) => world.events().map((event, line) => ({ ...event, lin
 /** The maker instruction `world`'s `n`th maker was given. */
 const instructionOf = (world, n = 0) => world.makers()[n].input;
 
+/** A judge's request, as `answeredWorld` records each agent's. */
+const judging = (request) => !/as the maker for card/.test(request.input);
+
+/** The two escalations of card 10 the owner answered, with comments outside either answer. */
+const TWO_ANSWERED = issueOf(10, [
+  { category: 'ambiguous', reason: 'Which colour should the widget turn?', answer: [by('williacj', 'Blue.'), by('stranger', 'Red, says a reader.')], after: [by('williacj', 'Written after the first answer.')] },
+  { category: 'critical', reason: 'The widget overheats.', answer: [by('williacj', 'Cap it at 40 degrees.')] },
+]);
+
+/**
+ * Asserts `instruction` gives both of `TWO_ANSWERED`'s escalations, oldest first, each with its
+ * category, reason and answer, and neither comment outside an answer.
+ */
+function givenBothAnswers(instruction, what) {
+  const first = instruction.indexOf('Escalation 1 (ambiguous): Which colour should the widget turn?');
+  const second = instruction.indexOf('Escalation 2 (critical): The widget overheats.');
+  assert.ok(first !== -1 && second > first, `${what}: both escalations, oldest first: ${instruction}`);
+  assert.ok(instruction.indexOf('Blue.') > first && instruction.indexOf('Blue.') < second, `${what}: the first answer follows the first escalation`);
+  assert.ok(instruction.indexOf('Cap it at 40 degrees.') > second, `${what}: the second answer follows the second escalation`);
+  assert.ok(!instruction.includes('Red, says a reader.'), `${what}: a comment by an account without write access is no part of the answer: ${instruction}`);
+  assert.ok(!instruction.includes('Written after the first answer.'), `${what}: a comment written after the label's removal is no part of that answer`);
+}
+
+/** Asserts that, before L3 dispatched each maker `world` recorded, the record held `escalation.answers` naming that dispatch and `ordinals`. */
+function answersRecordedBefore(world, ordinals, what) {
+  const events = recorded(world);
+  const makers = events.filter((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role === 'engineer');
+  assert.ok(makers.length > 0, `${what}: a maker was dispatched`);
+  for (const maker of makers) {
+    const named = events.filter((event) => event.event === 'escalation.answers' && event.dispatch === maker.dispatch);
+    assert.equal(named.length, 1, `${what}: one record names maker ${maker.dispatch}`);
+    assert.deepEqual(named[0].answers, ordinals, `${what}: the record names each answer the maker carries`);
+    assert.ok(named[0].line < maker.line, `${what}: recorded before L3 dispatched maker ${maker.dispatch}`);
+  }
+}
+
+/** The minimal config with a required provisioning step every change card runs before its maker. */
+function provisioned() {
+  const settings = minimalConfig();
+  return { ...settings, kinds: { change: { ...settings.kinds.change, provisioning: ['prepare'] } }, provisioning: { prepare: { run: 'true', required: true } } };
+}
+
+/**
+ * A card in `column` with pull request 101 open at a head the forge holds, its reviewer's marker
+ * `current` governing there, the owner's marker `owner` beside it where given, and `earlier`
+ * rulings standing at other heads, under `settings`, the minimal config by default, whose rounds are three.
+ */
+function reviewWorld(t, { column = 'Review', current, owner, earlier = [], events = [], plan = { engineer: { push: true } }, beforeAgent, issue, settings, mergeable } = {}) {
+  let world;
+  world = answeredWorld(t, { column, plan, beforeAgent: (request) => beforeAgent?.(request, world), ...(issue === undefined ? {} : { issue }), ...(settings === undefined ? {} : { settings }) });
+  const head = pushLine(world);
+  const comments = [...earlier.map((each, at) => ruling(world, { head: String(at + 1).repeat(40), verdict: 'needs revision', ...each })), ruling(world, { head, ...current }),
+    ...(owner === undefined ? [] : [markerComment({ card: world.number, pull: 101, head, body: ADMITTED, role: 'owner', items: ['unmet'], ...owner })])];
+  world.seed({ pullRequests: [{ number: 101, head: world.line, sha: head, base: 'main', diff: '', mergeBase: mainHead(world), comments }],
+    ...(mergeable === undefined ? {} : { mergeable: { 101: mergeable } }) });
+  recordBefore(world, events);
+  return Object.assign(world, { head, column });
+}
+
+/** Two rounds a card's judges ruled before the answer, each at a head of its own, and the dispatch starts the record holds for them and the current ruling, all before the answer. */
+const SPENT = [{ dispatch: dispatchId(1) }, { dispatch: dispatchId(2) }];
+const STARTED = [dispatchId(1), dispatchId(2), dispatchId(3)].map((dispatch) => ({ layer: 'L1', dispatch, event: 'dispatch.start', command: 'claude', timeout: 1 }));
+
+/** Has the judge handed `request` rule `verdict` on the head it was dispatched at, under its own dispatch id. */
+const rulingAs = (verdict) => (request, world) => (judging(request) ? ruleAs(world, request, verdict) : undefined);
+
 // proves R-ESCALATE-31, R-ESCALATE-30
-test('every maker dispatched after the answers is given each answered escalation oldest first, with its category, reason and answer, and no comment outside an answer', async (t) => {
-  const issue = issueOf(10, [
-    { category: 'ambiguous', reason: 'Which colour should the widget turn?', answer: [by('williacj', 'Blue.'), by('stranger', 'Red, says a reader.')], after: [by('williacj', 'Written after the first answer.')] },
-    { category: 'critical', reason: 'The widget overheats.', answer: [by('williacj', 'Cap it at 40 degrees.')] },
-  ]);
-  const world = answeredWorld(t, { issue });
+test('every maker dispatched after the answers, fresh, continuing, after provisioning or retried, is given each answered escalation oldest first, recorded before its dispatch, and no comment outside an answer', async (t) => {
+  await t.test('fresh, then continuing', async (t) => {
+    const world = answeredWorld(t, { issue: TWO_ANSWERED, plan: { engineer: { pr: true } }, beforeAgent: rulingAs('needs revision') });
+
+    await world.start();
+    permitAgain(world);
+    await world.start();
+
+    assert.equal(world.makers().length, 2, 'a fresh maker, then a maker continuing its pull request');
+    assert.match(instructionOf(world, 1), /This is a continuing attempt on its open pull request/);
+    givenBothAnswers(instructionOf(world, 0), 'fresh');
+    givenBothAnswers(instructionOf(world, 1), 'continuing');
+    answersRecordedBefore(world, [1, 2], 'fresh and continuing');
+  });
+  await t.test('after a provisioning step', async (t) => {
+    const world = answeredWorld(t, { issue: TWO_ANSWERED, settings: provisioned() });
+
+    await world.start();
+
+    assert.ok(world.starts.some(({ command }) => command === '/bin/sh'), 'the provisioning step ran before the maker');
+    givenBothAnswers(instructionOf(world), 'after provisioning');
+    answersRecordedBefore(world, [1, 2], 'after provisioning');
+  });
+  await t.test('retried after a maker that never started', async (t) => {
+    const { signVerbWorld } = await import('./process-fixtures.mjs');
+    const world = await signVerbWorld(t, { numbers: [boardCard(10, 'Ready')], settings: minimalConfig() });
+    seedRepositoryAt(join(world.root, 'verb-board.json'), { issues: [TWO_ANSWERED], permissions: PERMISSIONS });
+    const original = world.host.spawn.bind(world.host);
+    const inputs = [];
+    let spawns = 0;
+    world.host.spawn = (command, args, options) => {
+      spawns += 1;
+      if (spawns === 1) throw Object.assign(new Error('controlled provider CLI missing'), { code: 'ENOENT' });
+      const child = original(command, args, options);
+      const model = world.models.at(-1);
+      child.stdin.end = (input) => {
+        inputs.push(String(input));
+        queueMicrotask(() => model.finish(0));
+      };
+      return child;
+    };
+
+    await world.startVerb().catch(() => {});
+
+    assert.equal(spawns, 2, 'the maker that never started, then the retried one');
+    const events = world.events();
+    assert.ok(events.some((event) => event.event === 'attempt.decided' && event.decision === 'again'), 'L2 decided the attempt again');
+    assert.equal(inputs.length, 1, 'the retried maker received its instruction');
+    givenBothAnswers(inputs[0], 'retried');
+    const makers = events.map((event, line) => ({ ...event, line })).filter((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role === 'engineer');
+    assert.equal(makers.length, 2);
+    for (const maker of makers) {
+      const named = events.findIndex((event) => event.event === 'escalation.answers' && event.dispatch === maker.dispatch);
+      assert.ok(named !== -1 && named < maker.line, `retried: escalation.answers names maker ${maker.dispatch} before its dispatch`);
+    }
+  });
+});
+
+// proves R-ESCALATE-30
+test('the maker\'s instruction carries an answer comment as the forge holds it when Rigger composes the instruction', async (t) => {
+  const world = answeredWorld(t);
+  pushLine(world);
+  let edited = false;
+  answering(world, async (args, forge) => {
+    const answer = await forge();
+    if (!edited && args.some((arg) => arg.includes('timelineItems('))) {
+      edited = true;
+      const state = JSON.parse(readFileSync(world.statePath, 'utf8'));
+      const comment = state.repository.issues[0].comments.find(({ body }) => body === 'Blue, as the brand guide says.');
+      comment.body = 'Blue, the edited answer.';
+      comment.lastEditedAt = '2026-12-02T00:00:00Z';
+      writeFileSync(world.statePath, JSON.stringify(state));
+    }
+    return answer;
+  });
 
   await world.start();
 
-  const instruction = instructionOf(world);
-  const first = instruction.indexOf('Escalation 1 (ambiguous): Which colour should the widget turn?');
-  const second = instruction.indexOf('Escalation 2 (critical): The widget overheats.');
-  assert.ok(first !== -1 && second > first, `both escalations, oldest first: ${instruction}`);
-  assert.ok(instruction.indexOf('Blue.') > first && instruction.indexOf('Blue.') < second, 'the first answer follows the first escalation');
-  assert.ok(instruction.indexOf('Cap it at 40 degrees.') > second, 'the second answer follows the second escalation');
-  assert.ok(!instruction.includes('Red, says a reader.'), 'a comment by an account without write access is no part of the answer');
-  assert.ok(!instruction.includes('Written after the first answer.'), 'a comment written after the label\'s removal is no part of that answer');
+  assert.equal(edited, true, 'the answer was edited after Rigger first read the timeline');
+  assert.ok(instructionOf(world).includes('Blue, the edited answer.'), `the instruction carries the edited body: ${instructionOf(world)}`);
+  assert.ok(!instructionOf(world).includes('Blue, as the brand guide says.'), 'and not the body the edit replaced');
 });
 
-// proves R-ESCALATE-31, R-ESCALATE-11
-test('an answer made by removing the label alone, and a label a person added and removed with no escalation Rigger raised, are each given as removing the label alone', async (t) => {
+// proves R-ESCALATE-11, R-ESCALATE-31
+test('an answer made by removing the label alone, where Rigger or a person added it, is given as removing the label alone', async (t) => {
   for (const [what, escalation, named] of [
-    ['an escalation answered by the removal alone', { category: 'ambiguous', reason: 'Which colour should the widget turn?' }, 'Escalation 1 (ambiguous): Which colour should the widget turn?'],
-    ['a label a person added and removed', {}, 'Escalation 1: the escalation label was added by hand, with no escalation Rigger raised, so it has no category or reason.'],
+    ['Rigger added the label', { category: 'ambiguous', reason: 'Which colour should the widget turn?' }, 'Escalation 1 (ambiguous): Which colour should the widget turn?'],
+    ['a person added the label, with no escalation Rigger raised', {}, 'Escalation 1: the escalation label was added by hand, with no escalation Rigger raised, so it has no category or reason.'],
   ]) {
     await t.test(what, async (t) => {
       const world = answeredWorld(t, { issue: issueOf(10, [escalation]) });
@@ -226,25 +392,11 @@ test('an answer made by removing the label alone, and a label a person added and
   }
 });
 
-// proves R-ESCALATE-31
-test('before L3 dispatches a maker for an answered card, the record holds escalation.answers naming that dispatch and each answer it carries', async (t) => {
-  const world = answeredWorld(t, { issue: issueOf(10, [ANSWERED, { category: 'critical', reason: 'The widget overheats.' }]) });
-
-  await world.start();
-
-  const events = recorded(world);
-  const dispatched = events.find((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role === 'engineer');
-  const answers = events.filter((event) => event.event === 'escalation.answers' && event.dispatch === dispatched.dispatch);
-  assert.equal(answers.length, 1, JSON.stringify(events));
-  assert.deepEqual(answers[0].answers, [1, 2]);
-  assert.ok(answers[0].line < dispatched.line, 'recorded before L3\'s dispatch');
-});
-
 // proves R-ESCALATE-11
 test('two removals of the escalation label the forge gives the same time are named apart, by their ordinals among the removals', async (t) => {
-  const world = answeredWorld(t, { issue: issueOf(10, [ANSWERED, { category: 'critical', reason: 'The widget overheats.' }]) });
-  const { events } = issueOf(10, [ANSWERED, { category: 'critical', reason: 'The widget overheats.' }]);
-  assert.equal(events.filter(({ kind }) => kind === 'unlabeled').length, 2, 'two removals, which the fake forge gives one time');
+  const issue = issueOf(10, [ANSWERED, { category: 'critical', reason: 'The widget overheats.' }]);
+  assert.equal(issue.events.filter(({ kind }) => kind === 'unlabeled').length, 2, 'two removals, which the fake forge gives one time');
+  const world = answeredWorld(t, { issue });
 
   await world.start();
 
@@ -253,43 +405,63 @@ test('two removals of the escalation label the forge gives the same time are nam
   assert.equal(first.dispatch, null, 'the read that first showed the answers recorded them');
 });
 
-/**
- * A Review card with pull request 101 open at a head the forge holds, its reviewer's marker
- * `current` governing there and `earlier` rulings standing at other heads, its rounds three.
- */
-function reviewWorld(t, { current, earlier = [], events = [], plan = { engineer: { push: true } }, beforeAgent, issue } = {}) {
-  let world;
-  world = answeredWorld(t, { column: 'Review', plan, beforeAgent: (request) => beforeAgent?.(request, world), ...(issue === undefined ? {} : { issue }) });
-  const head = pushLine(world);
-  const comments = [...earlier.map((each, at) => ruling(world, { head: String(at + 1).repeat(40), verdict: 'needs revision', ...each })), ruling(world, { head, ...current })];
-  world.seed({ pullRequests: [{ number: 101, head: world.line, sha: head, base: 'main', diff: '', mergeBase: mainHead(world), comments }] });
-  recordBefore(world, events);
-  return Object.assign(world, { head });
-}
+test('two pulls whose reads of one card\'s timeline overlap record each answer\'s first reading once', async () => {
+  const settings = minimalConfig();
+  const repository = createFakeRepository({ repo: settings.repo, issues: [issueOf(10, [ANSWERED])], permissions: PERMISSIONS });
+  const directory = temporaryDirectory('rigger-answer-overlap-');
+  const sink = openSink({ directory, run: 'r-overlap', now: () => 0 });
+  const record = () => (existsSync(streamPath(directory)) ? readEvents(directory) : []);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let asked = 0;
+  const reads = { ...repository.operations, readIssueTimeline: async (number) => {
+    asked += 1;
+    await held;
+    return repository.operations.readIssueTimeline(number);
+  } };
+  const cards = [{ ...boardCard(10, settings.board.columns.ready), id: 'item-10' }];
+  const decide = (card) => nextAction(card, settings.kinds, undefined, { roles: settings.roles, sink });
+  const pull = () => factsCall({ config: settings, reads, decide, answers: { reads, record, sink } })(cards);
 
-/** The three rounds a card's judges ruled before the answer, each at a head of its own, under dispatch ids the record starts. */
-const SPENT = [{ dispatch: dispatchId(1) }, { dispatch: dispatchId(2) }];
-const STARTED = [dispatchId(1), dispatchId(2), dispatchId(3)].map((dispatch) => ({ layer: 'L1', dispatch, event: 'dispatch.start', command: 'claude', timeout: 1 }));
+  const both = Promise.all([pull(), pull()]);
+  while (asked < 2) await new Promise((done) => setImmediate(done));
+  release();
+  await both;
+
+  const first = record().filter((event) => event.event === 'escalation.answers' && event.dispatch === null);
+  assert.equal(asked, 2, 'both pulls read the timeline');
+  assert.equal(first.length, 1, `one record of the answer's first reading: ${JSON.stringify(first)}`);
+});
 
 // proves R-LOOP-30
-test('an answered Review card whose rounds were all spent before the answer is continued on a needs-revision verdict, and the rounds its judges ruled before a maker exited spend none', async (t) => {
-  const world = reviewWorld(t, {
-    current: { verdict: 'needs revision', dispatch: dispatchId(3) }, earlier: SPENT, events: STARTED,
-    beforeAgent: (request, world) => (/as the maker for card/.test(request.input) ? undefined : ruleAs(world, request, 'needs revision')),
-  });
+test('an answered Review card whose rounds were all spent before the answer is continued, the rounds ruled before its maker exited spend none, and each round after spends one up to the bound', async (t) => {
+  for (const rounds of [3, 1]) {
+    await t.test(`rounds ${rounds}`, async (t) => {
+      const settings = minimalConfig();
+      settings.kinds.change.rounds = rounds;
+      const world = reviewWorld(t, { settings, current: { verdict: 'needs revision', dispatch: dispatchId(3) }, earlier: SPENT, events: STARTED, beforeAgent: rulingAs('needs revision') });
 
-  const first = await world.start();
+      const first = await world.start();
 
-  assert.equal(world.makers().length, 1, first.text);
-  assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, 'nothing was escalated');
-  const ruled = recorded(world).filter((event) => event.event === 'marker.read' && event.verdict === 'needs revision' && event.head !== world.head);
-  assert.ok(ruled.length > 0, `the judges ruled again at the maker's new head: ${first.text}`);
+      assert.equal(world.makers().length, 1, `the spent rounds ruled before the answer leave the card a maker: ${first.text}`);
+      assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, 'nothing was escalated');
+      const maker = recorded(world).find((event) => event.layer === 'L1' && event.event === 'dispatch.end' && event.exit === 0);
+      const judged = recorded(world).filter((event) => event.layer === 'L1' && event.event === 'dispatch.start' && event.line > maker.line);
+      assert.ok(judged.length > 0, 'a judge started after the maker exited');
 
-  // Four rounds stand, three ruled before the maker exited: the one after it spends one of three.
-  const second = await world.start();
+      const second = await world.start();
 
-  assert.equal(world.makers().length, 2, `a second continuing maker, with one round spent: ${second.text}`);
-  assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, 'nothing was escalated');
+      if (rounds === 3) {
+        assert.equal(world.makers().length, 2, `the one round after the maker's exit spends one of three: ${second.text}`);
+        assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, 'nothing was escalated');
+      } else {
+        assert.equal(world.makers().length, 1, `the one round after the maker's exit spends the one round the kind has: ${second.text}`);
+        const card = await cardOf(world);
+        assert.ok(card.labels.includes(ESCALATED), 'the card escalated at the bound');
+        assert.match(card.comments.at(-1), /^Rigger escalates card #10 to the owner \(ambiguous\)\.\n\n1 of 1 rounds spent\./);
+      }
+    });
+  }
 });
 
 // proves R-LOOP-30, R-ESCALATE-34
@@ -315,30 +487,59 @@ test('an answered card\'s ruling under a marker with no dispatch id, or one whos
   }
 });
 
-// proves R-ESCALATE-34, R-ESCALATE-6
-test('an answered card\'s fault that must not merge, ruled before the answer, continues the card given that verdict; one ruled after the continuing maker exited escalates it as critical', async (t) => {
-  const world = reviewWorld(t, {
-    current: { verdict: 'critical', dispatch: dispatchId(3) }, events: STARTED,
-    beforeAgent: (request, world) => (/as the maker for card/.test(request.input) ? undefined : ruleAs(world, request, 'critical')),
-  });
+// proves R-ESCALATE-34
+test('an answered card in review, in coding or in the owner\'s column whose fault that must not merge was ruled before the answer is continued, given that verdict, and escalates nothing', async (t) => {
+  for (const [what, options, role] of [
+    ['review, an agent judge', { column: 'Review', current: { verdict: 'critical', dispatch: dispatchId(3) } }, 'reviewer'],
+    ['coding, an agent judge', { column: 'Coding', current: { verdict: 'critical', dispatch: dispatchId(3) } }, 'reviewer'],
+    ['the owner\'s column, the owner, with no dispatch id', { column: 'Owner', current: { verdict: 'sound', dispatch: dispatchId(3) }, owner: { verdict: 'critical', toSound: 'Make the widget safe.' } }, 'owner'],
+  ]) {
+    await t.test(what, async (t) => {
+      const world = reviewWorld(t, { ...options, events: STARTED });
 
-  const first = await world.start();
+      const answer = await world.start();
 
-  assert.equal(world.makers().length, 1, first.text);
-  assert.ok(instructionOf(world).includes('reviewer: critical'), 'the maker was given the critical verdict');
-  assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, `the critical ruling before the answer escalated nothing: ${first.text}`);
-
-  const answer = await world.start();
-
-  assert.equal(world.makers().length, 1, `no maker after the critical ruling: ${answer.text}`);
-  const held = await cardOf(world);
-  assert.ok(held.labels.includes(ESCALATED), `the critical ruling after the maker's exit escalated the card: ${answer.text}`);
-  assert.match(held.comments.at(-1), /^Rigger escalates card #10 to the owner \(critical\)\./);
-  const escalation = held.comments.filter((body) => body.startsWith('Rigger escalates card #10'));
-  assert.equal(escalation.length, 2, 'the escalation before the answer, and the critical one after it');
+      assert.equal(world.makers().length, 1, `${what}: the maker continued the card: ${answer.text}`);
+      assert.ok(instructionOf(world).includes(`${role}: critical`), `${what}: the maker was given the critical verdict: ${instructionOf(world)}`);
+      const card = await cardOf(world);
+      assert.equal(card.labels.includes(ESCALATED), false, `${what}: nothing was escalated`);
+      assert.equal(card.comments.filter((body) => body.includes('to the owner (critical)')).length, 0, `${what}: no critical escalation comment`);
+    });
+  }
 });
 
-// proves R-WORK-57
+// proves R-ESCALATE-6, R-ESCALATE-34
+test('an answered card\'s fault that must not merge from a judge started after the answer\'s first record escalates it as critical, before or after the continuing maker exits', async (t) => {
+  await t.test('before the maker exits', async (t) => {
+    const world = reviewWorld(t, { current: { verdict: 'critical', dispatch: dispatchId(4) }, events: [
+      { layer: 'L2', event: 'escalation.answers', answers: [1] },
+      { layer: 'L1', dispatch: dispatchId(4), event: 'dispatch.start', command: 'claude', timeout: 1 },
+    ] });
+
+    const answer = await world.start();
+
+    assert.equal(world.makers().length, 0, `no maker: ${answer.text}`);
+    const card = await cardOf(world);
+    assert.ok(card.labels.includes(ESCALATED), 'escalated');
+    assert.match(card.comments.at(-1), /^Rigger escalates card #10 to the owner \(critical\)\./);
+  });
+  await t.test('after the maker exits', async (t) => {
+    const world = reviewWorld(t, { current: { verdict: 'critical', dispatch: dispatchId(3) }, events: STARTED, beforeAgent: rulingAs('critical') });
+
+    const first = await world.start();
+
+    assert.equal(world.makers().length, 1, first.text);
+    assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, `the critical ruling before the answer escalated nothing: ${first.text}`);
+
+    const answer = await world.start();
+
+    assert.equal(world.makers().length, 1, `no maker after the critical ruling: ${answer.text}`);
+    const card = await cardOf(world);
+    assert.ok(card.labels.includes(ESCALATED), `the critical ruling after the maker's exit escalated the card: ${answer.text}`);
+    assert.match(card.comments.at(-1), /^Rigger escalates card #10 to the owner \(critical\)\./);
+  });
+});
+
 test('an answered Review card whose judges are all sound at its head is answered as a sound card at the merge base', async (t) => {
   for (const [what, issue] of [['answered', issueOf(10, [ANSWERED])], ['never escalated', issueOf(10, [])]]) {
     await t.test(what, async (t) => {
@@ -365,15 +566,19 @@ function failingAnswerReads(world, { labels }) {
 /** Whether `world`'s run closed admission for a hold. */
 const held = (world) => world.events().some((event) => event.event === 'admission.close' && event.kind === 'hold');
 
-// proves R-ESCALATE-33
-test('where the owner\'s answer cannot be read, a card that would be refused or whose rounds are spent gets no maker, names the card and the read, escalates nothing, holds nothing, and is read again at a later pull', async (t) => {
-  for (const what of ['would be refused', 'rounds spent']) {
+/** The records of an answer's first reading `world`'s record holds. */
+const firstReadings = (world) => recorded(world).filter((event) => event.event === 'escalation.answers' && event.dispatch === null);
+
+// proves R-ESCALATE-33, R-WORK-55
+test('where the owner\'s answer cannot be read, a card that would be refused, in coding too, or whose rounds are spent gets no maker, names the card and the read, escalates and holds nothing, and is read again at a later pull', async (t) => {
+  for (const what of ['would be refused', 'a plain refusal in coding', 'rounds spent']) {
     await t.test(what, async (t) => {
       let world;
       if (what === 'would be refused') {
         world = answeredWorld(t);
         pushLine(world);
-      } else world = reviewWorld(t, { current: { verdict: 'needs revision', dispatch: dispatchId(3) }, earlier: SPENT, events: STARTED });
+      } else if (what === 'rounds spent') world = reviewWorld(t, { current: { verdict: 'needs revision', dispatch: dispatchId(3) }, earlier: SPENT, events: STARTED });
+      else world = reviewWorld(t, { column: 'Coding', current: { verdict: 'sound', dispatch: dispatchId(3) }, events: STARTED, mergeable: 'MERGEABLE' });
       failingAnswerReads(world, { labels: false });
 
       const answer = await world.start();
@@ -382,11 +587,14 @@ test('where the owner\'s answer cannot be read, a card that would be refused or 
       assert.ok(answer.text.includes(`card #${world.number}`) && answer.text.includes(`issue #${world.number}'s timeline`), `${what}: the card and the read are named: ${answer.text}`);
       assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, `${what}: nothing was escalated`);
       assert.equal(held(world), false, `${what}: no hold`);
+      assert.equal(firstReadings(world).length, 0, `${what}: no answer was read`);
 
       world.readable = true;
       await world.start();
 
-      assert.equal(world.makers().length, 1, `${what}: a later pull read the answer and dispatched the maker`);
+      assert.equal(firstReadings(world).length, 1, `${what}: a later pull read the answer`);
+      if (what === 'a plain refusal in coding') assert.equal(world.makers().length, 0, `${what}: the answered card with one open pull request is still refused`);
+      else assert.equal(world.makers().length, 1, `${what}: a later pull read the answer and dispatched the maker`);
     });
   }
 });
@@ -416,23 +624,152 @@ test('a never-escalated Ready card the forge holds nothing for is dispatched whe
   });
 });
 
-// proves R-WORK-64, R-WORK-55
-test('an answered card a maker has exited for since the answer, whose line of work the forge holds with no open pull request, is refused and escalated as at the merge base', async (t) => {
+// proves R-WORK-55
+test('an answered card in coding with one open pull request that codingAnswer refuses reads the owner\'s answer before that refusal', async (t) => {
+  const world = reviewWorld(t, { column: 'Coding', current: { verdict: 'sound', dispatch: dispatchId(3) }, events: STARTED, mergeable: 'MERGEABLE' });
+
+  const answer = await world.start();
+
+  assert.equal(world.makers().length, 0, answer.text);
+  assert.match(answer.text, /refuse/);
+  assert.deepEqual(firstReadings(world).map(({ answers }) => answers), [[1]], 'the record shows the answer read before the refusal');
+});
+
+// proves R-WORK-58, R-WORK-66
+test('an answered card whose maker continues from the line of work the forge holds is recorded as a continuation, and an exit 0 with no open pull request is answered as for a continuing maker', async (t) => {
+  const world = answeredWorld(t, { plan: { engineer: { push: true } } });
+  const head = pushLine(world);
+
+  const answer = await world.start();
+
+  assert.equal(world.makers().length, 1);
+  assert.equal(world.makers()[0].head, head, 'the maker started from the line as the forge held it');
+  const maker = recorded(world).find((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role === 'engineer');
+  const continued = recorded(world).find((event) => event.event === 'escalation.answers' && event.dispatch === maker.dispatch);
+  assert.equal(continued.from, head, 'the record names the head the attempt continues from');
+  const card = await cardOf(world);
+  assert.equal(card.labels.includes(ESCALATED), false, `not escalated as a maker that started from the beginning: ${answer.text}`);
+  assert.equal(card.column, 'Coding', 'the card stays in coding');
+  assert.doesNotMatch(answer.text, /started its work from the beginning/);
+  const withheld = recorded(world).filter((event) => event.event === 'review.withheld');
+  assert.equal(withheld.length, 1);
+  assert.match(withheld[0].reason, /no open pull request from its line of work rigger-10/);
+});
+
+// proves R-FAIL-8
+test('an answered card whose line of work is deleted, or moves, after Rigger read the branches gets no maker at that pull, and a later pull reads the forge again', async (t) => {
+  await t.test('deleted before the head read', async (t) => {
+    const world = answeredWorld(t);
+    pushLine(world);
+    let deleted = false;
+    answering(world, async (args, forge) => {
+      if (!deleted && args.some((arg) => arg.includes('ref(qualifiedName:'))) {
+        deleted = true;
+        gitIn(world.origin, 'update-ref', '-d', `refs/heads/${world.line}`);
+      }
+      return forge();
+    });
+
+    const answer = await world.start();
+
+    assert.equal(deleted, true);
+    assert.equal(world.makers().length, 0, `no maker at that pull: ${answer.text}`);
+    assert.ok(answer.text.includes('card #10') && answer.text.includes(world.line), answer.text);
+    assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, 'nothing escalated');
+
+    await world.start();
+
+    assert.equal(world.makers().length, 1, 'a later pull, reading the line gone, starts the maker from the beginning');
+    assert.equal(world.makers()[0].head, mainHead(world));
+  });
+  await t.test('moved after the head read', async (t) => {
+    const world = answeredWorld(t);
+    const head = pushLine(world);
+    let moved = false;
+    answering(world, async (args, forge) => {
+      const answer = await forge();
+      if (!moved && args.some((arg) => arg.includes('ref(qualifiedName:'))) {
+        moved = true;
+        pushLine(world, 'Pushed after Rigger read the head.', head);
+      }
+      return answer;
+    });
+
+    await world.start();
+
+    assert.equal(moved, true);
+    assert.equal(world.makers().length, 0, 'no maker at that pull');
+    assert.ok(recorded(world).some((event) => event.event === 'attempt.failed' && event.code === 'LINE_MOVED'), 'L1 found the line moved');
+
+    await world.start();
+
+    assert.equal(world.makers().length, 1, 'a later pull reads the forge again and starts the maker');
+  });
+});
+
+// proves R-WORK-55, R-ESCALATE-12
+test('a Ready card whose branch and merged pull request Rigger read is refused and escalated as at the merge base though its head read would fail', async (t) => {
   const world = answeredWorld(t);
-  pushLine(world);
-  recordBefore(world, [
-    { layer: 'L2', event: 'escalation.answers', answers: [1] },
-    { layer: 'L2', dispatch: dispatchId(9), event: 'escalation.answers', answers: [1] },
-    { layer: 'L1', dispatch: dispatchId(9), event: 'dispatch.start', command: 'claude', timeout: 1 },
-    { layer: 'L1', dispatch: dispatchId(9), event: 'dispatch.end', exit: 0, ms: 1 },
-  ]);
+  const head = pushLine(world);
+  world.seed({ pullRequests: [{ number: 101, head: world.line, sha: head, base: 'main', diff: '', comments: [], merged: true }] });
+  answering(world, (args, forge) => (args.some((arg) => arg.includes('ref(qualifiedName:')) ? failedRead('gh: HTTP 502 on the head') : forge()));
 
   await world.start();
 
   assert.equal(world.makers().length, 0);
   const card = await cardOf(world);
-  assert.ok(card.labels.includes(ESCALATED));
-  assert.ok(card.comments.at(-1).includes(world.line), card.comments.at(-1));
+  assert.ok(card.labels.includes(ESCALATED), 'escalated');
+  assert.match(card.comments.at(-1), /#101/);
+});
+
+// proves R-WORK-60
+test('a new answer makes the removal that follows a closed pull request a different removal action, where a provisioning step comes first', async () => {
+  const settings = provisioned();
+  const removalFor = async (issue) => {
+    const repository = createFakeRepository({ repo: settings.repo, issues: [issue], permissions: PERMISSIONS,
+      pullRequests: [{ number: 101, head: 'rigger-10', sha: 'c'.repeat(40), closed: true }] });
+    const decide = (card) => nextAction(card, settings.kinds, undefined, { roles: settings.roles, provisioning: settings.provisioning, sink: { emitter: () => ({ emit: () => {} }) } });
+    const card = { ...boardCard(10, settings.board.columns.review), id: 'item-10' };
+    const answer = (await factsCall({ config: settings, reads: repository.operations, decide, answers: { reads: repository.operations, record: () => [] } })([card]))(card);
+    return answer;
+  };
+
+  const first = await removalFor(issueOf(10, [ANSWERED]));
+  const second = await removalFor(issueOf(10, [ANSWERED, { category: 'critical', reason: 'The widget overheats.' }]));
+
+  for (const answer of [first, second]) {
+    assert.equal(answer.action, 'remove', JSON.stringify(answer));
+    assert.ok(answer.following.step !== undefined, 'a provisioning step follows the removal');
+  }
+  assert.notEqual(actionIdentity(first), actionIdentity(second), 'the new answer makes a different removal action');
+});
+
+// proves R-WORK-64, R-WORK-55
+test('as at the merge base: an answered card a maker exited for since the answer, with its line held and no open pull request, is refused; a never-escalated Ready card with its line held is escalated; an answered Ready card with one open pull request is refused', async (t) => {
+  const exited = [
+    { layer: 'L2', event: 'escalation.answers', answers: [1] },
+    { layer: 'L2', dispatch: dispatchId(9), event: 'escalation.answers', answers: [1] },
+    { layer: 'L1', dispatch: dispatchId(9), event: 'dispatch.start', command: 'claude', timeout: 1 },
+    { layer: 'L1', dispatch: dispatchId(9), event: 'dispatch.end', exit: 0, ms: 1 },
+  ];
+  for (const [what, issue, arrange, events] of [
+    ['answered, a maker exited since', issueOf(10, [ANSWERED]), (world) => { pushLine(world); }, exited],
+    ['never escalated, its line held', issueOf(10, []), (world) => { pushLine(world); }, []],
+    ['answered, one open pull request', issueOf(10, [ANSWERED]), (world) => ({ pullRequests: [{ number: 101, head: world.line, sha: pushLine(world), base: 'main', diff: '', comments: [] }] }), []],
+  ]) {
+    await t.test(what, async (t) => {
+      const world = answeredWorld(t, { issue });
+      world.seed(arrange(world) ?? {});
+      recordBefore(world, events);
+
+      await world.start();
+
+      assert.equal(world.makers().length, 0, what);
+      const card = await cardOf(world);
+      assert.ok(card.labels.includes(ESCALATED), what);
+      assert.ok(card.comments.at(-1).includes(world.line), `${what}: ${card.comments.at(-1)}`);
+    });
+  }
 });
 
 // proves R-WORK-64
@@ -450,26 +787,6 @@ test('an answered card whose only maker since the answer never started, its end 
 
   assert.equal(world.makers().length, 1);
   assert.equal((await cardOf(world)).labels.includes(ESCALATED), false);
-});
-
-// proves R-WORK-55
-test('a never-escalated Ready card whose line of work the forge holds is refused and escalated, and an answered Ready card with one open pull request is refused, as at the merge base', async (t) => {
-  for (const [what, issue, arrange, named] of [
-    ['never escalated, its line held', issueOf(10, []), (world) => { pushLine(world); }, 'rigger-10'],
-    ['answered, one open pull request', issueOf(10, [ANSWERED]), (world) => ({ pullRequests: [{ number: 101, head: world.line, sha: pushLine(world), base: 'main', diff: '', comments: [] }] }), 'rigger-10'],
-  ]) {
-    await t.test(what, async (t) => {
-      const world = answeredWorld(t, { issue });
-      world.seed(arrange(world) ?? {});
-
-      await world.start();
-
-      assert.equal(world.makers().length, 0, what);
-      const card = await cardOf(world);
-      assert.ok(card.labels.includes(ESCALATED), what);
-      assert.ok(card.comments.at(-1).includes(named), `${what}: ${card.comments.at(-1)}`);
-    });
-  }
 });
 
 // proves R-ESCALATE-10

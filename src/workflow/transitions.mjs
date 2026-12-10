@@ -311,8 +311,10 @@ export function columnChanges({
         return change(card, card.column === columns.owner ? 'continuedFromOwner' : 'continued');
       }
       if (card.column === columns.coding || next?.action === 'judge') return undefined;
-      // An answered Owner card's maker starts work from Owner (`R-WORK-57`).
+      // An answered Owner card's maker starts work from Owner, and a Review card's maker continuing
+      // its line of work continues the card (`R-WORK-57`).
       if (card.column === columns.owner) return change(card, 'continuedFromOwner');
+      if (next?.from !== undefined && card.column === columns.review) return change(card, 'continued');
       return change(card, card.column === columns.review ? 'redone' : 'claimed');
     },
 

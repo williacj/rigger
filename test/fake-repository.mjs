@@ -145,6 +145,9 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
   const current = (candidate) => {
     if (candidate === undefined) return null;
     // GitHub keeps a pull request closed without merging at the head it was closed at, whatever its branch holds since.
+    // Measured with gh 2.105.0 on 2026-12-10: `gh api graphql -f query='query { repository(owner: "williacj", name: "rigger")
+    // { pullRequest(number: 877) { state headRefName headRefOid headRef { target { oid } } } } }'` answered state CLOSED,
+    // headRefOid 01e331e02681671e3030e7461885330c78d5c60d, and its branch rigger-813 at 54b26bc7e0d6a3ed8a64405a06f178a17e8d52da.
     if (candidate.closed) return candidate;
     if (origin !== undefined && !candidate.merged) candidate.sha = headIn(origin, candidate.head) ?? candidate.sha;
     return candidate;

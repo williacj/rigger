@@ -221,12 +221,13 @@ export function answersInstruction(escalations) {
 
 /**
  * Records L2's `escalation.answers` under card `number` through `sink`, naming `answers`, the
- * ordinals it carries, and `dispatch`, the maker's dispatch id, or null for an answer L2 first read.
- * A sink that refuses it has L2 answer no action, naming the card and the refusal.
+ * ordinals it carries, and `dispatch`, the maker's dispatch id, or null for an answer L2 first read,
+ * and `from`, the head of the line of work a maker continues from, where it continues one. A sink
+ * that refuses it has L2 answer no action, naming the card and the refusal.
  */
-export function recordAnswers(sink, number, answers, dispatch = null) {
+export function recordAnswers(sink, number, answers, dispatch = null, from = undefined) {
   try {
-    sink.emitter({ layer: 'L2', card: number, dispatch }).emit('escalation.answers', { answers });
+    sink.emitter({ layer: 'L2', card: number, dispatch }).emit('escalation.answers', { answers, ...(from === undefined ? {} : { from }) });
   } catch (refusal) {
     throw Object.assign(new Error(`card #${number}'s answered escalations were read, and the event sink refused to record them, so L2 answers no action: ${refusal.message}`, { cause: refusal }), { halt: true });
   }

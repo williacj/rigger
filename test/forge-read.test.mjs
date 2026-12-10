@@ -2151,3 +2151,30 @@ test('the branch-head read, run over the fake gh, answers the commit the forge h
   assert.equal(await reads.readBranchHead('rigger-12'), pushed);
   assert.equal(await reads.readBranchHead('rigger-13'), null);
 });
+
+test('the label-change read answers a change on a later page of the issue\'s events, and a later page that fails fails the whole read', async () => {
+  const filler = Array.from({ length: 60 }, (_, at) => [
+    { kind: 'labeled', label: `area:${at}`, actor: 'williacj', after: 0 },
+    { kind: 'unlabeled', label: `area:${at}`, actor: 'williacj', after: 0 },
+  ]).flat();
+  const statePath = fakeGhState({ issues: [{ number: 12, labels: [], comments: [], events: [...filler,
+    { kind: 'labeled', label: 'rigger:escalated', actor: 'rigger-bot', after: 0 },
+    { kind: 'unlabeled', label: 'rigger:escalated', actor: 'williacj', after: 0 },
+  ] }] });
+  const pages = [];
+  const send = (command, args) => {
+    pages.push(new URLSearchParams(args[1].split('?')[1]).get('page'));
+    return answerFakeGh(statePath, args);
+  };
+
+  const changes = await repositoryReads(BOARD, { send }).readIssueLabelChanges(12);
+
+  assert.equal(changes.length, 122, 'every change across the pages');
+  assert.deepEqual(changes.slice(-2).map(({ kind, label }) => ({ kind, label })), [
+    { kind: 'labeled', label: 'rigger:escalated' }, { kind: 'unlabeled', label: 'rigger:escalated' },
+  ], 'the escalation label\'s changes, on the second page, in the forge\'s order');
+  assert.deepEqual(pages, ['1', '2']);
+
+  const failing = (command, args) => (args[1].endsWith('page=2') ? { status: 1, stdout: '', stderr: 'gh: HTTP 502\n' } : answerFakeGh(statePath, args));
+  await assert.rejects(repositoryReads(BOARD, { send: failing }).readIssueLabelChanges(12), /issue #12's label changes.*HTTP 502/s);
+});

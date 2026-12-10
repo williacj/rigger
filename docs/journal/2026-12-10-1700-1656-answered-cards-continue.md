@@ -30,6 +30,22 @@ What the test doubles needed, each added rather than changed:
 An answered Owner card's maker moves the card from Owner to coding under the cause
 `continuedFromOwner`, the one cause that move already has.
 
-Left for other cards: `R-ESCALATE-32` and `R-LOOP-33`, as the card says. The owner's own critical
-marker in the owner's column still escalates whatever its order against an answer: the card's
-items name agent judges' markers only.
+Round 1's judges found that L3 asked the bare next action, not the facts call's, within an
+attempt and after a maker, so a continuing, provisioned or retried maker lost its answers and its
+exit never joined the answer. L3 now keeps each claim's facts-call answer and asks it on every
+path. The same round moved four other rules into place:
+
+- The owner's marker, which carries no dispatch id, is ordered before an answer as an agent's is.
+- A Coding card's plain refusal for its held line reads the answer first.
+- The line's head is read only where it can change the action, and a head gone since the branch
+  read waits for a later pull.
+- A maker resumed from the line is settled as a continuing one.
+
+The first reading of an answer is recorded after the record is read again in the same turn, so
+overlapping pulls write it once. The timeline is read again after the head, so a maker's
+instruction carries the answer as the forge holds it then.
+
+The closed-head behaviour of the fake repository is now tied to a capture: pull request #877 of
+this repository, closed, still answers the head it was closed at while its branch has moved.
+
+Left for other cards: `R-ESCALATE-32` and `R-LOOP-33`, as the card says.
