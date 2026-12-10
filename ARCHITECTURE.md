@@ -1412,18 +1412,23 @@ would otherwise be one of these:
 - a maker's dispatch;
 - a refusal under `R-WORK-55`;
 - a loop-raised escalation because the card's rounds are spent;
-- a loop-raised escalation for a verdict that the work has a fault that must not merge.
+- a loop-raised escalation for a verdict that the work has a fault that must not merge;
+- a dispatch of the card's judges.
 
-L2 makes it for no other action, so a card's judges, its moves and its merge cost no read.
+L2 makes it for no other action, so a card's moves and its merge cost no read. Where the read
+before a dispatch of the judges fails, L2 dispatches them anyway, and their rulings come before any
+answer that read would have shown.
 
 L2 names each answer by its ordinal among the removals of the escalation label from the issue, in
 the order the timeline read answers them. That order is the forge's, and no time sets it, so two
 removals the forge gives the same time stay apart.
 
-A maker's instruction holds the card's answered escalations (`R-ESCALATE-31`), and L1 delivers it
-unread. So L2 itself records `escalation.answers` under the card before L3 dispatches the maker. It
-names the maker's dispatch id and each answer's ordinal. L3 hands L2 the card's events unread, and
-L2 reads two facts from them, ordering events by their lines in the event record:
+L2 records `escalation.answers` under the card when a read first shows an answer, the escalation
+label's removal, whatever its next action. That event names the answer's ordinal. A maker's
+instruction holds the card's answered escalations (`R-ESCALATE-31`), and L1 delivers it unread. So
+L2 also records `escalation.answers` before L3 dispatches a maker, naming the maker's dispatch id
+and each answer's ordinal. L3 hands L2 the card's events unread, and L2 reads three facts from
+them, ordering events by their lines in the event record:
 
 - **A maker's exit since an answer.** A maker has exited since an answer where an
   `escalation.answers` names that answer, and L1's `dispatch.end` for the same dispatch id carries
@@ -1434,7 +1439,9 @@ L2 reads two facts from them, ordering events by their lines in the event record
   L1's `dispatch.start` for that id. A ruling comes after an answer only where that start follows
   the first `escalation.answers` naming the answer. A marker carrying no dispatch id, or one whose
   id has no `dispatch.start` in the record, comes before the answer. A critical ruling takes its
-  order the same way, so `R-ESCALATE-34` reaches it only where it comes before the answer.
+  order the same way, so `R-ESCALATE-34` reaches it only where it comes before the answer. A judge
+  started after L2 first recorded the answer, with no maker between, rules after the answer, and
+  its critical ruling keeps its ordinary effect.
 - **A round's order against that exit.** `R-LOOP-30` counts a round only where the `dispatch.start`
   of each ruling in it, joined as above, follows the `dispatch.end` of that exit. When L2 first read
   a marker plays no part.
@@ -2139,9 +2146,9 @@ L1's directory-removal operation in `src/execution/workspace.mjs`, and it runs i
    starts, L1 lists every path in the directory, at any depth, outside `main` and `head`. It
    records each path's device and inode, and the directory's own real path, device and inode.
 2. **The leftovers.** Once L0 has settled the dispatch, L1 lists the directory again the same way.
-   A leftover is a path the first listing did not hold, or held with another device and inode. A
-   leftover nested inside a directory the first listing held is still a leftover. L1 reads nothing
-   inside `main` or `head`, and removes nothing there.
+   A leftover is a path the first listing did not hold, or held with another device or another
+   inode. A leftover nested inside a directory the first listing held is still a leftover. L1 reads
+   nothing inside `main` or `head`, and removes nothing there.
 3. **The removal.** L1 removes each leftover without following a symbolic link, with these
    exceptions:
    - L1 removes no git checkout and no worktree it did not create through L0's workspace adapter.
