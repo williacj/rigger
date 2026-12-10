@@ -7,7 +7,7 @@
 import { FIXED_LABELS, OWNER, judgeRole, roleTimeout, sameLabel, stepTimeout, workRequires, worktreeTopic } from '../config/validate.mjs';
 import { BRANCH_ELSEWHERE, BRANCH_REFUSED, FETCH_FAILED, LINE_DELETED, LINE_MOVED, ROOT_NOT_ABSOLUTE, SCRATCH_REFUSED, WORKSPACE_NOT_MADE, WORKSPACE_REFUSED, topicFor } from '../execution/workspace.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
-import { answersInstruction, escalationDestination, escalationInstruction } from './escalation.mjs';
+import { ANSWERS_SLOT, escalationDestination, escalationInstruction } from './escalation.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { reviewAnswer, settledJudge } from './judges.mjs';
 import { evidenceDigest } from './marker.mjs';
@@ -116,7 +116,7 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
     // An answered card's dispatch names the answers it carries, so a new answer makes a new action
     // (`R-WORK-60`), and the head its maker continues from where L2's facts call read one (`R-WORK-66`).
     const ordinary = given.action === 'dispatch' && card.answered?.escalations !== undefined
-      ? { ...given, answered: card.answered.escalations.map(({ ordinal }) => ordinal), ...(card.answered.from === undefined ? {} : { from: card.answered.from }) } : given;
+      ? { ...given, answered: card.answered.escalations.map(({ ordinal }) => ordinal), ...(card.answered.head === undefined ? {} : { head: card.answered.head }), ...(card.answered.from === undefined ? {} : { from: card.answered.from }) } : given;
     const facts = card.forge;
     const following = forgeRefusal && escalation === undefined
       ? routed({ action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: ordinary.reason, line: facts.line })
@@ -422,7 +422,8 @@ export function panelOf(card, kind, roles = {}) {
  * instruction is Rigger's contract with every maker, so no role prompt spends words on it (the M4
  * decomposition's §2.5, on #467). It says Rigger dispatched
  * the session, which a role prompt can condition on. A maker that cannot meet an item receives
- * the escalation note instruction.
+ * the escalation note instruction. An answered card's instruction holds `ANSWERS_SLOT`, which L2
+ * fills from the timeline read it makes where L3 composes the maker's dispatch (`R-ESCALATE-31`).
  *
  * Handed `continuing`, L2's continuing-attempt answer, the instruction names the open pull request
  * and the head L2 read, and asks for commits pushed to the line of work rather than a pull request
@@ -443,7 +444,7 @@ function makerAnswer(card, name, role, tier, line, continuing) {
     `Never switch this workspace off \`${line}\`, never detach \`HEAD\`, and never add a worktree inside this workspace.`,
     ...starting(card, line, continuing),
     escalationInstruction(card),
-    ...(card.answered === undefined ? [] : answersInstruction(card.answered.escalations)),
+    ...(card.answered === undefined ? [] : [ANSWERS_SLOT]),
     '',
     '',
   ].join('\n');
@@ -451,8 +452,7 @@ function makerAnswer(card, name, role, tier, line, continuing) {
     `Card #${card.number}: ${card.title}`, '', 'Acceptance:', ...acceptanceItems(card.body).map((item) => `- ${item}`), '',
     ...(continuing === undefined ? [] : [...rulings(continuing), '']),
   ].join('\n');
-  const answers = card.answered === undefined ? {} : { answers: card.answered.escalations.map(({ ordinal }) => ordinal) };
-  return { role: name, agent, provider, tier, timeout: roleTimeout(role), instruction, evidence, digest: evidenceDigest(evidence), ...answers };
+  return { role: name, agent, provider, tier, timeout: roleTimeout(role), instruction, evidence, digest: evidenceDigest(evidence) };
 }
 
 /**

@@ -177,3 +177,25 @@ export function permitAgain(world) {
   state.repository.permissions = PERMISSIONS;
   writeFileSync(world.statePath, JSON.stringify(state));
 }
+
+/** Adds `escalation`, as `issueOf` takes one, to the end of `world`'s card's issue as its fake forge holds it now: an escalation answered since Rigger last read the issue. */
+export function answerLater(world, escalation) {
+  const state = JSON.parse(readFileSync(world.statePath, 'utf8'));
+  const issue = state.repository.issues.find(({ number }) => number === world.number);
+  const { comments, events } = issueOf(world.number, [escalation]);
+  const before = issue.comments.length;
+  issue.comments.push(...comments);
+  issue.events.push(...events.map((event) => ({ ...event, after: event.after + before })));
+  writeFileSync(world.statePath, JSON.stringify(state));
+}
+
+/** Edits the answer comment of `world`'s card whose body is `body` to `edited`, as the fake forge holds it now. */
+export function editAnswer(world, body, edited) {
+  const state = JSON.parse(readFileSync(world.statePath, 'utf8'));
+  const comment = state.repository.issues.find(({ number }) => number === world.number).comments.find((each) => each.body === body);
+  Object.assign(comment, { body: edited, lastEditedAt: '2026-12-02T00:00:00Z' });
+  writeFileSync(world.statePath, JSON.stringify(state));
+}
+
+/** Whether `args`, a `gh` request, is the claim's move of a card into another column. */
+export const moving = (args) => args.some((arg) => String(arg).includes('updateProjectV2ItemFieldValue'));

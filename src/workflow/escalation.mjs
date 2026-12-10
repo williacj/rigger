@@ -206,8 +206,28 @@ export const ruledAfterAnswer = (answered, dispatch) => Object.hasOwn(answered.s
 /** Whether a ruling under `dispatch` counts toward `R-LOOP-9` once the owner answered (`R-LOOP-30`): its start follows a maker's exit since the answer. */
 export const ruledAfterExit = (answered, dispatch) => answered.exitAt !== undefined && Object.hasOwn(answered.starts, dispatch ?? '') && answered.starts[dispatch] > answered.exitAt;
 
+/** The line of a maker's instruction L2 fills with the owner's answers where L3 composes it (`answeredInstruction`). */
+export const ANSWERS_SLOT = '<the owner\'s answers to this card\'s escalations>';
+
+/** `maker`, a maker answer, with its answers slot filled with `escalations`, as `answersInstruction` gives them. */
+export const answeredInstruction = (maker, escalations) => ({ ...maker, instruction: maker.instruction.replace(ANSWERS_SLOT, answersInstruction(escalations).join('\n')) });
+
+/**
+ * Card `number`'s answered escalations in `timeline`, its issue's timeline as a read answered it.
+ * Where it first shows an answer, it records through `sink` an `escalation.answers` naming each
+ * answer `record`, the event record's reader, names in no record yet, reading the record in the
+ * same turn as the write, so overlapping reads record it once.
+ */
+export function readAnswers(timeline, number, record, sink) {
+  const escalations = answeredEscalations(timeline);
+  const named = escalations.length === 0 ? [] : answerFacts(escalations, record(), number).named;
+  const unnamed = escalations.map(({ ordinal }) => ordinal).filter((ordinal) => !named.includes(ordinal));
+  if (unnamed.length > 0) recordAnswers(sink, number, unnamed);
+  return escalations;
+}
+
 /** The lines of a maker's instruction giving it each escalation the owner answered, oldest first (`R-ESCALATE-31`). */
-export function answersInstruction(escalations) {
+function answersInstruction(escalations) {
   return [
     'The owner has answered escalations of this card. Each follows, oldest first, with what the owner answered; act on every answer.',
     ...escalations.flatMap(({ ordinal, category, reason, comments }) => [

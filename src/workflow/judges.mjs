@@ -456,7 +456,8 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   if (card.answered !== undefined) agents.forEach((role, at) => {
     if (states[at] === 'critical' && !ruledAfterAnswer(card.answered, governing.get(role).marker.dispatch)) states[at] = 'revision';
   });
-  if (card.forge.stage === 'coding') return codingAnswer(card, pull, states, agents.map((role) => governing.get(role)), items);
+  // An answered card's fault that must not merge ruled after the answer escalates in every column (`R-ESCALATE-6`).
+  if (card.forge.stage === 'coding' && !(card.answered !== undefined && states.includes('critical'))) return codingAnswer(card, pull, states, agents.map((role) => governing.get(role)), items);
   if (states.includes('critical')) return {
     action: 'escalate', category: 'critical', raiser: 'loop', pull: pull.number, head: pull.head,
     reason: agents.filter((role, at) => states[at] === 'critical')

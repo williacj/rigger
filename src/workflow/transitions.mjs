@@ -10,6 +10,7 @@ import { repositoryWriteSide } from '../substrate/forge/repository-write.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { escalationDestination, makerEscalation, makerNote, routingComment, escalationRoleInstruction } from './escalation.mjs';
+import { answeredInstruction, readAnswers, recordAnswers } from './escalation.mjs';
 import { acceptanceItems } from './form-check.mjs';
 import { acceptanceDigest } from './marker.mjs';
 import { pullRequestsFrom } from './facts.mjs';
@@ -72,7 +73,9 @@ export const REVIEW_WITHHELD = 'REVIEW_WITHHELD';
  * that card and optional dispatch, defaulting to the injected `reads` or the repository read side.
  * Maker settlement and refused-merge reads use it. `roleReads(card, dispatch)` supplies the
  * contextual reader for a completed escalation role. `board` is the read side's board reads, by
- * which L2's notice finds where the status issue stands on the board.
+ * which L2's notice finds where the status issue stands on the board. `answers`, where the verb
+ * hands it, reads the event record, by which L2 records an owner's answer it first reads in the
+ * reads it makes after a maker and where L3 composes a maker (`composed`).
  */
 export function columnChanges({
   config, sink, send, items = itemWriteSide({ repo: config.repo, project: config.board.project }, { send }),
@@ -81,6 +84,7 @@ export function columnChanges({
   reads,
   cardReads = (card, dispatch) => reads ?? repositoryReads({ ...config.board, repo: config.repo }, { send, emitter: sink.emitter({ layer: 'L0', card, dispatch }) }),
   board = readSide({ ...config.board, repo: config.repo }, { send, emitter: sink.emitter({ layer: 'L0' }) }),
+  answers,
 }) {
   const { columns } = config.board;
   const topic = worktreeTopic(config);
@@ -549,7 +553,29 @@ export function columnChanges({
         });
       }
       placed(await change(card, 'returned', observed, { dispatch }));
+      // L2 reads the owner's answers before the judges the card is now owed are dispatched; a read
+      // that fails leaves them dispatched, ruling before any answer it would have shown.
+      if (answers !== undefined) await Promise.allSettled([reading.readIssueTimeline(card.number).then((timeline) => readAnswers(timeline, card.number, answers, sink))]);
       return facts;
+    },
+
+    /**
+     * L3 hands over `maker`, L2's maker answer for `card` holding the answers slot, and `dispatch`,
+     * the id L3 allocated for it, just before L3 dispatches it. Where L2's facts read a head of the
+     * card's line of work, `card.head`, L2 reads it again, and starts no maker where it moved or is
+     * gone (`R-FAIL-8`). L2 then makes the composition read, the card's issue timeline, fills the
+     * slot with each answered escalation that read holds, and records `escalation.answers` naming
+     * the dispatch, those answers and `card.from`, the head the maker continues from (`R-ESCALATE-31`).
+     * A read that fails rejects naming the card and the read, and no maker is dispatched.
+     */
+    composed: async (card, maker, dispatch) => {
+      const reading = cardReads(card.number, dispatch);
+      const line = topicFor(topic, card.number);
+      const head = card.head === undefined ? card.head : await reading.readBranchHead(line);
+      if (head !== card.head) throw new Error(`card #${card.number}'s line of work ${line} ${head === null ? 'is gone' : `moved to ${head}`} since L2 read it at ${card.head}, so no maker is dispatched for it until a later pull reads the forge again`);
+      const escalations = readAnswers(await reading.readIssueTimeline(card.number), card.number, answers ?? (() => []), sink);
+      recordAnswers(sink, card.number, escalations.map(({ ordinal }) => ordinal), dispatch, card.from);
+      return answeredInstruction(maker, escalations);
     },
   };
 }

@@ -48,4 +48,17 @@ instruction carries the answer as the forge holds it then.
 The closed-head behaviour of the fake repository is now tied to a capture: pull request #877 of
 this repository, closed, still answers the head it was closed at while its branch has moved.
 
+Round 2's judges found the same three classes again, and PV-K47 narrowed each to one defined
+point. A maker's answers now come from one composition read: L2 reads the issue's timeline where
+L3 composes that maker, fills the instruction's answers slot from that read, and records its
+`escalation.answers` from the same read. The re-read after the head read is gone. A critical
+ruling started after the answer escalates in Coding too. L2 reads the line's head again where L3
+composes the maker, and a head that moved or is gone since the facts read starts nothing that
+pull. L2 also reads the answers after a maker settles, before the judges it is then owed.
+
+L2's production lines exceed its budget row: measured with `countProductionLines` from
+`scripts/package-budget.mjs` over `src/workflow/` less `gate.mjs`, the merge base `8d23466e`
+holds 1,586 and this card's working tree 1,755, against 1,600. The row leaves 14 lines over the
+base, too few for this feature, and moving a row is a ratified `ARCHITECTURE.md` change.
+
 Left for other cards: `R-ESCALATE-32` and `R-LOOP-33`, as the card says.

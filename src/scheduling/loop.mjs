@@ -17,7 +17,7 @@ import { stepDispatch } from '../execution/step.mjs';
 import { EVENT_REFUSED, NOT_STARTED, whenElapsed } from '../substrate/process.mjs';
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { actionIdentity, makerAction } from '../workflow/next-action.mjs';
-import { dispatchedEscalation, recordAnswers } from '../workflow/escalation.mjs';
+import { ANSWERS_SLOT, dispatchedEscalation } from '../workflow/escalation.mjs';
 import { causeOf } from '../workflow/status-issue.mjs';
 import { admission, admissionPath, admissions } from './admission.mjs';
 import { lane } from './lane.mjs';
@@ -899,7 +899,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   const attempt = async (card, next, kept, remember, placed, scope) => {
     // An answered card's maker continues from the head of its line of work L2 names (`R-WORK-66`),
     // and is settled as an attempt that continues the card's work (`R-WORK-58`).
-    if (next.from !== undefined) card = { ...card, from: next.from };
+    if (next.head !== undefined) card = { ...card, head: next.head, ...(next.from === undefined ? {} : { from: next.from }) };
     const resuming = next.action === 'continue' || card.from !== undefined;
     const continuing = next.action === 'continue' ? next : undefined;
     const failures = [];
@@ -953,15 +953,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         throw new Error(`card #${card.number}'s attempt stopped, as L2 answered: ${JSON.stringify(answer)}`);
       }
       let dispatch;
-      // L2 records the answers a maker is given under its dispatch id before L3 dispatches it.
+      // L2 composes an answered card's maker from the timeline read it makes now, and records the
+      // answers it gives under the maker's dispatch id before L3 dispatches it (`R-ESCALATE-31`).
       const makerId = `d-${randomUUID()}`;
-      if (answer.maker.answers !== undefined) {
-        try {
-          recordAnswers(sink, card.number, answer.maker.answers, makerId, card.from);
-        } catch (refusal) {
-          throw refusedStart(`card #${card.number}'s maker was not started, because the event sink refused to record the answers it is given`, refusal);
-        }
-      }
+      if (answer.maker.instruction?.includes(ANSWERS_SLOT)) answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId) };
       const outcome = await dispatchRole(card, answer.maker, { cwd: path, directory: path, reach: [], scratch, repository, maker: true }, { attempt: number }, (given, id) => {
         dispatch = id;
         return dispatchedEscalation(given, id);
@@ -1339,6 +1334,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (aside) setAsides?.add(card.number);
     failure = released(release, claim, failure);
     holds.delete(card.number);
+    asking.delete(card.number);
     if (claimed) await freed();
     return { reached, failure };
   };

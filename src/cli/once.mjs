@@ -242,7 +242,7 @@ async function claiming(verb, limit, opened, {
   const board = readSide(forge, { send, emitter: sink.emitter({ layer: 'L0' }) });
   const cardReads = (card, dispatch) => repositoryReads(forge, { send, emitter: sink.emitter({ layer: 'L0', card, dispatch }) });
   const reads = cardReads();
-  const l2 = columnChanges({ config, sink, send, cardReads });
+  const l2 = columnChanges({ config, sink, send, cardReads, answers: () => readRecord() });
   // L3 answers, as `trigger` says, a card whose maker ran, with its maker's outcome, L2's settle
   // and the judges L2 then named; a card pulled for its judges alone, with those judges; and,
   // where any card failed, a failure carrying both kinds of card as `reached`, a card one of whose

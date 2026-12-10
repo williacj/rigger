@@ -4,7 +4,7 @@
 
 import { worktreeTopic } from '../config/validate.mjs';
 import { topicFor } from '../execution/workspace.mjs';
-import { answerFacts, answeredEscalations, everLabelled, recordAnswers } from './escalation.mjs';
+import { answerFacts, everLabelled, readAnswers } from './escalation.mjs';
 import { LINE_HELD, escalationStatus, makerAction, nextAction } from './next-action.mjs';
 
 /**
@@ -142,16 +142,14 @@ const why = (outcome) => outcome.reason?.message ?? String(outcome.reason);
  * L2's read of the owner's answers to `card`'s escalations through `answers.reads`, the read
  * side's, and what the event record `answers.record` reads holds of them, as `answerFacts` answers
  * it; nothing for a card no answer has been read for. On the first read showing an answer, it
- * records through `answers.sink` an `escalation.answers` naming each answer no record yet names,
- * reading the record again just before, in the same turn as the write, so two pulls whose reads
- * overlap record it once.
+ * records it as `readAnswers` says.
  *
  * Where the card's line of work binds a maker under `R-WORK-57`, and the forge holds neither an
  * open nor a merged pull request from it, it reads the head the forge holds that line at
  * (`R-WORK-66`): as `from`, which the maker continues from, where no pull request from it closed
  * without merging holds that head, and otherwise as `replaces`, the earlier line the maker's work,
- * started from the beginning, replaces. It then reads the timeline again, so the answers a maker
- * is given are the forge's as its instruction is composed. A head the forge no longer holds,
+ * started from the beginning, replaces, beside it as `head`, which L2 compares the line's head
+ * with where L3 composes the maker (`composed` in `transitions.mjs`). A head the forge no longer holds,
  * though L2 read the branch, is a line deleted after Rigger read it, which waits for a later pull
  * (`R-FAIL-8`).
  *
@@ -170,24 +168,13 @@ async function answerOf(card, { reads, record, sink }, reading) {
     const fallback = changes.status === 'fulfilled' ? 'and its label changes show the escalation label added or removed' : `and the read of its label changes failed too: ${why(changes)}`;
     return waits(`the read of issue #${card.number}'s timeline failed: ${why(timeline)}; ${fallback}`);
   }
-  /** Records each of `escalations` no record names yet, reading the record in the same turn as the write, and answers its facts. */
-  const read = (escalations) => {
-    const unnamed = escalations.map(({ ordinal }) => ordinal).filter((ordinal) => !answerFacts(escalations, record(), card.number).named.includes(ordinal));
-    if (unnamed.length > 0) recordAnswers(sink, card.number, unnamed);
-    return answerFacts(escalations, record(), card.number);
-  };
-  let escalations = answeredEscalations(timeline.value);
+  const escalations = readAnswers(timeline.value, card.number, record, sink);
   if (escalations.length === 0) return undefined;
-  const facts = read(escalations);
+  const facts = answerFacts(escalations, record(), card.number);
   const { branch, line, open, merged, closed } = card.forge;
   if (!facts.binds || !branch || open.length > 0 || merged.length > 0 || reading === 'judge') return facts;
   const [head] = await Promise.allSettled([reads.readBranchHead(line)]);
   if (head.status === 'rejected') return { failed: `the read of card #${card.number}'s line of work ${line} failed, so no maker is dispatched for it until a later pull reads it: ${why(head)}` };
   if (head.value === null) return { failed: `card #${card.number}'s line of work ${line} was deleted after L2 read the branches, so no maker is dispatched for it until a later pull reads the forge again` };
-  const [again] = await Promise.allSettled([reads.readIssueTimeline(card.number)]);
-  if (again.status === 'rejected') return waits(`the read of issue #${card.number}'s timeline failed: ${why(again)}`);
-  escalations = answeredEscalations(again.value);
-  if (escalations.length === 0) return undefined;
-  const current = read(escalations);
-  return closed.some((pull) => pull.head === head.value) ? { ...current, replaces: head.value } : { ...current, from: head.value };
+  return { ...facts, head: head.value, ...(closed.some((pull) => pull.head === head.value) ? { replaces: head.value } : { from: head.value }) };
 }
