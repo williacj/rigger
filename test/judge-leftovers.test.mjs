@@ -109,7 +109,7 @@ const listed = (repository, path) => worktreeList(repository).split('\n').includ
 const named = (here, id, path) => (here.end(id)?.judgeLeft ?? []).find((each) => each.path === path);
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: a judge's dispatch has its leftovers removed before L1 records its end, which names what stays with its card and role
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a path the listing did not hold, at any depth, and one the listing held at another inode
 // proves R-WORK-67
 test('a directory evidence holding one file and a single file beside it, which a judge\'s dispatch writes in its judge\'s directory, are gone when L1 records the dispatch\'s end, and after it', async (t) => {
   const here = world(t);
@@ -506,7 +506,7 @@ test('two judges of one card dispatched together each have only their own leftov
 });
 
 // Host reason: wiring; L3 dispatches a spawned stand-in judge through L1's real host in a real judge's directory.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: a judge's dispatch has its leftovers removed before L1 records its end, which names what stays with its card and role
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a path the listing did not hold, at any depth, and one the listing held at another inode
 // proves R-WORK-67
 test('L3 hands L2 a judge\'s outcome only after L1 recorded the dispatch\'s end with the evidence it left gone, as the event record\'s order shows', async (t) => {
   let evidence;
