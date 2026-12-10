@@ -209,7 +209,7 @@ export async function evaluateCiPolicy(operation, facts, extra = {}, major = ciN
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts). Context and property
  * names match ignoring case, as the runner's dictionary lookup does
  * (https://github.com/actions/runner/blob/main/src/Sdk/DTPipelines/Pipelines/ContextData/DictionaryContextData.cs). It reads literals,
- * property paths, `!`, `==`, `!=`, `&&`, `||` and grouping, and refuses anything else by name.
+ * property paths, `!`, `==`, `!=`, `&&`, `||`, grouping and `toJSON`, and refuses anything else by name.
  */
 export function githubExpression(text, contexts) {
   const body = /^\$\{\{([\s\S]*)\}\}$/.exec(text.trim());
@@ -260,7 +260,15 @@ export function githubExpression(text, contexts) {
     if (token?.kind === 'op' && token.op === '(') { next += 1; const value = or(); take(')'); return value; }
     if (token?.kind === 'name') {
       next += 1;
-      if (peek('(')) throw new Error(`expression function this evaluator does not read: ${token.name}`);
+      if (peek('(')) {
+        // toJSON, as https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#tojson
+        // gives it: its one argument pretty-printed as JSON. Every other function is refused.
+        if (token.name.toUpperCase() !== 'TOJSON') throw new Error(`expression function this evaluator does not read: ${token.name}`);
+        take('(');
+        const argument = or();
+        take(')');
+        return JSON.stringify(argument, null, 2);
+      }
       let value = member(contexts, token.name);
       while (peek('.')) {
         next += 1;

@@ -18,6 +18,7 @@ test('cancellation controller isolates Node 26 and grants Actions write only to 
   assert.deepEqual(ci.permissions, { contents: 'read', 'pull-requests': 'read' });
   for (const [name, other] of Object.entries(ci.jobs)) {
     if (name === 'host-record') assert.deepEqual(other.permissions, { issues: 'write' });
+    else if (name === 'main-run-mark') assert.deepEqual(other.permissions, { statuses: 'write' });
     else if (name !== 'cancel_superseded') assert.ok(readOnlyPermissions(other.permissions), name);
   }
   assert.ok(job.if.includes("github.event_name == 'pull_request'"));

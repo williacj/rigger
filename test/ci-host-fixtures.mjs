@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { dirname, join } from 'node:path';
-import { parseWorkflow } from './ci-policy-fixtures.mjs';
+import { parseWorkflow, githubExpression, githubTruthy } from './ci-policy-fixtures.mjs';
 
 export const ci = parseWorkflow(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
 
@@ -271,28 +271,6 @@ export function npm11StartupInspectionFixture() {
   return fixture;
 }
 
-/** Invoke the actual declared main-run writer (`D42` rule 3). */
-export async function observeMainRunRecord(input, request) {
-  const module = await loadHostModule(ci.env.CI_RECORD);
-  assert.equal(typeof module.recordMainRunFailure, 'function', 'declared main-run writer must be callable');
-  return module.recordMainRunFailure({ input, request });
-}
-
-/** The main-run writer's runtime input, read from the recording step's environment. */
-export async function observeRuntimeMainRunInput(env) {
-  const module = await loadHostModule(ci.env.CI_RECORD);
-  return module.runtimeMainRunInput(env);
-}
-
-/** A main run that selected a commit, with each slow job's result as `needs` gives it. */
-export function mainRunRecordInput(results = {}) {
-  return {
-    event: 'schedule', ref: 'refs/heads/main', repository: 'williacj/rigger', runId: 4321,
-    mode: 'MAIN_RUN', selected: 'a'.repeat(40),
-    results: { full_ordinary: 'success', full_host: 'success', demo: 'success', ...results },
-  };
-}
-
 /** The account the workflow token writes as: `gh api repos/williacj/rigger/issues/1543 --jq .user` on 2026-12-10, an issue the nightly's host-record step opened, answered login `github-actions[bot]`, type `Bot`. */
 export const ACTIONS_BOT = { login: 'github-actions[bot]', type: 'Bot' };
 const OWNER = { login: 'williacj', type: 'User' };
@@ -304,7 +282,8 @@ const OWNER = { login: 'williacj', type: 'User' };
  * an issue read answers its `state`, `user` and `comments` count; lists page by `per_page` and
  * `page`, and a page with rows after it carries a `Link` header with `rel="next"`, as
  * https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api describes;
- * create answers 201 with the number, comment answers 201 with the id. What the writer posts is
+ * create answers 201 with the number, comment answers 201 with the id, and a commit status
+ * (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status) answers 201. What the writer posts is
  * authored by the workflow token's account; issues and comments the test seeds are the owner's
  * unless they name a `user`. `hooks.before(path, options)` runs before each answer, so a test can
  * refuse a call or change the store between calls.
@@ -312,7 +291,7 @@ const OWNER = { login: 'williacj', type: 'User' };
 export function mainRunIssueStore(issues = [], hooks = {}) {
   const root = '/repos/williacj/rigger';
   const store = { issues: issues.map(issue => ({ labels: [{ name: 'main-run' }], state: 'open', body: '', title: 'Main run failed', user: OWNER, ...issue,
-    comments: (issue.comments ?? []).map(comment => ({ user: OWNER, ...comment })) })), requests: [], writes: [] };
+    comments: (issue.comments ?? []).map(comment => ({ user: OWNER, ...comment })) })), requests: [], writes: [], statuses: [] };
   const view = issue => ({ number: issue.number, title: issue.title, state: issue.state, labels: issue.labels, body: issue.body, user: issue.user, comments: issue.comments.length, ...(issue.pull_request ? { pull_request: {} } : {}) });
   const find = number => store.issues.find(issue => issue.number === number) ?? assert.fail('no issue #' + number);
   const page = (rows, number, url) => {
@@ -338,6 +317,11 @@ export function mainRunIssueStore(issues = [], hooks = {}) {
       const number = 100 + store.issues.length;
       store.issues.push({ number, title: options.body.title, labels: options.body.labels.map(name => ({ name })), state: 'open', body: options.body.body, user: ACTIONS_BOT, comments: [] });
       return { status: 201, body: { number, html_url: 'https://github.com/williacj/rigger/issues/' + number } };
+    }
+    const status = /^\/repos\/williacj\/rigger\/statuses\/([a-f0-9]{40})$/.exec(path);
+    if (status) {
+      store.statuses.push({ sha: status[1], ...options.body });
+      return { status: 201, body: { id: store.statuses.length, state: options.body.state, context: options.body.context } };
     }
     const target = /^\/repos\/williacj\/rigger\/issues\/([0-9]+)\/comments$/.exec(path);
     assert.ok(target, 'unexpected write ' + path);
@@ -378,4 +362,45 @@ export async function observeRecordStep(env, send) {
     console.log = saved.log; console.error = saved.error;
     process.exitCode = saved.exitCode;
   }
+}
+
+/** The commit a main run's plan selected, its event commit. */
+export const MAIN_RUN_COMMIT = 'a'.repeat(40);
+
+/** The `needs` a main run's later jobs read: a plan that selected `selected`, and each slow job's result as given. */
+export function mainRunNeeds(results = {}, { selected = MAIN_RUN_COMMIT, plan = 'success', nightly = 'skipped' } = {}) {
+  return { plan: { result: plan, outputs: plan === 'success' ? { mode: 'MAIN_RUN', selected } : {} }, nightly: { result: nightly, outputs: {} },
+    full_ordinary: { result: 'success', outputs: {} }, full_host: { result: 'success', outputs: {} }, demo: { result: 'success', outputs: {} },
+    ...Object.fromEntries(Object.entries(results).map(([job, result]) => [job, { result, outputs: {} }])) };
+}
+
+/** Whether GitHub starts `job` for these `needs`: its `if:` read from ci.yml, `always()` taken as true. */
+export function declaredJobStarts(job, needs, github = { event_name: 'schedule' }) {
+  const condition = ci.jobs[job].if;
+  assert.match(condition, /^\$\{\{ always\(\) && /, job + ' runs whatever its needs concluded');
+  return githubTruthy(githubExpression('${{ ' + condition.slice(3, -2).trim().replace(/^always\(\) && /, '') + ' }}', { github, needs }));
+}
+
+/** The runner's own variables for a job of main run 4321 (https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables). */
+const MAIN_RUN_RUNNER = { GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'williacj/rigger', GITHUB_RUN_ID: '4321', GITHUB_RUN_ATTEMPT: '1' };
+
+/**
+ * Runs `job`'s CI_RECORD step as ci.yml declares it: the step's `env` block evaluated over these
+ * `needs`, with the runner's variables for run `runId`, against a fetch that answers from `store`. `lose(path, init)`
+ * drops a response after the store has taken its write. Answers the exit code, the errors logged and
+ * the results the step printed.
+ */
+export async function runDeclaredRecordStep(job, needs, store, { lose = () => false, runId = 4321 } = {}) {
+  const steps = ci.jobs[job].steps.filter(step => step.env?.CI_RECORD_ACTION);
+  assert.equal(steps.length, 1, job + ' has one CI_RECORD step');
+  const env = Object.fromEntries(Object.entries(steps[0].env).map(([name, value]) => [name, /^\$\{\{/.test(value) ? String(githubExpression(value, { needs, github: { token: 'fixture-token' } })) : value]));
+  const step = await observeRecordStep({ ...MAIN_RUN_RUNNER, GITHUB_RUN_ID: String(runId), ...env }, async (url, init) => {
+    assert.ok(url.startsWith('https://api.github.com/'), url);
+    const path = url.slice('https://api.github.com'.length);
+    const answer = await store.request(path, init.method === 'POST' ? { method: 'POST', body: JSON.parse(init.body) } : {});
+    if (lose(path, init)) throw new TypeError('fetch failed');
+    return new Response(JSON.stringify(answer.body), { status: answer.status, headers: answer.link ? { link: answer.link } : {} });
+  });
+  const results = step.logs.flatMap(line => { try { const held = JSON.parse(line); return held && typeof held.state === 'string' ? [held] : []; } catch { return []; } });
+  return { ...step, results };
 }
