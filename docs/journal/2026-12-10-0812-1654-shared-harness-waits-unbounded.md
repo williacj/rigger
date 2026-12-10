@@ -43,10 +43,13 @@ describes a test fixture's teardown or its process-liveness helper. So neither t
 `// proves` declaration.
 
 - `test/judge-dispatch.test.mjs`, "judgeWorld's teardown settles when the only L1 dispatch.start
-  with no L1 dispatch.end is one its refuse refused". It covers H2's count. A world whose sink
-  refuses the maker's L1 start leaves one refused start and no end. The test asserts that the
-  world's `after` hook settles within a fixed count of event-loop turns once its body ends. It
-  catches a teardown that counts a refused start as in flight, which waits forever.
+  with no L1 dispatch.end is one its refuse refused". It covers H2's count. L1's own `dispatch`,
+  handed the world's sink, has its start refused, which leaves one refused start and no end. The
+  test asserts that the world's `after` hook settles within a fixed count of event-loop turns
+  once its body ends. It catches a teardown that counts a refused start as in flight, which waits
+  forever. It calls `dispatch` directly rather than running a pull. Run through a pull, the test
+  reached code under `src/` that armed real timers, and `D30` rule 6 bars an added test in a
+  conversion-list file from arming any. Preflight's added-timer step at `ad780b63` reported two.
 - `test/gone-backstop.test.mjs`, "gone, given no within for a process that stays alive, …". It
   covers `gone`'s backstop. On a clock the test holds, for a pid whose signal 0 the test answers
   as alive, `gone` is still looking 1 ms before the backstop and answers `false` at it. The test
