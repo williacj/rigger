@@ -94,13 +94,19 @@ worktree of the verb's repository placing the verb's process or an ancestor its 
 reaches, covers T5 exactly. The cases the check cannot see are all marked out:
 
 - the first escaping case in `ARCHITECTURE.md`, "Whether the CLI's own process descends from a
-  dispatch" ("no record the verb reads places it") is T9, or T8 where a record places only
-  ancestors that are not live;
-- the second (a read showed it, the write failed, its parent exited) is T7;
-- the third (a repository holding no record of the dispatching engine) is T6;
-- a process whose only placed ancestors are not live is T8. The live parent chain reaches none
-  of them, whether they exited, sit above an ancestor that exited, or are alive off the chain, and
-  whether or not the process's own parent is alive.
+  dispatch", where no record the verb reads places the process or an ancestor, first meets T6
+  where the run's repository holds no record of the dispatching engine. Otherwise it first meets
+  T7 where Rigger's write of it failed and its parent has exited, and T9 in every other case;
+- the second (a read showed it, the write failed, its parent exited, no ancestor recorded) first
+  meets T6 where the run's repository holds no record of the dispatching engine, and T7
+  otherwise;
+- the third (a repository holding no record of the dispatching engine) first meets T6. The
+  exception is where a local record of another engine places ancestors of it, none of them
+  live; it then first meets T7 or T8, as the last case says;
+- T8 is none of those three escapes, because a record does place an ancestor. It is a fourth
+  case the check misses: every ancestor a local record places is off the live parent chain,
+  whether it exited, sits above one that exited, or is alive off the chain. Such a process first
+  meets T8, unless Rigger's write of it failed and its parent has exited, which T7 takes first.
 
 The architect may want to cite `### R-GATE-76 — The dispatch descendants setup-gate refuses` in
 that section, where it says the check "does not cover every descendant".
