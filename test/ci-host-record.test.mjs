@@ -717,23 +717,14 @@ test('D42 main run: a later main run\'s failure at a later commit comments on th
   assert.ok(store.writes[1][1].body.includes('b'.repeat(40)));
 });
 
-test('D42 main run F7: a rerun finds its record among more than a page of comments', async () => {
-  const comments = Array.from({ length: 150 }, (_, at) => ({ id: at + 1, body: 'An earlier record ' + at }));
-  const store = mainRunIssueStore([{ number: 71, comments }]);
-  await observeMainRunRecord(mainRunRecordInput({ full_host: 'failure' }), store.request);
-  assert.equal((await observeMainRunRecord(mainRunRecordInput({ full_host: 'failure' }), store.request)).state, 'already-recorded');
-  assert.equal(store.writes.length, 1);
-  assert.ok(store.requests.some(([, path]) => path === issuesPath + '/71/comments?per_page=100&page=2'));
-});
-
 test('D42 main run: the recording step reads the plan and the three slow jobs as its own dependencies and still files the nightly host record', async () => {
   const job = ci.jobs['host-record'];
   assert.deepEqual([...job.needs].sort(), ['demo', 'full_host', 'full_ordinary', 'nightly', 'plan']);
   assert.deepEqual(job.permissions, { issues: 'write' });
   const step = job.steps.at(-1);
   assert.equal(step.run, 'node --input-type=module -e "$CI_RECORD"');
-  assert.deepEqual(Object.fromEntries(Object.entries(step.env).filter(([name]) => name !== 'GH_TOKEN')), {
-    CI_RECORD_ACTION: 'run', CI_RECORD_INPUT: '${{ toJSON(needs.nightly.outputs) }}', CI_NIGHTLY_RESULT: '${{ needs.nightly.result }}',
+  assert.deepEqual(step.env, {
+    GH_TOKEN: '${{ github.token }}', CI_RECORD_ACTION: 'run', CI_RECORD_INPUT: '${{ toJSON(needs.nightly.outputs) }}', CI_NIGHTLY_RESULT: '${{ needs.nightly.result }}',
     CI_MAIN_RUN_MODE: '${{ needs.plan.outputs.mode }}', CI_MAIN_RUN_SELECTED: '${{ needs.plan.outputs.selected }}',
     CI_RESULT_FULL_ORDINARY: '${{ needs.full_ordinary.result }}', CI_RESULT_FULL_HOST: '${{ needs.full_host.result }}', CI_RESULT_DEMO: '${{ needs.demo.result }}',
   });
@@ -789,4 +780,22 @@ test('D42 main run F1: the recording step for a main run with no failed slow job
   const step = await observeRecordStep({ ...mainRunStepEnv, CI_RESULT_FULL_HOST: 'success' }, async (url) => { calls.push(url); throw new Error('no call expected'); });
   assert.notEqual(step.exitCode, 1);
   assert.deepEqual(calls, []);
+});
+
+test('D42 main run F7 and F8: a replay whose earlier record\'s issue closes as it reads it lands the record on an open main-run issue', async () => {
+  let replaying = false;
+  const store = mainRunIssueStore([{ number: 71 }], { before: (path, options, held) => {
+    if (replaying && !options.method && path === issuesPath + '/71') held.issues[0].state = 'closed';
+  } });
+  const request = async (path, options = {}) => {
+    const answer = await store.request(path, options);
+    if (options.method === 'POST' && store.writes.length === 1) throw new TypeError('fetch failed');
+    return answer;
+  };
+  await assert.rejects(observeMainRunRecord(mainRunRecordInput({ full_host: 'failure' }), request));
+  replaying = true;
+  const result = await observeMainRunRecord(mainRunRecordInput({ full_host: 'failure' }), request);
+  const landed = store.issues.find(issue => issue.number === result.issue);
+  assert.deepEqual([landed.state, landed.labels.some(label => label.name === 'main-run')], ['open', true]);
+  assert.ok([landed.body, ...landed.comments.map(comment => comment.body)].some(text => text.includes('/actions/runs/4321')), 'the record is on it');
 });

@@ -1,5 +1,9 @@
 # ABOUTME: Verifies staged CI, preserves invocation-bound host reports and records scheduled host failures.
 name: CI
+# A main run carries this title in the Actions API, which is how its selection tells main runs from
+# the daily run's, even one cancelled before any job started. Whitespace keeps every other run's
+# event-specific title.
+run-name: ${{ github.event.schedule == '23 * * * *' && 'CI main run' || ' ' }}
 
 on:
   push:
@@ -9,8 +13,8 @@ on:
   merge_group:
   schedule:
     - cron: '0 3 * * *'
-    # D42 rule 2's main run. Its runs are told from the daily entry's by this string, which the
-    # concurrency group, the plan job's name and CI_POLICY's MAIN_RUN_CRON repeat.
+    # D42 rule 2's main run. Its runs are told from the daily entry's by this string, which
+    # `run-name`, the concurrency group and CI_POLICY's MAIN_RUN_CRON repeat.
     - cron: '23 * * * *'
   workflow_dispatch:
 
@@ -31,6 +35,8 @@ env:
     const sha = (value) => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
     // D42 rule 2: the schedule entry whose runs are main runs. The daily entry's runs are not.
     export const MAIN_RUN_CRON = '23 * * * *';
+    // The title `run-name` gives a main run, which the Actions API answers as `display_title`.
+    export const MAIN_RUN_TITLE = 'CI main run';
     const SLOW_JOBS = ['full_ordinary', 'full_host', 'demo'];
     // The status and conclusion values GitHub documents for workflow runs and jobs
     // (https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run). A
@@ -216,50 +222,80 @@ env:
       if (action === 'aggregate') return { ok: verified && guard(facts, proof), source: fresh.sourceValid ? source(facts) : undefined, testedBase: fresh.sourceValid ? source(facts).base : undefined, ...(facts?.pr ? { eventBase: facts.pr.base } : {}), currentMain: facts?.main?.head, mainAdvanced: fresh.sourceValid && facts.pr?.baseRef === 'main' ? facts.main.head !== facts.pr.testedBase : null, reason: 'current source or required tier result did not verify' };
       return { ok: false, reason: 'unknown policy action' };
     }
-    // D42 rule 2: the commit a main run selects, or '' where it selects none. The commit an earlier
-    // main run tested is its head where each slow job concluded success, failure or timed_out; the
-    // lookback is the 24 newest completed main runs before this one. A main run is told by its plan
-    // job's name, or by having no jobs at all. A read refused, malformed or short refuses the selection.
+    // D42 rule 2: the commit a main run selects, or '' where it selects none. A main run is told by
+    // its title. One selected a commit where any slow job was planned, so did not conclude skipped.
+    // It tested that commit where each slow job concluded success, failure or timed_out. The
+    // lookback is the 24 newest completed selecting main runs before this one; main runs that
+    // selected nothing are read past uncounted. The slow jobs run where the newest commit tested in
+    // it differs from main's head, or where none is found. A read refused, or an answer with an
+    // undocumented or disagreeing state, a count disagreeing with its rows, a repeated id or a
+    // missing field, refuses the selection.
     export async function selectMainRun({ facts, own, request = requestJson }) {
       if (facts.main.head !== facts.checkout.sha) throw new Error('main moved between the event and the plan: ' + facts.checkout.sha + ' then ' + facts.main.head);
       const root = '/repos/' + own.repository;
       const positive = (value) => Number.isSafeInteger(value) && value > 0;
-      const listed = await request(root + '/actions/workflows/ci.yml/runs?event=schedule&branch=main&per_page=100', { paged: true });
-      const runs = listed?.workflow_runs;
-      if (!Number.isSafeInteger(listed?.total_count) || !Array.isArray(runs) || runs.length !== Math.min(listed.total_count, 100)) throw new Error('main run list is malformed or short');
-      if (!runs.every((run) => positive(run?.id) && positive(run.run_number) && sha(run.head_sha) && actionsState(run) && run.event === 'schedule' && run.head_branch === 'main')) throw new Error('main run list is malformed');
+      const distinct = (rows, key) => new Set(rows.map((row) => row[key])).size === rows.length;
       const jobsOf = async (run) => {
         const answer = await request(root + '/actions/runs/' + run.id + '/jobs?per_page=100');
         const jobs = answer?.jobs;
         if (!Number.isSafeInteger(answer?.total_count) || !Array.isArray(jobs) || jobs.length !== answer.total_count || jobs.length > 100
-          || !jobs.every((job) => typeof job?.name === 'string' && actionsState(job))) throw new Error('jobs of run ' + run.id + ' are malformed or short');
+          || !jobs.every((job) => positive(job?.id) && typeof job.name === 'string' && actionsState(job)) || !distinct(jobs, 'id')) throw new Error('jobs of run ' + run.id + ' are malformed or short');
         const slow = SLOW_JOBS.map((name) => jobs.filter((job) => job.name === name));
         if (slow.some((held) => held.length > 1)) throw new Error('jobs of run ' + run.id + ' name a slow job twice');
-        // A run cancelled while pending has no jobs, and the only schedule runs a newer run cancels so are main runs.
-        return { main: jobs.length === 0 || jobs.some((job) => job.name === 'plan (main run)'), slow: slow.map((held) => held[0]) };
+        return slow.map((held) => held[0]);
       };
-      const earlier = runs.filter((run) => run.run_number < own.runNumber && run.id !== own.runId).sort((a, b) => b.run_number - a.run_number);
-      for (const run of earlier.filter((held) => held.status !== 'completed')) {
-        const jobs = await jobsOf(run);
-        if (jobs.main && jobs.slow.some((job) => job && job.status !== 'completed')) return { selected: '', reason: 'main run ' + run.id + ' is still testing' };
-      }
-      let examined = 0;
-      for (const run of earlier.filter((held) => held.status === 'completed')) {
-        if (examined === 24) break;
-        const jobs = await jobsOf(run);
-        if (!jobs.main) continue;
-        examined += 1;
-        if (jobs.slow.every((job) => job && ['success', 'failure', 'timed_out'].includes(job.conclusion))) {
-          return run.head_sha === facts.main.head ? { selected: '', reason: 'main run ' + run.id + ' tested main\'s head' } : { selected: facts.main.head, reason: 'main moved since main run ' + run.id + ' tested ' + run.head_sha };
+      // The workflow's schedule runs on main, newest first, a page at a time as the walk needs them.
+      const seen = new Set();
+      async function* history() {
+        let total;
+        for (let page = 1; total === undefined || (page - 1) * 100 < total; page += 1) {
+          const listed = await request(root + '/actions/workflows/ci.yml/runs?event=schedule&branch=main&per_page=100&page=' + page, { paged: true });
+          const runs = listed?.workflow_runs;
+          if (!Number.isSafeInteger(listed?.total_count) || listed.total_count < 0 || (total !== undefined && listed.total_count !== total) || !Array.isArray(runs)
+            || runs.length !== Math.max(0, Math.min(listed.total_count - (page - 1) * 100, 100))) throw new Error('main run list page ' + page + ' is malformed or short');
+          total = listed.total_count;
+          if (!runs.every((run) => positive(run?.id) && positive(run.run_number) && sha(run.head_sha) && actionsState(run) && run.event === 'schedule' && run.head_branch === 'main' && typeof run.display_title === 'string')
+            || !distinct(runs, 'id') || runs.some((run) => seen.has(run.id))) throw new Error('main run list page ' + page + ' is malformed');
+          for (const run of runs) seen.add(run.id);
+          yield* runs;
+          if (runs.length === 0) return;
         }
       }
-      if (examined < 24 && listed.total_count > runs.length) throw new Error('main run list is short of the lookback');
-      return { selected: facts.main.head, reason: 'no main run in the lookback tested a commit' };
+      const earlier = [];
+      for await (const run of history()) if (run.run_number < own.runNumber && run.id !== own.runId && run.display_title === MAIN_RUN_TITLE) earlier.push(run);
+      earlier.sort((a, b) => b.run_number - a.run_number);
+      for (const run of earlier.filter((held) => held.status !== 'completed')) {
+        if ((await jobsOf(run)).some((job) => job && job.status !== 'completed')) return { selected: '', reason: 'main run ' + run.id + ' is still testing' };
+      }
+      let counted = 0;
+      for (const run of earlier.filter((held) => held.status === 'completed')) {
+        const jobs = await jobsOf(run);
+        if (!jobs.some((job) => job && job.conclusion !== 'skipped')) continue;
+        counted += 1;
+        if (jobs.every((job) => job && ['success', 'failure', 'timed_out'].includes(job.conclusion))) {
+          return run.head_sha === facts.main.head ? { selected: '', reason: 'main run ' + run.id + ' tested main\'s head' } : { selected: facts.main.head, reason: 'main moved since main run ' + run.id + ' tested ' + run.head_sha };
+        }
+        if (counted === 24) break;
+      }
+      return { selected: facts.main.head, reason: 'no selecting main run in the lookback tested a commit' };
     }
     export async function planMainRun({ facts, own, request = requestJson, macosRunner, changes }) {
       if (policy(facts).mode !== 'MAIN_RUN') throw new Error('main run facts did not verify' + (facts?.reason ? ': ' + facts.reason : ''));
       const selection = await selectMainRun({ facts, own, request });
       return { ...runPolicy({ action: 'plan', facts, macosRunner, changes, selection }), reason: selection.reason };
+    }
+    // The plan step: a main run's event plans from its selection, every other event as before.
+    export async function planStep({ eventName, event, facts, own, request = requestJson, macosRunner, changes }) {
+      if (eventName === 'schedule' && event?.schedule === MAIN_RUN_CRON) return planMainRun({ facts, own, request, macosRunner, changes });
+      return runPolicy({ action: 'plan', facts, macosRunner, changes });
+    }
+    // The plan's proof as a worker or the aggregate receives it, from the step's environment.
+    export function proofFromEnv(env) {
+      let expected;
+      try { expected = JSON.parse(env.CI_EXPECTED_SOURCE ?? 'null'); } catch { expected = null; }
+      let results = {};
+      try { results = Object.fromEntries(Object.entries(JSON.parse(env.CI_RESULTS ?? '{}')).map(([name, job]) => [name, job.result])); } catch { results = {}; }
+      return { mode: env.CI_EXPECTED_MODE, demoNeeded: env.CI_EXPECTED_DEMO === 'true' ? true : env.CI_EXPECTED_DEMO === 'false' ? false : undefined, sourceValid: expected !== null, source: expected, results };
     }
     export function workerHostOutputs(result, worker) {
       if (!result?.ok || !result.source || !['nightly', 'full_host'].includes(worker)) return {};
@@ -267,12 +303,9 @@ env:
     }
     if (process.env.CI_POLICY_ACTION) {
       const facts = await collect();
-      let expected;
-      try { expected = JSON.parse(process.env.CI_EXPECTED_SOURCE ?? 'null'); } catch { expected = null; }
-      let results = {};
-      try { results = Object.fromEntries(Object.entries(JSON.parse(process.env.CI_RESULTS ?? '{}')).map(([name, job]) => [name, job.result])); } catch { results = {}; }
-      const mainRun = process.env.CI_POLICY_ACTION === 'plan' && process.env.GITHUB_EVENT_NAME === 'schedule' && JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).schedule === MAIN_RUN_CRON;
-      const result = mainRun ? await planMainRun({ facts, own: { repository: process.env.GITHUB_REPOSITORY, runId: Number(process.env.GITHUB_RUN_ID), runNumber: Number(process.env.GITHUB_RUN_NUMBER) }, macosRunner: process.env.CI_MACOS_RUNNER, changes: localChanges() }) : runPolicy({ action: process.env.CI_POLICY_ACTION, facts, changes: process.env.CI_POLICY_ACTION === 'plan' ? localChanges() : undefined, macosRunner: process.env.CI_MACOS_RUNNER, worker: process.env.CI_WORKER, proof: { mode: process.env.CI_EXPECTED_MODE, demoNeeded: process.env.CI_EXPECTED_DEMO === 'true' ? true : process.env.CI_EXPECTED_DEMO === 'false' ? false : undefined, sourceValid: expected !== null, source: expected, results } });
+      const result = process.env.CI_POLICY_ACTION === 'plan'
+        ? await planStep({ eventName: process.env.GITHUB_EVENT_NAME, event: process.env.GITHUB_EVENT_NAME === 'schedule' ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : undefined, facts, own: { repository: process.env.GITHUB_REPOSITORY, runId: Number(process.env.GITHUB_RUN_ID), runNumber: Number(process.env.GITHUB_RUN_NUMBER) }, macosRunner: process.env.CI_MACOS_RUNNER, changes: localChanges() })
+        : runPolicy({ action: process.env.CI_POLICY_ACTION, facts, worker: process.env.CI_WORKER, proof: proofFromEnv(process.env) });
       console.log(JSON.stringify({ job: process.env.GITHUB_JOB, mode: policy(facts).mode, source: result.source, testedBase: result.testedBase, eventBase: result.eventBase, currentMain: result.currentMain, mainAdvanced: result.mainAdvanced, node: process.version, platform: process.platform, runner: process.env.RUNNER_NAME, runnerOS: process.env.RUNNER_OS, runnerArch: process.env.RUNNER_ARCH }));
       if (result.output) for (const [key, value] of Object.entries(result.output)) appendFileSync(process.env.GITHUB_OUTPUT, key + '=' + String(value) + '\n');
       if (!result.ok) throw new Error(result.reason);
@@ -704,7 +737,8 @@ env:
         if (typeof detail?.body !== 'string' && detail?.body !== null || !Number.isSafeInteger(detail?.comments) || detail.comments < 0) throw new Error('Main-run record failed: GET ' + path + ' (malformed)');
         const comments = await pages(path + '/comments?per_page=100', comment => typeof comment?.body === 'string');
         if (comments.length < detail.comments) throw new Error('Main-run record failed: GET ' + path + '/comments (short of ' + detail.comments + ')');
-        return [detail, ...comments].filter(written).some(held => (held.body ?? '').split('\n').includes(marker));
+        // A receipt stands only on an issue still open and labelled, as the record must be.
+        return detail.state === 'open' && labelled(detail) && [detail, ...comments].filter(written).some(held => (held.body ?? '').split('\n').includes(marker));
       };
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const listed = await pages(root + '/issues?state=open&labels=main-run&per_page=100', issue => Number.isSafeInteger(issue?.number) && issue.number > 0);
@@ -751,8 +785,6 @@ env:
 
 jobs:
   plan:
-    # The name tells a main run's jobs from the daily run's in the Actions API, which the selection reads.
-    name: ${{ github.event.schedule == '23 * * * *' && 'plan (main run)' || 'plan' }}
     runs-on: ubuntu-latest
     # The workflow's grant, and Actions read for a main run's selection, which lists runs and their jobs.
     permissions:
