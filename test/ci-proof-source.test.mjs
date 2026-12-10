@@ -868,6 +868,12 @@ const ROUTES = [
 
 const CI_TEXT = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
+/** The plan job's outputs as a later job reads them: each `jobs.plan.outputs` mapping evaluated over the policy step's outputs, which GitHub carries as strings. */
+function planNeeds(output, text = CI_TEXT) {
+  const steps = { policy: { outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  return { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(parseWorkflow(text).jobs.plan.outputs).map(([key, mapping]) => [key, String(githubExpression(mapping, { steps }))])) } };
+}
+
 /** Whether GitHub starts `job` for these plan outputs: its `if:` read from `text`, evaluated by GitHub's documented expression rules. */
 const githubJobRuns = (job, needs, github, text = CI_TEXT) => githubTruthy(githubExpression(parseWorkflow(text).jobs[job].if, { needs, github }));
 
@@ -882,7 +888,7 @@ async function routed(route) {
   facts.pr.draft = facts.live.draft = route.draft;
   route.event(facts);
   const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts });
-  const needs = { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  const needs = planNeeds(output);
   const github = { event_name: 'pull_request', base_ref: route.base };
   const results = { plan: 'success', fast: 'success', cancel_superseded: 'success', full_ordinary: route.full ? 'success' : 'skipped', full_host: route.full ? 'success' : 'skipped', demo: route.demo ? 'success' : 'skipped' };
   const proof = { mode: output.mode, demoNeeded: output.demoNeeded, sourceValid: true, source: output.snapshot === '' ? null : JSON.parse(output.snapshot), results };
@@ -1019,7 +1025,7 @@ test('a merge group for main with demo planned fails its aggregate on a failed d
   facts.group = { head: 'a'.repeat(40), base: 'c'.repeat(40), baseRef: 'refs/heads/main', baseAncestor: true };
   const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts });
   assert.deepEqual([output.mode, output.demoNeeded], ['BROAD_EXECUTED', true], 'the plan the policy makes for a merge group');
-  const needs = { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  const needs = planNeeds(output);
   assert.equal(githubJobRuns('demo', needs, { event_name: 'merge_group' }), true, 'demo is planned');
   assert.equal(githubJobRuns('cancel_superseded', needs, { event_name: 'merge_group' }), false, 'the cancellation job runs only for a pull_request event');
   const proof = { mode: output.mode, demoNeeded: output.demoNeeded, sourceValid: true, source: JSON.parse(output.snapshot),
@@ -1153,8 +1159,8 @@ function mainRunFacts() {
 /** A workflow run as the list answers it; an earlier run's number is below the current run's. */
 const listedRun = (number, headSha, status = 'completed') => ({ id: number * 10, run_number: number, head_sha: headSha, status, conclusion: status === 'completed' ? 'success' : null, event: 'schedule', head_branch: 'main', path: '.github/workflows/ci.yml' });
 
-/** A main run's jobs: its plan named as a main run's, and the three slow jobs' conclusions as given. */
-function mainRunJobs(conclusions, { plan = 'plan (main run)', status = 'completed' } = {}) {
+/** A main run's jobs: its plan named as a main run's, and the three slow jobs' conclusions as given, a null conclusion being a job still at `status`. */
+function mainRunJobs(conclusions, { plan = 'plan (main run)', status = 'in_progress' } = {}) {
   return [{ name: plan, status: 'completed', conclusion: 'success' },
     ...SLOW.map((name, at) => ({ name, status: conclusions[at] === null ? status : 'completed', conclusion: conclusions[at] })),
     { name: 'nightly', status: 'completed', conclusion: 'skipped' }];
@@ -1180,7 +1186,7 @@ const planMain = (facts, forge, macosRunner) => evaluateCiPolicy('planMainRun', 
 
 /** Whether each slow job is planned to run: its `if:`, the plan's outputs and the worker admission all admit it. */
 async function slowPlanned(facts, output) {
-  const needs = { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  const needs = planNeeds(output);
   const github = { event_name: 'schedule', ref: 'refs/heads/main', event: { schedule: facts.schedule } };
   const proof = { mode: output.mode, demoNeeded: output.demoNeeded, sourceValid: true, source: output.snapshot === '' ? null : JSON.parse(output.snapshot) };
   const planned = {};
@@ -1232,6 +1238,12 @@ test('D42 main run S4: a selection read refused, failed, malformed or short fail
     'the run list malformed': (pages) => { pages[RUNS_PATH] = { total_count: 2 }; },
     'the run list short': (pages) => { pages[RUNS_PATH].total_count = 3; },
     'a listed run malformed': (pages) => { pages[RUNS_PATH].workflow_runs[1].head_sha = 'not-a-sha'; },
+    'a listed run\'s status unknown': (pages) => { pages[RUNS_PATH].workflow_runs[1].status = 'not-an-actions-status'; },
+    'a completed run with no conclusion': (pages) => { pages[RUNS_PATH].workflow_runs[1].conclusion = null; },
+    'a slow job\'s status unknown': (pages) => { pages[jobsPath].jobs.find((job) => job.name === 'full_host').status = 'impossible'; },
+    'a completed slow job with no conclusion': (pages) => { pages[jobsPath].jobs.find((job) => job.name === 'full_host').conclusion = null; },
+    'a slow job\'s conclusion unknown': (pages) => { pages[jobsPath].jobs.find((job) => job.name === 'full_host').conclusion = 'impossible'; },
+    'a running slow job with a conclusion': (pages) => { Object.assign(pages[jobsPath].jobs.find((job) => job.name === 'full_host'), { status: 'in_progress', conclusion: 'success' }); },
     'the jobs list refused': (pages) => { delete pages[jobsPath]; },
     'the jobs list malformed': (pages) => { pages[jobsPath] = { total_count: 1, jobs: [{ status: 'completed' }] }; },
     'the jobs list short': (pages) => { pages[jobsPath].total_count += 1; },
@@ -1266,7 +1278,7 @@ test('D42 main run S5: an earlier main run still testing leaves none of the thre
 test('D42 main run S5: a daily run still testing is not a main run and leaves the selection to the lookback', async () => {
   const facts = mainRunFacts();
   const forge = mainRunForge([
-    { run: listedRun(899, TESTED, 'in_progress'), jobs: mainRunJobs(['skipped', 'skipped', null], { plan: 'plan' }) },
+    { run: listedRun(899, TESTED, 'in_progress'), jobs: mainRunJobs(['skipped', 'skipped', null], { plan: 'plan', status: 'in_progress' }) },
     { run: listedRun(898, MAIN_HEAD), jobs: mainRunJobs(['success', 'success', 'success']) },
   ]);
   const { output } = await planMain(facts, forge);
@@ -1307,7 +1319,7 @@ test('D42 main run: the lookback reads no further than the 24 newest completed m
 /** The jobs among fast and the slower tiers planned to run for an event's facts: the plan's outputs, each job's `if:` and its worker admission. */
 async function plannedJobs(facts, github, text = CI_TEXT) {
   const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts });
-  const needs = { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  const needs = planNeeds(output);
   const proof = { mode: output.mode, demoNeeded: output.demoNeeded, sourceValid: true, source: output.snapshot === '' ? null : JSON.parse(output.snapshot) };
   const planned = [];
   for (const worker of ['fast', ...SLOW, 'nightly']) {
@@ -1403,4 +1415,12 @@ test('D42 main run: a main run whose plan succeeded runs neither fast nor the ag
   for (const event_name of ['pull_request', 'push', 'merge_group', 'workflow_dispatch']) {
     assert.equal(githubTruthy(githubExpression('${{ ' + ci.jobs.check.if.slice(3, -2).trim().replace(/^always\(\) && /, '') + ' }}', { github: { event_name, ref: 'refs/heads/main' }, needs: { plan: { result: 'success', outputs: { mode: 'MAIN_RUN' } } } })), true, 'a MAIN_RUN plan output never skips the aggregate of a ' + event_name + ' run');
   }
+});
+
+test('D42 main run: a completed run with no jobs, cancelled while pending, counts in the lookback as a main run that tested nothing', async () => {
+  const facts = mainRunFacts();
+  const cancelled = (number) => ({ run: { ...listedRun(number, MAIN_HEAD), conclusion: 'cancelled' }, jobs: [] });
+  const forge = mainRunForge([...Array.from({ length: 24 }, (_, at) => cancelled(899 - at)), { run: listedRun(875, MAIN_HEAD), jobs: mainRunJobs(['success', 'success', 'success']) }]);
+  const { output } = await planMain(facts, forge);
+  assert.deepEqual(await slowPlanned(facts, output), allPlanned(true), 'the tested run 25 back lies outside the lookback');
 });

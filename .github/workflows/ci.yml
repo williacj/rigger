@@ -32,6 +32,12 @@ env:
     // D42 rule 2: the schedule entry whose runs are main runs. The daily entry's runs are not.
     export const MAIN_RUN_CRON = '23 * * * *';
     const SLOW_JOBS = ['full_ordinary', 'full_host', 'demo'];
+    // The status and conclusion values GitHub documents for workflow runs and jobs
+    // (https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run). A
+    // completed one carries a conclusion, and one still running carries none.
+    const ACTIONS_STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
+    const ACTIONS_CONCLUSIONS = ['success', 'failure', 'neutral', 'cancelled', 'skipped', 'timed_out', 'action_required', 'stale'];
+    const actionsState = (held) => ACTIONS_STATUSES.includes(held?.status) && (held.status === 'completed' ? ACTIONS_CONCLUSIONS.includes(held.conclusion) : held.conclusion === null);
     export function parseRaw(bytes) {
       const raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       if (raw === '') return [];
@@ -213,7 +219,7 @@ env:
     // D42 rule 2: the commit a main run selects, or '' where it selects none. The commit an earlier
     // main run tested is its head where each slow job concluded success, failure or timed_out; the
     // lookback is the 24 newest completed main runs before this one. A main run is told by its plan
-    // job's name. A read refused, malformed or short refuses the selection.
+    // job's name, or by having no jobs at all. A read refused, malformed or short refuses the selection.
     export async function selectMainRun({ facts, own, request = requestJson }) {
       if (facts.main.head !== facts.checkout.sha) throw new Error('main moved between the event and the plan: ' + facts.checkout.sha + ' then ' + facts.main.head);
       const root = '/repos/' + own.repository;
@@ -221,15 +227,16 @@ env:
       const listed = await request(root + '/actions/workflows/ci.yml/runs?event=schedule&branch=main&per_page=100', { paged: true });
       const runs = listed?.workflow_runs;
       if (!Number.isSafeInteger(listed?.total_count) || !Array.isArray(runs) || runs.length !== Math.min(listed.total_count, 100)) throw new Error('main run list is malformed or short');
-      if (!runs.every((run) => positive(run?.id) && positive(run.run_number) && sha(run.head_sha) && typeof run.status === 'string' && run.event === 'schedule' && run.head_branch === 'main')) throw new Error('main run list is malformed');
+      if (!runs.every((run) => positive(run?.id) && positive(run.run_number) && sha(run.head_sha) && actionsState(run) && run.event === 'schedule' && run.head_branch === 'main')) throw new Error('main run list is malformed');
       const jobsOf = async (run) => {
         const answer = await request(root + '/actions/runs/' + run.id + '/jobs?per_page=100');
         const jobs = answer?.jobs;
         if (!Number.isSafeInteger(answer?.total_count) || !Array.isArray(jobs) || jobs.length !== answer.total_count || jobs.length > 100
-          || !jobs.every((job) => typeof job?.name === 'string' && typeof job.status === 'string' && (job.conclusion === null || typeof job.conclusion === 'string'))) throw new Error('jobs of run ' + run.id + ' are malformed or short');
+          || !jobs.every((job) => typeof job?.name === 'string' && actionsState(job))) throw new Error('jobs of run ' + run.id + ' are malformed or short');
         const slow = SLOW_JOBS.map((name) => jobs.filter((job) => job.name === name));
         if (slow.some((held) => held.length > 1)) throw new Error('jobs of run ' + run.id + ' name a slow job twice');
-        return { main: jobs.some((job) => job.name === 'plan (main run)'), slow: slow.map((held) => held[0]) };
+        // A run cancelled while pending has no jobs, and the only schedule runs a newer run cancels so are main runs.
+        return { main: jobs.length === 0 || jobs.some((job) => job.name === 'plan (main run)'), slow: slow.map((held) => held[0]) };
       };
       const earlier = runs.filter((run) => run.run_number < own.runNumber && run.id !== own.runId).sort((a, b) => b.run_number - a.run_number);
       for (const run of earlier.filter((held) => held.status !== 'completed')) {
@@ -574,7 +581,7 @@ env:
 
   CI_RECORD: |
     export async function issueRequest(path, { method = 'GET', body, token = process.env.GH_TOKEN, send = fetch, signal = AbortSignal.timeout(30_000), log = entry => console.log(JSON.stringify(entry)) } = {}) {
-      if (!token || !/^\/repos\/williacj\/(?:rigger|rigger-ci-fixture)\/issues(?:\/[1-9][0-9]*(?:\/comments)?)?(?:\?state=open&labels=(?:host-tier|main-run)&per_page=100|\?per_page=100(?:&page=[1-9][0-9]*)?)?$/.test(path) || !['GET', 'POST'].includes(method)) throw new Error('Issues API scope unavailable');
+      if (!token || !/^\/repos\/williacj\/(?:rigger|rigger-ci-fixture)\/issues(?:\/[1-9][0-9]*(?:\/comments)?)?(?:\?state=open&labels=host-tier&per_page=100|\?state=open&labels=main-run&per_page=100&page=[1-9][0-9]*|\?per_page=100(?:&page=[1-9][0-9]*)?)?$/.test(path) || !['GET', 'POST'].includes(method)) throw new Error('Issues API scope unavailable');
       const response = await send('https://api.github.com' + path, {
         method, redirect: 'error', signal,
         headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github.raw+json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
@@ -659,8 +666,9 @@ env:
     }
 
     // D42 rule 3: a main run's failed slow job is recorded on the lowest-numbered open issue labelled
-    // main-run, or on one it opens. A marker naming the run keeps a rerun from recording it twice, and a
-    // record whose issue closed before it landed is made again on an open one.
+    // main-run, or on one it opens. A marker naming the run, in a record the workflow's own account
+    // wrote, keeps a rerun from recording it twice; a record whose issue closed before it landed is
+    // made again on an open one. Lists are read page by page while the forge links a next page.
     export async function recordMainRunFailure({ input, request = issueRequest }) {
       const slow = ['full_ordinary', 'full_host', 'demo'];
       if (input.event !== 'schedule' || input.ref !== 'refs/heads/main' || input.mode !== 'MAIN_RUN' || !/^[a-f0-9]{40}$/.test(input.selected ?? '')) return { state: 'skipped' };
@@ -672,42 +680,50 @@ env:
         let reply;
         try { reply = await request(path, method === 'GET' ? undefined : { method, body }); }
         catch { throw new Error('Main-run record failed: ' + method + ' ' + path + ' (transport)'); }
-        if (reply?.status !== (method === 'GET' ? 200 : 201) || (method === 'GET' && reply.link)) throw new Error('Main-run record failed: ' + method + ' ' + path + ' (HTTP ' + reply?.status + ')');
-        return reply.body;
+        if (reply?.status !== (method === 'GET' ? 200 : 201)) throw new Error('Main-run record failed: ' + method + ' ' + path + ' (HTTP ' + reply?.status + ')');
+        return reply;
       };
+      const pages = async (base, valid) => {
+        const rows = [];
+        for (let page = 1; page <= 50; page += 1) {
+          const path = base + '&page=' + page;
+          const reply = await call('GET', path);
+          if (!Array.isArray(reply.body) || reply.body.length > 100 || !reply.body.every(valid)) throw new Error('Main-run record failed: GET ' + path + ' (malformed list)');
+          rows.push(...reply.body);
+          if (!/rel="next"/.test(reply.link ?? '')) return rows;
+        }
+        throw new Error('Main-run record failed: GET ' + base + ' (more than 50 pages)');
+      };
+      // The account a workflow's GITHUB_TOKEN writes issues and comments as.
+      const written = held => held?.user?.login === 'github-actions[bot]' && held.user.type === 'Bot';
       const marker = '<!-- main-run-record ' + JSON.stringify({ repository: input.repository, runId: input.runId }) + ' -->';
       const labelled = issue => Array.isArray(issue?.labels) && issue.labels.some(label => label?.name === 'main-run');
-      const texts = async number => {
-        const detail = await call('GET', root + '/issues/' + number);
-        if (typeof detail?.body !== 'string' && detail?.body !== null || !Number.isSafeInteger(detail?.comments) || detail.comments < 0) throw new Error('Main-run record failed: GET ' + root + '/issues/' + number + ' (malformed)');
-        const comments = [];
-        for (let page = 1; comments.length < detail.comments; page += 1) {
-          const path = root + '/issues/' + number + '/comments?per_page=100&page=' + page;
-          const held = await call('GET', path);
-          if (!Array.isArray(held) || held.length === 0 || !held.every(comment => typeof comment?.body === 'string')) throw new Error('Main-run record failed: GET ' + path + ' (short or malformed)');
-          comments.push(...held);
-        }
-        return [detail.body ?? '', ...comments.map(comment => comment.body)];
+      const recorded = async number => {
+        const path = root + '/issues/' + number;
+        const detail = (await call('GET', path)).body;
+        if (typeof detail?.body !== 'string' && detail?.body !== null || !Number.isSafeInteger(detail?.comments) || detail.comments < 0) throw new Error('Main-run record failed: GET ' + path + ' (malformed)');
+        const comments = await pages(path + '/comments?per_page=100', comment => typeof comment?.body === 'string');
+        if (comments.length < detail.comments) throw new Error('Main-run record failed: GET ' + path + '/comments (short of ' + detail.comments + ')');
+        return [detail, ...comments].filter(written).some(held => (held.body ?? '').split('\n').includes(marker));
       };
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const listed = await call('GET', root + '/issues?state=open&labels=main-run&per_page=100');
-        if (!Array.isArray(listed) || listed.length >= 100 || !listed.every(issue => Number.isSafeInteger(issue?.number) && issue.number > 0)) throw new Error('Main-run record failed: GET ' + root + '/issues?state=open&labels=main-run&per_page=100 (incomplete list)');
+        const listed = await pages(root + '/issues?state=open&labels=main-run&per_page=100', issue => Number.isSafeInteger(issue?.number) && issue.number > 0);
         const open = listed.filter(issue => !issue.pull_request && issue.state === 'open' && labelled(issue)).sort((a, b) => a.number - b.number);
-        for (const issue of open) if ((await texts(issue.number)).some(text => text.split('\n').includes(marker))) return { state: 'already-recorded', issue: issue.number };
+        for (const issue of open) if (await recorded(issue.number)) return { state: 'already-recorded', issue: issue.number };
         const others = open.slice(1).map(issue => '#' + issue.number);
         const record = '## Main run failure\n\nRun: https://github.com/' + input.repository + '/actions/runs/' + input.runId
           + '\nCommit: ' + input.selected + '\nFailed: ' + failed.map(job => '`' + job + '`').join(', ')
           + (others.length > 0 ? '\nOther open main-run issues: ' + others.join(', ') : '') + '\n\n' + marker + '\n';
         let result;
         if (open.length === 0) {
-          const created = await call('POST', root + '/issues', { title: 'Main run failed', labels: ['main-run'], body: record });
+          const created = (await call('POST', root + '/issues', { title: 'Main run failed', labels: ['main-run'], body: record })).body;
           if (!Number.isSafeInteger(created?.number) || created.number <= 0) throw new Error('Main-run record failed: POST ' + root + '/issues (malformed)');
           result = { state: 'created', issue: created.number, url: created.html_url };
         } else {
-          const comment = await call('POST', root + '/issues/' + open[0].number + '/comments', { body: record });
+          const comment = (await call('POST', root + '/issues/' + open[0].number + '/comments', { body: record })).body;
           result = { state: 'commented', issue: open[0].number, comment: comment?.id, url: comment?.html_url };
         }
-        const landed = await call('GET', root + '/issues/' + result.issue);
+        const landed = (await call('GET', root + '/issues/' + result.issue)).body;
         if (landed?.state === 'open' && labelled(landed)) return result;
       }
       throw new Error('Main-run record found no open main-run issue that kept it after 3 attempts');
