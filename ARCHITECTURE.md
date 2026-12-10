@@ -142,7 +142,8 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
      and every layer read only that copy. The config pin's text enters at the same entry point,
      through the one parser "Extension points" names for it.
    - **The CLI.** Each verb, for its arguments and, for `verdict`, its standard input. Each module
-     that reads the environment, for the variables it reads.
+     that reads the environment, for the variables it reads. `doctor`'s check of the systemd unit,
+     for the real paths it resolves and the `package.json` it reads.
 
    An agent Rigger dispatches is outside the process. Its output, its commits and its comments
    reach Rigger only through these entry points.
@@ -1034,24 +1035,39 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   `src/substrate/systemd.mjs`, which spawns `systemctl --user` and `loginctl` only through the
   process adapter. It answers only the unit's fields: its program, its stop timeout, whether it is
   enabled, its state and result, and whether the user lingers. `doctor` compares the stop timeout
-  against `EXIT_BOUND`, as it compares launchd's.
-- **`doctor`'s check.** It runs only on Linux. Where `rigger.service` is loaded, `doctor` checks
-  what the table below gives, and fails the check on any fault it names.
+  against `EXIT_BOUND`, as it compares launchd's. `doctor`'s check itself, in the CLI, resolves
+  the program's real path and the target's path, and reads the candidate's `package.json`. The
+  launchd check makes the same reads in the CLI, and the L0 module makes none of them.
+- **`doctor`'s check.** It runs only on Linux. `doctor` prints the line the table below gives, and
+  fails it on any fault a row names. "The candidate" is the directory `### R-SCHED-98` names so.
+  An installed Rigger package is one as `R-SCHED-105` defines it. A row cites a row of
+  `### R-SCHED-122` by its number in that table's first-match order.
 
   | Host state | What `doctor` prints |
   |---|---|
   | macOS | no line for the unit; the launchd check stands |
-  | Linux or WSL2, where all of these hold: | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | Linux or WSL2, `rigger.service` loaded, where all of these hold (`R-SCHED-72`): | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | — every value `R-SCHED-73` lists is read; | |
   | — the unit is enabled; | |
   | — lingering is on; | |
   | — no row below names a fault. | |
-  | Linux or WSL2, the unit loaded and not enabled, or lingering off | one line, which fails, naming which |
-  | the unit's program inside the target (`R-SAFE-5`) | one line, which fails, as the launchd check fails it |
-  | the unit's stop timeout below `EXIT_BOUND` | one line, which fails, naming both |
-  | the unit failed at the start limit | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
-  | the unit or lingering unreadable, for another reason | one line, which neither passes nor fails, naming why |
-  | no `rigger.service` loaded, or no systemd user manager, as under WSL1 or WSL2 without systemd | no line, as with no launchd job |
-  | any other platform | no line |
+  | Linux or WSL2, the unit loaded and not enabled, or lingering off (`R-SCHED-76`, `R-SCHED-77`) | one line, which fails, naming which |
+  | the unit's program inside the target (`R-SCHED-97`) | one line, which fails, naming that the program and the target share a tree |
+  | the target the root of, or beneath, the installed Rigger package holding the unit's program (`R-SCHED-98`) | one line, which fails, naming that the program and the target share a tree |
+  | both `R-SCHED-97` and `R-SCHED-98` holding | one line, which fails, naming the one shared-tree fault once |
+  | the program's real path unresolved (`R-SCHED-99`) | one line, which fails, naming the program as the unit gives it, and why its real path could not be resolved |
+  | the candidate's `package.json` unreadable or unparsable (`R-SCHED-109`) | one line, which fails, naming why the `package.json` could not be read or parsed |
+  | the candidate's `package.json` parsing to `null` (`R-SCHED-110`) | one line, which fails, naming why the package's name could not be read |
+  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-122`, whatever the target (`R-SCHED-122`) | one line, which fails, naming that the unit's program lies in no installed Rigger package |
+  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-122`, and lying inside the target | one line, which fails, naming `R-SCHED-97`'s fault and `R-SCHED-122`'s fault, each once |
+  | the unit's stop timeout below `EXIT_BOUND` (`R-SCHED-79`) | one line, which fails, naming both |
+  | the unit failed at the start limit (`R-SCHED-80`) | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
+  | two or more rows of this table naming a fault (`R-SCHED-130`) | one line, which fails, naming each fault |
+  | the unit loaded, a value `R-SCHED-73` lists unread, and a row of this table naming a fault (`R-SCHED-83`, `R-SCHED-131`) | one line, which fails, naming each fault, and each value unread and why |
+  | the unit loaded, a value `R-SCHED-73` lists unread, and no row of this table naming a fault (`R-SCHED-81`, `R-SCHED-129`) | one line, which neither passes nor fails, naming each value unread and why |
+  | `doctor` establishing neither that `rigger.service` is loaded, nor that none is, nor that no systemd user manager runs (`R-SCHED-93`) | one line, which neither passes nor fails, naming why |
+  | no `rigger.service` loaded, or no systemd user manager, as under WSL1 or WSL2 without systemd (`R-SCHED-84`) | no line, as with no launchd job |
+  | any other platform (`R-SCHED-85`) | no line |
 
 - **The environment.** The unit runs as the owner's user, under the user manager's environment.
   That manager's `PATH` is the distribution's, not the owner's login shell's. A judgment, from
