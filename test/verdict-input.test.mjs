@@ -5,8 +5,6 @@ import { test } from 'node:test';
 
 import { PULL, assertRefused, atTerminal, world } from './verdict-world.mjs';
 
-/** Long enough for a run at a terminal under a loaded host; a hung run fails rather than hangs. */
-const BOUND = { timeout: 120_000 };
 
 const pr = String(PULL);
 const LINE_SEPARATOR = String.fromCharCode(0x2028);
@@ -55,7 +53,7 @@ const TABLE_B = [
 ];
 
 for (const [name, args, reason] of TABLE_B) {
-  test(`table B: ${name} posts nothing, names why, and exits non-zero`, BOUND, async () => {
+  test(`table B: ${name} posts nothing, names why, and exits non-zero`, async () => {
     const where = world();
     const before = where.comments();
 

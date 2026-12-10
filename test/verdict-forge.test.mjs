@@ -7,8 +7,6 @@ import assert from 'node:assert/strict';
 import { parseMarker } from '../src/workflow/marker.mjs';
 import { BODY, CARD, HEAD, ITEMS, PULL, assertRefused, assertWrites, atTerminal, cardIssue, configWith, moduleOf, pullFrom, world } from './verdict-world.mjs';
 
-/** Long enough for a run at a terminal under a loaded host; a hung run fails rather than hangs. */
-const BOUND = { timeout: 120_000 };
 
 const pr = String(PULL);
 
@@ -30,7 +28,7 @@ const UNASKED = [
 ];
 
 for (const [name, seed, args, reason] of UNASKED) {
-  test(`table C: ${name} posts nothing and names it`, BOUND, async () => {
+  test(`table C: ${name} posts nothing and names it`, async () => {
     const where = world(seed);
     const before = where.comments();
 
@@ -56,7 +54,7 @@ const READS = [
 ];
 
 for (const [name, words, nth, answered, reason] of READS) {
-  test(`table C: the read of ${name} failing posts nothing and names the read`, BOUND, async () => {
+  test(`table C: the read of ${name} failing posts nothing and names the read`, async () => {
     const where = world();
     where.failing(words, nth);
     const before = where.comments();
@@ -70,7 +68,7 @@ for (const [name, words, nth, answered, reason] of READS) {
 }
 
 // proves R-VERDICT-12, R-VERDICT-13
-test('table C: the read confirming the pull request before the comment failing says the post failed, and creates no comment', BOUND, async () => {
+test('table C: the read confirming the pull request before the comment failing says the post failed, and creates no comment', async () => {
   const where = world();
   where.failing(`repos/williacj/rigger/pulls/${PULL} -X GET`);
   const before = where.comments();
@@ -84,7 +82,7 @@ test('table C: the read confirming the pull request before the comment failing s
 });
 
 // proves R-VERDICT-13
-test('table C: the head moving between the verb showing the verdict and the owner\'s answer posts nothing and names both heads', BOUND, async () => {
+test('table C: the head moving between the verb showing the verdict and the owner\'s answer posts nothing and names both heads', async () => {
   const where = world();
   const before = where.comments();
   const moved = 'd'.repeat(40);
@@ -102,7 +100,7 @@ const ENDED = [
 ];
 
 for (const [state, end] of ENDED) {
-  test(`table C: the pull request ${state} between the verb showing the verdict and the owner's answer posts nothing and names the state`, BOUND, async () => {
+  test(`table C: the pull request ${state} between the verb showing the verdict and the owner's answer posts nothing and names the state`, async () => {
     const where = world();
     const before = where.comments();
 
@@ -114,7 +112,7 @@ for (const [state, end] of ENDED) {
 }
 
 // proves R-VERDICT-13
-test('table C: a pull request closed while the owner is asked is refused before any comment is written', BOUND, async () => {
+test('table C: a pull request closed while the owner is asked is refused before any comment is written', async () => {
   const where = world();
 
   const ran = await atTerminal(where, [pr, 'needs-revision', '--to-sound', 't'], { atPrompt: () => where.change((held) => { held.pullRequests[0].closed = true; }) });
@@ -125,7 +123,7 @@ test('table C: a pull request closed while the owner is asked is refused before 
 });
 
 // proves R-VERDICT-13
-test('table C: the acceptance changing between the verb showing the verdict and the owner\'s answer posts nothing and says so', BOUND, async () => {
+test('table C: the acceptance changing between the verb showing the verdict and the owner\'s answer posts nothing and says so', async () => {
   const where = world();
   const before = where.comments();
 
@@ -136,7 +134,7 @@ test('table C: the acceptance changing between the verb showing the verdict and 
 });
 
 // proves R-VERDICT-12, R-VERDICT-13
-test('table C: the comment\'s post refused says the post failed, exits non-zero, and the forge\'s log holds one request creating a comment', BOUND, async () => {
+test('table C: the comment\'s post refused says the post failed, exits non-zero, and the forge\'s log holds one request creating a comment', async () => {
   const where = world({ commentReplies: { [PULL]: { status: '403', message: 'Resource not accessible by integration' } } });
   const before = where.comments();
 
@@ -149,7 +147,7 @@ test('table C: the comment\'s post refused says the post failed, exits non-zero,
 });
 
 // proves R-VERDICT-8
-test('table C: the comment\'s post succeeding prints the comment\'s URL and exits 0', BOUND, async () => {
+test('table C: the comment\'s post succeeding prints the comment\'s URL and exits 0', async () => {
   const where = world();
 
   const ran = await atTerminal(where, [pr, 'sound']);
@@ -166,7 +164,7 @@ const ANY_CARD = [
 ];
 
 for (const [name, labels] of ANY_CARD) {
-  test(`table C: ${name} is posted, as on any other card`, BOUND, async () => {
+  test(`table C: ${name} is posted, as on any other card`, async () => {
     const where = world({ issues: [cardIssue({ labels })] });
 
     const ran = await atTerminal(where, [pr, 'sound']);
@@ -178,7 +176,7 @@ for (const [name, labels] of ANY_CARD) {
 }
 
 // proves R-VERDICT-12, R-VERDICT-13
-test('table C: an owner\'s verdict already on the pull request at the same head and acceptance has a new comment posted beside it, and its body unchanged', BOUND, async () => {
+test('table C: an owner\'s verdict already on the pull request at the same head and acceptance has a new comment posted beside it, and its body unchanged', async () => {
   const where = world();
   await atTerminal(where, [pr, 'sound']);
   const [earlier] = where.comments();

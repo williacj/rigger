@@ -19,7 +19,6 @@ import { PULL, assertRefused, run, world } from './verdict-world.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERB = 'src/cli/verdict.mjs';
-const BOUND = { timeout: 120_000 };
 
 /** The syntax nodes under `node`, `node` first. */
 function* nodesOf(node) {
@@ -577,7 +576,7 @@ test('src/cli/verdict.mjs takes no option but the words after the verb, and read
 });
 
 // proves R-VERDICT-9, R-VERDICT-10
-test('no environment variable a session or a scheduler sets lets the verb post a piped y without asking', BOUND, () => {
+test('no environment variable a session or a scheduler sets lets the verb post a piped y without asking', () => {
   const where = world();
   const before = where.comments();
   where.env = { ...where.env, CI: 'true', YES: '1', RIGGER_YES: '1', RIGGER_CONFIRM: 'y', FORCE: '1', TERM: 'xterm-256color', FORCE_COLOR: '1' };

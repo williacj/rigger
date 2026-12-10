@@ -77,7 +77,7 @@ test('a tls object holding a key other than caFile, certFile, keyFile and server
   }
 });
 
-// R-CONFIG-22 (#1605 pins the row): its proves line is added once the row lands in docs/spec/requirements.md.
+// proves R-CONFIG-22
 test('an address whose host is an IP address, with TLS on, is refused naming temporal.address and temporal.tls.serverName unless tls is an object giving serverName', () => {
   const certificate = { certFile: 'client.pem', keyFile: 'client.key' };
   const name = { serverName: 'temporal.widgets.test' };

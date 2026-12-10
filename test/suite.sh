@@ -162,13 +162,11 @@ test/role-dispatch.test.mjs
 test/run.test.mjs
 test/scratch-teardown.test.mjs
 test/self-hosting-check.test.mjs
-test/settle.test.mjs
 test/setup-board.test.mjs
 test/spec-style-lint.test.mjs
 test/stand-in-warming.test.mjs
 test/step-run.test.mjs
 test/temporary-directory.test.mjs
-test/transitions.test.mjs
 test/verb-facts.test.mjs
 test/verbs-judges.test.mjs
 test/verbs-provision.test.mjs

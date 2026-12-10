@@ -1,11 +1,12 @@
-ABOUTME: The carve list for cards 5 and 6 of the Temporal epic: each function of loop.mjs and each test importing the scheduler, with its fate.
+ABOUTME: The carve list for card 5 of the Temporal epic, with the trigger path left to #1638: each function of loop.mjs and each test importing the scheduler, with its fate.
 
 # The `loop.mjs` inventory
 
 This is the inventory for card #1597, part of epic #1596. It lists what `src/scheduling/loop.mjs`
 does at commit `9e973055`, and gives each piece a fate under the re-platform onto Temporal. It
-binds nothing. Card 5 (#1602, "Carve loop.mjs") and card 6 (#1601, "Schedules") carve against
-it, and the `ARCHITECTURE.md` delta of card #1597 is what places each target.
+binds nothing. Card 5 (#1602, "Carve loop.mjs") carves against it, and the `ARCHITECTURE.md` delta
+of card #1597 is what places each target. The clock-trigger path is settled by #1638, which designs
+the mechanism on Schedules before card 6 (#1601) builds it, so its pieces carry that fate here.
 
 ## Fates
 
@@ -14,12 +15,11 @@ it, and the `ARCHITECTURE.md` delta of card #1597 is what places each target.
 | engine | Client code in `rigger run` and `rigger once`, staying in `src/scheduling/loop.mjs`: admission, pull order, N claims, holds and their closers, set-asides and their memory, drain, the board poll, signs stopping a run, and the outcomes handed to the verb. A claim starts the card workflow `card-<n>`. | 5 |
 | card workflow | Orchestration in `card-<n>`, in `src/scheduling/workflows.mjs`. It calls activities and acts on their typed results, and holds no I/O. | 5 |
 | activity: decide | The `decide` activity in `src/scheduling/activities.mjs`. It reads the card's facts itself and returns an action, ids and a reason code. | 5 |
-| activity: writes | A writes activity: a column change, the status notice or an escalation. | 5 |
+| activity: writes | A writes activity: a column change, the status notice, an escalation or a merge's settle. | 5 |
 | activity: merge | The merge activity, run one at a time on the `rigger-merge` worker with one slot. It replaces `src/scheduling/lane.mjs`. | 5 |
-| activity: dispatch | `dispatchStep` or `dispatchRole`, heartbeated, or the L1 call that prepares one. | 5 |
-| fireTrigger | The trigger activity. It makes v0's firing decision, then opens the card or runs `report`. | 6 |
-| Schedule reconcile | `src/scheduling/schedules.mjs`, which reconciles one Schedule per declared trigger at each start of `run`. | 6 |
-| deleted | Gone. Each row names what replaces it. | 5 or 6 |
+| activity: dispatch | `dispatchStep` or `dispatchRole`, heartbeated, or an L1 call that prepares a workspace or removes a card's directories. | 5 |
+| settled by #1638 | Part of the clock-trigger path. #1638 decides where it lands, and until then it stays as v0 has it. | #1638 |
+| deleted | Gone. Each row names what replaces it. | 5 |
 
 ## How the lists were made
 
@@ -34,7 +34,11 @@ variable through an operator the script does not follow:
 - `reap`, line 554, bound through a conditional.
 - `pause`, line 578, bound through `??`.
 
-The inventory therefore counts 103 named functions. Four counting rules settle the edge cases:
+A reviewer's walk of assignment patterns found six more: default values of parameters, which the
+script does not follow. They are `readRecord` at line 542, `stamp` at line 659, `freed`,
+`settlePending` and `taken` at line 1380, and `handOver` at line 1468.
+
+The inventory therefore counts 109 named functions. Four counting rules settle the edge cases:
 
 1. The short arrows at lines 382 to 386 (`instant`, `named`, `whole`, `admits`) are bound to
    variables, so each counts once.
@@ -79,7 +83,7 @@ or `-` at the top level.
 | 49 | `noticeFailed` | - | Makes a failed notice step printable, keeping its made mark | engine | 5 |
 | 59 | `noticeFailure` | - | Turns a hold's failed notice into an error carrying the notice | engine | 5 |
 | 64 | `eventsOf` | - | Lists unrecorded events' names as one printable string | engine | 5 |
-| 69 | `eligible` | - | Filters L2's answer through a no-clock run's memory of actions and deferrals | engine at the pull; inside a claim, `decide` reads the run's memory for itself in the engine's process, since the card workflow carries only the card number and a redo's cause | 5 |
+| 69 | `eligible` | - | Filters L2's answer through a no-clock run's memory of actions and deferrals | engine at the pull; inside a claim, `decide` reads the run's memory for itself in the engine's process, since a dispatching claim's workflow carries only the card number and a redo's cause, and a merge claim's only its target | 5 |
 | 91 | `setAside` | - | Builds a run's memory of set-aside cards, compared columns and line stops | engine | 5 |
 | 101 | `read` | `setAside` | Begins a read of the board, numbering it and snapshotting compared columns | engine | 5 |
 | 113 | `done` | `setAside` | Ends a read, removing each skip a comparison of it ended | engine | 5 |
@@ -95,22 +99,23 @@ or `-` at the top level.
 | 219 | `available` | `claim` | Whether a board item is neither claimed nor skipped by the set-aside memory | engine | 5 |
 | 290 | `take` | `claiming` | Fires the pull trigger's read: records it, follows hold closers, then claims | engine | 5 |
 | 327 | `start` | `claiming` | Records the claim's `pull` event, then has L2 make the claim move | engine records `pull` and starts `card-<n>`; the claim move becomes the workflow's first writes activity | 5 |
-| 344 | `release` | `claiming` | Ends a claim and its slot, and records `slot.release` | engine, at the close of `card-<n>` | 5 |
+| 344 | `release` | `claiming` | Ends a claim and its slot, and records `slot.release` | engine, once the condition `ARCHITECTURE.md`'s "Releasing a claim" gives holds, not at the close of `card-<n>` alone; it records `slot.release` for a dispatching claim and `merge.release` for a merge claim, which holds no slot. #1602 owns the mechanism | 5 |
 | 357 | `refuseLimit` | - | Refuses a claim limit that is not a positive whole number | engine | 5 |
 | 369 | `released` | - | Releases a claim and joins a refused release to the work's failure | engine | 5 |
-| 382 | `instant` | - | Whether a value is an ISO 8601 instant as the sink writes one | deleted with the trigger record; the Schedule's memo replaces it | 6 |
-| 383 | `named` | - | Whether a value is a non-empty string | deleted with the trigger record | 6 |
-| 384 | `whole` | - | Makes a check for a safe integer at or above a floor | deleted with the trigger record | 6 |
-| 386 | `admits` | - | Makes a check that an arming's schedule key passes the config validator | deleted; the Schedule reconcile validates from config | 6 |
-| 396 | `name` | - | `CLOCK_EVENTS`: the check on a `trigger.armed` event's name | deleted with `trigger.armed`; the Schedule's memo replaces it | 6 |
-| 397 | `name` | - | `CLOCK_EVENTS`: the check on a clock firing's name | deleted; fireTrigger reads only the clock mark | 6 |
-| 397 | `after` | - | `CLOCK_EVENTS`: the check on a card firing's `after` | deleted with pending firings | 6 |
-| 398 | `name` | - | `CLOCK_EVENTS`: the check on a `trigger.outcome` event's name | deleted with pending firings | 6 |
-| 398 | `outcome` | - | `CLOCK_EVENTS`: the check on a `trigger.outcome` event's outcome | deleted with pending firings | 6 |
-| 407 | `unlikeEvent` | - | Says why a recorded event is not a well-formed clock event | deleted; fireTrigger reads only the clock mark | 6 |
-| 427 | `triggerRecord` | - | Reads each trigger's arming, last firing and pending firing from the event record | deleted; the Schedule's memo replaces the arming and the clock mark replaces duplicate detection | 6 |
-| 430 | `of` | `triggerRecord` | Gets or makes one trigger's entry in that read | deleted with `triggerRecord` | 6 |
+| 382 | `instant` | - | Whether a value is an ISO 8601 instant as the sink writes one | settled by #1638 | #1638 |
+| 383 | `named` | - | Whether a value is a non-empty string | settled by #1638 | #1638 |
+| 384 | `whole` | - | Makes a check for a safe integer at or above a floor | settled by #1638 | #1638 |
+| 386 | `admits` | - | Makes a check that an arming's schedule key passes the config validator | settled by #1638 | #1638 |
+| 396 | `name` | - | `CLOCK_EVENTS`: the check on a `trigger.armed` event's name | settled by #1638 | #1638 |
+| 397 | `name` | - | `CLOCK_EVENTS`: the check on a clock firing's name | settled by #1638 | #1638 |
+| 397 | `after` | - | `CLOCK_EVENTS`: the check on a card firing's `after` | settled by #1638 | #1638 |
+| 398 | `name` | - | `CLOCK_EVENTS`: the check on a `trigger.outcome` event's name | settled by #1638 | #1638 |
+| 398 | `outcome` | - | `CLOCK_EVENTS`: the check on a `trigger.outcome` event's outcome | settled by #1638 | #1638 |
+| 407 | `unlikeEvent` | - | Says why a recorded event is not a well-formed clock event | settled by #1638 | #1638 |
+| 427 | `triggerRecord` | - | Reads each trigger's arming, last firing and pending firing from the event record | settled by #1638 | #1638 |
+| 430 | `of` | `triggerRecord` | Gets or makes one trigger's entry in that read | settled by #1638 | #1638 |
 | 542 | `loop` | - | L3's entry point: builds the engine and answers `pull` and `run` | engine | 5 |
+| 542 | `readRecord` | `loop` | The default read of the event record, answering no events where the verb hands no reader | deleted; `decide` reads the event record for itself in the engine's process. Its read for the trigger record is settled by #1638 | 5, #1638 |
 | 546 | `observeSigns` | `loop` | Merges newly reported process signs into the run's stopped signs | engine; it reads each sign from L1's record on the host, never through a history | 5 |
 | 547 | `stopped` | `loop` | Builds the sign-stop failure once and records `sign.stopped` | engine | 5 |
 | 554 | `reap` | `loop` | Wraps the start's kill so that a sign failure stops the run | engine | 5 |
@@ -119,7 +124,7 @@ or `-` at the top level.
 | 561 | `follow` | `loop` | Hands `claiming` the loop's `follow` | engine | 5 |
 | 561 | `halted` | `loop` | Reads standing signs and says whether a hold or a sign halts claims | engine | 5 |
 | 564 | `endedAt` | `loop` | Keeps the column a merge's end left its card in, for the set-aside memory | engine, reading the column from the workflow's result | 5 |
-| 568 | `value` | `loop` | `laneL2.mergeEnded`: L2's merge settle, keeping the column even on failure | deleted; the merge activity returns the column in its typed result | 5 |
+| 568 | `value` | `loop` | `laneL2.mergeEnded`: L2's merge settle, keeping the column even on failure | activity: writes, the merge's settle, run after workspace removal once `merge.end` is accepted; it returns the column in its typed result | 5 |
 | 578 | `pause` | `loop` | Waits a delay on the injected clock, or on a held timer | deleted; each wait between forge reads runs inside the activity that reads, the writes activity's settle or the merge activity, so the card workflow holds no timer | 5 |
 | 603 | `answerFrom` | `loop` | Calls an L2 answer and marks a halting refusal it throws | card workflow, acting on the decide activity's typed `halt` | 5 |
 | 610 | `refusedStart` | `loop` | Builds the halting failure for a dispatch start the sink refused | activity: dispatch, as a typed failure | 5 |
@@ -127,15 +132,16 @@ or `-` at the top level.
 | 618 | `defer` | `loop` | Adds a card's action identity to a no-clock run's deferred set | engine, from the identity the workflow's result reports | 5 |
 | 630 | `dispatchStep` | `loop` | Records a step's `dispatch` event and runs the step through L1 | activity: dispatch (`dispatchStep`) | 5 |
 | 659 | `dispatchRole` | `loop` | Records a role's `dispatch` event, runs the role through L1 and keeps its output | activity: dispatch (`dispatchRole`) | 5 |
+| 659 | `stamp` | `dispatchRole` | The default stamp of a role's answer with its dispatch id, handing the answer back unchanged | activity: dispatch (`dispatchRole`), as its default | 5 |
 | 666 | `run` | `dispatchRole` | Has the provider adapter build the role's command, then has L1 run it | activity: dispatch (`dispatchRole`) | 5 |
-| 694 | `holding` | `loop` | Gives each card's first `hold` one closer, and later holds that same close | engine, on the workflow's `hold` result | 5 |
-| 704 | `closing` | `loop` | Links a hold's closer, then awaits L2's notice for it | engine | 5 |
-| 727 | `notify` | `loop` | Queues L2's notice calls so they run one at a time | engine | 5 |
+| 694 | `holding` | `loop` | Gives each card's first `hold` one closer, and later holds that same close | engine, called by activity: decide in the engine's process as `decide` answers the hold, before it returns; the closer is linked there and its notice is sent afterwards by activity: writes | 5 |
+| 704 | `closing` | `loop` | Links a hold's closer, then awaits L2's notice for it | engine links the closer, called by activity: decide before it returns; the notice runs afterwards as activity: writes | 5 |
+| 727 | `notify` | `loop` | Queues L2's notice calls so they run one at a time | engine: activity: writes, running a hold's notice after `decide` returns, queues its calls here in the engine's process, so they still run one at a time | 5 |
 | 743 | `noticed` | `loop` | Runs one notice call, making each rename L2 asks and opening on a closed notice | engine | 5 |
 | 786 | `stateOf` | `loop` | Reads one issue's state, tagged readable or not | engine | 5 |
 | 807 | `follow` | `loop` | At a trigger, reads each issue a hold's closer names and hands L2 the notices | engine | 5 |
-| 840 | `heldJudge` | `loop` | Closes admission for a held judge and builds the held failure | engine, on the workflow's `hold` result | 5 |
-| 853 | `made` | `loop` | Has L1 make an attempt's workspace, or asks L2 about a failure to make it | activity: dispatch (workspace make), which records a failure to make it in the card's event record; the card workflow calls activity: decide with only the card number and a redo's cause, and `decide` reads that failure from the event record | 5 |
+| 840 | `heldJudge` | `loop` | Closes admission for a held judge and builds the held failure | engine, called by activity: decide in the engine's process as `decide` answers the hold, before it returns | 5 |
+| 853 | `made` | `loop` | Has L1 make an attempt's workspace, or asks L2 about a failure to make it | activity: dispatch (workspace preparation), which records a failure to make it in the card's event record; the card workflow calls activity: decide with only the card number and a redo's cause, and `decide` reads that failure from the event record | 5 |
 | 890 | `attempt` | `loop` | Drives a card's attempts: workspace, steps, maker, settle, escalation role and judges | card workflow | 5 |
 | 893 | `askAttempt` | `attempt` | Asks L2 for the attempt's next action | card workflow, calling activity: decide | 5 |
 | 894 | `escalated` | `attempt` | Remembers an escalation and has L2 write it | card workflow, calling activity: writes | 5 |
@@ -148,27 +154,31 @@ or `-` at the top level.
 | 1140 | `judged` | `loop` | Runs `judgeWork`, deferring the judge on a recording refusal | card workflow | 5 |
 | 1172 | `judges` | `loop` | Runs every named judge at once, retries one, and settles escalations and failures | card workflow | 5 |
 | 1182 | `repeat` | `judges` | Asks L2 again with the first failure attached to a retried judge | card workflow, calling activity: decide with only the card number and a redo's cause; `decide` reads the first failure from the event record | 5 |
-| 1238 | `work` | `loop` | One claim's work: start, the action L2 answered, set-aside and release | engine for start, set-aside and release; card workflow for the action | 5 |
+| 1238 | `work` | `loop` | One claim's work: start, the action L2 answered, set-aside and release | engine for start, set-aside and release; card workflow for the action, whose removal of the card's directories under the claim is activity: dispatch (workspace removal) | 5 |
 | 1246 | `placed` | `work` | Takes a column an L2 change answered into the set-aside memory | engine, from the columns the workflow's result reports | 5 |
-| 1248 | `remember` | `work` | Marks the card for setting aside on an escalate, stop, set-aside or withheld answer | engine, from the workflow's final answer | 5 |
+| 1248 | `remember` | `work` | Marks the card for setting aside on an escalate, stop, set-aside or withheld answer | engine, from the workflow's final answer, or from the Writes activity settling a judge's dispatch the Service timed out, in the engine's process | 5 |
 | 1277 | `kept` | `work` | Keeps what the card reached, for the verb | card workflow result | 5 |
-| 1330 | `merged` | `loop` | One merge claim's work: start, the lane's merge, set-aside | engine for start and set-aside; activity: merge for the merge | 5 |
+| 1330 | `merged` | `loop` | One merge claim's work: start, the lane's merge, set-aside | engine for start and set-aside; activity: merge for the merge, given the claim's target, the pull request number and head SHA it was claimed for; the activity reads the card fresh through L2, waits and re-reads while mergeability is unknown under `R-SCHED-26`'s bound, merges only a known merge of that pull request at that head, and otherwise returns `not merged` with no merge call, recording `merge.end` before it returns; once `merge.end` is accepted, and only where L2's merge call answered merged, already merged or refused, the workflow runs activity: dispatch (workspace removal) for merged or already merged, then the merge's settle as activity: writes, and only then returns; a merge whose call rejected with its write marked made records `merge.end` with the forge's result and SHA, ends its claim with the reporting failure, and removes and settles nothing; a merge with no call, or whose call failed, settles nothing; where `merge.end` is refused it removes and moves nothing | 5 |
 | 1380 | `trigger` | `loop` | Fires the pull trigger once, works each claim, and records a drain | engine | 5 |
+| 1380 | `freed` | `trigger` | The default run at each slot release, doing nothing | engine | 5 |
+| 1380 | `settlePending` | `trigger` | The default settling of pending firings before a pull, doing nothing | settled by #1638 | #1638 |
+| 1380 | `taken` | `trigger` | The default note of how many cards a pull claimed, doing nothing | engine | 5 |
 | 1427 | `pull` | `loop` | `rigger once`'s single pull | engine | 5 |
-| 1468 | `run` | `loop` | `rigger run`: refills on each slot release, polls, and fires clock triggers | engine; its clock arming becomes Schedule reconcile (card 6) | 5, 6 |
+| 1468 | `run` | `loop` | `rigger run`: refills on each slot release, polls, and fires clock triggers | engine; its clock arming and firing are settled by #1638 | 5, #1638 |
+| 1468 | `handOver` | `run` | The default hand-over of what settled to the verb, doing nothing | engine | 5 |
 | 1476 | `ending` | `run` | Whether the run is stopping | engine | 5 |
 | 1477 | `active` | `run` | Whether the run goes on | engine | 5 |
-| 1479 | `clockFailed` | `run` | Hands a clock failure over | engine, for reconcile refusals | 6 |
+| 1479 | `clockFailed` | `run` | Hands a clock failure over | settled by #1638 | #1638 |
 | 1480 | `drain` | `run` | Calls L5's drain push without waiting | engine | 5 |
-| 1484 | `rememberIssue` | `run` | Keeps the newest issue a firing opened | deleted with pending firings; fireTrigger's result names the issue | 6 |
-| 1487 | `clockOutcome` | `run` | Records `trigger.outcome` and clears the pending firing | fireTrigger | 6 |
-| 1491 | `settleReports` | `run` | Settles each pending `report` firing as abandoned | deleted with pending firings | 6 |
-| 1500 | `settleFirings` | `run` | Settles each pending card firing, opening its card or abandoning it | deleted with pending firings; the clock mark replaces it | 6 |
-| 1520 | `serialized` | `run` | Runs clock work one at a time, never overlapping a firing | deleted; the `rigger-clock` worker runs one `fireTrigger` at a time, and the settling scans it also ordered are deleted | 6 |
-| 1521 | `guarded` | `serialized` | Runs clock work only while the run goes on | deleted with `serialized` | 6 |
-| 1530 | `settlePending` | `run` | Queues the settling of pending firings before a pull | deleted with pending firings | 6 |
-| 1546 | `starting` | `run` | Reads the record, arms each declared trigger, and finds pending firings | Schedule reconcile; the record read is deleted | 6 |
-| 1591 | `fireOccurrence` | `run` | Fires one occurrence: opens its card or runs `report` | fireTrigger | 6 |
+| 1484 | `rememberIssue` | `run` | Keeps the newest issue a firing opened | settled by #1638 | #1638 |
+| 1487 | `clockOutcome` | `run` | Records `trigger.outcome` and clears the pending firing | settled by #1638 | #1638 |
+| 1491 | `settleReports` | `run` | Settles each pending `report` firing as abandoned | settled by #1638 | #1638 |
+| 1500 | `settleFirings` | `run` | Settles each pending card firing, opening its card or abandoning it | settled by #1638 | #1638 |
+| 1520 | `serialized` | `run` | Runs clock work one at a time, never overlapping a firing | settled by #1638 | #1638 |
+| 1521 | `guarded` | `serialized` | Runs clock work only while the run goes on | settled by #1638 | #1638 |
+| 1530 | `settlePending` | `run` | Queues the settling of pending firings before a pull | settled by #1638 | #1638 |
+| 1546 | `starting` | `run` | Reads the record, arms each declared trigger, and finds pending firings | settled by #1638 | #1638 |
+| 1591 | `fireOccurrence` | `run` | Fires one occurrence: opens its card or runs `report` | settled by #1638 | #1638 |
 | 1642 | `fire` | `run` | Fires a pull, refiring on each slot release, and gathers its outcomes | engine | 5 |
 | 1658 | `since` | `run` | Takes what settled since the last hand-over, in the run's answer shapes | engine | 5 |
 | 1670 | `ended` | `run` | The run's final answer, or its failure | engine | 5 |
@@ -180,8 +190,10 @@ or `-` at the top level.
 
 `src/scheduling/lane.mjs` is replaced whole. Its `named`, `beside`, `lane`, `merged`, `rerun` and
 `merge` become the merge activity, and the `rigger-merge` worker's one slot replaces the queue
-`merge` keeps. `src/scheduling/clock.mjs` keeps `clockWakes`'s poll timer: `cancel`, `arm`,
-`tick`, `wake`, `poll` and `stop` lose the occurrence half, which the Schedules replace (card 6).
+`merge` keeps. `src/scheduling/clock.mjs` keeps `clockWakes`'s poll timer. The occurrence half of
+its `cancel`, `arm`, `tick`, `wake`, `poll` and `stop` is settled by #1638. So are the pieces of the
+trigger path outside `loop.mjs`: L2's `clockCardAfter` in `src/workflow/transitions.mjs`, and the
+firing decision "How a clock trigger fires" sets out.
 
 ## Table 2: the test files
 
@@ -192,8 +204,8 @@ deterministic today.
 |---|---|---|---|
 | `test/attempt.test.mjs` | A card's attempt under one claim: workspace, steps one at a time, refusals, then the maker | rewritten as a host workflow test; step event recording moves to a deterministic dispatch activity test | 5 |
 | `test/card-local-world.mjs` | Helper: a judge world's owner writes and board labels | moved with `test/judge-world.mjs` into the workflow test helpers | 5 |
-| `test/clock-arming-world.mjs` | Helper: a loop over a written record and a shared clock, for arming tests | deleted with the trigger record; its clock-held run builder moves into the engine harness | 6 |
-| `test/clock-firing-world.mjs` | Helper: card firings over one record, a controllable clock and the in-memory forge | moved to a deterministic fireTrigger activity test helper | 6 |
+| `test/clock-arming-world.mjs` | Helper: a loop over a written record and a shared clock, for arming tests | settled by #1638 | #1638 |
+| `test/clock-firing-world.mjs` | Helper: card firings over one record, a controllable clock and the in-memory forge | settled by #1638 | #1638 |
 | `test/drain-push.test.mjs` | Drain-time stream pushes of a clock-held run, and their queue | kept as an engine test | 5 |
 | `test/environment-retry.test.mjs` | Retries and holds after a maker or judge cannot start, and no-clock action memory | split: L2's answers move to deterministic decide activity tests; the retry under one claim is rewritten as a host workflow test; the memory stays an engine test | 5 |
 | `test/escalation-causes.test.mjs` | The failure class recorded at each L2 escalation site | moved to deterministic decide and writes activity tests | 5 |
@@ -202,15 +214,15 @@ deterministic today.
 | `test/failed-maker.test.mjs` | Failed-maker memory across releases and polls, through L1, L2 and L3 | split: the memory stays an engine test; the maker's settle paths are rewritten as host workflow tests | 5 |
 | `test/forge-read.test.mjs` | The forge adapter's read side; one pull over failing card reads | kept; the pull case stays an engine test | 5 |
 | `test/hold-close-verbs.test.mjs` (host) | `rigger once` and `rigger run` through the bin on a held card | rewritten as a host workflow test through the Temporal engine | 5 |
-| `test/hold-close.test.mjs` | One closer and one `admission.close` per held card, at the maker's and judges' asks | kept as an engine test, the hold arriving as the workflow's result | 5 |
+| `test/hold-close.test.mjs` | One closer and one `admission.close` per held card, at the maker's and judges' asks | kept as an engine test, the hold arriving from `decide` at the decision, before the claim's result. Its two cases requiring the closer to exist before the outstanding judge is released keep that order | 5 |
 | `test/hold-notice-loop.test.mjs` | L2's notice calls for a hold's closer, renames and the calls at a trigger | kept as an engine test | 5 |
-| `test/judge-dispatch.test.mjs` | A card's judges under one claim: directories, steps, concurrency and how a judge ends | rewritten as a host workflow test; directory and dispatch cases move to deterministic dispatch activity tests | 5 |
+| `test/judge-dispatch.test.mjs` | A card's judges under one claim: directories, steps, concurrency and how a judge ends | rewritten as a host workflow test; directory and dispatch cases move to deterministic dispatch activity tests. v0's judge settle and panel tests, in `test/judge-dispatch.test.mjs` and `test/judge-answer.test.mjs`, carry over to the Temporal path with #1602 | 5 |
 | `test/judge-world.mjs` | Helper: the judge harness wired into a loop | rewritten as a workflow test helper | 5 |
 | `test/kept-output.test.mjs` | Local retention of role CLI output under its dispatch id | moved to a deterministic dispatch activity test | 5 |
-| `test/lane.test.mjs` | The repo lane: merge claims with no slot, merge events, merges one at a time | split: merge outcomes move to deterministic merge activity tests; one at a time is rewritten as a host workflow test on the `rigger-merge` worker; the claim with no slot stays an engine test | 5 |
+| `test/lane.test.mjs` | The repo lane: merge claims with no slot, merge events, merges one at a time | split: merge outcomes move to deterministic merge activity tests; one at a time is rewritten as a host workflow test on the `rigger-merge` worker; the claim with no slot stays an engine test. Its cases where re-reading the card changes the action (changed mergeability answers `continue`, a moved head answers `judge`) and record `merge.end` `not merged` with no dispatch are kept, rewritten as host workflow tests of a merge claim whose known answer is other than its target. Four target cases are kept as workflow proof: the unchanged target merges; a first read after admission that is unknown, followed by the wait `R-SCHED-26` requires, after which the original target merges; a different head on the same pull request, and a different pull request at the same head, each end `not merged` with no merge call and no dispatch | 5 |
 | `test/loop-admission-observer.mjs` | Helper: imports `loop.mjs` with its admission observed | kept as an engine test helper | 5 |
 | `test/loop-world.mjs` | Helper: the board, L2, a stand-in maker and a sink wired into a loop | split: the engine harness is kept; the maker half is rewritten as a workflow test helper | 5 |
-| `test/loop.test.mjs` | The whole loop: N, claims before any await, refills, failures, set-asides and clock triggers | split: engine cases kept; per-card cases rewritten as host workflow tests (card 5); clock arming and firing cases move to Schedule reconcile and fireTrigger tests (card 6) | 5, 6 |
+| `test/loop.test.mjs` | The whole loop: N, claims before any await, refills, failures, set-asides and clock triggers | split: engine cases kept; per-card cases rewritten as host workflow tests (card 5); clock arming and firing cases are settled by #1638 | 5, #1638 |
 | `test/maker-dispatch.test.mjs` (host) | The maker's dispatch through L1: start event, environment, refusals, outcome | moved to a dispatch activity test, host tier since it runs real processes | 5 |
 | `test/maker-git.test.mjs` | The maker-only git directory handoff through L1 and the provider adapters | moved to a deterministic dispatch activity test | 5 |
 | `test/merge-decided.test.mjs` | L2's merge decision event at the lane boundary | moved to a deterministic merge activity test | 5 |

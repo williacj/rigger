@@ -129,21 +129,47 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-73 | **gap** |
 | R-SCHED-74 | **gap** |
 | R-SCHED-75 | **gap** |
-| R-SCHED-86 | **gap** |
+| R-SCHED-128 | **gap** |
 | R-SCHED-76 | **gap** |
 | R-SCHED-77 | **gap** |
-| R-SCHED-78 | **gap** |
+| R-SCHED-97 | **gap** |
+| R-SCHED-98 | **gap** |
+| R-SCHED-104 | **gap** |
+| R-SCHED-105 | **gap** |
+| R-SCHED-106 | **gap** |
+| R-SCHED-99 | **gap** |
+| R-SCHED-107 | **gap** |
+| R-SCHED-111 | **gap** |
+| R-SCHED-108 | **gap** |
+| R-SCHED-109 | **gap** |
+| R-SCHED-112 | **gap** |
+| R-SCHED-113 | **gap** |
+| R-SCHED-114 | **gap** |
+| R-SCHED-120 | **gap** |
+| R-SCHED-115 | **gap** |
+| R-SCHED-110 | **gap** |
+| R-SCHED-116 | **gap** |
+| R-SCHED-117 | **gap** |
+| R-SCHED-118 | **gap** |
+| R-SCHED-121 | **gap** |
+| R-SCHED-119 | **gap** |
+| R-SCHED-122 | **gap** |
+| R-SCHED-123 | **gap** |
+| R-SCHED-124 | **gap** |
+| R-SCHED-125 | **gap** |
+| R-SCHED-126 | **gap** |
+| R-SCHED-127 | **gap** |
 | R-SCHED-79 | **gap** |
 | R-SCHED-80 | **gap** |
 | R-SCHED-81 | **gap** |
 | R-SCHED-87 | **gap** |
 | R-SCHED-88 | **gap** |
-| R-SCHED-89 | **gap** |
-| R-SCHED-82 | **gap** |
+| R-SCHED-129 | **gap** |
+| R-SCHED-130 | **gap** |
 | R-SCHED-83 | **gap** |
 | R-SCHED-90 | **gap** |
 | R-SCHED-91 | **gap** |
-| R-SCHED-92 | **gap** |
+| R-SCHED-131 | **gap** |
 | R-SCHED-84 | **gap** |
 | R-SCHED-93 | **gap** |
 | R-SCHED-94 | **gap** |
@@ -206,6 +232,7 @@ reports no gap of its own; the register carries the reason.
 | R-WORK-64 | **gap** |
 | R-WORK-65 | **gap** |
 | R-WORK-66 | **gap** |
+| R-WORK-67 | nothing yet |
 | R-WORK-58 | `test/failed-maker.test.mjs` F4 continuing: failed fresh and continuing makers take distinct forge-read paths<br>`test/failed-maker.test.mjs` F4 continuing outcomes: refused nonzero results and never-started makers read no forge work<br>`test/loop.test.mjs` a continuing maker is judged only after the forge shows the workspace tip on its second read<br>`test/loop.test.mjs` a continuing maker stays in coding after the forge shows the old head through the read at 60 seconds<br>`test/loop.test.mjs` a continuing maker records the last forge head and wait when its pull closes after a stale read<br>`test/loop.test.mjs` a failed second forge read keeps a continuing card in coding and records the last head and wait<br>`test/loop.test.mjs` a continuing maker stays in coding when L1 cannot read a tip from its workspace<br>`test/loop.test.mjs` Table C C1: a continuing maker that exits 0 at the head it was given escalates ambiguous to the owner, and no maker follows<br>`test/loop.test.mjs` Table C C5: a continuing maker that exits 0 at a new head moves to review at it and escalates nothing<br>`test/loop.test.mjs` Table C C7: an unreadable tip is withheld, however the given head stands, and escalates nothing<br>`test/loop.test.mjs` Table C C8: a tip at the given head that the forge never shows runs the existing reads and escalates nothing<br>`test/loop.test.mjs` Table C C12: a pull request gone at the unchanged head stays in coding under the existing read, and escalates nothing<br>`test/loop.test.mjs` Table C C12: a forge read that fails at the unchanged head stays in coding, and escalates nothing<br>`test/once.test.mjs` once names a continuing card whose maker left no checked-out line tip and keeps it in Coding<br>`test/settle.test.mjs` a continuing maker whose new tip is already on the first forge read moves to review at that tip<br>`test/settle.test.mjs` a continuing maker that left a head other than the one it was given moves to review at the first forge read of that head<br>`test/settle.test.mjs` a continuing maker with no readable workspace tip stays in coding and records why<br>`test/settle.test.mjs` a continuing maker with no open pull request stays in coding under R-WORK-18<br>`test/settle.test.mjs` a continuing maker with two open pull requests stays in coding under R-WORK-18<br>`test/settle.test.mjs` a failed read of a continuing maker’s pull requests keeps the card in coding<br>`test/settle.test.mjs` a failed second forge read leaves a continuing card in coding and records the read measure<br>`test/worktrees.test.mjs` **host** the workspace adapter reads the checked-out line tip after the maker commits<br>`test/worktrees.test.mjs` **host** a missing workspace yields no line tip and leaves worktree registrations and refs alone |
 | R-LOOP-1 | `test/maker-acceptance.test.mjs` once hands the maker every source acceptance item in order<br>`test/maker-acceptance.test.mjs` once excludes task-list and fenced bullets from the maker input<br>`test/role-asset-claims.test.mjs` init tells the engineer to finish against the stated acceptance |
 | R-LOOP-2 | `test/escalation-note.test.mjs` L2 settles a maker note under its dispatch id as an escalation even when the maker exits nonzero<br>`test/escalation-note.test.mjs` no issue note leaves a nonzero maker outcome in Coding<br>`test/escalation-note.test.mjs` a matching issue note escalates when the maker exits zero<br>`test/escalation-note.test.mjs` a matching note includes the one open pull request and its head<br>`test/escalation-note.test.mjs` a note on the pull request is not read as an issue note<br>`test/escalation-note.test.mjs` the first of two matching notes counts<br>`test/escalation-note.test.mjs` an edited earlier note leaves the later unedited note to count<br>`test/escalation-note.test.mjs` a continuing maker note escalates at the first settle read despite a stale forge head<br>`test/escalation-note.test.mjs` a pull-request read failure after a note names the card and read and takes no action<br>`test/escalation-note.test.mjs` an issue-comments read failure names the card and read and takes no action<br>`test/escalation-note.test.mjs` Claude maker instruction gives the one-note block, ordinal rule, dispatch slot and stop rule<br>`test/escalation-note.test.mjs` Codex maker instruction gives the same one-note route as Claude<br>`test/escalation-note.test.mjs` both provider instructions carry the maker dispatch id when L3 stamps them<br>`test/escalation-note.test.mjs` a note in the instruction schema alone parses and reaches L2 under its maker dispatch<br>`test/escalation-route.test.mjs` a maker note keeps its category ahead of exit zero with no pull request<br>`test/loop.test.mjs` L3 stamps the maker id and routes its issue note to Owner without dispatching a judge<br>`test/loop.test.mjs` a refused maker note escalation keeps the card out of later pulls in the invocation<br>`test/once.test.mjs` once names a maker note escalation, its category and acceptance item ordinal |
@@ -276,7 +303,7 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-7 | `test/gate.test.mjs` a marker at an older head refuses and names the current and latest older head<br>`test/gate.test.mjs` a marker at an older acceptance digest refuses and names the latest older digest<br>`test/gate.test.mjs` each missing, unreadable, stale, unmet, insufficient, revision, critical and edited state refuses at every judge position<br>`test/gate.test.mjs` a current sound marker admits beside an older head marker or an older digest revision<br>`test/gate.test.mjs` a later marker at the current head and digest governs over an earlier sound or revision marker<br>`test/gate.test.mjs` the latest readable older marker is named, while an unreadable stale marker counts as none<br>`test/gate.test.mjs` the latest readable older digest is named in marker order |
 | R-GATE-8 | `test/gate.test.mjs` passed and empty check maps admit; failed, pending, absent and unknown states refuse by check<br>`test/gate.test.mjs` one failed check and one critical judge both appear in the refusal |
 | R-GATE-9 | `test/gate.test.mjs` an agent judge's marker naming no provider refuses, naming the provider the config requires; the owner's naming none admits<br>`test/gate.test.mjs` a marker whose provider is empty, holds whitespace or is given twice refuses as unreadable, for an agent judge and for the owner<br>`test/gate.test.mjs` an agent judge's marker on the provider the config requires admits, and one on another provider, a case difference included, refuses naming both<br>`test/gate.test.mjs` an owner's marker naming any well-formed provider refuses, naming it<br>`test/gate.test.mjs` an agent entry handed no provider, or one that is not a well-formed name, refuses naming the judge, as a malformed panel<br>`test/gate.test.mjs` a later marker on another provider displaces an earlier sound one on the required provider, and the gate refuses naming the provider<br>`test/gate.test.mjs` a marker on the wrong provider with verdict critical refuses naming the provider, not the verdict, and an unreadable one refuses as unreadable first<br>`test/judge-answer.test.mjs` the provider in a judge's role answer, in its marker instruction and handed the gate rule is one value from the panel function<br>`test/judge-answer.test.mjs` a judge whose governing marker names no provider or another one is owed, so a wrong-provider critical marker is answered by a re-dispatch on the required provider, not an escalation<br>`test/judge-answer.test.mjs` a later marker on another provider displaces an earlier sound one on the required provider, and L2 dispatches that judge again on the required provider<br>`test/judge-answer.test.mjs` under a bound of two rounds, an earlier pair holding only a marker on the wrong provider counts no round<br>`test/judge-answer.test.mjs` an owner marker naming a provider with verdict critical is left for the owner: L2 answers ignore, naming the marker<br>`test/judge-answer.test.mjs` an owner marker naming a provider with coverage insufficient is left for the owner: L2 answers ignore, naming the marker<br>`test/judge-answer.test.mjs` an owner marker naming a provider with verdict needs revision is left for the owner: L2 answers ignore, naming the marker<br>`test/judge-answer.test.mjs` given an Owner card with one agent marker on the wrong provider, L2 answers a move to Review, and in Review a re-dispatch of that judge, never an escalation or a return<br>`test/judge-answer.test.mjs` a Coding card whose agent marker is on the wrong provider is refused as at the base, where on the right provider it continues<br>`test/judge-answer.test.mjs` under a kind whose judges are objects, L2 reads each judge's role through judgeRole and hands the owner's answer, the merge decision and the gate rule the panel function's entries<br>`test/next-action.test.mjs` handed this repository's config, the panel function requires codex of every agent judge without maker:codex and answers the owner by its role |
-| R-GATE-10 | **gap** |
+| R-GATE-70 | **gap** |
 | R-GATE-11 | **gap** |
 | R-GATE-37 | **gap** |
 | R-GATE-12 | **gap** |
@@ -308,8 +335,10 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-24 | **gap** |
 | R-GATE-25 | **gap** |
 | R-GATE-26 | **gap** |
-| R-GATE-27 | **gap** |
-| R-GATE-38 | **gap** |
+| R-GATE-74 | **gap** |
+| R-GATE-71 | **gap** |
+| R-GATE-75 | **gap** |
+| R-GATE-73 | **gap** |
 | R-GATE-66 | **gap** |
 | R-GATE-67 | **gap** |
 | R-GATE-68 | **gap** |
@@ -327,7 +356,7 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-48 | **gap** |
 | R-GATE-49 | **gap** |
 | R-GATE-50 | **gap** |
-| R-GATE-51 | **gap** |
+| R-GATE-72 | **gap** |
 | R-GATE-52 | **gap** |
 | R-GATE-58 | **gap** |
 | R-GATE-59 | **gap** |
@@ -440,22 +469,27 @@ reports no gap of its own; the register carries the reason.
 | R-SAFE-9 | `test/provider-claude-live.test.mjs` **host** a live claude session is offered no tool acting through the owner's login and none of the owner's connectors unless its directory declares it, and is offered the one it declares and its declared MCP server<br>`test/provider-claude.test.mjs` given a directory holding .mcp.json, the session loads that file's servers and no other MCP configuration<br>`test/provider-claude.test.mjs` given a directory holding no .mcp.json, the session loads no MCP server<br>`test/provider-claude.test.mjs` the invocation withholds every tool that acts through the owner's own sessions or login<br>`test/provider-claude.test.mjs` the invocation withholds the agent tool, whose remote isolation acts through the owner's account, unless the directory's own settings allow it<br>`test/provider-codex-live.test.mjs` **host** a live Codex session is offered no plugin and none of the owner's apps it does not declare, each shown offered first in a control without the withholding, and is offered the MCP server it declares<br>`test/provider-codex.test.mjs` given a declaration naming no plugin, app or host feature, both the skill probe and the session disable plugins, apps and each host feature<br>`test/provider-codex.test.mjs` given a declaration naming an MCP server, the session's home carries that server as declared, while plugins and apps stay disabled |
 | R-SAFE-10 | `test/provider-claude-live.test.mjs` **host** M8-29 live: Edit changes an existing root file after cd sub<br>`test/provider-claude-live.test.mjs` **host** M8-29 live: Write creates a root file after cd sub<br>`test/provider-claude-live.test.mjs` **host** M8-29 live: Edit still changes a sub file after cd sub<br>`test/provider-claude-live.test.mjs` **host** M8-29 live: Write beside the workspace is denied after cd sub and leaves no file<br>`test/provider-claude-live.test.mjs` **host** M8-29 live: the declared root .env deny survives cd sub and leaves its bytes unchanged<br>`test/provider-claude.test.mjs` M8-29: without reach, Edit(./**) is anchored at the dispatch real path for the whole tree<br>`test/provider-claude.test.mjs` M8-29: without reach, relative Edit and Read denies are anchored at the dispatch real path<br>`test/provider-claude.test.mjs` M8-29: a dispatch real path outside PLAIN is refused as a start failure naming the path<br>`test/provider-claude.test.mjs` M8-29: relative Read and Edit rules use only the declared per-rule copies and reached tree grants<br>`test/provider-claude.test.mjs` M8-29: dispatch path rules name the real directory and never its symbolic link |
 | R-SAFE-11 | `test/network-boundary.test.mjs` P1 to P9: unreviewed mentions are refused in every static name form on their cooked value<br>`test/network-boundary.test.mjs` P7: reviewed wrapper calls reach a fixed point and retain static import identity<br>`test/network-boundary.test.mjs` P reviewed lines: only the exact text and independently counted mentions are admitted<br>`test/network-boundary.test.mjs` P missing entries: a reviewed line absent from the closure refuses its inventory entry<br>`test/network-boundary.test.mjs` P duplicate lines: each inventory entry admits exactly one source occurrence<br>`test/network-boundary.test.mjs` P changed lines: changing one character of a reviewed source line is refused<br>`test/network-boundary.test.mjs` N1 and N2: the closure refuses unlisted built-ins through imports, re-exports and literal imports<br>`test/network-boundary.test.mjs` P8: only listed literal process members may receive the engine object<br>`test/network-boundary.test.mjs` N3 to N6: the guard refuses unreviewed imports, globals, loaders and code generation by site<br>`test/network-boundary.test.mjs` N11: consumerConfig loads only the target config outside the guarded closure<br>`test/network-boundary.test.mjs` the real entry-point closure admits only the reviewed network boundaries<br>`test/network-boundary.test.mjs` N8: every process-starting inventory entry declares only programs in the closed set<br>`test/network-boundary.test.mjs` S1 to S28: the card fixtures are refused at their added or changed source lines<br>`test/network-boundary.test.mjs` the Temporal SDK's client and NativeConnection are refused in any production module but the Temporal adapter, naming the module |
-| R-INIT-1 | nothing yet |
-| R-INIT-2 | nothing yet |
+| R-INIT-22 | nothing yet |
+| R-INIT-23 | nothing yet |
 | R-INIT-3 | nothing yet |
 | R-INIT-4 | nothing yet |
 | R-INIT-5 | nothing yet |
 | R-INIT-6 | nothing yet |
 | R-INIT-7 | nothing yet |
 | R-INIT-8 | nothing yet |
-| R-INIT-9 | nothing yet |
+| R-INIT-24 | nothing yet |
 | R-INIT-10 | nothing yet |
 | R-INIT-11 | nothing yet |
 | R-INIT-12 | nothing yet |
-| R-INIT-13 | nothing yet |
 | R-INIT-14 | nothing yet |
 | R-INIT-15 | nothing yet |
 | R-INIT-16 | nothing yet |
+| R-INIT-25 | nothing yet |
+| R-INIT-17 | nothing yet |
+| R-INIT-18 | nothing yet |
+| R-INIT-19 | nothing yet |
+| R-INIT-20 | nothing yet |
+| R-INIT-21 | nothing yet |
 | R-CONFIG-1 | **gap** |
 | R-CONFIG-2 | **gap** |
 | R-CONFIG-3 | **gap** |
@@ -469,7 +503,10 @@ reports no gap of its own; the register carries the reason.
 | R-CONFIG-17 | `test/temporal-adapter.test.mjs` each form of tls becomes the SDK's TLS option as R-CONFIG-17's table gives it<br>`test/temporal-connection-host.test.mjs` **host** Table C, local: a loopback address with tls false reaches the dev server directly, by client and worker connection<br>`test/temporal-connection-host.test.mjs` **host** Table C, API key: tls naming the test's authority, beside apiKeyEnv, reaches the dev server through the TLS endpoint<br>`test/temporal-connection-host.test.mjs` **host** Table C, client certificates: tls with caFile, certFile and keyFile reaches through an endpoint requiring one, which receives the certificate in certFile<br>`test/temporal-connection-host.test.mjs` **host** Table C, private authority by another name: tls with caFile and serverName reaches where the certificate names serverName and not the address's host<br>`test/temporal-connection-host.test.mjs` **host** Table C, an IP address, by name: an address naming the endpoint by its loopback IP address, with tls naming caFile and serverName, reaches where the certificate names serverName<br>`test/temporal-connection-host.test.mjs` **host** Table C, built-in authorities: tls true is refused at the handshake for the certificate an authority outside them issued, by client and worker connection<br>`test/temporal-connection-host.test.mjs` **host** Table C, the wrong name: tls with caFile and a serverName the certificate does not carry is refused at the handshake, by client and worker connection |
 | R-CONFIG-18 | `test/temporal-config.test.mjs` a tls object giving certFile without keyFile, or keyFile without certFile, is refused, naming both keys |
 | R-CONFIG-19 | `test/temporal-adapter.test.mjs` in the API-key setup, the connection Rigger opens, client and worker alike, carries the variable's value as its API key<br>`test/temporal-config.test.mjs` apiKeyEnv beside tls: false is refused, naming both keys, and is accepted beside true or a client certificate |
-| R-CONFIG-20 | `test/temporal-adapter.test.mjs` an apiKeyEnv naming an unset or empty variable is refused, naming the key and the variable<br>`test/temporal-adapter.test.mjs` a file tls names that is absent or cannot be read is refused, naming its key and the path, and none of what it holds<br>`test/temporal-adapter.test.mjs` a relative path in tls is read from the top level handed in, and an absolute one as it is<br>`test/temporal-adapter.test.mjs` every problem at a start is named at once, so a refusal for the key leaves an unnamed file readable<br>`test/temporal-start.test.mjs` rigger run and rigger once each refuse a start in every cell of Table R, exiting non-zero before any forge call, and name what they could not read<br>`test/temporal-start.test.mjs` a refused start shows neither the readable certFile's body nor the API key, in its output or its event record<br>`test/temporal-start.test.mjs` a relative caFile is read from the consumer's top level when rigger runs from a directory below it |
+| R-CONFIG-20 | `test/temporal-adapter.test.mjs` an apiKeyEnv naming an unset or empty variable is refused, naming the key and the variable<br>`test/temporal-adapter.test.mjs` every problem at a start is named at once, so a refusal for the key leaves an unnamed file readable<br>`test/temporal-start.test.mjs` rigger run and rigger once each refuse a start in every cell of Table R, exiting non-zero before any forge call, and name what they could not read |
+| R-CONFIG-23 | `test/temporal-adapter.test.mjs` an apiKeyEnv naming an unset or empty variable is refused, naming the key and the variable<br>`test/temporal-start.test.mjs` rigger run and rigger once each refuse a start in every cell of Table R, exiting non-zero before any forge call, and name what they could not read |
+| R-CONFIG-24 | `test/temporal-adapter.test.mjs` a file tls names that is absent or cannot be read is refused, naming its key and the path, and none of what it holds<br>`test/temporal-adapter.test.mjs` a relative path in tls is read from the top level handed in, and an absolute one as it is<br>`test/temporal-adapter.test.mjs` every problem at a start is named at once, so a refusal for the key leaves an unnamed file readable<br>`test/temporal-start.test.mjs` rigger run and rigger once each refuse a start in every cell of Table R, exiting non-zero before any forge call, and name what they could not read<br>`test/temporal-start.test.mjs` a refused start shows neither the readable certFile's body nor the API key, in its output or its event record<br>`test/temporal-start.test.mjs` a relative caFile is read from the consumer's top level when rigger runs from a directory below it |
+| R-CONFIG-22 | `test/temporal-config.test.mjs` an address whose host is an IP address, with TLS on, is refused naming temporal.address and temporal.tls.serverName unless tls is an object giving serverName |
 | R-OPTION-1 | `test/config-absent.test.mjs` Table O validator admits the minimal config with every optional key absent<br>`test/config-absent.test.mjs` Table O validator admits the full config with each optional key absent alone<br>`test/once.test.mjs` Table O minimal: once dispatches the maker and exits zero with only required config keys<br>`test/once.test.mjs` Table O O2 worktrees: once uses the default workspace root and topic<br>`test/once.test.mjs` Table O O2a worktrees.root: once uses the default root and the configured topic<br>`test/once.test.mjs` Table O O2b worktrees.topic: once uses the configured root and the default topic<br>`test/once.test.mjs` Table O O3 epicLabel: once selects a type:epic card by its kind alone<br>`test/once.test.mjs` Table O O4 provisioning: once runs no step when the top-level capability is absent<br>`test/once.test.mjs` Table O O5 escalate: once sends every maker escalation category to the owner<br>`test/once.test.mjs` Table O O6 telemetry: once writes its stream without pushing it<br>`test/once.test.mjs` Table O O6a telemetry.push: once writes its stream without pushing it<br>`test/once.test.mjs` Table O O10 board.owner: once reads the board owned by the repository owner<br>`test/once.test.mjs` Table O O11 board.priority: once chooses the older card despite its lower field value<br>`test/once.test.mjs` Table O O12 role.labels: once runs the maker at its declared tier<br>`test/once.test.mjs` Table O O12 role.timeout: once dispatches the maker for 14400000 milliseconds by default<br>`test/once.test.mjs` Table O O13 role.providerLabels: once runs the maker on its declared provider<br>`test/once.test.mjs` Table O O14 kind.rounds: once continues at two rounds and escalates at three<br>`test/once.test.mjs` Table O O15 kind.provisioning: once runs no step for the kind<br>`test/once.test.mjs` Table O O16 step.required: once proceeds after the undeclared requirement fails<br>`test/once.test.mjs` Table O O17 step.select: once runs the step without a matching card label<br>`test/once.test.mjs` Table O O17 step.cwd: once starts the step in the workspace itself<br>`test/once.test.mjs` Table O O17 step.timeout: once dispatches the step for 1800000 milliseconds by default<br>`test/run.test.mjs` Table O O1 concurrency: run holds three claims by default<br>`test/run.test.mjs` Table O O7 clock: run ends naturally at the board drain<br>`test/run.test.mjs` Table O O7a clock.triggers: run ends naturally at the board drain<br>`test/run.test.mjs` Table O O8a trigger.card: run fires the job without opening a card for it<br>`test/run.test.mjs` Table O O8b trigger.job: run opens the card without running a job for it<br>`test/run.test.mjs` Table O O9 card.author: run names the owner as the clock card author |
 
 ## Requirements claimed only by host tests

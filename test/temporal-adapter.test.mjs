@@ -21,7 +21,7 @@ function topLevel(files = {}) {
   return root;
 }
 
-// proves R-CONFIG-20
+// proves R-CONFIG-20, R-CONFIG-23
 test('an apiKeyEnv naming an unset or empty variable is refused, naming the key and the variable', () => {
   const root = topLevel();
   for (const [variables, how] of [[{}, 'unset'], [{ WIDGETS_TEMPORAL_KEY: '' }, 'empty']]) {
@@ -32,7 +32,7 @@ test('an apiKeyEnv naming an unset or empty variable is refused, naming the key 
   }
 });
 
-// proves R-CONFIG-20
+// proves R-CONFIG-24
 test('a file tls names that is absent or cannot be read is refused, naming its key and the path, and none of what it holds', () => {
   const secret = '-----BEGIN PRIVATE KEY-----\nnot-a-real-key-0x5eed\n-----END PRIVATE KEY-----\n';
   for (const key of ['caFile', 'certFile', 'keyFile']) {
@@ -51,7 +51,7 @@ test('a file tls names that is absent or cannot be read is refused, naming its k
   }
 });
 
-// proves R-CONFIG-20
+// proves R-CONFIG-24
 test('a relative path in tls is read from the top level handed in, and an absolute one as it is', () => {
   const root = topLevel({ 'certs/ca.pem': 'relative ca\n' });
   const elsewhere = topLevel({ 'ca.pem': 'absolute ca\n' });
@@ -63,7 +63,7 @@ test('a relative path in tls is read from the top level handed in, and an absolu
   assert.equal(Buffer.from(absolute.credentials.ca).toString(), 'absolute ca\n');
 });
 
-// proves R-CONFIG-20
+// proves R-CONFIG-20, R-CONFIG-24
 test('every problem at a start is named at once, so a refusal for the key leaves an unnamed file readable', () => {
   const root = topLevel({ 'ca.pem': 'ca\n' });
   const { refusals } = readCredentials({ ...LOCAL, tls: { caFile: 'ca.pem', certFile: 'absent.pem', keyFile: 'ca.pem' }, apiKeyEnv: 'UNSET_KEY' }, { root, variables: {} });

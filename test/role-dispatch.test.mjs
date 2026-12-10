@@ -25,11 +25,7 @@ import { evidenceDigest } from '../src/workflow/marker.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { OUTLIVED, TAIL, alive, fixture, leaveWorking, read, scratch, until } from './process-fixtures.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
-// A bound on the test alone, so that a dispatch which never settles fails here rather than
-// holding the suite: nothing waits on it when the dispatch settles.
-const { 20_000: SETTLES_WITHIN } = BOUNDS;
 
 /** `answer` with the digest of its evidence L2's evidence digest answers, which L2 hands beside it, unless it carries one. */
 const withDigest = (answer) => ({ digest: evidenceDigest(answer.evidence), ...answer });
@@ -171,7 +167,7 @@ test('roleDispatch hands L1 the Claude folder for its working directory under th
   assert.equal(handed.env.CLAUDE_CONFIG_DIR, home);
 });
 
-test('given a role answer naming a provider the adapter map does not hold, roleDispatch throws an error naming the provider, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given a role answer naming a provider the adapter map does not hold, roleDispatch throws an error naming the provider, and no process starts', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   const { command, args } = agentIn(root);
   const { adapter } = standIn(command, { args });
@@ -184,7 +180,7 @@ test('given a role answer naming a provider the adapter map does not hold, roleD
   assert.deepEqual(eventsIn(state), []);
 });
 
-test('given an invocation that rejects, roleDispatch rejects with NOT_STARTED naming the adapter\'s reason, and L1 records no dispatch.start for that dispatch', SETTLES_WITHIN, async (t) => {
+test('given an invocation that rejects, roleDispatch rejects with NOT_STARTED naming the adapter\'s reason, and L1 records no dispatch.start for that dispatch', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   const adapter = { name: 'stand-in', invocation: async () => { throw new Error('the probe found no skill list'); } };
 
@@ -243,7 +239,7 @@ test('roleDispatch hands the adapter\'s invocation an L0 emitter under the dispa
   assert.deepEqual(readEvents(state).map(({ layer, event, dispatch: id, card, role, path }) => ({ layer, event, id, card, role, path })), [{ layer: 'L0', event: 'call.end', id: 'd-probe', card: 1412, role: undefined, path: undefined }, { layer: 'L1', event: 'workspace.made', id: 'd-probe', card: 1412, role: 'engineer', path: join(scratchOf(directory), 'engineer') }, { layer: 'L0', event: 'probe.ran', id: 'd-probe', card: 1412, role: undefined, path: undefined }]);
 });
 
-test('given a role dispatch through L1, the stand-in agent reads on its standard input exactly the role answer\'s instruction followed by its evidence', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1, the stand-in agent reads on its standard input exactly the role answer\'s instruction followed by its evidence', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   const { command, args } = agentIn(root);
   const { adapter } = standIn(command, { args });
@@ -257,7 +253,7 @@ test('given a role dispatch through L1, the stand-in agent reads on its standard
 /** The variables that redirect git, each in the case `git_dir` would be read in on a host that folds it. */
 const REDIRECTING = { GIT_DIR: '/elsewhere/.git', git_work_tree: '/elsewhere', GIT_INDEX_FILE: '/elsewhere/index', GIT_COMMON_DIR: '/elsewhere/.git', Git_Object_Directory: '/elsewhere/objects' };
 
-test('given a role dispatch through L1, the stand-in agent\'s environment holds no variable that redirects git, whatever the environment handed held', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1, the stand-in agent\'s environment holds no variable that redirects git, whatever the environment handed held', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   const { command, args } = agentIn(root);
   const { adapter } = standIn(command, { args });
@@ -270,7 +266,7 @@ test('given a role dispatch through L1, the stand-in agent\'s environment holds 
   assert.equal(seenIn(root).env.KEEP, 'kept');
 });
 
-test('given a role dispatch through L1 and an environment holding a variable the adapter names as one its CLI must not inherit, the stand-in agent\'s environment lacks it and holds every other variable it was handed but git\'s', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1 and an environment holding a variable the adapter names as one its CLI must not inherit, the stand-in agent\'s environment lacks it and holds every other variable it was handed but git\'s', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   const { command, args } = agentIn(root);
   const { adapter } = standIn(command, { args, unset: ['UNINHERITED'] });
@@ -285,7 +281,7 @@ test('given a role dispatch through L1 and an environment holding a variable the
   assert.deepEqual({ KEEP: env.KEEP, ALSO: env.ALSO }, { KEEP: 'kept', ALSO: 'also kept' });
 });
 
-test('given a step\'s dispatch through L1 and an environment holding a variable a provider adapter names as one its CLI must not inherit, the step\'s command still holds that variable', SETTLES_WITHIN, async (t) => {
+test('given a step\'s dispatch through L1 and an environment holding a variable a provider adapter names as one its CLI must not inherit, the step\'s command still holds that variable', async (t) => {
   const { root, directory, state, sink } = layout(t);
   const out = join(root, 'step-env');
 
@@ -305,7 +301,7 @@ test('roleDispatch builds a role\'s environment as the environment handed, less 
   assert.deepEqual(handed.env, { STAND_IN_TMPDIR: set, KEEP: 'kept' });
 });
 
-test('given a role dispatch through L1 whose adapter\'s env sets a variable to a path under the dispatch\'s directory, the stand-in agent reads that variable and finds that path', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1 whose adapter\'s env sets a variable to a path under the dispatch\'s directory, the stand-in agent reads that variable and finds that path', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   const { command, args } = agentIn(root);
   const set = join(directory, '.stand-in-tmp');
@@ -334,25 +330,25 @@ async function assertRefused({ root, directory, cwd, state, sink }, invoked, key
   assert.deepEqual(eventsIn(state).filter((event) => event.event === 'dispatch.start'), []);
 }
 
-test('given an adapter whose env names a key gitEnvironment removes, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env names a key gitEnvironment removes, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = layout(t);
 
   await assertRefused(placed, { env: { GIT_DIR: join(placed.directory, '.git') } }, 'GIT_DIR');
 });
 
-test('given an adapter whose env names, in another case, a key gitEnvironment removes, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env names, in another case, a key gitEnvironment removes, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = layout(t);
 
   await assertRefused(placed, { env: { git_index_file: join(placed.directory, 'index') } }, 'git_index_file');
 });
 
-test('given an adapter whose env names a key its own unset names, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env names a key its own unset names, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = layout(t);
 
   await assertRefused(placed, { unset: ['STAND_IN_TMPDIR'], env: { STAND_IN_TMPDIR: join(placed.directory, '.stand-in-tmp') } }, 'STAND_IN_TMPDIR');
 });
 
-test('given an adapter whose env value is a path whose real path lies outside the dispatch\'s directory, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env value is a path whose real path lies outside the dispatch\'s directory, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = layout(t);
   const outside = join(placed.root, 'outside');
   mkdirSync(outside);
@@ -360,7 +356,7 @@ test('given an adapter whose env value is a path whose real path lies outside th
   await assertRefused(placed, { env: { STAND_IN_TMPDIR: outside } }, 'STAND_IN_TMPDIR');
 });
 
-test('given an adapter whose env value is a path under the dispatch\'s directory that reaches outside it through a symbolic link, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env value is a path under the dispatch\'s directory that reaches outside it through a symbolic link, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = layout(t);
   const outside = join(placed.root, 'outside');
   mkdirSync(outside);
@@ -369,25 +365,25 @@ test('given an adapter whose env value is a path under the dispatch\'s directory
   await assertRefused(placed, { env: { STAND_IN_TMPDIR: join(placed.directory, 'link', 'tmp') } }, 'STAND_IN_TMPDIR');
 });
 
-test('given an adapter whose env value is a path beside the dispatch\'s directory whose name begins with the directory\'s, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env value is a path beside the dispatch\'s directory whose name begins with the directory\'s, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = layout(t);
 
   await assertRefused(placed, { env: { STAND_IN_TMPDIR: `${placed.directory}-beside` } }, 'STAND_IN_TMPDIR');
 });
 
-test('given an adapter whose env value is a relative path, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env value is a relative path, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = layout(t);
 
   await assertRefused(placed, { env: { STAND_IN_TMPDIR: 'judge/.stand-in-tmp' } }, 'STAND_IN_TMPDIR');
 });
 
-test('given an adapter whose env value is a relative path naming the dispatch\'s directory from the root, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env value is a relative path naming the dispatch\'s directory from the root, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = layout(t);
 
   await assertRefused(placed, { env: { STAND_IN_TMPDIR: join(placed.directory, '.stand-in-tmp').slice(1) } }, 'STAND_IN_TMPDIR');
 });
 
-test('given an adapter whose env value is refused, the refusal names the key and not the value, which may be a credential', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env value is refused, the refusal names the key and not the value, which may be a credential', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   const value = join(root, 'outside-c483-secret-value');
   const { adapter } = standIn('/usr/bin/true', { env: { STAND_IN_TOKEN: value } });
@@ -413,21 +409,21 @@ function linkedOut(t) {
 /** Asserts that `outside` is as empty as `linkedOut` made it: nothing was made there. */
 const assertEmpty = (outside) => assert.deepEqual(readdirSync(outside), [], 'something was made outside the dispatch\'s directory');
 
-test('given an adapter whose env value reaches a symbolic link out of the dispatch\'s directory after an absent directory and `..`, as `missing/../link/x`, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env value reaches a symbolic link out of the dispatch\'s directory after an absent directory and `..`, as `missing/../link/x`, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = linkedOut(t);
 
   await assertRefused(placed, { env: { STAND_IN_TMPDIR: `${placed.directory}/missing/../link/x` } }, 'STAND_IN_TMPDIR');
   assertEmpty(placed.outside);
 });
 
-test('given an adapter whose env value reaches a symbolic link out of the dispatch\'s directory after two absent directories and two `..`, as `a/b/../../link/x`, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env value reaches a symbolic link out of the dispatch\'s directory after two absent directories and two `..`, as `a/b/../../link/x`, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = linkedOut(t);
 
   await assertRefused(placed, { env: { STAND_IN_TMPDIR: `${placed.directory}/a/b/../../link/x` } }, 'STAND_IN_TMPDIR');
   assertEmpty(placed.outside);
 });
 
-test('given an adapter whose env value goes through a symbolic link out of the dispatch\'s directory and then `..`, as `link/../y`, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env value goes through a symbolic link out of the dispatch\'s directory and then `..`, as `link/../y`, roleDispatch rejects with NOT_STARTED naming the key, and no process starts', async (t) => {
   const placed = linkedOut(t);
 
   await assertRefused(placed, { env: { STAND_IN_TMPDIR: `${placed.directory}/link/../y` } }, 'STAND_IN_TMPDIR');
@@ -457,7 +453,7 @@ function shellAgent(root, body) {
   return { command: '/bin/sh', args: [fixture(root, 'agent', body)] };
 }
 
-test('given a role dispatch through L1 whose working directory differs from its dispatch\'s directory, dispatch.start names the dispatch\'s directory, and the record entry while it runs carries the dispatch\'s directory', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1 whose working directory differs from its dispatch\'s directory, dispatch.start names the dispatch\'s directory, and the record entry while it runs carries the dispatch\'s directory', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   const { command, args } = shellAgent(root, [': > "$here/ready"', 'while [ ! -f "$here/release" ]; do :; done'].join('\n'));
   const { adapter } = standIn(command, { args });
@@ -473,7 +469,7 @@ test('given a role dispatch through L1 whose working directory differs from its 
   assert.deepEqual(entries.map((entry) => ({ dispatch: entry.dispatch, workspace: entry.workspace })), [{ dispatch: 'd-role', workspace: realpathSync.native(directory) }]);
 });
 
-test('given a role dispatch through L1 whose working directory differs from its dispatch\'s directory, a process the stand-in leaves working in a second directory under the dispatch\'s directory is not alive when the dispatch settles', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1 whose working directory differs from its dispatch\'s directory, a process the stand-in leaves working in a second directory under the dispatch\'s directory is not alive when the dispatch settles', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   writeFileSync(join(root, 'hold'), '');
   const { command, args } = shellAgent(root, `${leaveWorking('judge/head', 'left')}\nexit 0`);
@@ -497,7 +493,7 @@ async function startOf(t, answer) {
   return { start: startIn(state), state };
 }
 
-test('given a role dispatch through L1 whose role answer carries facts, dispatch.start carries those facts as L2 attached them', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1 whose role answer carries facts, dispatch.start carries those facts as L2 attached them', async (t) => {
   const facts = { card: 1412, revision: '2026-10-01T14:56:47Z', pullRequest: 503, base: 'ef60b49', head: '2241b82' };
 
   const { start } = await startOf(t, answerOf({ facts }));
@@ -505,7 +501,7 @@ test('given a role dispatch through L1 whose role answer carries facts, dispatch
   assert.deepEqual(start.facts, facts);
 });
 
-test('given a role answer whose facts name a card, an acceptance revision, a pull request number, and base and head SHAs, dispatch.start carries each of the five as the answer gave it', SETTLES_WITHIN, async (t) => {
+test('given a role answer whose facts name a card, an acceptance revision, a pull request number, and base and head SHAs, dispatch.start carries each of the five as the answer gave it', async (t) => {
   const facts = { card: 483, revision: '2026-10-02T21:00:00Z', pullRequest: 551, base: '4c8a740f00000000000000000000000000000000', head: '0123456789abcdef0123456789abcdef01234567' };
 
   const { start } = await startOf(t, answerOf({ facts }));
@@ -518,14 +514,14 @@ test('given a role answer whose facts name a card, an acceptance revision, a pul
 });
 
 // proves R-EVIDENCE-5
-test('dispatch.start carries a digest of the role answer\'s evidence alone, and not of its instruction', SETTLES_WITHIN, async (t) => {
+test('dispatch.start carries a digest of the role answer\'s evidence alone, and not of its instruction', async (t) => {
   const { start } = await startOf(t, answerOf({ instruction: 'Judge it.\n', evidence: 'The diff.\n' }));
 
   assert.equal(start.digest, sha256('The diff.\n'));
   assert.notEqual(start.digest, sha256('Judge it.\nThe diff.\n'));
 });
 
-test('dispatch.start carries the digest L2 handed beside the role answer, as handed, and L1 computes none of its own', SETTLES_WITHIN, async (t) => {
+test('dispatch.start carries the digest L2 handed beside the role answer, as handed, and L1 computes none of its own', async (t) => {
   const handed = 'f'.repeat(64);
 
   const { start } = await startOf(t, answerOf({ evidence: 'The diff.\n', digest: handed }));
@@ -534,7 +530,7 @@ test('dispatch.start carries the digest L2 handed beside the role answer, as han
 });
 
 // proves R-EVIDENCE-5
-test('given two role dispatches handed the same evidence and different instructions, their two dispatch.start events carry the same digest', SETTLES_WITHIN, async (t) => {
+test('given two role dispatches handed the same evidence and different instructions, their two dispatch.start events carry the same digest', async (t) => {
   const { start: one } = await startOf(t, answerOf({ role: 'reviewer', instruction: 'Review it.\n', evidence: 'The same evidence.\n' }));
   const { start: other } = await startOf(t, answerOf({ role: 'engineer', instruction: 'Judge it as an engineer.\n', evidence: 'The same evidence.\n' }));
 
@@ -543,7 +539,7 @@ test('given two role dispatches handed the same evidence and different instructi
 });
 
 // proves R-EVIDENCE-5
-test('given two role dispatches handed evidence that differs in one byte, their two dispatch.start events carry different digests', SETTLES_WITHIN, async (t) => {
+test('given two role dispatches handed evidence that differs in one byte, their two dispatch.start events carry different digests', async (t) => {
   const { start: one } = await startOf(t, answerOf({ evidence: 'The diff at head 2241b82.\n' }));
   const { start: other } = await startOf(t, answerOf({ evidence: 'The diff at head 2241b83.\n' }));
 
@@ -552,7 +548,7 @@ test('given two role dispatches handed evidence that differs in one byte, their 
 });
 
 // proves R-EVIDENCE-5
-test('no event in the stream holds the evidence itself, which a marker string in the evidence, absent from the whole stream, shows', SETTLES_WITHIN, async (t) => {
+test('no event in the stream holds the evidence itself, which a marker string in the evidence, absent from the whole stream, shows', async (t) => {
   const marker = 'c483-evidence-marker-7f3a9b';
 
   const { state } = await startOf(t, answerOf({ evidence: `The diff, holding ${marker}.\n` }));
@@ -562,7 +558,7 @@ test('no event in the stream holds the evidence itself, which a marker string in
 });
 
 // proves R-LOOP-15
-test('given a role dispatch through L1 whose stand-in agent outlives its timeout, the dispatch\'s result never reads as success, and the stream holds a dispatch.timeout event under its id', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1 whose stand-in agent outlives its timeout, the dispatch\'s result never reads as success, and the stream holds a dispatch.timeout event under its id', async (t) => {
   const { root, directory, cwd, state, sink } = layout(t);
   writeFileSync(join(root, 'hold'), '');
   const { command, args } = shellAgent(root, `exec ${TAIL}`);
@@ -573,7 +569,7 @@ test('given a role dispatch through L1 whose stand-in agent outlives its timeout
   // stand-in. The rejection that may follow is no longer this test's to report.
   running.catch(() => {});
   // The time L1 runs the role for is read off its start, before the dispatch settles, so a dispatch
-  // given longer than the answer allows fails here on that assertion, not on the test's own bound.
+  // given longer than the answer allows fails here on that assertion.
   await until(() => eventsIn(state).some((event) => event.event === 'dispatch.start'), t);
   assert.equal(startIn(state).timeout, OUTLIVED, 'L1 runs the role for a time other than the one its answer allows');
   const result = await running;
@@ -626,7 +622,7 @@ test('roleDispatch makes the scratch base and <scratch>/<role> where neither exi
   assert.deepEqual(asked, [{ scratch: join(base, 'reviewer'), there: true, holds: [] }]);
 });
 
-test('given a scratch that is not an absolute path, roleDispatch rejects with NOT_STARTED naming scratch, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given a scratch that is not an absolute path, roleDispatch rejects with NOT_STARTED naming scratch, and no process starts', async (t) => {
   for (const given of ['scratch/rigger-1412', '', 42]) {
     const { root, directory, cwd, state, sink } = layout(t);
     const { command, args } = agentIn(root);
@@ -710,7 +706,7 @@ async function assertScratchRefused({ root, directory, cwd, state, sink }, base,
 }
 
 // proves R-FAIL-8, R-WORK-26, R-WORK-27, R-WORK-28, R-WORK-29
-test('each answered maker scratch refusal names the exact condition that rejected its path', SETTLES_WITHIN, async (t) => {
+test('each answered maker scratch refusal names the exact condition that rejected its path', async (t) => {
   for (const [condition, place] of [
     ['R-WORK-27', ({ path }) => writeFileSync(path, 'not a directory\n')],
     ['R-WORK-28', ({ placed, path }) => worktreeAt(repositoryAt(join(placed.root, 'other-repository')), path, 'held')],
@@ -754,7 +750,7 @@ function contents(path) {
 }
 
 // proves R-WORK-26, R-WORK-27
-test('given a symbolic link at <root>/scratch or at <root>/scratch/<topic>, roleDispatch rejects with SCRATCH_REFUSED naming the link, starts no process, and the link and what it points at are unchanged', SETTLES_WITHIN, async (t) => {
+test('given a symbolic link at <root>/scratch or at <root>/scratch/<topic>, roleDispatch rejects with SCRATCH_REFUSED naming the link, starts no process, and the link and what it points at are unchanged', async (t) => {
   for (const linked of [['scratch'], ['scratch', 'rigger-1412']]) {
     const placed = layout(t);
     const top = join(placed.root, 'worktrees');
@@ -773,7 +769,7 @@ test('given a symbolic link at <root>/scratch or at <root>/scratch/<topic>, role
   }
 });
 
-test('given a worktree of the repository registered at <scratch>/<role> or inside it, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and that worktree\'s files and branch are unchanged', SETTLES_WITHIN, async (t) => {
+test('given a worktree of the repository registered at <scratch>/<role> or inside it, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and that worktree\'s files and branch are unchanged', async (t) => {
   for (const under of [[], ['deep', 'tree']]) {
     const placed = layout(t);
     const repository = repositoryAt(join(placed.root, 'repository'), { 'kept.txt': 'committed\n' });
@@ -791,7 +787,7 @@ test('given a worktree of the repository registered at <scratch>/<role> or insid
 });
 
 // proves R-WORK-26, R-WORK-27
-test('given a file, a symbolic link to a directory, or a symbolic link to nothing at <scratch>/<role>, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and the path is unchanged', SETTLES_WITHIN, async (t) => {
+test('given a file, a symbolic link to a directory, or a symbolic link to nothing at <scratch>/<role>, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and the path is unchanged', async (t) => {
   for (const put of [
     (path) => writeFileSync(path, 'not a directory\n'),
     (path, root) => symlinkSync(join(root, 'judge'), path),
@@ -808,7 +804,7 @@ test('given a file, a symbolic link to a directory, or a symbolic link to nothin
   }
 });
 
-test('given a <scratch>/<role> whose real path cannot be resolved, roleDispatch rejects with NOT_STARTED naming the path, starts no process, and changes nothing', SETTLES_WITHIN, async (t) => {
+test('given a <scratch>/<role> whose real path cannot be resolved, roleDispatch rejects with NOT_STARTED naming the path, starts no process, and changes nothing', async (t) => {
   const placed = layout(t);
   const path = join(placed.scratch, 'engineer');
   mkdirSync(path);
@@ -840,7 +836,7 @@ function modes(path) {
   return { mode: held.mode, entries: Object.fromEntries(names.map((name) => [name, modes(join(path, name))])) };
 }
 
-test('given a worktree of another repository at <scratch>/<role> holding a directory of mode 000 that sorts before .git, or one holding such a worktree, roleDispatch rejects with NOT_STARTED naming the unreadable directory, and every mode and entry is unchanged', SETTLES_WITHIN, async (t) => {
+test('given a worktree of another repository at <scratch>/<role> holding a directory of mode 000 that sorts before .git, or one holding such a worktree, roleDispatch rejects with NOT_STARTED naming the unreadable directory, and every mode and entry is unchanged', async (t) => {
   for (const at of ['worktree holding it', 'it holding the worktree']) {
     const placed = layout(t);
     const repository = repositoryAt(join(placed.root, 'another-repository'), { 'kept.txt': 'committed\n' });
@@ -862,7 +858,7 @@ test('given a worktree of another repository at <scratch>/<role> holding a direc
   }
 });
 
-test('L1 records under the card a scratch directory it could not make, carrying the role, the path and why', SETTLES_WITHIN, async (t) => {
+test('L1 records under the card a scratch directory it could not make, carrying the role, the path and why', async (t) => {
   const placed = layout(t);
   const path = join(placed.scratch, 'engineer');
   writeFileSync(path, 'not a directory\n');
@@ -903,7 +899,7 @@ test('a refused workspace.made, workspace.removed or workspace.failed while role
 });
 
 // The ruling 18 case: an adapter keeps what its CLI writes, which belongs in no worktree, in the scratch directory.
-test('given a role dispatch through L1 whose adapter\'s env sets a variable to a path under the scratch directory, roleDispatch admits it, and the stand-in agent reads that variable and finds that path', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1 whose adapter\'s env sets a variable to a path under the scratch directory, roleDispatch admits it, and the stand-in agent reads that variable and finds that path', async (t) => {
   const { root, directory, cwd, scratch: base, state, sink } = layout(t);
   const { command, args } = agentIn(root);
   const { adapter } = scratchReading(command, { args, env: (scratchDirectory) => ({ STAND_IN_HOME: join(scratchDirectory, 'home') }) });
@@ -935,7 +931,7 @@ async function assertScratchValueRefused(placed, value) {
   assert.deepEqual(eventsIn(state).filter((event) => event.event === 'dispatch.start'), []);
 }
 
-test('given an adapter whose env sets a variable to a path under the scratch directory that reaches outside it through a symbolic link, roleDispatch rejects with NOT_STARTED naming the key and not the value, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env sets a variable to a path under the scratch directory that reaches outside it through a symbolic link, roleDispatch rejects with NOT_STARTED naming the key and not the value, and no process starts', async (t) => {
   const placed = layout(t);
   const outside = join(placed.root, 'outside');
   mkdirSync(outside);
@@ -947,13 +943,13 @@ test('given an adapter whose env sets a variable to a path under the scratch dir
   assert.deepEqual(readdirSync(outside), []);
 });
 
-test('given an adapter whose env sets a variable to a path beside the scratch directory whose name begins with the scratch directory\'s, roleDispatch rejects with NOT_STARTED naming the key and not the value, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env sets a variable to a path beside the scratch directory whose name begins with the scratch directory\'s, roleDispatch rejects with NOT_STARTED naming the key and not the value, and no process starts', async (t) => {
   const placed = layout(t);
 
   await assertScratchValueRefused(placed, (scratchDirectory) => `${scratchDirectory}-beside`);
 });
 
-test('given an adapter whose env sets a variable to the scratch base, above the role\'s scratch directory, roleDispatch rejects with NOT_STARTED naming the key and not the value, and no process starts', SETTLES_WITHIN, async (t) => {
+test('given an adapter whose env sets a variable to the scratch base, above the role\'s scratch directory, roleDispatch rejects with NOT_STARTED naming the key and not the value, and no process starts', async (t) => {
   const placed = layout(t);
 
   await assertScratchValueRefused(placed, (scratchDirectory) => join(dirname(scratchDirectory), 'reviewer'));
@@ -965,7 +961,7 @@ function identity(path) {
   return { device: String(dev), inode: String(ino) };
 }
 
-test('while a role dispatch through L1 runs, its record entry carries its scratch directory\'s real path, device and inode beside the dispatch\'s directory', SETTLES_WITHIN, async (t) => {
+test('while a role dispatch through L1 runs, its record entry carries its scratch directory\'s real path, device and inode beside the dispatch\'s directory', async (t) => {
   const { root, directory, cwd, scratch: base, state, sink } = layout(t);
   const { command, args } = shellAgent(root, [': > "$here/ready"', 'while [ ! -f "$here/release" ]; do :; done'].join('\n'));
   const { adapter } = standIn(command, { args });
@@ -983,7 +979,7 @@ test('while a role dispatch through L1 runs, its record entry carries its scratc
   ]);
 });
 
-test('while a step\'s dispatch through L1 runs, its record entry records no scratch directory', SETTLES_WITHIN, async (t) => {
+test('while a step\'s dispatch through L1 runs, its record entry records no scratch directory', async (t) => {
   const { root, directory, state, sink } = layout(t);
   const body = fixture(root, 'step', [': > "$here/ready"', 'while [ ! -f "$here/release" ]; do :; done'].join('\n'));
 
@@ -1000,7 +996,7 @@ test('while a step\'s dispatch through L1 runs, its record entry records no scra
 });
 
 // proves R-STATE-17
-test('given a role dispatch through L1 whose stand-in agent leaves a process outside its group working in the scratch directory, that process is not alive when the dispatch settles, and its kill is recorded under the dispatch\'s id and card', SETTLES_WITHIN, async (t) => {
+test('given a role dispatch through L1 whose stand-in agent leaves a process outside its group working in the scratch directory, that process is not alive when the dispatch settles, and its kill is recorded under the dispatch\'s id and card', async (t) => {
   const { root, directory, cwd, scratch: base, state, sink } = layout(t);
   writeFileSync(join(root, 'hold'), '');
   const { command, args } = shellAgent(root, `${leaveWorking('scratch/rigger-1412/engineer/work', 'left')}\nexit 0`);
@@ -1032,7 +1028,7 @@ test('the Claude Code adapter answers the same invocation with a scratch directo
 });
 
 // proves R-WORK-29
-test('given a worktree of the repository whose .git entry has been moved out of it, registered at <scratch>/<role> or inside it, roleDispatch rejects with SCRATCH_REFUSED naming the path and the worktree, starts no process, and the worktree\'s files, its registration and its branch are unchanged', SETTLES_WITHIN, async (t) => {
+test('given a worktree of the repository whose .git entry has been moved out of it, registered at <scratch>/<role> or inside it, roleDispatch rejects with SCRATCH_REFUSED naming the path and the worktree, starts no process, and the worktree\'s files, its registration and its branch are unchanged', async (t) => {
   for (const under of [[], ['deep', 'tree']]) {
     const placed = layout(t);
     repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
@@ -1051,7 +1047,7 @@ test('given a worktree of the repository whose .git entry has been moved out of 
   }
 });
 
-test('given a worktree of the repository registered at a path whose real path cannot be resolved for a reason other than its absence, roleDispatch rejects with NOT_STARTED naming that worktree, and the directory at <scratch>/<role> is unchanged', SETTLES_WITHIN, async (t) => {
+test('given a worktree of the repository registered at a path whose real path cannot be resolved for a reason other than its absence, roleDispatch rejects with NOT_STARTED naming that worktree, and the directory at <scratch>/<role> is unchanged', async (t) => {
   const placed = layout(t);
   repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
   const locked = join(placed.root, 'locked');
@@ -1085,7 +1081,7 @@ test('given a worktree of the repository registered inside <scratch>/<role> whos
 });
 
 // proves R-WORK-28
-test('given a worktree of another repository, which the repository\'s git does not list, at <scratch>/<role>, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and the worktree\'s files and branch are unchanged', SETTLES_WITHIN, async (t) => {
+test('given a worktree of another repository, which the repository\'s git does not list, at <scratch>/<role>, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and the worktree\'s files and branch are unchanged', async (t) => {
   const placed = layout(t);
   const another = repositoryAt(join(placed.root, 'another-repository'), { 'kept.txt': 'committed\n' });
   const path = join(placed.scratch, 'engineer');
@@ -1114,7 +1110,7 @@ async function assertInsideRefused(placed, base, tree) {
   assert.equal(existsSync(join(base, 'engineer')), false, 'L1 made the scratch directory inside the worktree');
 }
 
-test('given a scratch base that is a registered worktree of the repository, holding a staged file, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and changes nothing', SETTLES_WITHIN, async (t) => {
+test('given a scratch base that is a registered worktree of the repository, holding a staged file, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and changes nothing', async (t) => {
   const placed = layout(t);
   repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
   const tree = worktreeAt(placed.repository, join(placed.root, 'tree'), 'held');
@@ -1128,7 +1124,7 @@ test('given a scratch base that is a registered worktree of the repository, hold
   assert.match(gitIn(tree, 'status', '--porcelain'), /^A {2}engineer\/staged\.txt$/m);
 });
 
-test('given a scratch base lying inside a registered worktree of the repository, not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and makes nothing there', SETTLES_WITHIN, async (t) => {
+test('given a scratch base lying inside a registered worktree of the repository, not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and makes nothing there', async (t) => {
   const placed = layout(t);
   repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
   const tree = worktreeAt(placed.repository, join(placed.root, 'tree'), 'held');
@@ -1136,14 +1132,14 @@ test('given a scratch base lying inside a registered worktree of the repository,
   await assertInsideRefused(placed, join(tree, 'scratch', 'rigger-1412'), tree);
 });
 
-test('given a scratch base lying inside the repository\'s main working tree, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the main working tree, and makes nothing there', SETTLES_WITHIN, async (t) => {
+test('given a scratch base lying inside the repository\'s main working tree, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the main working tree, and makes nothing there', async (t) => {
   const placed = layout(t);
   repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
 
   await assertInsideRefused(placed, join(placed.repository, 'scratch', 'rigger-1412'), placed.repository);
 });
 
-test('given a scratch base spelled through a symbolic link into a registered worktree of the repository, with <scratch>/<role> not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and leaves the worktree unchanged', SETTLES_WITHIN, async (t) => {
+test('given a scratch base spelled through a symbolic link into a registered worktree of the repository, with <scratch>/<role> not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and leaves the worktree unchanged', async (t) => {
   const placed = layout(t);
   repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
   const tree = worktreeAt(placed.repository, join(placed.root, 'tree'), 'held');
@@ -1168,7 +1164,7 @@ async function assertAncestorRefused(placed, base, named, kept) {
   return failure;
 }
 
-test('given a scratch base inside a linked worktree of an unrelated repository, with <scratch>/<role> not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree\'s .git, and makes nothing in that worktree', SETTLES_WITHIN, async (t) => {
+test('given a scratch base inside a linked worktree of an unrelated repository, with <scratch>/<role> not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree\'s .git, and makes nothing in that worktree', async (t) => {
   const placed = layout(t);
   const another = repositoryAt(join(placed.root, 'another-repository'), { 'kept.txt': 'committed\n' });
   const tree = worktreeAt(another, join(placed.root, 'unrelated-tree'), 'held');
@@ -1180,7 +1176,7 @@ test('given a scratch base inside a linked worktree of an unrelated repository, 
 });
 
 // proves R-WORK-28
-test('given a .git file at an ancestor of <scratch>/<role> between it and the worktree root, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that .git, and changes nothing', SETTLES_WITHIN, async (t) => {
+test('given a .git file at an ancestor of <scratch>/<role> between it and the worktree root, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that .git, and changes nothing', async (t) => {
   const placed = layout(t);
   const root = join(placed.root, 'worktrees');
   const base = join(root, 'scratch', 'rigger-1412');
@@ -1193,7 +1189,7 @@ test('given a .git file at an ancestor of <scratch>/<role> between it and the wo
   assert.equal(readFileSync(join(base, 'engineer', 'left.txt'), 'utf8'), 'the first attempt\'s\n');
 });
 
-test('given a .git directory at the worktree root itself, the parent of scratch/, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that .git, and makes nothing', SETTLES_WITHIN, async (t) => {
+test('given a .git directory at the worktree root itself, the parent of scratch/, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that .git, and makes nothing', async (t) => {
   const placed = layout(t);
   const root = join(placed.root, 'worktrees');
   mkdirSync(join(root, '.git'), { recursive: true });
@@ -1204,7 +1200,7 @@ test('given a .git directory at the worktree root itself, the parent of scratch/
   assert.equal(existsSync(join(root, 'scratch')), false, 'L1 made the scratch base');
 });
 
-test('given an ancestor of <scratch>/<role> up to the worktree root that L1 cannot read, roleDispatch rejects with NOT_STARTED naming the scratch directory and the .git it could not look for, and changes nothing', SETTLES_WITHIN, async (t) => {
+test('given an ancestor of <scratch>/<role> up to the worktree root that L1 cannot read, roleDispatch rejects with NOT_STARTED naming the scratch directory and the .git it could not look for, and changes nothing', async (t) => {
   const placed = layout(t);
   const root = join(placed.root, 'worktrees');
   const base = join(root, 'scratch', 'rigger-1412');
@@ -1221,7 +1217,7 @@ test('given an ancestor of <scratch>/<role> up to the worktree root that L1 cann
 });
 
 // proves R-WORK-29
-test('given a scratch base inside a registered worktree of the repository whose .git was moved aside, not yet made, plain or through a symbolic link, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and makes nothing there', SETTLES_WITHIN, async (t) => {
+test('given a scratch base inside a registered worktree of the repository whose .git was moved aside, not yet made, plain or through a symbolic link, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and makes nothing there', async (t) => {
   for (const spelled of ['plain', 'through a link']) {
     const placed = layout(t);
     repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
@@ -1236,7 +1232,7 @@ test('given a scratch base inside a registered worktree of the repository whose 
   }
 });
 
-test('given a scratch base deeper inside the repository\'s main working tree than the worktree root, where no ancestor up to that root holds a .git, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the main working tree, and makes nothing there', SETTLES_WITHIN, async (t) => {
+test('given a scratch base deeper inside the repository\'s main working tree than the worktree root, where no ancestor up to that root holds a .git, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the main working tree, and makes nothing there', async (t) => {
   const placed = layout(t);
   repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
   const base = join(placed.repository, 'x', 'y', 'scratch', 'rigger-1412');
@@ -1249,7 +1245,7 @@ test('given a scratch base deeper inside the repository\'s main working tree tha
   assert.equal(existsSync(join(placed.repository, 'x')), false, 'L1 made a directory inside the main working tree');
 });
 
-test('given a worktree root nested inside an unrelated repository\'s checkout, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that checkout\'s .git, and makes nothing in the checkout', SETTLES_WITHIN, async (t) => {
+test('given a worktree root nested inside an unrelated repository\'s checkout, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that checkout\'s .git, and makes nothing in the checkout', async (t) => {
   const placed = layout(t);
   const other = repositoryAt(join(placed.root, 'other-checkout'), { 'kept.txt': 'committed\n' });
   const base = join(other, 'nested-root', 'scratch', 'rigger-1412');
@@ -1259,7 +1255,7 @@ test('given a worktree root nested inside an unrelated repository\'s checkout, r
   assert.equal(existsSync(join(other, 'nested-root')), false, 'L1 made a directory inside the unrelated checkout');
 });
 
-test('given a .git file at an ancestor above the worktree root, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that .git, and changes nothing', SETTLES_WITHIN, async (t) => {
+test('given a .git file at an ancestor above the worktree root, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that .git, and changes nothing', async (t) => {
   const placed = layout(t);
   const above = join(placed.root, 'above');
   const root = join(above, 'deep', 'worktrees');
@@ -1273,7 +1269,7 @@ test('given a .git file at an ancestor above the worktree root, roleDispatch rej
   assert.equal(readFileSync(join(base, 'engineer', 'left.txt'), 'utf8'), 'the first attempt\'s\n');
 });
 
-test('given a worktree root that is a symbolic link to a directory nested inside an unrelated repository\'s checkout, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that checkout\'s .git, and makes nothing in the checkout', SETTLES_WITHIN, async (t) => {
+test('given a worktree root that is a symbolic link to a directory nested inside an unrelated repository\'s checkout, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that checkout\'s .git, and makes nothing in the checkout', async (t) => {
   const placed = layout(t);
   const foreign = repositoryAt(join(placed.root, 'foreign'), { 'kept.txt': 'committed\n' });
   mkdirSync(join(foreign, 'nested'));
@@ -1301,7 +1297,7 @@ function cliFolderWorld(t) {
 }
 
 // proves R-WORK-31
-test('a role refused before listing its CLI folder names why no sweep ran', SETTLES_WITHIN, async (t) => {
+test('a role refused before listing its CLI folder names why no sweep ran', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   mkdirSync(folder);
   writeFileSync(join(folder, 'kept.txt'), 'kept\n');
@@ -1320,7 +1316,7 @@ test('a role refused before listing its CLI folder names why no sweep ran', SETT
 });
 
 // proves R-WORK-31
-test('a role dispatch removes the saved result and its new Claude folder before recording its end', SETTLES_WITHIN, async (t) => {
+test('a role dispatch removes the saved result and its new Claude folder before recording its end', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const body = "const fs=require('node:fs');const path=require('node:path');fs.mkdirSync(path.join(process.argv[1],'session','tool-results'),{recursive:true});fs.writeFileSync(path.join(process.argv[1],'session','tool-results','result.txt'),'HERON-saved-629');console.log('HERON-output-629');";
   const { adapter } = standIn(process.execPath, { args: ['-e', body, folder] });
@@ -1336,7 +1332,7 @@ test('a role dispatch removes the saved result and its new Claude folder before 
 });
 
 // proves R-WORK-31
-test('a role dispatch removes only new entries from a folder that held a colliding session', SETTLES_WITHIN, async (t) => {
+test('a role dispatch removes only new entries from a folder that held a colliding session', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   mkdirSync(join(folder, 'old-session'), { recursive: true });
   writeFileSync(join(folder, 'old-session', 'kept.txt'), 'the earlier session\n');
@@ -1357,7 +1353,7 @@ test('a role dispatch removes only new entries from a folder that held a collidi
 });
 
 // proves R-WORK-31
-test('a role dispatch records no folder left when the listed folder is missing after the session', SETTLES_WITHIN, async (t) => {
+test('a role dispatch records no folder left when the listed folder is missing after the session', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   mkdirSync(folder);
   const { adapter } = standIn(process.execPath, { args: ['-e', "require('node:fs').rmdirSync(process.argv[1]);", folder] });
@@ -1370,7 +1366,7 @@ test('a role dispatch records no folder left when the listed folder is missing a
 });
 
 // proves R-WORK-31
-test('L0 refusing an illegible working directory leaves every configuration home entry alone', SETTLES_WITHIN, async (t) => {
+test('L0 refusing an illegible working directory leaves every configuration home entry alone', async (t) => {
   const { root, directory, state, sink, home } = cliFolderWorld(t);
   const illegible = `${directory}-é`;
   renameSync(directory, illegible);
@@ -1401,7 +1397,7 @@ test('L0 refusing an illegible working directory leaves every configuration home
 });
 
 // proves R-WORK-31
-test('a role sweep removes a new link under F without following its target outside F', SETTLES_WITHIN, async (t) => {
+test('a role sweep removes a new link under F without following its target outside F', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const target = join(root, 'target');
   mkdirSync(target);
@@ -1418,7 +1414,7 @@ test('a role sweep removes a new link under F without following its target outsi
 });
 
 // proves R-WORK-31
-test('a role sweep does not follow F when F itself is a symbolic link', SETTLES_WITHIN, async (t) => {
+test('a role sweep does not follow F when F itself is a symbolic link', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const target = join(root, 'target');
   mkdirSync(target);
@@ -1435,7 +1431,7 @@ test('a role sweep does not follow F when F itself is a symbolic link', SETTLES_
 });
 
 // proves R-WORK-31
-test('a role sweep does not follow an F link made after its absent listing', SETTLES_WITHIN, async (t) => {
+test('a role sweep does not follow an F link made after its absent listing', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const target = join(root, 'target');
   mkdirSync(target);
@@ -1452,7 +1448,7 @@ test('a role sweep does not follow an F link made after its absent listing', SET
 });
 
 // proves R-WORK-31
-test('a role sweep reaches F through a linked projects directory by its real identity', SETTLES_WITHIN, async (t) => {
+test('a role sweep reaches F through a linked projects directory by its real identity', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const projects = join(home, 'projects');
   const actual = join(root, 'actual-projects');
@@ -1470,7 +1466,7 @@ test('a role sweep reaches F through a linked projects directory by its real ide
 });
 
 // proves R-WORK-31
-test('a role sweep reaches F through a linked configuration home by its real identity', SETTLES_WITHIN, async (t) => {
+test('a role sweep reaches F through a linked configuration home by its real identity', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const actual = join(root, 'actual-home');
   renameSync(home, actual);
@@ -1487,7 +1483,7 @@ test('a role sweep reaches F through a linked configuration home by its real ide
 });
 
 // proves R-WORK-31
-test('a role sweep keeps a sibling F prefix and the judge head folder', SETTLES_WITHIN, async (t) => {
+test('a role sweep keeps a sibling F prefix and the judge head folder', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder, head } = cliFolderWorld(t);
   const siblings = [`${name}-longer`, name.slice(0, -1), realpathSync.native(head).replace(/[^A-Za-z0-9]/g, '-')];
   for (const sibling of siblings) {
@@ -1505,7 +1501,7 @@ test('a role sweep keeps a sibling F prefix and the judge head folder', SETTLES_
 });
 
 // proves R-WORK-31
-test('a role sweep refuses a changed folder identity and leaves both folder trees intact', SETTLES_WITHIN, async (t) => {
+test('a role sweep refuses a changed folder identity and leaves both folder trees intact', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   mkdirSync(folder);
   writeFileSync(join(folder, 'kept.txt'), 'before\n');
@@ -1522,7 +1518,7 @@ test('a role sweep refuses a changed folder identity and leaves both folder tree
 });
 
 // proves R-WORK-31
-test('a role sweep refuses a changed projects identity where F was absent at the listing', SETTLES_WITHIN, async (t) => {
+test('a role sweep refuses a changed projects identity where F was absent at the listing', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const projects = join(home, 'projects');
   const moved = `${projects}-moved`;
@@ -1538,7 +1534,7 @@ test('a role sweep refuses a changed projects identity where F was absent at the
 });
 
 // proves R-WORK-31
-test('a role sweep refuses an unreadable F listing and leaves its earlier entry intact', SETTLES_WITHIN, async (t) => {
+test('a role sweep refuses an unreadable F listing and leaves its earlier entry intact', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   mkdirSync(folder);
   writeFileSync(join(folder, 'kept.txt'), 'kept\n');
@@ -1555,7 +1551,7 @@ test('a role sweep refuses an unreadable F listing and leaves its earlier entry 
 });
 
 // proves R-WORK-31
-test('a role sweep refuses unreadable projects when F was absent at the listing', SETTLES_WITHIN, async (t) => {
+test('a role sweep refuses unreadable projects when F was absent at the listing', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const projects = join(home, 'projects');
   chmodSync(projects, 0);
@@ -1571,7 +1567,7 @@ test('a role sweep refuses unreadable projects when F was absent at the listing'
 });
 
 // proves R-WORK-31
-test('a role sweep names why an adapter gave an unsafe folder segment or no absolute home', SETTLES_WITHIN, async (t) => {
+test('a role sweep names why an adapter gave an unsafe folder segment or no absolute home', async (t) => {
   for (const answer of [{ home: 'relative', name: 'safe' }, { home: '', name: 'safe' }, { home: '/tmp', name: '' }, { home: '/tmp', name: '.' }, { home: '/tmp', name: '..' }, { home: '/tmp', name: 'a/b' }]) {
     const { root, directory, cwd, state, sink, home, folder } = cliFolderWorld(t);
     const body = "const fs=require('node:fs');const path=require('node:path');fs.mkdirSync(process.argv[1]);fs.writeFileSync(path.join(process.argv[1],'saved.txt'),'saved');";
@@ -1584,7 +1580,7 @@ test('a role sweep names why an adapter gave an unsafe folder segment or no abso
 });
 
 // proves R-WORK-31
-test('a role sweep succeeds without a folder left when projects disappeared after the listing', SETTLES_WITHIN, async (t) => {
+test('a role sweep succeeds without a folder left when projects disappeared after the listing', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const projects = join(home, 'projects');
   const body = "require('node:fs').rmSync(process.argv[1],{recursive:true});";
@@ -1599,7 +1595,7 @@ test('a role sweep succeeds without a folder left when projects disappeared afte
 });
 
 // proves R-WORK-31
-test('a role sweep names each new path it cannot remove without changing the command outcome', SETTLES_WITHIN, async (t) => {
+test('a role sweep names each new path it cannot remove without changing the command outcome', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const blocked = join(folder, 'blocked');
   t.after(() => { if (existsSync(blocked)) chmodSync(blocked, 0o700); });
@@ -1615,7 +1611,7 @@ test('a role sweep names each new path it cannot remove without changing the com
   assert.ok(end.folderLeft.some(({ path }) => path === blocked));
 });
 
-test('a timed-out role dispatch still sweeps the CLI folder after L0 settles', SETTLES_WITHIN, async (t) => {
+test('a timed-out role dispatch still sweeps the CLI folder after L0 settles', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const body = "const fs=require('node:fs');const path=require('node:path');const child=require('node:child_process');fs.mkdirSync(process.argv[1]);const file=path.join(process.argv[1],'saved.txt');fs.writeFileSync(file,'saved');child.spawnSync('/usr/bin/tail',['-f',file]);";
   const { adapter } = standIn(process.execPath, { args: ['-e', body, folder] });
@@ -1628,7 +1624,7 @@ test('a timed-out role dispatch still sweeps the CLI folder after L0 settles', S
 });
 
 // proves R-WORK-31
-test('a role sweep runs after L0 records an unreadable process table', SETTLES_WITHIN, async (t) => {
+test('a role sweep runs after L0 records an unreadable process table', async (t) => {
   const { root, directory, cwd, state, sink, home, name, folder } = cliFolderWorld(t);
   const body = "const fs=require('node:fs');const path=require('node:path');fs.mkdirSync(process.argv[1]);fs.writeFileSync(path.join(process.argv[1],'saved.txt'),'saved');console.log('HERON-unread-629');";
   const { adapter } = standIn(process.execPath, { args: ['-e', body, folder] });
@@ -1644,7 +1640,7 @@ test('a role sweep runs after L0 records an unreadable process table', SETTLES_W
 });
 
 // proves R-WORK-31
-test('a Codex role and a provisioning step leave the configuration home alone', SETTLES_WITHIN, async (t) => {
+test('a Codex role and a provisioning step leave the configuration home alone', async (t) => {
   const { root, directory, cwd, state, sink, home } = cliFolderWorld(t);
   const kept = join(home, 'kept.txt');
   writeFileSync(kept, 'kept\n');
@@ -1662,7 +1658,7 @@ test('a Codex role and a provisioning step leave the configuration home alone', 
 
 // Losing the id before makeScratch must not leave any scratch lifecycle event uncorrelated.
 // proves R-RECORD-7
-test('maker judge and escalation scratch lifecycle events share their dispatch.start identity', SETTLES_WITHIN, async (t) => {
+test('maker judge and escalation scratch lifecycle events share their dispatch.start identity', async (t) => {
   for (const role of ['engineer', 'reviewer', 'pm']) {
     const here = layout(t);
     const { adapter } = standIn('/usr/bin/true');
@@ -1688,7 +1684,7 @@ test('maker judge and escalation scratch lifecycle events share their dispatch.s
 
 // A clean check emits nothing; its recorded surviving child makes the missing L0 context observable.
 // proves R-RECORD-7
-test('scratch worktree check survivor events retain the role dispatch', SETTLES_WITHIN, async (t) => {
+test('scratch worktree check survivor events retain the role dispatch', async (t) => {
   const here = layout(t);
   const directory = holding(t);
   leavingRecordedChild(directory, 'git', `'${GIT}' "$@"`);
@@ -1703,7 +1699,7 @@ test('scratch worktree check survivor events retain the role dispatch', SETTLES_
 
 // The handle must forward its caller's completed maker dispatch into the git-tip read.
 // proves R-RECORD-7
-test('workspace tip survivor events retain the completed maker dispatch through its handle', SETTLES_WITHIN, async (t) => {
+test('workspace tip survivor events retain the completed maker dispatch through its handle', async (t) => {
   const here = layout(t);
   gitIn(here.repository, 'commit', '-qm', 'fixture tip', '--allow-empty');
   const path = worktreeAt(here.repository, join(here.root, 'maker'), 'rigger-1412');

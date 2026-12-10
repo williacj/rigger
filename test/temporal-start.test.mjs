@@ -87,7 +87,7 @@ const TABLE_R = [
   { cell: 'keyFile naming a file that cannot be read, with a readable certFile', temporal: { ...BASE, tls: { certFile: CERT, keyFile: KEY } }, unreadable: KEY, names: ['`temporal.tls.keyFile`', KEY] },
 ];
 
-// proves R-CONFIG-20
+// proves R-CONFIG-20, R-CONFIG-23, R-CONFIG-24
 test('rigger run and rigger once each refuse a start in every cell of Table R, exiting non-zero before any forge call, and name what they could not read', async (context) => {
   for (const verb of Object.keys(VERBS)) {
     for (const { cell, temporal, variables, unreadable, names } of TABLE_R) {
@@ -104,7 +104,7 @@ test('rigger run and rigger once each refuse a start in every cell of Table R, e
   }
 });
 
-// proves R-CONFIG-20
+// proves R-CONFIG-24
 test('a refused start shows neither the readable certFile\'s body nor the API key, in its output or its event record', async () => {
   const certificate = '-----BEGIN CERTIFICATE-----\nMIIB-certificate-body-0x5eed\n-----END CERTIFICATE-----\n';
   const key = 'api-key-value-0xfeed';
@@ -125,7 +125,7 @@ test('a refused start shows neither the readable certFile\'s body nor the API ke
   }
 });
 
-// proves R-CONFIG-20
+// proves R-CONFIG-24
 test('a relative caFile is read from the consumer\'s top level when rigger runs from a directory below it', async () => {
   for (const verb of Object.keys(VERBS)) {
     // The CA sits only at the top level, and the key variable is unset, so the start is refused for

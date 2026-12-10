@@ -94,37 +94,11 @@ commit does not verify it.
 
 ## Staged CI
 
-The [CI workflow](../.github/workflows/ci.yml) owns the job commands and event routing.
-PR updates get ordinary tests and static checks on GitHub-hosted Ubuntu. Main-targeting
-code PRs remain deferred at the required check until the repository owner explicitly
-adds `ci:full` to an open, non-draft PR. Readiness and an existing label do not request
-another full run. After updating the head or base, remove and re-add the label only
-when the coherent batch is ready and hosted capacity is available.
+The [CI workflow](../.github/workflows/ci.yml) owns the event triggers, the routing, runner
+selection, including how it uses the repository variable `MACOS_RUNNER`, and which changes are
+exempt from demo recording.
 
-A full candidate run executes ordinary and host tiers concurrently on separate
-GitHub-hosted Macs at the same recorded source. Non-main constituent PRs and eligible
-direct regular journal additions/edits can receive fast feedback without that full
-run; this does not waive their cards' evidence obligations before indirect merge.
-Main pushes run portable smoke rather than repeating the full Mac proof.
-
-Demo recording runs for relevant full batches, an explicit owner `ci:demo` PR label
-request, and protected-main regression. Its existing Homebrew/VHS setup and artifact
-checks remain. A requested demo cannot silently skip and still satisfy the aggregate.
-Only regular additions/edits confined to direct journal files or to
-`test/package-budget.test.mjs` are known recording exemptions; unknown and
-mixed impact requires the demo.
-
-Daily 03:00 UTC and explicit workflow dispatch run full regression of current
-protected main on the existing personal Mac, with hosted demo recording. Dispatch
-has no custom ref inputs; a non-main dispatch is rejected. No candidate PR is
-intentionally routed to the personal runner. An offline personal runner leaves
-regression queued; there is no automatic fallback or cancellation.
-
-Candidate jobs use hosted machines and a minimal read token. Repository approval
-for external contributors remains the trust boundary: review workflow changes before
-approving fork runs. A PR can change workflow routing, so its conditions alone are
-not a security boundary protecting a persistent runner.
-
-Check the actual checkout SHA/tree, Node version, runner and selected required-check
-result in the run records. A synthetic PR checkout is not the literal PR head.
-Local controls and dispatch regression do not substitute for required candidate proof.
+A pull request into `main` needs only `fast` for `check (26)` (`D42` rule 1). On a pull
+request into `main`, the owner can request the slower tiers by adding `ci:full` or `ci:demo`.
+Where the slower tiers run, `check (26)` does not depend on their conclusions, though it still
+reports only once they finish.

@@ -12,7 +12,7 @@ const FILES = [['caFile', 'ca'], ['certFile', 'cert'], ['keyFile', 'key']];
 
 /**
  * What a start reads for `temporal`: the API key in the variable `apiKeyEnv` names, and each file
- * `tls` names, a relative path taken from `root`, the consumer's top level (`R-CONFIG-20`).
+ * `tls` names, a relative path taken from `root`, the consumer's top level (`R-CONFIG-24`).
  *
  * It answers `refusals`, one for each variable or file it could not read, naming the key and the
  * variable or the path and never what either holds, and `credentials`, what it read.
