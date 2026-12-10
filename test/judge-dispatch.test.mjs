@@ -813,6 +813,9 @@ test('1437 unreadable record: once records the second failure without escalation
   assert.ok(result.text.includes(stream), 'the verb names the record it could not read');
 });
 
+import { dispatch } from '../src/execution/run.mjs';
+import { EVENT_REFUSED } from '../src/substrate/process.mjs';
+
 /** One turn of the event loop: every step already queued runs before it ends. */
 const oneTurn = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -827,9 +830,12 @@ test('judgeWorld\'s teardown settles when the only L1 dispatch.start with no L1 
   let built;
   let bodyEnded = false;
   let settled = false;
-  const world = t.test('a world whose maker\'s L1 dispatch.start is refused', async () => {
+  const world = t.test('a world whose sink refuses an L1 dispatch.start', async () => {
     built = judgeWorld({ cards: [cardIn(3, COLUMNS.ready)], refuse: ({ layer, event }) => layer === 'L1' && event === 'dispatch.start' });
-    await built.loop.pull().catch(() => {});
+    // L1's own dispatch, handed the world's sink as L3 hands it: the sink refuses its start, so it
+    // starts nothing, arms no timer and records no end.
+    const failure = await dispatch({ id: 'd-refused', card: 3, directory: built.directory, sink: built.handed.sink, command: 'claude', args: [], timeout: 1_000 }).then(() => undefined, (error) => error);
+    assert.equal(failure?.code, EVENT_REFUSED, `L1's dispatch was not refused at its start: ${failure?.message}`);
     bodyEnded = true;
   });
   world.then(() => { settled = true; }, () => { settled = true; });
