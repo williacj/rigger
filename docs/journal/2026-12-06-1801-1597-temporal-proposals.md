@@ -610,3 +610,14 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   board still owes it work.
 - Claude N36-2: the over-length prose lines from "Live settings" to "Testing Temporal components"
   are rewrapped, and none there passes 100 characters.
+
+## The thirty-eighth round
+
+- Codex r38 F1: the outage passage kept `run` up through an outage even with a sign standing. A
+  standing sign now comes first, and `R-STATE-36` and `R-STATE-37` govern the run, outage or not, as
+  the PM's `R-SCHED-122`, committed verbatim, now says.
+- Codex r38 F2: `D41` rule 3 said what Rigger hands the Service is kept to ids, narrower than the
+  data rule, which admits durations among others. It now refers to the data rule in boundary rule 2
+  instead of restating it.
+- Claude N37-1: the restart paragraph's two board re-reads are one sentence, covering a claim ended
+  by a typed failure and one no longer open.

@@ -770,13 +770,12 @@ After a restart, the engine describes `card-<n>` for each card a claim may still
 open on the Service rather than starting another. From then on the claim goes on or ends by the
 ordinary rules, and a restart adds no path of its own. An interrupted dispatch follows "Redo on
 Temporal", whatever timeout type the Service records. An interrupted `decide`, write or merge ends
-without settling, so the claim ends with a typed failure. The engine reads the board again, and
-claims the card only where the board still owes it work. However the claim goes on or ends, its next
-step follows the board and does again only what the board still owes. A claim no longer open, such
-as one the release check terminated, leaves its card to the board. The engine reads the board again,
-and claims the card under a new claim only where the board still owes it work (`D41` rule 8),
-subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine never lists workflows to
-find a claim, because the Service's list lags behind its starts.
+without settling, so the claim ends with a typed failure. However the claim goes on or ends, its
+next step follows the board and does again only what the board still owes. A claim may end by a
+typed failure, or be no longer open, as one the release check terminated is. Either way the engine
+reads the board again and claims the card under a new claim only where the board still owes it work
+(`D41` rule 8), subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine never
+lists workflows to find a claim, because the Service's list lags behind its starts.
 
 #1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
 
@@ -2861,6 +2860,10 @@ then, it reads nothing from the board, claims nothing and merges nothing. It rec
 once per outage naming the address, and tries the Service again at each of the run's intervals,
 whether or not a clock trigger keeps `run` up. It reads the board again at the first try that
 reaches the Service. Each bound on how soon Rigger acts on such a card starts again in full then.
+
+A standing sign comes first. Where a sign under `R-STATE-30` stands, `run` does not stay up through
+the outage: `R-STATE-36` and `R-STATE-37` govern the run instead, outage or not, and it ends as they
+give ("Signs of an earlier dispatch's process").
 
 A claim held when the outage began is outside that. Each of its activities in flight carries on:
 the merge activity's reads of mergeability and the merge itself among them, under `R-SCHED-26`,
