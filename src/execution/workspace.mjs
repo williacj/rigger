@@ -1,8 +1,8 @@
 // ABOUTME: L1 makes and removes card directories, reads a maker's line tip, and lists and sweeps
 // the provider's session folder after a dispatch settles.
 
-import { chmodSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { within as underOrAt } from './run.mjs';
 import { EVENT_REFUSED, NOT_STARTED } from '../substrate/process.mjs';
@@ -174,7 +174,7 @@ async function makeDetachedDirectory({ root, topic, card, role, head, repository
       throw failure;
     }
   };
-  const found = await step(() => judgeChecked({ adapter, path, repository }));
+  const found = await step(() => judgeChecked({ adapter, path, repository, only: family === 'escalations' ? undefined : JUDGE_TREES }));
   const main = await step(async () => {
     const { commit } = await adapter.fetchMainLine();
     if (trees.head !== undefined) {
@@ -383,17 +383,27 @@ function folderIdentity(path) {
 /**
  * Paths already under a folder, read without following any link, each by its path relative to
  * the folder and mapped to its device and inode. Names in `outside` are left out of the folder's
- * own entries, with everything under them.
+ * own entries, with everything under them. Where `unread` is given, a directory that cannot be
+ * listed is set there, by its relative path, with why, and the listing goes on past it; where it
+ * is not, that throws.
  */
-function pathsInFolder(path, found = new Map(), prefix = '', outside = []) {
-  for (const name of readdirSync(path).sort()) {
+function pathsInFolder(path, found = new Map(), prefix = '', outside = [], unread = undefined) {
+  let names;
+  try {
+    names = readdirSync(path).sort();
+  } catch (error) {
+    if (unread === undefined) throw error;
+    unread.set(prefix, error.message);
+    return found;
+  }
+  for (const name of names) {
     if (prefix === '' && outside.includes(name)) continue;
     const relativePath = prefix === '' ? name : join(prefix, name);
     const at = join(path, name);
     const held = lstatOrAbsent(at, { bigint: true });
     if (held === undefined) throw new Error(`${at} disappeared while its folder was listed`);
     found.set(relativePath, { device: String(held.dev), inode: String(held.ino) });
-    if (held.isDirectory()) pathsInFolder(at, found, relativePath);
+    if (held.isDirectory()) pathsInFolder(at, found, relativePath, [], unread);
   }
   return found;
 }
@@ -467,88 +477,245 @@ const sameFolder = (one, other) => one.real === other.real && one.device === oth
 /** The worktrees L1 makes in a judge's directory, whose contents its leftover removal never reads. */
 const JUDGE_TREES = ['main', 'head'];
 
+/** Whether the relative path `inner` is `outer`, or lies under it, where `''` is the directory itself. */
+const underRelative = (inner, outer) => outer === '' || inner === outer || inner.startsWith(`${outer}${sep}`);
+
 /**
  * Lists the judge's directory `path` before the judge's command starts (`R-WORK-67`): every path
- * in it at any depth, outside `main` and `head`, with its device and inode, and the directory's own
- * real path, device and inode. A directory that cannot be read answers why, and no later removal
- * runs there.
+ * in it at any depth, outside `main` and `head`, with its device and inode, each directory in it
+ * that cannot be read, with why, and the directory's own real path, device and inode. Where the
+ * directory itself cannot be read, it answers why, and no later removal runs there.
  */
 export function listJudgeDirectory(path) {
   try {
-    return { path, root: folderIdentity(path), before: pathsInFolder(path, new Map(), '', JUDGE_TREES) };
+    const unread = new Map();
+    return { path, root: folderIdentity(path), before: pathsInFolder(path, new Map(), '', JUDGE_TREES, unread), unread };
   } catch (error) {
     return { path, reason: `the judge's directory could not be listed before its command started, so L1 removes nothing there: ${error.message}` };
   }
 }
 
 /**
- * Removes a judge's leftovers from the directory `listing` listed, once the dispatch has settled,
- * and answers each path it leaves there, with `named`'s card and role and why (`R-WORK-67`).
- *
- * A leftover is a path the listing did not hold, or held with another device or inode, at any
- * depth outside `main` and `head`. Each leftover not inside another is removed, children first,
- * without following a symbolic link, unless it is a git checkout or lies in one: it is a `.git`,
- * lies in a directory holding a `.git`, or holds one at any depth. Those stay, since the only
- * checkouts L1 makes there are `main` and `head`. So does any leftover whose removal fails. Each
- * entry the listing held directly in the directory, and still holds, stays as it was and is named,
- * since L1 did not make it. Where the directory at its path is no longer the one listed, nothing is
- * removed and the directory is named.
- *
- * Where it can be wrong (`D16` rule 3): a worktree of the repository whose `.git` was moved aside
- * reads as a plain directory, and is removed.
+ * What a judge's dispatch left in the directory `listing` listed, read once the dispatch has
+ * settled: the directory `path`, what the listing held as `before`, each leftover as `added`, by
+ * its path relative to the directory, each directory that cannot be read now as `unread`, with why,
+ * and as `candidates` each directory there, the judge's directory included, that holds an entry
+ * named `.git`, the only places a git checkout begins. A leftover is a path the listing did not
+ * hold, or held with another device or inode, at any depth outside `main` and `head`, and outside
+ * any directory the listing could not read. Where the directory at its path is no longer the one
+ * listed, or cannot be read at all, it answers why as `reason`, and L1 removes nothing there.
  */
-export function sweepJudgeDirectory(listing, named) {
-  const left = [];
-  const keep = (path, reason) => left.push({ path, ...named, reason });
-  if (listing.reason !== undefined) {
-    keep(listing.path, listing.reason);
-    return left;
-  }
+export function judgeLeftovers(listing) {
+  if (listing.reason !== undefined) return listing;
   const { path, root, before } = listing;
   try {
-    if (!sameFolder(folderIdentity(path), root)) {
-      keep(path, 'the judge\'s directory is no longer the one L1 listed before its command started, so L1 removes nothing there');
-      return left;
-    }
-    const added = [...pathsInFolder(path, new Map(), '', JUDGE_TREES)]
+    if (!sameFolder(folderIdentity(path), root)) return { path, reason: 'the judge\'s directory is no longer the one L1 listed before its command started, so L1 removes nothing there' };
+    const unread = new Map();
+    const after = pathsInFolder(path, new Map(), '', JUDGE_TREES, unread);
+    const unseen = [...listing.unread.keys()];
+    const added = [...after]
+      .filter(([relativePath]) => !unseen.some((blind) => relativePath !== blind && underRelative(relativePath, blind)))
       .filter(([relativePath, held]) => before.get(relativePath)?.device !== held.device || before.get(relativePath)?.inode !== held.inode)
       .map(([relativePath]) => relativePath);
-    const outermost = added.filter((relativePath) => !added.includes(dirname(relativePath)));
-    for (const relativePath of outermost) {
-      const at = join(path, relativePath);
-      const checkout = checkoutAt(path, relativePath);
-      if (checkout !== undefined) keep(at, checkout);
-      else {
-        const failed = [];
-        removeAdded(at, '', new Set(), true, failed);
-        for (const each of failed) keep(each.path, each.reason);
-      }
-    }
-    for (const name of readdirSync(path).sort()) {
-      if (!before.has(name) || added.includes(name)) continue;
-      keep(join(path, name), 'was in the judge\'s directory before the dispatch began, and is no worktree L1 made there, so L1 keeps it as it is');
-    }
+    const holders = [...after.keys()].filter((relativePath) => basename(relativePath) === '.git').map((relativePath) => dirname(relativePath));
+    const candidates = [...new Set(holders)].map((holder) => (holder === '.' ? path : join(path, holder)));
+    return { path, before, added, unread, candidates };
   } catch (error) {
-    keep(path, `the judge's leftovers could not be removed: ${error.message}`);
+    return { path, reason: `the judge's leftovers could not be read, so L1 removes nothing there: ${error.message}` };
+  }
+}
+
+/**
+ * Which directories in the judge's directory `found` describes are git checkouts L1 did not make
+ * there, read from the files alone, for an ending that cannot wait on git: each of `found`'s
+ * candidates whose `.git` is laid out as git lays one out (`laidOut`), and each worktree the
+ * repository at `repository` registers there, outside `main` and `head`, as its administrative
+ * files record it (`registeredOnFile`).
+ *
+ * Where it can be wrong (`D16` rule 3): git decides what a checkout is, and these files are its
+ * record of that, read without it, so a layout a later git reads otherwise is read as this one.
+ */
+export function fileCheckouts(found, repository) {
+  return new Set([...found.candidates.filter(laidOut), ...registeredOnFile(found, repository)]);
+}
+
+/**
+ * Whether the `.git` in `directory`, followed as git follows it, is laid out as gitrepository-layout(5)
+ * describes one: a directory holding `HEAD`, `objects` and `refs`, or a file whose first line is
+ * `gitdir: ` and a path to such a directory, or to a linked worktree's administrative directory.
+ */
+function laidOut(directory) {
+  try {
+    const git = join(directory, '.git');
+    const held = statSync(git);
+    if (held.isDirectory()) return gitDirectory(git);
+    const target = /^gitdir: (.+)$/.exec(readFileSync(git, 'utf8').split('\n')[0])?.[1];
+    return target !== undefined && gitDirectory(resolve(directory, target));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `path` is a git directory as gitrepository-layout(5) lays one out, or a linked worktree's administrative directory. */
+function gitDirectory(path) {
+  try {
+    if (!statSync(join(path, 'HEAD')).isFile()) return false;
+    return existsSync(join(path, 'commondir')) || (statSync(join(path, 'objects')).isDirectory() && statSync(join(path, 'refs')).isDirectory());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Each worktree the repository whose linked worktree is at `repository` registers in the judge's
+ * directory `found` describes, outside `main` and `head`, as its administrative files record it:
+ * the `gitdir` file under each of its common directory's `worktrees/`, which names the worktree's
+ * `.git` (gitrepository-layout(5)). Its common directory is the one `repository`'s `.git` file
+ * leads to, through its `commondir`. None, where those files cannot be read.
+ */
+function registeredOnFile(found, repository) {
+  try {
+    const own = resolve(repository, /^gitdir: (.+)$/.exec(readFileSync(join(repository, '.git'), 'utf8').split('\n')[0])[1]);
+    const common = resolve(own, readFileSync(join(own, 'commondir'), 'utf8').trim());
+    const real = realpathSync.native(found.path);
+    return readdirSync(join(common, 'worktrees')).flatMap((name) => {
+      try {
+        const inside = withinJudge(found.path, real, dirname(readFileSync(join(common, 'worktrees', name, 'gitdir'), 'utf8').trim()));
+        return inside === undefined ? [] : [inside];
+      } catch {
+        return [];
+      }
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The worktree registered at `listed`, spelled under the judge's directory `path`, whose real path
+ * is `real`, or nothing where it lies outside it or in `main` or `head`. A registration whose
+ * directory is gone is compared by its nearest existing parent.
+ */
+function withinJudge(path, real, listed) {
+  let at;
+  try {
+    at = nearestReal(listed);
+  } catch {
+    return undefined;
+  }
+  const inner = relative(real, at);
+  if (inner === '' || inner === '..' || inner.startsWith(`..${sep}`) || isAbsolute(inner)) return undefined;
+  if (JUDGE_TREES.some((tree) => underRelative(inner, tree))) return undefined;
+  return join(path, inner);
+}
+
+/**
+ * Removes a judge's leftovers from the directory `found` describes (`judgeLeftovers`), and answers
+ * each path it leaves there, with `named`'s card and role and why (`R-WORK-67`). `checkouts` holds
+ * the git checkouts there L1 did not make, by path under the directory.
+ *
+ * L1 keeps each checkout, everything in it, and each directory holding one, and names each that a
+ * dispatch made or wrote in. Every other leftover it removes on its own, deepest first, without
+ * following a symbolic link, so a plain leftover beside a checkout still goes. A directory it
+ * cannot read stays, named, since L1 cannot tell what it holds, and a removal that fails leaves its
+ * path named, while the rest goes on. Each entry the listing held directly in the directory, and
+ * still holds outside a checkout, stays as it was and is named, since L1 did not make it. Where
+ * `found` answers why L1 could not read the directory, it removes nothing and names the directory.
+ */
+export function sweepJudgeDirectory(found, named, checkouts) {
+  const left = [];
+  const keep = (path, reason) => left.push({ path, ...named, reason });
+  if (found.reason !== undefined) {
+    keep(found.path, found.reason);
+    return left;
+  }
+  const { path, before, added, unread } = found;
+  const kept = [...checkouts].map((checkout) => relative(path, checkout));
+  const inCheckout = (relativePath) => kept.some((checkout) => underRelative(relativePath, checkout));
+  const holdsCheckout = (relativePath) => kept.some((checkout) => checkout !== '' && checkout.startsWith(`${relativePath}${sep}`));
+  const depth = (relativePath) => relativePath.split(sep).length;
+  for (const relativePath of [...added].sort((one, other) => depth(other) - depth(one) || (one < other ? -1 : 1))) {
+    if (inCheckout(relativePath) || holdsCheckout(relativePath)) continue;
+    const at = join(path, relativePath);
+    if (unread.has(relativePath)) {
+      keep(at, `cannot be read, so L1 cannot tell what it holds and keeps it: ${unread.get(relativePath)}`);
+      continue;
+    }
+    try {
+      if (lstatSync(at).isDirectory()) rmdirSync(at);
+      else unlinkSync(at);
+    } catch (error) {
+      keep(at, `the leftover could not be removed: ${error.message}`);
+    }
+  }
+  for (const checkout of [...kept].sort()) {
+    if (added.some((relativePath) => underRelative(relativePath, checkout))) keep(checkout === '' ? path : join(path, checkout), 'is a git checkout L1 did not make there, so L1 keeps it');
+  }
+  for (const relativePath of [...added].sort()) {
+    if (!inCheckout(relativePath) && holdsCheckout(relativePath)) keep(join(path, relativePath), 'holds a git checkout L1 did not make there, so L1 keeps it');
+  }
+  for (const name of [...before.keys()].filter((relativePath) => !relativePath.includes(sep)).sort()) {
+    if (added.includes(name) || inCheckout(name) || lstatOrAbsent(join(path, name)) === undefined) continue;
+    keep(join(path, name), 'was in the judge\'s directory before the dispatch began, and is no worktree L1 made there, so L1 keeps it as it is');
   }
   return left;
 }
 
 /**
- * Why L1 keeps the leftover at `relativePath` in the directory `path` as a git checkout, or nothing
- * where it is none and lies in none: it is a `.git`, a directory on its way down from `path` holds
- * a `.git`, or it is a directory holding a `.git` at any depth. No symbolic link is followed.
+ * Removes the leftovers of judge `named.role`'s dispatch from the directory `listing` listed, once
+ * the dispatch has settled, and answers each path it leaves there (`sweepJudgeDirectory`).
+ *
+ * It asks git, through L0's workspace adapter over `repository`, the judge's `main`, with its calls
+ * recorded through `emitter`, which leftovers are git checkouts L1 did not make there (`D16` rule
+ * 1): each worktree the repository registers there, outside `main` and `head`, whether or not its
+ * `.git` is still in it, and each directory there holding a `.git` that git finds the top of a
+ * working tree at. Git exiting non-zero for a directory answers no. Where git gives no answer, for
+ * a directory or for the registrations, L1 reads that from the files, as `fileCheckouts` does,
+ * rather than take it for no checkout. A checkout is a directory, so where the dispatch added no
+ * directory, git is not asked.
  */
-function checkoutAt(path, relativePath) {
-  const at = join(path, relativePath);
-  const kept = (checkout, how) => `${how} ${checkout}, a git checkout L1 did not make there, so L1 keeps it`;
-  if (basename(relativePath) === '.git') return kept(dirname(at), 'is the .git of');
-  for (let above = dirname(relativePath); above !== '.'; above = dirname(above)) {
-    if (lstatOrAbsent(join(path, above, '.git')) !== undefined) return kept(join(path, above), 'lies in');
+export async function judgeSwept(listing, named, repository, emitter) {
+  const found = judgeLeftovers(listing);
+  if (found.reason !== undefined) return sweepJudgeDirectory(found, named, new Set());
+  try {
+    const checkouts = new Set();
+    if (found.candidates.length > 0 || found.added.some((relativePath) => lstatOrAbsent(join(found.path, relativePath))?.isDirectory())) {
+      const real = realpathSync.native(found.path);
+      let registered;
+      try {
+        registered = await workspaces({ repository, emitter }).registered();
+      } catch {
+        for (const checkout of registeredOnFile(found, repository)) checkouts.add(checkout);
+      }
+      for (const listed of registered ?? []) {
+        const inside = withinJudge(found.path, real, listed);
+        if (inside !== undefined) checkouts.add(inside);
+      }
+      for (const candidate of found.candidates) {
+        try {
+          if ((await workspaces({ repository: candidate, emitter }).topLevel()) === realpathSync.native(candidate)) checkouts.add(candidate);
+        } catch (error) {
+          if (!/ exited \d+: /.test(error.message) && laidOut(candidate)) checkouts.add(candidate);
+        }
+      }
+    }
+    return sweepJudgeDirectory(found, named, checkouts);
+  } catch (error) {
+    return [{ path: found.path, ...named, reason: `the judge's leftovers could not be removed, so L1 left them: ${error.message}` }];
   }
-  if (!lstatOrAbsent(at).isDirectory()) return undefined;
-  const found = checkoutIn(at);
-  return found === undefined ? undefined : kept(dirname(found), dirname(found) === at ? 'is' : 'holds');
+}
+
+/**
+ * As `judgeSwept`, for an ending that cannot wait on git, such as Rigger's own exit: which paths
+ * are checkouts is read from the files alone (`fileCheckouts`).
+ */
+export function judgeSweptNow(listing, named, repository) {
+  const found = judgeLeftovers(listing);
+  try {
+    return sweepJudgeDirectory(found, named, found.reason === undefined ? fileCheckouts(found, repository) : new Set());
+  } catch (error) {
+    return [{ path: found.path, ...named, reason: `the judge's leftovers could not be removed, so L1 left them: ${error.message}` }];
+  }
 }
 
 /**
@@ -581,7 +748,8 @@ function checkoutIn(path) {
  * worktrees in it, and the registrations L1 must unlock first.
  *
  * Nothing there passes. Otherwise the path must be a directory, not a symbolic link, and everything
- * in it a directory L0 finds a linked worktree of the repository, which git lists at a detached
+ * in it, by name one of `only` where it names the entries L1 makes there, as it does for a judge's
+ * directory, a directory L0 finds a linked worktree of the repository, which git lists at a detached
  * commit, unlocked or locked with `ADDING`, the reason Rigger's own `git worktree add` writes while
  * it makes one (#423's ruling 9); neither the path nor anything inside it, by real path, may be the
  * worktree git reports for `repository`, the worktree L1 was handed; and git may list no other
@@ -594,7 +762,7 @@ function checkoutIn(path) {
  * git keeps the spelling a worktree was added through and a volume that folds case answers to
  * either.
  */
-async function judgeChecked({ adapter, path, repository }) {
+export async function judgeChecked({ adapter, path, repository, only }) {
   const leaves = (why, blocksDone = false) => Object.assign(replacementRefused(`${path} ${why}, so L1 leaves it as it is`), { blocksDone });
   /** `there`'s real path, or, where nothing is there, its parent's joined to its name. */
   const real = (there) => {
@@ -642,6 +810,9 @@ async function judgeChecked({ adapter, path, repository }) {
     const record = listed.find((each) => each.real === tree);
     if (record === undefined) throw leaves(`holds ${tree}, a worktree where git lists no worktree of the repository`);
     if (!record.detached) throw leaves(`holds ${tree}, a worktree of the repository on the branch ${record.branch}, not at a detached commit`);
+    // A judge's directory holds only the worktrees L1 makes there, so a worktree a judge added
+    // among them stays (`R-WORK-67`'s residual).
+    if (only !== undefined && !only.includes(name)) throw leaves(`holds ${tree}, a worktree of the repository that L1 did not make there`);
     lockOf(record);
     trees.push(tree);
   }

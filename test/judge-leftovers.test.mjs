@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,56 +75,60 @@ function world(t) {
 
 /**
  * Everything at `path`, read without following a link: each path under it, relative to it, with
- * its kind and its bytes, or where it is a symbolic link, its target. Two reads are equal only
- * where the tree is byte-identical.
+ * its kind and its bytes, or where it is a symbolic link, its target, leaving out each name in
+ * `without`. Two reads are equal only where the tree is byte-identical.
  */
-function contents(path, prefix = '') {
+function contents(path, prefix = '', without = []) {
   const held = lstatSync(join(path, prefix));
   if (held.isSymbolicLink()) return [[prefix, 'link', readlinkSync(join(path, prefix))]];
   if (!held.isDirectory()) return [[prefix, 'file', readFileSync(join(path, prefix)).toString('base64')]];
-  return [[prefix, 'directory'], ...readdirSync(join(path, prefix)).sort().flatMap((name) => contents(path, join(prefix, name)))];
+  return [[prefix, 'directory'], ...readdirSync(join(path, prefix)).filter((name) => !(prefix === '' && without.includes(name))).sort()
+    .flatMap((name) => contents(path, join(prefix, name)))];
 }
+
+/**
+ * Everything at `path`, as `contents` reads it, with each path's mode, device and inode beside it.
+ * Two reads are equal only where no path was added, removed, rewritten, replaced or re-moded.
+ */
+function snapshot(path, prefix = '') {
+  const held = lstatSync(join(path, prefix), { bigint: true });
+  const identity = [prefix, String(held.mode), String(held.dev), String(held.ino)];
+  if (held.isSymbolicLink()) return [[...identity, readlinkSync(join(path, prefix))]];
+  if (!held.isDirectory()) return [[...identity, readFileSync(join(path, prefix)).toString('base64')]];
+  return [identity, ...readdirSync(join(path, prefix)).sort().flatMap((name) => snapshot(path, join(prefix, name)))];
+}
+
+/** Whether `git worktree list` in `repository` lists the worktree at `path`. */
+const listed = (repository, path) => worktreeList(repository).split('\n').includes(`worktree ${realpathSync.native(path)}`);
 
 /** The entry of `judgeLeft` on dispatch `id`'s end in `here`'s record naming `path`, or nothing. */
 const named = (here, id, path) => (here.end(id)?.judgeLeft ?? []).find((each) => each.path === path);
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a path the listing did not hold, at any depth, and one the listing held at another inode
-// proves R-WORK-67
-test('a single file a judge\'s dispatch writes in its judge\'s directory is gone once the dispatch ends', async (t) => {
-  const here = world(t);
-  const made = await here.make();
-  const file = join(made.path, 'notes.txt');
-
-  await here.judge(made, 'echo notes > ../notes.txt');
-
-  assert.equal(existsSync(file), false);
-  assert.equal(readFileSync(join(made.main, 'README'), 'utf8'), 'one\n');
-});
-
-// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
 // Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: a judge's dispatch has its leftovers removed before L1 records its end, which names what stays with its card and role
 // proves R-WORK-67
-test('a directory evidence holding one file, which a judge\'s dispatch writes in its judge\'s directory, is gone when L1 records the dispatch\'s end, and after it', async (t) => {
+test('a directory evidence holding one file and a single file beside it, which a judge\'s dispatch writes in its judge\'s directory, are gone when L1 records the dispatch\'s end, and after it', async (t) => {
   const here = world(t);
   const made = await here.make();
   const evidence = join(made.path, 'evidence');
-  here.watch.push(evidence);
+  const notes = join(made.path, 'notes.txt');
+  here.watch.push(evidence, notes);
 
-  await here.judge(made, 'mkdir ../evidence && echo found > ../evidence/findings.md', { id: 'd-evidence' });
+  await here.judge(made, 'mkdir ../evidence && echo found > ../evidence/findings.md && echo notes > ../notes.txt', { id: 'd-evidence' });
 
-  assert.deepEqual(here.atEnd, [{ dispatch: 'd-evidence', present: [] }], 'evidence was on disk when L1 recorded the dispatch\'s end');
+  assert.deepEqual(here.atEnd, [{ dispatch: 'd-evidence', present: [] }], 'a leftover was on disk when L1 recorded the dispatch\'s end');
   assert.equal(existsSync(evidence), false);
+  assert.equal(existsSync(notes), false);
   assert.equal(here.end('d-evidence').judgeLeft, undefined, JSON.stringify(here.end('d-evidence')));
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
 // Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a path the listing did not hold, at any depth, and one the listing held at another inode
 // proves R-WORK-67
-test('once a judge\'s dispatch left evidence and it was removed, L1 makes the judge\'s directory again at a new head and the next dispatch of that judge starts', async (t) => {
+test('once a judge\'s dispatch left evidence and a file and they were removed, L1 makes the judge\'s directory again at a new head and the next dispatch of that judge starts', async (t) => {
   const here = world(t);
   const made = await here.make();
-  await here.judge(made, 'mkdir ../evidence && echo found > ../evidence/findings.md', { id: 'd-first' });
+  await here.judge(made, 'mkdir ../evidence && echo found > ../evidence/findings.md && echo notes > ../notes.txt', { id: 'd-first' });
 
   const next = await here.make('reviewer', { head: here.advance() });
   await here.judge(next, 'true', { id: 'd-next' });
@@ -137,10 +141,10 @@ test('once a judge\'s dispatch left evidence and it was removed, L1 makes the ju
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
 // Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a path the listing did not hold, at any depth, and one the listing held at another inode
 // proves R-WORK-67
-test('once a judge\'s dispatch left evidence and failed, L1 makes the judge\'s directory again at the same head and the next dispatch of that judge starts', async (t) => {
+test('once a judge\'s dispatch left evidence and a file and failed, L1 makes the judge\'s directory again at the same head and the next dispatch of that judge starts', async (t) => {
   const here = world(t);
   const made = await here.make();
-  await here.judge(made, 'mkdir ../evidence && echo found > ../evidence/findings.md; exit 3', { id: 'd-failed' });
+  await here.judge(made, 'mkdir ../evidence && echo found > ../evidence/findings.md && echo notes > ../notes.txt; exit 3', { id: 'd-failed' });
   assert.equal(here.end('d-failed').exit, 3);
 
   const again = await here.make();
@@ -169,24 +173,39 @@ test('a symbolic link a judge\'s dispatch makes in its judge\'s directory, point
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps and names a .git, a path in a directory holding a .git, and a directory holding a .git at any depth
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them
 // proves R-WORK-67
-test('a repository a judge\'s dispatch makes with git init in its judge\'s directory is still there once it ends, and its end names it with its card and role', async (t) => {
+test('a repository a judge\'s dispatch makes with git init in a new subdirectory of its judge\'s directory is byte-identical once it ends, and its end names it with its card and role', async (t) => {
   const here = world(t);
   const made = await here.make();
   const repository = join(made.path, 'repo');
+  const reference = join(here.directory, 'reference');
 
-  await here.judge(made, 'git init -q ../repo && echo work > ../repo/work.txt', { id: 'd-init' });
+  await here.judge(made, `git init -q ../repo && echo work > ../repo/work.txt && cp -R ../repo '${reference}'`, { id: 'd-init' });
 
-  assert.equal(readFileSync(join(repository, 'work.txt'), 'utf8'), 'work\n');
-  assert.equal(lstatSync(join(repository, '.git')).isDirectory(), true);
+  assert.deepEqual(contents(repository), contents(reference));
   const entry = named(here, 'd-init', repository);
   assert.deepEqual({ card: entry?.card, role: entry?.role }, { card: 42, role: 'reviewer' }, JSON.stringify(here.end('d-init')));
   assert.match(entry.reason, /git checkout/);
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps and names a .git, a path in a directory holding a .git, and a directory holding a .git at any depth
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them
+// proves R-WORK-67
+test('a git repository a judge\'s dispatch copies into its judge\'s directory with cp -R is byte-identical once it ends, and its end names it with its card and role', async (t) => {
+  const here = world(t);
+  const made = await here.make();
+  const copy = join(made.path, 'copy');
+
+  await here.judge(made, `cp -R '${here.source}' ../copy`, { id: 'd-copy' });
+
+  assert.deepEqual(contents(copy), contents(here.source));
+  const entry = named(here, 'd-copy', copy);
+  assert.deepEqual({ card: entry?.card, role: entry?.role }, { card: 42, role: 'reviewer' }, JSON.stringify(here.end('d-copy')));
+});
+
+// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them
 // proves R-WORK-67
 test('a worktree a judge\'s dispatch adds with git worktree add in its judge\'s directory is still there and still listed once it ends, and its end names it with its card and role', async (t) => {
   const here = world(t);
@@ -196,9 +215,108 @@ test('a worktree a judge\'s dispatch adds with git worktree add in its judge\'s 
   await here.judge(made, 'git worktree add -q --detach ../extra', { id: 'd-worktree' });
 
   assert.equal(readFileSync(join(extra, 'README'), 'utf8'), 'one\n');
-  assert.ok(worktreeList(here.repository).split('\n').includes(`worktree ${realpathSync.native(extra)}`), worktreeList(here.repository));
+  assert.ok(listed(here.repository, extra), worktreeList(here.repository));
   const entry = named(here, 'd-worktree', extra);
   assert.deepEqual({ card: entry?.card, role: entry?.role }, { card: 42, role: 'reviewer' }, JSON.stringify(here.end('d-worktree')));
+});
+
+// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps the whole judge's directory and names it where the directory itself is a checkout
+// proves R-WORK-67
+test('a judge\'s dispatch that runs git init on its judge\'s directory itself, from inside main, leaves the .git it made and every file there outside main and head byte-identical, and its end names it with its card and role', async (t) => {
+  const here = world(t);
+  const made = await here.make();
+  const reference = join(here.directory, 'reference');
+
+  await here.judge(made, `git init -q .. && echo keep > ../work.txt && mkdir '${reference}' && cp -R ../.git ../work.txt '${reference}'`, { id: 'd-root' });
+
+  assert.equal(gitIn(made.path, 'rev-parse', '--show-toplevel').trim(), realpathSync.native(made.path));
+  assert.deepEqual(contents(made.path, '', ['main', 'head']), contents(reference));
+  const entry = named(here, 'd-root', made.path);
+  assert.deepEqual({ card: entry?.card, role: entry?.role }, { card: 42, role: 'reviewer' }, JSON.stringify(here.end('d-root')));
+});
+
+// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a directory holding a .git that is no checkout, and the .git link in it, without following the link
+// proves R-WORK-67
+test('a symbolic link named .git, pointing at an ordinary file outside the judge\'s directory, in a new subdirectory of it, is gone with that subdirectory once the dispatch ends, and its target is byte-identical', async (t) => {
+  const here = world(t);
+  const made = await here.make();
+  const ordinary = join(here.directory, 'ordinary.txt');
+  writeFileSync(ordinary, 'an ordinary file\n');
+
+  await here.judge(made, `mkdir ../sub && ln -s '${ordinary}' ../sub/.git && ! git -C ../sub rev-parse --show-toplevel > /dev/null 2>&1`, { id: 'd-link' });
+
+  assert.equal(here.end('d-link').exit, 0, 'git recognised the subdirectory as a checkout');
+  assert.equal(existsSync(join(made.path, 'sub')), false);
+  assert.equal(readFileSync(ordinary, 'utf8'), 'an ordinary file\n');
+});
+
+// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them
+// proves R-WORK-67
+test('a worktree a judge\'s dispatch adds with git worktree add --detach and whose .git file it moves out keeps every file still at its path byte-identical once it ends, and git still lists it', async (t) => {
+  const here = world(t);
+  const made = await here.make();
+  const extra = join(made.path, 'extra');
+  const reference = join(here.directory, 'reference');
+  const moved = join(here.directory, 'moved-gitfile');
+
+  await here.judge(made, `git worktree add -q --detach ../extra && echo work > ../extra/work.txt && cp -R ../extra '${reference}' && mv ../extra/.git '${moved}'`, { id: 'd-moved-gitfile' });
+
+  assert.equal(here.end('d-moved-gitfile').exit, 0);
+  assert.deepEqual(contents(extra), contents(reference, '', ['.git']));
+  assert.ok(listed(here.repository, extra), worktreeList(here.repository));
+});
+
+// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them
+// proves R-WORK-67
+test('a judge\'s dispatch that runs git init in a/b/repo, with a new, and writes a/note and a file in a directory already there, has both files removed once it ends, while a, a/b and a/b/repo stay', async (t) => {
+  const here = world(t);
+  const made = await here.make();
+  mkdirSync(join(made.path, 'already'));
+  const repository = join(made.path, 'a', 'b', 'repo');
+
+  await here.judge(made, 'mkdir -p ../a/b && git init -q ../a/b/repo && echo plain > ../a/note && echo plain > ../already/new.txt', { id: 'd-nested' });
+
+  assert.equal(existsSync(join(made.path, 'a', 'note')), false);
+  assert.equal(existsSync(join(made.path, 'already', 'new.txt')), false);
+  assert.equal(lstatSync(join(repository, '.git')).isDirectory(), true);
+  assert.deepEqual(readdirSync(join(made.path, 'a')), ['b']);
+  assert.ok(named(here, 'd-nested', repository), JSON.stringify(here.end('d-nested')));
+});
+
+// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 names a new subdirectory it cannot read, and still removes the plain file beside it
+// proves R-WORK-67
+test('a new subdirectory a judge\'s dispatch leaves unreadable beside a plain file it wrote is named with its card and role once it ends, and the plain file is gone', async (t) => {
+  const here = world(t);
+  const made = await here.make();
+  const locked = join(made.path, 'locked');
+  t.after(() => { if (existsSync(locked)) chmodSync(locked, 0o755); });
+
+  await here.judge(made, 'mkdir ../locked && echo kept > ../locked/inside.txt && chmod 000 ../locked && echo plain > ../plain.txt', { id: 'd-unreadable' });
+
+  assert.equal(existsSync(join(made.path, 'plain.txt')), false);
+  const entry = named(here, 'd-unreadable', locked);
+  assert.deepEqual({ card: entry?.card, role: entry?.role }, { card: 42, role: 'reviewer' }, JSON.stringify(here.end('d-unreadable')));
+});
+
+// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory holding an entry that is no worktree, or a worktree of the repository other than main and head, naming it, and changes no path in it, its bytes, mode, device or inode
+// proves R-WORK-20
+test('a worktree a judge\'s dispatch adds with git worktree add --detach refuses the next make of that judge\'s directory, naming it, changes nothing there, and git still lists it', async (t) => {
+  const here = world(t);
+  const made = await here.make();
+  const extra = join(made.path, 'extra');
+  await here.judge(made, 'git worktree add -q --detach ../extra');
+  const before = snapshot(made.path);
+
+  await assert.rejects(here.make(), (failure) => failure.code === WORKSPACE_REFUSED && failure.message.includes(extra));
+
+  assert.deepEqual(snapshot(made.path), before);
+  assert.ok(listed(here.repository, extra), worktreeList(here.repository));
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
@@ -213,21 +331,6 @@ test('a file a judge\'s dispatch writes inside a directory already in its judge\
   await here.judge(made, 'mkdir ../already/deeper && echo new > ../already/deeper/new.txt && echo new > ../already/new.txt');
 
   assert.deepEqual(readdirSync(already), []);
-});
-
-// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps and names a .git, a path in a directory holding a .git, and a directory holding a .git at any depth
-// proves R-WORK-67
-test('a git repository a judge\'s dispatch copies into its judge\'s directory with cp -R is byte-identical once it ends, and its end names it with its card and role', async (t) => {
-  const here = world(t);
-  const made = await here.make();
-  const copy = join(made.path, 'copy');
-
-  await here.judge(made, `cp -R '${here.source}' ../copy`, { id: 'd-copy' });
-
-  assert.deepEqual(contents(copy), contents(here.source));
-  const entry = named(here, 'd-copy', copy);
-  assert.deepEqual({ card: entry?.card, role: entry?.role }, { card: 42, role: 'reviewer' }, JSON.stringify(here.end('d-copy')));
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
@@ -249,17 +352,20 @@ test('an entry that is not a worktree, in a judge\'s directory before the dispat
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 leaves each entry the listing held directly in the directory as it was, and names it
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory holding an entry that is no worktree, or a worktree of the repository other than main and head, naming it, and changes no path in it, its bytes, mode, device or inode
 // proves R-WORK-20
-test('an entry that is not a worktree, in a judge\'s directory before the dispatch began and kept once it ended, refuses the next make of that judge\'s directory, naming the path', async (t) => {
+test('an entry that is not a worktree, in a judge\'s directory before the dispatch began and kept once it ended, refuses the next make of that judge\'s directory, naming the path, and changes nothing there', async (t) => {
   const here = world(t);
   const made = await here.make();
   const evidence = join(made.path, 'evidence');
   mkdirSync(evidence);
   writeFileSync(join(evidence, 'findings.md'), 'from before\n');
   await here.judge(made, 'true');
+  const before = snapshot(made.path);
 
   await assert.rejects(here.make(), (failure) => failure.code === WORKSPACE_REFUSED && failure.message.includes(evidence));
+
+  assert.deepEqual(snapshot(made.path), before);
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
@@ -287,8 +393,7 @@ test('after a judge\'s dispatch that left leftovers ends, main and head are stil
 
   await here.judge(made, 'mkdir ../evidence && echo found > ../evidence/findings.md && echo found > ../notes.txt');
 
-  const listed = worktreeList(here.repository).split('\n');
-  for (const tree of [made.main, made.head]) assert.ok(listed.includes(`worktree ${realpathSync.native(tree)}`), `${tree} is not listed:\n${listed.join('\n')}`);
+  for (const tree of [made.main, made.head]) assert.ok(listed(here.repository, tree), `${tree} is not listed:\n${worktreeList(here.repository)}`);
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
@@ -395,11 +500,21 @@ function consumer(t, script, seed) {
     assert.equal(ran.error, undefined);
     return `${ran.stdout}${ran.stderr}`;
   };
-  return { directory, target, verb, events: () => readEvents(join(target, '.rigger')), judge: join(directory, 'widgets-worktrees', 'judges', 'rigger-40', 'reviewer') };
+  /** Starts `rigger run` in the target, answering the child and its output so far, both streams. */
+  const running = () => {
+    const child = spawn(process.execPath, [BIN, 'run'], { cwd: target, env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
+    const output = { text: '' };
+    child.stdout.on('data', (chunk) => { output.text += chunk; });
+    child.stderr.on('data', (chunk) => { output.text += chunk; });
+    const closed = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal })));
+    t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+    return { child, output, closed };
+  };
+  return { directory, target, verb, running, events: () => readEvents(join(target, '.rigger')), judge: join(directory, 'widgets-worktrees', 'judges', 'rigger-40', 'reviewer') };
 }
 
-/** Whether `said` holds a line naming `path` as left in card 40's reviewer's directory. */
-const printed = (said, path) => said.split('\n').some((line) => line.startsWith('rigger once: card #40\'s judge `reviewer` left ') && line.includes(` left ${path} in its directory: `));
+/** Whether `said` holds a line, from `rigger` or the verb named `verb`, naming `path` as left in card 40's reviewer's directory. */
+const printed = (said, path, verb = 'once') => said.split('\n').some((line) => [`rigger ${verb}: `, 'rigger: '].some((prefix) => line.startsWith(`${prefix}card #40's judge \`reviewer\` left ${path} in its directory: `)));
 
 /** The `judgeLeft` entry naming `path` on the reviewer's `dispatch.end` in `here`'s record, or nothing. */
 const recordedLeft = (here, path) => here.events().filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').flatMap((each) => each.judgeLeft ?? []).find((each) => each.path === path);
@@ -423,24 +538,38 @@ function namedByOnce(t, script, leftover, seed) {
 }
 
 // Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps and names a .git, a path in a directory holding a .git, and a directory holding a .git at any depth
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them
 // proves R-WORK-67
-test('rigger once names a repository a judge\'s dispatch makes with git init in its directory with its card and role, in its output and in the event record', (t) => {
+test('rigger once names a repository a judge\'s dispatch makes with git init in a new subdirectory of its directory with its card and role, in its output and in the event record', (t) => {
   namedByOnce(t, 'git init -q ../repo', 'repo');
 });
 
 // Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps and names a .git, a path in a directory holding a .git, and a directory holding a .git at any depth
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them
+// proves R-WORK-67
+test('rigger once names a git repository a judge\'s dispatch copies into its directory with cp -R with its card and role, in its output and in the event record', (t) => {
+  namedByOnce(t, 'cp -R "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")" ../copy', 'copy');
+});
+
+// Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them
 // proves R-WORK-67
 test('rigger once names a worktree a judge\'s dispatch adds with git worktree add in its directory with its card and role, in its output and in the event record', (t) => {
   namedByOnce(t, 'git worktree add -q --detach ../extra', 'extra');
 });
 
 // Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps and names a .git, a path in a directory holding a .git, and a directory holding a .git at any depth
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps the whole judge's directory and names it where the directory itself is a checkout
 // proves R-WORK-67
-test('rigger once names a git repository a judge\'s dispatch copies into its directory with cp -R with its card and role, in its output and in the event record', (t) => {
-  namedByOnce(t, 'cp -R "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")" ../copy', 'copy');
+test('rigger once names the judge\'s directory, which its dispatch made a repository with git init from inside main, with its card and role, in its output and in the event record', (t) => {
+  namedByOnce(t, 'git init -q .. && echo keep > ../work.txt', '');
+});
+
+// Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 names a new subdirectory it cannot read, and still removes the plain file beside it
+// proves R-WORK-67
+test('rigger once names a subdirectory a judge\'s dispatch leaves unreadable with its card and role, in its output and in the event record', (t) => {
+  namedByOnce(t, 'mkdir ../locked && echo kept > ../locked/inside.txt && chmod 000 ../locked && echo plain > ../plain.txt', 'locked');
 });
 
 // Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
@@ -455,4 +584,21 @@ test('rigger once names a leftover in a judge\'s directory whose removal fails w
 // proves R-WORK-67
 test('rigger once names an entry that is not a worktree, in a judge\'s directory before its dispatch began, with its card and role, in its output and in the event record', (t) => {
   namedByOnce(t, 'true', 'evidence', 'mkdir ../evidence && echo found > ../evidence/findings.md');
+});
+
+// Host reason: OS behaviour; a real SIGTERM reaches the real `rigger run` while its stand-in judge runs, and L0's exit cleanup ends that dispatch.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: where git cannot be asked, L1 takes as checkouts a .git directory laid out as git lays one out and a worktree the repository registers, and nothing else
+// proves R-WORK-67
+test('rigger run ended by SIGTERM while a judge that made a repository with git init runs names that repository with its card and role before it exits', async (t) => {
+  const here = consumer(t, 'git init -q ../repo && echo ready > ../repo/ready && exec /usr/bin/tail -f /dev/null');
+  const repository = join(here.judge, 'repo');
+  const run = here.running();
+  await until(() => existsSync(join(repository, 'ready')), { signal: t.signal });
+
+  run.child.kill('SIGTERM');
+  const { signal, code } = await run.closed;
+
+  assert.ok(signal === 'SIGTERM' || code !== 0, `rigger run ended with ${code} ${signal}`);
+  assert.ok(existsSync(join(repository, '.git')), run.output.text);
+  assert.ok(printed(run.output.text, repository, 'run'), run.output.text);
 });
