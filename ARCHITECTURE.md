@@ -1038,8 +1038,8 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   against `EXIT_BOUND`, as it compares launchd's. `doctor`'s check itself, in the CLI, resolves
   the program's real path and the target's path, and reads the candidate's `package.json`. The
   launchd check makes the same reads in the CLI, and the L0 module makes none of them.
-- **`doctor`'s check.** It runs only on Linux. `doctor` prints the line the table below gives, and
-  fails it on any fault a row names. "The candidate" is the directory `### R-SCHED-98` names so.
+- **`doctor`'s check.** It runs only on Linux. `doctor` prints the line the table below gives. A row
+  that names a fault holds only where `rigger.service` is loaded, and fails the line. "The candidate" is the directory `### R-SCHED-98` names so.
   An installed Rigger package is one as `R-SCHED-105` defines it. A row cites a row of
   `### R-SCHED-122` by its number in that table's first-match order.
 
@@ -1051,7 +1051,8 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   | — the unit is enabled; | |
   | — lingering is on; | |
   | — no row below names a fault. | |
-  | Linux or WSL2, the unit loaded and not enabled, or lingering off (`R-SCHED-76`, `R-SCHED-77`) | one line, which fails, naming which |
+  | Linux or WSL2, the unit not enabled (`R-SCHED-76`) | one line, which fails, naming that the unit is not enabled |
+  | Linux or WSL2, lingering off for the owner's user (`R-SCHED-77`) | one line, which fails, naming that lingering is off |
   | the unit's program inside the target (`R-SCHED-97`) | one line, which fails, naming that the program and the target share a tree |
   | the target the root of, or beneath, the installed Rigger package holding the unit's program (`R-SCHED-98`) | one line, which fails, naming that the program and the target share a tree |
   | both `R-SCHED-97` and `R-SCHED-98` holding | one line, which fails, naming the one shared-tree fault once |
@@ -1062,10 +1063,17 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-122`, and lying inside the target | one line, which fails, naming `R-SCHED-97`'s fault and `R-SCHED-122`'s fault, each once |
   | the unit's stop timeout below `EXIT_BOUND` (`R-SCHED-79`) | one line, which fails, naming both |
   | the unit failed at the start limit (`R-SCHED-80`) | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
-  | two or more rows of this table naming a fault (`R-SCHED-130`) | one line, which fails, naming each fault |
-  | the unit loaded, a value `R-SCHED-73` lists unread, and a row of this table naming a fault (`R-SCHED-83`, `R-SCHED-131`) | one line, which fails, naming each fault, and each value unread and why |
-  | the unit loaded, a value `R-SCHED-73` lists unread, and no row of this table naming a fault (`R-SCHED-81`, `R-SCHED-129`) | one line, which neither passes nor fails, naming each value unread and why |
-  | `doctor` establishing neither that `rigger.service` is loaded, nor that none is, nor that no systemd user manager runs (`R-SCHED-93`) | one line, which neither passes nor fails, naming why |
+  | two or more distinct faults, as `R-SCHED-130` counts them, whatever rows of this table name them | one line, which fails, naming each distinct fault once, the shared-tree fault included |
+  | Linux or WSL2, `rigger.service` loaded, where all of these hold (`R-SCHED-83`, `R-SCHED-131`): | one line, which fails, naming each fault, and each value unread and why |
+  | — a value `R-SCHED-73` lists is unread; | |
+  | — a row of this table names a fault. | |
+  | Linux or WSL2, `rigger.service` loaded, where all of these hold (`R-SCHED-81`, `R-SCHED-129`): | one line, which neither passes nor fails, naming each value unread and why |
+  | — a value `R-SCHED-73` lists is unread; | |
+  | — no row of this table names a fault. | |
+  | Linux or WSL2, where all of these hold (`R-SCHED-93`): | one line, which neither passes nor fails, naming why, and naming no fault |
+  | — `doctor` does not establish that `rigger.service` is loaded; | |
+  | — it does not establish that none is loaded; | |
+  | — it does not establish that no systemd user manager runs. | |
   | no `rigger.service` loaded, or no systemd user manager, as under WSL1 or WSL2 without systemd (`R-SCHED-84`) | no line, as with no launchd job |
   | any other platform (`R-SCHED-85`) | no line |
 
