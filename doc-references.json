@@ -54,7 +54,8 @@
     "docs/spikes/non-elevated-job-object.md": "strict",
     "docs/spikes/whole-tree-without-a-session.md": "strict",
     "docs/spikes/engine-deaths.md": "strict",
-    "docs/spikes/macos-whole-tree-as-a-user.md": "strict"
+    "docs/spikes/macos-whole-tree-as-a-user.md": "strict",
+    "docs/spikes/one-off-runner-layouts.md": "strict"
   },
   "exempt": {
     "paths": {
