@@ -357,25 +357,30 @@ follows for a card carrying that label. The key is optional. Where it is absent,
 epic, and L2 selects every card by the kinds' own labels alone.
 
 The hand-label declaration belongs to Kinds of work too. It is one top-level key beside
-`epicLabel`, written `handLabels: ['hand-work'],`. Its value is a list of strings, each naming
-one card label. The config validator refuses the declarations `R-SCHED-52` to `R-SCHED-55` name.
-The key is optional, and where it is absent no card carries a hand label (`R-SCHED-51`).
+`epicLabel`, written `handLabels: ['hand-work'],`, and its value is a list of label names. The key
+is optional, and `R-SCHED-51` holds what its absence means. `src/config/validate.mjs` validates the
+declaration, and refuses what `R-SCHED-52` to `R-SCHED-55` name.
 
 L2 reads the key wherever its next action for a card would begin a maker's attempt:
 
-- **In Ready.** L2 answers a refusal naming each hand label the card carries. It answers after
-  Rigger's fixed labels and before it asks which kind selects the card. L3 reports that refusal
-  beside its pull order, as it reports any refusal L2 answers, and neither claims nor moves the
-  card.
+- **In Ready.** L2 answers a Ready card in this order, which is the order the rows of
+  `### R-SCHED-44 — A card in Ready carrying a hand label` take:
+  1. Rigger's fixed labels;
+  2. the epic label, or no kind selecting the card, which L2 ignores under `R-SCHED-11`;
+  3. a hand label, which L2 refuses, naming each hand label the card carries;
+  4. two or more kinds selecting the card, the acceptance form check, and every other refusal.
+
+  So the hand-label refusal comes before L2 settles which one kind selects the card. L3 reports
+  that refusal beside its pull order, as it reports any refusal L2 answers, and neither claims nor
+  moves the card.
 - **Outside Ready.** L2 answers the same refusal in place of a maker's dispatch, in
   `src/workflow/next-action.mjs` and on the routes in `src/workflow/judges.mjs` that continue a
   card's work.
 
-A hand label changes no other answer, so L2 dispatches a card's judges and decides its merge as
-for any other card (`R-SCHED-49`). L2 writes nothing to the forge for a hand-label refusal. Rigger
-reads the label, never a card's paths, so `D37`'s note that no engine code reads the paths needing
-the owner's marker still holds. What would reverse this: cards needing hand work dispatched
-because nobody applied the label, often enough that telling them from their paths costs less.
+`R-SCHED-49` holds what a hand label leaves unchanged, and `R-SCHED-47` holds that the refusal
+writes nothing to the forge. This placement reads a label and never a card's paths, so it leaves
+`D37`'s Notes true. What would reverse this: cards needing hand work dispatched because nobody
+applied the label, often enough that telling them from their paths costs less.
 
 The worktree declaration is one top-level key beside `concurrency`, and it reads `worktrees: {
 root: …, topic: … },` in the published config shape. `root` is a path, and a relative one
@@ -1412,28 +1417,45 @@ would otherwise be one of these:
 
 L2 makes it for no other action, so a card's judges, its moves and its merge cost no read.
 
-L2 names each answer by the time the forge gives for the label removal that made it. A maker's
-instruction holds the card's answered escalations (`R-ESCALATE-31`), and L1 delivers it unread. So
-L2 itself records `escalation.answers` under the card, naming the maker's dispatch id and each
-answer by that time, before L3 dispatches the maker. L2 reads whether a maker has been dispatched
-since an answer, and which rounds `R-LOOP-30` counts, from the card's events, which L3 hands it
-unread:
+L2 names each answer by its ordinal among the removals of the escalation label from the issue, in
+the order the timeline read answers them. That order is the forge's, and no time sets it, so two
+removals the forge gives the same time stay apart.
 
-- a maker has been dispatched since an answer where an `escalation.answers` names that answer, and
-  L1's `dispatch.start` names its dispatch id;
-- a round counts where its judges rule after L1's `dispatch.end` of that maker's dispatch, in
-  record order.
+A maker's instruction holds the card's answered escalations (`R-ESCALATE-31`), and L1 delivers it
+unread. So L2 itself records `escalation.answers` under the card before L3 dispatches the maker. It
+names the maker's dispatch id and each answer's ordinal. L3 hands L2 the card's events unread, and
+L2 reads two facts from them, ordering events by their lines in the event record:
+
+- **A maker's exit since an answer.** A maker has exited since an answer where an
+  `escalation.answers` names that answer, and L1's `dispatch.end` for the same dispatch id carries
+  the command's exit code. L1 records an exit code only for a command that started, so a dispatch
+  whose command could not start, whose end carries `reason`, is no exit. L2 reads `R-WORK-64`'s
+  maker "dispatched since that answer" as such an exit.
+- **A round's order against that exit.** `R-LOOP-30` counts a round only where each agent judge
+  whose marker rules it was dispatched after that exit's `dispatch.end`. L2 ties a marker to its
+  judge's dispatch by role, head and acceptance digest, as it ties `judge.failed` ("Failure
+  model"). L2 orders that dispatch by L1's `dispatch.start` for it, and never by when it first
+  read the marker.
 
 L2 compares no time the forge gives with a time the event record holds, because the two come from
 different clocks.
 
-Where the read fails, L2 answers as `R-ESCALATE-33` requires for a card that either holds a
-`review.escalate` among its events, or would otherwise take one of the last three actions above.
-For any other card, it answers as for a card with no answered escalation. A card a person
-labelled, whose events hold no escalation, is the residual. Where its read fails and its next
-action is a maker's dispatch, that maker is given no answer. What would reverse this: a maker in
-the event record dispatched without an answer the card's issue held, often enough to justify a
-read whose failure holds every card.
+Where the timeline read fails, L2 falls back on facts read without the timeline. The read side
+answers them from a read apart from the timeline read: the issue's events, which hold its label
+changes. Where that read succeeds and shows the escalation label neither added to the issue nor
+removed from it, the issue never held the label. L2 then answers as for a card with no answered
+escalation. A Rigger escalation and a person's both add the label, so no card whose issue ever held
+it meets that. For every other card, L2 answers as `R-ESCALATE-33` requires:
+
+- it dispatches no maker;
+- it names the card and the read that failed;
+- it reads again at a later pull.
+
+A card whose escalation label a person added by hand, which no Rigger escalation records, takes
+that answer too. The residual is a card never escalated whose two reads both fail: its maker waits
+for a later pull, though no answer exists. What would reverse this: such waits in the event record
+often enough to cost a card's throughput, which would move the label's history into the read of
+the board.
 
 ## Failure model
 
@@ -2108,16 +2130,38 @@ the head of the card's pull request, and L3 dispatches the card's provisioning s
 A role's escalation directory holds `main`, and the role's agent CLI runs there, as a judge's does.
 It holds `head` only where the card has an open pull request.
 
-L1 removes a judge's leftovers from the judge's directory (`R-WORK-67`). Before the judge's command
-starts, after the card's steps in `head`, L1 lists the entries directly in the directory. The
-listing records the directory's real path, device and inode. Once L0 has settled the judge's
-dispatch, L1 removes each entry the listing did not hold, and follows no symbolic link. It removes
-an entry that is a worktree of the repository through L0's workspace adapter, so the repository's
-record of it goes too. It reaches nothing inside `main` or `head`. L1 removes nothing where the
-directory at its path is no longer the one listed. The operation lives beside L1's
-directory-removal operation in `src/execution/workspace.mjs`. L1 records the dispatch's end after
-it, naming each entry it left and why. L3 hands L2 the dispatch's outcome only after that end, and
-hands the verb the entries left with that outcome. The escalation directory gets no such removal.
+L1 removes a judge's leftovers from the judge's directory (`R-WORK-67`). The operation lives beside
+L1's directory-removal operation in `src/execution/workspace.mjs`, and it runs in this order:
+
+1. **The listing.** Once the card's steps in `head` have run, and before the judge's command
+   starts, L1 lists every path in the directory, at any depth, outside `main` and `head`. It
+   records each path's device and inode, and the directory's own real path, device and inode.
+2. **The trace.** The judge's provider adapter points `GIT_TRACE2_EVENT` at a directory in the
+   dispatch's scratch directory. Every git command the dispatch runs then writes its events there.
+   Each event carries its process's session id, which nests under the id of the git command that
+   started it, and a `def_repo` event names a repository or worktree by its path.
+3. **The leftovers.** Once L0 has settled the dispatch, L1 lists the directory again the same way.
+   A leftover is a path the first listing did not hold, or held with another device and inode. A leftover nested
+   inside a directory the first listing held is still a leftover. L1 reads nothing inside `main` or
+   `head`, and removes nothing there.
+4. **The removal.** L1 removes each leftover without following a symbolic link, with two
+   exceptions:
+   - A git checkout, or a worktree of the repository, is removed only where the trace shows the
+     dispatch made it. The evidence is a `def_repo` event naming its top directory, under the
+     session id of a `git init`, `git clone` or `git worktree add` the dispatch ran. L1 removes a
+     worktree of the repository through L0's workspace adapter, so its registration is cleared
+     with it. L1 never removes a directory holding a checkout it may not remove.
+   - L1 removes nothing where the directory at its path is no longer the one the first listing
+     recorded.
+5. **The names.** L1 records the dispatch's end after the removal. The end names each leftover
+   L1 did not remove, with its card, its role and why. L3 hands those names to the verb, which
+   prints each with its card and role, so Rigger's output and the event record both carry it.
+6. **The outcome.** L3 hands L2 the dispatch's outcome only after that end. L1 reads the trace
+   before the scratch directory is removed.
+
+A checkout the trace does not name stays, whoever made it. So does every leftover of a dispatch
+that unset the variable, or made a repository with a tool other than git. The escalation
+directory gets no such removal.
 
 What would reverse this: leftovers Rigger cannot show a judge's dispatch made, recurring often
 enough that a person's cleanup costs more than a directory for each dispatch. That would also
