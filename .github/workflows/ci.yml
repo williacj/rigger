@@ -251,7 +251,8 @@ env:
       };
       const seen = new Set();
       let total, counted = 0;
-      for (let page = 1; page * 100 <= RUN_LIST_CAP; page += 1) {
+      // `more` ends the read at the list's end or at the cap.
+      for (let page = 1; ; page += 1) {
         const path = root + '/actions/workflows/ci.yml/runs?event=schedule&branch=main&per_page=100&page=' + page;
         const answer = await request(path, { paged: true });
         const listed = answer?.body, runs = listed?.workflow_runs;
@@ -277,9 +278,8 @@ env:
           }
           if (counted === 24) return { selected: facts.main.head, reason: 'no selecting main run in the lookback tested a commit' };
         }
-        if (!more) break;
+        if (!more) return { selected: facts.main.head, reason: 'no selecting main run in the history read tested a commit' };
       }
-      return { selected: facts.main.head, reason: 'no selecting main run in the history read tested a commit' };
     }
     export async function planMainRun({ facts, own, request = requestJson, macosRunner, changes }) {
       if (policy(facts).mode !== 'MAIN_RUN') throw new Error('main run facts did not verify' + (facts?.reason ? ': ' + facts.reason : ''));
