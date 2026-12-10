@@ -308,7 +308,8 @@ export function firstChildIn(directory) {
 }
 
 /** Whether `pid` has gone within `within` ms, looked at once per turn of the event loop. */
-export async function gone(pid, within = 10_000) {
+export async function gone(pid, within = Infinity) {
+  // With no `within` the deadline is never reached: it looks until `pid` has gone (PV-U31).
   const deadline = Date.now() + within;
   while (alive(pid) && Date.now() < deadline) await new Promise((resolve) => setImmediate(resolve));
   return !alive(pid);

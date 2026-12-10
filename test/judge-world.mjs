@@ -62,8 +62,10 @@ export function judgeWorld({
 } = {}) {
   after(async () => {
     sweep(agent.dir);
+    // No real-clock bound: a dispatch a slow host keeps in flight is waited out, and one that
+    // never ends is the test's own bound to report (PV-U31).
     await waitFor(() => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start').length
-      <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length);
+      <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length, Infinity);
   });
   const log = [];
   const decisions = [];

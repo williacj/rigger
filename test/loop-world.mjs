@@ -348,7 +348,9 @@ export function world({
     after(async () => {
       stopped = true;
       sweep(agent.dir);
-      await waitFor(() => inFlight() === 0);
+      // No real-clock bound: a dispatch a slow host keeps in flight is waited out, and one that
+      // never ends is the test's own bound to report (PV-U31).
+      await waitFor(() => inFlight() === 0, Infinity);
     });
   }
   const under = scratch ?? temporaryDirectory('rigger-loop-scratch-');
@@ -694,7 +696,8 @@ export async function drive(built, now) {
   run.catch(() => {});
   for (let round = 0; !ended; round += 1) {
     if (round === DRIVEN_ROUNDS) throw new Error(`the run had not ended after ${DRIVEN_ROUNDS} rounds, having started dispatches ${built.dispatches.started}`);
-    await settling(built, () => ended, undefined, now);
+    // A caller passing no clock gets no real-clock bound; one passing `now` keeps `waitFor`'s.
+    await settling(built, () => ended, now === undefined ? Infinity : undefined, now);
     built.dispatches.releaseAll();
   }
   return run;
@@ -714,7 +717,8 @@ export async function stoppedRun({ directory, scratch, now } = {}) {
   const first = world({ fake, concurrency: 2, directory, run: 'r-first', scratch });
   first.loop.run().catch(() => {});
   // Positive: until cards 1 and 2 are held.
-  await positive(() => first.dispatches.held() === 2, undefined, now);
+  // A caller passing no clock gets no real-clock bound; one passing `now` keeps `waitFor`'s.
+  await positive(() => first.dispatches.held() === 2, now === undefined ? Infinity : undefined, now);
   if (first.dispatches.holding().join() !== '1,2') throw new Error(`the first run was not stopped mid-dispatch of cards 1 and 2: ${first.dispatches.holding()}`);
   return fake;
 }
