@@ -68,6 +68,10 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-SCHED-86 | — no other row of `doctor`'s check of the unit, from `R-SCHED-76` to `R-SCHED-83`, names a fault for it. | D39 | 2026-12-08 | R-SCHED-100 |
 | R-SCHED-89 | — no value `rigger doctor` read shows a fault `R-SCHED-76` to `R-SCHED-80` name. | D39 | 2026-12-08 | R-SCHED-101 |
 | R-SCHED-92 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76` to `R-SCHED-80` name. | D39 | 2026-12-08 | R-SCHED-103 |
+| R-SCHED-100 | — no other row of `doctor`'s check of the unit names a fault for it: `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79` to `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-97` to `R-SCHED-99`, `R-SCHED-102`, `R-SCHED-109` or `R-SCHED-110`. | D39 | 2026-12-09 | R-SCHED-128 |
+| R-SCHED-101 | — no value `rigger doctor` read shows a fault `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` or `R-SCHED-98` name, and none of `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` names a fault. | D39 | 2026-12-09 | R-SCHED-129 |
+| R-SCHED-102 | On Linux, WSL2 included, where `rigger.service` is loaded and two or more faults hold, `rigger doctor`'s line for the unit fails and names each of them. The faults counted are those the values `rigger doctor` read show under `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98`, and those `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` name. | D39 | 2026-12-09 | R-SCHED-130 |
+| R-SCHED-103 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98` name, or one of `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` names a fault. | D39 | 2026-12-09 | R-SCHED-131 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 

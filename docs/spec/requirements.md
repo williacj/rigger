@@ -218,7 +218,7 @@ opens. In this table, that name is the trigger's author setting.
 | R-SCHED-73 | — every value `doctor`'s check of the unit reads is read: the unit's program, its stop timeout, whether it is enabled, its state and result, and whether the owner's user lingers; | the engine | the test suite | D39 |
 | R-SCHED-74 | — the unit is enabled; | the engine | the test suite | D39 |
 | R-SCHED-75 | — lingering is on for the owner's user; | the engine | the test suite | D39 |
-| R-SCHED-100 | — no other row of `doctor`'s check of the unit names a fault for it: `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79` to `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-97` to `R-SCHED-99`, `R-SCHED-102`, `R-SCHED-109` or `R-SCHED-110`. | the engine | the test suite | D39 |
+| R-SCHED-128 | — no other row of `doctor`'s check of the unit names a fault for it: `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79` to `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-97` to `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110`, `R-SCHED-122` or `R-SCHED-130`. | the engine | the test suite | D39 |
 | R-SCHED-76 | On Linux, WSL2 included, where `rigger.service` is loaded and not enabled, `rigger doctor`'s line for the unit fails and names that the unit is not enabled. | the engine | the test suite | D39 |
 | R-SCHED-77 | On Linux, WSL2 included, where `rigger.service` is loaded and lingering is off for the owner's user, `rigger doctor`'s line for the unit fails and names that lingering is off. | the engine | the test suite | D39 |
 | R-SCHED-97 | On Linux, WSL2 included, where the loaded `rigger.service`'s program lies inside the target, `rigger doctor`'s line for the unit fails and names that the program and the target share a tree. The target is the repository `rigger doctor` runs against. | the engine | the test suite | D39, R-SAFE-5 |
@@ -242,17 +242,23 @@ opens. In this table, that name is the trigger's author setting.
 | R-SCHED-118 | — the program's real path resolves; | the engine | the test suite | D39, R-SAFE-5 |
 | R-SCHED-121 | — a directory above that real path is the nearest one `R-SCHED-105` names; | the engine | the test suite | D39, R-SAFE-5 |
 | R-SCHED-119 | — that directory's `package.json` parses to `null`. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-122 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold, and names that the unit's program lies in no installed Rigger package. The program's path here is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change whether this fault holds. Its cases are in `### R-SCHED-122 — A unit's program in no installed Rigger package`: | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-123 | — `rigger.service` is loaded; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-124 | — `rigger doctor` reads its program; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-125 | — the program's real path resolves; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-126 | — where a directory above that real path is the nearest one `R-SCHED-105` names, that directory's `package.json` is read and parses to a value other than `null`; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-127 | — the program lies inside no installed Rigger package, as `R-SCHED-105` defines one. | the engine | the test suite | D39, R-SAFE-5 |
 | R-SCHED-79 | On Linux, WSL2 included, where the loaded `rigger.service`'s stop timeout is below the exit bound that `ARCHITECTURE.md`'s "Supervising `run`" names, `rigger doctor`'s line for the unit fails and names both values. | the engine | the test suite | D39 |
 | R-SCHED-80 | On Linux, WSL2 included, where the loaded `rigger.service` has failed at systemd's start limit, `rigger doctor`'s line for the unit fails. The line names the unit's result, and that a start after the limit's interval, or `systemctl --user reset-failed`, lets it start again. | the engine | the test suite | D39 |
 | R-SCHED-81 | On Linux, WSL2 included, `rigger doctor`'s line for the unit neither passes nor fails where all of these hold. The line names each value it could not read, and why: | the engine | the test suite | D39 |
 | R-SCHED-87 | — `rigger.service` is loaded; | the engine | the test suite | D39 |
 | R-SCHED-88 | — one or more of the values `R-SCHED-73` lists cannot be read; | the engine | the test suite | D39 |
-| R-SCHED-101 | — no value `rigger doctor` read shows a fault `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` or `R-SCHED-98` name, and none of `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` names a fault. | the engine | the test suite | D39 |
-| R-SCHED-102 | On Linux, WSL2 included, where `rigger.service` is loaded and two or more faults hold, `rigger doctor`'s line for the unit fails and names each of them. The faults counted are those the values `rigger doctor` read show under `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98`, and those `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` name. | the engine | the test suite | D39 |
+| R-SCHED-129 | — no value `rigger doctor` read shows a fault `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` or `R-SCHED-98` name, and none of `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110` and `R-SCHED-122` names a fault. | the engine | the test suite | D39 |
+| R-SCHED-130 | On Linux, WSL2 included, where `rigger.service` is loaded and two or more faults hold, `rigger doctor`'s line for the unit fails and names each of them. The faults counted are those the values `rigger doctor` read show under `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98`, and those `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110` and `R-SCHED-122` name. | the engine | the test suite | D39 |
 | R-SCHED-83 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold. The line names each fault the read values show, and each value it could not read and why: | the engine | the test suite | D39 |
 | R-SCHED-90 | — `rigger.service` is loaded; | the engine | the test suite | D39 |
 | R-SCHED-91 | — one or more of the values `R-SCHED-73` lists cannot be read; | the engine | the test suite | D39 |
-| R-SCHED-103 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98` name, or one of `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` names a fault. | the engine | the test suite | D39 |
+| R-SCHED-131 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98` name, or one of `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110` and `R-SCHED-122` names a fault. | the engine | the test suite | D39 |
 | R-SCHED-84 | On Linux, WSL2 included, where `rigger doctor` establishes that no `rigger.service` is loaded, or that no systemd user manager runs, it prints no line for the unit. | the engine | the test suite | D39 |
 | R-SCHED-93 | On Linux, WSL2 included, `rigger doctor` prints one line for the unit, which neither passes nor fails and names why, where all of these hold, as where the query for the unit fails before its load state is known: | the engine | the test suite | D39 |
 | R-SCHED-94 | — `rigger doctor` does not establish that `rigger.service` is loaded; | the engine | the test suite | D39 |
@@ -437,7 +443,7 @@ The bound runs from the moment the card's checks have all passed, except where a
 
 Each row has `rigger.service` loaded and its program read; `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-84` and `R-SCHED-93` govern a line where either is not so. The program's path is its real path, every symbolic link resolved. A target whose path cannot be resolved whole adds no fault of its own: each row reads its path resolved as far as it exists, with the rest carried across unresolved.
 
-"The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. A cell reading "any" does not change the outcome, and "—" is not reached. Each outcome says which of `R-SCHED-98`, `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` name a fault, and where `R-SCHED-97` names the same shared-tree fault. Elsewhere `R-SCHED-97` holds as its own row gives. A fault another row names is named beside these (`R-SCHED-102`).
+"The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. A cell reading "any" does not change the outcome, and "—" is not reached. Each outcome says which of `R-SCHED-98`, `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` name a fault, and where `R-SCHED-97` names the same shared-tree fault. Elsewhere `R-SCHED-97` holds as its own row gives. A fault another row names is named beside these (`R-SCHED-130`).
 
 | The program's real path | The candidate's `package.json` | A segment of the candidate's path is `_npx` | The target, against the candidate | The program, against the target | Outcome |
 |---|---|---|---|---|---|
@@ -461,6 +467,40 @@ Instances of the rows, which add no condition:
 - A program reached through a link such as `<prefix>/bin/rigger`, and a target reached through a link, take the rows for their real paths.
 - A program in a git checkout, or an interpreter such as `node` whatever script its arguments name, has no candidate where no directory above it has those last three path segments.
 - An npx cache puts `_npx` in the candidate's path.
+
+### R-SCHED-122 — A unit's program in no installed Rigger package
+
+Each case but U0 has `rigger.service` loaded and its program read; U0 has it loaded and its program unread. `R-SCHED-84`, `R-SCHED-85` and `R-SCHED-93` govern the line where the unit is not loaded or no systemd user manager runs. They also govern it where the unit's load state is not known, or the platform is not Linux, and `R-SCHED-122` names no fault there.
+
+The program is the loaded unit's program, and its path is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change any outcome. The program's tree is the directory holding it that a case names: the npx cache's candidate in X1, and the checkout in X3.
+
+"The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. The candidate is an installed Rigger package, as `R-SCHED-105` defines one, where two things hold. Its `package.json` parses to an object whose `name` is exactly the string `"@williacj/rigger"`, and no segment of its path is `_npx`.
+
+"Holds" means `R-SCHED-122`'s fault holds, and the line fails. "Does not hold" means `R-SCHED-122` names no fault, and the line takes the outcome the other rows give it. Each outcome stands wherever the target lies, unless its case names the target. A fault another row names is named beside this one (`R-SCHED-130`).
+
+| Case | The arrangement | Outcome |
+|---|---|---|
+| U0 | the unit's program cannot be read | in: does not hold; `R-SCHED-81` or `R-SCHED-83` governs the line |
+| U1 | the program is read, and its real path cannot be resolved | in: does not hold; `R-SCHED-99`'s fault holds, and the line fails as that row gives |
+| U2 | the candidate's `package.json` cannot be read or parsed | in: does not hold; `R-SCHED-109`'s fault holds, and the line fails as that row gives |
+| U3 | the candidate's `package.json` parses to `null` | in: does not hold; `R-SCHED-110`'s fault holds, and the line fails as that row gives |
+| P1 | the candidate is a project's `<project>/node_modules/@williacj/rigger`, its `package.json` parses to an object whose `name` is exactly `"@williacj/rigger"`, and no segment of its path is `_npx` | in: does not hold |
+| P2 | as P1, under a global install's `<prefix>/lib/node_modules/@williacj/rigger` | in: does not hold |
+| P3 | as P1, under pnpm's `node_modules/.pnpm/<entry>/node_modules/@williacj/rigger` | in: does not hold |
+| P4 | the program is a symbolic link, such as `<prefix>/bin/rigger`, whose real path has a candidate as P1 to P3 give | in: does not hold |
+| P5 | the program lies in a one-off run cache other than npm's, such as `pnpm dlx`, `yarn dlx` or `bunx`, and its candidate is as P1 or P3 give | in: does not hold. Whether such a cache should fail the line is out of scope: the row decides by the candidate's path and `package.json` alone, and names `_npx` as the only one-off run cache |
+| P6 | the program lies in a git checkout cloned to a directory whose last three path segments are `node_modules`, `@williacj` and `rigger`, whose `package.json` is as P1 gives | in: does not hold, because its layout is P1's |
+| X1 | a segment of the candidate's path is `_npx` | in: holds |
+| X2 | the candidate's `package.json` parses to an object whose `name` is a string other than exactly `"@williacj/rigger"`, one differing only in case included | in: holds |
+| X6 | the candidate's `package.json` parses to an object with no `name`, or with a `name` that is not a string | in: holds |
+| X7 | the candidate's `package.json` parses to an array, a string, a number or a boolean | in: holds |
+| X3 | the program lies in a git checkout, and there is no candidate | in: holds |
+| X8 | the program is a symbolic link that `npm link` or `npm install <folder>` left, such as `<prefix>/bin/rigger`, whose real path leads into a checkout with no candidate | in: holds, as X3 |
+| X4 | the program is a launcher or interpreter with no candidate, such as `/usr/bin/env` in `ExecStart=/usr/bin/env rigger run`, or `node` | in: holds |
+| X5 | two directories above the program's real path have `node_modules`, `@williacj` and `rigger` as their last three path segments, and the nearer one is as X1, X2, X6 or X7 give | in: holds |
+| T1 | as X1 or X3, with the target inside the program's tree and not containing the program | in: holds |
+| T2 | as X1 or X3, with the target outside the program's tree | in: holds |
+| C1 | as X3, with the program inside the target | in: holds. `R-SCHED-97`'s fault holds too, and the line names each of the two faults once |
 
 ## R-WORK — isolation and exclusivity
 
