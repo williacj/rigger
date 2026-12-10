@@ -638,3 +638,18 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
 - The scheduling-fields row first said each field is one "Rigger's code fixes", which a dispatch's
   heartbeat timeout, read from the live configuration, is not. The PM's row and boundary rule 2 now
   say "fixed by Rigger's code or read from Rigger's configuration".
+
+## The fortieth round
+
+- Boundary rule 2's scheduling-fields row now matches the PM's widened `R-SAFE-12` row. It admits
+  any of an activity's timeouts, among them the schedule-to-close and schedule-to-start the Service
+  normalizes, and a retry policy holding the intervals and backoff coefficient Temporal sets by
+  default beside the count of attempts. The activity id is bounded to fixed literals, card numbers
+  and counts, as workflow ids are (N39-2). No consumer content goes there. The rule's prose list of
+  stored surfaces names the scheduling fields (N39-1).
+- Codex architect F2: "Supervising `run`"'s Exit bullet said every dispatch in flight ends by its
+  recorded timeout. One the release check terminates first takes the cause `release`, as the redo
+  table has it; only the others end by their recorded timeout and take its cause.
+- Codex reviewer F1: the PM's `R-STATE-55` now holds the claim's own release until every mutating
+  activity has settled or can write no more. "Releasing a claim" and the release check already read
+  that way, so neither changed. The PM's rows file is committed verbatim.

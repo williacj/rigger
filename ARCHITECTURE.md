@@ -122,15 +122,15 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
 
    The Service stores what Rigger writes into it as plain text, so Rigger writes into its stored
    surfaces only what this table admits. Those surfaces are ids, search attributes, memos, a
-   workflow's or activity's input and result, heartbeat details, failures, and the reasons given
-   for a cancel or a terminate. What the connection itself carries is outside the rule, as the
+   workflow's or activity's input and result, an activity's scheduling fields, heartbeat details,
+   failures, and the reasons given for a cancel or a terminate. What the connection itself carries is outside the rule, as the
    table's last row says. #1600 lands the requirement and the test that proves it:
 
    | Where in the Service | What may go there |
    |---|---|
    | A workflow's or activity's input and result, heartbeat details, memos | Card, pull request and issue numbers, SHAs, enums, counts, durations, times, and paths relative to Rigger's own roots |
    | Workflow ids, types, task queues, identities | Fixed literals, card numbers, trigger names from the config, Rigger's package version, and the hash of its bundled workflow code |
-   | An activity's scheduling fields: its id, its type name, its timeouts and its retry policy | The activity's id; its type name from the closed set of Rigger's activities; its start-to-close and heartbeat timeouts as durations; and its retry policy as a count of attempts. Each is a duration, count or name, fixed by Rigger's code or read from Rigger's configuration, and nothing else |
+   | An activity's scheduling fields: its id, its type name, its timeouts and its retry policy | The activity's id, made only of fixed literals, card numbers and counts. Its type name, from the closed set of Rigger's activities. Any of its timeouts, as durations. Its retry policy: its count of attempts, and the intervals and backoff coefficient Temporal's SDK or Service sets by default, and no other retry field. Each value is a duration, count, coefficient or name, fixed by Rigger's code, read from Rigger's configuration or set by Temporal by default. No consumer content goes there |
    | Search attributes | `RiggerStep` alone, holding an enum with a round number |
    | Failures Rigger's code emits | A type from a closed set, fixed wording with the run's ids, a log id, or more than one of these, with no stack trace and no cause |
    | A workflow task failure the Temporal SDK's core composes, such as non-determinism | Its cause from the Service's closed set, and the core's own wording over activity types, ids and history event ids, and nothing else |
@@ -1439,9 +1439,10 @@ to it but `doctor`'s reach of the Service and the exit.
   that leaves its exit status as the other checks set it. Only where the Service is
   local does `doctor` also check that the Service's job is loaded, through `src/substrate/launchd.mjs`.
 - **Exit.** `run`'s exit cleanup is unchanged, and so are `EXIT_BOUND` and `ExitTimeOut`. L0 ends
-  every group, and no worker drains. Each dispatch in flight then ends by whichever timeout the
-  Service records for it, and takes that timeout's cause. A judge's dispatch is settled first, by
-  the rule "Redo on Temporal" states.
+  every group, and no worker drains. A dispatch in flight that no release check terminates first then
+  ends by whichever timeout the Service records for it, and takes that timeout's cause. One the
+  release check terminates first takes the cause `release` ("Redo on Temporal"). A judge's
+  dispatch is settled first, by the rule "Redo on Temporal" states.
 - **Logs.** Its standard output and standard error go under `~/Library/Logs/rigger/`, beside `run`'s.
 
 #### The systemd user unit, on Linux and WSL2, experimentally
