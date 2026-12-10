@@ -123,8 +123,9 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
    The Service stores what Rigger writes into it as plain text, so Rigger writes into its stored
    surfaces only what this table admits. Those surfaces are ids, search attributes, memos, a
    workflow's or activity's input and result, an activity's scheduling fields, heartbeat details,
-   failures, and the reasons given for a cancel or a terminate. What the connection itself carries is outside the rule, as the
-   table's last row says. #1600 lands the requirement and the test that proves it:
+   failures, and the reasons given for a cancel or a terminate. What the connection itself carries
+   is outside the rule, as the table's last row says. #1600 lands the requirement and the test that
+   proves it:
 
    | Where in the Service | What may go there |
    |---|---|
@@ -1439,10 +1440,10 @@ to it but `doctor`'s reach of the Service and the exit.
   that leaves its exit status as the other checks set it. Only where the Service is
   local does `doctor` also check that the Service's job is loaded, through `src/substrate/launchd.mjs`.
 - **Exit.** `run`'s exit cleanup is unchanged, and so are `EXIT_BOUND` and `ExitTimeOut`. L0 ends
-  every group, and no worker drains. A dispatch in flight that no release check terminates first then
-  ends by whichever timeout the Service records for it, and takes that timeout's cause. One the
-  release check terminates first takes the cause `release` ("Redo on Temporal"). A judge's
-  dispatch is settled first, by the rule "Redo on Temporal" states.
+  every group, and no worker drains. Each dispatch in flight then ends however the Service records
+  it ending, and takes the cause the redo table in "Redo on Temporal" gives that ending. An owner's
+  cancel or terminate, a recorded timeout and a release check's terminate are instances. A judge's
+  dispatch is settled as "Redo on Temporal" states, within that rule's scope.
 - **Logs.** Its standard output and standard error go under `~/Library/Logs/rigger/`, beside `run`'s.
 
 #### The systemd user unit, on Linux and WSL2, experimentally

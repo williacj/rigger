@@ -653,3 +653,19 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
 - Codex reviewer F1: the PM's `R-STATE-55` now holds the claim's own release until every mutating
   activity has settled or can write no more. "Releasing a claim" and the release check already read
   that way, so neither changed. The PM's rows file is committed verbatim.
+
+## The forty-first round
+
+- All three Codex roles: the Exit bullet in "Supervising `run`" named a recorded timeout as how a
+  dispatch in flight ends, where the owner can cancel or terminate the run first, and its judge
+  sentence reached past the scope "Redo on Temporal" gives that rule. It now says each dispatch in
+  flight ends however the Service records it ending, with the cause the redo table gives, names
+  the owner's cancel or terminate, a recorded timeout and the release check's terminate as
+  instances, and settles a judge's dispatch within that rule's scope.
+- Codex reviewer F2 and engineer F2: the inventory's `release` row released at the close of
+  `card-<n>`. It now releases once the condition "Releasing a claim" gives holds, and names #1602
+  as owning the mechanism.
+- Codex architect B2: `D40` rule 8's TLS conditions are list entries, one to a condition: the
+  trust roots without and with a private certificate authority, and the two refusals. The
+  outcomes are unchanged.
+- Claude N40-1: the two long lines are rewrapped.

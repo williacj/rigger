@@ -99,7 +99,7 @@ or `-` at the top level.
 | 219 | `available` | `claim` | Whether a board item is neither claimed nor skipped by the set-aside memory | engine | 5 |
 | 290 | `take` | `claiming` | Fires the pull trigger's read: records it, follows hold closers, then claims | engine | 5 |
 | 327 | `start` | `claiming` | Records the claim's `pull` event, then has L2 make the claim move | engine records `pull` and starts `card-<n>`; the claim move becomes the workflow's first writes activity | 5 |
-| 344 | `release` | `claiming` | Ends a claim and its slot, and records `slot.release` | engine, at the close of `card-<n>`; it records `slot.release` for a dispatching claim and `merge.release` for a merge claim, which holds no slot | 5 |
+| 344 | `release` | `claiming` | Ends a claim and its slot, and records `slot.release` | engine, once the condition `ARCHITECTURE.md`'s "Releasing a claim" gives holds, not at the close of `card-<n>` alone; it records `slot.release` for a dispatching claim and `merge.release` for a merge claim, which holds no slot. #1602 owns the mechanism | 5 |
 | 357 | `refuseLimit` | - | Refuses a claim limit that is not a positive whole number | engine | 5 |
 | 369 | `released` | - | Releases a claim and joins a refused release to the work's failure | engine | 5 |
 | 382 | `instant` | - | Whether a value is an ISO 8601 instant as the sink writes one | settled by #1638 | #1638 |
