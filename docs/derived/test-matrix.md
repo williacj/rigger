@@ -323,7 +323,7 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-19 | **gap** |
 | R-GATE-20 | **gap** |
 | R-GATE-21 | **gap** |
-| R-GATE-22 | **gap** |
+| R-GATE-76 | **gap** |
 | R-GATE-23 | **gap** |
 | R-GATE-24 | **gap** |
 | R-GATE-25 | **gap** |
