@@ -1,0 +1,107 @@
+# ABOUTME: Runs one approved Linux host proof at the exact card head on a temporary branch.
+name: Test Quality Linux proof
+
+on:
+  push:
+    branches: [tq-linux-proof]
+    paths: ['.github/workflows/test-quality-linux-proof.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  linux-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PROOF_CARD: '1313'
+      PROOF_HEAD: '4f046693bf72020704ea0eecc8b568cfc5340430'
+      PROOF_TREE: 'da175fcb816d8ce52744b4c5137640de6b60321e'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.PROOF_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26.13.1'
+      - name: Verify source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$PROOF_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$PROOF_TREE"
+          test -z "$(git status --short)"
+      - run: npm ci
+      - name: Run the admitted Linux host files
+        shell: bash
+        run: |
+          case "$PROOF_CARD" in
+            1308) files=(test/host-contract.test.mjs test/process-adapter.test.mjs test/read-deadline.test.mjs test/exit-cleanup.test.mjs) ;;
+            1313) files=(test/process-fixtures.test.mjs test/suite-tiers.test.mjs) ;;
+            *) echo "Unknown proof card" >&2; exit 1 ;;
+          esac
+
+          set +e
+          npm run test:host -- --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/tq-linux.xml" "${files[@]}" > "$RUNNER_TEMP/tq-linux.log" 2>&1
+          native_exit=$?
+          set -e
+
+          mkdir -p "$RUNNER_TEMP/tq-linux-evidence"
+          python3 - "$native_exit" "${files[@]}" <<'PY'
+          from pathlib import Path
+          from urllib.parse import unquote, urlsplit
+          import json
+          import os
+          import platform
+          import subprocess
+          import sys
+          import xml.etree.ElementTree as ET
+
+          exit_code = int(sys.argv[1])
+          counts = {name: dict(passed=0, failed=0, skipped=0) for name in sys.argv[2:]}
+          temporary = Path(os.environ['RUNNER_TEMP'])
+          valid_report = True
+          try:
+              results = ET.parse(temporary / 'tq-linux.xml')
+              for case in results.iter('testcase'):
+                  location = case.get('file', '')
+                  path = unquote(urlsplit(location).path) if location.startswith('file:') else location
+                  for name, counts_for_file in counts.items():
+                      if path == name or path.endswith('/' + name):
+                          if case.find('failure') is not None or case.find('error') is not None:
+                              counts_for_file['failed'] += 1
+                          elif case.find('skipped') is not None:
+                              counts_for_file['skipped'] += 1
+                          else:
+                              counts_for_file['passed'] += 1
+                          break
+          except (ET.ParseError, FileNotFoundError):
+              valid_report = False
+
+          evidence = {
+              'card': int(os.environ['PROOF_CARD']),
+              'head': os.environ['PROOF_HEAD'],
+              'tree': os.environ['PROOF_TREE'],
+              'runner': os.environ['RUNNER_OS'],
+              'kernel': platform.release(),
+              'architecture': platform.machine(),
+              'node': subprocess.check_output(['node', '--version'], text=True).strip(),
+              'command': ['npm', 'run', 'test:host', '--', *counts],
+              'reporter': 'junit',
+              'exit': exit_code,
+              'validReport': valid_report,
+              'files': counts,
+          }
+          report = json.dumps(evidence, indent=2) + '\n'
+          (temporary / 'tq-linux-evidence' / 'proof.json').write_text(report)
+          print(report, end='')
+          if exit_code or not valid_report or any(n['passed'] == 0 or n['failed'] for n in counts.values()):
+              sys.exit(1)
+          PY
+      - name: Retain sanitized proof
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tq-linux-proof
+          path: ${{ runner.temp }}/tq-linux-evidence/proof.json
+          if-no-files-found: error
