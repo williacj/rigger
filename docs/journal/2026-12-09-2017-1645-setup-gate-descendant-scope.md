@@ -57,7 +57,7 @@ The new rows, numbered in table order:
 | T3 | descendant holding its own dispatch's mark | in |
 | T4 | descendant holding another dispatch's mark | in |
 | T5 | replaced; a local record places the process or a live ancestor | in |
-| T6 | replaced; no worktree of the run's repository holds the dispatching engine's record | out |
+| T6 | replaced; a local record places nothing of it, neither the process nor any ancestor, and no worktree of the run's repository holds the dispatching engine's record | out |
 | T7 | replaced; neither placed; a read showed it, Rigger's write of it failed, its parent has exited | out |
 | T8 | replaced; a local record places one or more ancestors, none of them live, and not the process | out |
 | T9 | replaced; a local record places nothing of it | out |
@@ -72,8 +72,8 @@ of the table's columns in turn:
   dispatch counts as none.
 - **Placement, for a replaced environment.** A local record places the process or a live
   ancestor, or it places neither. Placing the process or a live ancestor decides T5.
-- **The rest, for neither placed.** T6 takes the case where the run's repository lacks the
-  dispatching engine's record. T7 takes the failed write with an exited parent. What a local
+- **The rest, for neither placed.** T6 takes the case where a local record places nothing
+  of it and the run's repository lacks the dispatching engine's record. T7 takes the failed write with an exited parent. What a local
   record still places is then one or more ancestors that are not live, however many, which is T8,
   or nothing, which is T9.
 
@@ -95,8 +95,14 @@ which a descendant whose environment was replaced escapes the descent check:
   ancestor is recorded;
 - the verb runs in a repository whose working trees hold no record of the dispatching engine.
 
-This proposal marks each of them out of scope in `### R-GATE-76 — The dispatch descendants
-setup-gate refuses`. So no case the new table keeps in scope is one the check misses, and the
+Each of the three is out of scope only where, in addition, no record kept in a worktree of the
+run's repository places the process or a live ancestor of it. Otherwise the in row of a local
+record placing the process or a live ancestor decides, and the run is in scope. A dispatch of one
+engine started inside another engine's dispatch is the case: the outer engine's record, kept in
+the run's repository, can place a live ancestor where the inner engine's record is absent.
+
+With that qualifier, this proposal marks each of them out of scope in
+`### R-GATE-76 — The dispatch descendants setup-gate refuses`. So no case the new table keeps in scope is one the check misses, and the
 check needs no structural change. The in rows are the two mark rows, which the check's first test
 answers, and the row where a local record places the process or a live ancestor, which its second
 test answers: a record in the worktrees of the verb's repository, read along the parent chain the
@@ -120,7 +126,7 @@ row requires (#1645, "Claims").
 
 ## What this leaves open
 
-- **Whether to keep any escaping case in.** T7 and T8 are the ones nearest the line. Keeping T7
+- **Whether to keep T7 or T8 in.** They are the out rows nearest the line. Keeping T7
   in would need the verb to ask the running engine. Keeping T8 in would need Rigger to keep each
   process's original parent where the verb can read it. The owner may prefer either; this
   proposal argues against both above.
