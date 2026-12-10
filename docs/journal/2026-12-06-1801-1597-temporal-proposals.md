@@ -497,3 +497,15 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
 - The release check's reading of the failure type, from the error class and the cause enum, is
   proved by #1603, which builds the release check. The converter and the history proof stay with
   #1600.
+
+## The thirtieth round
+
+- Codex r30 F1: "Releasing a claim" released a claim once its groups ended, which left a terminate
+  with a Writes call pending and no group, and it let a process L1 could not end stop holding the
+  claim. It now states outcomes only, matching Activities rule 2 and the PM's rewritten
+  `R-STATE-55`. A claim is released once its run has closed and every mutating activity it started
+  has settled or can make no further forge write, however the claim ends, a terminate included. A
+  process recorded as not ended keeps the claim held, and its `R-STATE-19` record tells the owner.
+  The mechanism sentences went to #1599 and #1602, and #1602's test bullet names both of its cases.
+- Rule 2 now covers every end, a cancel or a terminate included.
+- The restart paragraph is rewrapped (Claude N29-4). The PM's rows file is committed verbatim.

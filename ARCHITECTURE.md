@@ -754,10 +754,11 @@ After a restart, the engine describes `card-<n>` for each card a claim may still
 open on the Service rather than starting another. From then on the claim goes on or ends by the
 ordinary rules, and a restart adds no path of its own. An interrupted dispatch follows "Redo on
 Temporal", whatever timeout type the Service records. An interrupted `decide`, write or merge ends
-without settling, so the claim ends with a typed failure and the engine pulls the card again. However the claim goes on or ends, its next step follows the board and does again only what
-the board still owes. A claim no longer open, such as one the release check terminated, is worked
-again under a new claim, subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine
-never lists workflows to find a claim, because the Service's list lags behind its starts.
+without settling, so the claim ends with a typed failure and the engine pulls the card again.
+However the claim goes on or ends, its next step follows the board and does again only what the
+board still owes. A claim no longer open, such as one the release check terminated, is worked again
+under a new claim, subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine never
+lists workflows to find a claim, because the Service's list lags behind its starts.
 
 #1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
 
@@ -789,8 +790,8 @@ timeout and interval are the live pair `decide` read for it ("Live settings").
    reaches the Service.
 2. **A claim is released only after its writes settle.** A claim's workflow returns, and its claim
    is released, only once every mutating activity it started has settled or can make no further
-   forge write. The mutating activities are the Writes, the merge and a dispatch. This holds on a
-   cancel too.
+   forge write. The mutating activities are the Writes, the merge and a dispatch. This holds however
+   the claim ends, a cancel or a terminate included ("Releasing a claim").
 
 - `decide` reads the facts itself, so facts never enter a history. It returns an action, ids and a
   reason code from a closed set. A failed `decide`, write or merge ends the claim with a typed
@@ -828,22 +829,24 @@ while the host sleeps. A sleeping host runs nothing, so the time it is asleep co
 cleanup bound. On waking, each dispatch whose last confirmed contact is more than a timeout old has
 L1 end its group at its first check after the wake.
 
-**Releasing a claim.** The engine releases a claim only once the claim's run has closed and L1 has
-ended every group recorded for that claim, so no new claim of the card starts before. A process L1
-cannot end, and so records as not ended, no longer holds the claim. #1602 lands the
+**Releasing a claim.** The engine releases a claim only once the claim's run has closed and every
+mutating activity the claim started has settled or can make no further forge write, so no new claim
+of the card starts before. The mutating activities are the Writes, the merge and a dispatch. This
+holds however the claim ends, a terminate on the Service included. A terminate that leaves a Writes
+call pending with no group is such a case, as is one that leaves a dispatch's group alive.
+
+A process L1 cannot end, and so records as not ended, keeps the claim held, and its `R-STATE-19`
+record tells the owner. While the engine cannot reach the Service it sees no close, and the claim
+stays held. How the engine establishes these outcomes is #1599's and #1602's, and #1602 lands the
 requirement saying so.
-A terminate closes the run before the dispatch learns of
-it, so on every close the engine has L1 end each such group still live, then releases the claim. The
-engine shares the worker's process and host ("The workers"), so this needs no word from the Service.
-While the engine cannot reach the Service it sees no close, and the claim stays held.
 
 Two tests prove these:
 
 - #1599's host test runs a dispatch on a real worker and cuts its path to a dev server through a
   relay, first one that refuses and then one that holds. It terminates the run from a second client
   meanwhile, and measures the group gone within the bound above.
-- #1602's test terminates a claim's run while its group lives, and shows the claim released only
-  after the group has ended.
+- #1602's tests terminate a claim's run in two cases, and show the claim released only after each
+  settles: a dispatch's group alive at the terminate, and a Writes call pending with no group.
 
 **The wrapper.** One wrapper in `activities.mjs` sits at every activity's boundary. It turns every
 throw into a failure Temporal does not retry. The failure's type comes from a closed set, its
