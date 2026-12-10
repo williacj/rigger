@@ -494,3 +494,6 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   one exception to "another tool's error text". The PM's rows file is committed verbatim.
 - Liveness is claimed only "while its worker is alive and reaches the Service" (N28-1). N28-2 went
   with the figures.
+- The release check's reading of the failure type, from the error class and the cause enum, is
+  proved by #1603, which builds the release check. The converter and the history proof stay with
+  #1600.

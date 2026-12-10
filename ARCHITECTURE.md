@@ -897,7 +897,8 @@ any worker polls:
    replay-incompatible: <failure type>`. The failure type comes from the replay's error class,
    `DeterminismViolationError` or another, and from a workflow task failure's cause enum in the
    history, such as `WORKFLOW_TASK_FAILED_CAUSE_NON_DETERMINISTIC_ERROR`. It never comes from a
-   failure's message.
+   failure's message. #1603 lands the proof of this step's reading, with the release check it
+   builds.
 4. It records the `release` event ("Telemetry"), then starts the workers.
 
 #1603 proves step 1 in two tests:
