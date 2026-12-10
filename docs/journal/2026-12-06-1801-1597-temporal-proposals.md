@@ -553,3 +553,16 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
 - The inventory's `merged` row and its `value` row (`laneL2.mergeEnded`) give the same fates. The
   `value` row was "deleted" before; the settle now runs as a Writes activity. The target
   definitions for the Writes and Dispatch activities name a merge's settle and the removal.
+
+## The thirty-fourth round
+
+- Codex r34 F1 and Claude N33-1: round 33 ran removal and the settle for any merge whose `merge.end`
+  was accepted. v0 runs them only where L2's merge call itself answered: merged, already merged or
+  refused. A merge whose call rejected with its write marked made records `merge.end` with the
+  forge's result and SHA, ends its claim with the reporting failure (`R-RECORD-9`), and removes and
+  settles nothing, even where `merge.end` was accepted; a later pull cleans up. A merge with no call,
+  and a merge whose call failed, settle nothing either. "The card workflow" and the inventory's
+  `merged` row say so, and #1602 carries the made-merge case of `test/write-made-callers.test.mjs`
+  forward.
+- Claude N33-2: the workers paragraph says a merge claim "dispatches no role". N33-3: the long line
+  in the merge bullets went with the rewrite.

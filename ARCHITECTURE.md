@@ -710,8 +710,8 @@ where the hash is of the bundled workflow code.
 | `rigger-merge` | the merge activity, one at a time | `run` and `once` |
 
 The engine's N bounds the dispatching claims, a maker's or a judge's, and no worker's slots bound
-them. A merge claim dispatches nothing, so it takes no slot and counts toward no N, as in v0. A
-merge claim never dispatches: where its fresh read answers anything but a merge of its target, it
+them. A merge claim dispatches no role, so it takes no slot and counts toward no N, as in v0. A
+merge claim dispatches no role: where its fresh read answers anything but a merge of its target, it
 ends `not merged` ("The card workflow"). The process installs Temporal's runtime with
 `shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup owns every one.
 
@@ -741,13 +741,21 @@ ends `not merged` ("The card workflow"). The process installs Temporal's runtime
   returns. The merge activity records `merge.end` with its outcome before it returns, as v0's lane
   does. A card not merged goes back through admission, where a dispatch needs a slot under N.
 - Once `merge.end` is accepted, the merge claim keeps its claim through v0's order before its
-  workflow returns. For a merge that ended merged or already merged, workspace removal removes the
-  card's directories first (`R-WORK-35`). The merge's settle then runs as a Writes activity: the
-  move to Done, or the move a conflict answers. Rule 2 of "Activities" covers that removal and that
-  settle like any other mutating activity.
-- Where the event sink refuses `merge.end`, the claim removes nothing and moves nothing. A later pull
-  that reads the merge does the cleanup, under `R-WORK-35`. #1602 carries v0's order and refusal
-  tests forward.
+  workflow returns, but only where L2's merge call itself answered: merged, already merged or
+  refused. For merged or already merged, workspace removal removes the card's directories first
+  (`R-WORK-35`). The merge's settle then runs as a Writes activity: the move to Done, or the move a
+  conflict answers. Rule 2 of "Activities" covers that removal and that settle like any other
+  mutating activity.
+- A merge whose call rejected with its write marked made still records `merge.end` with the result
+  and SHA the forge answered. Its claim ends with the failure reporting the unrecorded write
+  (`R-RECORD-9`), and it removes nothing and settles nothing, even where `merge.end` was accepted.
+  A later pull that reads the merge does the cleanup.
+- A merge that made no call, ending `not merged` before it, and a merge whose call failed settle
+  nothing either, as in v0.
+- Where the event sink refuses `merge.end`, the claim removes nothing and moves nothing. A later
+  pull that reads the merge does the cleanup, under `R-WORK-35`.
+- #1602 carries v0's order and refusal tests forward, with `test/write-made-callers.test.mjs`'s
+  case of a merge its side marked made.
 - It sets `RiggerStep` before each activity, to an enum with the round, such as
   `dispatch:reviewer:2`.
 - It ends only by returning or by a typed failure. A catch-all turns any other error into one, so
