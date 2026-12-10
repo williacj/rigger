@@ -511,7 +511,6 @@ test('issues-only runtime consumes verified transport and authentic workflow con
   assert.deepEqual([...job.needs].sort(), ['demo', 'full_host', 'full_ordinary', 'nightly', 'plan']);
   assert.equal(job.if, "${{ always() && github.event_name == 'schedule' && (needs.nightly.result == 'failure' || needs.plan.outputs.mode == 'MAIN_RUN' && (needs.full_ordinary.result == 'failure' || needs.full_host.result == 'failure' || needs.demo.result == 'failure')) }}");
   assert.deepEqual(job.permissions, { issues: 'write' });
-  assert.equal(job.steps.at(-1).run, 'node --input-type=module -e "$CI_RECORD"');
   assert.equal(job.steps.at(-1).env.CI_RECORD_INPUT, '${{ toJSON(needs.nightly.outputs) }}');
   assert.equal(job.steps.at(-1).env.CI_RECORD_ACTION, 'run');
   const manual = await observeRuntimeRecordInput({ ...env, GITHUB_EVENT_NAME: 'workflow_dispatch' });
@@ -727,11 +726,12 @@ test('D42 main run F2 and F3: the record names the run\'s URL, the commit it sel
       if (failed.length === 0) continue;
       const store = mainRunIssueStore(issues);
       await record(results, store);
-      const body = store.writes[0][1].body;
+      const lines = store.writes[0][1].body.split('\n');
+      const field = name => lines.filter(line => line.startsWith(name + ': ')).map(line => line.slice(name.length + 2));
       const where = JSON.stringify([issues.length, results]);
-      assert.ok(body.includes('https://github.com/williacj/rigger/actions/runs/4321'), where);
-      assert.ok(body.includes(MAIN_RUN_COMMIT), where);
-      for (const job of Object.keys(results)) assert.equal(body.includes('`' + job + '`'), failed.includes(job), where + ' ' + job);
+      assert.deepEqual(field('Run'), ['https://github.com/williacj/rigger/actions/runs/4321'], where);
+      assert.deepEqual(field('Commit'), [MAIN_RUN_COMMIT], where);
+      assert.deepEqual(field('Failed'), [failed.map(job => '`' + job + '`').join(', ')], where);
     }
   }
 });
@@ -770,7 +770,7 @@ test('D42 main run K1: three successful slow jobs post one ci/main-run success o
 });
 
 test('D42 main run K2: slow jobs that each succeeded or failed, at least one failing, post one ci/main-run failure on the event commit, pointing at the run', async () => {
-  for (const results of [{ full_host: 'failure' }, { full_ordinary: 'failure', demo: 'failure' }, { full_ordinary: 'failure', full_host: 'failure', demo: 'failure' }]) {
+  for (const results of [{ full_ordinary: 'failure' }, { full_host: 'failure' }, { demo: 'failure' }, { full_ordinary: 'failure', demo: 'failure' }, { full_ordinary: 'failure', full_host: 'failure', demo: 'failure' }]) {
     const store = mainRunIssueStore();
     assert.equal(declaredJobStarts('main-run-mark', mainRunNeeds(results)), true, JSON.stringify(results));
     await mark(results, store);
@@ -784,7 +784,7 @@ test('D42 main run K2: slow jobs that each succeeded or failed, at least one fai
 // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idtimeout-minutes),
 // so a timed-out job's `needs.<job>.result` is taken as `cancelled`.
 test('D42 main run K3: any slow job cancelled, a timed-out one among them, or skipped posts no marker', async () => {
-  for (const results of [{ full_host: 'cancelled' }, { demo: 'skipped' }, { full_ordinary: 'failure', full_host: 'cancelled' }, { full_ordinary: 'skipped', full_host: 'skipped', demo: 'skipped' }]) {
+  for (const results of [{ full_ordinary: 'cancelled' }, { full_host: 'cancelled' }, { demo: 'cancelled' }, { full_ordinary: 'skipped' }, { full_host: 'skipped' }, { demo: 'skipped' }, { full_ordinary: 'failure', full_host: 'cancelled' }]) {
     const store = mainRunIssueStore();
     assert.equal(declaredJobStarts('main-run-mark', mainRunNeeds(results)), false, JSON.stringify(results));
     await mark(results, store);

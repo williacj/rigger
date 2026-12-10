@@ -68,7 +68,7 @@ env:
           if (!f.group || f.group.head !== f.checkout.sha || f.group.base !== f.main.head || f.group.baseRef !== 'refs/heads/main' || f.group.baseAncestor !== true) return invalid;
           return { mode: 'BROAD_EXECUTED', demoNeeded: true, sourceValid: true };
         }
-        // A main run's worker tests the commit its plan selected, though main may have moved since; its plan refuses a moved main itself.
+        // A main run tests its event commit, which main may have moved past; its plan and workers check the checkout is that commit.
         const mainRun = f.event === 'schedule' && f.schedule === MAIN_RUN_CRON;
         if (f.ref !== 'refs/heads/main' || (!mainRun && f.main.head !== f.checkout.sha) || (f.inputs && Object.keys(f.inputs).length > 0)) return invalid;
         if (f.event === 'push' && f.after !== f.checkout.sha) return invalid;
@@ -566,17 +566,17 @@ env:
     }
 
   CI_RECORD: |
-    export async function issueRequest(path, { method = 'GET', body, token = process.env.GH_TOKEN, send = fetch, signal = AbortSignal.timeout(30_000), log = entry => console.log(JSON.stringify(entry)) } = {}) {
+    export async function issueRequest(path, { method = 'GET', body, token = process.env.GH_TOKEN, base = process.env.GITHUB_API_URL ?? 'https://api.github.com', send = fetch, signal = AbortSignal.timeout(30_000), log = entry => console.log(JSON.stringify(entry)) } = {}) {
       const issues = /^\/repos\/williacj\/(?:rigger|rigger-ci-fixture)\/issues(?:\/[1-9][0-9]*(?:\/comments)?)?(?:\?state=open&labels=host-tier&per_page=100|\?state=open&labels=main-run&per_page=100&page=[1-9][0-9]*|\?per_page=100(?:&page=[1-9][0-9]*)?)?$/.test(path);
       const status = method === 'POST' && /^\/repos\/williacj\/(?:rigger|rigger-ci-fixture)\/statuses\/[a-f0-9]{40}$/.test(path);
       if (!token || !(issues || status) || !['GET', 'POST'].includes(method)) throw new Error('Issues API scope unavailable');
-      const response = await send('https://api.github.com' + path, {
+      const response = await send(base + path, {
         method, redirect: 'error', signal,
         headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github.raw+json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       log({ method, path, status: response.status, date: response.headers.get('date') });
-      if (response.redirected || response.url && new URL(response.url).origin !== 'https://api.github.com') throw new Error('Issues API redirect refused');
+      if (response.redirected || response.url && new URL(response.url).origin !== new URL(base).origin) throw new Error('Issues API redirect refused');
       const bytes = new Uint8Array(await response.arrayBuffer());
       const length = response.headers.get('content-length'), encoding = response.headers.get('content-encoding');
       if (length !== null && (!encoding || encoding === 'identity') && (!/^[0-9]+$/.test(length) || Number(length) !== bytes.length)) throw new Error('Issues API body incomplete');

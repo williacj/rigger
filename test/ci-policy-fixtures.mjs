@@ -209,13 +209,32 @@ export async function evaluateCiPolicy(operation, facts, extra = {}, major = ciN
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts). Context and property
  * names match ignoring case, as the runner's dictionary lookup does
  * (https://github.com/actions/runner/blob/main/src/Sdk/DTPipelines/Pipelines/ContextData/DictionaryContextData.cs). It reads literals,
- * property paths, `!`, `==`, `!=`, `&&`, `||`, grouping and `toJSON`, and refuses anything else by name.
+ * property paths, `!`, `==`, `!=`, `&&`, `||`, grouping and the functions below, and refuses anything else by name.
  */
+const arity = (name, count, call) => (args, contexts) => {
+  if (args.length !== count) throw new Error(`expression function ${name} takes ${count} argument${count === 1 ? '' : 's'}`);
+  return call(args, contexts);
+};
+/**
+ * The functions this evaluator reads, by GitHub's documentation
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#functions):
+ * `toJSON` pretty-prints its argument, `fromJSON` parses it, and the status checks answer from
+ * `contexts.job.status`, `success` where it is absent, as a job whose needs all succeeded sees it.
+ */
+const FUNCTIONS = {
+  tojson: arity('toJSON', 1, ([value]) => JSON.stringify(value, null, 2)),
+  fromjson: arity('fromJSON', 1, ([value]) => JSON.parse(value)),
+  always: arity('always', 0, () => true),
+  success: arity('success', 0, (args, contexts) => (contexts.job?.status ?? 'success') === 'success'),
+  failure: arity('failure', 0, (args, contexts) => contexts.job?.status === 'failure'),
+  cancelled: arity('cancelled', 0, (args, contexts) => contexts.job?.status === 'cancelled'),
+};
+
 export function githubExpression(text, contexts) {
   const body = /^\$\{\{([\s\S]*)\}\}$/.exec(text.trim());
   if (!body) throw new Error(`not a \${{ }} expression: ${text}`);
   const tokens = [];
-  const lexer = /\s*(?:('(?:[^']|'')*')|(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([A-Za-z_][A-Za-z0-9_-]*)|(==|!=|&&|\|\||[!().]))/y;
+  const lexer = /\s*(?:('(?:[^']|'')*')|(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([A-Za-z_][A-Za-z0-9_-]*)|(==|!=|&&|\|\||[!().,]))/y;
   let at = 0;
   const source = body[1];
   while (at < source.length) {
@@ -261,13 +280,16 @@ export function githubExpression(text, contexts) {
     if (token?.kind === 'name') {
       next += 1;
       if (peek('(')) {
-        // toJSON, as https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#tojson
-        // gives it: its one argument pretty-printed as JSON. Every other function is refused.
-        if (token.name.toUpperCase() !== 'TOJSON') throw new Error(`expression function this evaluator does not read: ${token.name}`);
+        const name = token.name.toLowerCase();
+        if (!Object.hasOwn(FUNCTIONS, name)) throw new Error(`expression function this evaluator does not read: ${token.name}`);
         take('(');
-        const argument = or();
+        const args = [];
+        if (!peek(')')) {
+          args.push(or());
+          while (peek(',')) { next += 1; args.push(or()); }
+        }
         take(')');
-        return JSON.stringify(argument, null, 2);
+        return FUNCTIONS[name](args, contexts);
       }
       let value = member(contexts, token.name);
       while (peek('.')) {

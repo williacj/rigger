@@ -1,10 +1,15 @@
 // ABOUTME: Reads the actual CI host step and observes its default or declared inline shell through injected runner primitives.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { dirname, join } from 'node:path';
 import { parseWorkflow, githubExpression, githubTruthy } from './ci-policy-fixtures.mjs';
+import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+import { gitIn, repositoryAt } from './git-repository.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 
 export const ci = parseWorkflow(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
 
@@ -374,11 +379,9 @@ export function mainRunNeeds(results = {}, { selected = MAIN_RUN_COMMIT, plan = 
     ...Object.fromEntries(Object.entries(results).map(([job, result]) => [job, { result, outputs: {} }])) };
 }
 
-/** Whether GitHub starts `job` for these `needs`: its `if:` read from ci.yml, `always()` taken as true. */
+/** Whether GitHub starts `job` for these `needs`: its `if:` read from ci.yml, evaluated by GitHub's documented expression rules. */
 export function declaredJobStarts(job, needs, github = { event_name: 'schedule' }) {
-  const condition = ci.jobs[job].if;
-  assert.match(condition, /^\$\{\{ always\(\) && /, job + ' runs whatever its needs concluded');
-  return githubTruthy(githubExpression('${{ ' + condition.slice(3, -2).trim().replace(/^always\(\) && /, '') + ' }}', { github, needs }));
+  return githubTruthy(githubExpression(ci.jobs[job].if, { github, needs }));
 }
 
 /** The runner's own variables for a job of main run 4321 (https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables). */
@@ -403,4 +406,84 @@ export async function runDeclaredRecordStep(job, needs, store, { lose = () => fa
   });
   const results = step.logs.flatMap(line => { try { const held = JSON.parse(line); return held && typeof held.state === 'string' ? [held] : []; } catch { return []; } });
   return { ...step, results };
+}
+
+/**
+ * A forge on 127.0.0.1 for a step run in a real shell: each request's method, path and JSON body
+ * go to `answer`, whose `{ status, body | raw, link }` is sent back, and every request is kept.
+ * The server closes when the test that made it ends.
+ */
+export async function localForge(t, answer) {
+  const requests = [];
+  const server = createServer((request, response) => {
+    let text = '';
+    request.on('data', (bytes) => { text += bytes; });
+    request.on('end', async () => {
+      const body = text === '' ? undefined : JSON.parse(text);
+      requests.push({ method: request.method, path: request.url, body });
+      let reply;
+      try { reply = await answer(request.method, request.url, body); } catch { reply = { status: 500, body: { message: 'fixture refused' } }; }
+      response.writeHead(reply.status, { 'content-type': 'application/json', ...(reply.link ? { link: reply.link } : {}) });
+      response.end(reply.raw ?? JSON.stringify(reply.body ?? {}));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { url: 'http://127.0.0.1:' + server.address().port, requests };
+}
+
+/** A checkout of main as a main run finds it: its event commit, and a later commit main has moved to. */
+export function mainRunRepository(t) {
+  const directory = repositoryAt(temporaryDirectory('rigger-main-run-', { context: t }), { 'docs/journal/event.md': 'event\n' });
+  gitIn(directory, 'branch', '-M', 'main');
+  const event = gitIn(directory, 'rev-parse', 'HEAD').trim();
+  writeFileSync(join(directory, 'docs/journal/moved.md'), 'moved\n');
+  gitIn(directory, 'add', '-A'); gitIn(directory, 'commit', '-qm', 'moved');
+  return { directory, event, moved: gitIn(directory, 'rev-parse', 'HEAD').trim() };
+}
+
+/** A workflow value as GitHub hands it on: a `${{ }}` expression evaluated over `contexts`, any other text as written. */
+const declared = (value, contexts) => /^\$\{\{[\s\S]*\}\}$/.test(String(value).trim()) ? String(githubExpression(value, contexts)) : value;
+
+/**
+ * Runs one step of `job` as GitHub Actions does, in a real shell
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell):
+ * its `run:` text written to a script and run by its declared `shell`, `bash -e {0}` where it
+ * declares none; the job's `actions/checkout` ref, evaluated, checked out in `repository`, which is
+ * the working directory; the workflow's, the job's and the step's `env`, evaluated over
+ * `contexts`; the runner's variables, with `GITHUB_API_URL` the local forge and `GITHUB_OUTPUT`,
+ * `GITHUB_STEP_SUMMARY` and `GITHUB_EVENT_PATH` temporary files. `pick(step)` names the step.
+ * Answers its exit status, its streams and the outputs it wrote.
+ */
+export async function runWorkflowStep(t, { job, pick, contexts, repository, forge, event, runId = 4321 }) {
+  const declaredJob = ci.jobs[job];
+  const steps = declaredJob.steps.filter(pick);
+  assert.equal(steps.length, 1, job + ' has one step to run');
+  const step = steps[0];
+  const checkout = declaredJob.steps.find((held) => held.uses === 'actions/checkout@v5');
+  if (checkout) {
+    const ref = checkout.with?.ref === undefined ? repository.event : declared(checkout.with.ref, contexts);
+    gitIn(repository.directory, 'checkout', '-q', '--detach', ref === 'refs/heads/main' ? 'main' : ref);
+  }
+  const runner = temporaryDirectory('rigger-step-', { context: t });
+  const files = Object.fromEntries(['script', 'output', 'summary', 'event'].map((name) => [name, join(runner, name)]));
+  writeFileSync(files.script, step.run); writeFileSync(files.output, ''); writeFileSync(files.summary, '');
+  writeFileSync(files.event, JSON.stringify({ repository: { full_name: 'williacj/rigger', id: 44 }, ...event }));
+  const env = Object.fromEntries([ci.env, declaredJob.env, step.env].flatMap((block) => Object.entries(block ?? {})).map(([name, value]) => [name, declared(value, contexts)]));
+  const { NODE_TEST_CONTEXT, ...inherited } = gitEnvironment();
+  const shell = (step.shell ?? 'bash -e {0}').split(' ').map((word) => word === '{0}' ? files.script : word);
+  const started = await new Promise((resolve, reject) => {
+    const child = spawn(shell[0], shell.slice(1), {
+      cwd: repository.directory, signal: t.signal, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...inherited, GITHUB_EVENT_NAME: contexts.github.event_name, GITHUB_EVENT_PATH: files.event, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: repository.event,
+        GITHUB_REPOSITORY: 'williacj/rigger', GITHUB_REPOSITORY_OWNER: 'williacj', GITHUB_RUN_ID: String(runId), GITHUB_RUN_NUMBER: '9000', GITHUB_RUN_ATTEMPT: '1', GITHUB_JOB: job,
+        GITHUB_API_URL: forge.url, GITHUB_OUTPUT: files.output, GITHUB_STEP_SUMMARY: files.summary, RUNNER_TEMP: runner, ...env },
+    });
+    console.log(JSON.stringify({ workflowStep: child.pid, job }));
+    let stdout = '', stderr = '';
+    child.stdout.on('data', (bytes) => { stdout += bytes; }); child.stderr.on('data', (bytes) => { stderr += bytes; });
+    child.on('error', reject); child.on('close', (status, signal) => resolve({ status, signal, stdout, stderr }));
+  });
+  const outputs = Object.fromEntries(readFileSync(files.output, 'utf8').split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+  return { ...started, outputs };
 }

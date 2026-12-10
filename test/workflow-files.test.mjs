@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import { ciFacts, ciProof, ciFullFixture, ciCollectorFixture, parseWorkflow } from './ci-policy-fixtures.mjs';
 import { ciNodeVersionPrefix } from './ci-policy-fixtures.mjs';
-import { hostInvocationCommand } from './ci-host-fixtures.mjs';
+import { hostInvocationCommand, localForge, mainRunRepository, runWorkflowStep, mainRunIssueStore } from './ci-host-fixtures.mjs';
+import { githubExpression, githubTruthy } from './ci-policy-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -731,6 +732,100 @@ test('actual inline CLI plans and verifies real Git source through a local read-
   assert.ok(requests.length > 0); assert.ok(requests.every((request) => request.method === 'GET'));
 });
 
+
+/** A main run's forge: the repository, main's ref (moved past the event commit), the event commit's combined status, and an issue store for the writers. */
+function mainRunForgeAnswer(repository, { statuses = [], statusReply, store = mainRunIssueStore() } = {}) {
+  const combined = statuses.some(({ state }) => ['error', 'failure'].includes(state)) ? 'failure' : statuses.length === 0 || statuses.some(({ state }) => state === 'pending') ? 'pending' : 'success';
+  return { store, answer: async (method, path, body) => {
+    if (method === 'GET' && path === '/repos/williacj/rigger') return { status: 200, body: { full_name: 'williacj/rigger', default_branch: 'main', owner: { login: 'williacj' } } };
+    if (method === 'GET' && path === '/repos/williacj/rigger/git/ref/heads/main') return { status: 200, body: { object: { sha: repository.moved } } };
+    if (method === 'GET' && path === '/repos/williacj/rigger/commits/' + repository.event + '/status?per_page=100') return statusReply ?? { status: 200, body: { state: combined, sha: repository.event, total_count: statuses.length, statuses } };
+    return store.request(path, method === 'POST' ? { method, body } : {});
+  } };
+}
+
+const policyStep = (step) => step.env?.CI_POLICY_ACTION !== undefined;
+const recordStep = (step) => step.env?.CI_RECORD_ACTION !== undefined;
+const MAIN_RUN_EVENT = { schedule: '23 * * * *' };
+const mainRunGithub = (job) => ({ token: 'fixture-token', job, event_name: 'schedule', ref: 'refs/heads/main', event: MAIN_RUN_EVENT });
+
+/** The plan step as GitHub runs it, then its outputs as later jobs read them through `jobs.plan.outputs`. */
+async function plannedMainRun(t, repository, forge) {
+  const ci = parseWorkflow(readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  const plan = await runWorkflowStep(t, { job: 'plan', pick: policyStep, contexts: { github: mainRunGithub('plan'), vars: {} }, repository, forge, event: MAIN_RUN_EVENT });
+  const steps = { policy: { outputs: plan.outputs } };
+  const outputs = Object.fromEntries(Object.entries(ci.jobs.plan.outputs).map(([key, mapping]) => [key, String(githubExpression(mapping, { steps }))]));
+  return { ci, plan, needs: { plan: { result: plan.status === 0 ? 'success' : 'failure', outputs } } };
+}
+
+// Host reason: wiring; runs the plan and each slow job's declared CI_POLICY step in bash, against a local forge and a real checkout (D29 rule 11).
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S1: an event commit with no marker plans the three slow jobs at it, read from its own statuses.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S2: an event commit carrying the marker in success or failure plans none of the three, whatever the combined state, and the plan succeeds.
+test('D42 main run: the declared plan and slow-job steps, run in bash, plan the three at an unmarked event commit and none at a marked one', async (t) => {
+  const repository = mainRunRepository(t);
+  const unmarked = mainRunForgeAnswer(repository);
+  const forge = await localForge(t, unmarked.answer);
+  const { ci, plan, needs } = await plannedMainRun(t, repository, forge);
+  assert.equal(plan.status, 0, plan.stdout + plan.stderr);
+  assert.equal(needs.plan.outputs.selected, repository.event, 'the plan selects the event commit, though main has moved');
+  for (const job of ['full_ordinary', 'full_host', 'demo']) {
+    assert.equal(githubTruthy(githubExpression(ci.jobs[job].if, { needs, github: mainRunGithub(job) })), true, job + ' is planned');
+    const worker = await runWorkflowStep(t, { job, pick: policyStep, contexts: { github: mainRunGithub(job), needs, vars: {} }, repository, forge, event: MAIN_RUN_EVENT });
+    assert.equal(worker.status, 0, job + ': ' + worker.stdout + worker.stderr);
+  }
+  const marked = mainRunForgeAnswer(repository, { statuses: [{ context: 'ci/main-run', state: 'failure' }] });
+  const again = await plannedMainRun(t, repository, await localForge(t, marked.answer));
+  assert.deepEqual([again.plan.status, again.needs.plan.outputs.selected], [0, ''], again.plan.stdout + again.plan.stderr);
+  for (const job of ['full_ordinary', 'full_host', 'demo']) assert.equal(githubTruthy(githubExpression(ci.jobs[job].if, { needs: again.needs, github: mainRunGithub(job) })), false, job + ' is not planned');
+});
+
+// Host reason: wiring; runs the declared plan step in bash against a local forge that refuses the status read (D29 rule 11).
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S4 N2: a status read answered other than 200 fails the plan and plans none of the three.
+test('D42 main run: the declared plan step, run in bash, exits non-zero naming the status read when the forge refuses it', async (t) => {
+  const repository = mainRunRepository(t);
+  const forge = await localForge(t, mainRunForgeAnswer(repository, { statusReply: { status: 500, body: { message: 'unavailable' } } }).answer);
+  const { plan } = await plannedMainRun(t, repository, forge);
+  assert.notEqual(plan.status, 0);
+  assert.match(plan.stderr, /main run status read failed: GET \/repos\/williacj\/rigger\/commits\/[a-f0-9]{40}\/status/);
+});
+
+/** A main run's later jobs' `needs`: a plan that selected `selected`, and each slow job's result as given. */
+const markingNeeds = (selected, results) => ({ plan: { result: 'success', outputs: { mode: 'MAIN_RUN', selected } }, nightly: { result: 'skipped', outputs: {} },
+  ...Object.fromEntries(['full_ordinary', 'full_host', 'demo'].map((job) => [job, { result: results[job] ?? 'success', outputs: {} }])) });
+
+// Host reason: wiring; runs the declared main-run-mark and host-record steps in bash against a local forge (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run K1: three successful slow jobs post one ci/main-run success on the event commit, pointing at the run.
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F2: a failed slow job with no open main-run issue opens one labelled main-run.
+test('D42 main run: the declared marking and recording steps, run in bash, post the marker and the record to the forge', async (t) => {
+  const repository = mainRunRepository(t);
+  const ran = mainRunForgeAnswer(repository);
+  const forge = await localForge(t, ran.answer);
+  const contexts = (job, results) => ({ github: { token: 'fixture-token', job, event_name: 'schedule' }, needs: markingNeeds(repository.event, results) });
+  const mark = await runWorkflowStep(t, { job: 'main-run-mark', pick: recordStep, contexts: contexts('main-run-mark', { full_host: 'failure' }), repository, forge, event: MAIN_RUN_EVENT });
+  assert.equal(mark.status, 0, mark.stdout + mark.stderr);
+  assert.deepEqual(ran.store.statuses.map((status) => [status.sha, status.context, status.state, status.target_url]), [[repository.event, 'ci/main-run', 'failure', 'https://github.com/williacj/rigger/actions/runs/4321']]);
+  const record = await runWorkflowStep(t, { job: 'host-record', pick: recordStep, contexts: contexts('host-record', { full_host: 'failure' }), repository, forge, event: MAIN_RUN_EVENT });
+  assert.equal(record.status, 0, record.stdout + record.stderr);
+  assert.deepEqual(ran.store.writes.map(([path]) => path).filter((path) => path.endsWith('/issues')), ['/repos/williacj/rigger/issues']);
+  assert.ok(ran.store.issues[0].body.includes('Commit: ' + repository.event));
+});
+
+// Host reason: wiring; runs the declared main-run-mark and host-record steps in bash against a local forge that refuses their writes (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run K4: a refused or failed marker write fails the marking step, naming the call.
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F6: a refused or failed lookup or write fails the recording step, naming the refused call, and writes nothing.
+test('D42 main run: the declared marking and recording steps, run in bash, exit non-zero naming the refused call and leave the forge unchanged', async (t) => {
+  const repository = mainRunRepository(t);
+  const refused = mainRunForgeAnswer(repository, { store: mainRunIssueStore([], { before: () => ({ status: 403, body: { message: 'Resource not accessible by integration' }, link: null }) }) });
+  const forge = await localForge(t, refused.answer);
+  const contexts = (job) => ({ github: { token: 'fixture-token', job, event_name: 'schedule' }, needs: markingNeeds(repository.event, { demo: 'failure' }) });
+  const mark = await runWorkflowStep(t, { job: 'main-run-mark', pick: recordStep, contexts: contexts('main-run-mark'), repository, forge, event: MAIN_RUN_EVENT });
+  assert.notEqual(mark.status, 0);
+  assert.match(mark.stderr, new RegExp('POST /repos/williacj/rigger/statuses/' + repository.event));
+  const record = await runWorkflowStep(t, { job: 'host-record', pick: recordStep, contexts: contexts('host-record'), repository, forge, event: MAIN_RUN_EVENT });
+  assert.notEqual(record.status, 0);
+  assert.match(record.stderr, /GET \/repos\/williacj\/rigger\/issues\?state=open&labels=main-run/);
+  assert.deepEqual([refused.store.statuses, refused.store.writes, refused.store.issues], [[], [], []]);
+});
 
 const live = parseWorkflow(readFileSync(LIVE, 'utf8'));
 const template = parseWorkflow(readFileSync(TEMPLATE, 'utf8'));
