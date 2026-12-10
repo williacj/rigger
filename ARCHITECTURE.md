@@ -710,9 +710,9 @@ where the hash is of the bundled workflow code.
 | `rigger-merge` | the merge activity, one at a time | `run` and `once` |
 
 The engine's N bounds the dispatching claims, a maker's or a judge's, and no worker's slots bound
-them. A merge claim dispatches no role, so it takes no slot and counts toward no N, as in v0. A
-merge claim dispatches no role: where its fresh read answers anything but a merge of its target, it
-ends `not merged` ("The card workflow"). The process installs Temporal's runtime with
+them. A merge claim dispatches no role, so it takes no slot and counts toward no N, as in v0. Where
+its fresh read answers anything but a merge of its target, it ends `not merged` ("The card
+workflow"). The process installs Temporal's runtime with
 `shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup owns every one.
 
 ### The card workflow
@@ -912,8 +912,11 @@ any worker polls:
    describing `card-<n>` for each card a claim may still hold:
    - each card on the board outside Done, Ready among them, because a claim starts `card-<n>`
      before its first activity moves the card out of Ready;
-   - each card whose latest `pull` event in the event record has no `slot.release` after it, which
-     covers a card a merge moved to Done before its claim's run closed.
+   - each card whose latest `pull` event in the event record has neither a `slot.release` nor a
+     `merge.release` after it. That covers a merge claim still open after it moved its card to
+     Done. Every claim the engine released has one of the two after its pull, a merge claim
+     included, so an ordinary start describes no completed claim. #1603 proves that an ordinary
+     start describes no completed merge claim.
 
    #1638 adds the workflows clock triggers start.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
@@ -3594,7 +3597,7 @@ L2's section:
   An `attempt.failed` carrying `class: 'card-local'` or `class: 'out'` is not counted. One carrying
   `class: 'environment'` and `maker` records the fault its `maker.failed` already counts. The
   denominator is the work claims, by `run` and `card`, as "Redos after an interruption" defines
-  them. It excludes every merge claim, which dispatches nothing.
+  them. It excludes every merge claim, which dispatches no role.
 - **Escalation rate, and why**, per run and across the stream. Its numerator is the cards under
   which a `review.escalate` is recorded. Its denominator is the cards under which a `pull` is
   recorded, and it excludes none. Each escalation shows why by its `category`, `raiser` and
@@ -3702,6 +3705,13 @@ The fix would then be a field on L1's `dispatch.end`, recorded by its exit-clean
 - L1 records `dispatch.start` with `redo: 'heartbeat'` where the card workflow redoes a dispatch after
   a heartbeat timeout. The workflow hands the dispatch that cause.
 - `report` counts redos by cause.
+
+From #1602's merge, L3 also records `merge.release` under the card as it releases a merge claim,
+once the claim's run has closed and rule 2 of "Activities" holds. The release check stops at it
+("The release check"). No existing event fits: `merge.end` comes before the removal and the settle
+the claim still runs, and `slot.release` feeds throughput and utilization, which count slots. A
+`merge.release` the sink refuses leaves that card described at each start until its next `pull`,
+and `R-RECORD-9` already has Rigger say what went unrecorded.
 
 From #1603's merge, each start's release check records `release` `{ version, replayed, terminated }`:
 the identity's version, each workflow it replayed with whether the replay passed, and the id of each

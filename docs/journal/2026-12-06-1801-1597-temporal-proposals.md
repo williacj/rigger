@@ -566,3 +566,18 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   forward.
 - Claude N33-2: the workers paragraph says a merge claim "dispatches no role". N33-3: the long line
   in the merge bullets went with the rewrite.
+
+## The thirty-fifth round
+
+- Codex r35 F1: the release check's fallback described every card whose latest `pull` had no
+  `slot.release` after it. A merge claim holds no slot and records none, so every completed merge
+  was described again at every start, and the set only grew. The engine now records the release of
+  every claim. A dispatching claim keeps `slot.release`; a merge claim records a new L3 event,
+  `merge.release`, as the engine releases it. The fallback stops at either.
+- `slot.release` was not reused because throughput and utilization count it as a slot's release,
+  and a merge claim holds no slot. `merge.end` cannot show closure, since the removal and the settle
+  follow it under the claim. A refused `merge.release` keeps that one card described until its next
+  `pull`, a residual `R-RECORD-9` already reports. #1603 proves an ordinary start describes no
+  completed merge claim, and the inventory's `release` row records both events.
+- Claude N34-1 and N34-2: the telemetry line says a merge claim "dispatches no role", and the
+  workers paragraph says it once.
