@@ -43,11 +43,12 @@ owner directed that the strict command-reading checks be deleted, not repaired a
 
 | Test | Behaviour it covers |
 |---|---|
-| `across every outcome, each request a run makes of the forge whose method is not GET, or not shown, …` | Every request a run makes, other than a GET, is the mint, the card or the pull request. It reads the doubles' records, no longer command words from a trace. |
+| `across every outcome, each request a run makes of the forge whose method is not GET, or not shown, …` | Every request a run makes, other than a GET, is the mint, the card from the step that opens it, or the pull request from the step that opens it. It reads the doubles' records, no longer command words from a trace. |
 | `each controlled run's trace records no node process loading a module other than one of Node's built-ins` | No `node` the stand-in started loads a module from a file. Its comparison with the `node` commands read from the trace is deleted. |
 | `the one step handed the App's private key is the step that mints the token` | Only the mint step is handed the key, now in its env values or in its `run:` text once evaluated. |
 | `a promotion's card carries the label type:promotion` | The card carries `type:promotion`, alone and beside a second label the forge adds, however the request names its labels or sends its body. |
 | `the node recorder records, for each call form in its table of http and https get and request through node's default agent, the method node gives the request` | Added. The recorder records Node's own method for each call form; a recorder reading the options itself missed a URL's own `method` and took an inherited one. |
+| `the write gate refuses an issue opened by a step other than the one that opens the promotion card` | Added. A step outside table C that opens an unrelated issue, with `-d` reading a file whose stripped newline makes its body JSON, is refused by the write gate, though the stand-in records that write as the card. |
 
 Every other test in `test/release-workflow.test.mjs` runs through the changed harness, and
 asserts what it asserted before.
