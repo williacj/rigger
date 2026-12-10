@@ -509,3 +509,18 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   The mechanism sentences went to #1599 and #1602, and #1602's test bullet names both of its cases.
 - Rule 2 now covers every end, a cancel or a terminate included.
 - The restart paragraph is rewrapped (Claude N29-4). The PM's rows file is committed verbatim.
+
+## The thirty-first round
+
+- Both judges found the release condition too narrow at "no further forge write". Activities rule 2
+  and "Releasing a claim" now match the PM's rewritten `R-STATE-55`: every mutating activity has
+  settled or can make no further write to the board, the forge or the card's workspace. Workspace
+  preparation joins the mutating activities. It belongs to the Dispatch class, as the inventory's
+  `made` row places it, so the Activities table names it there and the inventory says "workspace
+  preparation" in place of "workspace make".
+- A process recorded as not ended keeps the claim held until a poll finds it ended, and the engine
+  releases the claim at the first check after it has. That is the one exception to `R-STATE-19`, and
+  nothing else waits on that process.
+- #1602's test bullet names its four cases: a group alive, a Writes call pending with no group,
+  workspace preparation holding a change with no group, and a process recorded as not ended. No
+  other text used the "forge write" release wording. The PM's rows file is committed verbatim.
