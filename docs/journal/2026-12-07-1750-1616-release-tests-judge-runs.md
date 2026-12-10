@@ -25,17 +25,19 @@ owner directed that the strict command-reading checks be deleted, not repaired a
   not upper-cased; `--data-raw` sends `@` as written; `-d` strips carriage returns and newlines from
   a file it reads; repeated data joins with `&`; and an option missing its value sends nothing.
 - **The `node` recorder** has Node build each `http` or `https` `get` or `request` from the call,
-  with every agent's `addRequest` held so no socket opens, and records the method the request then
-  carries. Through Node's default agent that is the method Node gave it. A new test compares the
+  with `http.Agent.prototype.addRequest` replaced for that call, so an agent that uses the
+  prototype's, Node's default agent among them, opens no socket. It records the method the request
+  then carries. Through Node's default agent that is the method Node gave it. An agent with an
+  `addRequest` of its own is called as Node calls it. A new test compares the
   two for the forms in its table, all through the default agent: nine call forms, five methods and
   with or without a callback. A call through an agent of its own is recorded with the method its
   request carries once that agent has run, or not recorded where that agent throws; this entry
   claims no particular method for it. For `fetch` it records the method of
   the request `new Request(input, init)` makes, as the Fetch Standard has `fetch` make it; it had
   upper-cased the method it read from `init` or `input` itself.
-- **The label variant** has the forge add a second label to each issue it opens. It no longer
-  defines a `curl` through `BASH_ENV`, which depended on the request being sent from a file and on
-  the workflow having no top-level `env:`.
+- **The label variant** has the forge add a second label to each issue it opens. At the merge base
+  it rewrote the workflow's text, replacing `"type:promotion"` with that label and a second one,
+  which fails once the workflow names the label otherwise, as row S6 does.
 
 ## Each test the card changes, and the behaviour it covers
 

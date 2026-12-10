@@ -54,10 +54,11 @@ if (log) {
   // Each request with the method it would use. `fetch` makes its request as `new Request(input,
   // init)` makes it (Fetch Standard, "fetch(input, init)"), so the recorder builds that request
   // and records its method. For `http` and `https` `get` and `request`, Node builds the request
-  // from the call, whatever its overload, and hands it to its agent. Here every agent's
-  // `addRequest` is held for that one call, so no socket opens, and the request Node built is
-  // recorded with the method Node gave it. A call Node itself rejects makes no request, and its
-  // error is thrown as Node throws it.
+  // from the call and hands it to its agent. Here `http.Agent.prototype.addRequest` is replaced for
+  // that one call, so an agent that uses the prototype's, Node's default agent among them, opens no
+  // socket, and the request is recorded with the method it then carries. An agent with an
+  // `addRequest` of its own is called as Node calls it. A call Node itself rejects makes no
+  // request, and its error is thrown as Node throws it.
   globalThis.fetch = (input, init) => {
     const request = new Request(input, init);
     refuse('a request', request.url, request.method);

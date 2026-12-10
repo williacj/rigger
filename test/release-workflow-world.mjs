@@ -413,7 +413,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
       const requests = forgeState(world).calls.slice(calls);
       steps.push({
         name: step.name, id: step.id, status: ran.status, stdout: ran.stdout,
-        stderr: ran.stderr,
+        stderr: ran.stderr.split('\n').filter(Boolean).map((line) => `${line}\n`).join(''),
         // What the step was handed, and what it did to the forge: every request it made, and each
         // branch whose tip it moved.
         holdsToken: values.some((value) => value.includes(world.state.token)),

@@ -654,9 +654,11 @@ and what is true at #1616's head.
     Node network call; the one form there, `https.get` given one URL string through Node's
     default agent, is recorded with the method Node gives it, `GET`. The recorder's matrix test
     shows the same for each form in its table, all through the default agent.
-  - **The `node` recorder, for other forms.** Node builds the request from the call, with every
-    agent's `addRequest` held, and the recorder records the method the request then carries. A
-    call through an agent of its own is recorded with the method its request carries once that
+  - **The `node` recorder, for other forms.** Node builds the request from the call, with
+    `http.Agent.prototype.addRequest` replaced for that call, so an agent that uses the
+    prototype's opens no socket, and the recorder records the method the request then carries. An
+    agent with an `addRequest` of its own is called as Node calls it. A call through such an agent
+    is recorded with the method its request carries once that
     agent has run, or not recorded where that agent throws. A call Node itself rejects makes no
     request and is not recorded. The write gate fails a record whose method is not `GET`.
   - **The stand-in `curl`, for the forms "Call forms" enumerates.** Each row of its table C is

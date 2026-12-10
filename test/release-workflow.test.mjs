@@ -193,6 +193,17 @@ function everyOutcome() {
  */
 const WRITES = ['POST mint', 'POST card', 'POST pull'];
 
+/**
+ * The step that makes each write only one step may make, as the card's "Call forms" has them (rows
+ * C4 and C5 of table C): the card from the step that opens it, and the pull request from the step
+ * that opens it.
+ */
+const WRITERS = { 'POST card': 'Open the promotion card', 'POST pull': 'Open the promotion pull request' };
+
+/** Whether `request`, which `step` made, is a GET, or a write item 48 allows made by the step that makes it. */
+const inGate = (step, request) => request.method === 'GET'
+  || (WRITES.includes(`${request.method} ${request.route}`) && (WRITERS[`${request.method} ${request.route}`] ?? step.name) === step.name);
+
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('across every outcome, each request a run makes of the forge whose method is not GET, or not shown, mints the token or opens the card or the pull request, so it creates no commit status and merges nothing', () => {
@@ -200,7 +211,7 @@ test('across every outcome, each request a run makes of the forge whose method i
     for (const run of runs) {
       for (const step of run.steps.filter((each) => each.requests)) {
         for (const request of step.requests) {
-          assert.ok(request.method === 'GET' || WRITES.includes(`${request.method} ${request.route}`), `${name}: ${step.name}: ${request.method} ${request.path}`);
+          assert.ok(inGate(step, request), `${name}: ${step.name}: ${request.method} ${request.path}`);
         }
       }
       // Made other than through the stand-in curl, a request is none of these writes, so it is a GET.
@@ -272,6 +283,27 @@ test('the node recorder records, for each call form in its table of http and htt
   assert.equal(recorded.length, cells.length, ran.stderr);
   const disagreeing = cells.flatMap((cell, at) => (recorded[at].method === native[at] ? [] : [`${cell.scheme}.${cell.verb} ${cell.form} ${String(cell.method)}${cell.callback ? ' with a callback' : ''}: node ${native[at]}, recorded ${recorded[at].method}`]));
   assert.deepEqual(disagreeing, []);
+});
+
+// Host reason: wiring; it runs a fixture step's text under bash with the stand-in curl.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('the write gate refuses an issue opened by a step other than the one that opens the promotion card', () => {
+  const world = standardWorld();
+  // A release job of one step that opens an unrelated issue in a form outside table C: `-d` reads a
+  // file whose JSON holds a newline in a string, which `-d` strips.
+  const fixture = [
+    'name: fixture', 'on:', '  release:', '    types: [published]', 'permissions:', '  contents: read',
+    'jobs:', '  promote:', '    runs-on: ubuntu-latest', '    environment: release', '    defaults:', '      run:', '        shell: bash',
+    '    steps:', '      - name: Open an unrelated issue', '        run: |',
+    `          printf '{"title":"An unrelated\\nissue"}' > issue.json`,
+    '          curl -sS -o answer.json -X POST -d @issue.json "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/issues"',
+    '',
+  ].join('\n');
+  const run = runRelease(world, { workflow: fixture });
+  // The premise: the step opened an issue on the forge.
+  assert.deepEqual(forgeState(world).issues.map((issue) => issue.title), ['An unrelatedissue'], run.log);
+  const outside = run.steps.flatMap((step) => (step.requests ?? []).filter((request) => !inGate(step, request)).map((request) => `${step.name}: ${request.method} ${request.route}`));
+  assert.deepEqual(outside, ['Open an unrelated issue: POST card']);
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
