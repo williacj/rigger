@@ -581,3 +581,21 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   completed merge claim, and the inventory's `release` row records both events.
 - Claude N34-1 and N34-2: the telemetry line says a merge claim "dispatches no role", and the
   workers paragraph says it once.
+
+## The thirty-sixth round
+
+- Codex r36 F1 found the release check's selector still unsound: retained v0 history entered its
+  event arm, and its board arm described a completed merge left in Review. At the round cap, step 1
+  now states outcomes only, on the coordinator's ruling. It describes every workflow that may still
+  be open, a Ready card's and a merge still open after its Done move. It describes none whose
+  release was recorded and none known only from retained v0 history, so its reads stay bounded by
+  the claims that may still be open. It may describe a claim whose release went unrecorded only
+  until the card's next `pull`. #1603 owns the selector, how a Temporal claim is told apart from v0
+  history, and the proof. `merge.release`, which #1602 records, stays, because the outcome needs a
+  recorded release.
+- Codex r36 F2: a run the release check terminated, or the owner cancelled or terminated, no longer
+  promises a new claim. The engine reads the board again and claims the card only where the board
+  still owes it work (`D41` rule 8), so a merge terminated after its Done move is not claimed
+  again. The restart paragraph, the release check, the redo table's `release` and `cancel` rows
+  and "Steering" say so, and #1603's after-Done case proves it. The PM's rows file, whose upgrade
+  lines say the same, is committed verbatim.

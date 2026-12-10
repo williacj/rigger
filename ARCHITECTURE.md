@@ -772,9 +772,11 @@ ordinary rules, and a restart adds no path of its own. An interrupted dispatch f
 Temporal", whatever timeout type the Service records. An interrupted `decide`, write or merge ends
 without settling, so the claim ends with a typed failure and the engine pulls the card again.
 However the claim goes on or ends, its next step follows the board and does again only what the
-board still owes. A claim no longer open, such as one the release check terminated, is worked again
-under a new claim, subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine never
-lists workflows to find a claim, because the Service's list lags behind its starts.
+board still owes. A claim no longer open, such as one the release check terminated, leaves its card
+to the board. The engine reads the board again, and claims the card under a new claim only where the
+board still owes it work (`D41` rule 8), subject to `R-WORK-55`. #1602 lands the requirement saying
+so. The engine never lists workflows to find a claim, because the Service's list lags behind its
+starts.
 
 #1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
 
@@ -908,15 +910,16 @@ A release redoes each dispatch in flight whatever else it does, because the old 
 ends their groups. The release check is therefore made at every start of `run` and of `once`, before
 any worker polls:
 
-1. L3 lists the open card workflows. The list lags behind starts, so L3 adds each run it misses,
-   describing `card-<n>` for each card a claim may still hold:
-   - each card on the board outside Done, Ready among them, because a claim starts `card-<n>`
-     before its first activity moves the card out of Ready;
-   - each card whose latest `pull` event in the event record has neither a `slot.release` nor a
-     `merge.release` after it. That covers a merge claim still open after it moved its card to
-     Done. Every claim the engine released has one of the two after its pull, a merge claim
-     included, so an ordinary start describes no completed claim. #1603 proves that an ordinary
-     start describes no completed merge claim.
+1. L3 lists the open card workflows. The list lags behind starts, so L3 also describes each
+   workflow that may still be open and the list omits. Step 1 is stated by its outcomes, and #1603
+   lands the mechanism that meets them:
+   - It describes every workflow that may still be open: a Ready card's workflow, which starts
+     before its first activity moves the card, and a merge claim still open after its Done move.
+   - It describes no claim whose release was recorded, as `slot.release` or `merge.release`, and
+     none whose only record is retained v0 history. Its reads stay bounded by the claims that may
+     still be open, not by the event record's length.
+   - Where a claim's release went unrecorded, because L0's exit cleanup ended it or the sink
+     refused its release event, it may describe that claim, but only until the card's next `pull`.
 
    #1638 adds the workflows clock triggers start.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
@@ -928,7 +931,8 @@ any worker polls:
    builds.
 4. It records the `release` event ("Telemetry"), then starts the workers.
 
-#1603 proves step 1 in two tests:
+#1603 proves each outcome of step 1, including retained v0 history, a completed merge that ended
+refused and left its card in Review, and both cases that must be described. Two of its tests are:
 
 - **Deterministic.** Which runs the check replays is a function of plain inputs: the list's answer,
   each describe's answer, the board and the event record. Its test hands it a list that omits a
@@ -939,7 +943,9 @@ any worker polls:
   release whose replay of each run fails. The check terminates both before any worker polls. The
   dev server's list cannot be made to lag, so the list's omission is the deterministic test's.
 
-The engine then pulls a terminated run's card again, as any other. Stopping every poller first is
+The engine then reads the board again, and claims a terminated run's card only where the board still
+owes it work (`D41` rule 8). A merge the check terminated after its Done move is not claimed again,
+and #1603's case of a run moved to Done proves it. Stopping every poller first is
 the owner's release step: the job's `bootout` before a reinstall, and one engine at a time per
 repository (`R-WORK-4`). `D41` rule 4 records that phase 1 has no other versioning check.
 
@@ -947,8 +953,8 @@ repository (`R-WORK-4`). `D41` rule 4 records that phase 1 has no other versioni
 
 Steering is the Service's Web UI and CLI: cancel, terminate and describe, beside the board's labels.
 Rigger adds no signal, query, update or reset, because a reset would redo every write made after its
-point. A cancel or a terminate ends a claim, not its card, and the engine pulls the card again from
-the board. The owner keeps a card from being pulled on the board, as in v0.
+point. A cancel or a terminate ends a claim, not its card. The engine reads the board again, and
+claims the card only where the board still owes it work. The owner keeps a card from being pulled on the board, as in v0.
 
 ## Testing Temporal components
 
@@ -2812,8 +2818,8 @@ redo after any cause below starts from what the board shows (`D1`).
 |---|---|---|
 | `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | A judge's dispatch is first settled as below. Unless that set the card aside, the card workflow's next `decide` then answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
 | `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | A judge's dispatch so ended is first settled as below, before the claim ends. Unless that set the card aside, the engine then pulls the card again, reading the board first |
-| `release` | A start's release check terminated the claim's run | The engine pulls the card again |
-| `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group, and the engine pulls the card again from the board |
+| `release` | A start's release check terminated the claim's run | The engine reads the board again and claims the card only where the board still owes it work; a merge terminated after its Done move is not claimed again |
+| `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group; the engine reads the board again and claims the card only where the board still owes it work |
 
 **A judge's dispatch ended by a timeout.** A judge's dispatch the Service ends by either timeout is
 settled exactly as v0 settles a judge's dispatch, through v0's whole judge-panel path:
