@@ -194,7 +194,7 @@ export async function evaluateCiPolicy(operation, facts, extra = {}, major = ciN
       const answer = policy.localChanges((args) => { const key = JSON.stringify(args); calls.push(args); if (!Object.hasOwn(facts.git, key)) throw new Error('unexpected Git command ' + key); return Buffer.from(facts.git[key], 'base64'); });
       return { answer, calls };
     }
-    if (['policy', 'guard', 'runPolicy', 'planStep', 'proofFromEnv'].includes(operation)) return await policy[operation](facts, extra);
+    if (['policy', 'guard', 'runPolicy', 'policyStep'].includes(operation)) return await policy[operation](facts, extra);
     throw new Error('unsupported in-process CI operation ' + operation);
   } finally {
     Object.defineProperty(process.versions, 'node', original);

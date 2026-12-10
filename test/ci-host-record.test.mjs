@@ -721,8 +721,9 @@ test('D42 main run: the recording step reads the plan and the three slow jobs as
   const job = ci.jobs['host-record'];
   assert.deepEqual([...job.needs].sort(), ['demo', 'full_host', 'full_ordinary', 'nightly', 'plan']);
   assert.deepEqual(job.permissions, { issues: 'write' });
-  const step = job.steps.at(-1);
-  assert.equal(step.run, 'node --input-type=module -e "$CI_RECORD"');
+  const [step, ...others] = job.steps.filter(held => held.env?.CI_RECORD_ACTION === 'run');
+  assert.deepEqual(others, [], 'one step records');
+  assert.match(step.run, /^node --input-type=module (?:-e|--eval) "\$CI_RECORD"$/, 'the step evaluates the inline recorder');
   assert.deepEqual(step.env, {
     GH_TOKEN: '${{ github.token }}', CI_RECORD_ACTION: 'run', CI_RECORD_INPUT: '${{ toJSON(needs.nightly.outputs) }}', CI_NIGHTLY_RESULT: '${{ needs.nightly.result }}',
     CI_MAIN_RUN_MODE: '${{ needs.plan.outputs.mode }}', CI_MAIN_RUN_SELECTED: '${{ needs.plan.outputs.selected }}',
@@ -783,19 +784,21 @@ test('D42 main run F1: the recording step for a main run with no failed slow job
 });
 
 test('D42 main run F7 and F8: a replay whose earlier record\'s issue closes as it reads it lands the record on an open main-run issue', async () => {
-  let replaying = false;
-  const store = mainRunIssueStore([{ number: 71 }], { before: (path, options, held) => {
-    if (replaying && !options.method && path === issuesPath + '/71') held.issues[0].state = 'closed';
-  } });
-  const request = async (path, options = {}) => {
-    const answer = await store.request(path, options);
-    if (options.method === 'POST' && store.writes.length === 1) throw new TypeError('fetch failed');
-    return answer;
-  };
-  await assert.rejects(observeMainRunRecord(mainRunRecordInput({ full_host: 'failure' }), request));
-  replaying = true;
-  const result = await observeMainRunRecord(mainRunRecordInput({ full_host: 'failure' }), request);
-  const landed = store.issues.find(issue => issue.number === result.issue);
-  assert.deepEqual([landed.state, landed.labels.some(label => label.name === 'main-run')], ['open', true]);
-  assert.ok([landed.body, ...landed.comments.map(comment => comment.body)].some(text => text.includes('/actions/runs/4321')), 'the record is on it');
+  for (const closing of [issuesPath + '/71', issuesPath + '/71/comments?per_page=100&page=1']) {
+    let replaying = false;
+    const store = mainRunIssueStore([{ number: 71 }], { before: (path, options, held) => {
+      if (replaying && !options.method && path === closing) held.issues[0].state = 'closed';
+    } });
+    const request = async (path, options = {}) => {
+      const answer = await store.request(path, options);
+      if (options.method === 'POST' && store.writes.length === 1) throw new TypeError('fetch failed');
+      return answer;
+    };
+    await assert.rejects(observeMainRunRecord(mainRunRecordInput({ full_host: 'failure' }), request));
+    replaying = true;
+    const result = await observeMainRunRecord(mainRunRecordInput({ full_host: 'failure' }), request);
+    const landed = store.issues.find(issue => issue.number === result.issue);
+    assert.deepEqual([landed.state, landed.labels.some(label => label.name === 'main-run')], ['open', true], closing);
+    assert.ok([landed.body, ...landed.comments.map(comment => comment.body)].some(text => text.includes('/actions/runs/4321')), 'the record is on it: ' + closing);
+  }
 });

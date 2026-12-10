@@ -101,7 +101,8 @@ env:
 
       return { mode: 'FAST_ELIGIBLE', demoNeeded: ownerRequest && f.label === 'ci:demo', sourceValid: true };
     }
-    // `paged` admits a further page; its caller then judges completeness from the answer's own count.
+    // `paged` admits a further page and answers `{ body, link }`, so its caller judges completeness
+    // from the answer's count and its `Link` header together.
     export async function requestJson(path, { send = fetch, token = process.env.GH_TOKEN, base = process.env.GITHUB_API_URL ?? 'https://api.github.com', paged = false } = {}) {
       const url = new URL(path, base);
       if (url.origin !== new URL(base).origin || !token) throw new Error('API scope unavailable');
@@ -111,7 +112,8 @@ env:
       const length = response.headers.get('content-length');
       const encoding = response.headers.get('content-encoding');
       if (bytes.length > 2 * 1024 * 1024 || (length !== null && (!encoding || encoding === 'identity') && Number(length) !== bytes.length)) throw new Error('API body is incomplete');
-      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      return paged ? { body, link: response.headers.get('link') } : body;
     }
     export async function collect(options = {}) {
       try {
@@ -227,9 +229,12 @@ env:
     // It tested that commit where each slow job concluded success, failure or timed_out. The
     // lookback is the 24 newest completed selecting main runs before this one; main runs that
     // selected nothing are read past uncounted. The slow jobs run where the newest commit tested in
-    // it differs from main's head, or where none is found. A read refused, or an answer with an
-    // undocumented or disagreeing state, a count disagreeing with its rows, a repeated id or a
-    // missing field, refuses the selection.
+    // it differs from main's head, or where none is found. The run list is read newest first, a page
+    // at a time, and reading stops once the outcome is decided; GitHub answers at most 1,000 rows of
+    // a filtered list, so reaching that cap undecided finds none. A read refused, or an answer with
+    // an undocumented or disagreeing state, a count or `Link` disagreeing with its rows, a repeated id
+    // or a missing field, refuses the selection.
+    export const RUN_LIST_CAP = 1000;
     export async function selectMainRun({ facts, own, request = requestJson }) {
       if (facts.main.head !== facts.checkout.sha) throw new Error('main moved between the event and the plan: ' + facts.checkout.sha + ' then ' + facts.main.head);
       const root = '/repos/' + own.repository;
@@ -244,40 +249,37 @@ env:
         if (slow.some((held) => held.length > 1)) throw new Error('jobs of run ' + run.id + ' name a slow job twice');
         return slow.map((held) => held[0]);
       };
-      // The workflow's schedule runs on main, newest first, a page at a time as the walk needs them.
       const seen = new Set();
-      async function* history() {
-        let total;
-        for (let page = 1; total === undefined || (page - 1) * 100 < total; page += 1) {
-          const listed = await request(root + '/actions/workflows/ci.yml/runs?event=schedule&branch=main&per_page=100&page=' + page, { paged: true });
-          const runs = listed?.workflow_runs;
-          if (!Number.isSafeInteger(listed?.total_count) || listed.total_count < 0 || (total !== undefined && listed.total_count !== total) || !Array.isArray(runs)
-            || runs.length !== Math.max(0, Math.min(listed.total_count - (page - 1) * 100, 100))) throw new Error('main run list page ' + page + ' is malformed or short');
-          total = listed.total_count;
-          if (!runs.every((run) => positive(run?.id) && positive(run.run_number) && sha(run.head_sha) && actionsState(run) && run.event === 'schedule' && run.head_branch === 'main' && typeof run.display_title === 'string')
-            || !distinct(runs, 'id') || runs.some((run) => seen.has(run.id))) throw new Error('main run list page ' + page + ' is malformed');
-          for (const run of runs) seen.add(run.id);
-          yield* runs;
-          if (runs.length === 0) return;
+      let total, counted = 0;
+      for (let page = 1; page * 100 <= RUN_LIST_CAP; page += 1) {
+        const path = root + '/actions/workflows/ci.yml/runs?event=schedule&branch=main&per_page=100&page=' + page;
+        const answer = await request(path, { paged: true });
+        const listed = answer?.body, runs = listed?.workflow_runs;
+        if (!Number.isSafeInteger(listed?.total_count) || listed.total_count < 0 || (total !== undefined && listed.total_count !== total) || !Array.isArray(runs)
+          || runs.length !== Math.max(0, Math.min(listed.total_count - (page - 1) * 100, 100))) throw new Error('main run list page ' + page + ' is malformed or short');
+        total = listed.total_count;
+        const more = page * 100 < Math.min(total, RUN_LIST_CAP);
+        if (/rel="next"/.test(answer.link ?? '') !== more && (more || page * 100 >= total)) throw new Error('main run list page ' + page + ' links a page its count denies, or none its count needs');
+        if (!runs.every((run) => positive(run?.id) && positive(run.run_number) && sha(run.head_sha) && actionsState(run) && run.event === 'schedule' && run.head_branch === 'main' && typeof run.display_title === 'string')
+          || !distinct(runs, 'id') || runs.some((run) => seen.has(run.id))) throw new Error('main run list page ' + page + ' is malformed');
+        for (const run of runs) seen.add(run.id);
+        const earlier = runs.filter((run) => run.run_number < own.runNumber && run.id !== own.runId && run.display_title === MAIN_RUN_TITLE).sort((a, b) => b.run_number - a.run_number);
+        for (const run of earlier) {
+          const jobs = await jobsOf(run);
+          if (run.status !== 'completed') {
+            if (jobs.some((job) => job && job.status !== 'completed')) return { selected: '', reason: 'main run ' + run.id + ' is still testing' };
+            continue;
+          }
+          if (!jobs.some((job) => job && job.conclusion !== 'skipped')) continue;
+          counted += 1;
+          if (jobs.every((job) => job && ['success', 'failure', 'timed_out'].includes(job.conclusion))) {
+            return run.head_sha === facts.main.head ? { selected: '', reason: 'main run ' + run.id + ' tested main\'s head' } : { selected: facts.main.head, reason: 'main moved since main run ' + run.id + ' tested ' + run.head_sha };
+          }
+          if (counted === 24) return { selected: facts.main.head, reason: 'no selecting main run in the lookback tested a commit' };
         }
+        if (!more) break;
       }
-      const earlier = [];
-      for await (const run of history()) if (run.run_number < own.runNumber && run.id !== own.runId && run.display_title === MAIN_RUN_TITLE) earlier.push(run);
-      earlier.sort((a, b) => b.run_number - a.run_number);
-      for (const run of earlier.filter((held) => held.status !== 'completed')) {
-        if ((await jobsOf(run)).some((job) => job && job.status !== 'completed')) return { selected: '', reason: 'main run ' + run.id + ' is still testing' };
-      }
-      let counted = 0;
-      for (const run of earlier.filter((held) => held.status === 'completed')) {
-        const jobs = await jobsOf(run);
-        if (!jobs.some((job) => job && job.conclusion !== 'skipped')) continue;
-        counted += 1;
-        if (jobs.every((job) => job && ['success', 'failure', 'timed_out'].includes(job.conclusion))) {
-          return run.head_sha === facts.main.head ? { selected: '', reason: 'main run ' + run.id + ' tested main\'s head' } : { selected: facts.main.head, reason: 'main moved since main run ' + run.id + ' tested ' + run.head_sha };
-        }
-        if (counted === 24) break;
-      }
-      return { selected: facts.main.head, reason: 'no selecting main run in the lookback tested a commit' };
+      return { selected: facts.main.head, reason: 'no selecting main run in the history read tested a commit' };
     }
     export async function planMainRun({ facts, own, request = requestJson, macosRunner, changes }) {
       if (policy(facts).mode !== 'MAIN_RUN') throw new Error('main run facts did not verify' + (facts?.reason ? ': ' + facts.reason : ''));
@@ -301,16 +303,21 @@ env:
       if (!result?.ok || !result.source || !['nightly', 'full_host'].includes(worker)) return {};
       return { host_source: JSON.stringify(result.source), host_eligible: String(worker === 'nightly' && result.source.event === 'schedule' && result.source.ref === 'refs/heads/main') };
     }
-    if (process.env.CI_POLICY_ACTION) {
-      const facts = await collect();
-      const result = process.env.CI_POLICY_ACTION === 'plan'
-        ? await planStep({ eventName: process.env.GITHUB_EVENT_NAME, event: process.env.GITHUB_EVENT_NAME === 'schedule' ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : undefined, facts, own: { repository: process.env.GITHUB_REPOSITORY, runId: Number(process.env.GITHUB_RUN_ID), runNumber: Number(process.env.GITHUB_RUN_NUMBER) }, macosRunner: process.env.CI_MACOS_RUNNER, changes: localChanges() })
-        : runPolicy({ action: process.env.CI_POLICY_ACTION, facts, worker: process.env.CI_WORKER, proof: proofFromEnv(process.env) });
-      console.log(JSON.stringify({ job: process.env.GITHUB_JOB, mode: policy(facts).mode, source: result.source, testedBase: result.testedBase, eventBase: result.eventBase, currentMain: result.currentMain, mainAdvanced: result.mainAdvanced, node: process.version, platform: process.platform, runner: process.env.RUNNER_NAME, runnerOS: process.env.RUNNER_OS, runnerArch: process.env.RUNNER_ARCH }));
-      if (result.output) for (const [key, value] of Object.entries(result.output)) appendFileSync(process.env.GITHUB_OUTPUT, key + '=' + String(value) + '\n');
+    // One CI_POLICY step: `env` is the step's environment; `io` holds what it reaches outside the
+    // process, the forge's fetch, Git, the event file, the step's output file and its log.
+    export async function policyStep(env, { send = fetch, git = (args) => execFileSync('git', args, { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 }), read = readFileSync, append = appendFileSync, log = console.log } = {}) {
+      const request = (path, options = {}) => requestJson(path, { ...options, send, token: env.GH_TOKEN, base: env.GITHUB_API_URL ?? 'https://api.github.com' });
+      const event = JSON.parse(read(env.GITHUB_EVENT_PATH, 'utf8'));
+      const facts = await collect({ event, run: git, request, context: { eventName: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF, sha: env.GITHUB_SHA, repository: env.GITHUB_REPOSITORY, owner: env.GITHUB_REPOSITORY_OWNER } });
+      const result = env.CI_POLICY_ACTION === 'plan'
+        ? await planStep({ eventName: env.GITHUB_EVENT_NAME, event, facts, own: { repository: env.GITHUB_REPOSITORY, runId: Number(env.GITHUB_RUN_ID), runNumber: Number(env.GITHUB_RUN_NUMBER) }, request, macosRunner: env.CI_MACOS_RUNNER, changes: localChanges(git) })
+        : runPolicy({ action: env.CI_POLICY_ACTION, facts, worker: env.CI_WORKER, proof: proofFromEnv(env) });
+      log(JSON.stringify({ job: env.GITHUB_JOB, mode: policy(facts).mode, source: result.source, testedBase: result.testedBase, eventBase: result.eventBase, currentMain: result.currentMain, mainAdvanced: result.mainAdvanced, node: process.version, platform: process.platform, runner: env.RUNNER_NAME, runnerOS: env.RUNNER_OS, runnerArch: env.RUNNER_ARCH }));
+      if (result.output) for (const [key, value] of Object.entries(result.output)) append(env.GITHUB_OUTPUT, key + '=' + String(value) + '\n');
       if (!result.ok) throw new Error(result.reason);
-      if (process.env.CI_POLICY_ACTION === 'worker') for (const [key, value] of Object.entries(workerHostOutputs(result, process.env.CI_WORKER))) appendFileSync(process.env.GITHUB_OUTPUT, key + '=' + value + '\n');
+      if (env.CI_POLICY_ACTION === 'worker') for (const [key, value] of Object.entries(workerHostOutputs(result, env.CI_WORKER))) append(env.GITHUB_OUTPUT, key + '=' + value + '\n');
     }
+    if (process.env.CI_POLICY_ACTION) await policyStep(process.env);
 
   CI_HOST: |
     import { spawn } from 'node:child_process';
@@ -737,8 +744,10 @@ env:
         if (typeof detail?.body !== 'string' && detail?.body !== null || !Number.isSafeInteger(detail?.comments) || detail.comments < 0) throw new Error('Main-run record failed: GET ' + path + ' (malformed)');
         const comments = await pages(path + '/comments?per_page=100', comment => typeof comment?.body === 'string');
         if (comments.length < detail.comments) throw new Error('Main-run record failed: GET ' + path + '/comments (short of ' + detail.comments + ')');
-        // A receipt stands only on an issue still open and labelled, as the record must be.
-        return detail.state === 'open' && labelled(detail) && [detail, ...comments].filter(written).some(held => (held.body ?? '').split('\n').includes(marker));
+        if (![detail, ...comments].filter(written).some(held => (held.body ?? '').split('\n').includes(marker))) return false;
+        // A receipt stands only on an issue still open and labelled after its comments were read, as the record must be.
+        const now = (await call('GET', path)).body;
+        return now?.state === 'open' && labelled(now);
       };
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const listed = await pages(root + '/issues?state=open&labels=main-run&per_page=100', issue => Number.isSafeInteger(issue?.number) && issue.number > 0);
