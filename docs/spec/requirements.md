@@ -476,7 +476,9 @@ Each row has `rigger.service` loaded. `R-SCHED-84`, `R-SCHED-85` and `R-SCHED-93
 
 "Holds" means `R-SCHED-122`'s fault holds, and the line fails. "Does not hold" means `R-SCHED-122` names no fault, and the line takes the outcome the other rows give it. The program is the loaded unit's program, and its path is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change which row it meets.
 
-"The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. The candidate is an installed Rigger package, as `R-SCHED-105` defines one, where two things hold. Its `package.json` parses to an object whose `name` is exactly the string `"@williacj/rigger"`, and no segment of its path is `_npx`.
+"The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. Whether the candidate is an installed Rigger package is as `R-SCHED-105` defines it.
+
+An example under a row is a program that satisfies no condition above that row. A like program that satisfies an earlier condition meets that earlier row.
 
 | Order | Condition | Outcome | Examples |
 |---|---|---|---|
@@ -484,7 +486,7 @@ Each row has `rigger.service` loaded. `R-SCHED-84`, `R-SCHED-85` and `R-SCHED-93
 | 2 | its real path cannot be resolved | in: does not hold; the line fails as `R-SCHED-99` gives | — |
 | 3 | there is a candidate, and its `package.json` cannot be read or parsed | in: does not hold; the line fails as `R-SCHED-109` gives | the same under an `_npx` segment |
 | 4 | there is a candidate, and its `package.json` parses to `null` | in: does not hold; the line fails as `R-SCHED-110` gives | the same under an `_npx` segment |
-| 5 | there is a candidate, and a segment of its path is `_npx` | in: holds | npm's one-off run cache; a git checkout whose path has an `_npx` segment, its `package.json` naming `"@williacj/rigger"`; a valid outer package behind such a candidate |
+| 5 | there is a candidate, and a segment of its path is `_npx` | in: holds | npm's one-off run cache; a git checkout whose path has an `_npx` segment, its `package.json` naming `"@williacj/rigger"`; a valid outer package behind an `_npx` candidate whose `package.json` parses to a value other than `null` |
 | 6 | there is a candidate, and its `package.json` parses to anything but an object whose `name` is exactly the string `"@williacj/rigger"` | in: holds | an array, a string, a number or a boolean; an object with no `name`, or a `name` that is not a string; a `name` differing only in case |
 | 7 | there is a candidate | in: does not hold | a project's `<project>/node_modules/@williacj/rigger`; a global install's `<prefix>/lib/node_modules/@williacj/rigger`; pnpm's `node_modules/.pnpm/<entry>/node_modules/@williacj/rigger`; `<prefix>/bin/rigger` linking into one of those. Also a git checkout cloned to `<dir>/node_modules/@williacj/rigger`, with no `_npx` segment; a one-off run cache other than npm's, such as `pnpm dlx`, `yarn dlx` or `bunx`, as below |
 | 8 | every program the rows above leave: its real path resolves and there is no candidate | in: holds | a git checkout; a link `npm link` or `npm install <folder>` left, resolving into a checkout; a launcher or interpreter, such as `/usr/bin/env` in `ExecStart=/usr/bin/env rigger run`, or `node`; any other program, such as `/usr/bin/sleep` |
@@ -494,7 +496,7 @@ The target changes no row's outcome. Beside the order, the line's faults combine
 - Where row 5, 6 or 8 holds and the program lies inside the target, the line fails and names `R-SCHED-97`'s fault and `R-SCHED-122`'s fault, each once.
 - Where row 5, 6 or 8 holds and the program does not lie inside the target, `R-SCHED-97` names no fault, wherever the target lies.
 
-Row 7 gives a one-off run cache other than npm's no fault, because the rows decide by the candidate's path and `package.json` alone. `_npx` is the only cache segment they name, and whether other caches should fail the line is out of scope here. A git checkout under an `_npx` path meets row 5 and fails, because an `_npx` path is temporary whatever it holds.
+Row 7 gives a one-off run cache other than npm's no fault, because the rows decide by the candidate's path and `package.json` alone. `_npx` is the only cache segment they name, and whether other caches should fail the line is out of scope here. A git checkout under an `_npx` path that satisfies none of rows 1 to 4, and has a candidate, meets row 5 and fails, because an `_npx` path is temporary whatever it holds.
 
 ## R-WORK — isolation and exclusivity
 
