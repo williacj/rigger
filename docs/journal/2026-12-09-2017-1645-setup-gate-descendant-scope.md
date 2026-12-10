@@ -13,14 +13,19 @@ request and that pull request merges (`D37` rules 4 and 7; `docs/spec/requiremen
 ## What changed in the register
 
 - `R-GATE-22` is withdrawn to `docs/spec/requirements-retired.md`, replaced by `R-GATE-76`.
-  `R-GATE-22` bound every descendant `R-STATE-29`'s row defines. The new table marks three of
-  them out, so what must be true of Rigger changes, and the preamble's test gives a new id.
-- `R-GATE-76` says the same as `R-GATE-22` did, for the cases its table marks in. It cites
-  `### R-GATE-76 — The dispatch descendants setup-gate refuses`, placed among the R-GATE tables
-  in the order their rows stand.
+  `R-GATE-22` bound every descendant `R-STATE-29`'s row defines. The new table marks three kinds
+  of them out, so what must be true of Rigger changes, and the preamble's test gives a new id.
+- `R-GATE-76` gives `R-GATE-22`'s outcomes only in the cases its table marks in. A run in a case
+  the table marks out takes no outcome from it. Such a run refused for another reason, such as a
+  missing key file or an App id that is not decimal digits, keeps that row's own reason, and
+  `R-GATE-76` adds no descent reason to it. It cites `### R-GATE-76 — The dispatch descendants setup-gate refuses`,
+  placed among the R-GATE tables in the order their rows stand.
+- The table states each case's conditions as columns, so the failed-write case shows its four
+  conditions one to a cell (spec-style rule 4).
 - The citations of `R-GATE-22` in `### R-GATE-70 — The states setup-gate meets` (precedence rule 1
   and the descendant row) and `### R-GATE-73 — Creating the gate App` (its preamble sentence and
-  the descendant row) now cite `R-GATE-76`. Nothing else in those tables changed.
+  the descendant row) now cite `R-GATE-76`. Nothing else in those tables changed. "A run
+  `R-GATE-76` covers" now reads as a run in a case its table marks in.
 - `R-GATE-72`, standing where `R-GATE-51` stood, cites no `R-GATE-22` at `c0122569` and is
   unchanged. It follows the new scope through the `R-GATE-70` table's descendant row, which it
   reads its refusals off. The coordinator ruled to proceed on that basis
@@ -33,19 +38,39 @@ to read what only a running engine holds, or what another repository holds. That
 machinery for a guard `R-GATE-76` itself says is not a boundary: the dispatched agent can write
 the same settings through `gh` (`R-SAFE-4`). Each out reason is stated in its row.
 
-| Row of the new table | Scope | `### R-STATE-29 — A dispatch's descendants` rows its process falls under |
-|---|---|---|
-| a descendant holding its own dispatch's mark | in | any row, by what the reads showed; or none, where it never left its dispatch's process group, since that table holds only processes that left it |
-| a descendant holding another dispatch's mark | in | any row, as above. The process descends from one dispatch and carries another's mark, as where a dispatch's command hands its environment to a process another dispatch started |
-| replaced, a record places it or an ancestor, ended or not | in | where the record places the process itself: the rows beginning "a read showed it" that leave it recorded (the first four). Where the record places only an ancestor: any row, the "no read showed it" rows included, or none where it never left the group |
-| replaced, no record places it or an ancestor | out | the rows beginning "no read showed it" (both), "it started after the last read", and "the same, and Rigger had not yet recorded it" |
-| replaced, a read showed it, the write failed, parent exited | out | the first row, "a read showed it while its parent was in the dispatch's process group" |
-| replaced, run in a repository none of whose worktrees holds the dispatching engine's record | out | any row, by what the reads showed; the repository the verb runs in decides the case, not the reads |
-| descended from no dispatch, holding a dispatch's mark | out | none. It is no descendant as `R-STATE-29`'s row defines descent, because no parent of it was ever in a dispatch's process group or descended from one. `R-GATE-22` never bound it, and `R-GATE-76` does not either: the row leaves its refusal neither required nor forbidden |
+A record counts for the table only where Rigger keeps it in a worktree of the repository the run
+is in. Without that bound, a descendant recorded by an engine working repository A, running the
+verb in repository B, met both the record row (in) and the other-repository row (out), and the
+in row decided. The descent check reads only B's worktrees, so it would have missed an in-scope
+case. With the bound, that run meets only the out rows, as the check has it.
 
-Overlaps are settled in the table: a row marked in decides over one marked out. The case it
-matters for is a descendant holding another dispatch's mark, whose own mark is therefore absent,
-so it also meets a replaced row. It is refused.
+## Each row against `### R-STATE-29 — A dispatch's descendants`
+
+That table holds only processes that left their dispatch's process group. Its rows, by number:
+
+| # | Its row | Scope there |
+|---|---|---|
+| 1 | a read showed it while its parent was in the group or descended from the dispatch | in: ended |
+| 2 | the same, and Rigger's next start confirms it, after Rigger's exit ran past `R-STATE-28`'s time | in |
+| 3 | the same, Rigger recorded it, and the next start confirms it, after Rigger was killed outright | in |
+| 4 | the same, and the next start cannot confirm the process at that pid is still the one recorded | out |
+| 5 | the same, and Rigger had not yet recorded it when it was killed outright | out |
+| 6 | no read showed it, and a read failed | out |
+| 7 | no read showed it, and no read failed | out |
+| 8 | it started after the last read before Rigger ended the group | out |
+
+"Group" below means the descendant never left its dispatch's process group. That table has no
+row for such a process, but `R-STATE-29`'s row still makes it a descendant.
+
+| Row of the new table | Scope | Its process falls under |
+|---|---|---|
+| holds its own dispatch's mark | in | group, or any of rows 1 to 8. The mark does not depend on what the reads showed |
+| holds another dispatch's mark | in | group, or any of rows 1 to 8, as above. Its own mark is then absent, so it also meets a replaced row, and the in row decides |
+| replaced, a record places it | in | Where the record places the process itself: group, since a record names the dispatch's process group; or rows 1 to 4, where the read that showed it was written. Where a record places only an ancestor: group, or any of rows 1 to 8, since the ancestor's placement does not depend on what the reads showed of the process |
+| replaced, no record places it | out | Rows 5 to 8, and row 1 where the write failed, each with no ancestor a record places. Rows 2 to 4 need Rigger to have recorded the process or confirmed it, so they do not apply. Group does not apply, because a record names the group |
+| replaced, a read showed it, the write failed, parent exited | out | Row 1, where Rigger then ends the dispatch; row 2, where Rigger's exit then runs past its time; row 5, where Rigger is then killed outright |
+| replaced, run where no worktree of its repository holds the dispatching engine's record | out | group, or any of rows 1 to 8. The repository the run is in decides the case, not the reads |
+| descended from no dispatch, holding a dispatch's mark | out | none. It is no descendant as `R-STATE-29`'s row defines descent, because no parent of it was ever in a dispatch's process group or descended from one. `R-GATE-22` never bound it, and `R-GATE-76` does not either: the table leaves its refusal neither required nor forbidden |
 
 ## For the architect
 
@@ -57,10 +82,11 @@ descends from a dispatch", are all marked out:
 - the second (a read showed it, the write failed, its parent exited) is the fifth;
 - the third (a repository holding no record of the dispatching engine) is the sixth.
 
-So the sentence there saying the check "does not cover every descendant" `### R-STATE-29 — A
-dispatch's descendants` puts in scope stays true, but the gap is now inside the requirement's
-bound. The architect may want to cite `### R-GATE-76 — The dispatch descendants setup-gate
-refuses` there.
+The table's record bound matches the check's second test, which reads the record in the worktrees
+of the repository the verb runs in. So the sentence there saying the check "does not cover every
+descendant" `### R-STATE-29 — A dispatch's descendants` puts in scope stays true, but the gap now
+lies outside the requirement's bound. The architect may want to cite `### R-GATE-76 — The
+dispatch descendants setup-gate refuses` there.
 
 `ARCHITECTURE.md` lines citing the withdrawn id, at `c0122569`:
 
@@ -81,11 +107,16 @@ exits 0, or names no descent fails the row.
 - **Another dispatch's mark.** A descendant of one dispatch runs the verb with an environment
   holding a second dispatch's mark and not its own. A failing run: the verb proceeds because the
   mark names a dispatch other than the one the process descends from.
-- **Replaced, a record places it or an ancestor.** A dispatch's command starts a process with its
-  environment emptied, which runs the verb while in the dispatch's process group. A second case
-  has the process leave the group after a read showed it, with the record holding it, and a third
-  runs it after Rigger has ended that dispatch and recorded the process as not ended. A failing
-  run: any of the three proceeds.
+- **Replaced, a record places the process itself.** A dispatch's command starts a process with
+  its environment emptied, which runs the verb while in the dispatch's process group. A second
+  case has the process leave the group after a read showed it, with the record holding it. A
+  third runs it after Rigger has ended that dispatch and recorded the process as not ended. A
+  failing run: any of the three proceeds.
+- **Replaced, a record places only an ancestor.** A dispatch's command starts a child that stays
+  in the dispatch's process group and stays alive. The child starts a grandchild with its
+  environment emptied, which leaves the group at once and runs the verb before any read can show
+  it. No record names the grandchild, so its recorded parent is the only evidence of descent. A
+  failing run: the verb proceeds, as a check that looks up only its own process would let it.
 
 ## What this leaves open
 

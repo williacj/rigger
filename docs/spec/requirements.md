@@ -931,7 +931,7 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | R-GATE-19 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it read the gate's workflow on the default branch. | the engine | the test suite | |
 | R-GATE-20 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it made every setting `R-GATE-11` to `R-GATE-13`, `R-GATE-15` and `R-GATE-37` name hold for the repository's visibility. | the engine | the test suite | |
 | R-GATE-21 | `rigger setup-gate` writes no part of the private key it is given to its standard output, its standard error, or any file under the repository or Rigger's state directory. The secret `GATE_APP_PRIVATE_KEY` is the one place it writes the key. | the engine | the test suite | |
-| R-GATE-76 | `rigger setup-gate` refuses a run by a process descended from a dispatch, as `R-STATE-29` defines descent, in each case `### R-GATE-76 — The dispatch descendants setup-gate refuses` marks in scope. A run it refuses writes no setting, says it refuses because its process descends from a dispatch, and exits non-zero. The dispatched agent can still write the same settings through `gh` itself (`R-SAFE-4`). | the engine | the test suite | |
+| R-GATE-76 | `rigger setup-gate`, run by a process descended from a dispatch as `R-STATE-29` defines descent, writes no setting in each case `### R-GATE-76 — The dispatch descendants setup-gate refuses` marks in scope. In each such case it says it refuses because its process descends from a dispatch, and exits non-zero. This row gives no outcome to a run in a case that table marks out. The dispatched agent can still write the same settings through `gh` itself (`R-SAFE-4`). | the engine | the test suite | |
 | R-GATE-23 | `rigger setup-gate` writes no setting in a run whose input `### R-GATE-70 — The states setup-gate meets` marks refused. It names that input and why it refused it, and exits non-zero. | the engine | the test suite | |
 | R-GATE-24 | `rigger setup-gate` exits 0 only where every setting `R-GATE-70` names holds for the repository's visibility at the end of its run. | the engine | the test suite | |
 | R-GATE-25 | Every run of `rigger setup-gate` names, in its output, each setting it wrote or changed. | the engine | the test suite | |
@@ -1058,19 +1058,21 @@ Each source is one `rigger setup-gate` did not write. A rule is pinned to no int
 
 ### R-GATE-76 — The dispatch descendants setup-gate refuses
 
-Each row is one process that runs `rigger setup-gate`. A descendant is a process descended from a dispatch, as `R-STATE-29` defines descent. A dispatch's mark is what Rigger gave that dispatch's command to mark the dispatch. A descendant's environment is replaced where its own dispatch's mark is absent from it or empty. A record is what Rigger keeps of a dispatch's processes, as `### R-STATE-29 — A dispatch's descendants` and `### R-STATE-30 — Signs Rigger stops on` use the word.
+Each row is one process that runs `rigger setup-gate`. A descendant is a process descended from a dispatch, as `R-STATE-29` defines descent. A dispatch's mark is what Rigger gave that dispatch's command to mark the dispatch. A descendant's environment is replaced where its own dispatch's mark is absent from it or empty.
 
-Where a process meets more than one row, a row marked in decides over a row marked out.
+A record is what Rigger keeps of a dispatch's processes, as `### R-STATE-29 — A dispatch's descendants` and `### R-STATE-30 — Signs Rigger stops on` use the word. Here it means only a record Rigger keeps in a worktree of the repository the run is in. What Rigger keeps in another repository's worktrees places no process for this table.
 
-| The process | Scope |
-|---|---|
-| a descendant whose environment holds its own dispatch's mark | in: refused |
-| a descendant whose environment holds another dispatch's mark | in: refused |
-| a descendant whose environment was replaced, where a record places it, or an ancestor of it, in a dispatch's process group or among that dispatch's descendants, whether or not Rigger has ended that dispatch | in: refused |
-| a descendant whose environment was replaced, where no record places it, or any ancestor of it, in a dispatch's process group or among that dispatch's descendants. A process the rows of `### R-STATE-29 — A dispatch's descendants` beginning "no read showed it" describe is one | out: nothing Rigger keeps places the process in a dispatch, so no run can tell it from a process no dispatch started |
-| a descendant whose environment was replaced, that a read showed, that no record holds because Rigger's write of it failed, and whose parent has exited | out: no record holds the process or any ancestor of it, so nothing Rigger keeps places it in a dispatch. The failed write is a sign under `### R-STATE-30 — Signs Rigger stops on`, so the engine that dispatched it starts no dispatch while the sign stands |
-| a descendant whose environment was replaced, run in a repository none of whose worktrees holds the record of the engine that dispatched it | out: nothing kept in that repository places the process in a dispatch, so no run there can tell it from a process no dispatch started |
-| a process descended from no dispatch, whose environment holds a dispatch's mark | out: it descends from no dispatch, so `R-GATE-76` does not bind it. This table neither requires nor forbids that `rigger setup-gate` refuse it |
+A record places a process where it puts that process, or an ancestor of it, in a dispatch's process group or among that dispatch's descendants. It places it whether or not Rigger has ended that dispatch. Where a process meets more than one row, a row marked in decides over a row marked out.
+
+| Descends from a dispatch | Its environment | A record places it | A read showed it | Rigger's write of it into a record | Its parent | Scope |
+|---|---|---|---|---|---|---|
+| yes | holds its own dispatch's mark | any | any | any | any | in: refused |
+| yes | holds another dispatch's mark | any | any | any | any | in: refused |
+| yes | replaced | yes | any | any | any | in: refused |
+| yes | replaced | no. A process the rows of `### R-STATE-29 — A dispatch's descendants` beginning "no read showed it" describe, with no ancestor a record places, is one | any | any | any | out: nothing Rigger keeps places the process in a dispatch, so no run can tell it from a process no dispatch started |
+| yes | replaced | no | yes | failed, so no record holds it | exited | out: nothing Rigger keeps places the process in a dispatch. The failed write is a sign under `### R-STATE-30 — Signs Rigger stops on` |
+| yes | replaced | no: no worktree of the repository the run is in holds the record of the engine that dispatched it | any | any | any | out: nothing kept in the repository the run is in places the process in a dispatch, so no run there can tell it from a process no dispatch started |
+| no | holds a dispatch's mark | — | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. This table neither requires nor forbids that `rigger setup-gate` refuse it |
 
 ### R-GATE-73 — Creating the gate App
 
