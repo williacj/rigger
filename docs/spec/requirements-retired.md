@@ -68,6 +68,7 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-SCHED-86 | — no other row of `doctor`'s check of the unit, from `R-SCHED-76` to `R-SCHED-83`, names a fault for it. | D39 | 2026-12-08 | R-SCHED-100 |
 | R-SCHED-89 | — no value `rigger doctor` read shows a fault `R-SCHED-76` to `R-SCHED-80` name. | D39 | 2026-12-08 | R-SCHED-101 |
 | R-SCHED-92 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76` to `R-SCHED-80` name. | D39 | 2026-12-08 | R-SCHED-103 |
+| R-INIT-13 | In a repository where an earlier `rigger init` wrote the core, `rigger init --starter engineering` writes each file `R-INIT-9` names that is absent. Its output names each role its starter config declares that the repository's `rigger.config.mjs` does not. | | 2026-12-10 | R-INIT-19, R-INIT-20 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 

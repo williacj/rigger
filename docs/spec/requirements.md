@@ -1492,10 +1492,41 @@ Each failure is one of three classes:
 | R-INIT-10 | The starter config `rigger init --starter engineering` writes declares the engineer, reviewer, PM, architect and spike engineer roles, and no other role. | the starter config | nothing yet | |
 | R-INIT-11 | Each role a starter config declares has its agent file in the repository after the `rigger init` run that wrote that config, with or without a starter. | the engine | nothing yet | |
 | R-INIT-12 | `rigger init`, with or without a starter, leaves each file already at a path it would write as it was, and its output names that file. | the engine | nothing yet | |
-| R-INIT-13 | In a repository where an earlier `rigger init` wrote the core, `rigger init --starter engineering` writes each file `R-INIT-9` names that is absent. Its output names each role its starter config declares that the repository's `rigger.config.mjs` does not. | the engine | nothing yet | |
 | R-INIT-14 | `rigger init` given a starter it does not offer refuses it. It writes nothing into the repository, and its output names the starter it refused. | the engine | nothing yet | |
 | R-INIT-15 | `rigger init`, with or without a starter, writes no asset that configures the host rather than the repository, such as the launchd job. | the engine | nothing yet | |
 | R-INIT-16 | `rigger init` writes no config pin, with or without a starter. | the engine | nothing yet | D38 |
+| R-INIT-17 | `rigger init` refuses `--starter` given no starter's name, or given more than once, in each argument list `### R-INIT-17 — A starter option given no name, or more than once` marks in scope. It writes nothing into the repository, and its output names `--starter` and which of the two it was. Its exit status is non-zero. | the engine | nothing yet | |
+| R-INIT-18 | A placeholder is a value a starter config holds where only the consumer can supply one, such as its board's project number. The config validator refuses each starter config `rigger init` writes for its placeholders, and for nothing else. | the starter config | nothing yet | |
+| R-INIT-19 | In a repository already holding `rigger.config.mjs`, `rigger init --starter engineering` writes each file `R-INIT-9` names that is absent. It does so whatever the configuration in force holds, and whatever wrote it. Its cases are in `### R-INIT-19 — The engineering starter over a configuration already there`. | the engine | nothing yet | |
+| R-INIT-20 | In `R-INIT-19`'s case, where the config validator accepts the configuration in force, or refuses it for nothing but placeholders, `rigger init`'s output names each role its starter config declares that the configuration in force does not. Its exit status is zero. | the engine | nothing yet | |
+| R-INIT-21 | In `R-INIT-19`'s case, where `R-INIT-20` does not hold, `rigger init`'s output names why the configuration in force was not read or was refused. It names no role as one that configuration does not declare, and its exit status is non-zero. | the engine | nothing yet | |
+
+### R-INIT-17 — A starter option given no name, or more than once
+
+| Arguments after `init` | Writes into the repository | Output names | Exit status | Scope |
+|---|---|---|---|---|
+| `--starter` | nothing | `--starter`, given no starter's name | non-zero | in |
+| `--starter --help` | nothing | `--starter`, given no starter's name, since an argument opening with `-` names no starter | non-zero | in |
+| `--starter=`, its name empty | nothing | `--starter`, given no starter's name | non-zero | in |
+| `--starter --starter engineering` | nothing | `--starter`, given more than once | non-zero | in |
+| `--starter engineering --starter engineering` | nothing | `--starter`, given more than once | non-zero | in |
+| `--starter engineering --starter`, then a name `rigger init` does not offer | nothing | `--starter`, given more than once, and the name it does not offer (`R-INIT-14`) | non-zero | in |
+| any other argument list | — | — | — | out: no row yet states it |
+
+### R-INIT-19 — The engineering starter over a configuration already there
+
+Each case is `rigger init --starter engineering` in a repository already holding `rigger.config.mjs`. In each, its output also names each file it left (`R-INIT-12`).
+
+| The configuration in force | Writes into the repository | Output also names | Exit status | Scope |
+|---|---|---|---|---|
+| importing it throws | each file `R-INIT-9` names that is absent | that it was not read, and why | non-zero | in: `R-INIT-21` |
+| it imports, and its default export is absent or is not plain data | each file `R-INIT-9` names that is absent | that it was not read, and why | non-zero | in: `R-INIT-21` |
+| it imports as plain data, and the config validator refuses it for something other than a placeholder | each file `R-INIT-9` names that is absent | each refusal the config validator gives | non-zero | in: `R-INIT-21` |
+| it holds the core's starter config, its board's project still the placeholder, whatever wrote it | each file `R-INIT-9` names that is absent | each role the engineering starter config declares that it does not | zero | in: `R-INIT-20`, since `R-INIT-18` has the config validator refuse it for its placeholders alone |
+| it imports as plain data, and the config validator refuses it for nothing but placeholders | each file `R-INIT-9` names that is absent | each role the engineering starter config declares that it does not | zero | in: `R-INIT-20` |
+| a config pin is present, and Rigger refuses it under `R-CONFIG-6` | each file `R-INIT-9` names that is absent | why Rigger refused the pin, as `### R-CONFIG-6 — A config pin Rigger refuses` gives it | non-zero | in: `R-INIT-21` |
+| it imports as plain data, and the config validator accepts it | each file `R-INIT-9` names that is absent | each role the engineering starter config declares that it does not | zero | in: `R-INIT-20` |
+| a write `rigger init` attempts fails | — | — | — | out: no row yet states it |
 
 ## R-CONFIG — which configuration Rigger acts on
 

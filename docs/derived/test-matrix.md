@@ -474,10 +474,14 @@ reports no gap of its own; the register carries the reason.
 | R-INIT-10 | nothing yet |
 | R-INIT-11 | nothing yet |
 | R-INIT-12 | nothing yet |
-| R-INIT-13 | nothing yet |
 | R-INIT-14 | nothing yet |
 | R-INIT-15 | nothing yet |
 | R-INIT-16 | nothing yet |
+| R-INIT-17 | nothing yet |
+| R-INIT-18 | nothing yet |
+| R-INIT-19 | nothing yet |
+| R-INIT-20 | nothing yet |
+| R-INIT-21 | nothing yet |
 | R-CONFIG-1 | **gap** |
 | R-CONFIG-2 | **gap** |
 | R-CONFIG-3 | **gap** |
