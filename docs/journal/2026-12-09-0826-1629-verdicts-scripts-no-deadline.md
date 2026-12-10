@@ -17,15 +17,18 @@ The comments that described those bounds went with them (grant class G6). No tes
 since none asserts only speed. No file left the conversion list, because each still starts a
 program other than `git` or `tar` (Out of scope; #1308, #1316, #1611).
 
-Nine of the sixteen files declared no deadline of their own and are unchanged. Their place on the
-conversion list comes from the processes they start, which the guarded runs show.
+Six of the sixteen files changed. The other ten declared no deadline of their own and are
+unchanged. Their place on the conversion list comes from the processes they start, which the
+guarded runs show.
 
 What remains bounded on the real clock sits outside this card's lines:
 
 - `test/verdict-terminal.test.mjs` hands L0's `runCommand` a 600 000 ms `timeout`. It is a
   command's timeout that `src/substrate/process.mjs` arms, not a `node:child_process` option.
 - `test/restart.test.mjs` calls `drive` and `stoppedRun`, whose waits in `test/loop-world.mjs`
-  are #1654's sites H3 and H4. Every `world()` it builds reaches H1 in its teardown.
+  are #1654's sites H3 and H4. Each `world()` it builds without a `scratch` reaches H1 in its
+  teardown, which `test/loop-world.mjs` installs only when `scratch` is omitted. The full-run
+  child script supplies `scratch` to both its worlds, so those two skip H1.
 
 ## Helper modules at the head
 
