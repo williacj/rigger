@@ -20,6 +20,15 @@ export const SCRIPT_CHECKS = [
   { name: 'added-timer', command: ['npm', 'test', '--'] },
 ];
 
+// The most a script check's run may print, stdout and stderr together, before spawnSync ends it
+// with ENOBUFS (card #1677). It is sixteen times the 1 055 957 bytes PR #1668 measured a passing
+// run printing; the factor is a judgment, leaving headroom for a change running more files.
+export const OUTPUT_LIMIT = 16 * 1_055_957;
+
+/** Why a script check's run failed: the output limit, where spawnSync ended it there, or its exit. */
+const ending = (result, exit) => (result.error?.code === 'ENOBUFS'
+  ? `printed more than the output limit of ${OUTPUT_LIMIT} bytes` : exit(result.status));
+
 /** Backticked paths in the card's Lands in bullet, including its nested bullets. */
 export function landsIn(body) {
   const lines = body.split('\n');
@@ -126,7 +135,7 @@ function readCommittedPatch(root, acquire) {
   });
 }
 
-export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CHECKS, env = process.env, write = console.log, execute } = {}) {
+export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CHECKS, env = process.env, write = console.log, execute, facts: readFacts = gitFacts } = {}) {
   root = realpathSync.native(root);
   const run = ([command, ...args], settings = {}) => {
     const options = { cwd: root, encoding: 'utf8', env: { ...gitEnvironment(env), GIT_OPTIONAL_LOCKS: '0' }, ...settings };
@@ -172,7 +181,7 @@ export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CH
       write('added-timer: passed (no test/suite.sh at the head, so no conversion list)');
       return true;
     }
-    const facts = gitFacts(root);
+    const facts = readFacts(root);
     const modified = modifiedConversionFiles({ base, head, facts });
     const files = modified.filter(({ error }) => !error).map(({ file }) => file);
     if (modified.length === 0) {
@@ -182,9 +191,9 @@ export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CH
     const record = mkdtempSync(join(tmpdir(), 'rigger-timer-record-'));
     try {
       const result = files.length === 0 ? { status: 0 }
-        : run([...command, ...files], { env: { ...gitEnvironment(env), GIT_OPTIONAL_LOCKS: '0', RIGGER_SUITE_TIMER_RECORD: record } });
+        : run([...command, ...files], { env: { ...gitEnvironment(env), GIT_OPTIONAL_LOCKS: '0', RIGGER_SUITE_TIMER_RECORD: record }, maxBuffer: OUTPUT_LIMIT });
       if (result.status !== 0) {
-        write(`added-timer: failed (${[...command, ...files].join(' ')} exited ${result.status})`);
+        write(`added-timer: failed (${[...command, ...files].join(' ')} ${ending(result, (status) => `exited ${status}`)})`);
         if (result.stdout) write(result.stdout.trimEnd());
         if (result.stderr) write(result.stderr.trimEnd());
         return false;
@@ -263,8 +272,8 @@ export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CH
       }
       continue;
     }
-    const result = run(command);
-    write(`${name}: ${result.status === 0 ? 'passed' : 'failed'} (exit ${result.status})`);
+    const result = run(command, { maxBuffer: OUTPUT_LIMIT });
+    write(`${name}: ${result.status === 0 ? 'passed' : 'failed'} (${ending(result, (status) => `exit ${status}`)})`);
     if (result.stdout) write(result.stdout.trimEnd());
     if (result.stderr) write(result.stderr.trimEnd());
     if (result.status !== 0) failing = true;
