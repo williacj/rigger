@@ -470,61 +470,31 @@ Instances of the rows, which add no condition:
 
 ### R-SCHED-122 — A unit's program in no installed Rigger package
 
-Each case but U0 has `rigger.service` loaded and its program read; U0 has it loaded and its program unread. `R-SCHED-84`, `R-SCHED-85` and `R-SCHED-93` govern the line where the unit is not loaded or no systemd user manager runs. They also govern it where the unit's load state is not known, or the platform is not Linux, and `R-SCHED-122` names no fault there.
+The rows below are an ordered list. A program meets the first row whose condition it satisfies, and takes that row's outcome; no later row is read. The last row meets every program the rows above it leave, so every program meets exactly one row.
 
-The program is the loaded unit's program, and its path is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change any outcome. The program's tree is the directory holding it that a case names: the npx cache's candidate in X1, and the checkout in X3.
+Each row has `rigger.service` loaded. `R-SCHED-84`, `R-SCHED-85` and `R-SCHED-93` govern the line where the unit is not loaded or no systemd user manager runs. They also govern it where the unit's load state is not known, or the platform is not Linux, and `R-SCHED-122` names no fault there.
+
+"Holds" means `R-SCHED-122`'s fault holds, and the line fails. "Does not hold" means `R-SCHED-122` names no fault, and the line takes the outcome the other rows give it. The program is the loaded unit's program, and its path is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change which row it meets.
 
 "The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. The candidate is an installed Rigger package, as `R-SCHED-105` defines one, where two things hold. Its `package.json` parses to an object whose `name` is exactly the string `"@williacj/rigger"`, and no segment of its path is `_npx`.
 
-"Holds" means `R-SCHED-122`'s fault holds, and the line fails. "Does not hold" means `R-SCHED-122` names no fault, and the line takes the outcome the other rows give it. Each outcome stands wherever the target lies, unless its case names the target. A fault another row names is named beside this one (`R-SCHED-130`).
+| Order | Condition | Outcome | Examples |
+|---|---|---|---|
+| 1 | the unit's program cannot be read | in: does not hold; `R-SCHED-81` or `R-SCHED-83` governs the line | — |
+| 2 | its real path cannot be resolved | in: does not hold; the line fails as `R-SCHED-99` gives | — |
+| 3 | there is a candidate, and its `package.json` cannot be read or parsed | in: does not hold; the line fails as `R-SCHED-109` gives | the same under an `_npx` segment |
+| 4 | there is a candidate, and its `package.json` parses to `null` | in: does not hold; the line fails as `R-SCHED-110` gives | the same under an `_npx` segment |
+| 5 | there is a candidate, and a segment of its path is `_npx` | in: holds | npm's one-off run cache; a git checkout whose path has an `_npx` segment, its `package.json` naming `"@williacj/rigger"`; a valid outer package behind such a candidate |
+| 6 | there is a candidate, and its `package.json` parses to anything but an object whose `name` is exactly the string `"@williacj/rigger"` | in: holds | an array, a string, a number or a boolean; an object with no `name`, or a `name` that is not a string; a `name` differing only in case |
+| 7 | there is a candidate | in: does not hold | a project's `<project>/node_modules/@williacj/rigger`; a global install's `<prefix>/lib/node_modules/@williacj/rigger`; pnpm's `node_modules/.pnpm/<entry>/node_modules/@williacj/rigger`; `<prefix>/bin/rigger` linking into one of those. Also a git checkout cloned to `<dir>/node_modules/@williacj/rigger`, with no `_npx` segment; a one-off run cache other than npm's, such as `pnpm dlx`, `yarn dlx` or `bunx`, as below |
+| 8 | every program the rows above leave: its real path resolves and there is no candidate | in: holds | a git checkout; a link `npm link` or `npm install <folder>` left, resolving into a checkout; a launcher or interpreter, such as `/usr/bin/env` in `ExecStart=/usr/bin/env rigger run`, or `node`; any other program, such as `/usr/bin/sleep` |
 
-**Precedence.** U0 to U3 decide over every P, X, T and C case, and `R-SCHED-122` names no fault in them. Each U case names the row that governs the line there:
+The target changes no row's outcome. Beside the order, the line's faults combine as these two rules give:
 
-- U0, where the program cannot be read: `R-SCHED-81` or `R-SCHED-83`;
-- U1, where its real path cannot be resolved: `R-SCHED-99`;
-- U2, where the candidate's `package.json` cannot be read or parsed: `R-SCHED-109`;
-- U3, where that `package.json` parses to `null`: `R-SCHED-110`.
+- Where row 5, 6 or 8 holds and the program lies inside the target, the line fails and names `R-SCHED-97`'s fault and `R-SCHED-122`'s fault, each once.
+- Where row 5, 6 or 8 holds and the program does not lie inside the target, `R-SCHED-97` names no fault, wherever the target lies.
 
-Whether a candidate is an installed Rigger package cannot be decided without its `package.json`, and those rows already fail the line naming why. So every case naming a candidate has its `package.json` parse to a value other than `null`.
-
-| Case | The arrangement | Outcome |
-|---|---|---|
-| U0 | the unit's program cannot be read, whatever any other case would give | in: does not hold; `R-SCHED-81` or `R-SCHED-83` governs the line |
-| U1 | the program is read, and its real path cannot be resolved, whatever any other case would give | in: does not hold; `R-SCHED-99`'s fault holds, and the line fails as that row gives |
-| U2 | the candidate's `package.json` cannot be read or parsed, a segment of its path being `_npx` or not | in: does not hold; `R-SCHED-109`'s fault holds, and the line fails as that row gives |
-| U3 | the candidate's `package.json` parses to `null`, a segment of its path being `_npx` or not | in: does not hold; `R-SCHED-110`'s fault holds, and the line fails as that row gives |
-| P1 | the candidate is a project's `<project>/node_modules/@williacj/rigger`, its `package.json` parses to an object whose `name` is exactly `"@williacj/rigger"`, and no segment of its path is `_npx` | in: does not hold |
-| P2 | as P1, under a global install's `<prefix>/lib/node_modules/@williacj/rigger` | in: does not hold |
-| P3 | as P1, under pnpm's `node_modules/.pnpm/<entry>/node_modules/@williacj/rigger` | in: does not hold |
-| P4 | the program is a symbolic link, such as `<prefix>/bin/rigger`, whose real path has a candidate as P1 to P3 give | in: does not hold |
-| P5 | the program lies in a one-off run cache other than npm's, such as `pnpm dlx`, `yarn dlx` or `bunx`, and its candidate is as P1 or P3 give | in: does not hold. Whether such a cache should fail the line is out of scope: the row decides by the candidate's path and `package.json` alone, and names `_npx` as the only one-off run cache |
-| P6 | the program lies in a git checkout cloned to a directory whose last three path segments are `node_modules`, `@williacj` and `rigger`, whose `package.json` is as P1 gives | in: does not hold, because its layout is P1's |
-| X1 | a segment of the candidate's path is `_npx`, and its `package.json` parses to a value other than `null` | in: holds |
-| X2 | the candidate's `package.json` parses to an object whose `name` is a string other than exactly `"@williacj/rigger"`, one differing only in case included | in: holds |
-| X6 | the candidate's `package.json` parses to an object with no `name`, or with a `name` that is not a string | in: holds |
-| X7 | the candidate's `package.json` parses to an array, a string, a number or a boolean | in: holds |
-| X3 | the program lies in a git checkout, and there is no candidate | in: holds |
-| X8 | the program is a symbolic link that `npm link` or `npm install <folder>` left, such as `<prefix>/bin/rigger`, whose real path leads into a checkout with no candidate | in: holds, as X3 |
-| X4 | the program is a launcher or interpreter with no candidate, such as `/usr/bin/env` in `ExecStart=/usr/bin/env rigger run`, or `node` | in: holds |
-| X5 | two directories above the program's real path have `node_modules`, `@williacj` and `rigger` as their last three path segments, and the nearer one is as X1, X2, X6 or X7 give, its `package.json` parsing to a value other than `null` | in: holds |
-| T1 | as X1 or X3, with the target inside the program's tree and not containing the program | in: holds; `R-SCHED-97` names no fault |
-| T2 | as X1 or X3, with the target neither inside the program's tree nor containing the program | in: holds; `R-SCHED-97` names no fault |
-| C1 | any case above whose outcome is "holds", with the program inside the target | in: holds. `R-SCHED-97`'s fault holds too, and the line names each of the two faults once |
-
-Each pair of cases whose arrangements can describe one host either gives one outcome or has a stated precedence:
-
-| Pair | Overlap | Decides |
-|---|---|---|
-| U0, U1, U2 or U3, with any P, X, T or C case | the program or its real path is unreadable, or the candidate's `package.json` is unreadable, unparsable or `null` | the U case, under "Precedence" |
-| U0 with U1, U2 or U3; U1 with U2 or U3; U2 with U3 | none: each needs a step the other lacks, or a different `package.json` | — |
-| P1 with P2 to P6 | each of P2 to P6 is an instance of P1 | agree: does not hold |
-| X5 with X1, X2, X6 or X7 | X5 is an instance of the case its nearer candidate meets | agree: holds |
-| X1 with X2, X6 or X7 | an `_npx` candidate whose `package.json` also fails on its `name` | agree: holds |
-| X3 with X4 or X8 | a launcher, or a linked program, whose real path lies in a checkout with no candidate | agree: holds |
-| X1 or X3 with T1 or T2 | each of T1 and T2 is an instance of X1 or X3 that places the target | agree: holds |
-| any case giving "holds" with C1 | C1 is an instance of that case with the program inside the target | agree: `R-SCHED-122`'s fault holds, and C1 adds `R-SCHED-97`'s |
-| T1 with T2, and either with C1 | none: T1 needs the target inside the program's tree and T2 excludes it, and both exclude a target containing the program, which C1 requires | — |
-| any P case with any X case | none: every P case has a candidate meeting P1, and every X case has none or one failing it | — |
+Row 7 gives a one-off run cache other than npm's no fault, because the rows decide by the candidate's path and `package.json` alone. `_npx` is the only cache segment they name, and whether other caches should fail the line is out of scope here. A git checkout under an `_npx` path meets row 5 and fails, because an `_npx` path is temporary whatever it holds.
 
 ## R-WORK — isolation and exclusivity
 
