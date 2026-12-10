@@ -55,3 +55,74 @@ npm run mutation:receipt -- --source test/process-fixtures.mjs --count 1 \
   --test test/fixture-lifetime.test.mjs --test-name-pattern 'process-state wait fails at its bound'
 
 ```
+
+## Additional diagnostic receipts
+
+On December 9, 2026, `npm run mutation:receipt` ran the seven cases below at
+`9d0e0f033dea6da1cc78949a44fceea882473e11`. Each reported one named test in
+each run, with native suite exits 0, 1 and 0 for control, mutant and restoration.
+The receipt verified one anchor, exact readback, a source diff, the intended assertion
+failure, byte-exact source restoration and clean source status in the proof worktree.
+
+| Diagnostic | Observed effect and mutant assertion |
+| --- | --- |
+| Default gh | The scratch ambient gh displaced the suite refuser. The default path assertion failed. |
+| Explicit gh | The suite refuser displaced the selected fake gh. The override path assertion failed. |
+| Loopback offline | The nominally offline child made a GET to the loopback package route and received E404, verified in the child diagnostic. The uncached refusal assertion failed. |
+| Readiness completion | The marker became ready and the successful wait left its bound armed. The timer cancellation assertion failed. |
+| Controlled state match | The wait settled on the controlled nonmatching state. The premature settlement assertion failed. |
+| Native state match | The first read was a live, unstopped state. The wait returned that state and failed the stopped-state assertion. |
+| Native cancellation | The delegated test reported `testAborted` and one cancellation. Its recorded live PID passed the native premises, but the teardown report still held a null close. The close assertion failed. The outer scratch owner remained active. |
+
+```sh
+# default-gh
+npm run mutation:receipt -- --source test/process-fixtures.mjs --count 1 \
+  --anchor 'PATH: `${selected}${delimiter}${env.PATH ?? '"'"''"'"'}`,' \
+  --replacement 'PATH: gh === undefined ? `${env.PATH ?? '"'"''"'"'}${delimiter}${selected}` : `${selected}${delimiter}${env.PATH ?? '"'"''"'"'}`,' \
+  --test test/process-fixtures.test.mjs --test-name-pattern '^the shared startup with no override'
+
+# explicit-gh
+npm run mutation:receipt -- --source test/process-fixtures.mjs --count 1 \
+  --anchor 'const selected = gh === undefined ? process.env.RIGGER_REFUSING_GH_DIR : dirname(gh.gh);' \
+  --replacement 'const selected = process.env.RIGGER_REFUSING_GH_DIR;' \
+  --test test/process-fixtures.test.mjs --test-name-pattern '^the shared startup with an explicit fake gh'
+
+# loopback
+npm run mutation:receipt -- --source test/process-fixtures.mjs --count 1 \
+  --anchor '  const child = spawn(command, args, { ...options, env: offlineEnvironment(t, { gh, env }) });' \
+  --replacement '  const childEnv = offlineEnvironment(t, { gh, env });
+  if (command === '"'"'npm'"'"' && args[0] === '"'"'view'"'"' && args[1] === '"'"'rigger-uncached-probe'"'"'
+    && args[2] === '"'"'--registry'"'"' && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(args[3])
+    && args.length === 4) childEnv.NPM_CONFIG_OFFLINE = '"'"'false'"'"';
+  const child = spawn(command, args, { ...options, env: childEnv });' \
+  --test test/process-fixtures.test.mjs --test-name-pattern '^npm through the default startup refuses an uncached registry operation'
+
+# readiness-completion
+npm run mutation:receipt -- --source test/process-fixtures.mjs --count 1 \
+  --anchor '    return answer;
+  } finally {
+    clock.cancel(timer);' \
+  --replacement '    return answer;
+  } finally {
+    if (!answer) clock.cancel(timer);' \
+  --test test/fixture-lifetime.test.mjs --test-name-pattern '^readiness waits for its named fixture marker'
+
+# controlled-state-match
+npm run mutation:receipt -- --source test/process-fixtures.mjs --count 1 \
+  --anchor 'return matches(state) && state;' \
+  --replacement 'return state;' \
+  --test test/fixture-lifetime.test.mjs --test-name-pattern '^a process-state wait completes only after'
+
+# native-state-match
+npm run mutation:receipt -- --source test/process-fixtures.mjs --count 1 \
+  --anchor 'return matches(state) && state;' \
+  --replacement 'return state;' \
+  --test test/process-fixtures.test.mjs --test-name-pattern '^a process-state wait observes a running child'
+
+# native-cancellation
+npm run mutation:receipt -- --source test/process-fixtures.mjs --count 1 \
+  --anchor '      await stopped;' \
+  --replacement '      if (name === '"'"'cancelled tail'"'"' && t.signal.aborted) return;
+      await stopped;' \
+  --test test/process-fixtures.test.mjs --test-name-pattern '^a delegated test cancelled with a live process'
+```
