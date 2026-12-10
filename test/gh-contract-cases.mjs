@@ -427,6 +427,21 @@ export const GH_CASES = [
       (timelineItems) => onRepository({ issue: obj({ timelineItems }) }), (held) => held.repository.issue.timelineItems, TIMELINE_NODE),
   },
   {
+    // GitHub answers every kind of issue event; the read takes the label changes, so the case ties their form.
+    name: 'an issue\'s label changes, read from its events over REST',
+    run: async (ask, target) => {
+      const change = rest({ event: either(exactly('labeled'), exactly('unlabeled')), actor: either(nul, rest({ login: str })), created_at: str, label: rest({ name: str }) });
+      const events = printed(await ask(restGet(target, `issues/${FACTS.issue.number}/events?per_page=100&page=1`)), list(either(change, rest({ event: str }))));
+      assert.ok(events.some((event) => event.event === 'labeled' && event.label?.name === FACTS.label), `issue #${FACTS.issue.number}'s events hold no addition of ${FACTS.label}`);
+    },
+  },
+  {
+    name: 'a branch\'s head',
+    run: async (ask, target) => {
+      data(await ask(graphql(repositoryQuery(target, `ref(qualifiedName: ${quoted('refs/heads/main')}) { target { oid } }`))), onRepository({ ref: obj({ target: obj({ oid: sha }) }) }));
+    },
+  },
+  {
     name: 'the open issues carrying a label, a page and the page after it',
     run: (ask, target) => paged(ask, (args) => repositoryQuery(target, `issues(states: [OPEN], labels: [${quoted(FACTS.label)}], ${args}) { pageInfo { hasNextPage endCursor } nodes { number } }`),
       (issues) => onRepository({ issues }), (held) => held.repository.issues, obj({ number: num })),

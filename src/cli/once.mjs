@@ -292,7 +292,11 @@ async function claiming(verb, limit, opened, {
       panel.withheld.set(role, `was not dispatched, because ${which} could not be made: ${outcome.reason?.message}`);
     }
   };
-  const facts = (cards, options) => factsCall({ config, reads: cards.length === 1 ? cardReads(cards[0].number) : reads, decide })(cards, options);
+  // L2 reads the owner's answers through the same reads, against the event record, which is read here and handed it unread.
+  const facts = (cards, options) => {
+    const handed = cards.length === 1 ? cardReads(cards[0].number) : reads;
+    return factsCall({ config, reads: handed, decide, answers: { reads: handed, record: readRecord, sink } })(cards, options);
+  };
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });
   // L3's read of the event record, handed down as the sink is: its events in order, none where no

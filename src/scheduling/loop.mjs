@@ -17,7 +17,7 @@ import { stepDispatch } from '../execution/step.mjs';
 import { EVENT_REFUSED, NOT_STARTED, whenElapsed } from '../substrate/process.mjs';
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { actionIdentity, makerAction } from '../workflow/next-action.mjs';
-import { dispatchedEscalation } from '../workflow/escalation.mjs';
+import { dispatchedEscalation, recordAnswers } from '../workflow/escalation.mjs';
 import { causeOf } from '../workflow/status-issue.mjs';
 import { admission, admissionPath, admissions } from './admission.mjs';
 import { lane } from './lane.mjs';
@@ -851,7 +851,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * or, where L1 could not make it, L2's answer for that attempt, handed the failure unread.
    */
   const made = async (card, number, continuing, firstFailure) => {
-    const [outcome] = await Promise.allSettled([new Promise((resolve) => resolve(workspace(card.number, continuing?.head)))]);
+    const [outcome] = await Promise.allSettled([new Promise((resolve) => resolve(workspace(card.number, continuing?.head ?? card.from)))]);
     if (outcome.status === 'fulfilled') return { path: outcome.value.path, branch: outcome.value.branch, scratch: outcome.value.scratch, repository: outcome.value.repository };
     return { answer: answerFrom(decide, card, [], { attempt: number, firstFailure, workspace: outcome, continuing }) };
   };
@@ -888,6 +888,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * `placed` takes each column an L2 column change answered, as `work` says.
    */
   const attempt = async (card, next, kept, remember, placed, scope) => {
+    // An answered card's maker continues from the head of its line of work L2 names (`R-WORK-66`).
+    if (next.from !== undefined) card = { ...card, from: next.from };
     const continuing = next.action === 'continue' ? next : undefined;
     const failures = [];
     const askAttempt = (outcomes, options) => answerFrom(decide, card, outcomes, { ...options, firstFailure: failures[0], continuing });
@@ -940,10 +942,19 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         throw new Error(`card #${card.number}'s attempt stopped, as L2 answered: ${JSON.stringify(answer)}`);
       }
       let dispatch;
+      // L2 records the answers a maker is given under its dispatch id before L3 dispatches it.
+      const makerId = `d-${randomUUID()}`;
+      if (answer.maker.answers !== undefined) {
+        try {
+          recordAnswers(sink, card.number, answer.maker.answers, makerId);
+        } catch (refusal) {
+          throw refusedStart(`card #${card.number}'s maker was not started, because the event sink refused to record the answers it is given`, refusal);
+        }
+      }
       const outcome = await dispatchRole(card, answer.maker, { cwd: path, directory: path, reach: [], scratch, repository, maker: true }, { attempt: number }, (given, id) => {
         dispatch = id;
         return dispatchedEscalation(given, id);
-      });
+      }, makerId);
       if (scope !== undefined && (outcome.status === 'fulfilled' || outcome.reason?.result !== undefined)) {
         scope.memory.actions.add(`${card.number}:${actionIdentity(next)}`);
       }

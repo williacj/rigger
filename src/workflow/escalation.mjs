@@ -1,8 +1,9 @@
 // ABOUTME: The maker escalation note's syntax, its selection from issue comments, the escalation
-// answer L2 gives for the selected note, and L2's one function answering each escalation's
-// destination, the routing post and the escalation role's instruction.
+// answer L2 gives for the selected note, L2's one function answering each escalation's
+// destination, the routing post and the escalation role's instruction, and the owner's answers
+// read from a card's issue timeline with the facts L2 orders rulings and makers by.
 
-import { CATEGORIES, OWNER, judgeRole } from '../config/validate.mjs';
+import { CATEGORIES, FIXED_LABELS, OWNER, judgeRole, sameLabel } from '../config/validate.mjs';
 
 import { acceptanceItems } from './form-check.mjs';
 import { evidenceDigest, WRITERS } from './marker.mjs';
@@ -107,4 +108,126 @@ export function escalationRoleInstruction(card, next) {
   ].join('\n');
   const evidence = '';
   return { instruction, evidence, digest: evidenceDigest(evidence), facts };
+}
+
+/** The first line of Rigger's escalation comment, as `escalationComment` in `transitions.mjs` writes it, naming the category. */
+const ESCALATION_OPENING = /^Rigger escalates card #\d+ to the owner \(([a-z-]+)\)\.$/;
+
+/** The lines Rigger's escalation comment holds below the reason, naming the work. */
+const WORK_LINE = /^(?:Acceptance item|Pull request|Head|Line of work|Workspace): /;
+
+/** The category and reason of Rigger's escalation comment `body`, as `escalationComment` writes it, or null where it is none. */
+export function parseEscalationComment(body) {
+  const [first, ...rest] = String(body).replace(/\r\n/g, '\n').split('\n');
+  const opened = ESCALATION_OPENING.exec(first);
+  if (opened === null || !CATEGORIES.includes(opened[1])) return null;
+  const paragraphs = rest.join('\n').trim().split('\n\n');
+  if (paragraphs.length > 1 && paragraphs.at(-1).split('\n').every((line) => WORK_LINE.test(line))) paragraphs.pop();
+  return { category: opened[1], reason: paragraphs.join('\n\n') };
+}
+
+/** Whether a timeline comment is Rigger's own for an escalation: its escalation comment, a maker's note or its routing comment. */
+const escalationWriting = (body) => parseEscalationComment(body) !== null || parseEscalationNote(body, Number.MAX_SAFE_INTEGER) !== null
+  || String(body).split(/\r?\n/)[0] === ROUTING_LINE;
+
+/**
+ * The escalations of a card the owner has answered, oldest first, read from `timeline`, its issue's
+ * timeline as the read side answers it, in the forge's order (`R-ESCALATE-11`, `R-ESCALATE-30`). Each
+ * removal of the escalation label answers the escalation its addition opened, and is named by its
+ * `ordinal` among the label's removals, so two removals the forge gives the same time stay apart.
+ * Each is `{ ordinal, category, reason, comments }`: the category and reason of Rigger's escalation
+ * comment written before the label's addition, by an account with write access, none where a person
+ * added the label with no escalation Rigger raised; and each comment's current body written from the
+ * addition to the removal by an account with write access, oldest first, but for an escalation note
+ * or a comment Rigger posts for an escalation or a routing.
+ */
+export function answeredEscalations(timeline) {
+  const answered = [];
+  let removals = 0;
+  let raised = null;
+  let open = null;
+  for (const entry of timeline) {
+    if (entry.kind === 'comment') {
+      if (!WRITERS.includes(entry.permission)) continue;
+      if (open === null) raised = parseEscalationComment(entry.body) ?? raised;
+      else if (!escalationWriting(entry.body)) open.comments.push(entry.body);
+    } else if (['labeled', 'unlabeled'].includes(entry.kind) && sameLabel(entry.label, FIXED_LABELS.escalated)) {
+      if (entry.kind === 'labeled' && open === null) {
+        open = { ...(raised ?? {}), comments: [] };
+        raised = null;
+      } else if (entry.kind === 'unlabeled') {
+        removals += 1;
+        if (open !== null) answered.push({ ordinal: removals, ...open });
+        open = null;
+      }
+    }
+  }
+  return answered;
+}
+
+/** Whether `changes`, an issue's label changes as the read side answers them, ever added or removed the escalation label. */
+export const everLabelled = (changes) => changes.some(({ label }) => sameLabel(label, FIXED_LABELS.escalated));
+
+/**
+ * What L2 reads from `events`, the event record in its order, of card `number`'s answered
+ * `escalations` (`ARCHITECTURE.md`, "An answered escalation"): each escalation, the latest answer's
+ * `ordinal`, `answerAt`, the line of the first `escalation.answers` naming it, or the record's end
+ * where none yet does, `exitAt`, the line of the first `dispatch.end` carrying an exit code of a
+ * maker whose `escalation.answers` named it, none where no maker has exited since it, and `starts`,
+ * each of the card's dispatch ids by the line of its `dispatch.start`. `named` holds each ordinal an
+ * `escalation.answers` already names. `binds` is whether no maker has exited since the latest answer
+ * (`R-WORK-64`).
+ */
+export function answerFacts(escalations, events, number) {
+  const ordinal = escalations.at(-1).ordinal;
+  let answerAt = events.length;
+  let exitAt;
+  const named = new Set();
+  const makers = new Set();
+  const starts = {};
+  for (const [at, event] of events.entries()) {
+    if (event.card !== number) continue;
+    if (event.layer === 'L2' && event.event === 'escalation.answers' && Array.isArray(event.answers)) {
+      for (const each of event.answers) named.add(each);
+      if (event.answers.includes(ordinal)) {
+        answerAt = Math.min(answerAt, at);
+        if (typeof event.dispatch === 'string') makers.add(event.dispatch);
+      }
+    }
+    if (event.layer === 'L1' && event.event === 'dispatch.start' && !Object.hasOwn(starts, event.dispatch)) starts[event.dispatch] = at;
+    if (event.layer === 'L1' && event.event === 'dispatch.end' && exitAt === undefined && makers.has(event.dispatch) && Number.isInteger(event.exit)) exitAt = at;
+  }
+  return { escalations, ordinal, answerAt, ...(exitAt === undefined ? {} : { exitAt }), starts, named: [...named], binds: exitAt === undefined };
+}
+
+/** Whether a ruling under `dispatch`, a marker's dispatch id, comes after the latest answer `answered` holds: its start follows the answer's first record. */
+export const ruledAfterAnswer = (answered, dispatch) => Object.hasOwn(answered.starts, dispatch ?? '') && answered.starts[dispatch] > answered.answerAt;
+
+/** Whether a ruling under `dispatch` counts toward `R-LOOP-9` once the owner answered (`R-LOOP-30`): its start follows a maker's exit since the answer. */
+export const ruledAfterExit = (answered, dispatch) => answered.exitAt !== undefined && Object.hasOwn(answered.starts, dispatch ?? '') && answered.starts[dispatch] > answered.exitAt;
+
+/** The lines of a maker's instruction giving it each escalation the owner answered, oldest first (`R-ESCALATE-31`). */
+export function answersInstruction(escalations) {
+  return [
+    'The owner has answered escalations of this card. Each follows, oldest first, with what the owner answered; act on every answer.',
+    ...escalations.flatMap(({ ordinal, category, reason, comments }) => [
+      category === undefined
+        ? `Escalation ${ordinal}: the escalation label was added by hand, with no escalation Rigger raised, so it has no category or reason.`
+        : `Escalation ${ordinal} (${category}): ${reason}`,
+      ...(comments.length === 0 ? ['The owner answered by removing the label alone.'] : comments.flatMap((body, at) => [`The owner's answer, comment ${at + 1}:`, body])),
+    ]),
+  ];
+}
+
+/**
+ * Records L2's `escalation.answers` under card `number` through `sink`, naming `answers`, the
+ * ordinals it carries, and `dispatch`, the maker's dispatch id, or null for an answer L2 first read.
+ * A sink that refuses it has L2 answer no action, naming the card and the refusal.
+ */
+export function recordAnswers(sink, number, answers, dispatch = null) {
+  try {
+    sink.emitter({ layer: 'L2', card: number, dispatch }).emit('escalation.answers', { answers });
+  } catch (refusal) {
+    throw Object.assign(new Error(`card #${number}'s answered escalations were read, and the event sink refused to record them, so L2 answers no action: ${refusal.message}`, { cause: refusal }), { halt: true });
+  }
 }

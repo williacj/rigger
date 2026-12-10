@@ -14,6 +14,7 @@ import { acceptanceDigest, evidenceDigest, markerInstruction, readMarkers, WRITE
 import { failed, kindOf, panelOf, selectedSteps, stepAnswer, tierOf } from './next-action.mjs';
 import { failedAttempt, recordingHalt } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
+import { ruledAfterAnswer, ruledAfterExit } from './escalation.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 
 /** L2 fills the minted id before preparing the prompt the provider's adapter will receive. */
@@ -450,6 +451,10 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const read = card.forge.stage === 'owner' ? [...agents, OWNER] : agents;
   for (const role of read.filter((each) => governing.has(each))) markerRead(options.sink, card, pull, round, role, governing.get(role));
   const states = agents.map((role) => stateOf(governing.get(role), required.get(role)));
+  // A fault that must not merge ruled before the owner's answer is answered as needing revision (`R-ESCALATE-34`).
+  if (card.answered !== undefined) agents.forEach((role, at) => {
+    if (states[at] === 'critical' && !ruledAfterAnswer(card.answered, governing.get(role).marker.dispatch)) states[at] = 'revision';
+  });
   if (card.forge.stage === 'coding') return codingAnswer(card, pull, states, agents.map((role) => governing.get(role)), items);
   if (states.includes('critical')) return {
     action: 'escalate', category: 'critical', raiser: 'loop', pull: pull.number, head: pull.head,
@@ -464,7 +469,7 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const insufficient = agents.find((role, at) => states[at] === 'insufficient');
   if (insufficient !== undefined) return returned(card, pull, comments, governing.get(insufficient).marker);
   const revising = agents.filter((role, at) => states[at] === 'revision');
-  const spent = revising.length > 0 ? roundsOf(comments, round, required) : 0;
+  const spent = revising.length > 0 ? roundsOf(comments, round, required, card.answered) : 0;
   const bound = declared.rounds ?? ROUNDS;
   if (revising.length > 0 && spent >= bound) return {
     action: 'escalate', category: 'ambiguous', raiser: 'loop', pull: pull.number, head: pull.head,
@@ -584,11 +589,16 @@ function readableAtAnyCount(comment, round) {
  * head the pull request no longer holds included (the architect's r2 ruling 7 on #642). A marker
  * from an earlier acceptance ruled on that acceptance's items, however many it held, so each is
  * read as `readableAtAnyCount` reads it: a marker valid against its own acceptance spends its round
- * after an item is added or removed, and whatever prose its comment holds.
+ * after an item is added or removed, and whatever prose its comment holds. Once the owner has
+ * answered an escalation, as `answered` holds it, a pair counts only where every marker in it was
+ * ruled after a maker exited since that answer (`R-LOOP-30`).
  */
-function roundsOf(comments, round, required) {
+function roundsOf(comments, round, required, answered) {
   const pairs = comments.filter((comment) => !comment.edited).flatMap((comment) => readableAtAnyCount(comment, round));
-  return new Set(pairs.filter((marker) => required.has(marker.role) && marker.provider === required.get(marker.role)).map((marker) => `${marker.head} ${marker.digest}`)).size;
+  const ruled = pairs.filter((marker) => required.has(marker.role) && marker.provider === required.get(marker.role));
+  const pair = (marker) => `${marker.head} ${marker.digest}`;
+  const unspent = new Set(answered === undefined ? [] : ruled.filter((marker) => !ruledAfterExit(answered, marker.dispatch)).map(pair));
+  return new Set(ruled.map(pair).filter((key) => !unspent.has(key))).size;
 }
 
 /**
