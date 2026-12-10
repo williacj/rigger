@@ -18,6 +18,7 @@ import { createFakeRepository } from './fake-repository.mjs';
 import { refusingWrites } from './notice-forge.mjs';
 import { COLUMNS, PASSING, boardOf, handleOn, makingJudgeDirectories, makingWorkspaces, waitFor } from './loop-world.mjs';
 import { sweep } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -62,11 +63,11 @@ export function judgeWorld({
 } = {}) {
   after(async () => {
     sweep(agent.dir);
-    // No real-clock bound: a dispatch a slow host keeps in flight is waited out, and one that
-    // never ends is the test's own bound to report (PV-U31). A start the sink refused started no
-    // run and gets no end, so only accepted starts count, as `world()`'s `inFlight` counts them.
+    // A dispatch a slow host keeps in flight is waited out up to the backstop (PV-U31, PV-K26). A
+    // start the sink refused started no run and gets no end, so only accepted starts count, as
+    // `world()`'s `inFlight` counts them.
     await waitFor(() => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length
-      <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length, Infinity);
+      <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length, BACKSTOP);
   });
   const log = [];
   const decisions = [];

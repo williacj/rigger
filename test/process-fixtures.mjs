@@ -308,15 +308,15 @@ export function firstChildIn(directory) {
 }
 
 /**
- * How long `gone` looks with no `within` of its own: 406,000 ms, the deterministic tier's per-test
- * bound, `suite_test_bound` in `test/suite.sh`. Every caller of `gone` is a host-tier file, where no
- * per-test bound runs, so this backstop is what still brings a surviving process to a verdict
- * (PV-K26 item 3).
+ * The backstop: how long a shared harness wait whose caller sets no bound of its own looks before
+ * it gives up, 406,000 ms, the deterministic tier's per-test bound (`suite_test_bound` in
+ * `test/suite.sh`). PV-K26 item 3 keeps it in either tier: no test may fail because a host is slow,
+ * and a wait that would never end still reaches a verdict.
  */
-export const GONE_BACKSTOP = 406_000;
+export const BACKSTOP = 406_000;
 
 /** Whether `pid` has gone within `within` ms, looked at once per turn of the event loop. */
-export async function gone(pid, within = GONE_BACKSTOP) {
+export async function gone(pid, within = BACKSTOP) {
   // With no `within` it looks until `pid` has gone or the backstop has passed (PV-U31, PV-K26).
   const deadline = Date.now() + within;
   while (alive(pid) && Date.now() < deadline) await new Promise((resolve) => setImmediate(resolve));

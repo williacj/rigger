@@ -1,57 +1,78 @@
-<!-- ABOUTME: Records how card 1654 took the shared test harness's own waits off the real clock under PV-U31, which line at the head replaced each site, and what its two added tests cover. -->
-# Shared harness waits no longer give up on the real clock
+<!-- ABOUTME: Records how card 1654 put the shared test harness's own waits on one backstop under PV-U31 and PV-K26, which line at the head replaced each site, and what its added tests cover. -->
+# Shared harness waits give up only at the backstop
 
 Under PV-U31, #1654 changed five waits that the shared harness modules make inside their own
 functions. No test file chooses their bound, so the conversion cards A1 to A4 could not change
 them.
 
-H1 to H4 now pass `Infinity` as their bound, so none of them gives up while its condition is
-still false. A wait that never ends is left for the test's own bound to report (#1615). `waitFor`
-compares the elapsed time against its bound, and no elapsed time reaches `Infinity`. So `waitFor`,
-`positive`, `settling` and `turnWait` keep every existing line. `drive` and `stoppedRun` pass
-`Infinity` only when their caller passes no `now`. A caller that passes `now` still gets
-`waitFor`'s default 5 000 ms on that clock, which the two tests in `test/loop-world.test.mjs` that
-prove those waits expire depend on.
+On its default path each of the five now waits up to the backstop, `BACKSTOP` in
+`test/process-fixtures.mjs`: 406 000 ms, the value of `suite_test_bound` in `test/suite.sh`. The
+backstop rests on PV-K26 item 3, in either tier. A wait a slow host stretches still ends once its
+condition holds. A wait whose condition never holds still reaches a verdict at the backstop,
+instead of hanging a host-tier test that has no per-test bound. A bound the caller passes is
+kept:
+- `drive` and `stoppedRun` pass the backstop only when their caller passes no `now`. A caller
+  passing `now` still gets `waitFor`'s 5 000 ms on that clock, which the two supplied-clock tests
+  in `test/loop-world.test.mjs` prove.
+- A `gone` call that passes `within` keeps that bound.
+
+`waitFor`, `positive`, `settling` and `turnWait` keep every existing line.
+
+Round 1 used `Infinity` for H1 to H5. Round 2 gave `gone` the backstop, because its callers are
+host-tier, where no per-test bound runs. Under PV-K43, round 3 gave the same backstop to H1 to H4,
+for the same reason: an unbounded teardown could hang a host test with no verdict.
 
 H2 also stopped counting an L1 `dispatch.start` that `judgeWorld()`'s sink refused. Such a start
-runs nothing and never gets a `dispatch.end`. With an unbounded wait, counting it held the
-teardown open for good. The sink now marks each attempt it accepts, and H2 counts only accepted
-starts, as `world()`'s `inFlight` already did.
-
-H5, `gone`, keeps a finite default rather than `Infinity`. Every file that calls it is host-tier,
-where no per-test bound runs, so an unbounded `gone` would hang a host test whose process
-survived instead of failing it. Its default is now `GONE_BACKSTOP`, 406 000 ms, the value of
-`suite_test_bound` in `test/suite.sh`, under PV-K26 item 3. A call that passes `within` keeps its
-bound.
+runs nothing and never gets a `dispatch.end`, so counting it held the teardown open until the
+bound. The sink now marks each attempt it accepts, and H2 counts only accepted starts, as
+`world()`'s `inFlight` already did.
 
 | Site | At the merge base `59590888` | At the head |
 |---|---|---|
-| H1 | `test/loop-world.mjs:351` | `test/loop-world.mjs:353`, `await waitFor(() => inFlight() === 0, Infinity);` |
-| H2 | `test/judge-world.mjs:65` to `:66` | `test/judge-world.mjs:68` to `:69`, counting only starts with `each.accepted`, bound `Infinity`; `:98` marks an accepted attempt |
-| H3 | `test/loop-world.mjs:697` | `test/loop-world.mjs:700`, `settling`'s bound is `now === undefined ? Infinity : undefined` |
-| H4 | `test/loop-world.mjs:717` | `test/loop-world.mjs:721`, `positive`'s bound is `now === undefined ? Infinity : undefined` |
-| H5 | `test/process-fixtures.mjs:311` to `:313` | `test/process-fixtures.mjs:319`, `within = GONE_BACKSTOP` (`:316`); the merge base's `:312` to `:313` stand unchanged at `:321` to `:322` |
+| H1 | `test/loop-world.mjs:351` | `test/loop-world.mjs:428`, `await waitFor(() => inFlight() === 0, BACKSTOP);` |
+| H2 | `test/judge-world.mjs:65` to `:66` | `test/judge-world.mjs:69` to `:70`, counting only starts with `each.accepted`, bound `BACKSTOP`; `:99` marks an accepted attempt |
+| H3 | `test/loop-world.mjs:697` | `test/loop-world.mjs:775`, `settling`'s bound is `now === undefined ? BACKSTOP : undefined` |
+| H4 | `test/loop-world.mjs:717` | `test/loop-world.mjs:796`, `positive`'s bound is `now === undefined ? BACKSTOP : undefined` |
+| H5 | `test/process-fixtures.mjs:311` to `:313` | `test/process-fixtures.mjs:319`, `within = BACKSTOP` (`:316`); the merge base's `:312` to `:313` stand unchanged at `:321` to `:322` |
 
 The line numbers come from `grep -n` on the three files at the head, and from
 `git show 59590888:<file>` for the merge base.
 
 ## The tests this card adds
 
-Both are harness diagnostics. They prove how the test harness waits, and no product behaviour.
-`docs/spec/requirements.md` states what must be true of Rigger, and none of its requirements
-describes a test fixture's teardown or its process-liveness helper. So neither test carries a
-`// proves` declaration.
+All seven are harness diagnostics. They prove how the test harness waits, and no product
+behaviour. `docs/spec/requirements.md` states what must be true of Rigger, and none of its
+requirements describes a test fixture's teardown, its drive and stop helpers, or its
+process-liveness helper. So none of the seven carries a `// proves` declaration.
 
-- `test/judge-dispatch.test.mjs`, "judgeWorld's teardown settles when the only L1 dispatch.start
-  with no L1 dispatch.end is one its refuse refused". It covers H2's count. L1's own `dispatch`,
-  handed the world's sink, has its start refused, which leaves one refused start and no end. The
-  test asserts that the world's `after` hook settles within a fixed count of event-loop turns
-  once its body ends. It catches a teardown that counts a refused start as in flight, which waits
-  forever. It calls `dispatch` directly rather than running a pull. Run through a pull, the test
-  reached code under `src/` that armed real timers, and `D30` rule 6 bars an added test in a
-  conversion-list file from arming any. Preflight's added-timer step at `ad780b63` reported two.
-- `test/gone-backstop.test.mjs`, "gone, given no within for a process that stays alive, …". It
-  covers `gone`'s backstop. On a clock the test holds, for a pid whose signal 0 the test answers
-  as alive, `gone` is still looking 1 ms before the backstop and answers `false` at it. The test
-  reads the backstop from `test/suite.sh`. It catches a default that gives up early, as the merge
-  base's 10 000 ms did, and one that never gives up, as `Infinity` did.
+Each stepped-clock test mocks `performance.now`, or `Date.now` for `gone`, with `steppedClock` in
+`test/loop-world.mjs`. A test moves the clock only after the wait has read it twice more, which
+`lookedAgain` waits for. So no test counts event-loop turns, and none arms a real timer. Every test
+that yields uses `oneTurn`, which `test/loop-world.mjs` defines once and exports.
+
+- **H1:** `test/loop-world.test.mjs`, "world's teardown, over an accepted L1 dispatch.start with
+  no end, …". **H2:** `test/judge-dispatch.test.mjs`, "judgeWorld's teardown, over an accepted
+  L1 dispatch.start with no end, …". Both use `teardownOverHeldStart`. It builds the world in a
+  subtest and records an L1 start that gets no end through the world's sink. It asserts that the
+  world's `after` hook is still waiting 405 999 ms on and has given up 406 000 ms on, with no
+  end tried. The subtest is `todo`, because the hook's expected failure at the backstop would
+  otherwise fail the run. A failed setup rejects with its failure, and a hook still waiting is
+  ended. The test catches a teardown that gives up before the backstop, or never.
+- **H3:** `test/loop-world.test.mjs`, "drive's wait, given no clock, …". **H4:** "stoppedRun's
+  wait, given no clock, …". On a run whose claims never reach a stand-in, each wait is still
+  pending at 405 999 ms and rejects at 406 000 ms, naming its condition and `406000 ms`. Each
+  catches a default-path bound that is not the backstop. A failure before the wait begins is
+  reported with its message.
+- **The refused-start test:** `test/judge-dispatch.test.mjs`, "judgeWorld's teardown settles when
+  the only L1 dispatch.start with no L1 dispatch.end is one its refuse refused". It covers H2's
+  count. L1's own `dispatch`, handed the world's sink, has its start refused, which leaves one
+  refused start and no end. The test awaits its subtest, which settles only once the world's
+  `after` hook has. It catches a teardown that counts a refused start as in flight. It calls
+  `dispatch` directly rather than running a pull. Run through a pull, the test reached code under
+  `src/` that armed real timers, and `D30` rule 6 bars an added test in a conversion-list file
+  from arming any. Preflight's added-timer step at `ad780b63` reported two.
+- **H5:** `test/gone-backstop.test.mjs`, "gone, given no within for a process that stays alive,
+  …". For a pid whose signal 0 the test answers as alive, `gone` is still looking 1 ms before the
+  backstop and answers `false` at it. The test reads the backstop from `test/suite.sh`, whether
+  the value is written bare or quoted. It ends a `gone` still looking by answering that the
+  process has gone, while its mocks still stand.

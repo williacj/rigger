@@ -815,39 +815,30 @@ test('1437 unreadable record: once records the second failure without escalation
 
 import { dispatch } from '../src/execution/run.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
+import { steppedClock, teardownOverHeldStart } from './loop-world.mjs';
 
-/** One turn of the event loop: every step already queued runs before it ends. */
-const oneTurn = () => new Promise((resolve) => setImmediate(resolve));
-
-/**
- * The turns a world's teardown is given to settle once its test's body has ended. A judgment: the
- * hook ends its stand-ins synchronously and then checks its condition once at once, so a teardown
- * whose condition holds settles in a few turns, and one whose condition never holds settles in none.
- */
-const TEARDOWN_TURNS = 100;
+// Harness diagnostics for #1654 on judgeWorld()'s teardown, H2.
 
 test('judgeWorld\'s teardown settles when the only L1 dispatch.start with no L1 dispatch.end is one its refuse refused', async (t) => {
-  let built;
-  let bodyEnded = false;
-  let settled = false;
-  const world = t.test('a world whose sink refuses an L1 dispatch.start', async () => {
-    built = judgeWorld({ cards: [cardIn(3, COLUMNS.ready)], refuse: ({ layer, event }) => layer === 'L1' && event === 'dispatch.start' });
+  // The subtest settles only once its after hook, judgeWorld()'s teardown, has settled. A teardown
+  // that counted the refused start would wait on it until the backstop.
+  await t.test('a world whose sink refuses an L1 dispatch.start', async () => {
+    const built = judgeWorld({ cards: [cardIn(3, COLUMNS.ready)], refuse: ({ layer, event }) => layer === 'L1' && event === 'dispatch.start' });
     // L1's own dispatch, handed the world's sink as L3 hands it: the sink refuses its start, so it
     // starts nothing, arms no timer and records no end.
     const failure = await dispatch({ id: 'd-refused', card: 3, directory: built.directory, sink: built.handed.sink, command: 'claude', args: [], timeout: 1_000 }).then(() => undefined, (error) => error);
     assert.equal(failure?.code, EVENT_REFUSED, `L1's dispatch was not refused at its start: ${failure?.message}`);
-    bodyEnded = true;
-  });
-  world.then(() => { settled = true; }, () => { settled = true; });
-  try {
-    await waitFor(() => bodyEnded, Infinity);
     const tried = (event) => built.attempts.filter((each) => each.layer === 'L1' && each.event === event).length;
     assert.deepEqual({ starts: tried('dispatch.start'), ends: tried('dispatch.end'), recorded: recorded(built, 'L1', 'dispatch.start').length }, { starts: 1, ends: 0, recorded: 0 }, 'the world did not leave one refused L1 start and no end, so the test proves nothing');
-    for (let turn = 0; turn < TEARDOWN_TURNS && !settled; turn += 1) await oneTurn();
-    assert.equal(settled, true, `the teardown had not settled ${TEARDOWN_TURNS} turns after the test's body ended, waiting on a start the sink refused`);
-  } finally {
-    // Ends a teardown that still waits on the refused start, so a failing run still ends.
-    built?.attempts.push({ layer: 'L1', event: 'dispatch.end', fields: {} });
-    await world;
-  }
+  });
+});
+
+test('judgeWorld\'s teardown, over an accepted L1 dispatch.start with no end, is still waiting with its clock 405999 ms on and has given up at 406000 ms', async (t) => {
+  const clock = steppedClock(t);
+  const { seen, ends } = await teardownOverHeldStart(t, clock, () => {
+    const built = judgeWorld({ cards: [cardIn(1, COLUMNS.ready)] });
+    return { attempts: built.attempts, emitter: built.handed.sink.emitter };
+  }, [405_999, 406_000]);
+  assert.deepEqual(seen, [false, true], 'whether the teardown had settled with its clock 405999 and 406000 ms on');
+  assert.equal(ends, 0, 'the held dispatch ended, so the teardown did not give up');
 });
