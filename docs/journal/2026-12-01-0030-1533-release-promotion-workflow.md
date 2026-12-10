@@ -626,3 +626,73 @@ its item's outcome:
 
 The judges' counterexamples now survive and each item's real violation is still killed (1533's
 round-16 comment).
+
+## Corrections by card 1616
+
+Card #1616 removed the release-workflow tests' readings of shell and expression text, and fixed
+the two request doubles. Each claim below was made earlier in this entry. J1 to J4 were already
+false when PR #1554 merged; J5 to J8 became false with #1616. Each line says what the claim said
+and what is true at #1616's head.
+
+- **J1.** "The tests" said the runner records each ref the forge's git side served a step
+  (`GIT_TRACE_PACKET`). The runner records no packet trace; round 16 removed it. No test reads the
+  refs a step was served.
+- **J2.** "What the file is read for, and what runs prove" said four tests run "every outcome the
+  workflow has". They run the outcomes `everyOutcome` in `test/release-workflow.test.mjs` lists,
+  and no others. A draft, a release the forge no longer holds, and the other outcomes it does not
+  list are proved only by their own tests.
+- **J3.** "What the trial repository showed" called blob `c34169b7` "the workflow at this card's
+  head". `.github/workflows/release.yml` at #1554's merge and at #1616's head is blob `236fc61f`,
+  whose reading of the config's topic rule differs from `c34169b7`'s. The trial ran `c34169b7`,
+  not the merged file.
+- **J4.** "Round 16" said a request made other than through the stand-in `curl` is folded into the
+  write gate, and that the `node` recorder records the method a request would use. At #1554's
+  merge the recorder recorded `https.get` given `method: "POST"` as `GET`, and the stand-in
+  `curl` recorded nothing for a request it refused on an argument it does not model. At #1616's
+  head:
+  - **The `node` recorder, for the forms #1616's "Call forms" enumerates.** The workflow makes no
+    Node network call; the one form there, `https.get` given one URL string through Node's
+    default agent, is recorded with the method Node gives it, `GET`. The recorder's matrix test
+    shows the same for each form in its table, all through the default agent.
+  - **The `node` recorder, for other forms.** Node builds the request from the call, with
+    `http.Agent.prototype.addRequest` replaced for that call, so an agent that uses the
+    prototype's opens no socket, and the recorder records the method the request then carries. An
+    agent with an `addRequest` of its own is called as Node calls it. A call through such an agent
+    is recorded with the method its request carries once that
+    agent has run, or not recorded where that agent throws. A call Node itself rejects makes no
+    request and is not recorded. The write gate fails a record whose method is not `GET`.
+  - **The stand-in `curl`, for the forms "Call forms" enumerates.** Each row of its table C is
+    recorded with that row's method and route.
+  - **The stand-in `curl`, before the method is known.** Each run is recorded first, with no
+    method and no route. A run it refuses on an argument it does not model, or one that fails
+    before it records the request in full, a body that is not JSON among them, keeps a record with
+    no method, and the write gate fails it as a request whose method is not shown.
+  - **The stand-in `curl`, once the method is known.** A request to a URL outside the forge's API,
+    or to a route it does not model, is recorded with its method and no route, then refused. The
+    write gate fails it unless its method is `GET`; a refused `GET` passes the gate. The method is
+    the one `-X` names, as written, so `-X get` is not a `GET` to the gate.
+- **J5.** The tables under "What the file is read for, and what runs prove" mapped tests to the
+  secrets context and to items 56, 57 and 58. #1616 deleted those tests. No file test reads where
+  the secrets context is reached; the run test that the one step handed the App's private key is
+  the mint step reads each step's env values and its `run:` text once evaluated, for every step
+  the run it makes executes. A reference to the secrets context in a job other than the release
+  job is not run and is proved absent by no test. Items 56, 57 and 58, the program table, start forms and the
+  program trace, are proved by no test.
+- **J6.** The same tables said, for item 59, that every `node` the steps started had the recorder
+  loaded. #1616 deleted that comparison. The module test and the check `startRun` makes after each
+  step prove that no `node` the stand-in started loaded a module other than one of Node's
+  built-ins; a `node` run by its absolute path is not proved to.
+- **J7.** The same tables said, for item 48, that a request made other than through the stand-in
+  `curl` is a `GET`. That holds for a request made through a `node` the recorder is loaded into,
+  through the refused stand-ins `gh` and `wget`, and through a network client the system
+  directories supply run by its name. A network client, or a `node`, run by its absolute path is
+  not detected.
+- **J8.** "The tests" listed, among what the runner records for each step, bash's `xtrace`, each
+  `node` command line and every program git started (`GIT_TRACE`); "How each fact is observed"
+  added the `DEBUG` trap. The runner records none of these. For each step it records what the step
+  was handed (the key, in its env values or its evaluated `run:` text, and the token, in its env
+  values), each request the stand-in `curl` recorded, every ref the step created, moved or
+  deleted on the forge, its output, and what it wrote to its output, env and path files. Across the
+  run it records each program run by name from the system directories, with its arguments; each
+  call of the refused `gh` and `wget`; and what each `node` the stand-in started loaded, and
+  each request, connection, process and evaluation of text it refused, as its recorder reports.

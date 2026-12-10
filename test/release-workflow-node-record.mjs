@@ -51,16 +51,31 @@ if (log) {
   });
 
   // The network, by every route a program reaches it: requests, sockets, datagrams and names.
-  // Each request with the method it would use, GET where the call names none (Fetch Standard;
-  // Node's `http.request` and `http.get`).
-  globalThis.fetch = (input, init) => refuse('a request', String(input?.url ?? input), String(init?.method ?? input?.method ?? 'GET').toUpperCase());
+  // Each request with the method it would use. `fetch` makes its request as `new Request(input,
+  // init)` makes it (Fetch Standard, "fetch(input, init)"), so the recorder builds that request
+  // and records its method. For `http` and `https` `get` and `request`, Node builds the request
+  // from the call and hands it to its agent. Here `http.Agent.prototype.addRequest` is replaced for
+  // that one call, so an agent that uses the prototype's, Node's default agent among them, opens no
+  // socket, and the request is recorded with the method it then carries. An agent with an
+  // `addRequest` of its own is called as Node calls it. A call Node itself rejects makes no
+  // request, and its error is thrown as Node throws it.
+  globalThis.fetch = (input, init) => {
+    const request = new Request(input, init);
+    refuse('a request', request.url, request.method);
+  };
   globalThis.WebSocket = function refusedWebSocket(url) { refuse('a connection', String(url)); };
+  const { Agent } = http;
   for (const module of [http, https]) {
-    module.get = (...args) => refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]), 'GET');
-    module.request = (...args) => {
-      const options = args.find((arg) => typeof arg === 'object' && !(arg instanceof URL)) ?? {};
-      refuse('a request', String(args[0]?.href ?? args[0]?.host ?? args[0]), String(options.method ?? 'GET').toUpperCase());
-    };
+    for (const name of ['get', 'request']) {
+      const native = module[name];
+      module[name] = (...args) => {
+        const addRequest = Agent.prototype.addRequest;
+        Agent.prototype.addRequest = function heldRequest() {};
+        let request;
+        try { request = native(...args); } finally { Agent.prototype.addRequest = addRequest; }
+        refuse('a request', `${request.protocol}//${request.host}${request.path}`, request.method);
+      };
+    }
   }
   for (const [module, names] of [[net, ['connect', 'createConnection']], [tls, ['connect']], [dgram, ['createSocket']]]) {
     for (const name of names) module[name] = (...args) => refuse('a connection', JSON.stringify(args[0]));
