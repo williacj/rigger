@@ -1113,7 +1113,7 @@ Every process that runs `rigger setup-gate` meets at least one row. The first ro
 | yes | replaced | nothing | no | any | any | out: nothing kept in the repository the run is in places the process in a dispatch, so no run there can tell it from a process no dispatch started |
 | yes | replaced | neither the process nor a live ancestor of it | any | a read showed it, and no record holds it because Rigger's write of it failed | exited | out: no record holds it, and the parent a record could have linked it through has exited |
 | yes | replaced | one or more ancestors of it, none of them live, and not the process | any | any | any | out: the live parent chain reaches none of the ancestors a local record places, so nothing the run can read links the process to a dispatch |
-| yes | replaced | nothing. A process the rows of `### R-STATE-29 — A dispatch's descendants` beginning "no read showed it" describe, with no ancestor a local record places, is one | any | any | any | out: no record kept in a worktree of the repository the run is in places the process or an ancestor of it, so nothing the run can read there tells it from a process no dispatch started |
+| yes | replaced | nothing. A process the rows of `### R-STATE-29 — A dispatch's descendants` beginning "no read showed it" describe is one, where no local record places the process itself or any ancestor of it. Rigger must also never have written it into a record, and a worktree of the run's repository must hold the dispatching engine's record | any | any | any | out: no record kept in a worktree of the repository the run is in places the process or an ancestor of it, so nothing the run can read there tells it from a process no dispatch started |
 
 ### R-GATE-73 — Creating the gate App
 

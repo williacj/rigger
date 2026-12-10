@@ -60,7 +60,7 @@ The new rows, numbered in table order:
 | T6 | replaced; a local record places nothing; no worktree of the run's repository holds the dispatching engine's record | out |
 | T7 | replaced; neither placed; a read showed it, Rigger's write of it failed, its parent has exited | out |
 | T8 | replaced; a local record places one or more ancestors, none of them live, and not the process | out |
-| T9 | replaced; a local record places nothing of it | out |
+| T9 | replaced; no local record places the process itself or any ancestor of it | out |
 
 Every process meets at least one row, and the first it meets decides. I checked each combination
 of the table's columns in turn:
