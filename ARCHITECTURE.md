@@ -131,15 +131,15 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
    | A workflow's or activity's input and result, heartbeat details, memos | Card, pull request and issue numbers, SHAs, enums, counts, durations, times, and paths relative to Rigger's own roots |
    | Workflow ids, types, task queues, identities | Fixed literals, card numbers, trigger names from the config, Rigger's package version, and the hash of its bundled workflow code |
    | Search attributes | `RiggerStep` alone, holding an enum with a round number |
-   | Failures Rigger's code raises, in an activity or in workflow code | A type from a closed set, fixed wording with ids, and a log id or the run's ids, with no cause and no stack trace |
-   | A workflow task failure the SDK's core composes, such as a non-determinism error | The Service's cause enum, and the core's own wording over activity types, ids and event ids from the history and the workflow's commands, all of which this table already admits. It carries no stack trace |
+   | Failures Rigger's code emits | A type from a closed set, fixed wording with the run's ids, a log id, or more than one of these, with no stack trace and no cause |
+   | A workflow task failure the Temporal SDK's core composes, such as non-determinism | Its cause from the Service's closed set, and the core's own wording over activity types, ids and history event ids, and nothing else |
    | A cancel or terminate reason Rigger gives | A string Rigger composes only from fixed wording, its package version, a failure type from a closed set, and ids, as the release check's is |
    | What the connection itself carries: the Service's address, the TLS server name, the SDK's own protocol metadata, the Namespace and the credentials | Outside this rule. None of it carries the owner's work, and the `temporal` key's connection settings govern it (#1598) |
 
-   Nothing else enters what the Service stores. That stays on the host, named by an id: forge text,
-   diffs, prompts, transcripts, agent output, another tool's error text, absolute paths, host names,
-   user names and tokens.
-   Phase 1 therefore needs no codec (`D41`).
+   Nothing else enters what the Service stores, wherever it runs. That stays on the host, named by
+   an id: forge text, diffs, prompts, transcripts, agent output, another tool's error text beyond
+   the core's wording its row admits, absolute paths, host names, user names and tokens. Phase 1
+   therefore needs no codec (`D41`).
 
    One failure converter, Rigger's, keeps failures to their rows. The workers' data converter and the
    workflow bundle, through the SDK's `failureConverterPath`, both load it. The SDK hands it what
@@ -163,11 +163,11 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
    the option alone admits nothing.
 
    A failure the SDK's core composes, such as a non-determinism error, never reaches the converter.
-   It falls under its own row. Its wording is the core's own, quoting activity types from the history
-   and the commands, as the one a spike recorded does
-   (`docs/spikes/temporal-dispatch-under-failure/histories/ver-unpatched-stuck.json`, event 16). That
-   is a premise, which the proof below tests. The history proof #1600 lands records one failure of each
-   kind, from Rigger's code and from the core, and finds each within its row.
+   It falls under its own row. Its wording is the core's own, quoting activity types from the
+   history and the commands, as the one a spike recorded does
+   (`docs/spikes/temporal-dispatch-under-failure/histories/ver-unpatched-stuck.json`, event 16).
+   That is a premise, which the proof below tests. The history proof #1600 lands records one failure
+   of each kind, from Rigger's code and from the core, and finds each within its row.
 
    The gate script reaches only the read side. The gate's workflow, which is no layer, posts the
    gate's status. L4 gives the layers below it names, procedures and settings. If a layer needs to
@@ -731,8 +731,8 @@ ends `not merged` ("The card workflow"). The process installs Temporal's runtime
   with that target, on `rigger-merge`, and no `decide` before it. The merge activity reads the card
   fresh through L2, as `decide` does and as v0's lane does, in v0's order:
   1. While the answer says mergeability is unknown, it waits and reads again within the activity,
-     under the bound `R-SCHED-26` sets, kept alive by the Merge activity's heartbeat (below). Such an
-     answer is never compared with the target.
+     under the bound `R-SCHED-26` sets, as rule 1 of "Activities" keeps whole. Such an answer is
+     never compared with the target.
   2. It compares a known answer with the target. It merges only on a merge of the same pull request
      at the same head, and checks that before every merge call.
   3. Any other known answer, such as `continue`, `judge`, or a merge of another pull request or head
@@ -746,17 +746,15 @@ ends `not merged` ("The card workflow"). The process installs Temporal's runtime
   the engine never waits on a run whose tasks keep failing. A non-determinism error escapes the
   catch-all, and the replay at a start covers it ("The release check"). The Service stores the
   core's failure for it, under the data rule's row for those.
-- Once cancelled, it waits for the activity in flight to settle, then returns, and writes nothing
-  more.
+- Once cancelled, it returns only as rule 2 of "Activities" allows, and writes nothing more.
 - It has no execution timeout and no run timeout.
 
 After a restart, the engine describes `card-<n>` for each card a claim may still hold, as step 1 of
 "The release check" finds them, and awaits a running one as its claim. It takes up each claim still
 open on the Service rather than starting another. From then on the claim goes on or ends by the
 ordinary rules, and a restart adds no path of its own. An interrupted dispatch follows "Redo on
-Temporal", whatever timeout type the Service records. An interrupted `decide`, write or merge has
-its one attempt time out, so the claim ends with a typed failure and the engine pulls the card
-again. However the claim goes on or ends, its next step follows the board and does again only what
+Temporal", whatever timeout type the Service records. An interrupted `decide`, write or merge ends
+without settling, so the claim ends with a typed failure and the engine pulls the card again. However the claim goes on or ends, its next step follows the board and does again only what
 the board still owes. A claim no longer open, such as one the release check terminated, is worked
 again under a new claim, subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine
 never lists workflows to find a claim, because the Service's list lags behind its starts.
@@ -774,52 +772,25 @@ Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` 
 Every activity has one attempt, so Temporal retries nothing. L2's redo is the only retry ("Redo on
 Temporal").
 
-| Class | Activities | Start-to-close | Heartbeat | On a cancel |
-|---|---|---|---|---|
-| Decide | `decide`, which reads the card's facts, then answers L2's next action | 5 min | none | try to cancel |
-| Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | 15 min | none | try to cancel |
-| Merge | merge, with the re-reads `R-SCHED-26` bounds | 1 h, a backstop | 2 min, beating every 30 s on its own timer | try to cancel |
-| Dispatch | `dispatchStep`, `dispatchRole` | the role's or the step's time, plus `EXIT_BOUND` | the heartbeat timeout `decide` read for it | wait for the cancel to complete |
+| Class | Activities | Worker |
+|---|---|---|
+| Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
+| Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
+| Merge | merge, with the re-reads `R-SCHED-26` bounds | `rigger-merge` |
+| Dispatch | `dispatchStep`, `dispatchRole` | `rigger` |
 
-The minute figures are judgments, placed above v0's own forge timeouts and above the waits
-`R-SCHED-26` bounds.
+Each class's start-to-close, heartbeat and cancellation type are set by #1599, under the two rules
+below. #1599 lands those limits with the proof that they meet both rules. A dispatch's heartbeat
+timeout and interval are the live pair `decide` read for it ("Live settings").
 
-The Writes figure is sized for the maker's settle, its longest member. Its arithmetic counts each
-forge call at `FORGE_TIMEOUT`, 60 s, and the chained calls in `src/workflow/transitions.mjs` at
-`9e973055`, counting a paged read as one call:
-
-| Part of the worst-case settle | Bound |
-|---|---|
-| The re-read window: a read that starts before 60 s have passed is not the last | 60 s |
-| The read in flight as the window closes: the comments, the pull requests, the review reads at once, then the check states | 4 × 60 s = 240 s |
-| The wait before the next read | 5 s |
-| The last read: those four calls, then the board read and the move, then the history read after a refused move | 7 × 60 s = 420 s |
-| Total | 725 s, about 12.1 min |
-
-15 min leaves 175 s for about three more paged calls. A settle that outgrows it ends the claim with a
-typed failure, and the engine pulls the card again.
-
-The Merge activity is bounded by its heartbeat instead of a sized figure, because its serial chain
-is open-ended. The fresh read in `src/workflow/facts.mjs` and the merge in
-`src/substrate/forge/repository-write.mjs` chain several calls. They make one permission read for
-each distinct comment author, the check runs and then the statuses, and a head check before the
-merge call. Paged reads add calls. Each call is already bounded by `FORGE_TIMEOUT`, 60 s, in
-`src/substrate/forge/runners.mjs`, and `R-SCHED-26` bounds the re-reads in time:
-
-- The merge activity heartbeats, with no details, on its own timer every 30 s, as a dispatch does.
-  Its heartbeat timeout is 2 min, a judgment above that interval and above the SDK's throttle.
-  `D40` rule 6 fixes that throttle for each worker at the smallest heartbeat interval the
-  configuration admits. #1599's range for that interval must keep it under 2 min. The timer leaves L2 and the forge
-  runners as they are: each call is bounded by `FORGE_TIMEOUT` already, so the heartbeat needs to
-  prove only that the worker is alive.
-- The heartbeat never lapses while the worker is alive, however many calls the chain makes, so the
-  last read and the merge stay inside the activity. A mergeable last read merges the original
-  target, and a merge call answering unknown is read again or ends `refused`, as `R-SCHED-26`
-  requires.
-- Its start-to-close is a backstop of 1 h, a judgment. A chain at the forge's bound reaches it only
-  past about 58 serial calls after the 65 s of re-read window and wait.
-- A Merge heartbeat timeout, like its start-to-close, is an interruption like any other: the claim
-  ends with a typed failure, and the engine pulls the card again.
+1. **A merge keeps `R-SCHED-26` whole.** A merge `R-SCHED-26` admits runs its re-reads and its
+   merge call to their end. Where its last read is mergeable, it merges the original target, or is
+   refused as `R-SCHED-26` gives. No activity limit ends it first while its worker is alive and
+   reaches the Service.
+2. **A claim is released only after its writes settle.** A claim's workflow returns, and its claim
+   is released, only once every mutating activity it started has settled or can make no further
+   forge write. The mutating activities are the Writes, the merge and a dispatch. This holds on a
+   cancel too.
 
 - `decide` reads the facts itself, so facts never enter a history. It returns an action, ids and a
   reason code from a closed set. A failed `decide`, write or merge ends the claim with a typed

@@ -470,3 +470,27 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   message.
 - N27-1 and N27-2: the outage paragraph says "each of the run's intervals", and the restart
   paragraph is rewrapped.
+
+## The twenty-ninth round
+
+- At the round cap, the activities' mechanics moved to #1599, on the coordinator's ruling. Each
+  round had found another case in the numeric limits and the SDK's cancellation types: the Writes
+  figure, the Merge figure, then the Merge heartbeat's backstop (Codex r29 F1) and try-to-cancel
+  returning before a write settled (Codex r29 F3). Those are mechanism, and #1599 builds the
+  activities.
+- The activities table keeps each class's activities and its worker. Its start-to-close, heartbeat
+  and cancellation type are set by #1599, under two rules the section states once. A merge
+  `R-SCHED-26` admits keeps that row whole while its worker is alive and reaches the Service. A
+  claim's workflow returns, and its claim is released, only once every mutating activity it
+  started has settled or can make no further forge write, on a cancel too. #1599 lands the limits
+  with the proof that they meet both.
+- The Writes arithmetic, the Merge reasoning, the heartbeat-range sentence and `D40`'s note on the
+  merge heartbeat are gone. `D40` rule 6's throttle rule stays: it cites no activity figure.
+- The restart text says an interrupted `decide`, write or merge "ends without settling", with the
+  same outcome: the claim ends and the card is pulled again. The workflow's cancel bullet points at
+  the second rule.
+- The data rule's two failure rows now match the PM's `R-SAFE-12` rows word for word (Claude
+  R28-F1, Codex r29 F2), and the list of what never enters names the core's admitted wording as the
+  one exception to "another tool's error text". The PM's rows file is committed verbatim.
+- Liveness is claimed only "while its worker is alive and reaches the Service" (N28-1). N28-2 went
+  with the figures.
