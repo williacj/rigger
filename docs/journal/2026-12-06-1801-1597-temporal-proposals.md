@@ -599,3 +599,14 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   again. The restart paragraph, the release check, the redo table's `release` and `cancel` rows
   and "Steering" say so, and #1603's after-Done case proves it. The PM's rows file, whose upgrade
   lines say the same, is committed verbatim.
+
+## The thirty-seventh round
+
+- Both judges' findings this round were in the PM's rows file, whose fixed `R-STATE-54`
+  closed-claim branch and README steering lines are committed verbatim.
+- Claude N36-1: the restart paragraph, the activity notes and the redo table's `failure` row no
+  longer say "the engine pulls the card again" after a typed failure. Each says, as the `release`
+  and `cancel` rows do, that the engine reads the board again and claims the card only where the
+  board still owes it work.
+- Claude N36-2: the over-length prose lines from "Live settings" to "Testing Temporal components"
+  are rewrapped, and none there passes 100 characters.

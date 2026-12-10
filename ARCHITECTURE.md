@@ -770,13 +770,13 @@ After a restart, the engine describes `card-<n>` for each card a claim may still
 open on the Service rather than starting another. From then on the claim goes on or ends by the
 ordinary rules, and a restart adds no path of its own. An interrupted dispatch follows "Redo on
 Temporal", whatever timeout type the Service records. An interrupted `decide`, write or merge ends
-without settling, so the claim ends with a typed failure and the engine pulls the card again.
-However the claim goes on or ends, its next step follows the board and does again only what the
-board still owes. A claim no longer open, such as one the release check terminated, leaves its card
-to the board. The engine reads the board again, and claims the card under a new claim only where the
-board still owes it work (`D41` rule 8), subject to `R-WORK-55`. #1602 lands the requirement saying
-so. The engine never lists workflows to find a claim, because the Service's list lags behind its
-starts.
+without settling, so the claim ends with a typed failure. The engine reads the board again, and
+claims the card only where the board still owes it work. However the claim goes on or ends, its next
+step follows the board and does again only what the board still owes. A claim no longer open, such
+as one the release check terminated, leaves its card to the board. The engine reads the board again,
+and claims the card under a new claim only where the board still owes it work (`D41` rule 8),
+subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine never lists workflows to
+find a claim, because the Service's list lags behind its starts.
 
 #1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
 
@@ -814,7 +814,8 @@ timeout and interval are the live pair `decide` read for it ("Live settings").
 
 - `decide` reads the facts itself, so facts never enter a history. It returns an action, ids and a
   reason code from a closed set. A failed `decide`, write or merge ends the claim with a typed
-  failure, and the engine pulls the card again.
+  failure. The engine reads the board again, and claims the card only where the board still owes
+  it work.
 - A dispatch heartbeats with the details `{ role, round }`, an enum and a count, for observability
   alone. Nothing resumes from them (`D1`). A process group's id stays in L1's record on the host,
   and never enters a heartbeat. The test of the data rule that #1600 lands reads a dispatch's
@@ -896,12 +897,12 @@ heartbeat throttle at the smallest interval the configuration admits, so the thr
 back a heartbeat the timer sends (`D40` rule 6).
 
 A re-read runs `consumerConfig` and the validator again, in a worker thread, so the process keeps no
-second copy of the config module. A key that is not live keeps the value read at the start until
-the next start. The validator therefore judges the configuration in effect: each live setting as
-the re-read finds it, beside each setting that is not live as the start read it. Where that
+second copy of the config module. A key that is not live keeps the value read at the start until the
+next start. The validator therefore judges the configuration in effect: each live setting as the
+re-read finds it, beside each setting that is not live as the start read it. Where that
 configuration is invalid, the re-read is refused whole: L3 records the refusal naming the key, and
-each live setting keeps its last valid value. Removing the `clock` block while `run` keeps a
-trigger read at its start is so refused, naming `clock.poll`, and the poll keeps its last valid interval.
+each live setting keeps its last valid value. Removing the `clock` block while `run` keeps a trigger
+read at its start is so refused, naming `clock.poll`, and the poll keeps its last valid interval.
 #1599 and #1602 land what a re-read records.
 
 ### The release check
@@ -954,7 +955,8 @@ repository (`R-WORK-4`). `D41` rule 4 records that phase 1 has no other versioni
 Steering is the Service's Web UI and CLI: cancel, terminate and describe, beside the board's labels.
 Rigger adds no signal, query, update or reset, because a reset would redo every write made after its
 point. A cancel or a terminate ends a claim, not its card. The engine reads the board again, and
-claims the card only where the board still owes it work. The owner keeps a card from being pulled on the board, as in v0.
+claims the card only where the board still owes it work. The owner keeps a card from being pulled on
+the board, as in v0.
 
 ## Testing Temporal components
 
@@ -971,8 +973,8 @@ test of them may reach.
 | A replay of a history | deterministic where #1600 measures that it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection |
 
 **Logic stays testable at commit.** The card workflow holds no decision logic, so the deterministic
-tier tests every branch on a card in `decide`. A workflow test proves wiring: that the workflow calls
-what `decide` answered, in order, and ends as "The card workflow" says.
+tier tests every branch on a card in `decide`. A workflow test proves wiring: that the workflow
+calls what `decide` answered, in order, and ends as "The card workflow" says.
 
 **Isolation.**
 
@@ -988,14 +990,14 @@ what `decide` answered, in order, and ends as "The card workflow" says.
   helper's start, readiness and stop, and the run records their result. A test of a failure that
   starts no server, such as a missing CLI, may run the helper in that state.
 - Each test file uses its own Namespace or task queue.
-- No test reaches the owner's Service or Namespace. The helper's address is the only one a test hands
-  Rigger.
+- No test reaches the owner's Service or Namespace. The helper's address is the only one a test
+  hands Rigger.
 - No test downloads a binary. The helper runs the `temporal` CLI found on `PATH`, and a CI job's
   install step is outside this rule.
 
-**Where host Temporal tests run.** They run locally under `npm run test:host`, and in each CI job that
-runs the host tier. Each such job installs the `temporal` CLI (#1598, as the owner's hand work under
-`D37` rule 5). Where the CLI is absent, the helper fails and names it, and never skips.
+**Where host Temporal tests run.** They run locally under `npm run test:host`, and in each CI job
+that runs the host tier. Each such job installs the `temporal` CLI (#1598, as the owner's hand work
+under `D37` rule 5). Where the CLI is absent, the helper fails and names it, and never skips.
 
 **Doubles.** Temporal's own test tools serve: the dev server, the mock activity environment and the
 replayer. No test fakes the Service by hand, with one exception. An error double at the connection,
@@ -2817,7 +2819,7 @@ redo after any cause below starts from what the board shows (`D1`).
 | Cause | What produces it | What follows |
 |---|---|---|
 | `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | A judge's dispatch is first settled as below. Unless that set the card aside, the card workflow's next `decide` then answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
-| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | A judge's dispatch so ended is first settled as below, before the claim ends. Unless that set the card aside, the engine then pulls the card again, reading the board first |
+| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | A judge's dispatch so ended is first settled as below, before the claim ends. Unless that set the card aside, the engine then reads the board again, and claims the card only where the board still owes it work |
 | `release` | A start's release check terminated the claim's run | The engine reads the board again and claims the card only where the board still owes it work; a merge terminated after its Done move is not claimed again |
 | `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group; the engine reads the board again and claims the card only where the board still owes it work |
 
