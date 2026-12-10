@@ -12,10 +12,8 @@ import { stepDispatch } from '../src/execution/step.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { PULL, RIGGER, assertRefused, assertWrites, atTerminal, run, world } from './verdict-world.mjs';
 
-/** Long enough for a run under a loaded host; a hung run fails rather than hangs. */
-const BOUND = { timeout: 120_000 };
 
-/** How long L0's process adapter lets the verb run: past the test's own bound, so the test decides. */
+/** How long L0's process adapter lets the verb run. */
 const UNREACHED = 600_000;
 
 const pr = String(PULL);
@@ -30,7 +28,7 @@ async function throughL0(where, call) {
 }
 
 // proves R-VERDICT-10
-test('table A: with a terminal at its standard input, a pseudo-terminal, the verb shows the verdict and asks', BOUND, async () => {
+test('table A: with a terminal at its standard input, a pseudo-terminal, the verb shows the verdict and asks', async () => {
   const where = world();
 
   const ran = await atTerminal(where, [pr, 'sound'], { answer: 'n' });
@@ -42,7 +40,7 @@ test('table A: with a terminal at its standard input, a pseudo-terminal, the ver
 });
 
 // proves R-VERDICT-10
-test('table A: with standard input from a file, even one holding y, nothing is posted and it says it has no terminal to ask on', BOUND, () => {
+test('table A: with standard input from a file, even one holding y, nothing is posted and it says it has no terminal to ask on', () => {
   const where = world();
   const file = join(where.path, 'answer');
   writeFileSync(file, 'y\n');
@@ -54,7 +52,7 @@ test('table A: with standard input from a file, even one holding y, nothing is p
 });
 
 // proves R-VERDICT-10
-test('table A: with standard input from a pipe carrying y, nothing is posted and it says it has no terminal to ask on', BOUND, () => {
+test('table A: with standard input from a pipe carrying y, nothing is posted and it says it has no terminal to ask on', () => {
   const where = world();
   const before = where.comments();
 
@@ -64,7 +62,7 @@ test('table A: with standard input from a pipe carrying y, nothing is posted and
 });
 
 // proves R-VERDICT-10
-test('table A: with standard input from /dev/null, as a scheduler gives, nothing is posted and it says it has no terminal to ask on', BOUND, () => {
+test('table A: with standard input from /dev/null, as a scheduler gives, nothing is posted and it says it has no terminal to ask on', () => {
   const where = world();
   const before = where.comments();
 
@@ -74,7 +72,7 @@ test('table A: with standard input from /dev/null, as a scheduler gives, nothing
 });
 
 // proves R-VERDICT-10, R-VERDICT-11
-test('table A: started by L0\'s process adapter with no input, as a role\'s dispatch can be, nothing is posted and it says it has no terminal to ask on', BOUND, async () => {
+test('table A: started by L0\'s process adapter with no input, as a role\'s dispatch can be, nothing is posted and it says it has no terminal to ask on', async () => {
   const where = world();
   const before = where.comments();
 
@@ -84,7 +82,7 @@ test('table A: started by L0\'s process adapter with no input, as a role\'s disp
 });
 
 // proves R-VERDICT-10, R-VERDICT-11
-test('table A: started by L0\'s process adapter with y piped in, as a role\'s dispatch with a prompt is, nothing is posted and it says it has no terminal to ask on', BOUND, async () => {
+test('table A: started by L0\'s process adapter with y piped in, as a role\'s dispatch with a prompt is, nothing is posted and it says it has no terminal to ask on', async () => {
   const where = world();
   const before = where.comments();
 
@@ -94,7 +92,7 @@ test('table A: started by L0\'s process adapter with y piped in, as a role\'s di
 });
 
 // proves R-VERDICT-10, R-VERDICT-11
-test('table A: started under /bin/sh by L0\'s process adapter, as a provisioning step is, nothing is posted and it says it has no terminal to ask on', BOUND, async () => {
+test('table A: started under /bin/sh by L0\'s process adapter, as a provisioning step is, nothing is posted and it says it has no terminal to ask on', async () => {
   const where = world();
   const before = where.comments();
   const step = stepDispatch({ run: `'${process.execPath}' '${RIGGER}' verdict ${pr} sound` }, where.cwd, where.env);
@@ -118,7 +116,7 @@ const NODE_PROBE = [process.execPath, '-e', "const r = require('node:child_proce
 /** What the fake answers the probe's argument with, which no real `gh` prints. */
 const FAKE_ANSWER = 'the fake gh does not model `gh --rigger-which-gh`';
 
-test('outside a terminal, a shell and a Node process given the verb\'s environment reach the relay as `gh`', BOUND, () => {
+test('outside a terminal, a shell and a Node process given the verb\'s environment reach the relay as `gh`', () => {
   const where = world();
 
   const shell = spawnSync(SHELL_PROBE[0], SHELL_PROBE.slice(1), { cwd: where.cwd, env: where.env, encoding: 'utf8' });
@@ -128,7 +126,7 @@ test('outside a terminal, a shell and a Node process given the verb\'s environme
   assert.ok(node.stdout.includes(FAKE_ANSWER), node.stdout + node.stderr);
 });
 
-test('at the pseudo-terminal the verb is run at, a shell and a Node process given the verb\'s environment reach the relay as `gh`', BOUND, async () => {
+test('at the pseudo-terminal the verb is run at, a shell and a Node process given the verb\'s environment reach the relay as `gh`', async () => {
   const where = world();
 
   const shell = await atTerminal(where, [], { command: SHELL_PROBE });

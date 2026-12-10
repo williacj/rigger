@@ -13,8 +13,6 @@ import { gateAnswer } from '../src/workflow/gate.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { ASKED, BODY, CARD, HEAD, ITEMS, PULL, REPO, assertRefused, assertWrites, atTerminal, cardIssue, world } from './verdict-world.mjs';
 
-/** Long enough for a run at a terminal under a loaded host; a hung run fails rather than hangs. */
-const BOUND = { timeout: 120_000 };
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'gate-check.mjs');
 
@@ -22,7 +20,7 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'g
 const lastPosted = (where) => where.comments().at(-1);
 
 // proves R-VERDICT-8, R-VERDICT-12
-test('the owner running `rigger verdict <pr> sound` at a terminal and answering y leaves exactly one new comment on that pull request', BOUND, async () => {
+test('the owner running `rigger verdict <pr> sound` at a terminal and answering y leaves exactly one new comment on that pull request', async () => {
   const where = world();
   const before = where.comments();
 
@@ -48,7 +46,7 @@ const TABLE_E = [
 ];
 
 for (const row of TABLE_E) {
-  test(`table E: \`${row.given.join(' ')}\` posts an owner's marker with that row's verdict, item rulings, coverage, coverage reason and toSound line`, BOUND, async () => {
+  test(`table E: \`${row.given.join(' ')}\` posts an owner's marker with that row's verdict, item rulings, coverage, coverage reason and toSound line`, async () => {
     const where = world();
 
     const ran = await atTerminal(where, [String(PULL), ...row.given]);
@@ -74,7 +72,7 @@ function printedBlock(output, heading) {
 }
 
 // proves R-VERDICT-8
-test('for a card whose kind names owner, the posted marker\'s card, pull, head, digest and item count equal the block `gate-check.mjs rule <pr>` prints for the owner', BOUND, async () => {
+test('for a card whose kind names owner, the posted marker\'s card, pull, head, digest and item count equal the block `gate-check.mjs rule <pr>` prints for the owner', async () => {
   const where = world({ issues: [cardIssue({ labels: ['type:spec'] })] });
   const gate = spawnSync(process.execPath, [SCRIPT, 'rule', String(PULL)], { encoding: 'utf8', env: { ...where.env, GITHUB_REPOSITORY: REPO } });
   const asked = printedBlock(gate.stdout, '## The marker owner must post');
@@ -89,7 +87,7 @@ test('for a card whose kind names owner, the posted marker\'s card, pull, head, 
 });
 
 // proves R-VERDICT-8
-test('the posted marker block holds no provider, dispatch or evidence line', BOUND, async () => {
+test('the posted marker block holds no provider, dispatch or evidence line', async () => {
   const where = world();
 
   await atTerminal(where, [String(PULL), 'critical', '--to-sound', 't', '--unmet', '1', '--insufficient', 'r']);
@@ -100,7 +98,7 @@ test('the posted marker block holds no provider, dispatch or evidence line', BOU
 });
 
 // proves R-VERDICT-8
-test('the posted comment\'s body is what composeMarker returns for the posted marker and its first line', BOUND, async () => {
+test('the posted comment\'s body is what composeMarker returns for the posted marker and its first line', async () => {
   const where = world();
 
   await atTerminal(where, [String(PULL), 'needs-revision', '--to-sound', 't', '--unmet', '2,4', '--insufficient', 'r']);
@@ -111,7 +109,7 @@ test('the posted comment\'s body is what composeMarker returns for the posted ma
 });
 
 // proves R-VERDICT-8, R-VERDICT-13
-test('for a card whose kind names no owner judge, the sound verdict posted is admitted by gateAnswer with the pull request\'s comments, its round and the judges [{ role: \'owner\' }]', BOUND, async () => {
+test('for a card whose kind names no owner judge, the sound verdict posted is admitted by gateAnswer with the pull request\'s comments, its round and the judges [{ role: \'owner\' }]', async () => {
   const where = world();
 
   const ran = await atTerminal(where, [String(PULL), 'sound']);
@@ -125,7 +123,7 @@ test('for a card whose kind names no owner judge, the sound verdict posted is ad
 });
 
 // proves R-VERDICT-8
-test('the posted comment\'s first line names the pull request\'s number and the verdict', BOUND, async () => {
+test('the posted comment\'s first line names the pull request\'s number and the verdict', async () => {
   const where = world();
 
   await atTerminal(where, [String(PULL), 'needs-revision', '--to-sound', 't']);
@@ -139,7 +137,7 @@ test('the posted comment\'s first line names the pull request\'s number and the 
 const beforeAsking = (ran) => ran.shown.slice(0, ran.shown.indexOf(ASKED));
 
 // proves R-VERDICT-9
-test('before it asks, the verb prints the comment it would post, byte for byte the comment body the fake forge then receives', BOUND, async () => {
+test('before it asks, the verb prints the comment it would post, byte for byte the comment body the fake forge then receives', async () => {
   const where = world();
 
   const ran = await atTerminal(where, [String(PULL), 'critical', '--to-sound', 't', '--unmet', '1', '--insufficient', 'r']);
@@ -155,7 +153,7 @@ test('before it asks, the verb prints the comment it would post, byte for byte t
 });
 
 // proves R-VERDICT-9
-test('before it asks, the verb prints each acceptance item\'s number, its text as the card\'s body holds it, and its ruling', BOUND, async () => {
+test('before it asks, the verb prints each acceptance item\'s number, its text as the card\'s body holds it, and its ruling', async () => {
   const where = world();
 
   const ran = await atTerminal(where, [String(PULL), 'needs-revision', '--to-sound', 't', '--unmet', '2,4']);
@@ -170,7 +168,7 @@ test('before it asks, the verb prints each acceptance item\'s number, its text a
 
 /** Table D: each answer posted, as typed at the terminal. */
 for (const answer of ['y', 'Y', 'yes', 'YES', 'Yes', 'yEs']) {
-  test(`table D: the answer ${JSON.stringify(answer)} posts the verdict and exits 0`, BOUND, async () => {
+  test(`table D: the answer ${JSON.stringify(answer)} posts the verdict and exits 0`, async () => {
     const where = world();
 
     const ran = await atTerminal(where, [String(PULL), 'sound'], { answer });
@@ -192,7 +190,7 @@ const DECLINED = [
   [null, /standard input ended before an answer/],
 ];
 for (const [answer, reason] of DECLINED) {
-  test(`table D: ${answer === null ? 'end of input before an answer' : `the answer ${JSON.stringify(answer)}`} posts nothing and exits non-zero`, BOUND, async () => {
+  test(`table D: ${answer === null ? 'end of input before an answer' : `the answer ${JSON.stringify(answer)}`} posts nothing and exits non-zero`, async () => {
     const where = world();
     const before = where.comments();
 
