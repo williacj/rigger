@@ -77,9 +77,7 @@ of the table's columns in turn:
   record still places is then one or more ancestors that are not live, however many, which is T8,
   or nothing, which is T9.
 
-Every combination therefore meets at least one row, and the first it meets decides. A descendant whose local record places two
-ancestors, neither live, meets T8 first, unless Rigger's write of it failed and its parent has
-exited, which T7 takes. T2 is the owner's
+Every combination therefore meets at least one row, and the first it meets decides. T2 is the owner's
 ordinary run.
 
 ## Each row against `### R-STATE-29 — A dispatch's descendants`
@@ -88,25 +86,21 @@ ordinary run.
 
 ## For the architect
 
-No case the new table keeps in scope is one the descent check misses, so the check needs no
-structural change. The first test, the mark, covers T3 and T4. The second test, a record in a
-worktree of the verb's repository placing the verb's process or an ancestor its parent walk
-reaches, covers T5 exactly. The cases the check cannot see are all marked out:
+`ARCHITECTURE.md`, "Whether the CLI's own process descends from a dispatch", names three cases in
+which a descendant whose environment was replaced escapes the descent check:
 
-- the first escaping case in `ARCHITECTURE.md`, "Whether the CLI's own process descends from a
-  dispatch", where no record the verb reads places the process or an ancestor, first meets T6
-  where the run's repository holds no record of the dispatching engine. Otherwise it first meets
-  T7 where Rigger's write of it failed and its parent has exited, and T9 in every other case;
-- the second (a read showed it, the write failed, its parent exited, no ancestor recorded) first
-  meets T6 where the run's repository holds no record of the dispatching engine, and T7
-  otherwise;
-- the third (a repository holding no record of the dispatching engine) first meets T6. The
-  exception is where a local record of another engine places ancestors of it, none of them
-  live; it then first meets T7 or T8, as the last case says;
-- T8 is none of those three escapes, because a record does place an ancestor. It is a fourth
-  case the check misses: every ancestor a local record places is off the live parent chain,
-  whether it exited, sits above one that exited, or is alive off the chain. Such a process first
-  meets T8, unless Rigger's write of it failed and its parent has exited, which T7 takes first.
+- no record the verb reads places it, or an ancestor, in a group or tracked set, as for a
+  process no read showed;
+- a read showed it, the write of it into the record failed, and its parent has exited, so no
+  ancestor is recorded;
+- the verb runs in a repository whose working trees hold no record of the dispatching engine.
+
+This proposal marks each of them out of scope in `### R-GATE-76 — The dispatch descendants
+setup-gate refuses`. So no case the new table keeps in scope is one the check misses, and the
+check needs no structural change. The in rows are the two mark rows, which the check's first test
+answers, and the row where a local record places the process or a live ancestor, which its second
+test answers: a record in the worktrees of the verb's repository, read along the parent chain the
+process table lists.
 
 The architect may want to cite `### R-GATE-76 — The dispatch descendants setup-gate refuses` in
 that section, where it says the check "does not cover every descendant".
