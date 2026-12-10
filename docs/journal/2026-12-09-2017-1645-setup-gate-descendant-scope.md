@@ -57,7 +57,7 @@ The new rows, numbered in table order:
 | T3 | descendant holding its own dispatch's mark | in |
 | T4 | descendant holding another dispatch's mark | in |
 | T5 | replaced; a local record places the process or a live ancestor | in |
-| T6 | replaced; a local record places nothing of it, neither the process nor any ancestor, and no worktree of the run's repository holds the dispatching engine's record | out |
+| T6 | replaced; a local record places nothing; no worktree of the run's repository holds the dispatching engine's record | out |
 | T7 | replaced; neither placed; a read showed it, Rigger's write of it failed, its parent has exited | out |
 | T8 | replaced; a local record places one or more ancestors, none of them live, and not the process | out |
 | T9 | replaced; a local record places nothing of it | out |
@@ -73,7 +73,8 @@ of the table's columns in turn:
 - **Placement, for a replaced environment.** A local record places the process or a live
   ancestor, or it places neither. Placing the process or a live ancestor decides T5.
 - **The rest, for neither placed.** T6 takes the case where a local record places nothing
-  of it and the run's repository lacks the dispatching engine's record. T7 takes the failed write with an exited parent. What a local
+  and the column for the dispatching engine's record reads no: no worktree of the run's
+  repository holds it. Every other descendant row reads any there. T7 takes the failed write with an exited parent. What a local
   record still places is then one or more ancestors that are not live, however many, which is T8,
   or nothing, which is T9.
 

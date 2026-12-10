@@ -1066,17 +1066,17 @@ A live ancestor is one a read of the process table, taken as the run starts, rea
 
 Every process that runs `rigger setup-gate` meets at least one row. The first row it meets decides its scope. So a descendant whose environment was replaced, and that a local record places itself or through a live ancestor, is in, whatever a later row holds of it.
 
-| Descends from a dispatch | Its environment | What a local record places | Its own record | Its parent | Scope |
-|---|---|---|---|---|---|
-| no | holds a dispatch's mark | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. This table neither requires nor forbids that `rigger setup-gate` refuse it |
-| no | holds no dispatch's mark | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. The owner's own run of `rigger setup-gate` is one |
-| yes | holds its own dispatch's mark | any | any | any | in: refused |
-| yes | holds another dispatch's mark | any | any | any | in: refused |
-| yes | replaced | the process, or a live ancestor of it | any | any | in: refused |
-| yes | replaced | nothing, neither the process nor any ancestor of it, and no worktree of the repository the run is in holds the record of the engine that dispatched it | any | any | out: nothing kept in the repository the run is in places the process in a dispatch, so no run there can tell it from a process no dispatch started |
-| yes | replaced | neither the process nor a live ancestor of it | a read showed it, and no record holds it because Rigger's write of it failed | exited | out: no record holds it, and the parent a record could have linked it through has exited |
-| yes | replaced | one or more ancestors of it, none of them live, and not the process | any | any | out: the live parent chain reaches none of the ancestors a local record places, so nothing the run can read links the process to a dispatch |
-| yes | replaced | nothing. A process the rows of `### R-STATE-29 — A dispatch's descendants` beginning "no read showed it" describe, with no ancestor a local record places, is one | any | any | out: nothing Rigger keeps places the process in a dispatch, so no run can tell it from a process no dispatch started |
+| Descends from a dispatch | Its environment | What a local record places | A worktree of the run's repository holds the dispatching engine's record | Its own record | Its parent | Scope |
+|---|---|---|---|---|---|---|
+| no | holds a dispatch's mark | — | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. This table neither requires nor forbids that `rigger setup-gate` refuse it |
+| no | holds no dispatch's mark | — | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. The owner's own run of `rigger setup-gate` is one |
+| yes | holds its own dispatch's mark | any | any | any | any | in: refused |
+| yes | holds another dispatch's mark | any | any | any | any | in: refused |
+| yes | replaced | the process, or a live ancestor of it | any | any | any | in: refused |
+| yes | replaced | nothing | no | any | any | out: nothing kept in the repository the run is in places the process in a dispatch, so no run there can tell it from a process no dispatch started |
+| yes | replaced | neither the process nor a live ancestor of it | any | a read showed it, and no record holds it because Rigger's write of it failed | exited | out: no record holds it, and the parent a record could have linked it through has exited |
+| yes | replaced | one or more ancestors of it, none of them live, and not the process | any | any | any | out: the live parent chain reaches none of the ancestors a local record places, so nothing the run can read links the process to a dispatch |
+| yes | replaced | nothing. A process the rows of `### R-STATE-29 — A dispatch's descendants` beginning "no read showed it" describe, with no ancestor a local record places, is one | any | any | any | out: no record kept in a worktree of the repository the run is in places the process or an ancestor of it, so nothing the run can read there tells it from a process no dispatch started |
 
 ### R-GATE-73 — Creating the gate App
 
