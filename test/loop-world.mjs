@@ -23,6 +23,7 @@ import { repositoryAt } from './git-repository.mjs';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { installStandInAgent, standInAgent } from './stub-claude.mjs';
 import { sweep } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { after } from 'node:test';
 import { spawnSync } from 'node:child_process';
 
@@ -51,6 +52,84 @@ export const readyCard = (number, columns = COLUMNS) => cardIn(number, columns.r
 
 /** One turn of the event loop: every step already queued runs before it ends. */
 const oneTurn = () => new Promise((resolve) => setImmediate(resolve));
+export { oneTurn };
+
+/**
+ * A clock a test steps, standing in for `owner.now` (`performance.now` unless given) while test
+ * `t` runs: it reads `at` until the test moves it to `at + ms` with `step(ms)`, and counts its
+ * reads, so a test can tell a wait polling it has looked at a reading.
+ */
+export function steppedClock(t, owner = performance, at = 1_000_000) {
+  let now = at;
+  let reads = 0;
+  t.mock.method(owner, 'now', () => { reads += 1; return now; });
+  return { step: (ms) => { now = at + ms; }, reads: () => reads };
+}
+
+/**
+ * Settles once `clock` has been read twice more than when this was called, so a wait that polls
+ * it has looked at its current reading and gone round again, or once `settled()` holds, whichever
+ * comes first.
+ */
+export async function lookedAgain(clock, settled) {
+  const from = clock.reads();
+  while (clock.reads() < from + 2 && !settled()) await oneTurn();
+}
+
+/**
+ * Steps `clock`, which a wait that has begun polls, to each of `steps` ms on in turn, and answers
+ * whether `settled()` held once the wait had looked at each reading.
+ */
+export async function settledAfterSteps(clock, settled, steps) {
+  const seen = [];
+  for (const ms of steps) {
+    clock.step(ms);
+    await lookedAgain(clock, settled);
+    seen.push(settled());
+  }
+  return seen;
+}
+
+/**
+ * Builds, in a subtest of `t`, the world `build()` answers, as `{ attempts, emitter }`, has its
+ * `emitter` record an L1 `dispatch.start` that gets no end, and lets the subtest end, so the world's
+ * teardown waits on that dispatch. Answers whether the teardown had settled once `clock` was
+ * stepped to each of `steps` ms on, and how many L1 `dispatch.end` events were tried by then. The
+ * subtest is `todo`: a teardown that gives up fails it, which the caller asserts on, not the run.
+ * A setup that fails rejects naming its failure. Either way the held dispatch is then given its
+ * end, so a teardown still waiting on it ends whatever its bound.
+ */
+export async function teardownOverHeldStart(t, clock, build, steps) {
+  let built;
+  let setup;
+  let bodyEnded = false;
+  let settled = false;
+  const held = { layer: 'L1', card: 1, dispatch: 'd-held' };
+  const subtest = t.test('a world holding an accepted L1 dispatch.start with no end', { todo: 'its teardown gives up at the backstop, as the enclosing test asserts' }, () => {
+    try {
+      built = build();
+      built.emitter(held).emit('dispatch.start', { command: 'claude', timeout: 1_000 });
+    } catch (failure) {
+      setup = failure;
+      throw failure;
+    }
+    bodyEnded = true;
+  }).finally(() => { settled = true; });
+  try {
+    // A setup that failed after the world's teardown had something to wait on leaves the subtest
+    // unsettled, so its failure, and not the subtest, ends this wait.
+    while (!bodyEnded && !settled && setup === undefined) await oneTurn();
+    if (setup !== undefined || !bodyEnded) throw new Error(`the world's setup failed: ${setup?.message}`, { cause: setup });
+    // Once the teardown has read its wait's first clock reading and looked again.
+    await lookedAgain(clock, () => settled);
+    const seen = await settledAfterSteps(clock, () => settled, steps);
+    return { seen, ends: built.attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length };
+  } finally {
+    // Ends a teardown still waiting, so a failing run still ends.
+    try { built?.emitter(held).emit('dispatch.end', { exit: 0 }); } catch {}
+    await subtest;
+  }
+}
 
 /**
  * How long a wait in a test that takes no bound waits before it rejects: half of 10,000 ms, the
@@ -348,7 +427,8 @@ export function world({
     after(async () => {
       stopped = true;
       sweep(agent.dir);
-      await waitFor(() => inFlight() === 0);
+      // A dispatch a slow host keeps in flight is waited out up to the backstop (PV-U31, PV-K26).
+      await waitFor(() => inFlight() === 0, BACKSTOP);
     });
   }
   const under = scratch ?? temporaryDirectory('rigger-loop-scratch-');
@@ -694,7 +774,8 @@ export async function drive(built, now) {
   run.catch(() => {});
   for (let round = 0; !ended; round += 1) {
     if (round === DRIVEN_ROUNDS) throw new Error(`the run had not ended after ${DRIVEN_ROUNDS} rounds, having started dispatches ${built.dispatches.started}`);
-    await settling(built, () => ended, undefined, now);
+    // A caller passing no clock waits up to the backstop; one passing `now` keeps `waitFor`'s.
+    await settling(built, () => ended, now === undefined ? BACKSTOP : undefined, now);
     built.dispatches.releaseAll();
   }
   return run;
@@ -712,9 +793,17 @@ export async function drive(built, now) {
 export async function stoppedRun({ directory, scratch, now } = {}) {
   const fake = boardOf([1, 2, 3]);
   const first = world({ fake, concurrency: 2, directory, run: 'r-first', scratch });
-  first.loop.run().catch(() => {});
+  // The first run's failure, where it has one: a wait for makers that never held carries it as its
+  // failure's cause, so a caller can tell why they never held.
+  let failed;
+  first.loop.run().catch((failure) => { failed = failure; });
   // Positive: until cards 1 and 2 are held.
-  await positive(() => first.dispatches.held() === 2, undefined, now);
+  // A caller passing no clock waits up to the backstop; one passing `now` keeps `waitFor`'s.
+  try {
+    await positive(() => first.dispatches.held() === 2, now === undefined ? BACKSTOP : undefined, now);
+  } catch (expired) {
+    throw failed === undefined ? expired : Object.assign(expired, { cause: failed });
+  }
   if (first.dispatches.holding().join() !== '1,2') throw new Error(`the first run was not stopped mid-dispatch of cards 1 and 2: ${first.dispatches.holding()}`);
   return fake;
 }

@@ -317,3 +317,65 @@ test('a world records what each maker was handed as the board item L3 read at th
   built.dispatches.releaseAll();
   await pull;
 });
+
+import { lookedAgain, settledAfterSteps, steppedClock, teardownOverHeldStart } from './loop-world.mjs';
+
+// Harness diagnostics for #1654: each shows, on a clock the test steps, that a shared wait on its
+// default path is still waiting 405,999 ms on and has given up 406,000 ms on, the backstop.
+
+test('world\'s teardown, over an accepted L1 dispatch.start with no end, is still waiting with its clock 405999 ms on and has given up at 406000 ms', async (t) => {
+  const clock = steppedClock(t);
+  const { seen, ends } = await teardownOverHeldStart(t, clock, () => {
+    const built = world({ cards: [1] });
+    return { attempts: built.attempts, emitter: built.sink.emitter };
+  }, [405_999, 406_000]);
+  assert.deepEqual(seen, [false, true], 'whether the teardown had settled with its clock 405999 and 406000 ms on');
+  assert.equal(ends, 0, 'the held dispatch ended, so the teardown did not give up');
+});
+
+test('drive\'s wait, given no clock, on a run that never settles is still pending with its clock 405999 ms on and has given up at 406000 ms, naming its condition and its bound', async (t) => {
+  const clock = steppedClock(t);
+  // Card 1's workspace is never answered, so its claim is never held at a stand-in.
+  const built = world({ cards: [1], concurrency: 1, workspace: () => new Promise(() => {}) });
+  let settled = false;
+  let failure;
+  drive(built).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
+  try {
+    // Once drive's wait has read its first clock reading and looked again.
+    await lookedAgain(clock, () => settled);
+    assert.equal(failure, undefined, `drive failed before its wait could give up: ${failure?.message}`);
+    assert.deepEqual(await settledAfterSteps(clock, () => settled, [405_999, 406_000]), [false, true], 'whether drive had settled with its clock 405999 and 406000 ms on');
+    assert.match(failure?.message ?? '', /settles\(\)/);
+    assert.match(failure?.message ?? '', /\b406000 ms\b/);
+  } finally {
+    // Has the world report itself settled, so a wait still going ends whatever its bound. The drive
+    // is not awaited: the test's verdict is its own assertions'.
+    built.settles = () => true;
+  }
+});
+
+test('stoppedRun\'s wait, given no clock, on makers that never hold is still pending with its clock 405999 ms on and has given up at 406000 ms, naming its condition and its bound', async (t) => {
+  const clock = steppedClock(t);
+  // A file stands where the world makes its workspaces, so no card's workspace can be made.
+  const scratch = temporaryDirectory('rigger-loop-world-');
+  writeFileSync(join(scratch, 'workspaces'), '');
+  let settled = false;
+  let failure;
+  stoppedRun({ scratch }).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
+  try {
+    // Once stoppedRun's wait has read its first clock reading and looked again.
+    await lookedAgain(clock, () => settled);
+    assert.equal(failure, undefined, `stoppedRun failed before its wait could give up: ${failure?.message}`);
+    assert.deepEqual(await settledAfterSteps(clock, () => settled, [405_999, 406_000]), [false, true], 'whether stoppedRun had settled with its clock 405999 and 406000 ms on');
+    assert.match(failure?.message ?? '', /held\(\) === 2/);
+    assert.match(failure?.message ?? '', /\b406000 ms\b/);
+    // The first run failed as a run that can make no workspace does: each card it claimed was held
+    // before its maker. Any other failure is the fixture's setup failing, named here.
+    const reasons = [failure?.cause].flatMap(function flat(error) { return error === undefined ? [] : [error.message, ...(error.errors ?? []).flatMap(flat)]; });
+    assert.ok([1, 2].every((card) => reasons.some((reason) => new RegExp(`card #${card} was held .*before the maker`).test(reason))), `the first run's setup failed: ${JSON.stringify(reasons)}`);
+  } finally {
+    // Moves the clock past the backstop, so a wait still going gives up. The stop is not awaited:
+    // the test's verdict is its own assertions'.
+    clock.step(10 * 406_000);
+  }
+});
