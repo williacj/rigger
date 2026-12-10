@@ -6,11 +6,12 @@ import { isAbsolute, join, sep } from 'node:path';
 
 import { addGroup, addTracked, holdsDispatch, recordPath, partialPath, readGroups, writeGroups } from './groups.mjs';
 import { failedWriteSigns, readPartial, entrySigns, signFailure, settleGroup } from './groups.mjs';
-import { judgeSwept, judgeSweptNow, listCliFolder, listJudgeDirectory, sweepCliFolder } from './workspace.mjs';
+import { judgeSwept, listCliFolder, listJudgeDirectory, sweepCliFolder } from './workspace.mjs';
 import { gitEnvironment } from '../substrate/git-environment.mjs';
 import { EVENT_REFUSED, NOT_STARTED, identityOf, killRecordedGroup, runCommand } from '../substrate/process.mjs';
 import { processSigns } from '../substrate/process.mjs';
 import { startFailure } from '../substrate/process.mjs';
+import { atExit } from '../substrate/process.mjs';
 
 /**
  * The `code` of the failure a dispatch rejects with when its command ran and the record refused
@@ -58,9 +59,10 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * command result or without one, and before `dispatch.end`, removes the dispatch's leftovers there,
  * asking git in `cwd`, the judge's `main`, which are checkouts (`R-WORK-67`, `judgeSwept`).
  * `dispatch.end` names each path L1 left there in `judgeLeft`, with the card, the role and why, and
- * the result, or the failure, carries the same `judgeLeft` for the verb to print. On Rigger's own
- * exit, L1 removes them from the files alone (`judgeSweptNow`), and prints each path it left to
- * standard error, since no caller is left to.
+ * the result, or the failure, carries the same `judgeLeft` for the verb to print. Where Rigger exits
+ * while the judge runs, or while L1 asks git about its leftovers, L1 removes nothing, names the
+ * judge's directory as kept in the end it records, and prints that to standard error, escaped, since
+ * no caller is left to.
  *
  * The order is fixed (the architect's ruling 2, §4, on #332): L1 appends `dispatch.start`; shows
  * the record writable; has L0 spawn the command, and writes the entry; L0 runs the command, kills
@@ -201,12 +203,11 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
         ended = true;
         const fields = { ...ending, ms: Math.round(clock() - began) };
         if (folder !== undefined) fields.folderLeft = [unsweptFolder(folder, folderListing, 'Rigger exited before the CLI folder sweep')];
-        // Rigger is exiting and cannot wait on git, so the files say which leftovers are checkouts,
-        // and no caller is left to print what stays, so L1 prints it to standard error.
-        const judgeLeft = judge === undefined ? [] : judgeSweptNow(judgeListing, { card, role: judge }, cwd);
-        if (judgeLeft.length > 0) {
-          fields.judgeLeft = judgeLeft;
-          printLeft(judgeLeft);
+        // Rigger is exiting and cannot wait on git, so L1 removes nothing, and no caller is left to
+        // print what stays, so L1 prints it to standard error.
+        if (judge !== undefined) {
+          fields.judgeLeft = [retained(workspace, card, judge, 'Rigger exited while the judge ran')];
+          printLeft(fields.judgeLeft);
         }
         try {
           // A group L0 killed bare has directories nothing swept, so the next start's kill needs its entry.
@@ -273,11 +274,20 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     ? [unsweptFolder(folder, folderListing, `the command did not start or settle, so its CLI folder was not swept: ${failure.message}`)]
     : sweepCliFolder(folderListing);
   const folderFields = folderLeft.length === 0 ? {} : { folderLeft };
+  const ending = result === undefined ? { reason: failure.message, ms, ...folderFields } : { exit: result.exit, ms, ...folderFields };
   // A judge's leftovers go once the dispatch has settled, with a result or without one, since L0
   // contains a group it started before it rejects, and the end names what stays (`R-WORK-67`).
+  // Should Rigger exit while git is asked, its exit records the end, keeping the directory.
+  const exiting = () => {
+    const judgeLeft = [retained(workspace, card, judge, 'Rigger exited while L1 asked git about its leftovers')];
+    printLeft(judgeLeft);
+    record('dispatch.end', { ...ending, judgeLeft });
+  };
+  if (judgeListing !== undefined) sorting.add(exiting);
   const judgeLeft = judgeListing === undefined ? [] : await judgeSwept(judgeListing, { card, role: judge }, cwd, sink.emitter({ layer: 'L0', card, dispatch: id }));
+  sorting.delete(exiting);
   const judgeFields = judgeLeft.length === 0 ? {} : { judgeLeft };
-  record('dispatch.end', result === undefined ? { reason: failure.message, ms, ...folderFields, ...judgeFields } : { exit: result.exit, ms, ...folderFields, ...judgeFields });
+  record('dispatch.end', { ...ending, ...judgeFields });
   if (unrecorded.length > 0) failure = alongside(failure, refused(id, card, unrecorded, result));
   if (judgeLeft.length > 0) {
     if (failure !== undefined) failure.judgeLeft = judgeLeft;
@@ -293,13 +303,37 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
 }
 
 /**
+ * The ending each judge's dispatch records should Rigger exit while L1 asks git about its leftovers,
+ * by dispatch, until that dispatch records its own end. L0's exit cleanup takes each last, so Rigger
+ * names the judge's directory as kept before it exits (`R-WORK-67`).
+ */
+const sorting = new Set();
+atExit(() => {
+  for (const exiting of [...sorting]) {
+    sorting.delete(exiting);
+    exiting();
+  }
+});
+
+/** The judge's directory `path` of card `card`'s judge `role`, named as kept, with `why` Rigger kept it all. */
+const retained = (path, card, role, why) => ({ path, card, role, reason: `${why}, so L1 removed nothing from the judge's directory and keeps it as it is` });
+
+/**
+ * `text` with each control character, and each line or paragraph separator, written as an escape,
+ * so a path holding a newline prints as one line: the C0 and C1 controls, DEL, U+2028 and U+2029,
+ * as `src/cli/doctor.mjs`'s `printable` writes them for the verbs.
+ */
+const escaped = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g,
+  (character) => ({ '\n': '\\n', '\r': '\\r', '\t': '\\t' })[character] ?? `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+/**
  * Writes to standard error a line for each path L1 left in a judge's directory, with its card, role
  * and why, for an ending no caller is left to print (`R-WORK-67`). A write that fails is let go,
  * since the event record still holds each one.
  */
 function printLeft(left) {
   try {
-    writeSync(2, left.map(({ path, card, role, reason }) => `rigger: card #${card}'s judge \`${role}\` left ${path} in its directory: ${reason}\n`).join(''));
+    writeSync(2, left.map(({ path, card, role, reason }) => `rigger: card #${card}'s judge \`${role}\` left ${escaped(path)} in its directory: ${escaped(reason)}\n`).join(''));
   } catch {
     // Standard error is gone, and the dispatch's end names each path.
   }
