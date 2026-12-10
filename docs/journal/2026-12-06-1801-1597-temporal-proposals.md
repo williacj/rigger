@@ -442,3 +442,31 @@ still fits: `R-GATE-55` names the same two steps `setup-gate` leaves to the owne
   and has an outage read the board at the first try that reaches it. The Failure model's outage
   paragraph now says the same. `R-STATE-54` dropped its sentence on #1602's limits, so the restart
   paragraph drops the matching phrase; the two deferred restart cases stay in their own paragraph.
+
+## The twenty-eighth round
+
+- Both judges found the Merge figure undercounted v0's chain: a permission read per distinct
+  comment author, check runs then statuses, and a head check before the merge call. Paging makes the
+  chain open-ended, so no fixed start-to-close can be sized for it. The Merge activity now
+  heartbeats with no details on its own 30 s timer, with a 2 min heartbeat timeout, and keeps a 1 h
+  start-to-close as a backstop. The 425 s table is gone.
+- The coordinator suggested a heartbeat after each forge call. A timer was chosen instead: the calls
+  live in L2 and L0's runners, so a per-call beat would thread a hook through both, while each call
+  is already bounded by `FORGE_TIMEOUT` and the beat need only prove the worker alive. A dispatch
+  heartbeats on its own timer already, so this extends that. A chain that hangs between calls
+  without a forge call is what would reverse it; the backstop bounds that meanwhile.
+- `D40` rule 6 holds for the merge activity: a throttle under 2 min still delivers a beat before
+  the timeout, and no cadence is measured for it. `D40`'s note says so. A Merge heartbeat timeout
+  ends the claim with a typed failure, and the card is pulled again, as any interrupted merge.
+- Codex F2: a worker-emitted failure could store a generated message and a stack trace with
+  absolute paths. The SDK's source at 6f38a51a passes what workflow code throws through the
+  configured failure converter (`vm-shared.ts`, `worker.ts`), so Rigger loads one converter, in
+  `src/scheduling/failures.mjs`, that drops every stack trace and cause. `encodeCommonAttributes`
+  alone would not do: its documentation leaves encryption to a codec, and with none the encoded
+  payload is plain text. A failure the core composes, such as non-determinism, never reaches the
+  converter; it gets its own row, on the premise that its wording quotes only activity types and
+  ids, which #1600's history proof tests. `D41` rule 3 and its codec reversal say the same. The
+  release check takes the failure type from the replay's error class and the cause enum, never a
+  message.
+- N27-1 and N27-2: the outage paragraph says "each of the run's intervals", and the restart
+  paragraph is rewrapped.
