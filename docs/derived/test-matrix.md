@@ -129,7 +129,7 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-73 | **gap** |
 | R-SCHED-74 | **gap** |
 | R-SCHED-75 | **gap** |
-| R-SCHED-100 | **gap** |
+| R-SCHED-128 | **gap** |
 | R-SCHED-76 | **gap** |
 | R-SCHED-77 | **gap** |
 | R-SCHED-97 | **gap** |
@@ -153,17 +153,23 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-118 | **gap** |
 | R-SCHED-121 | **gap** |
 | R-SCHED-119 | **gap** |
+| R-SCHED-122 | **gap** |
+| R-SCHED-123 | **gap** |
+| R-SCHED-124 | **gap** |
+| R-SCHED-125 | **gap** |
+| R-SCHED-126 | **gap** |
+| R-SCHED-127 | **gap** |
 | R-SCHED-79 | **gap** |
 | R-SCHED-80 | **gap** |
 | R-SCHED-81 | **gap** |
 | R-SCHED-87 | **gap** |
 | R-SCHED-88 | **gap** |
-| R-SCHED-101 | **gap** |
-| R-SCHED-102 | **gap** |
+| R-SCHED-129 | **gap** |
+| R-SCHED-130 | **gap** |
 | R-SCHED-83 | **gap** |
 | R-SCHED-90 | **gap** |
 | R-SCHED-91 | **gap** |
-| R-SCHED-103 | **gap** |
+| R-SCHED-131 | **gap** |
 | R-SCHED-84 | **gap** |
 | R-SCHED-93 | **gap** |
 | R-SCHED-94 | **gap** |
@@ -226,6 +232,7 @@ reports no gap of its own; the register carries the reason.
 | R-WORK-64 | **gap** |
 | R-WORK-65 | **gap** |
 | R-WORK-66 | **gap** |
+| R-WORK-67 | nothing yet |
 | R-WORK-58 | `test/failed-maker.test.mjs` F4 continuing: failed fresh and continuing makers take distinct forge-read paths<br>`test/failed-maker.test.mjs` F4 continuing outcomes: refused nonzero results and never-started makers read no forge work<br>`test/loop.test.mjs` a continuing maker is judged only after the forge shows the workspace tip on its second read<br>`test/loop.test.mjs` a continuing maker stays in coding after the forge shows the old head through the read at 60 seconds<br>`test/loop.test.mjs` a continuing maker records the last forge head and wait when its pull closes after a stale read<br>`test/loop.test.mjs` a failed second forge read keeps a continuing card in coding and records the last head and wait<br>`test/loop.test.mjs` a continuing maker stays in coding when L1 cannot read a tip from its workspace<br>`test/loop.test.mjs` Table C C1: a continuing maker that exits 0 at the head it was given escalates ambiguous to the owner, and no maker follows<br>`test/loop.test.mjs` Table C C5: a continuing maker that exits 0 at a new head moves to review at it and escalates nothing<br>`test/loop.test.mjs` Table C C7: an unreadable tip is withheld, however the given head stands, and escalates nothing<br>`test/loop.test.mjs` Table C C8: a tip at the given head that the forge never shows runs the existing reads and escalates nothing<br>`test/loop.test.mjs` Table C C12: a pull request gone at the unchanged head stays in coding under the existing read, and escalates nothing<br>`test/loop.test.mjs` Table C C12: a forge read that fails at the unchanged head stays in coding, and escalates nothing<br>`test/once.test.mjs` once names a continuing card whose maker left no checked-out line tip and keeps it in Coding<br>`test/settle.test.mjs` a continuing maker whose new tip is already on the first forge read moves to review at that tip<br>`test/settle.test.mjs` a continuing maker that left a head other than the one it was given moves to review at the first forge read of that head<br>`test/settle.test.mjs` a continuing maker with no readable workspace tip stays in coding and records why<br>`test/settle.test.mjs` a continuing maker with no open pull request stays in coding under R-WORK-18<br>`test/settle.test.mjs` a continuing maker with two open pull requests stays in coding under R-WORK-18<br>`test/settle.test.mjs` a failed read of a continuing maker’s pull requests keeps the card in coding<br>`test/settle.test.mjs` a failed second forge read leaves a continuing card in coding and records the read measure<br>`test/worktrees.test.mjs` **host** the workspace adapter reads the checked-out line tip after the maker commits<br>`test/worktrees.test.mjs` **host** a missing workspace yields no line tip and leaves worktree registrations and refs alone |
 | R-LOOP-1 | `test/maker-acceptance.test.mjs` once hands the maker every source acceptance item in order<br>`test/maker-acceptance.test.mjs` once excludes task-list and fenced bullets from the maker input<br>`test/role-asset-claims.test.mjs` init tells the engineer to finish against the stated acceptance |
 | R-LOOP-2 | `test/escalation-note.test.mjs` L2 settles a maker note under its dispatch id as an escalation even when the maker exits nonzero<br>`test/escalation-note.test.mjs` no issue note leaves a nonzero maker outcome in Coding<br>`test/escalation-note.test.mjs` a matching issue note escalates when the maker exits zero<br>`test/escalation-note.test.mjs` a matching note includes the one open pull request and its head<br>`test/escalation-note.test.mjs` a note on the pull request is not read as an issue note<br>`test/escalation-note.test.mjs` the first of two matching notes counts<br>`test/escalation-note.test.mjs` an edited earlier note leaves the later unedited note to count<br>`test/escalation-note.test.mjs` a continuing maker note escalates at the first settle read despite a stale forge head<br>`test/escalation-note.test.mjs` a pull-request read failure after a note names the card and read and takes no action<br>`test/escalation-note.test.mjs` an issue-comments read failure names the card and read and takes no action<br>`test/escalation-note.test.mjs` Claude maker instruction gives the one-note block, ordinal rule, dispatch slot and stop rule<br>`test/escalation-note.test.mjs` Codex maker instruction gives the same one-note route as Claude<br>`test/escalation-note.test.mjs` both provider instructions carry the maker dispatch id when L3 stamps them<br>`test/escalation-note.test.mjs` a note in the instruction schema alone parses and reaches L2 under its maker dispatch<br>`test/escalation-route.test.mjs` a maker note keeps its category ahead of exit zero with no pull request<br>`test/loop.test.mjs` L3 stamps the maker id and routes its issue note to Owner without dispatching a judge<br>`test/loop.test.mjs` a refused maker note escalation keeps the card out of later pulls in the invocation<br>`test/once.test.mjs` once names a maker note escalation, its category and acceptance item ordinal |
