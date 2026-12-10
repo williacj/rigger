@@ -28,7 +28,7 @@ test('cancellation controller isolates Node 26 and grants Actions write only to 
   assert.equal(job.steps[1].env.CI_CANCEL_ACTION, 'run');
   assert.equal(job.steps[1].env.CI_EXPECTED_SOURCE, '${{ needs.plan.outputs.snapshot }}');
   assert.deepEqual(ci.jobs.check.needs, ['plan', 'fast', 'full_ordinary', 'full_host', 'demo', 'cancel_superseded']);
-  assert.equal(ci.concurrency, undefined);
+  assert.deepEqual(ci.concurrency, { group: "${{ github.event.schedule == '23 * * * *' && 'ci-main-run' || github.run_id }}", 'cancel-in-progress': 'false' });
   for (const [name, j] of Object.entries(ci.jobs)) {
     if (name === 'host-record') assert.deepEqual(j.concurrency, { group: 'ci-host-record', 'cancel-in-progress': 'false', queue: 'max' });
     else assert.equal(j.concurrency, undefined);

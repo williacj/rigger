@@ -9,17 +9,29 @@ on:
   merge_group:
   schedule:
     - cron: '0 3 * * *'
+    # D42 rule 2's main run. Its runs are told from the daily entry's by this string, which the
+    # concurrency group, the plan job's name and CI_POLICY's MAIN_RUN_CRON repeat.
+    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
   pull-requests: read
 
+# D42 rule 2: main runs share one group, so no two run their slow jobs at once; every other run
+# has a group of its own, its run id, and waits on none.
+concurrency:
+  group: ${{ github.event.schedule == '23 * * * *' && 'ci-main-run' || github.run_id }}
+  cancel-in-progress: false
+
 env:
   CI_POLICY: |
     import { appendFileSync, readFileSync } from 'node:fs';
     import { execFileSync } from 'node:child_process';
     const sha = (value) => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+    // D42 rule 2: the schedule entry whose runs are main runs. The daily entry's runs are not.
+    export const MAIN_RUN_CRON = '23 * * * *';
+    const SLOW_JOBS = ['full_ordinary', 'full_host', 'demo'];
     export function parseRaw(bytes) {
       const raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       if (raw === '') return [];
@@ -55,9 +67,11 @@ env:
           if (!f.group || f.group.head !== f.checkout.sha || f.group.base !== f.main.head || f.group.baseRef !== 'refs/heads/main' || f.group.baseAncestor !== true) return invalid;
           return { mode: 'BROAD_EXECUTED', demoNeeded: true, sourceValid: true };
         }
-        if (f.ref !== 'refs/heads/main' || f.main.head !== f.checkout.sha || (f.inputs && Object.keys(f.inputs).length > 0)) return invalid;
+        // A main run's worker tests the commit its plan selected, though main may have moved since; its plan refuses a moved main itself.
+        const mainRun = f.event === 'schedule' && f.schedule === MAIN_RUN_CRON;
+        if (f.ref !== 'refs/heads/main' || (!mainRun && f.main.head !== f.checkout.sha) || (f.inputs && Object.keys(f.inputs).length > 0)) return invalid;
         if (f.event === 'push' && f.after !== f.checkout.sha) return invalid;
-        return { mode: f.event === 'push' ? 'MAIN_SMOKE' : 'MAIN_FULL', demoNeeded: f.event !== 'push', sourceValid: true };
+        return { mode: f.event === 'push' ? 'MAIN_SMOKE' : mainRun ? 'MAIN_RUN' : 'MAIN_FULL', demoNeeded: f.event !== 'push', sourceValid: true };
       }
       if (f.event !== 'pull_request' || !f.pr || !f.live || !f.main || f.main.defaultBranch !== 'main' || !sha(f.main.head)) return invalid;
       const { pr, live } = f;
@@ -75,11 +89,12 @@ env:
 
       return { mode: 'FAST_ELIGIBLE', demoNeeded: ownerRequest && f.label === 'ci:demo', sourceValid: true };
     }
-    export async function requestJson(path, { send = fetch, token = process.env.GH_TOKEN, base = process.env.GITHUB_API_URL ?? 'https://api.github.com' } = {}) {
+    // `paged` admits a further page; its caller then judges completeness from the answer's own count.
+    export async function requestJson(path, { send = fetch, token = process.env.GH_TOKEN, base = process.env.GITHUB_API_URL ?? 'https://api.github.com', paged = false } = {}) {
       const url = new URL(path, base);
       if (url.origin !== new URL(base).origin || !token) throw new Error('API scope unavailable');
       const response = await send(url.href, { method: 'GET', headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000) });
-      if (!response.ok || /rel="next"/.test(response.headers.get('link') ?? '')) throw new Error('API status or pagination is incomplete');
+      if (!response.ok || (!paged && /rel="next"/.test(response.headers.get('link') ?? ''))) throw new Error('API status or pagination is incomplete');
       const bytes = new Uint8Array(await response.arrayBuffer());
       const length = response.headers.get('content-length');
       const encoding = response.headers.get('content-encoding');
@@ -105,6 +120,7 @@ env:
           facts.main = { head: current.object?.sha, defaultBranch: repository.default_branch };
           facts.inputs = event.inputs;
           facts.after = event.after;
+          if (context.eventName === 'schedule') facts.schedule = event.schedule;
           facts.changes = [];
           if (context.eventName === 'merge_group') {
             const group = event.merge_group;
@@ -170,20 +186,22 @@ env:
       const full = fresh.mode === 'BROAD_EXECUTED';
       return tier(results.full_ordinary, full) && tier(results.full_host, full) && tier(results.demo, fresh.demoNeeded);
     }
-    export function runPolicy({ action, facts, proof = {}, worker, macosRunner, changes } = {}) {
+    export function runPolicy({ action, facts, proof = {}, worker, macosRunner, changes, selection } = {}) {
       const fresh = policy(facts);
       if (action === 'plan') {
+        if (fresh.mode === 'MAIN_RUN' && !(selection && (selection.selected === '' || sha(selection.selected)))) throw new Error('a main run plans only from its selection');
+        const selected = fresh.mode === 'MAIN_RUN' ? selection.selected : '';
         let runner = '"macos-latest"';
         if ((fresh.mode === 'BROAD_EXECUTED' || fresh.demoNeeded) && (facts?.event !== 'pull_request' || facts.sameRepository === true)) {
           runner = macosRunner || runner;
           if (!['"macos-latest"', '["self-hosted","macOS","ARM64"]'].includes(runner)) throw new Error('MACOS_RUNNER is outside the allowlist: ' + JSON.stringify(macosRunner));
         }
-        return { ok: true, output: { runner, mode: fresh.mode, demoNeeded: fresh.demoNeeded, journalOnly: journalOnly(changes ?? facts?.changes), sha: fresh.sourceValid ? facts.checkout.sha : '', tree: fresh.sourceValid ? facts.checkout.tree : '', snapshot: fresh.sourceValid ? JSON.stringify(source(facts)) : '' } };
+        return { ok: true, output: { runner, mode: fresh.mode, demoNeeded: fresh.demoNeeded && (fresh.mode !== 'MAIN_RUN' || selected !== ''), selected, journalOnly: journalOnly(changes ?? facts?.changes), sha: fresh.sourceValid ? facts.checkout.sha : '', tree: fresh.sourceValid ? facts.checkout.tree : '', snapshot: fresh.sourceValid ? JSON.stringify(source(facts)) : '' } };
       }
       const verified = fresh.sourceValid && proof.sourceValid === true && proof.mode === fresh.mode && JSON.stringify(proof.source) === JSON.stringify(source(facts));
       if (action === 'worker') {
-        const allowed = worker === 'fast' ? fresh.mode !== 'MAIN_FULL' && fresh.mode !== 'INVALID'
-          : worker === 'full_ordinary' || worker === 'full_host' ? fresh.mode === 'BROAD_EXECUTED'
+        const allowed = worker === 'fast' ? !['MAIN_FULL', 'MAIN_RUN', 'INVALID'].includes(fresh.mode)
+          : worker === 'full_ordinary' || worker === 'full_host' ? fresh.mode === 'BROAD_EXECUTED' || fresh.mode === 'MAIN_RUN'
           : worker === 'demo' ? fresh.demoNeeded
           : worker === 'nightly' ? fresh.mode === 'MAIN_FULL' && ['schedule', 'workflow_dispatch'].includes(facts.event) && facts.ref === 'refs/heads/main'
           : false;
@@ -191,6 +209,50 @@ env:
       }
       if (action === 'aggregate') return { ok: verified && guard(facts, proof), source: fresh.sourceValid ? source(facts) : undefined, testedBase: fresh.sourceValid ? source(facts).base : undefined, ...(facts?.pr ? { eventBase: facts.pr.base } : {}), currentMain: facts?.main?.head, mainAdvanced: fresh.sourceValid && facts.pr?.baseRef === 'main' ? facts.main.head !== facts.pr.testedBase : null, reason: 'current source or required tier result did not verify' };
       return { ok: false, reason: 'unknown policy action' };
+    }
+    // D42 rule 2: the commit a main run selects, or '' where it selects none. The commit an earlier
+    // main run tested is its head where each slow job concluded success, failure or timed_out; the
+    // lookback is the 24 newest completed main runs before this one. A main run is told by its plan
+    // job's name. A read refused, malformed or short refuses the selection.
+    export async function selectMainRun({ facts, own, request = requestJson }) {
+      if (facts.main.head !== facts.checkout.sha) throw new Error('main moved between the event and the plan: ' + facts.checkout.sha + ' then ' + facts.main.head);
+      const root = '/repos/' + own.repository;
+      const positive = (value) => Number.isSafeInteger(value) && value > 0;
+      const listed = await request(root + '/actions/workflows/ci.yml/runs?event=schedule&branch=main&per_page=100', { paged: true });
+      const runs = listed?.workflow_runs;
+      if (!Number.isSafeInteger(listed?.total_count) || !Array.isArray(runs) || runs.length !== Math.min(listed.total_count, 100)) throw new Error('main run list is malformed or short');
+      if (!runs.every((run) => positive(run?.id) && positive(run.run_number) && sha(run.head_sha) && typeof run.status === 'string' && run.event === 'schedule' && run.head_branch === 'main')) throw new Error('main run list is malformed');
+      const jobsOf = async (run) => {
+        const answer = await request(root + '/actions/runs/' + run.id + '/jobs?per_page=100');
+        const jobs = answer?.jobs;
+        if (!Number.isSafeInteger(answer?.total_count) || !Array.isArray(jobs) || jobs.length !== answer.total_count || jobs.length > 100
+          || !jobs.every((job) => typeof job?.name === 'string' && typeof job.status === 'string' && (job.conclusion === null || typeof job.conclusion === 'string'))) throw new Error('jobs of run ' + run.id + ' are malformed or short');
+        const slow = SLOW_JOBS.map((name) => jobs.filter((job) => job.name === name));
+        if (slow.some((held) => held.length > 1)) throw new Error('jobs of run ' + run.id + ' name a slow job twice');
+        return { main: jobs.some((job) => job.name === 'plan (main run)'), slow: slow.map((held) => held[0]) };
+      };
+      const earlier = runs.filter((run) => run.run_number < own.runNumber && run.id !== own.runId).sort((a, b) => b.run_number - a.run_number);
+      for (const run of earlier.filter((held) => held.status !== 'completed')) {
+        const jobs = await jobsOf(run);
+        if (jobs.main && jobs.slow.some((job) => job && job.status !== 'completed')) return { selected: '', reason: 'main run ' + run.id + ' is still testing' };
+      }
+      let examined = 0;
+      for (const run of earlier.filter((held) => held.status === 'completed')) {
+        if (examined === 24) break;
+        const jobs = await jobsOf(run);
+        if (!jobs.main) continue;
+        examined += 1;
+        if (jobs.slow.every((job) => job && ['success', 'failure', 'timed_out'].includes(job.conclusion))) {
+          return run.head_sha === facts.main.head ? { selected: '', reason: 'main run ' + run.id + ' tested main\'s head' } : { selected: facts.main.head, reason: 'main moved since main run ' + run.id + ' tested ' + run.head_sha };
+        }
+      }
+      if (examined < 24 && listed.total_count > runs.length) throw new Error('main run list is short of the lookback');
+      return { selected: facts.main.head, reason: 'no main run in the lookback tested a commit' };
+    }
+    export async function planMainRun({ facts, own, request = requestJson, macosRunner, changes }) {
+      if (policy(facts).mode !== 'MAIN_RUN') throw new Error('main run facts did not verify' + (facts?.reason ? ': ' + facts.reason : ''));
+      const selection = await selectMainRun({ facts, own, request });
+      return { ...runPolicy({ action: 'plan', facts, macosRunner, changes, selection }), reason: selection.reason };
     }
     export function workerHostOutputs(result, worker) {
       if (!result?.ok || !result.source || !['nightly', 'full_host'].includes(worker)) return {};
@@ -202,7 +264,8 @@ env:
       try { expected = JSON.parse(process.env.CI_EXPECTED_SOURCE ?? 'null'); } catch { expected = null; }
       let results = {};
       try { results = Object.fromEntries(Object.entries(JSON.parse(process.env.CI_RESULTS ?? '{}')).map(([name, job]) => [name, job.result])); } catch { results = {}; }
-      const result = runPolicy({ action: process.env.CI_POLICY_ACTION, facts, changes: process.env.CI_POLICY_ACTION === 'plan' ? localChanges() : undefined, macosRunner: process.env.CI_MACOS_RUNNER, worker: process.env.CI_WORKER, proof: { mode: process.env.CI_EXPECTED_MODE, demoNeeded: process.env.CI_EXPECTED_DEMO === 'true' ? true : process.env.CI_EXPECTED_DEMO === 'false' ? false : undefined, sourceValid: expected !== null, source: expected, results } });
+      const mainRun = process.env.CI_POLICY_ACTION === 'plan' && process.env.GITHUB_EVENT_NAME === 'schedule' && JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).schedule === MAIN_RUN_CRON;
+      const result = mainRun ? await planMainRun({ facts, own: { repository: process.env.GITHUB_REPOSITORY, runId: Number(process.env.GITHUB_RUN_ID), runNumber: Number(process.env.GITHUB_RUN_NUMBER) }, macosRunner: process.env.CI_MACOS_RUNNER, changes: localChanges() }) : runPolicy({ action: process.env.CI_POLICY_ACTION, facts, changes: process.env.CI_POLICY_ACTION === 'plan' ? localChanges() : undefined, macosRunner: process.env.CI_MACOS_RUNNER, worker: process.env.CI_WORKER, proof: { mode: process.env.CI_EXPECTED_MODE, demoNeeded: process.env.CI_EXPECTED_DEMO === 'true' ? true : process.env.CI_EXPECTED_DEMO === 'false' ? false : undefined, sourceValid: expected !== null, source: expected, results } });
       console.log(JSON.stringify({ job: process.env.GITHUB_JOB, mode: policy(facts).mode, source: result.source, testedBase: result.testedBase, eventBase: result.eventBase, currentMain: result.currentMain, mainAdvanced: result.mainAdvanced, node: process.version, platform: process.platform, runner: process.env.RUNNER_NAME, runnerOS: process.env.RUNNER_OS, runnerArch: process.env.RUNNER_ARCH }));
       if (result.output) for (const [key, value] of Object.entries(result.output)) appendFileSync(process.env.GITHUB_OUTPUT, key + '=' + String(value) + '\n');
       if (!result.ok) throw new Error(result.reason);
@@ -511,7 +574,7 @@ env:
 
   CI_RECORD: |
     export async function issueRequest(path, { method = 'GET', body, token = process.env.GH_TOKEN, send = fetch, signal = AbortSignal.timeout(30_000), log = entry => console.log(JSON.stringify(entry)) } = {}) {
-      if (!token || !/^\/repos\/williacj\/(?:rigger|rigger-ci-fixture)\/issues(?:\/[1-9][0-9]*(?:\/comments)?)?(?:\?state=open&labels=host-tier&per_page=100|\?per_page=100)?$/.test(path) || !['GET', 'POST'].includes(method)) throw new Error('Issues API scope unavailable');
+      if (!token || !/^\/repos\/williacj\/(?:rigger|rigger-ci-fixture)\/issues(?:\/[1-9][0-9]*(?:\/comments)?)?(?:\?state=open&labels=(?:host-tier|main-run)&per_page=100|\?per_page=100(?:&page=[1-9][0-9]*)?)?$/.test(path) || !['GET', 'POST'].includes(method)) throw new Error('Issues API scope unavailable');
       const response = await send('https://api.github.com' + path, {
         method, redirect: 'error', signal,
         headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github.raw+json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
@@ -595,6 +658,67 @@ env:
       return { state: 'created', issue: response.body.number, url: response.body.html_url };
     }
 
+    // D42 rule 3: a main run's failed slow job is recorded on the lowest-numbered open issue labelled
+    // main-run, or on one it opens. A marker naming the run keeps a rerun from recording it twice, and a
+    // record whose issue closed before it landed is made again on an open one.
+    export async function recordMainRunFailure({ input, request = issueRequest }) {
+      const slow = ['full_ordinary', 'full_host', 'demo'];
+      if (input.event !== 'schedule' || input.ref !== 'refs/heads/main' || input.mode !== 'MAIN_RUN' || !/^[a-f0-9]{40}$/.test(input.selected ?? '')) return { state: 'skipped' };
+      const failed = slow.filter(job => input.results?.[job] === 'failure');
+      if (failed.length === 0) return { state: 'skipped' };
+      if (!['williacj/rigger', 'williacj/rigger-ci-fixture'].includes(input.repository) || !Number.isSafeInteger(input.runId) || input.runId <= 0) throw new Error('Main-run record transport missing or malformed');
+      const root = '/repos/' + input.repository;
+      const call = async (method, path, body) => {
+        let reply;
+        try { reply = await request(path, method === 'GET' ? undefined : { method, body }); }
+        catch { throw new Error('Main-run record failed: ' + method + ' ' + path + ' (transport)'); }
+        if (reply?.status !== (method === 'GET' ? 200 : 201) || (method === 'GET' && reply.link)) throw new Error('Main-run record failed: ' + method + ' ' + path + ' (HTTP ' + reply?.status + ')');
+        return reply.body;
+      };
+      const marker = '<!-- main-run-record ' + JSON.stringify({ repository: input.repository, runId: input.runId }) + ' -->';
+      const labelled = issue => Array.isArray(issue?.labels) && issue.labels.some(label => label?.name === 'main-run');
+      const texts = async number => {
+        const detail = await call('GET', root + '/issues/' + number);
+        if (typeof detail?.body !== 'string' && detail?.body !== null || !Number.isSafeInteger(detail?.comments) || detail.comments < 0) throw new Error('Main-run record failed: GET ' + root + '/issues/' + number + ' (malformed)');
+        const comments = [];
+        for (let page = 1; comments.length < detail.comments; page += 1) {
+          const path = root + '/issues/' + number + '/comments?per_page=100&page=' + page;
+          const held = await call('GET', path);
+          if (!Array.isArray(held) || held.length === 0 || !held.every(comment => typeof comment?.body === 'string')) throw new Error('Main-run record failed: GET ' + path + ' (short or malformed)');
+          comments.push(...held);
+        }
+        return [detail.body ?? '', ...comments.map(comment => comment.body)];
+      };
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const listed = await call('GET', root + '/issues?state=open&labels=main-run&per_page=100');
+        if (!Array.isArray(listed) || listed.length >= 100 || !listed.every(issue => Number.isSafeInteger(issue?.number) && issue.number > 0)) throw new Error('Main-run record failed: GET ' + root + '/issues?state=open&labels=main-run&per_page=100 (incomplete list)');
+        const open = listed.filter(issue => !issue.pull_request && issue.state === 'open' && labelled(issue)).sort((a, b) => a.number - b.number);
+        for (const issue of open) if ((await texts(issue.number)).some(text => text.split('\n').includes(marker))) return { state: 'already-recorded', issue: issue.number };
+        const others = open.slice(1).map(issue => '#' + issue.number);
+        const record = '## Main run failure\n\nRun: https://github.com/' + input.repository + '/actions/runs/' + input.runId
+          + '\nCommit: ' + input.selected + '\nFailed: ' + failed.map(job => '`' + job + '`').join(', ')
+          + (others.length > 0 ? '\nOther open main-run issues: ' + others.join(', ') : '') + '\n\n' + marker + '\n';
+        let result;
+        if (open.length === 0) {
+          const created = await call('POST', root + '/issues', { title: 'Main run failed', labels: ['main-run'], body: record });
+          if (!Number.isSafeInteger(created?.number) || created.number <= 0) throw new Error('Main-run record failed: POST ' + root + '/issues (malformed)');
+          result = { state: 'created', issue: created.number, url: created.html_url };
+        } else {
+          const comment = await call('POST', root + '/issues/' + open[0].number + '/comments', { body: record });
+          result = { state: 'commented', issue: open[0].number, comment: comment?.id, url: comment?.html_url };
+        }
+        const landed = await call('GET', root + '/issues/' + result.issue);
+        if (landed?.state === 'open' && labelled(landed)) return result;
+      }
+      throw new Error('Main-run record found no open main-run issue that kept it after 3 attempts');
+    }
+
+    export function runtimeMainRunInput(env = process.env) {
+      return { event: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF, repository: env.GITHUB_REPOSITORY, runId: Number(env.GITHUB_RUN_ID),
+        mode: env.CI_MAIN_RUN_MODE, selected: env.CI_MAIN_RUN_SELECTED,
+        results: { full_ordinary: env.CI_RESULT_FULL_ORDINARY, full_host: env.CI_RESULT_FULL_HOST, demo: env.CI_RESULT_DEMO } };
+    }
+
     export function runtimeRecordInput(env = process.env) {
       let outputs;
       try { outputs = JSON.parse(env.CI_RECORD_INPUT); } catch { throw new Error('Host record transport missing or malformed'); }
@@ -602,17 +726,28 @@ env:
         runId: Number(env.GITHUB_RUN_ID), runAttempt: Number(env.GITHUB_RUN_ATTEMPT), job: 'nightly' };
     }
     if (process.env.CI_RECORD_ACTION === 'run') {
-      try { console.log(JSON.stringify(await recordHostFailure({ input: runtimeRecordInput() }))); }
-      catch (error) { console.error(error.message); process.exitCode = 1; }
+      const records = [...(process.env.CI_NIGHTLY_RESULT === 'failure' ? [() => recordHostFailure({ input: runtimeRecordInput() })] : []), () => recordMainRunFailure({ input: runtimeMainRunInput() })];
+      for (const record of records) {
+        try { console.log(JSON.stringify(await record())); }
+        catch (error) { console.error(error.message); process.exitCode = 1; }
+      }
     }
 
 jobs:
   plan:
+    # The name tells a main run's jobs from the daily run's in the Actions API, which the selection reads.
+    name: ${{ github.event.schedule == '23 * * * *' && 'plan (main run)' || 'plan' }}
     runs-on: ubuntu-latest
+    # The workflow's grant, and Actions read for a main run's selection, which lists runs and their jobs.
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
       runner: ${{ steps.policy.outputs.runner }}
       mode: ${{ steps.policy.outputs.mode }}
       demoNeeded: ${{ steps.policy.outputs.demoNeeded }}
+      selected: ${{ steps.policy.outputs.selected }}
       journalOnly: ${{ steps.policy.outputs.journalOnly }}
       sha: ${{ steps.policy.outputs.sha }}
       tree: ${{ steps.policy.outputs.tree }}
@@ -632,7 +767,7 @@ jobs:
           CI_MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
   fast:
     needs: [plan]
-    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.mode != 'MAIN_FULL' }}
+    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.mode != 'MAIN_FULL' && needs.plan.outputs.mode != 'MAIN_RUN' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -668,7 +803,7 @@ jobs:
       - run: npm run matrix:check
   full_ordinary:
     needs: [plan]
-    if: ${{ needs.plan.outputs.mode == 'BROAD_EXECUTED' }}
+    if: ${{ needs.plan.outputs.mode == 'BROAD_EXECUTED' || needs.plan.outputs.mode == 'MAIN_RUN' && needs.plan.outputs.selected != '' }}
     runs-on: ${{ fromJSON(needs.plan.outputs.runner) }}
     steps:
       - uses: actions/checkout@v5
@@ -689,7 +824,7 @@ jobs:
       - run: npm test
   full_host:
     needs: [plan]
-    if: ${{ needs.plan.outputs.mode == 'BROAD_EXECUTED' }}
+    if: ${{ needs.plan.outputs.mode == 'BROAD_EXECUTED' || needs.plan.outputs.mode == 'MAIN_RUN' && needs.plan.outputs.selected != '' }}
     runs-on: ${{ fromJSON(needs.plan.outputs.runner) }}
     outputs:
       host_outcome: ${{ steps.host_tests.outputs.host_outcome }}
@@ -976,7 +1111,7 @@ jobs:
   check:
     name: ${{ (github.event_name == 'pull_request' && github.base_ref != 'main') && 'broad deferred (26)' || 'check (26)' }}
     needs: [plan, fast, full_ordinary, full_host, demo, cancel_superseded]
-    if: ${{ always() && !(needs.plan.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.plan.outputs.mode == 'MAIN_FULL') }}
+    if: ${{ always() && !(needs.plan.result == 'success' && github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode == 'MAIN_FULL' || github.event_name == 'schedule' && needs.plan.outputs.mode == 'MAIN_RUN')) }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -1117,9 +1252,10 @@ jobs:
       - run: npm run check:words
       - run: npm run check:headers
       - run: npm run matrix:check
+  # Files the nightly's host failure under host-tier, and a main run's failed slow job under main-run (D42 rule 3).
   host-record:
-    needs: [nightly]
-    if: ${{ always() && github.event_name == 'schedule' && needs.nightly.result == 'failure' }}
+    needs: [plan, nightly, full_ordinary, full_host, demo]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.nightly.result == 'failure' || needs.plan.outputs.mode == 'MAIN_RUN' && (needs.full_ordinary.result == 'failure' || needs.full_host.result == 'failure' || needs.demo.result == 'failure')) }}
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -1136,3 +1272,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_RECORD_ACTION: run
           CI_RECORD_INPUT: ${{ toJSON(needs.nightly.outputs) }}
+          CI_NIGHTLY_RESULT: ${{ needs.nightly.result }}
+          CI_MAIN_RUN_MODE: ${{ needs.plan.outputs.mode }}
+          CI_MAIN_RUN_SELECTED: ${{ needs.plan.outputs.selected }}
+          CI_RESULT_FULL_ORDINARY: ${{ needs.full_ordinary.result }}
+          CI_RESULT_FULL_HOST: ${{ needs.full_host.result }}
+          CI_RESULT_DEMO: ${{ needs.demo.result }}

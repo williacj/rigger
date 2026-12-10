@@ -270,3 +270,70 @@ export function npm11StartupInspectionFixture() {
   fixture.fingerprints.set(join(fixture.npmRoot, "node_modules/@npmcli/config/lib/definitions/definitions.js"), "701d85fcce4a266cc60e7273ac2d1ee7a3feec56b16f5e4705aad9f00844f58f");
   return fixture;
 }
+
+/** Invoke the actual declared main-run writer (`D42` rule 3). */
+export async function observeMainRunRecord(input, request) {
+  const module = await loadHostModule(ci.env.CI_RECORD);
+  assert.equal(typeof module.recordMainRunFailure, 'function', 'declared main-run writer must be callable');
+  return module.recordMainRunFailure({ input, request });
+}
+
+/** The main-run writer's runtime input, read from the recording step's environment. */
+export async function observeRuntimeMainRunInput(env) {
+  const module = await loadHostModule(ci.env.CI_RECORD);
+  return module.runtimeMainRunInput(env);
+}
+
+/** A main run that selected a commit, with each slow job's result as `needs` gives it. */
+export function mainRunRecordInput(results = {}) {
+  return {
+    event: 'schedule', ref: 'refs/heads/main', repository: 'williacj/rigger', runId: 4321,
+    mode: 'MAIN_RUN', selected: 'a'.repeat(40),
+    results: { full_ordinary: 'success', full_host: 'success', demo: 'success', ...results },
+  };
+}
+
+/**
+ * A forge's issues for the main-run writer, following GitHub's documented Issues contracts
+ * (https://docs.github.com/en/rest/issues/issues and https://docs.github.com/en/rest/issues/comments):
+ * the list answers open issues carrying the label, pull requests among them marked `pull_request`;
+ * an issue read answers its `state` and `comments` count; comments page by `per_page` and `page`;
+ * create answers 201 with the number, comment answers 201 with the id. `hooks.before(path, options)`
+ * runs before each answer, so a test can refuse a call or change the store between calls.
+ */
+export function mainRunIssueStore(issues = [], hooks = {}) {
+  const root = '/repos/williacj/rigger';
+  const store = { issues: issues.map(issue => ({ comments: [], labels: [{ name: 'main-run' }], state: 'open', body: '', title: 'Main run failed', ...issue })), requests: [], writes: [] };
+  const view = issue => ({ number: issue.number, title: issue.title, state: issue.state, labels: issue.labels, body: issue.body, comments: issue.comments.length, ...(issue.pull_request ? { pull_request: {} } : {}) });
+  const find = number => store.issues.find(issue => issue.number === number) ?? assert.fail('no issue #' + number);
+  store.request = async (path, options = {}) => {
+    store.requests.push([options.method ?? 'GET', path]);
+    const early = await hooks.before?.(path, options, store);
+    if (early) return early;
+    if (!options.method) {
+      if (path === root + '/issues?state=open&labels=main-run&per_page=100') return { status: 200, link: null, body: store.issues.filter(issue => issue.state === 'open' && issue.labels.some(label => label.name === 'main-run')).map(view) };
+      const comments = /^\/repos\/williacj\/rigger\/issues\/([0-9]+)\/comments\?per_page=100&page=([0-9]+)$/.exec(path);
+      if (comments) {
+        const page = Number(comments[2]);
+        return { status: 200, link: null, body: find(Number(comments[1])).comments.slice((page - 1) * 100, page * 100) };
+      }
+      const one = /^\/repos\/williacj\/rigger\/issues\/([0-9]+)$/.exec(path);
+      assert.ok(one, 'unexpected read ' + path);
+      return { status: 200, link: null, body: view(find(Number(one[1]))) };
+    }
+    assert.equal(options.method, 'POST');
+    store.writes.push([path, options.body]);
+    if (path === root + '/issues') {
+      const number = 100 + store.issues.length;
+      store.issues.push({ number, title: options.body.title, labels: options.body.labels.map(name => ({ name })), state: 'open', body: options.body.body, comments: [] });
+      return { status: 201, body: { number, html_url: 'https://github.com/williacj/rigger/issues/' + number } };
+    }
+    const target = /^\/repos\/williacj\/rigger\/issues\/([0-9]+)\/comments$/.exec(path);
+    assert.ok(target, 'unexpected write ' + path);
+    const issue = find(Number(target[1]));
+    const id = 5000 + store.writes.length;
+    issue.comments.push({ id, body: options.body.body });
+    return { status: 201, body: { id, html_url: 'https://github.com/williacj/rigger/issues/' + issue.number + '#issuecomment-' + id } };
+  };
+  return store;
+}

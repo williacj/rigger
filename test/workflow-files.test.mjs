@@ -481,7 +481,7 @@ test('staged CI preserves finite events, independent full lanes, every command a
   assert.deepEqual(ci.on.pull_request.types, ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled']);
   assert.deepEqual(ci.on.push.branches, ['main']);
   assert.ok(Object.hasOwn(ci.on, 'merge_group'));
-  assert.deepEqual(ci.on.schedule, [{ cron: '0 3 * * *' }]);
+  assert.deepEqual(ci.on.schedule, [{ cron: '0 3 * * *' }, { cron: '23 * * * *' }]);
   assert.equal(ci.on.workflow_dispatch, null, 'dispatch must expose no arbitrary ref/input selector');
   assert.deepEqual(ci.permissions, { contents: 'read', 'pull-requests': 'read' });
   assert.deepEqual(ci.jobs.check.needs, ['plan', 'fast', 'full_ordinary', 'full_host', 'demo', 'cancel_superseded']);
