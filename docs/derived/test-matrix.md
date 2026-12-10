@@ -469,22 +469,27 @@ reports no gap of its own; the register carries the reason.
 | R-SAFE-8 | `test/provider-claude-live.test.mjs` **host** a live claude session is offered each built-in tool its directory does not withhold, and a session whose directory denies one by a whole-tool rule is not offered that one<br>`test/provider-claude.test.mjs` given a directory that withholds nothing, the invocation withholds no built-in tool that acts within the session or on its host, and narrows the offered set by no flag or rule<br>`test/provider-claude.test.mjs` given a directory whose own settings deny a built-in tool by a whole-tool rule, the session is handed that deny rule, and the other built-ins stay offered<br>`test/provider-codex-live.test.mjs` **host** a live Codex session is offered each built-in tool its declaration does not withhold, and one whose declaration turns a built-in's feature off is not offered that one<br>`test/provider-codex.test.mjs` given a declaration that withholds no built-in tool, the invocation withholds none either: it disables only plugins, apps and the host features, and sets no feature or tool key<br>`test/provider-codex.test.mjs` given a declaration that withholds a built-in by its feature key, the session's home carries the key as declared, and no flag or override turns the built-in back on |
 | R-SAFE-9 | `test/provider-claude-live.test.mjs` **host** a live claude session is offered no tool acting through the owner's login and none of the owner's connectors unless its directory declares it, and is offered the one it declares and its declared MCP server<br>`test/provider-claude.test.mjs` given a directory holding .mcp.json, the session loads that file's servers and no other MCP configuration<br>`test/provider-claude.test.mjs` given a directory holding no .mcp.json, the session loads no MCP server<br>`test/provider-claude.test.mjs` the invocation withholds every tool that acts through the owner's own sessions or login<br>`test/provider-claude.test.mjs` the invocation withholds the agent tool, whose remote isolation acts through the owner's account, unless the directory's own settings allow it<br>`test/provider-codex-live.test.mjs` **host** a live Codex session is offered no plugin and none of the owner's apps it does not declare, each shown offered first in a control without the withholding, and is offered the MCP server it declares<br>`test/provider-codex.test.mjs` given a declaration naming no plugin, app or host feature, both the skill probe and the session disable plugins, apps and each host feature<br>`test/provider-codex.test.mjs` given a declaration naming an MCP server, the session's home carries that server as declared, while plugins and apps stay disabled |
 | R-SAFE-10 | `test/provider-claude-live.test.mjs` **host** M8-29 live: Edit changes an existing root file after cd sub<br>`test/provider-claude-live.test.mjs` **host** M8-29 live: Write creates a root file after cd sub<br>`test/provider-claude-live.test.mjs` **host** M8-29 live: Edit still changes a sub file after cd sub<br>`test/provider-claude-live.test.mjs` **host** M8-29 live: Write beside the workspace is denied after cd sub and leaves no file<br>`test/provider-claude-live.test.mjs` **host** M8-29 live: the declared root .env deny survives cd sub and leaves its bytes unchanged<br>`test/provider-claude.test.mjs` M8-29: without reach, Edit(./**) is anchored at the dispatch real path for the whole tree<br>`test/provider-claude.test.mjs` M8-29: without reach, relative Edit and Read denies are anchored at the dispatch real path<br>`test/provider-claude.test.mjs` M8-29: a dispatch real path outside PLAIN is refused as a start failure naming the path<br>`test/provider-claude.test.mjs` M8-29: relative Read and Edit rules use only the declared per-rule copies and reached tree grants<br>`test/provider-claude.test.mjs` M8-29: dispatch path rules name the real directory and never its symbolic link |
-| R-INIT-1 | nothing yet |
-| R-INIT-2 | nothing yet |
+| R-INIT-22 | nothing yet |
+| R-INIT-23 | nothing yet |
 | R-INIT-3 | nothing yet |
 | R-INIT-4 | nothing yet |
 | R-INIT-5 | nothing yet |
 | R-INIT-6 | nothing yet |
 | R-INIT-7 | nothing yet |
 | R-INIT-8 | nothing yet |
-| R-INIT-9 | nothing yet |
+| R-INIT-24 | nothing yet |
 | R-INIT-10 | nothing yet |
 | R-INIT-11 | nothing yet |
 | R-INIT-12 | nothing yet |
-| R-INIT-13 | nothing yet |
 | R-INIT-14 | nothing yet |
 | R-INIT-15 | nothing yet |
 | R-INIT-16 | nothing yet |
+| R-INIT-25 | nothing yet |
+| R-INIT-17 | nothing yet |
+| R-INIT-18 | nothing yet |
+| R-INIT-19 | nothing yet |
+| R-INIT-20 | nothing yet |
+| R-INIT-21 | nothing yet |
 | R-CONFIG-1 | **gap** |
 | R-CONFIG-2 | **gap** |
 | R-CONFIG-3 | **gap** |
