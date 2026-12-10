@@ -22,8 +22,8 @@ request and that pull request merges (`D37` rules 4 and 7; `docs/spec/requiremen
   missing key file or an App id that is not decimal digits, keeps that row's own reason, and
   `R-GATE-76` adds no descent reason to it.
 - `R-GATE-76` cites `### R-GATE-76 — The dispatch descendants setup-gate refuses`, placed among
-  the R-GATE tables in the order their rows stand. Its rows are tried in order and the first that
-  applies decides, so each process meets exactly one. Each case's conditions are columns, one to a
+  the R-GATE tables in the order their rows stand. Every process that runs the verb meets at least
+  one row, and the first row it meets decides its scope. Each case's conditions are columns, one to a
   cell (spec-style rule 4).
 - The citations of `R-GATE-22` in `### R-GATE-70 — The states setup-gate meets` (precedence rule 1
   and the descendant row) and `### R-GATE-73 — Creating the gate App` (its preamble sentence and
@@ -59,11 +59,11 @@ The new rows, numbered in table order:
 | T5 | replaced; a local record places the process or a live ancestor | in |
 | T6 | replaced; no worktree of the run's repository holds the dispatching engine's record | out |
 | T7 | replaced; neither placed; a read showed it, Rigger's write of it failed, its parent has exited | out |
-| T8 | replaced; a local record places only an ancestor that is not live | out |
+| T8 | replaced; a local record places one or more ancestors, none of them live, and not the process | out |
 | T9 | replaced; a local record places nothing of it | out |
 
-Under first-match, every process meets exactly one row. I checked each combination of the
-table's columns in turn:
+Every process meets at least one row, and the first it meets decides. I checked each combination
+of the table's columns in turn:
 
 - **Descent.** A process descends from no dispatch, or from one. With none, its environment
   holds a dispatch's mark (T1) or does not (T2).
@@ -74,10 +74,12 @@ table's columns in turn:
   ancestor, or it places neither. Placing the process or a live ancestor decides T5.
 - **The rest, for neither placed.** T6 takes the case where the run's repository lacks the
   dispatching engine's record. T7 takes the failed write with an exited parent. What a local
-  record still places is then only ancestors that are not live, which is T8, or nothing, which is
-  T9.
+  record still places is then one or more ancestors that are not live, however many, which is T8,
+  or nothing, which is T9.
 
-Every combination therefore meets at least one row, and the first one decides. T2 is the owner's
+Every combination therefore meets at least one row, and the first it meets decides. A descendant whose local record places two
+ancestors, neither live, meets T8 first, unless Rigger's write of it failed and its parent has
+exited, which T7 takes. T2 is the owner's
 ordinary run.
 
 ## Each row against `### R-STATE-29 — A dispatch's descendants`
@@ -92,12 +94,13 @@ worktree of the verb's repository placing the verb's process or an ancestor its 
 reaches, covers T5 exactly. The cases the check cannot see are all marked out:
 
 - the first escaping case in `ARCHITECTURE.md`, "Whether the CLI's own process descends from a
-  dispatch" ("no record the verb reads places it") is T9, or T8 where a record places only an
-  ancestor that is not live;
+  dispatch" ("no record the verb reads places it") is T9, or T8 where a record places only
+  ancestors that are not live;
 - the second (a read showed it, the write failed, its parent exited) is T7;
 - the third (a repository holding no record of the dispatching engine) is T6;
-- a process whose only placed ancestors are not live, which the parent walk cannot reach,
-  whether they have exited or are alive off its parent chain, is T8.
+- a process whose only placed ancestors are not live is T8. The live parent chain reaches none
+  of them, whether they exited, sit above an ancestor that exited, or are alive off the chain, and
+  whether or not the process's own parent is alive.
 
 The architect may want to cite `### R-GATE-76 — The dispatch descendants setup-gate refuses` in
 that section, where it says the check "does not cover every descendant".
@@ -124,16 +127,20 @@ exits 0, or names no descent fails the row.
   a second dispatch's mark and not its own. Again no local record places it or any ancestor of it.
   A failing run: the verb proceeds because the mark names a dispatch other than the one the
   process descends from, or once the mark is not read.
-- **T5, the process itself placed.** A dispatch's command starts a process with its environment
-  emptied, which runs the verb while in the dispatch's process group. A second case has the
-  process leave the group after a read showed it, with the record holding it. A third runs it
-  after Rigger has ended that dispatch and recorded the process as not ended. A failing run: any
-  of the three proceeds.
-- **T5, only a live ancestor placed.** A dispatch's command starts a child that stays in the
+- **T5, only the process itself placed.** A dispatch's command starts a process with its
+  environment emptied, which leaves the group, is shown by a read and held by the record. Its
+  parent then exits, so no live ancestor is placed. A second case runs it after Rigger has ended
+  that dispatch and recorded the process as not ended, its parent having exited. A failing run:
+  the verb proceeds, as a check that reads only ancestors would let it.
+- **T5, only the direct parent placed.** A dispatch's command starts a child that stays in the
   dispatch's process group and stays alive. The child starts a grandchild with its environment
-  emptied, which leaves the group at once and runs the verb before any read can show it. No
-  record names the grandchild, so its live, recorded parent is the only evidence of descent. A
-  failing run: the verb proceeds, as a check that looks up only its own process would let it.
+  emptied, which leaves the group at once and runs the verb before any read can show it. A failing
+  run: the verb proceeds, as a check that looks up only its own process would let it.
+- **T5, only a more distant live ancestor placed.** As the last case, except that the child
+  first starts an intermediate process that leaves the group at once and stays alive, and that
+  intermediate starts the process running the verb. No record names the intermediate or the
+  process, so the live child two steps up is the only evidence. A failing run: the verb proceeds,
+  as a check that looks only at its own process and its direct parent would let it.
 
 ## What this leaves open
 

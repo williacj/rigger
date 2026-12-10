@@ -1062,9 +1062,9 @@ Each row is one process that runs `rigger setup-gate`, as it stands when the run
 
 A local record is a record of a dispatch's processes, as `### R-STATE-29 — A dispatch's descendants` uses the word, that Rigger keeps in a worktree of the repository the run is in. A local record places a process where it puts that process in a dispatch's process group or among that dispatch's descendants. It places it whether or not Rigger has ended that dispatch.
 
-A live ancestor is one a read of the process table, taken as the run starts, reaches from the process by following the parent it lists for each process. An ancestor that has exited is not live, and a process whose parent has exited no longer reaches the ancestors above it.
+A live ancestor is one a read of the process table, taken as the run starts, reaches from the process by following the parent it lists for each process. An ancestor that has exited is not live, and neither is any ancestor above one that has exited.
 
-The first row that applies decides. Every process that runs `rigger setup-gate` meets at least one row, so each meets exactly one.
+Every process that runs `rigger setup-gate` meets at least one row. The first row it meets decides its scope.
 
 | Descends from a dispatch | Its environment | What a local record places | Its own record | Its parent | Scope |
 |---|---|---|---|---|---|
@@ -1075,7 +1075,7 @@ The first row that applies decides. Every process that runs `rigger setup-gate` 
 | yes | replaced | the process, or a live ancestor of it | any | any | in: refused |
 | yes | replaced | nothing: no worktree of the repository the run is in holds the record of the engine that dispatched it | any | any | out: nothing kept in the repository the run is in places the process in a dispatch, so no run there can tell it from a process no dispatch started |
 | yes | replaced | neither the process nor a live ancestor of it | a read showed it, and no record holds it because Rigger's write of it failed | exited | out: no record holds it, and the parent a record could have linked it through has exited |
-| yes | replaced | an ancestor of it that is not live, and nothing else | any | any | out: once a process's parent exits, the process table no longer links it to the ancestors above, so nothing the run can read reaches the one a record places |
+| yes | replaced | one or more ancestors of it, none of them live, and not the process | any | any | out: the live parent chain reaches none of the ancestors a local record places, so nothing the run can read links the process to a dispatch |
 | yes | replaced | nothing. A process the rows of `### R-STATE-29 — A dispatch's descendants` beginning "no read showed it" describe, with no ancestor a local record places, is one | any | any | out: nothing Rigger keeps places the process in a dispatch, so no run can tell it from a process no dispatch started |
 
 ### R-GATE-73 — Creating the gate App
