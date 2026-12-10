@@ -63,6 +63,11 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-GATE-27 | However many times `rigger setup-gate` has run on a repository, the repository holds at most one ruleset and at most one Actions event policy that `rigger setup-gate` wrote. |  | 2026-12-08 | R-GATE-74 |
 | R-GATE-38 | `rigger setup-gate` asks the owner once to confirm the gate App's creation in the browser, and creates the App only after that confirmation, in a run for which all of these hold. Its states are in `### R-GATE-38 — Creating the gate App`: |  | 2026-12-08 | R-GATE-73 |
 | R-GATE-51 | A run of `rigger setup-gate` that `R-GATE-22`, `R-GATE-23`, `R-GATE-29` or `R-GATE-36` has write no setting opens no browser, asks the owner for no confirmation, and creates no App. |  | 2026-12-08 | R-GATE-72 |
+| R-SCHED-78 | On Linux, WSL2 included, where the loaded `rigger.service`'s program lies inside the target, `rigger doctor`'s line for the unit fails and names that it does. The target is the repository `rigger doctor` runs against. | D39, R-SAFE-5 | 2026-12-08 | R-SCHED-97 |
+| R-SCHED-82 | On Linux, WSL2 included, where `rigger.service` is loaded and the values `rigger doctor` read show two or more of the faults `R-SCHED-76` to `R-SCHED-80` name, its line for the unit fails and names each of them. | D39 | 2026-12-08 | R-SCHED-102 |
+| R-SCHED-86 | — no other row of `doctor`'s check of the unit, from `R-SCHED-76` to `R-SCHED-83`, names a fault for it. | D39 | 2026-12-08 | R-SCHED-100 |
+| R-SCHED-89 | — no value `rigger doctor` read shows a fault `R-SCHED-76` to `R-SCHED-80` name. | D39 | 2026-12-08 | R-SCHED-101 |
+| R-SCHED-92 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76` to `R-SCHED-80` name. | D39 | 2026-12-08 | R-SCHED-103 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 

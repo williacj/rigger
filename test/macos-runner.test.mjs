@@ -77,8 +77,8 @@ test('R6a: runs needing no macOS job ignore malformed values and still admit fas
     const answer = await plan(facts, value);
     assert.equal(answer.ok, true, value);
     assert.equal(answer.output.runner, HOSTED);
-    assert.equal(answer.output.mode, 'BROAD_DEFERRED');
-    assert.equal((await evaluateCiPolicy('runPolicy', { action: 'worker', facts, proof: ciProof('BROAD_DEFERRED'), worker: 'fast' })).ok, true);
+    assert.equal(answer.output.mode, 'FAST_ELIGIBLE');
+    assert.equal((await evaluateCiPolicy('runPolicy', { action: 'worker', facts, proof: ciProof('FAST_ELIGIBLE'), worker: 'fast' })).ok, true);
   }
 });
 
@@ -106,7 +106,7 @@ test('R4: merge groups and MAIN_FULL demo share the same runner choices and refu
   }
 });
 
-test('R7: aggregate still requires every original result under all runner variable states', async () => {
+test('R7: aggregate answers every result as the routing requires under all runner variable states', async () => {
   for (const value of [undefined, '', HOSTED, MINI, ...malformed]) {
     for (const full of [false, true]) {
       const facts = ciFacts();
@@ -120,7 +120,7 @@ test('R7: aggregate still requires every original result under all runner variab
       assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof, macosRunner: value })).ok, true);
       for (const name of Object.keys(proof.results)) for (const result of ['success', 'skipped', 'failure', 'cancelled', '', undefined]) {
         const changed = structuredClone(proof); changed.results[name] = result;
-        assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof: changed, macosRunner: value })).ok, result === proof.results[name], name + ':' + result);
+        assert.equal((await evaluateCiPolicy('runPolicy', { action: 'aggregate', facts, proof: changed, macosRunner: value })).ok, result === proof.results[name] || (full && ['full_ordinary', 'full_host', 'demo'].includes(name) && ['success', 'skipped', 'failure', 'cancelled'].includes(result)), name + ':' + result);
       }
     }
   }

@@ -200,3 +200,108 @@ export async function evaluateCiPolicy(operation, facts, extra = {}, major = ciN
     Object.defineProperty(process.versions, 'node', original);
   }
 }
+
+/**
+ * A workflow `${{ }}` expression evaluated by GitHub's documented rules
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#operators):
+ * strings compare ignoring case, operands of different types compare as numbers, `&&` and `||` hand
+ * back an operand, and a missing property is an empty string
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts). Context and property
+ * names match ignoring case, as the runner's dictionary lookup does
+ * (https://github.com/actions/runner/blob/main/src/Sdk/DTPipelines/Pipelines/ContextData/DictionaryContextData.cs). It reads literals,
+ * property paths, `!`, `==`, `!=`, `&&`, `||` and grouping, and refuses anything else by name.
+ */
+export function githubExpression(text, contexts) {
+  const body = /^\$\{\{([\s\S]*)\}\}$/.exec(text.trim());
+  if (!body) throw new Error(`not a \${{ }} expression: ${text}`);
+  const tokens = [];
+  const lexer = /\s*(?:('(?:[^']|'')*')|(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([A-Za-z_][A-Za-z0-9_-]*)|(==|!=|&&|\|\||[!().]))/y;
+  let at = 0;
+  const source = body[1];
+  while (at < source.length) {
+    if (/^\s*$/.test(source.slice(at))) break;
+    lexer.lastIndex = at;
+    const match = lexer.exec(source);
+    if (!match) throw new Error(`expression form this evaluator does not read, at ${JSON.stringify(source.slice(at))}`);
+    at = lexer.lastIndex;
+    if (match[1] !== undefined) tokens.push({ kind: 'value', value: match[1].slice(1, -1).replaceAll("''", "'") });
+    else if (match[2] !== undefined) tokens.push({ kind: 'value', value: Number(match[2]) });
+    else if (match[3] !== undefined) tokens.push(['true', 'false', 'null'].includes(match[3])
+      ? { kind: 'value', value: JSON.parse(match[3]) } : { kind: 'name', name: match[3] });
+    else tokens.push({ kind: 'op', op: match[4] });
+  }
+  let next = 0;
+  const peek = (op) => tokens[next]?.kind === 'op' && tokens[next].op === op;
+  const take = (op) => {
+    if (!peek(op)) throw new Error(`expression expected ${op} at token ${next}`);
+    next += 1;
+  };
+  const number = (value) => value === null ? 0 : typeof value === 'boolean' ? Number(value)
+    : typeof value === 'number' ? value
+    : typeof value === 'string' ? (value === '' ? 0 : /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value.trim()) ? Number(value) : NaN)
+    : NaN;
+  const equal = (left, right) => {
+    if (typeof left === 'string' && typeof right === 'string') return left.toUpperCase() === right.toUpperCase();
+    if (left === null || typeof left !== 'object' || right === null || typeof right !== 'object') {
+      if (typeof left === typeof right && left !== null && right !== null) return left === right;
+      if (left === null && right === null) return true;
+      return number(left) === number(right);
+    }
+    return left === right;
+  };
+  const member = (object, name) => {
+    if (object === null || typeof object !== 'object') return '';
+    const key = Object.keys(object).find((held) => held.toUpperCase() === name.toUpperCase());
+    return key === undefined ? '' : object[key];
+  };
+  const primary = () => {
+    const token = tokens[next];
+    if (token?.kind === 'value') { next += 1; return token.value; }
+    if (token?.kind === 'op' && token.op === '(') { next += 1; const value = or(); take(')'); return value; }
+    if (token?.kind === 'name') {
+      next += 1;
+      if (peek('(')) throw new Error(`expression function this evaluator does not read: ${token.name}`);
+      let value = member(contexts, token.name);
+      while (peek('.')) {
+        next += 1;
+        const property = tokens[next];
+        if (property?.kind !== 'name') throw new Error('expression property name expected');
+        next += 1;
+        value = member(value, property.name);
+      }
+      return value;
+    }
+    throw new Error(`expression operand expected at token ${next}`);
+  };
+  const unary = () => {
+    if (peek('!')) { next += 1; return !githubTruthy(unary()); }
+    return primary();
+  };
+  const equality = () => {
+    let value = unary();
+    while (peek('==') || peek('!=')) {
+      const op = tokens[next].op; next += 1;
+      const same = equal(value, unary());
+      value = op === '==' ? same : !same;
+    }
+    return value;
+  };
+  const and = () => {
+    let value = equality();
+    while (peek('&&')) { next += 1; const right = equality(); value = githubTruthy(value) ? right : value; }
+    return value;
+  };
+  const or = () => {
+    let value = and();
+    while (peek('||')) { next += 1; const right = and(); value = githubTruthy(value) ? value : right; }
+    return value;
+  };
+  const value = or();
+  if (next !== tokens.length) throw new Error(`expression left unread from token ${next}`);
+  return value;
+}
+
+/** GitHub's documented falsy values: false, 0, -0, '' and null. Everything else is truthy. */
+export function githubTruthy(value) {
+  return !(value === false || value === null || value === '' || value === 0);
+}
