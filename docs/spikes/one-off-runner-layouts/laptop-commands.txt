@@ -1,4 +1,4 @@
-ABOUTME: Card #1683 laptop-side record: the commands run on the owner's laptop to find a container runtime, fetch and verify W's image, and copy it to W.
+ABOUTME: Card #1700 laptop-side record (taken under #1683, which #1700 supersedes): the commands run on the owner's laptop to find a container runtime, fetch and verify W's image, and copy it to W.
 Host aliases and the Windows host's shell details are private and appear here as <mini> and <windows-host>. Output is quoted only where the report rests on it.
 
 1. Container runtime search, yes/no only (2026-12-10, before any action on a host):
@@ -36,5 +36,5 @@ Host aliases and the Windows host's shell details are private and appear here as
      The pages were read at commit 27a5c5cf4697005459240ea80c4908f09d706c60 under docs/.
    gh api repos/oven-sh/bun/git/refs/tags/bun-v1.4.5   -> a7733435cf40429e3b35c36072769df2052b80f1, the revision `bun --revision`
      printed in w-transcript.txt entry 0030 (1.4.5+a7733435c). The pages were read at that tag under docs/pm/.
-   gh api repos/yarnpkg/berry/git/refs/tags/@yarnpkg/cli/4.19.0   -> c914d3776c0ec200cf106e91dd89db22ed83dd38. The settings schema was
-     read at that tag: packages/docusaurus/static/configuration/yarnrc.json.
+   gh api repos/yarnpkg/berry/git/refs/tags/@yarnpkg/cli/4.19.0   -> c914d3776c0ec200cf106e91dd89db22ed83dd38, a tag object; gh api repos/yarnpkg/berry/git/tags/c914d377...
+     peels it to commit 62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c, which the report links. The settings schema was read at that tag: packages/docusaurus/static/configuration/yarnrc.json.

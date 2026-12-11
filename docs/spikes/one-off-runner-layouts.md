@@ -1,4 +1,4 @@
-ABOUTME: Spike findings for card #1683: where `pnpm dlx`, `yarn dlx` and `bunx` put the @williacj/rigger a run
+ABOUTME: Spike findings for card #1700, which supersedes #1683: where `pnpm dlx`, `yarn dlx` and `bunx` put the @williacj/rigger a run
 executes on WSL2, which stands for Linux on this card, its real path and kind, its `R-SCHED-122` order, and whether it
 outlives the run.
 
@@ -6,8 +6,14 @@ outlives the run.
 
 ## The answer
 
-Measured on W, a fresh Debian 13 WSL2 distribution on x86_64, on 2026-12-10. W stands for Linux on this card, and the
-card has no other host (see "Why W is the only host").
+Measured on W, two fresh WSL2 distributions imported from one Debian image, on 2026-12-10. PW and BW ran on the first,
+whose Debian 13 operating system and x86_64 architecture were measured (entry 0030). YW rests on a run on the second,
+whose operating system, kernel and architecture were not captured (see "Hosts and versions"). W stands for Linux on
+this card, and the card has no other host (see "Why W is the only host").
+
+This report is card #1700's. #1700 supersedes #1683, whose pull request #1692 reached the three-round cap, and it
+carries #1683's acceptance and the owner's rulings there. The links below to #1683 and #1692 are where those rulings
+and the plan were posted.
 
 | Runner | Row (c), the file Node ran as Rigger's CLI | Its kind | `R-SCHED-122` order | Outlives the run? |
 |---|---|---|---|---|
@@ -17,7 +23,7 @@ card has no other host (see "Why W is the only host").
 
 `~` is `/home/spike`. Every fact rests on `docs/spikes/one-off-runner-layouts/w-transcript.txt`, cited below as "entry
 NNNN". Entries 0001 to 0032 ran on the first distribution. Entries 0033 to 0056 ran on a second distribution of the
-same name and image, created for round 1 of #1692 under the plan's addendum,
+same name and image, created for round 1 of PR #1692 under the plan's addendum,
 [1683#7604516871](https://github.com/williacj/rigger/issues/1683#issuecomment-7604516871).
 
 **Which run each cell rests on.** PW rests on entry 0012, YW on entry 0042, and BW on entry 0017. YW's two earlier
@@ -158,7 +164,7 @@ The measured versions were each runner's latest published version when the docum
 - **pnpm.** The 12.x documentation, the latest version, published from `docs/` at commit `27a5c5cf`. It is the 12.x
   line, not a page for 12.28.0 alone. The measured binary's own help adds that it reads "`PNPM_CONFIG_<KEY>`
   overrides" (entries 0047, 0048 and 0055).
-- **Yarn.** The settings schema at the tag for @yarnpkg/cli 4.19.0, and the measured binary's help and settings (entries 0048 and
+- **Yarn.** The settings schema at commit `62edcb0e`, which the tag for @yarnpkg/cli 4.19.0 points to, and the measured binary's help and settings (entries 0048 and
   0055).
 - **Bun.** The documentation at tag `bun-v1.4.5`, the revision the measured binary printed.
 
@@ -168,9 +174,9 @@ The measured versions were each runner's latest published version when the docum
 | pnpm | `storeDir`: "If the **$PNPM_HOME** env variable is set, then **$PNPM_HOME/store**"; "If the **$XDG_DATA_HOME** env variable is set, then **$XDG_DATA_HOME/pnpm/store**"; "On Linux: **~/.local/share/pnpm/store**". The measured `pnpm store path` printed `/home/spike/.local/share/pnpm/store/v11` (entry 0048) | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/store.md> |
 | pnpm | "Environment variables whose names start with `pnpm_config_` (or `PNPM_CONFIG_`) are loaded into configuration", and "pnpm does not read `npm_config_*` environment variables". So `cacheDir` and `storeDir` move with `pnpm_config_cache_dir` and `pnpm_config_store_dir`, in either case | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/configuring.md> |
 | pnpm | "`pnpm dlx` does not" use the global virtual store: "each entry of the dlx cache keeps its own virtual store" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/node-modules.md> |
-| Yarn | `cacheFolder`, default `./.yarn/cache`; `enableGlobalCache`: "If true (the default), Yarn will store the cache files into a folder located within `globalFolder` instead of respecting `cacheFolder`"; `globalFolder`. The measured `yarn config get` printed `/home/spike/.yarn/berry/cache`, `/home/spike/.yarn/berry` and `true` (entry 0048) | <https://github.com/yarnpkg/berry/blob/%40yarnpkg/cli/4.19.0/packages/docusaurus/static/configuration/yarnrc.json> |
+| Yarn | `cacheFolder`, default `./.yarn/cache`; `enableGlobalCache`: "If true (the default), Yarn will store the cache files into a folder located within `globalFolder` instead of respecting `cacheFolder`"; `globalFolder`. The measured `yarn config get` printed `/home/spike/.yarn/berry/cache`, `/home/spike/.yarn/berry` and `true` (entry 0048) | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/docusaurus/static/configuration/yarnrc.json> |
 | Yarn | Each setting as a variable prefixed `YARN_` in snake case, so `YARN_CACHE_FOLDER`, `YARN_GLOBAL_FOLDER` and `YARN_ENABLE_GLOBAL_CACHE`. This is from the site's current page, which was for 4.19.0 when read; the 4.19.0 schema does not state it | <https://yarnpkg.com/configuration/yarnrc> |
-| Yarn | `yarn dlx`: "This command will install a package within a temporary environment". It names no variable or location; the measured binary's help says the same (entry 0048). Run 0042 put it under `/tmp` with `TMPDIR` unset | <https://github.com/yarnpkg/berry/blob/c914d3776c0ec200cf106e91dd89db22ed83dd38/packages/plugin-dlx/sources/commands/dlx.ts> |
+| Yarn | `yarn dlx`: "This command will install a package within a temporary environment". It names no variable or location; the measured binary's help says the same (entry 0048). Run 0042 put it under `/tmp` with `TMPDIR` unset | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/plugin-dlx/sources/commands/dlx.ts> |
 | Bun | "a global cache at `~/.bun/install/cache`, or the path set by the `BUN_INSTALL_CACHE_DIR` environment variable", and bunfig.toml's `[install.cache]` `dir` | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/global-cache.mdx> |
 | Bun | "`bunx` stores installed packages in Bun's [global cache]" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/bunx.mdx> |
 
@@ -276,7 +282,9 @@ path recorded during the run.
 Row (b)'s shim for YW 0042, `/tmp/xfs-70d421c0/rigger`, and its directory were absent at the same three points
 (entries 0043, 0045 and 0046). Exploratory: after the first distribution's YW runs, Yarn's global cache held a copy
 of the package, `/home/spike/.yarn/berry/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-10c0.zip` (entries 0016, 0019 and
-0026). No process ran from it. That path was not checked after run 0042.
+0026). The Rigger CLI those runs executed was not under it: its recorded `argv[1]` lay in each run's temporary zip under
+`/tmp/xfs-*` (entries 0013 and 0015). Nothing here shows whether any other process used the global copy. That path was
+not checked after run 0042.
 
 ## Evictions the documentation names
 
@@ -285,8 +293,8 @@ of the package, `/home/spike/.yarn/berry/cache/@williacj-rigger-npm-0.1.0-5de03c
 | pnpm | `dlxCacheMaxAge`, "Default: **1440** (1 day in minutes)": "The time in minutes after which dlx cache expires" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/node-modules.md> | Measured with `pnpm_config_dlx_cache_max_age=0 pnpm dlx @williacj/rigger --version` (entry 0028). The rerun wrote a new `mxi3556e-9l` directory and moved `pkg` to it. The first run's row (c) still existed. The passive expiry at the default 1440 minutes is unmeasured |
 | pnpm | `pnpm store prune`: "Before pruning the store, pnpm deletes the expired entries of the `pnx` cache" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/cli/store.md> | Measured with `pnpm_config_dlx_cache_max_age=0 pnpm store prune` (entry 0028). The hash directory and the first run's row (c) were removed, leaving `~/.cache/pnpm/dlx` empty. The flag form is not accepted: `pnpm dlx --dlx-cache-max-age=0` prints `error: unexpected argument '--dlx-cache-max-age' found` and exits 2, and so does `pnpm store prune --dlx-cache-max-age=0` (entry 0047; entry 0027 is the earlier attempt whose dlx output was discarded) |
 | pnpm | `pnpm cache` and its subcommands, which "Manages the registry metadata cache" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/cli/cache.md> | unmeasured |
-| Yarn | `yarn dlx` names no eviction. Its source creates the temporary project inside `xfs.mktempPromise`, and the measured binary's help names none (entry 0048). The removal at exit is measured above | <https://github.com/yarnpkg/berry/blob/c914d3776c0ec200cf106e91dd89db22ed83dd38/packages/plugin-dlx/sources/commands/dlx.ts> | measured, entries 0043, 0045 and 0046 |
-| Yarn | `yarn cache clean`: "This command will remove all the files from the cache"; `--mirror`: "Remove the global cache files instead of the local cache files"; `--all`: "Remove both the global cache files and the local cache files of the current project". The measured binary's help says the same (entry 0055) | <https://github.com/yarnpkg/berry/blob/c914d3776c0ec200cf106e91dd89db22ed83dd38/packages/plugin-essentials/sources/commands/cache/clean.ts> (tag for @yarnpkg/cli 4.19.0) | `yarn cache clean --mirror`, run in `/home/spike` outside any project, exited 0 and left the global zip (entry 0029, exploratory: on the first distribution). Without a flag, and with `--all`, unmeasured. No form was needed for the `dlx` zip, which was gone at exit (entry 0043) |
+| Yarn | `yarn dlx` names no eviction. Its source creates the temporary project inside `xfs.mktempPromise`, and the measured binary's help names none (entry 0048). The removal at exit is measured above | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/plugin-dlx/sources/commands/dlx.ts> | measured, entries 0043, 0045 and 0046 |
+| Yarn | `yarn cache clean`: "This command will remove all the files from the cache"; `--mirror`: "Remove the global cache files instead of the local cache files"; `--all`: "Remove both the global cache files and the local cache files of the current project". The measured binary's help says the same (entry 0055) | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/plugin-essentials/sources/commands/cache/clean.ts> (commit of the tag for @yarnpkg/cli 4.19.0) | `yarn cache clean --mirror`, run in `/home/spike` outside any project, exited 0 and left the global zip (entry 0029, exploratory: on the first distribution). Without a flag, and with `--all`, unmeasured. No form was needed for the `dlx` zip, which was gone at exit (entry 0043) |
 | Bun | `bun pm cache rm`: "This deletes everything in the cache directory" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/cli/pm.mdx> | Measured (entry 0029). It printed `Cleared 1 cached 'bunx' packages`, and the first run's row (c) no longer existed |
 | Bun | "`bunx my-cli` asks the registry for newer versions of the package and of its dependencies once a day" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/bunx.mdx> | unmeasured |
 
@@ -302,13 +310,21 @@ A reversal names a `R-SCHED-122` row the real path would meet instead, or the fi
 
 ## Why W is the only host
 
-The card first had a second host, L, a Linux container. No container runtime is installed on the owner's laptop, a second
-Mac, or the Windows host. Each was asked only whether `docker`, `podman`, `colima`, `limactl`, `orb`, `nerdctl` or
-`container` resolves, and each answered no to every one (`docs/spikes/one-off-runner-layouts/laptop-commands.txt` item 1).
-The intended actions, this outcome among them, were posted before any action:
+The card first had a second host, L, a Linux container. The search for a runtime asked each host only whether named
+commands resolve (`docs/spikes/one-off-runner-layouts/laptop-commands.txt` item 1):
+
+| Host | Commands asked about | Answer |
+|---|---|---|
+| the owner's laptop | `docker`, `podman`, `colima`, `limactl`, `orb`, `nerdctl`, `container`; and whether its applications folder holds Docker, OrbStack, Podman, Rancher or UTM | no to each |
+| a second Mac | `docker`, `podman`, `colima`, `limactl`, `orb`, `nerdctl`, `container` | no to each |
+| the Windows host | `docker`, `podman`, `wsl` | `docker` and `podman` no, `wsl` yes |
+
+The search shows only that those names did not resolve. It does not show that no other runtime was installed. The
+intended actions, this outcome among them, were posted before any action:
 [1683#7601389943](https://github.com/williacj/rigger/issues/1683#issuecomment-7601389943).
 
-The owner then ruled that W stands for Linux and that no runtime is to be installed, dropping L's cells:
+L was dropped by the owner's ruling, not by the search. The owner ruled that W stands for Linux on this card and that
+no runtime is to be installed, dropping L's cells, as #1700's "Where it runs" records:
 [1683#7602668195](https://github.com/williacj/rigger/issues/1683#issuecomment-7602668195). The card's author revised the
 acceptance to match: [1683#7602682124](https://github.com/williacj/rigger/issues/1683#issuecomment-7602682124).
 
