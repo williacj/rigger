@@ -22,10 +22,11 @@ Each file imports `BACKSTOP` on a line of its own, and no assertion line changed
 The tests' own waits now give up only at the backstop, but T1b can still fail sooner. The
 generator it runs, `scripts/build-test-matrix.mjs`, reads the host list through `readHostList`,
 which kills the fixture's shell after 5 000 ms. T1b's fixture holds that shell until the test
-releases it. So a release the test worker makes more than 5 000 ms after the generator starts
-fails T1b with `host list timed out after 5000ms`: the late-release case stops at the
-generator's deadline, not at the backstop. Round 1's reviewer showed this by delaying the
-release. The deadline is the generator's own and predates this card. The card's author put it out
+releases it. So a release the test worker makes more than 5 000 ms after `readHostList`
+launches that shell (`spawn('sh', …)`) fails T1b with `host list timed out after 5000ms`: the
+late-release case stops at the generator's deadline, not at the backstop.
+Round 1's reviewer showed this by delaying the release.
+The deadline is the generator's own and predates this card. The card's author put it out
 of scope, in the card's "Not in this card", so whether it changes takes its own card.
 
 T2's first proof could not be met. In `written` in `test/stub-claude.mjs`, the FIFO is made and
