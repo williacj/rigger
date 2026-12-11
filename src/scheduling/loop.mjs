@@ -17,7 +17,7 @@ import { stepDispatch } from '../execution/step.mjs';
 import { EVENT_REFUSED, NOT_STARTED, whenElapsed } from '../substrate/process.mjs';
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { actionIdentity, makerAction } from '../workflow/next-action.mjs';
-import { ANSWERS_SLOT, dispatchedEscalation } from '../workflow/escalation.mjs';
+import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { causeOf } from '../workflow/status-issue.mjs';
 import { admission, admissionPath, admissions } from './admission.mjs';
 import { lane } from './lane.mjs';
@@ -953,10 +953,18 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         throw new Error(`card #${card.number}'s attempt stopped, as L2 answered: ${JSON.stringify(answer)}`);
       }
       let dispatch;
-      // L2 composes an answered card's maker from the timeline read it makes now, and records the
-      // answers it gives under the maker's dispatch id before L3 dispatches it (`R-ESCALATE-31`).
+      // L2 composes each maker from the timeline read it makes now, and records the answers it gives
+      // under the maker's dispatch id before L3 dispatches it (`R-ESCALATE-31`). A line it finds
+      // moved or gone stops the card as L1's line check does, for the run's next pull to read again.
       const makerId = `d-${randomUUID()}`;
-      if (answer.maker.instruction?.includes(ANSWERS_SLOT)) answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId) };
+      if (typeof l2.composed === 'function') {
+        try {
+          answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId, continuing?.head ?? card.head) };
+        } catch (failure) {
+          if ([LINE_MOVED, LINE_DELETED].includes(failure.code)) throw Object.assign(failure, { card: card.number, attemptFailures: [...failures, { code: failure.code, reason: failure.message }] });
+          throw failure;
+        }
+      }
       const outcome = await dispatchRole(card, answer.maker, { cwd: path, directory: path, reach: [], scratch, repository, maker: true }, { attempt: number }, (given, id) => {
         dispatch = id;
         return dispatchedEscalation(given, id);
@@ -990,7 +998,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         for (;;) {
           const elapsedMs = now() - first;
           reads += 1;
-          [settled] = await settling({ continuing: true, startHead: continuing?.head ?? card.from, rulings: continuing?.markers ?? [], expectedHead, tipFailure, lastForgeHead, last: elapsedMs >= 60_000, reads, elapsedMs });
+          [settled] = await settling({ continuing: true, startHead: continuing?.head, rulings: continuing?.markers ?? [], expectedHead, tipFailure, lastForgeHead, last: elapsedMs >= 60_000, reads, elapsedMs });
           if (settled.status !== 'fulfilled' || !settled.value?.waiting) break;
           lastForgeHead = settled.value.forgeHead;
           // D16 rule 3: the forge can still show the old head after a push. #664's journal/P58

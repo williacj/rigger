@@ -453,9 +453,9 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   for (const role of read.filter((each) => governing.has(each))) markerRead(options.sink, card, pull, round, role, governing.get(role));
   const states = agents.map((role) => stateOf(governing.get(role), required.get(role)));
   // A fault that must not merge ruled before the owner's answer is answered as needing revision (`R-ESCALATE-34`).
-  if (card.answered !== undefined) agents.forEach((role, at) => {
-    if (states[at] === 'critical' && !ruledAfterAnswer(card.answered, governing.get(role).marker.dispatch)) states[at] = 'revision';
-  });
+  const before = (role, state) => card.answered !== undefined && state === 'critical' && !ruledAfterAnswer(card.answered, governing.get(role).marker.dispatch);
+  const older = agents.filter((role, at) => before(role, states[at]));
+  agents.forEach((role, at) => { if (older.includes(role)) states[at] = 'revision'; });
   // An answered card's fault that must not merge ruled after the answer escalates in every column (`R-ESCALATE-6`).
   if (card.forge.stage === 'coding' && !(card.answered !== undefined && states.includes('critical'))) return codingAnswer(card, pull, states, agents.map((role) => governing.get(role)), items);
   if (states.includes('critical')) return {
@@ -464,6 +464,10 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
       .map((role) => markerReason(governing.get(role).marker, items)).join('\n'),
   };
   if (card.forge.stage === 'owner') {
+    // In the owner's column, such a fault continues the card, its maker given each ruling it must
+    // answer: the owner's own such fault too, at its full verdict.
+    const owner = governing.has(OWNER) && before(OWNER, stateOf(governing.get(OWNER))) ? [OWNER] : [];
+    if (older.length > 0) return continued(pull, [...agents.filter((role, at) => states[at] === 'revision'), ...owner].map((role) => governing.get(role)), items);
     if (!states.every((state) => state === 'sound')) return { action: 'move', to: 'review' };
     return ownerAnswer(card, panel, pull, comments, round, governing.get(OWNER), items);
   }

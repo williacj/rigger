@@ -4,13 +4,14 @@
 import { worktreeTopic } from '../config/validate.mjs';
 import { FIXED_LABELS, roleTimeout } from '../config/validate.mjs';
 import { topicFor, SCRATCH_REFUSED, WORKSPACE_REFUSED } from '../execution/workspace.mjs';
+import { LINE_DELETED, LINE_MOVED } from '../execution/workspace.mjs';
 import { readSide, repositoryReads } from '../substrate/forge/read.mjs';
 import { itemWriteSide } from '../substrate/forge/item-write.mjs';
 import { repositoryWriteSide } from '../substrate/forge/repository-write.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { escalationDestination, makerEscalation, makerNote, routingComment, escalationRoleInstruction } from './escalation.mjs';
-import { answeredInstruction, readAnswers, recordAnswers } from './escalation.mjs';
+import { answeredInstruction, readAnswers, recordAnswers, timelineOf } from './escalation.mjs';
 import { acceptanceItems } from './form-check.mjs';
 import { acceptanceDigest } from './marker.mjs';
 import { pullRequestsFrom } from './facts.mjs';
@@ -554,26 +555,34 @@ export function columnChanges({
       }
       placed(await change(card, 'returned', observed, { dispatch }));
       // L2 reads the owner's answers before the judges the card is now owed are dispatched; a read
-      // that fails leaves them dispatched, ruling before any answer it would have shown.
-      if (answers !== undefined) await Promise.allSettled([reading.readIssueTimeline(card.number).then((timeline) => readAnswers(timeline, card.number, answers, sink))]);
+      // that fails leaves them dispatched, ruling before any answer it would have shown, while a
+      // first reading the sink refuses to record fails the settle (`R-RECORD-9`).
+      if (answers !== undefined) {
+        const [timeline] = await Promise.allSettled([reading.readIssueTimeline(card.number)]);
+        if (timeline.status === 'fulfilled') readAnswers(timeline.value, card.number, answers, sink);
+      }
       return facts;
     },
 
     /**
-     * L3 hands over `maker`, L2's maker answer for `card` holding the answers slot, and `dispatch`,
-     * the id L3 allocated for it, just before L3 dispatches it. Where L2's facts read a head of the
-     * card's line of work, `card.head`, L2 reads it again, and starts no maker where it moved or is
-     * gone (`R-FAIL-8`). L2 then makes the composition read, the card's issue timeline, fills the
-     * slot with each answered escalation that read holds, and records `escalation.answers` naming
-     * the dispatch, those answers and `card.from`, the head the maker continues from (`R-ESCALATE-31`).
-     * A read that fails rejects naming the card and the read, and no maker is dispatched.
+     * L3 hands over `maker`, L2's maker answer for `card`, `dispatch`, the id L3 allocated for it,
+     * and `expected`, the head of the card's line of work the maker starts from, just before L3
+     * dispatches it. L2 makes the composition read, the card's issue timeline as `timelineOf` reads
+     * it, and where it holds
+     * an answered escalation, reads the line's head after it: a head other than `expected` starts no
+     * maker, failing with `code` `LINE_MOVED`, or `LINE_DELETED` where the line is gone (`R-FAIL-8`).
+     * L2 then records `escalation.answers` naming the dispatch, each answer that read holds and
+     * `card.from`, the head the maker continues from, and gives the maker those answers
+     * (`R-ESCALATE-31`). A read that fails rejects naming the card and the read.
      */
-    composed: async (card, maker, dispatch) => {
+    composed: async (card, maker, dispatch, expected) => {
       const reading = cardReads(card.number, dispatch);
+      const timeline = await timelineOf(reading, card.number);
+      const escalations = timeline === null ? [] : readAnswers(timeline, card.number, answers ?? (() => []), sink);
+      if (escalations.length === 0) return maker;
       const line = topicFor(topic, card.number);
-      const head = card.head === undefined ? card.head : await reading.readBranchHead(line);
-      if (head !== card.head) throw new Error(`card #${card.number}'s line of work ${line} ${head === null ? 'is gone' : `moved to ${head}`} since L2 read it at ${card.head}, so no maker is dispatched for it until a later pull reads the forge again`);
-      const escalations = readAnswers(await reading.readIssueTimeline(card.number), card.number, answers ?? (() => []), sink);
+      const head = expected === undefined ? expected : await reading.readBranchHead(line);
+      if (head !== expected) throw Object.assign(new Error(`card #${card.number}'s line of work ${line} ${head === null ? 'is gone' : `moved to ${head}`} since L2 read it at ${expected}, so no maker is dispatched for it until a later pull reads the forge again`), { code: head === null ? LINE_DELETED : LINE_MOVED });
       recordAnswers(sink, card.number, escalations.map(({ ordinal }) => ordinal), dispatch, card.from);
       return answeredInstruction(maker, escalations);
     },

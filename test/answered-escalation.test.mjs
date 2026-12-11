@@ -23,6 +23,13 @@ import { factsCall } from '../src/workflow/facts.mjs';
 import { actionIdentity, nextAction } from '../src/workflow/next-action.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import rigger from '../rigger.config.mjs';
+import { LINE_MOVED } from '../src/execution/workspace.mjs';
+import { loop } from '../src/scheduling/loop.mjs';
+import { boardOf, handleOn } from './loop-world.mjs';
+import { optionalRun } from './optional-config-world.mjs';
 
 /** The four columns an answered card may be in (`R-WORK-63`), as the board names them. */
 const COLUMNS = ['Ready', 'Coding', 'Review', 'Owner'];
@@ -201,7 +208,7 @@ const ROWS = [
   },
 ];
 
-// proves R-WORK-57, R-WORK-63, R-WORK-65, R-WORK-66
+// proves R-WORK-56, R-WORK-57, R-WORK-63, R-WORK-65, R-WORK-66
 test('every in-scope row of where an answered card\'s maker starts holds in each column it names, through once', async (t) => {
   for (const { row, columns, arrange, beforeAgent, check } of ROWS) {
     for (const column of columns) {
@@ -230,7 +237,7 @@ const judging = (request) => !/as the maker for card/.test(request.input);
 /** The two escalations of card 10 the owner answered, with comments outside either answer. */
 const TWO_ANSWERED_ESCALATIONS = [
   { category: 'ambiguous', reason: 'Which colour should the widget turn?', answer: [by('williacj', 'Blue.'), by('stranger', 'Red, says a reader.')], after: [by('williacj', 'Written after the first answer.')] },
-  { category: 'critical', reason: 'The widget overheats.', answer: [by('williacj', 'Cap it at 40 degrees.')] },
+  { category: 'critical', reason: 'The widget overheats.', answer: [by('williacj', 'Cap it at 40 degrees; keep $& and $$ as written.')] },
 ];
 const TWO_ANSWERED = issueOf(10, TWO_ANSWERED_ESCALATIONS);
 
@@ -243,7 +250,7 @@ function givenBothAnswers(instruction, what) {
   const second = instruction.indexOf('Escalation 2 (critical): The widget overheats.');
   assert.ok(first !== -1 && second > first, `${what}: both escalations, oldest first: ${instruction}`);
   assert.ok(instruction.indexOf('Blue.') > first && instruction.indexOf('Blue.') < second, `${what}: the first answer follows the first escalation`);
-  assert.ok(instruction.indexOf('Cap it at 40 degrees.') > second, `${what}: the second answer follows the second escalation`);
+  assert.ok(instruction.indexOf('Cap it at 40 degrees; keep $& and $$ as written.') > second, `${what}: the second answer follows the second escalation, as its comment holds it: ${instruction}`);
   assert.ok(!instruction.includes('Red, says a reader.'), `${what}: a comment by an account without write access is no part of the answer: ${instruction}`);
   assert.ok(!instruction.includes('Written after the first answer.'), `${what}: a comment written after the label's removal is no part of that answer`);
 }
@@ -333,6 +340,26 @@ test('every maker dispatched after the answers, fresh, continuing, after provisi
     givenBothAnswers(instructionOf(world), 'after provisioning');
     answersRecordedBefore(world, [1, 2], 'after provisioning');
   });
+  await t.test('fresh, its first answer given after the facts read', async (t) => {
+    const world = answeredWorld(t, { issue: issueOf(10, []) });
+    let added = false;
+    answering(world, async (args, forge) => {
+      const answer = await forge();
+      if (!added && moving(args)) {
+        added = true;
+        answerLater(world, ANSWERED);
+      }
+      return answer;
+    });
+
+    await world.start();
+
+    assert.equal(added, true, 'the first answer was given after the facts read');
+    assert.equal(world.makers().length, 1);
+    const instruction = instructionOf(world);
+    assert.ok(instruction.includes('Escalation 1 (ambiguous): Which colour should the widget turn?') && instruction.includes('Blue, as the brand guide says.'), `the maker is given the first answer: ${instruction}`);
+    answersRecordedBefore(world, [1], 'first answer after the facts read');
+  });
   await t.test('retried after a maker that never started', async (t) => {
     const { signVerbWorld } = await import('./process-fixtures.mjs');
     const world = await signVerbWorld(t, { numbers: [boardCard(10, 'Ready')], settings: minimalConfig() });
@@ -372,23 +399,32 @@ test('every maker dispatched after the answers, fresh, continuing, after provisi
 
 // proves R-ESCALATE-30, R-ESCALATE-31
 test('an answer given or edited after a maker\'s composition read is not given to that maker, and the next maker is given it as its own composition read holds it', async (t) => {
-  const world = answeredWorld(t, { issue: FIRST_ANSWERED, plan: { engineer: { pr: true } }, beforeAgent: (request, world) => {
-    if (judging(request)) return ruleAs(world, request, 'needs revision');
-    if (world.makers().length > 1) return undefined;
-    editAnswer(world, 'Blue.', 'Blue, the edited answer.');
-    answerLater(world, TWO_ANSWERED_ESCALATIONS[1]);
-    return undefined;
-  } });
+  const world = answeredWorld(t, { issue: FIRST_ANSWERED, plan: { engineer: { pr: true } }, beforeAgent: rulingAs('needs revision') });
+  let claimed = false;
+  let changed = false;
+  // The first timeline read after the claim is the first maker's composition read: once the forge
+  // has answered it, and before that maker receives its instruction, the owner edits one answer and gives another.
+  answering(world, async (args, forge) => {
+    const answer = await forge();
+    if (moving(args)) claimed = true;
+    else if (claimed && !changed && args.some((arg) => arg.includes('timelineItems('))) {
+      changed = true;
+      editAnswer(world, 'Blue.', 'Blue, the edited answer, keeping $& and $$ as written.');
+      answerLater(world, TWO_ANSWERED_ESCALATIONS[1]);
+    }
+    return answer;
+  });
 
   await world.start();
   permitAgain(world);
   await world.start();
 
+  assert.equal(changed, true, 'the answers changed after the first composition read');
   assert.equal(world.makers().length, 2, 'a fresh maker, then a continuing one');
   const [first, second] = [instructionOf(world, 0), instructionOf(world, 1)];
-  assert.ok(first.includes('Blue.') && !first.includes('Blue, the edited answer.'), `the first maker has the answer as its composition read held it: ${first}`);
+  assert.ok(first.includes('Blue.') && !first.includes('the edited answer'), `the first maker has the answer as its composition read held it: ${first}`);
   assert.ok(!first.includes('Escalation 2 (critical)'), 'the first maker is not given the answer given after its composition read');
-  assert.ok(second.includes('Blue, the edited answer.') && !second.includes('Blue.\n'), `the next maker is given the edited answer: ${second}`);
+  assert.ok(second.includes('Blue, the edited answer, keeping $& and $$ as written.') && !second.includes('Blue.\n'), `the next maker is given the edited answer as its comment holds it: ${second}`);
   assert.ok(second.includes('Escalation 2 (critical): The widget overheats.'), 'the next maker is given the later answer');
   answersRecordedBefore(world, undefined, 'each maker');
   const records = recorded(world).filter((event) => event.event === 'escalation.answers' && event.dispatch !== null);
@@ -513,10 +549,12 @@ test('an answered card\'s ruling under a marker with no dispatch id, or one whos
 
 // proves R-ESCALATE-34
 test('an answered card in review, in coding or in the owner\'s column whose fault that must not merge was ruled before the answer is continued, given that verdict, and escalates nothing', async (t) => {
-  for (const [what, options, role] of [
-    ['review, an agent judge', { column: 'Review', current: { verdict: 'critical', dispatch: dispatchId(3) } }, 'reviewer'],
-    ['coding, an agent judge', { column: 'Coding', current: { verdict: 'critical', dispatch: dispatchId(3) } }, 'reviewer'],
-    ['the owner\'s column, the owner, with no dispatch id', { column: 'Owner', current: { verdict: 'sound', dispatch: dispatchId(3) }, owner: { verdict: 'critical', toSound: 'Make the widget safe.' } }, 'owner'],
+  for (const [what, options, roles] of [
+    ['review, an agent judge', { column: 'Review', current: { verdict: 'critical', dispatch: dispatchId(3) } }, ['reviewer']],
+    ['coding, an agent judge', { column: 'Coding', current: { verdict: 'critical', dispatch: dispatchId(3) } }, ['reviewer']],
+    ['the owner\'s column, the owner, with no dispatch id', { column: 'Owner', current: { verdict: 'sound', dispatch: dispatchId(3) }, owner: { verdict: 'critical', toSound: 'Make the widget safe.' } }, ['owner']],
+    ['the owner\'s column, an agent judge', { column: 'Owner', current: { verdict: 'critical', dispatch: dispatchId(3) } }, ['reviewer']],
+    ['the owner\'s column, an agent judge and the owner', { column: 'Owner', current: { verdict: 'critical', dispatch: dispatchId(3) }, owner: { verdict: 'critical', toSound: 'Owner requires a safe shutdown.' } }, ['reviewer', 'owner']],
   ]) {
     await t.test(what, async (t) => {
       const world = reviewWorld(t, { ...options, events: STARTED });
@@ -524,7 +562,8 @@ test('an answered card in review, in coding or in the owner\'s column whose faul
       const answer = await world.start();
 
       assert.equal(world.makers().length, 1, `${what}: the maker continued the card: ${answer.text}`);
-      assert.ok(instructionOf(world).includes(`${role}: critical`), `${what}: the maker was given the critical verdict: ${instructionOf(world)}`);
+      for (const role of roles) assert.ok(instructionOf(world).includes(`- ${role}: critical`), `${what}: the maker was given ${role}'s critical verdict: ${instructionOf(world)}`);
+      if (options.owner !== undefined) assert.ok(instructionOf(world).includes(`to make it sound: ${options.owner.toSound}`), `${what}: and the owner's direction`);
       const card = await cardOf(world);
       assert.equal(card.labels.includes(ESCALATED), false, `${what}: nothing was escalated`);
       assert.equal(card.comments.filter((body) => body.includes('to the owner (critical)')).length, 0, `${what}: no critical escalation comment`);
@@ -657,7 +696,7 @@ test('an answered card in coding with one open pull request that codingAnswer re
   const answer = await world.start();
 
   assert.equal(world.makers().length, 0, answer.text);
-  assert.match(answer.text, /refuse/);
+  assert.ok(answer.text.includes(`the forge holds its line of work, ${world.line}`), `the refusal names the held line: ${answer.text}`);
   assert.deepEqual(firstReadings(world).map(({ answers }) => answers), [[1]], 'the record shows the answer read before the refusal');
 });
 
@@ -682,37 +721,90 @@ test('an answered card whose maker continues from the line of work the forge hol
   assert.match(withheld[0].reason, /no open pull request from its line of work rigger-10/);
 });
 
+// proves R-WORK-58, R-WORK-66
+test('an answered Ready card whose maker opens the line\'s first pull request at the head it resumed from, committing nothing, moves to review', async (t) => {
+  let head;
+  const world = answeredWorld(t, { plan: { engineer: {} }, beforeAgent: (request, world) => {
+    if (!judging(request)) world.seed({ pullRequests: [pullOf(world, 102, head)] });
+  } });
+  head = pushLine(world);
+
+  const answer = await world.start();
+
+  assert.equal(world.makers().length, 1, answer.text);
+  assert.equal(world.makers()[0].head, head, 'the maker started from the line as the forge held it');
+  const card = await cardOf(world);
+  assert.equal(card.labels.includes(ESCALATED), false, `the first pull request is work, not an answer of nothing: ${answer.text}`);
+  assert.equal(card.column, 'Review', answer.text);
+});
+
+/** Whether `args`, a `gh` request, reads an issue's timeline. */
+const timelineRead = (args) => args.some((arg) => String(arg).includes('timelineItems('));
+
+/** Has `world`'s forge run `change` once, as it answers the first timeline read after the claim's move: the maker's composition read. */
+function onComposition(world, change) {
+  let claimed = false;
+  let changed = false;
+  answering(world, async (args, forge) => {
+    const answer = await forge();
+    if (moving(args)) claimed = true;
+    else if (claimed && !changed && timelineRead(args)) {
+      changed = true;
+      change();
+    }
+    return answer;
+  });
+  return () => changed;
+}
+
 // proves R-FAIL-8
-test('an answered card whose line of work moves or is gone between its facts read and its maker\'s start gets no maker at that pull, and a later pull reads the forge again', async (t) => {
+test('an answered card whose line of work moves or is gone after its maker\'s composition read gets no maker at that pull, and the next pull reads the forge again', async (t) => {
   for (const start of ['continues the line', 'replaces a line a closed pull request holds']) {
     for (const change of ['moves', 'is gone']) {
       await t.test(`${start}, ${change}`, async (t) => {
         const world = answeredWorld(t);
         const head = pushLine(world);
         if (start !== 'continues the line') world.seed({ pullRequests: [pullOf(world, 101, head, { closed: true })] });
-        let changed = false;
-        answering(world, async (args, forge) => {
-          const answer = await forge();
-          if (!changed && moving(args)) {
-            changed = true;
-            if (change === 'moves') pushLine(world, 'Pushed after Rigger read the line.', head);
-            else gitIn(world.origin, 'update-ref', '-d', `refs/heads/${world.line}`);
-          }
-          return answer;
+        const changed = onComposition(world, () => {
+          if (change === 'moves') pushLine(world, 'Pushed after the composition read.', head);
+          else gitIn(world.origin, 'update-ref', '-d', `refs/heads/${world.line}`);
         });
 
         const answer = await world.start();
 
-        assert.equal(changed, true, 'the line changed after the facts read and before the maker started');
+        assert.equal(changed(), true, 'the line changed after the composition read');
         assert.equal(world.makers().length, 0, `no maker at that pull: ${answer.text}`);
+        assert.ok(answer.text.includes(world.line), `the line is named: ${answer.text}`);
         assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, 'nothing escalated');
 
         await world.start();
 
-        assert.equal(world.makers().length, 1, 'a later pull reads the forge again and starts the maker');
+        assert.equal(world.makers().length, 1, 'the next pull reads the forge again and starts the maker');
       });
     }
   }
+  await t.test('continues its open pull request, moves, in a run', async (t) => {
+    const world = reviewWorld(t, { current: { verdict: 'needs revision', dispatch: dispatchId(3) }, events: STARTED });
+    let reads = 0;
+    let readsAtMove;
+    let claimed = false;
+    answering(world, async (args, forge) => {
+      const answer = await forge();
+      if (pullRead(world, args)) reads += 1;
+      if (moving(args)) claimed = true;
+      else if (claimed && readsAtMove === undefined && timelineRead(args)) {
+        readsAtMove = reads;
+        pushLine(world, 'Pushed after the composition read.', world.head);
+      }
+      return answer;
+    });
+
+    await world.start(optionalRun, { stopAtDrain: true });
+
+    assert.notEqual(readsAtMove, undefined, 'the line moved after the composition read');
+    assert.equal(world.makers().length, 0, 'no maker started at the head the line moved from');
+    assert.ok(reads > readsAtMove, `the run's next pull read the card's pull requests again: ${reads} reads, ${readsAtMove} before the move`);
+  });
 });
 
 // proves R-WORK-55, R-ESCALATE-12
@@ -731,7 +823,7 @@ test('a Ready card whose branch and merged pull request Rigger read is refused a
 });
 
 // proves R-WORK-60
-test('a new answer makes the removal that follows a closed pull request a different removal action, where a provisioning step comes first', async () => {
+test('a new answer makes the removal that follows a closed pull request a different removal action, where a provisioning step comes first, and Rigger begins it in the same invocation', async () => {
   const settings = provisioned();
   const removalFor = async (issue) => {
     const repository = createFakeRepository({ repo: settings.repo, issues: [issue], permissions: PERMISSIONS,
@@ -750,6 +842,32 @@ test('a new answer makes the removal that follows a closed pull request a differ
     assert.ok(answer.following.step !== undefined, 'a provisioning step follows the removal');
   }
   assert.notEqual(actionIdentity(first), actionIdentity(second), 'the new answer makes a different removal action');
+
+  // One no-clock run: its first pull answers the first removal, and each later pull the removal the
+  // new answer makes. Each removal's following workspace finds the line moved, a stop that leaves
+  // the card to the run's next pull ("Failure model"), until the second stop sets it aside.
+  const state = temporaryDirectory('rigger-answered-removal-');
+  let pulls = 0;
+  const removals = [];
+  const handle = loop({
+    config: { ...rigger, concurrency: 1, clock: undefined }, board: handleOn(boardOf([10])),
+    decide: (card, outcomes, options = {}) => (options.workspace === undefined ? { action: 'none' }
+      : { action: 'stop', card: card.number, failure: { code: LINE_MOVED, reason: 'the line moved', attempt: 1 } }),
+    facts: async () => {
+      pulls += 1;
+      return () => (pulls === 1 ? first : second);
+    },
+    l2: { claimed: async () => {}, settled: async () => ({}), escalated: async () => {} },
+    sink: openSink({ directory: state, run: 'r-removal', now: () => 1 }), kill: async () => {},
+    workspace: async () => { throw new Error('the line moved'); },
+    judgeDirectory: async () => { throw new Error('no judge directory here'); },
+    removeDirectories: async () => { removals.push(pulls); },
+    state, environment: {}, run: 'r-removal',
+  });
+
+  await handle.run().catch(() => {});
+
+  assert.deepEqual(removals, [1, 2], 'Rigger began the first removal, then the different one the new answer makes, in the one invocation');
 });
 
 // proves R-WORK-64, R-WORK-55
@@ -836,4 +954,35 @@ test('an answer given while a maker runs is read, and its first reading recorded
   const first = events.filter((event) => event.event === 'escalation.answers' && event.dispatch === null);
   assert.equal(first.length, 1, 'the answer given while the maker ran was read');
   assert.ok(first[0].line < judge.line, 'its first reading is recorded before the judge is dispatched');
+});
+
+test('an answer whose first reading after a maker the event sink refuses to record is reported, and no judge starts', async (t) => {
+  const world = answeredWorld(t, { issue: issueOf(10, []), plan: { engineer: { pr: true } }, beforeAgent: (request, world) => {
+    if (!judging(request)) answerLater(world, ANSWERED);
+  } });
+  const append = fs.appendFileSync;
+  const refusal = new Error('the disk refuses the answer\'s first reading');
+  let refused = 0;
+  fs.appendFileSync = (path, data, ...rest) => {
+    let event;
+    try { event = JSON.parse(String(data)); } catch { event = undefined; }
+    if (event?.event === 'escalation.answers' && event.card === world.number && event.dispatch === null) {
+      refused += 1;
+      throw refusal;
+    }
+    return append(path, data, ...rest);
+  };
+  syncBuiltinESMExports();
+  let answer;
+  try {
+    answer = await world.start();
+  } finally {
+    fs.appendFileSync = append;
+    syncBuiltinESMExports();
+  }
+
+  assert.equal(refused, 1, 'the sink refused the first reading once');
+  assert.notEqual(answer.code, 0, answer.text);
+  assert.ok(answer.text.includes(refusal.message), `the refusal is reported: ${answer.text}`);
+  assert.equal(recorded(world).some((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role !== 'engineer'), false, 'no judge started');
 });

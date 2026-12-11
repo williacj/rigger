@@ -56,9 +56,26 @@ ruling started after the answer escalates in Coding too. L2 reads the line's hea
 composes the maker, and a head that moved or is gone since the facts read starts nothing that
 pull. L2 also reads the answers after a maker settles, before the judges it is then owed.
 
-L2's production lines exceed its budget row: measured with `countProductionLines` from
-`scripts/package-budget.mjs` over `src/workflow/` less `gate.mjs`, the merge base `8d23466e`
-holds 1,586 and this card's working tree 1,755, against 1,600. The row leaves 14 lines over the
-base, too few for this feature, and moving a row is a ratified `ARCHITECTURE.md` change.
+At round 3, L2's production lines exceeded the budget row this branch carries. I measured them with `countProductionLines`
+from `scripts/package-budget.mjs` over `src/workflow/` less `gate.mjs`. The merge base `8d23466e`
+held 1,586, and the round-3 working tree held 1,755, against that row's 1,600.
+
+Round 3's judges found six more gaps, which PV-K52 restricted to one final fix:
+
+- The answers were placed into the instruction as a replacement string, so `$&` in a comment
+  changed in transit. They are now joined in, never used as a pattern.
+- A first answer given after the facts read reached no maker, because composition ran only where
+  the facts had already found an answer. L3 now has L2 compose every maker. L2 reads the timeline,
+  falling back on the label changes as the facts call does.
+- The line's head is now read after that timeline read, immediately before dispatch. A moved or
+  deleted line stops the card as L1's own line check does, so the run's next pull reads it again.
+- In the owner's column, an agent's critical ruling from before the answer continues the card. Its
+  maker is given that ruling and the owner's own at full verdict.
+- A first pull request opened at the head a maker resumed from is work, not an answer of nothing.
+- A first reading the sink refuses after a maker now fails that settle.
+
+The budget row for L2 on `main` (`8f1e6847` and later) is 1,800. I measured L2 with
+`countProductionLines` from `scripts/package-budget.mjs`, over `src/workflow/` without `gate.mjs`,
+on this card's working tree: it holds 1,768 lines.
 
 Left for other cards: `R-ESCALATE-32` and `R-LOOP-33`, as the card says.

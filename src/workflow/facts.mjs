@@ -4,7 +4,7 @@
 
 import { worktreeTopic } from '../config/validate.mjs';
 import { topicFor } from '../execution/workspace.mjs';
-import { answerFacts, everLabelled, readAnswers } from './escalation.mjs';
+import { answerFacts, readAnswers, timelineOf } from './escalation.mjs';
 import { LINE_HELD, escalationStatus, makerAction, nextAction } from './next-action.mjs';
 
 /**
@@ -153,22 +153,20 @@ const why = (outcome) => outcome.reason?.message ?? String(outcome.reason);
  * though L2 read the branch, is a line deleted after Rigger read it, which waits for a later pull
  * (`R-FAIL-8`).
  *
- * Where the timeline read fails, the issue's label changes are read: where they show the escalation
- * label never added or removed, the card never held it, and nothing is answered. Otherwise, and for
- * a failed read of the line's head, it answers `{ failed }`, naming the card and each read that
+ * The timeline is read as `timelineOf` reads it: where it answers that the card never held the
+ * escalation label, nothing is answered. Where it rejects, and for a failed read of the line's
+ * head, it answers `{ failed }`, naming the card and each read that
  * failed (`R-ESCALATE-33`), unless `reading` is `judge`: the judges are dispatched anyway.
  */
 async function answerOf(card, { reads, record, sink }, reading) {
   const waits = (why) => ({ failed: `the read of the owner's answer to card #${card.number}'s escalations failed, so no maker is dispatched for it until a later pull reads it: ${why}` });
-  const [timeline] = await Promise.allSettled([reads.readIssueTimeline(card.number)]);
-  if (timeline.status === 'rejected') {
-    const [changes] = await Promise.allSettled([reads.readIssueLabelChanges(card.number)]);
-    if (changes.status === 'fulfilled' && !everLabelled(changes.value)) return undefined;
-    if (reading === 'judge') return undefined;
-    const fallback = changes.status === 'fulfilled' ? 'and its label changes show the escalation label added or removed' : `and the read of its label changes failed too: ${why(changes)}`;
-    return waits(`the read of issue #${card.number}'s timeline failed: ${why(timeline)}; ${fallback}`);
+  let timeline;
+  try {
+    timeline = await timelineOf(reads, card.number);
+  } catch (failure) {
+    return reading === 'judge' ? undefined : waits(failure.message);
   }
-  const escalations = readAnswers(timeline.value, card.number, record, sink);
+  const escalations = timeline === null ? [] : readAnswers(timeline, card.number, record, sink);
   if (escalations.length === 0) return undefined;
   const facts = answerFacts(escalations, record(), card.number);
   const { branch, line, open, merged, closed } = card.forge;

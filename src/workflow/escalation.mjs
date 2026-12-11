@@ -206,11 +206,27 @@ export const ruledAfterAnswer = (answered, dispatch) => Object.hasOwn(answered.s
 /** Whether a ruling under `dispatch` counts toward `R-LOOP-9` once the owner answered (`R-LOOP-30`): its start follows a maker's exit since the answer. */
 export const ruledAfterExit = (answered, dispatch) => answered.exitAt !== undefined && Object.hasOwn(answered.starts, dispatch ?? '') && answered.starts[dispatch] > answered.exitAt;
 
-/** The line of a maker's instruction L2 fills with the owner's answers where L3 composes it (`answeredInstruction`). */
-export const ANSWERS_SLOT = '<the owner\'s answers to this card\'s escalations>';
+/**
+ * `maker`, a maker answer, with `escalations` given in its instruction, as `answersInstruction`
+ * gives them, after its last line. The answers are joined in, never used as a replacement pattern,
+ * so the owner's text reaches the maker as the timeline holds it.
+ */
+export const answeredInstruction = (maker, escalations) => ({ ...maker, instruction: `${maker.instruction.slice(0, -1)}${answersInstruction(escalations).join('\n')}\n\n` });
 
-/** `maker`, a maker answer, with its answers slot filled with `escalations`, as `answersInstruction` gives them. */
-export const answeredInstruction = (maker, escalations) => ({ ...maker, instruction: maker.instruction.replace(ANSWERS_SLOT, answersInstruction(escalations).join('\n')) });
+/**
+ * Card `number`'s issue timeline, read through `reads`, the read side's. Where that read fails, it
+ * reads the issue's label changes: where they show the escalation label never added or removed, the
+ * card never held it, and it answers null. Otherwise it rejects, naming each read that failed.
+ */
+export async function timelineOf(reads, number) {
+  const why = (outcome) => outcome.reason?.message ?? String(outcome.reason);
+  const [timeline] = await Promise.allSettled([reads.readIssueTimeline(number)]);
+  if (timeline.status === 'fulfilled') return timeline.value;
+  const [changes] = await Promise.allSettled([reads.readIssueLabelChanges(number)]);
+  if (changes.status === 'fulfilled' && !everLabelled(changes.value)) return null;
+  const fallback = changes.status === 'fulfilled' ? 'and its label changes show the escalation label added or removed' : `and the read of its label changes failed too: ${why(changes)}`;
+  throw new Error(`the read of issue #${number}'s timeline failed: ${why(timeline)}; ${fallback}`);
+}
 
 /**
  * Card `number`'s answered escalations in `timeline`, its issue's timeline as a read answered it.
