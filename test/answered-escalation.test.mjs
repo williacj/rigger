@@ -970,22 +970,31 @@ test('an answered card whose line of work moves, or is deleted, after its maker\
 });
 
 // proves R-FAIL-8
-test('a second Ready card pulled in the same run as an answered card whose line of work moves, or is deleted, after its maker\'s composition read has its maker dispatched', async (t) => {
+test('a Ready card that reaches the board after an answered card\'s line of work moves, or is deleted, at its maker\'s composition is pulled later in the same run and has its maker dispatched', async (t) => {
   for (const change of ['moves', 'is deleted']) {
     await t.test(change, async (t) => {
       const world = answeredWorld(t);
       const other = 11;
-      const state = JSON.parse(readFileSync(world.statePath, 'utf8'));
-      state.model.items.push(boardCard(other, 'Ready', { labels: ['type:change'] }));
-      writeFileSync(world.statePath, JSON.stringify(state));
       world.seed({ issues: [issueOf(world.number, [ANSWERED]), issueOf(other, [])] });
-      const changed = lineChangedAtComposition(world, change);
+      const head = pushLine(world);
+      // The second card reaches the board only once the line has changed, so only a pull after the stop can take it.
+      const changed = onComposition(world, () => {
+        if (change === 'moves') pushLine(world, 'Pushed after the composition read.', head);
+        else gitIn(world.origin, 'update-ref', '-d', `refs/heads/${world.line}`);
+        const state = JSON.parse(readFileSync(world.statePath, 'utf8'));
+        state.model.items.push(boardCard(other, 'Ready', { labels: ['type:change'] }));
+        writeFileSync(world.statePath, JSON.stringify(state));
+      });
 
       await world.start(optionalRun, { stopAtDrain: true });
 
       assert.equal(changed(), true, `${change}: the line changed after the composition read`);
-      assert.equal(attemptEvents(world).find(({ event }) => event === 'attempt.decided')?.decision, 'stop', `${change}: L2 stopped the answered card`);
-      assert.equal(world.events().filter(({ event, card }) => event === 'dispatch.start' && card === other).length, 1, `${change}: the second card's maker was dispatched: ${JSON.stringify(world.events().filter(({ card }) => card === other).map(({ event }) => event))}`);
+      const events = world.events();
+      const stopped = events.findIndex(({ event, card, decision }) => event === 'attempt.decided' && card === world.number && decision === 'stop');
+      assert.notEqual(stopped, -1, `${change}: L2 stopped the answered card`);
+      const started = events.filter(({ event, card }) => event === 'dispatch.start' && card === other);
+      assert.equal(started.length, 1, `${change}: the second card\'s maker was dispatched: ${JSON.stringify(events.filter(({ card }) => card === other).map(({ event }) => event))}`);
+      assert.ok(events.indexOf(started[0]) > stopped, `${change}: the second card was dispatched after the stop, at a later pull of the same run`);
     });
   }
 });
