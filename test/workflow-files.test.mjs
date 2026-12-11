@@ -786,6 +786,13 @@ test('D42 main run S1 and S3 in bash: an event commit with no marker, or one onl
     assert.deepEqual(slowResults(run), ['success', 'success', 'success'], JSON.stringify(statuses));
     assert.deepEqual(run.forge.requests.filter(({ path }) => path.includes('/commits/')).map(({ path }) => path), [run.statusPath], 'one status read, of the event commit');
   }
+  // Each slow job's admission step checks its checkout against the plan's snapshot: one naming another commit fails the job.
+  const run = await mainRun(t);
+  const forged = { ...run.needs.plan, outputs: { ...run.needs.plan.outputs, snapshot: JSON.stringify({ ...JSON.parse(run.needs.plan.outputs.snapshot), sha: run.repository.moved }) } };
+  for (const job of SLOW_JOBS) {
+    const refused = await runWorkflowJob(t, { job, contexts: { github: MAIN_RUN_GITHUB, vars: {}, needs: { plan: forged } }, through: (step) => step.env?.CI_POLICY_ACTION !== undefined, repository: run.repository, forge: run.forge, event: MAIN_RUN_EVENT });
+    assert.equal(refused.result, 'failure', job + ' refuses a snapshot of another commit');
+  }
 });
 
 // Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge whose event commit carries the marker (D29 rule 11).
