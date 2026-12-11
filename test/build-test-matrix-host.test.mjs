@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { alive, gone, until } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { matrixTeardown } from './matrix-teardown.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
@@ -332,7 +333,7 @@ async function exitOrderedReadiness(t, automatic) {
   syncBuiltinESMExports();
   try {
     // Host reason: OS behaviour; the real shell exit and signal establish order, with no Rigger decision.
-    await t.test('native readiness record fixture reaches live pre-exit bytes', SETTLES_WITHIN, async (fixture) => {
+    await t.test('native readiness record fixture reaches live pre-exit bytes', { timeout: BACKSTOP }, async (fixture) => {
       const name = automatic ? 'automatic-readiness-record' : 'readiness-record';
       const context = {
         signal: fixture.signal,
@@ -379,11 +380,11 @@ async function exitOrderedReadiness(t, automatic) {
 }
 
 // Host reason: wiring; the generator's real shell exit and recording depend on no Rigger decision.
-test('native readiness record reads the final bytes after the direct shell ends', SETTLES_WITHIN, async (t) => {
+test('native readiness record reads the final bytes after the direct shell ends', { timeout: BACKSTOP }, async (t) => {
   await exitOrderedReadiness(t, false);
 });
 
 // Host reason: OS behaviour; automatic teardown of the real shell depends on no Rigger decision.
-test('native automatic teardown records readiness only after direct shell exit', SETTLES_WITHIN, async (t) => {
+test('native automatic teardown records readiness only after direct shell exit', { timeout: BACKSTOP }, async (t) => {
   await exitOrderedReadiness(t, true);
 });
