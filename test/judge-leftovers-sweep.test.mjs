@@ -392,6 +392,29 @@ test('L1 keeps a directory, and names it, where git exits non-zero over it with 
 });
 
 // proves R-WORK-67
+test('L1 keeps a directory whose .git points at no repository, and names it with what it holds, where git answers so, while it removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'stale'));
+  writeFileSync(join(path, 'stale', '.git'), 'gitdir: ../metadata\n');
+  writeFileSync(join(path, 'stale', 'work.txt'), 'work\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  // Git 2.54.0's answer in a directory whose gitfile names an empty directory, measured on 2026-12-11.
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'stale')) throw topLevelFailed('exited 128: fatal: not a git repository: (null)');
+      return onDisk(at);
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'stale', 'work.txt'), 'utf8'), 'work\n');
+  assert.equal(readFileSync(join(path, 'stale', '.git'), 'utf8'), 'gitdir: ../metadata\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'stale'), ...NAMED }]);
+});
+
+// proves R-WORK-67
 test('L1 keeps a directory whose .git is an ordinary file, and names it, where git answers that file is no gitfile, while it removes the plain file beside it', async (t) => {
   const { path } = judgeDirectory(t);
   const listing = listJudgeDirectory(path);
@@ -439,6 +462,18 @@ test('L1 names a worktree git registers in a directory already in the judge\'s d
   assert.ok(existsSync(join(path, 'extra')));
   assert.equal(existsSync(join(path, 'plain.txt')), false);
   assert.ok(left.some(({ path: at, card, role }) => at === join(path, 'extra') && card === 42 && role === 'reviewer'), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 names a worktree git registers in a directory nested in one already in the judge\'s directory, where the dispatch added nothing', async (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'existing', 'extra'), { recursive: true });
+  const listing = listJudgeDirectory(path);
+
+  const left = await sweptAsking(listing, { registered: () => [realpathSync.native(join(path, 'existing', 'extra'))] });
+
+  assert.ok(existsSync(join(path, 'existing', 'extra')));
+  assert.ok(left.some(({ path: at, card, role }) => at === join(path, 'existing', 'extra') && card === 42 && role === 'reviewer'), JSON.stringify(left));
 });
 
 // proves R-WORK-67
@@ -567,21 +602,33 @@ test('L1 keeps a directory replaced while git is asked about it, and names it, w
   const { path } = judgeDirectory(t);
   const listing = listJudgeDirectory(path);
   mkdirSync(join(path, 'evidence'));
+  mkdirSync(join(path, 'later'));
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
+  const identity = (at) => {
+    const held = lstatSync(at, { bigint: true });
+    return `${held.dev}:${held.ino}`;
+  };
+  const identities = {};
 
+  // Git is asked about evidence first and later after it; evidence is replaced while git is asked
+  // about later, once its own read is done, so only the check just before its removal can see it.
   const left = await sweptAsking(listing, {
     topLevel: (at) => {
-      if (at === join(path, 'evidence')) {
-        rmdirSync(at);
-        mkdirSync(join(path, 'spacer'));
-        mkdirSync(at);
+      if (at === join(path, 'later')) {
+        // The original stays live, aside, so the replacement cannot take its inode.
+        identities.original = identity(join(path, 'evidence'));
+        renameSync(join(path, 'evidence'), join(dirname(path), 'evidence-aside'));
+        mkdirSync(join(path, 'evidence'));
+        identities.replacement = identity(join(path, 'evidence'));
       }
       return onDisk(at);
     },
   });
 
+  assert.ok(identities.original !== undefined && identities.original !== identities.replacement, JSON.stringify(identities));
   assert.ok(existsSync(join(path, 'evidence')));
   assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.equal(existsSync(join(path, 'later')), false);
   assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'evidence')), JSON.stringify(left));
 });
 

@@ -776,6 +776,16 @@ test('rigger once names a subdirectory holding a .git link to an ordinary file w
   namedByOnce(t, 'echo ordinary > ../../ordinary.txt && mkdir ../sub && ln -s "$(cd ../.. && pwd -P)/ordinary.txt" ../sub/.git', 'sub');
 });
 
+// Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and real git answers for a stale gitfile.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a directory whose .git points at no repository, and names it with what it holds, where git answers so, while it removes the plain file beside it
+// proves R-WORK-67
+test('rigger once names a directory whose .git points at an empty directory with its card and role, in its output and in the event record, keeps what it holds, and removes the plain file beside it', (t) => {
+  const { here } = namedByOnce(t, "mkdir ../stale ../metadata && printf 'gitdir: ../metadata\\n' > ../stale/.git && echo work > ../stale/work.txt && echo plain > ../plain.txt", 'stale');
+  assert.equal(readFileSync(join(here.judge, 'stale', 'work.txt'), 'utf8'), 'work\n');
+  assert.equal(readFileSync(join(here.judge, 'stale', '.git'), 'utf8'), 'gitdir: ../metadata\n');
+  assert.equal(existsSync(join(here.judge, 'plain.txt')), false);
+});
+
 // Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
 // Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a directory, and names it, where git exits non-zero over it with any answer but that it is not a git repository
 // proves R-WORK-67

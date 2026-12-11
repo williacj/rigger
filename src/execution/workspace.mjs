@@ -649,12 +649,14 @@ export function sweepJudgeDirectory(found, named, { checkouts = new Set(), doubt
 
 /**
  * Git's answer that a directory is no git repository, as L0's workspace adapter words a git that
- * exited non-zero with it: that none is there or above it. A copy of git's answer (`D16` rule 2),
- * measured with git 2.54.0 on 2026-12-11 and tied to git by `test/judge-leftovers.test.mjs`, whose
- * real git gives it. Every other answer is doubt, "invalid gitfile format" among them, since a
- * broken gitfile can belong to a real worktree; where git words it otherwise, L1 keeps the path.
+ * exited non-zero with it: that none is there or above it, the whole line. A copy of git's answer
+ * (`D16` rule 2), measured with git 2.54.0 on 2026-12-11 and tied to git by
+ * `test/judge-leftovers.test.mjs`, whose real git gives it. Every other answer is doubt, among them
+ * "invalid gitfile format" and "not a git repository: <path>" for a gitfile naming no repository,
+ * since a broken gitfile can belong to a real worktree; where git words it otherwise, L1 keeps the
+ * path.
  */
-const NOT_A_REPOSITORY = / exited \d+: fatal: not a git repository\b/;
+const NOT_A_REPOSITORY = / exited \d+: fatal: not a git repository \(or any of the parent directories\): \.git$/;
 
 /**
  * Removes the leftovers of judge `named.role`'s dispatch from the directory `listing` listed, once
@@ -680,7 +682,6 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
   if (found.reason !== undefined) return sweepJudgeDirectory(found, named);
   const { path } = found;
   const doubts = new Map(found.changedTrees.map((tree) => [join(path, tree), `${tree} was changed by the judge, so L1 keeps it as it is`]));
-  if (found.added.length === 0) return sweepJudgeDirectory(found, named, { doubts });
   if (found.changedTrees.includes('main')) return sweepJudgeDirectory(found, named, { doubts, all: 'main was changed by the judge, and git is asked through it, so L1 keeps every leftover' });
   const moved = [{ path, ...named, reason: 'the judge\'s directory changed while L1 asked git about its leftovers, so L1 removes nothing there and keeps it as it is' }];
   /** Whether the path at `relativePath`, `''` for the judge's directory, has the device and inode L1 listed, and the judge's directory too. */
@@ -744,10 +745,9 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
     }
     const unread = new Map();
     const now = pathsInFolder(path, new Map(), '', JUDGE_TREES, unread);
-    for (const relativePath of new Set([...found.after.keys(), ...now.keys()])) {
-      const [was, is] = [found.after.get(relativePath), now.get(relativePath)];
-      if (was?.device !== is?.device || was?.inode !== is?.inode) doubts.set(join(path, relativePath), changed);
-    }
+    // A path that appeared while L1 asked git is kept; a listed one changed since is kept by the
+    // check just before its removal.
+    for (const relativePath of now.keys()) if (!found.after.has(relativePath)) doubts.set(join(path, relativePath), changed);
     for (const [relativePath, why] of unread) if (!found.unread.has(relativePath)) doubts.set(join(path, relativePath), `could not be read once L1 had asked git, so L1 keeps it: ${why}`);
     const trees = treeIdentities(path);
     for (const tree of JUDGE_TREES) if (trees[tree] !== listing.trees[tree]) doubts.set(join(path, tree), `${tree} was changed by the judge, so L1 keeps it as it is`);
