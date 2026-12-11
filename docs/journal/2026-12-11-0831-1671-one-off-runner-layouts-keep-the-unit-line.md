@@ -23,8 +23,8 @@ The head carries that ruling, and none of the earlier rounds' rows. Round 3 on P
 
 ## What the report measured, against the table at the merge base
 
-The report runs three cells on W, a WSL2 distribution standing for Linux on that card. PW rests on entry 0012, YW
-on entry 0042 and BW on entry 0017. YW's runs 0013 and 0015 are exploratory, and nothing below rests on them.
+The report runs three cells on W, which stands for Linux on that card; its "Hosts and versions" says which WSL2
+distribution each cell ran on. PW rests on entry 0012, YW on entry 0042 and BW on entry 0017. YW's runs 0013 and 0015 are exploratory, and nothing below rests on them.
 
 | Cell | The report's cell | Order of `### R-SCHED-122` the measured real path meets | Matches row 7's Examples at the base? |
 |---|---|---|---|
@@ -32,12 +32,18 @@ on entry 0042 and BW on entry 0017. YW's runs 0013 and 0015 are exploratory, and
 | YW, `yarn dlx` 4.19.0 | "YW, `yarn dlx`, entry 0042", row (c): a file inside a zip archive. `readlink -e` could not resolve it while Rigger ran | 2, outside Yarn's process: its real path cannot be resolved, so the line fails as `R-SCHED-99` gives | no: row 7's Examples name `yarn dlx`, which meets row 2 |
 | BW, `bunx` 1.4.5 | "BW, `bunx`, entry 0017", rows (b) and (c): a link resolving into a candidate whose `package.json` names `"@williacj/rigger"`, with no `_npx` segment | 7, does not hold | yes: row 7's Examples name `bunx` |
 
-Inside Yarn's process, Yarn's file-system patch returned YW's path unchanged. Whether `rigger doctor` would then read
-the candidate's `package.json` through the zip is unmeasured (the report, "What #1671 must not assume"). The head names no
+Inside Yarn's process, the real-path read was measured: Yarn's file-system patch returned YW's path unchanged
+(entry 0042). The later read of the candidate's `package.json` through the zip is unmeasured (the report, "What #1671 must not assume"). The head names no
 outcome for that case in any Example. It meets whichever row the table's conditions give.
 
-The runners' own commands, row (a) in each cell, meet row 8, and so do the shims in row (b) for PW and YW. YW's
-shim meets row 8 while the run lasts, and its directory was absent after exit.
+Every row the report records, checked against the first matching row of the table at the base and at the head,
+which give the same order:
+
+| Cell | Row (a), the runner's command | Row (b) | Row (c) |
+|---|---|---|---|
+| PW | 8: its real path has no candidate | 8: the shim's real path has no candidate | 7 |
+| YW | 8: its real path has no candidate | 8 where its path resolves, with no candidate; 2 where it does not. The report holds when each held | 2, read outside Yarn's process |
+| BW | 8: its real path has no candidate | 7: the link resolves into the candidate row (c) records | 7 |
 
 ## What it recommends
 
@@ -55,8 +61,8 @@ The eviction evidence the earlier rounds leaned on is narrower than a general ri
   and left the first run's row (c) in place. The prune that followed then removed it. The default expiry is 1440
   minutes, documented, and the passive expiry at that default is unmeasured.
 - **`bunx`.** `bun pm cache rm` removed BW's row (c) (entry 0029). Pruning by age is documented and unmeasured.
-- **`yarn dlx`.** The report records run 0042's zip and temporary directory as gone after exit (entries 0043, 0045
-  and 0046). Row 2 already fails the line for its path read outside the run's process.
+- **`yarn dlx`.** The report holds what run 0042 left after exit ("Whether row (c)'s real path survives"). Row 2
+  already fails the line for its path read outside the run's process.
 
 **What would reverse it.** An observed unit broken by a cache eviction, as the owner's ruling names.
 
@@ -71,10 +77,12 @@ names an `R-SCHED` id above 131.
 - **Row 2's Examples** name the `yarn dlx` `rigger`, its path read outside the run's process, as the report
   measured it. The register restates none of the report's archive or cleanup facts.
 - **Row 7's Examples** replace "a one-off run cache other than npm's" with the `pnpm dlx` and `bunx` layouts the
-  report measured. They name no `yarn dlx` case, since its in-process reading is unmeasured.
+  report measured. They name no `yarn dlx` case: its in-process real-path read was measured, and the `package.json` read after it
+  was not.
 - **Row 8's Examples** add the runners' own commands and the shims the report measured, Yarn's read during the run.
-- **The closing paragraph** says which rows decide the measured layouts. It puts out of scope only whether a layout
-  the report did not measure should fail the line.
+- **The closing paragraph** keeps the base's candidate clause, now qualifying row 7 alone. It says each measured
+  layout meets the table's first matching row, summarizes no outcome per layout, and puts out of scope only whether
+  a layout the report did not measure should fail the line.
 
 No condition and no outcome of any row changes, so every program meets the same order at the head as at the base.
 `R-SCHED-128` to `R-SCHED-131` gain `R-SAFE-5` in `from`, beside `D39`, since they cite a row resting on it. A

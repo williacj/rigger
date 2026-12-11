@@ -24,5 +24,5 @@ pull request merges (`docs/spec/requirements.md`, preamble).
 
 An Examples cell binds as its row does, so it is a claim about Rigger, not a summary of the evidence. Each Example
 has to satisfy its row's condition on measured facts alone. Where a measurement stops short of a condition, as
-Yarn's in-process reading did, the Example stops there too, and the rows' conditions decide the rest. A fact the
+YW's measured real-path read did before the unmeasured `package.json` read, the Example stops there too, and the rows' conditions decide the rest. A fact the
 report owns, such as what a runner leaves after exit, is referred to and never restated.
