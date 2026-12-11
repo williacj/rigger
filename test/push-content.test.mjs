@@ -87,6 +87,19 @@ test('C2 refuses a .lock domain followed by any code point that is not a form en
   assert.deepEqual(passed.slice(0, 20), [], `${passed.length} lines passed`);
 });
 
+test('C2 refuses a .lock domain whose full stop is followed by any code point but a space or a tab', () => {
+  const ends = new Set(['\t', '\n', '\r', ' ']);
+  const passed = [];
+  for (let point = 0; point <= 0x10ffff; point += 1) {
+    if (point >= 0xd800 && point <= 0xdfff) { point = 0xdfff; continue; }
+    const next = String.fromCodePoint(point);
+    if (ends.has(next)) continue;
+    const line = at('ana', `post.lock.${next}`);
+    if (rowsIn(line, []).join() !== 'C2') passed.push(JSON.stringify(line));
+  }
+  assert.deepEqual(passed.slice(0, 20), [], `${passed.length} lines passed`);
+});
+
 const IDS = ['PI' + 'D', 'Process' + 'Id'];
 const COMMANDS = ['COMM' + 'AND', 'CM' + 'D', 'COM' + 'M', 'AR' + 'GS', 'Image ' + 'Name', 'Process' + 'Name', 'Command' + 'Line', 'Executable' + 'Path'];
 
