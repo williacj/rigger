@@ -648,13 +648,13 @@ export function sweepJudgeDirectory(found, named, { checkouts = new Set(), doubt
 }
 
 /**
- * Git's two answers that a directory is no git repository, each as L0's workspace adapter words a
- * git that exited non-zero with it: that none is there or above it, and that the `.git` there is a
- * file in no gitfile's form. A copy of git's answers (`D16` rule 2), measured with git 2.54.0 on
- * 2026-12-11 and tied to git by `test/judge-leftovers.test.mjs`, whose real git gives each. Where
- * git words them otherwise, L1 reads no answer, and keeps the path.
+ * Git's answer that a directory is no git repository, as L0's workspace adapter words a git that
+ * exited non-zero with it: that none is there or above it. A copy of git's answer (`D16` rule 2),
+ * measured with git 2.54.0 on 2026-12-11 and tied to git by `test/judge-leftovers.test.mjs`, whose
+ * real git gives it. Every other answer is doubt, "invalid gitfile format" among them, since a
+ * broken gitfile can belong to a real worktree; where git words it otherwise, L1 keeps the path.
  */
-const NOT_A_REPOSITORY = / exited \d+: fatal: (?:not a git repository|invalid gitfile format)\b/;
+const NOT_A_REPOSITORY = / exited \d+: fatal: not a git repository\b/;
 
 /**
  * Removes the leftovers of judge `named.role`'s dispatch from the directory `listing` listed, once

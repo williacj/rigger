@@ -164,9 +164,9 @@ test('once a judge\'s dispatch left evidence and a file and failed, L1 makes the
 
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a directory whose .git is an ordinary file, where git answers that file is no gitfile
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a directory whose .git is an ordinary file, and names it, where git answers that file is no gitfile, while it removes the plain file beside it
 // proves R-WORK-67
-test('a symbolic link pointing outside the judge\'s directory, and a new subdirectory holding a .git link to an ordinary file outside it, are gone once the dispatch ends, and both targets are byte-identical', async (t) => {
+test('a symbolic link pointing outside the judge\'s directory is gone once the dispatch ends, while a new subdirectory holding a .git link to an ordinary file outside it stays, named with its card and role, and both targets are byte-identical', async (t) => {
   const here = world(t);
   const made = await here.make();
   const target = join(here.directory, 'outside');
@@ -176,11 +176,12 @@ test('a symbolic link pointing outside the judge\'s directory, and a new subdire
   writeFileSync(ordinary, 'an ordinary file\n');
   const before = contents(target);
 
-  await here.judge(made, `ln -s '${target}' ../link && mkdir ../sub && ln -s '${ordinary}' ../sub/.git && ! git -C ../sub rev-parse --show-toplevel > /dev/null 2>&1`, { id: 'd-links' });
+  await here.judge(made, `ln -s '${target}' ../link && mkdir ../sub && ln -s '${ordinary}' ../sub/.git && git -C ../sub rev-parse --show-toplevel 2>&1 | grep -q 'invalid gitfile format'`, { id: 'd-links' });
 
-  assert.equal(here.end('d-links').exit, 0, 'git recognised the subdirectory as a checkout');
+  assert.equal(here.end('d-links').exit, 0, 'git did not answer "invalid gitfile format" for the subdirectory');
   assert.throws(() => lstatSync(join(made.path, 'link')), { code: 'ENOENT' });
-  assert.equal(existsSync(join(made.path, 'sub')), false);
+  assert.equal(readlinkSync(join(made.path, 'sub', '.git')), ordinary);
+  assert.deepEqual({ card: named(here, 'd-links', join(made.path, 'sub'))?.card, role: named(here, 'd-links', join(made.path, 'sub'))?.role }, { card: 42, role: 'reviewer' }, JSON.stringify(here.end('d-links')));
   assert.deepEqual(contents(target), before);
   assert.equal(readFileSync(ordinary, 'utf8'), 'an ordinary file\n');
 });
@@ -766,6 +767,13 @@ test('rigger once names an entry that is not a worktree, in a judge\'s directory
 // proves R-WORK-67
 test('rigger once names a repository whose .git the judge leaves unreadable with its card and role, in its output and in the event record', (t) => {
   namedByOnce(t, 'git init -q ../repo && chmod 000 ../repo/.git && echo plain > ../plain.txt', 'repo');
+});
+
+// Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a directory whose .git is an ordinary file, and names it, where git answers that file is no gitfile, while it removes the plain file beside it
+// proves R-WORK-67
+test('rigger once names a subdirectory holding a .git link to an ordinary file with its card and role, in its output and in the event record', (t) => {
+  namedByOnce(t, 'echo ordinary > ../../ordinary.txt && mkdir ../sub && ln -s "$(cd ../.. && pwd -P)/ordinary.txt" ../sub/.git', 'sub');
 });
 
 // Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.

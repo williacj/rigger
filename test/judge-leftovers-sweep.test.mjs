@@ -392,11 +392,12 @@ test('L1 keeps a directory, and names it, where git exits non-zero over it with 
 });
 
 // proves R-WORK-67
-test('L1 removes a directory whose .git is an ordinary file, where git answers that file is no gitfile', async (t) => {
+test('L1 keeps a directory whose .git is an ordinary file, and names it, where git answers that file is no gitfile, while it removes the plain file beside it', async (t) => {
   const { path } = judgeDirectory(t);
   const listing = listJudgeDirectory(path);
   mkdirSync(join(path, 'sub'));
   writeFileSync(join(path, 'sub', '.git'), 'an ordinary file\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
 
   // Git 2.54.0's answer for a .git file in no gitfile's form, measured on 2026-12-11.
   const left = await sweptAsking(listing, {
@@ -406,8 +407,9 @@ test('L1 removes a directory whose .git is an ordinary file, where git answers t
     },
   });
 
-  assert.equal(existsSync(join(path, 'sub')), false);
-  assert.deepEqual(left, []);
+  assert.equal(readFileSync(join(path, 'sub', '.git'), 'utf8'), 'an ordinary file\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'sub'), ...NAMED }]);
 });
 
 // proves R-WORK-67
