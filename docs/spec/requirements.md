@@ -968,7 +968,7 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | R-GATE-19 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it read the gate's workflow on the default branch. | the engine | the test suite | |
 | R-GATE-20 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it made every setting `R-GATE-11` to `R-GATE-13`, `R-GATE-15` and `R-GATE-37` name hold for the repository's visibility. | the engine | the test suite | |
 | R-GATE-21 | `rigger setup-gate` writes no part of the private key it is given to its standard output, its standard error, or any file under the repository or Rigger's state directory. The secret `GATE_APP_PRIVATE_KEY` is the one place it writes the key. | the engine | the test suite | |
-| R-GATE-22 | `rigger setup-gate`, run by a process descended from a dispatch as `R-STATE-29` defines descent, writes no setting, says it refuses because its process descends from a dispatch, and exits non-zero. The dispatched agent can still write the same settings through `gh` itself (`R-SAFE-4`). | the engine | the test suite | |
+| R-GATE-76 | `rigger setup-gate`, run by a process descended from a dispatch as `R-STATE-29` defines descent, writes no setting in each case `### R-GATE-76 — The dispatch descendants setup-gate refuses` marks in scope. In each such case it says it refuses because its process descends from a dispatch, and exits non-zero. This row gives no outcome to a run in a case that table marks out. The dispatched agent can still write the same settings through `gh` itself (`R-SAFE-4`). | the engine | the test suite | |
 | R-GATE-23 | `rigger setup-gate` writes no setting in a run whose input `### R-GATE-70 — The states setup-gate meets` marks refused. It names that input and why it refused it, and exits non-zero. | the engine | the test suite | |
 | R-GATE-24 | `rigger setup-gate` exits 0 only where every setting `R-GATE-70` names holds for the repository's visibility at the end of its run. | the engine | the test suite | |
 | R-GATE-25 | Every run of `rigger setup-gate` names, in its output, each setting it wrote or changed. | the engine | the test suite | |
@@ -1010,7 +1010,7 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 
 The states are in two tables. The second holds the rulesets, branch protection and Actions event policies the run finds, one column to each condition. Where a run meets more than one row of either, the first of these that applies decides its outcome:
 
-1. A run `R-GATE-22` covers does what that row gives, whatever else holds of it.
+1. A run `R-GATE-76` covers does what that row gives, whatever else holds of it.
 2. A run meeting any row whose outcome writes no setting writes no setting and exits non-zero. It names what each such row has it name, for every such row whose state it could read. It need not name a state it could not read for one of these reasons:
    - the config was refused;
    - the key file was refused;
@@ -1046,7 +1046,7 @@ The states are in two tables. The second holds the rulesets, branch protection a
 | a checkout holding nothing that runs of `rigger setup-gate` kept of what they wrote, whether none was ever kept there or what was kept has since been lost, as in a fresh clone of a repository earlier runs set up | finds no kept fact, which is no refusal. It does what the other rows give, each ruleset and Actions event policy it finds being one it cannot show `rigger setup-gate` wrote. It exits 0 where no row it meets refuses and its settings hold | `R-GATE-70`, `R-GATE-24` | in |
 | what earlier runs of `rigger setup-gate` kept of what they wrote, existing and unreadable | writes no setting, names what it cannot read and why, and exits non-zero | `R-GATE-71` | in |
 | a ruleset or Actions event policy the run created, the forge having accepted the write, and the run unable to keep the fact that it created it | names that ruleset or policy, says it could not keep that fact and that a later run cannot show `rigger setup-gate` wrote it, and exits non-zero | `R-GATE-75`, `R-GATE-74` | in |
-| a run `R-GATE-22` covers | writes no setting, names why, and exits non-zero | `R-GATE-22` | in |
+| a run `R-GATE-76` covers | writes no setting, names why, and exits non-zero | `R-GATE-76` | in |
 | anything `rigger doctor`'s gate line reads, changed after a run that exited 0 | — | — | out: `R-GATE-31` does not hold; a later run makes the settings hold for the repository as it then stands |
 | a read `rigger doctor` makes that the forge refuses | — | — | out: the line names the refused read, which is no setting `rigger setup-gate` makes hold |
 | two runs at once on one repository | — | — | out: one owner runs it by hand |
@@ -1093,11 +1093,33 @@ Each source is one `rigger setup-gate` did not write. A rule is pinned to no int
 | in a public repository, an Actions event policy of the repository's own with `enforcement: active` | it may cover the gate's workflow and lacks one of the gate's events, as `### R-GATE-15 — An event policy and the gate's workflow` defines both terms | it cannot cover the workflow, or lacks none of the gate's events |
 | an Actions event policy whose enforcement is not active, or any in a private repository | — | always |
 
+### R-GATE-76 — The dispatch descendants setup-gate refuses
+
+Each row is one process that runs `rigger setup-gate`, as it stands when the run starts. A descendant is a process descended from a dispatch, as `R-STATE-29` defines descent. A dispatch's mark is what Rigger gave that dispatch's command to mark the dispatch. A process's environment is replaced where it holds no dispatch's mark, whether the mark is absent from it, empty, or names no dispatch.
+
+A local record is a record of a dispatch's processes, as `### R-STATE-29 — A dispatch's descendants` uses the word, that Rigger keeps in a worktree of the repository the run is in. A local record places a process where it puts that process in a dispatch's process group or among that dispatch's descendants. It places it whether or not Rigger has ended that dispatch.
+
+A live ancestor is one a read of the process table, taken as the run starts, reaches from the process by following the parent it lists for each process. An ancestor that has exited is not live, and neither is any ancestor above one that has exited.
+
+Every process that runs `rigger setup-gate` meets at least one row. The first row it meets decides its scope. So a descendant whose environment was replaced, and that a local record places itself or through a live ancestor, is in, whatever a later row holds of it.
+
+| Descends from a dispatch | Its environment | What a local record places | A worktree of the run's repository holds the dispatching engine's record | Its own record | Its parent | Scope |
+|---|---|---|---|---|---|---|
+| no | holds a dispatch's mark | — | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. This table neither requires nor forbids that `rigger setup-gate` refuse it |
+| no | holds no dispatch's mark | — | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. The owner's own run of `rigger setup-gate` is one |
+| yes | holds its own dispatch's mark | any | any | any | any | in: refused |
+| yes | holds another dispatch's mark | any | any | any | any | in: refused |
+| yes | replaced | the process, or a live ancestor of it | any | any | any | in: refused |
+| yes | replaced | nothing | no | any | any | out: nothing kept in the repository the run is in places the process in a dispatch, so no run there can tell it from a process no dispatch started |
+| yes | replaced | neither the process nor a live ancestor of it | any | a read showed it, and no record holds it because Rigger's write of it failed | exited | out: no record holds it, and the parent a record could have linked it through has exited |
+| yes | replaced | one or more ancestors of it, none of them live, and not the process | any | any | any | out: the live parent chain reaches none of the ancestors a local record places, so nothing the run can read links the process to a dispatch |
+| yes | replaced | nothing. A process the rows of `### R-STATE-29 — A dispatch's descendants` beginning "no read showed it" describe is one, where no local record places the process itself or any ancestor of it. No read may ever have shown it, and a worktree of the run's repository must hold the dispatching engine's record | any | any | any | out: no record kept in a worktree of the repository the run is in places the process or an ancestor of it, so nothing the run can read there tells it from a process no dispatch started |
+
 ### R-GATE-73 — Creating the gate App
 
 Each row is a run given no App id, except where it says otherwise. "Its settings" are the ones `R-GATE-70` names for the repository's visibility, read as `R-GATE-65` has them. A run exits where it reports its own status. It ends where a fault or a signal stops it, and then prints nothing further.
 
-The first two rows hold where the forge and GitHub accept every read, write and creation the run makes. Where any later row applies, it decides the outcome over those two. A run `R-GATE-22` covers does what that row gives, whatever else holds of it. Among the later rows, one whose outcome writes no setting and creates no App decides over one that creates an App, as `R-GATE-67` and `R-GATE-72` have it.
+The first two rows hold where the forge and GitHub accept every read, write and creation the run makes. Where any later row applies, it decides the outcome over those two. A run `R-GATE-76` covers does what that row gives, whatever else holds of it. Among the later rows, one whose outcome writes no setting and creates no App decides over one that creates an App, as `R-GATE-67` and `R-GATE-72` have it.
 
 In a run that creates the App, no rule already present names that App's id. So every rule `### R-GATE-29 — Conflicts with the gate` reads as pinned to an integration is pinned to another one. What exists on GitHub before and after an App's creation is measured in the spike report `docs/spikes/app-manifest-flow-on-loopback.md`, under "Answers to #1581's three gaps".
 
@@ -1123,7 +1145,7 @@ In a run that creates the App, no rule already present names that App's id. So e
 | the App created and its settings holding, and the owner not installing it | exits 0, having named where to install it; `R-GATE-64` does not hold, so `R-GATE-54` does not apply | `R-GATE-24`, `R-GATE-48`, `R-GATE-54` | in |
 | the App installed on repositories beyond the one the config names | reports nothing of it: the owner installs after the run, which told them to choose that repository alone | `R-GATE-48` | in |
 | no browser can be opened on the host, as over SSH | says so, names the address where the owner confirms, and names the run given an App id and key file as the other route | `R-GATE-57` | in |
-| a run `R-GATE-22` covers | writes no setting, opens no browser, asks for no confirmation, creates no App, names why, and exits non-zero | `R-GATE-22`, `R-GATE-72` | in |
+| a run `R-GATE-76` covers | writes no setting, opens no browser, asks for no confirmation, creates no App, names why, and exits non-zero | `R-GATE-76`, `R-GATE-72` | in |
 | a refused input, a conflict, or a refused read, as `### R-GATE-70 — The states setup-gate meets` and `### R-GATE-29 — Conflicts with the gate` name them | writes no setting, opens no browser, asks for no confirmation, creates no App, names why, and exits non-zero | `R-GATE-23`, `R-GATE-29`, `R-GATE-36`, `R-GATE-72` | in |
 | a state whose row in `### R-GATE-70 — The states setup-gate meets` cites `R-GATE-71`: a ruleset or Actions event policy the run cannot show `rigger setup-gate` wrote, or what earlier runs kept of what they wrote, unreadable | writes no setting, opens no browser, asks for no confirmation, creates no App, names why, and exits non-zero | `R-GATE-71`, `R-GATE-72` | in |
 | any secret the flow carries: the confirmation's code, the private key, the webhook secret, the client secret | writes no part of any to its standard output or error, or to any file under the repository or Rigger's state directory; writes the private key nowhere but `GATE_APP_PRIVATE_KEY` | `R-GATE-44`, `R-GATE-45` | in |
