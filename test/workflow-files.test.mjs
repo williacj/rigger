@@ -801,8 +801,11 @@ test('D42 main run S1 and S3 in bash: an event commit with no marker, or one onl
 // Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S2 and S4: a run that selected nothing, or whose plan failed, writes no issue or comment.
 // Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run K5: a run that selected nothing, or whose plan failed, posts no marker.
 test('D42 main run S2 and K5 in bash: a marked event commit runs no slow job, marks and records nothing, and fails nothing, whatever MACOS_RUNNER holds', async (t) => {
-  for (const [state, vars] of [['success', {}], ['failure', { MACOS_RUNNER: 'unsupported' }]]) {
-    const run = await mainRun(t, { statuses: [{ context: 'rigger/gate', state: 'success' }, { context: 'ci/main-run', state }], vars });
+  // The endpoint fixes no order for its statuses, so the marker stands first and last.
+  for (const [state, vars, first] of [['success', {}, true], ['failure', { MACOS_RUNNER: 'unsupported' }, false]]) {
+    const statuses = [{ context: 'rigger/gate', state: 'success' }];
+    statuses.splice(first ? 0 : 1, 0, { context: 'ci/main-run', state });
+    const run = await mainRun(t, { statuses, vars });
     assert.deepEqual([run.plan.result, run.plan.outputs.selected], ['success', ''], state + ': ' + stderrOf(run.plan));
     assert.deepEqual([...slowResults(run), run.mark.result, run.record.result], Array(5).fill('skipped'), state);
     assert.deepEqual(posts(run), [], state);
@@ -823,9 +826,14 @@ test('D42 main run S4 in bash: each failed status read, a redirect among them, f
     ['N2 500', { statusReply: { status: 500, body: { message: 'unavailable' } } }],
     ['N2 301', { statusReply: { status: 301, headers: { location: '/redirected-status' }, raw: '' }, redirected: { path: '/redirected-status', reply: { status: 200, body: { state: 'pending', total_count: 0, statuses: [] } } } }],
     ['N3 unparsable', { statusReply: { status: 200, raw: '{"statuses": [' } }],
-    ['N4 count', { statusReply: { status: 200, body: { state: 'pending', total_count: 1, statuses: [] } } }],
+    ['N4 above', { statusReply: { status: 200, body: { state: 'pending', total_count: 1, statuses: [] } } }],
+    ['N4 zero with one status', { statusReply: { status: 200, body: { state: 'success', total_count: 0, statuses: [{ context: 'ci/main-run', state: 'success' }] } } }],
     ['N4 above 100', { statusReply: { status: 200, body: { state: 'success', total_count: 101, statuses: many } } }],
     ['N5 no context', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ state: 'success' }] } } }],
+    ['N5 numeric context', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ context: 1, state: 'success' }] } } }],
+    ['N5 null context', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ context: null, state: 'success' }] } } }],
+    ['N5 numeric state', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ context: 'ci/main-run', state: 1 }] } } }],
+    ['N5 null state', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ context: 'ci/main-run', state: null }] } } }],
   ]) {
     const run = await mainRun(t, options);
     assert.equal(run.plan.result, 'failure', name);

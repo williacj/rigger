@@ -223,8 +223,8 @@ export const STATUS = Symbol('status-check state');
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#functions):
  * `toJSON` pretty-prints its argument and `fromJSON` parses it. The status checks answer from
  * `contexts[STATUS]`: `success()` "when all previous steps have succeeded", `failure()` "when any
- * previous step of a job fails" or "if any ancestor job fails", `always()` true and `cancelled()`
- * true only for a canceled workflow, which no caller models.
+ * previous step of a job fails" or "if any ancestor job fails", `always()` true, and `cancelled()`
+ * "if the workflow was canceled", which only a caller that states `cancelled` models.
  */
 const FUNCTIONS = {
   tojson: arity('toJSON', 1, ([value]) => JSON.stringify(value, null, 2)),
@@ -232,7 +232,7 @@ const FUNCTIONS = {
   always: arity('always', 0, () => true),
   success: arity('success', 0, (args, contexts) => contexts[STATUS]?.success ?? true),
   failure: arity('failure', 0, (args, contexts) => contexts[STATUS]?.failure ?? false),
-  cancelled: arity('cancelled', 0, () => false),
+  cancelled: arity('cancelled', 0, (args, contexts) => contexts[STATUS]?.cancelled ?? false),
 };
 
 /**
@@ -244,7 +244,9 @@ const FUNCTIONS = {
  */
 export function githubAdmits(condition, contexts, status) {
   const body = condition === undefined ? '' : String(condition).trim().replace(/^\$\{\{([\s\S]*)\}\}$/, '$1').trim();
-  const checked = /\b(?:always|success|failure|cancelled)\s*\(/i.test(body) ? body : body === '' ? 'success()' : 'success() && (' + body + ')';
+  // A status function counts where it is called, never where its name sits inside a string literal.
+  const calls = body.replace(/'(?:[^']|'')*'/g, "''");
+  const checked = /\b(?:always|success|failure|cancelled)\s*\(/i.test(calls) ? body : body === '' ? 'success()' : 'success() && (' + body + ')';
   return githubTruthy(githubExpression('${{ ' + checked + ' }}', { ...contexts, [STATUS]: status }));
 }
 
@@ -364,4 +366,17 @@ export function githubExpression(text, contexts) {
 /** GitHub's documented falsy values: false, 0, -0, '' and null. Everything else is truthy. */
 export function githubTruthy(value) {
   return !(value === false || value === null || value === '' || value === 0);
+}
+
+/**
+ * A workflow value as GitHub hands it on: each `${{ }}` in it replaced by its value as text, and
+ * every other character kept as written, so whitespace or a block scalar's newline around an
+ * expression survives (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#about-expressions).
+ */
+export function githubInterpolate(value, contexts) {
+  if (typeof value !== 'string') return value;
+  return value.replace(/\$\{\{([\s\S]*?)\}\}/g, (whole, inner) => {
+    const evaluated = githubExpression('${{' + inner + '}}', contexts);
+    return typeof evaluated === 'string' ? evaluated : evaluated === null ? '' : typeof evaluated === 'object' ? JSON.stringify(evaluated) : String(evaluated);
+  });
 }

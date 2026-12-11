@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { dirname, join } from 'node:path';
-import { parseWorkflow, githubExpression, githubTruthy, githubAdmits, needsStatus } from './ci-policy-fixtures.mjs';
+import { parseWorkflow, githubAdmits, githubInterpolate, needsStatus } from './ci-policy-fixtures.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { gitIn, repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -396,7 +396,8 @@ const MAIN_RUN_RUNNER = { GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads
 export async function runDeclaredRecordStep(job, needs, store, { lose = () => false, runId = 4321 } = {}) {
   const steps = ci.jobs[job].steps.filter(step => step.env?.CI_RECORD_ACTION);
   assert.equal(steps.length, 1, job + ' has one CI_RECORD step');
-  const env = Object.fromEntries(Object.entries(steps[0].env).map(([name, value]) => [name, /^\$\{\{/.test(value) ? String(githubExpression(value, { needs, github: { token: 'fixture-token' } })) : value]));
+  refuseUnmodelled(job, steps[0]);
+  const env = Object.fromEntries(Object.entries(steps[0].env).map(([name, value]) => [name, githubInterpolate(value, { needs, github: { token: 'fixture-token' } })]));
   const step = await observeRecordStep({ ...MAIN_RUN_RUNNER, GITHUB_RUN_ID: String(runId), ...env }, async (url, init) => {
     assert.ok(url.startsWith('https://api.github.com/'), url);
     const path = url.slice('https://api.github.com'.length);
@@ -445,23 +446,43 @@ export function mainRunRepository(t) {
 }
 
 /** A workflow value as GitHub hands it on: a `${{ }}` expression evaluated over `contexts`, any other text as written. */
-const declared = (value, contexts) => /^\$\{\{[\s\S]*\}\}$/.test(String(value).trim()) ? String(githubExpression(value, contexts)) : value;
+const declared = (value, contexts) => githubInterpolate(value, contexts);
+
+/** The step keys the harness models; any other it refuses rather than run past. */
+const MODELLED_STEP_KEYS = new Set(['name', 'id', 'if', 'run', 'env', 'shell', 'continue-on-error', 'uses', 'with']);
+/**
+ * The shells the harness runs, as GitHub documents each
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell):
+ * none declared is `bash -e {0}`, `bash` is `bash --noprofile --norc -eo pipefail {0}`, `sh` is `sh -e {0}`.
+ */
+const SHELLS = new Map([[undefined, ['bash', '-e', '{0}']], ['bash', ['bash', '--noprofile', '--norc', '-eo', 'pipefail', '{0}']], ['sh', ['sh', '-e', '{0}']]]);
+
+/** Throws on any declared workflow, job or step key or shell the harness does not model, naming it. */
+function refuseUnmodelled(job, step) {
+  if (ci.defaults !== undefined) throw new Error('the harness does not model workflow-level defaults');
+  for (const key of ['defaults', 'continue-on-error', 'container', 'services']) {
+    if (ci.jobs[job][key] !== undefined) throw new Error(job + ': the harness does not model the job key ' + key);
+  }
+  for (const key of Object.keys(step)) if (!MODELLED_STEP_KEYS.has(key)) throw new Error(job + ': the harness does not model the step key ' + key);
+  if (!SHELLS.has(step.shell)) throw new Error(job + ': the harness does not model shell ' + JSON.stringify(step.shell));
+}
 
 /** The status-check state a step sees from the steps before it: `success()` while each concluded success, `failure()` once one failed. */
-const stepStatus = (earlier) => ({ success: earlier.every(({ conclusion }) => conclusion === 'success'), failure: earlier.some(({ conclusion }) => conclusion === 'failure') });
+const stepStatus = (earlier) => ({ success: !earlier.some(({ conclusion }) => ['failure', 'cancelled'].includes(conclusion)), failure: earlier.some(({ conclusion }) => conclusion === 'failure') });
 
 /**
  * Runs one step of `job` as GitHub Actions does
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idsteps):
  * - its `if:` with the default `success()` check over the steps before it
  *   (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions);
- * - its `run:` text written to a script and run in its declared `shell`, `bash -e {0}` where it
- *   declares none (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell),
+ * - its `run:` text written to a script and run in its declared `shell`, as `SHELLS` gives it,
  *   in `repository`, with the workflow's, the job's and the step's `env` evaluated over `contexts`
  *   and the runner's variables: `GITHUB_API_URL` the local forge, and `GITHUB_OUTPUT`,
  *   `GITHUB_STEP_SUMMARY` and `GITHUB_EVENT_PATH` temporary files;
  * - `actions/checkout`, which checks out its evaluated `ref`, the event commit where it names none,
- *   and `actions/setup-node`, which the host's Node stands for;
+ *   and `actions/setup-node`, which the host's Node stands for where the majors agree;
+ * - each value with its `${{ }}` replaced and every other character kept;
+ * - a refusal, by throwing, of any workflow, job or step key or shell it does not model;
  * - its `continue-on-error`, which "Prevents a job from failing when a step fails"
  *   (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepscontinue-on-error),
  *   so its conclusion is success whatever its outcome.
@@ -469,13 +490,19 @@ const stepStatus = (earlier) => ({ success: earlier.every(({ conclusion }) => co
  */
 export async function runWorkflowStep(t, { job, step, contexts, repository, forge, event, earlier = [], runId = 4321 }) {
   const skipped = { outcome: 'skipped', conclusion: 'skipped', outputs: {}, stdout: '', stderr: '' };
+  refuseUnmodelled(job, step);
   if (!githubAdmits(step.if, contexts, stepStatus(earlier))) return skipped;
   if (step.uses === 'actions/checkout@v5') {
     const ref = step.with?.ref === undefined ? repository.event : declared(step.with.ref, contexts);
     gitIn(repository.directory, 'checkout', '-q', '--detach', ref === 'refs/heads/main' ? 'main' : ref);
     return { ...skipped, outcome: 'success', conclusion: 'success' };
   }
-  if (step.uses === 'actions/setup-node@v5') return { ...skipped, outcome: 'success', conclusion: 'success' };
+  if (step.uses === 'actions/setup-node@v5') {
+    // The host's Node stands for the one the step installs, so only a version of the host's major is modelled.
+    const version = String(declared(step.with?.['node-version'], contexts));
+    if (version.split('.')[0] !== process.versions.node.split('.')[0]) throw new Error(job + ': the harness runs Node ' + process.version + ' and does not model node-version ' + JSON.stringify(version));
+    return { ...skipped, outcome: 'success', conclusion: 'success' };
+  }
   assert.equal(typeof step.run, 'string', job + ': a step this harness cannot run: ' + JSON.stringify(step.uses));
   const runner = temporaryDirectory('rigger-step-', { context: t });
   const files = Object.fromEntries(['script', 'output', 'summary', 'event'].map((name) => [name, join(runner, name)]));
@@ -483,13 +510,15 @@ export async function runWorkflowStep(t, { job, step, contexts, repository, forg
   writeFileSync(files.event, JSON.stringify({ repository: { full_name: 'williacj/rigger', id: 44 }, ...event }));
   const env = Object.fromEntries([ci.env, ci.jobs[job].env, step.env].flatMap((block) => Object.entries(block ?? {})).map(([name, value]) => [name, declared(value, contexts)]));
   const { NODE_TEST_CONTEXT, ...inherited } = gitEnvironment();
-  const shell = (step.shell ?? 'bash -e {0}').split(' ').map((word) => word === '{0}' ? files.script : word);
+  const shell = SHELLS.get(step.shell).map((word) => word === '{0}' ? files.script : word);
   const ran = await new Promise((resolve, reject) => {
     const child = spawn(shell[0], shell.slice(1), {
       cwd: repository.directory, signal: t.signal, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...inherited, GITHUB_EVENT_NAME: contexts.github.event_name, GITHUB_EVENT_PATH: files.event, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: repository.event,
+      // The runner's GITHUB_ variables come last: a workflow cannot overwrite them
+      // (https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables).
+      env: { ...inherited, RUNNER_TEMP: runner, ...env, GITHUB_EVENT_NAME: contexts.github.event_name, GITHUB_EVENT_PATH: files.event, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: repository.event,
         GITHUB_REPOSITORY: 'williacj/rigger', GITHUB_REPOSITORY_OWNER: 'williacj', GITHUB_RUN_ID: String(runId), GITHUB_RUN_NUMBER: '9000', GITHUB_RUN_ATTEMPT: '1', GITHUB_JOB: job,
-        GITHUB_API_URL: forge.url, GITHUB_OUTPUT: files.output, GITHUB_STEP_SUMMARY: files.summary, RUNNER_TEMP: runner, ...env },
+        GITHUB_API_URL: forge.url, GITHUB_OUTPUT: files.output, GITHUB_STEP_SUMMARY: files.summary },
     });
     console.log(JSON.stringify({ workflowStep: child.pid, job }));
     let stdout = '', stderr = '';

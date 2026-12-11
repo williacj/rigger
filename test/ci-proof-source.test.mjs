@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { parseWorkflow } from './ci-policy-fixtures.mjs';
 import { evaluateCiPolicy, ciFacts, ciProof, ciFullFixture, ciCollectorFixture } from './ci-policy-fixtures.mjs';
 import { ciNodeMajor } from './ci-policy-fixtures.mjs';
-import { githubExpression, githubTruthy, githubAdmits, needsStatus } from './ci-policy-fixtures.mjs';
+import { githubExpression, githubTruthy, githubAdmits, githubInterpolate, needsStatus } from './ci-policy-fixtures.mjs';
 import { mainRunIssueStore, declaredJobStarts, runDeclaredRecordStep } from './ci-host-fixtures.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { gateAnswer } from '../src/workflow/gate.mjs';
@@ -402,7 +402,8 @@ test('non-PR routes preserve literal source shapes without event-base fields', a
 
 test('inline CI worker admits exactly major 26 and restores the fixture Node version', async (t) => {
   const ci = parseWorkflow(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
-  const policyJobs = Object.entries(ci.jobs).filter(([, job]) => job.steps.some((step) => step.env?.CI_POLICY_ACTION));
+  const policyJobs = Object.entries(ci.jobs).filter(([, job]) => job.steps.some((step) => step.env?.CI_POLICY_ACTION || step.env?.CI_RECORD_ACTION));
+  assert.ok(['main-run-mark', 'host-record'].every((name) => policyJobs.some(([held]) => held === name)), 'the marker and recorder run under the guard');
   assert.ok(policyJobs.length > 0, 'the workflow runs the inline policy');
   for (const [name, job] of policyJobs) {
     const installed = job.steps.find((step) => step.uses === 'actions/setup-node@v5').with['node-version'];
@@ -872,7 +873,7 @@ const CI_TEXT = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.
 /** The plan job's outputs as a later job reads them: each `jobs.plan.outputs` mapping evaluated over the policy step's outputs, which GitHub carries as strings. */
 function planNeeds(output, text = CI_TEXT) {
   const steps = { policy: { outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
-  return { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(parseWorkflow(text).jobs.plan.outputs).map(([key, mapping]) => [key, String(githubExpression(mapping, { steps }))])) } };
+  return { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(parseWorkflow(text).jobs.plan.outputs).map(([key, mapping]) => [key, githubInterpolate(mapping, { steps })])) } };
 }
 
 /** Whether GitHub starts `job` for these plan outputs: its `if:` read from `text`, evaluated by GitHub's documented expression rules. */
@@ -1197,7 +1198,7 @@ function policyStepEnv(job, contexts) {
   const steps = parseWorkflow(CI_TEXT).jobs[job].steps.filter((held) => held.env?.CI_POLICY_ACTION);
   assert.equal(steps.length, 1, job + ' runs one CI_POLICY step');
   const github = { token: 'fixture-token', job, ...contexts.github };
-  const env = Object.fromEntries(Object.entries(steps[0].env).map(([name, value]) => [name, /^\$\{\{/.test(value) ? String(githubExpression(value, { ...contexts, github })) : value]));
+  const env = Object.fromEntries(Object.entries(steps[0].env).map(([name, value]) => [name, githubInterpolate(value, { ...contexts, github })]));
   return { ...runnerEnv(github, job), ...env };
 }
 
@@ -1247,11 +1248,13 @@ test('D42 main run S1: an event commit with no marker plans the three slow jobs 
 });
 
 test('D42 main run S2: an event commit carrying the marker in success or failure plans none of the three, whatever the combined state, and the plan succeeds', async () => {
-  for (const state of ['success', 'failure']) for (const other of ['success', 'failure', 'pending']) {
-    const statuses = [commitStatus('rigger/gate', other), commitStatus('ci/main-run', state)];
+  for (const state of ['success', 'failure']) for (const other of ['success', 'failure', 'pending']) for (const at of [0, 1, 2]) {
+    // The endpoint fixes no order for its statuses, so the marker stands first, between and last.
+    const statuses = [commitStatus('rigger/gate', other), commitStatus('self-hosting', 'success')];
+    statuses.splice(at, 0, commitStatus('ci/main-run', state));
     // A run that plans no macOS job chooses no runner, so a MACOS_RUNNER outside the allowlist does not fail it.
     const { plan, ran } = await mainPlanned(mainRunForge(statuses), { vars: { MACOS_RUNNER: 'unsupported' } });
-    assert.deepEqual([plan.ok, plan.outputs.selected, ran], [true, '', allPlanned(false)], state + ' beside ' + other + ', combined ' + combinedState(statuses));
+    assert.deepEqual([plan.ok, plan.outputs.selected, ran], [true, '', allPlanned(false)], state + ' at ' + at + ' beside ' + other + ', combined ' + combinedState(statuses));
   }
 });
 
@@ -1280,13 +1283,13 @@ async function admissions(planNeeds, github, succeeds = async () => true) {
 }
 
 test('D42 main run S2: no job of the workflow starts after a plan that selected nothing, so none concludes failure', async () => {
-  const { plan, needs } = await mainPlanned(mainRunForge([commitStatus('ci/main-run', 'success')]));
+  const { plan, needs } = await mainPlanned(mainRunForge([commitStatus('ci/main-run', 'success'), commitStatus('rigger/gate', 'success')]));
   assert.deepEqual([plan.ok, needs.plan.outputs.selected], [true, '']);
   assert.deepEqual(await admissions(needs, MAIN_GITHUB), []);
 });
 
 test('D42 main run S2 and S4: a run that selected nothing, or whose plan failed, writes no issue or comment', async () => {
-  for (const [row, forge] of [['S2', mainRunForge([commitStatus('ci/main-run', 'failure')])], ['S4', (() => { const held = mainRunForge(); held.pages[STATUS_PATH].status = 500; return held; })()]]) {
+  for (const [row, forge] of [['S2', mainRunForge([commitStatus('ci/main-run', 'failure'), commitStatus('rigger/gate', 'success')])], ['S4', (() => { const held = mainRunForge(); held.pages[STATUS_PATH].status = 500; return held; })()]]) {
     const { needs } = await mainPlanned(forge);
     const started = await admissions(needs, MAIN_GITHUB);
     assert.deepEqual(started.filter((job) => ['host-record', 'main-run-mark'].includes(job)), [], row + ': no writer starts');
@@ -1320,7 +1323,9 @@ test('D42 main run S4 N2: a status read answered other than 200 fails the plan a
 test('D42 main run S4 N3: a status read whose body does not parse fails the plan and plans none of the three', () => failedRead('N3', (answer) => { answer.raw = '{"statuses": ['; }));
 
 test('D42 main run S4 N4: a total_count differing from the statuses, or above 100, fails the plan and plans none of the three', async () => {
-  await failedRead('N4 differing', (answer) => { answer.body.total_count += 1; });
+  await failedRead('N4 above', (answer) => { answer.body.total_count += 1; });
+  await failedRead('N4 below', (answer) => { answer.body.statuses.push(commitStatus('rigger/gate', 'success')); answer.body.total_count = 1; });
+  await failedRead('N4 zero with one status', (answer) => { answer.body.total_count = 0; });
   await failedRead('N4 above 100', (answer) => {
     answer.body.statuses = Array.from({ length: 101 }, (_, at) => commitStatus('context-' + at, 'success'));
     answer.body.total_count = 101;
@@ -1328,8 +1333,10 @@ test('D42 main run S4 N4: a total_count differing from the statuses, or above 10
 });
 
 test('D42 main run S4 N5: a status with no string context or state fails the plan and plans none of the three', async () => {
-  await failedRead('N5 context', (answer) => { delete answer.body.statuses[0].context; });
-  await failedRead('N5 state', (answer) => { answer.body.statuses[0].state = 1; });
+  for (const value of [undefined, 1, null]) {
+    await failedRead('N5 context ' + JSON.stringify(value), (answer) => { if (value === undefined) delete answer.body.statuses[0].context; else answer.body.statuses[0].context = value; });
+    await failedRead('N5 state ' + JSON.stringify(value), (answer) => { if (value === undefined) delete answer.body.statuses[0].state; else answer.body.statuses[0].state = value; });
+  }
 });
 
 test('D42 main run: the marker main-run-mark posts targets the event commit the plan read', async () => {
