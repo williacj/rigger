@@ -1130,3 +1130,61 @@ test('F3 patch storage failures report their causes', () => {
     for (const directory of resources) assert.equal(fs.existsSync(directory), false);
   }
 });
+
+// Card #1677's spawn results. What preflight prints for a script check's spawn result is its own
+// decision, so each row answers the run through `execute`. The ENOBUFS error is the one observed
+// on Node v26.13.0 from `spawnSync('npm', ['run', '-s', <a script writing 2 000 000 bytes>],
+// { encoding: 'utf8' })`: status null, signal SIGTERM, error code ENOBUFS, message
+// `spawnSync npm ENOBUFS`. Row R4's status 143 is the card's, from PR #1668's `exited 143`.
+// Large, 16 895 312 bytes, is the card's named output size.
+const SPAWN_CONVERTING = 'test/converting.test.mjs';
+const enobufs = () => Object.assign(new Error('spawnSync npm ENOBUFS'), { code: 'ENOBUFS', syscall: 'spawnSync npm' });
+const LIMIT_FAILED = 'printed more than the output limit of 16895312 bytes';
+
+/**
+ * Preflight with the added-timer and matrix checks run as `npm`, answered by `answer`, over a head
+ * whose one conversion-list file changes and adds no test. The facts answer as gitFacts in
+ * .github/scripts/check-host-declarations.mjs documents its members: the head's lists, a file's
+ * text at a commit, a lister run's title counts, and a base worktree handed to `use`.
+ */
+function spawnResultRun(answer) {
+  const f = fixture();
+  writeFileSync(f.bodyFile, '- **Lands in:**\n  - `allowed/`\n  - `test/`\n');
+  commit(f, { 'test/suite.sh': '# ABOUTME: Stands for the suite; the facts below answer its lists.\n' });
+  const head = gitIn(f.root, 'rev-parse', 'HEAD').trim();
+  const facts = () => ({
+    root: f.root,
+    readLists: () => ({ converting: [SPAWN_CONVERTING], awaiting: [] }),
+    show: (sha) => (sha === head ? 'head text\n' : 'base text\n'),
+    atBase: (sha, use) => use(join(f.directory, 'base-worktree')),
+    bound: 1_000,
+    list: () => ({ counts: new Map([['older', 1]]), duration_ms: 1 }),
+  });
+  const scriptChecks = subject.SCRIPT_CHECKS.map(({ name, command }) => ({
+    name, command: ['matrix', 'added-timer'].includes(name) ? command : ['git', 'rev-parse', 'HEAD'],
+  }));
+  const execute = (command, args, options) => (command === 'npm' ? answer() : nativeExecute(command, args, options));
+  return run(f, { scriptChecks, execute, facts }).output.split('\n');
+}
+
+const spawnRows = [
+  ['R1', 'a run that exits 0 passes added-timer and matrix', () => ({ status: 0 }),
+    ['added-timer: passed', 'matrix: passed (exit 0)']],
+  ['R2', 'a run that exits 1 fails added-timer and matrix naming exit 1', () => ({ status: 1 }),
+    [`added-timer: failed (npm test -- ${SPAWN_CONVERTING} exited 1)`, 'matrix: failed (exit 1)']],
+  ['R3', 'a run ended at the output limit fails added-timer and matrix naming the limit, not an exit',
+    () => ({ status: null, signal: 'SIGTERM', error: enobufs() }),
+    [`added-timer: failed (npm test -- ${SPAWN_CONVERTING} ${LIMIT_FAILED})`, `matrix: failed (${LIMIT_FAILED})`]],
+  ['R4', 'a run exiting 143 at the output limit fails added-timer and matrix naming the limit, not the exit',
+    () => ({ status: 143, error: enobufs() }),
+    [`added-timer: failed (npm test -- ${SPAWN_CONVERTING} ${LIMIT_FAILED})`, `matrix: failed (${LIMIT_FAILED})`]],
+];
+for (const [row, title, answer, expected] of spawnRows) {
+  test(`${row} ${title}`, () => {
+    const lines = spawnResultRun(answer);
+    for (const line of expected) assert.ok(lines.includes(line), `missing ${JSON.stringify(line)} in:\n${lines.join('\n')}`);
+    for (const name of ['added-timer', 'matrix']) {
+      assert.equal(lines.filter((line) => line.startsWith(`${name}: `)).length, 1, lines.join('\n'));
+    }
+  });
+}

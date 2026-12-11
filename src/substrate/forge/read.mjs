@@ -640,6 +640,18 @@ const REPOSITORY_READS = {
       return Object.fromEntries(names.map((name) => [name, held.has(name)]));
     },
   },
+  /** The full SHA of the commit the repository holds branch `branch` at, or null where it holds no such branch. */
+  readBranchHead: {
+    reading: (branch) => `branch ${branch}'s head`,
+    read: async (board, via, branch, addressed) => {
+      const data = await asked('readBranchHead', board, repositoryQuery(board, `ref(qualifiedName: ${literal(`refs/heads/${branch}`)}) { target { oid } }`), via, addressed);
+      if (!data?.repository) fail('readBranchHead', board, `${addressed}gh answered no repository`);
+      const { ref } = data.repository;
+      if (ref === null) return null;
+      if (!FULL_SHA.test(ref?.target?.oid ?? '')) fail('readBranchHead', board, `${addressed}gh answered no head commit`);
+      return ref.target.oid;
+    },
+  },
   /**
    * Pull request `number`'s diff, as the forge serves it under the diff's media type. A diff the
    * forge declines to serve rejects with the forge's reason.
@@ -791,6 +803,30 @@ const REPOSITORY_READS = {
         if (kind === 'comment') return { kind, ...comments.shift() };
         return { kind, createdAt: node.createdAt, actor: node.actor?.login ?? null, ...(label && { label: node.label.name }) };
       });
+    },
+  },
+  /**
+   * Issue `number`'s label changes, each label added to it or removed from it, oldest first in the
+   * order the forge answers its events, across every page, as `{ kind, label, actor, createdAt }`:
+   * `kind` `labeled` or `unlabeled`, and `actor` the login that made it, or null where the account
+   * was deleted. They are read from the issue's events over REST, apart from its timeline, so a
+   * timeline read that fails leaves this one to answer whether the issue ever held a label. Any
+   * other event is left out, and a page that fails fails the whole read.
+   */
+  readIssueLabelChanges: {
+    reading: (number) => `issue #${number}'s label changes`,
+    read: async (board, via, number, addressed) => {
+      const issue = numbered('readIssueLabelChanges', board, number);
+      const changes = [];
+      for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+        listed = JSON.parse(await restRead('readIssueLabelChanges', board, via, `issues/${issue}/events?per_page=${PAGE}&page=${page}`, [], addressed));
+        if (!Array.isArray(listed)) fail('readIssueLabelChanges', board, `${addressed}gh answered no list of events`);
+        for (const event of listed.filter((each) => ['labeled', 'unlabeled'].includes(each?.event))) {
+          if (typeof event.label?.name !== 'string' || typeof event.created_at !== 'string') fail('readIssueLabelChanges', board, `${addressed}gh answered a label event with no label or time`);
+          changes.push({ kind: event.event, label: event.label.name, actor: event.actor?.login ?? null, createdAt: event.created_at });
+        }
+      }
+      return changes;
     },
   },
   /**

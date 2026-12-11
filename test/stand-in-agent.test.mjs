@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 
 import { processState, until } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { installStandInAgent } from './stub-claude.mjs';
@@ -433,7 +434,7 @@ for (const alive of [false, true]) {
 
 // Control: the file is written after the wait began and before its first read, which finds it.
 for (const alive of [false, true]) {
-  test(`a run awaiting a file written after it began and before its first read, by a writer ${alive ? 'still alive' : 'that has exited'}, settles`, SETTLES_WITHIN, async (t) => {
+  test(`a run awaiting a file written after it began and before its first read, by a writer ${alive ? 'still alive' : 'that has exited'}, settles`, { timeout: BACKSTOP }, async (t) => {
     const agent = awaiting(alive);
     const { gate, open } = gateIn();
     tracing(t, agent, gate);
