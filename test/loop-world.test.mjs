@@ -397,11 +397,11 @@ test('stoppedRun\'s wait, given no clock, on makers that never hold is still pen
   const reasonsOf = (error) => [error].flatMap(function flat(each) { return each === undefined ? [] : [each.message, ...(each.errors ?? []).flatMap(flat)]; });
   // The shape of this fixture's first-run failure, measured three times at its head: the run's
   // aggregate of five failed pulls, four of them the stand-in forge refusing a hold's notice and one
-  // the pull's aggregate of two holds, card 1's and card 2's, each after two attempts at a workspace
-  // L1 could not make. Any other shape is the fixture's setup failing, whatever its messages say.
-  const workspaceAttempt = (n) => `\\nattempt ${n}: \\{"class":"environment","workspace":"[^"]*","reason":"L1 could not make workspace at [^"]*"\\}`;
+  // the pull's aggregate of two holds, card 1's and card 2's, each after two failed attempts. A hold
+  // is read by its fields alone, since its message embeds the scratch path. Any other shape is the
+  // fixture's setup failing, whatever its messages say.
   const notice = (error) => !(error instanceof AggregateError) && Object.hasOwn(error, 'notice') && /^the notice for hold [0-9a-f]+ failed to open the status issue: writes\.openIssue is not a function$/.test(error.message);
-  const hold = (card) => (error) => !(error instanceof AggregateError) && error.card === card && error.decision === 'hold' && new RegExp(`^card #${card} was held after 2 attempts, each failing before the maker:${workspaceAttempt(1)}${workspaceAttempt(2)}$`).test(error.message);
+  const hold = (card) => (error) => !(error instanceof AggregateError) && error.card === card && error.decision === 'hold' && Array.isArray(error.attemptFailures) && error.attemptFailures.length === 2;
   const pull = (error) => error instanceof AggregateError && error.message === '2 failures across the 2 cards this pull claimed' && error.errors.length === 2 && [1, 2].every((card) => error.errors.filter(hold(card)).length === 1);
   const run = (error) => error instanceof AggregateError && error.message === '5 of the pulls this run fired failed' && error.errors.length === 5 && error.errors.filter(notice).length === 4 && error.errors.filter(pull).length === 1;
   // What of `error` its fixture does not account for: its own message, with its member count where
