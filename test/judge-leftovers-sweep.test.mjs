@@ -281,7 +281,8 @@ test('L1 keeps a directory whose .git it cannot read, and names it, while it rem
   t.after(() => chmodSync(join(path, 'repo', '.git'), 0o755));
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
 
-  const left = await sweptAsking(listing, { registered: () => [], topLevel: (at) => { throw gitFailed(at, 'exited 128: fatal: not a git repository'); } });
+  // Git answers that the directory is no checkout's top, which L1 would act on had it read the .git.
+  const left = await sweptAsking(listing, { registered: () => [], topLevel: () => realpathSync.native(path) });
 
   assert.equal(readFileSync(join(path, 'repo', 'work.txt'), 'utf8'), 'work\n');
   assert.equal(existsSync(join(path, 'plain.txt')), false);
@@ -356,22 +357,21 @@ test('L1 removes nothing, and names the judge\'s directory, where that directory
 test('L1 keeps a leftover whose device or inode changes while git is asked, and names it, while it removes the plain file beside it', async (t) => {
   const { path } = judgeDirectory(t);
   const listing = listJudgeDirectory(path);
-  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'notes.txt'), 'the judge\'s\n');
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
 
   const left = await sweptAsking(listing, {
     registered: () => {
-      rmSync(join(path, 'evidence'), { recursive: true });
-      mkdirSync(join(path, 'spacer'));
-      mkdirSync(join(path, 'evidence'));
-      writeFileSync(join(path, 'evidence', 'note'), 'written while git was asked\n');
+      rmSync(join(path, 'notes.txt'));
+      writeFileSync(join(path, 'spacer'), 'holds the old inode number\n');
+      writeFileSync(join(path, 'notes.txt'), 'written while git was asked\n');
       return [];
     },
   });
 
-  assert.equal(readFileSync(join(path, 'evidence', 'note'), 'utf8'), 'written while git was asked\n');
+  assert.equal(readFileSync(join(path, 'notes.txt'), 'utf8'), 'written while git was asked\n');
   assert.equal(existsSync(join(path, 'plain.txt')), false);
-  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'evidence')), JSON.stringify(left));
+  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'notes.txt')), JSON.stringify(left));
 });
 
 // proves R-WORK-67
