@@ -3,7 +3,7 @@ Each entry is the script as sent (lines prefixed "$ "), then its output, then th
 [root] and [spike] ran as that user in bash inside the distribution rigger-spike-1683, as: wsl.exe -d rigger-spike-1683 -u <user> --cd ~ -- bash -s.
 Entries 0001 to 0032 are the first distribution; 0033 to 0056 are the second, created under the addendum 1683#issuecomment-7604516871.
 From entry 0033 each bash script was sent after a line setting LANG=C.UTF-8 LC_ALL=C.UTF-8, which is not repeated in the entries.
-Changes from the archive copy, each marked where it is: private items p1 to p7 (the report's "Privacy" section) are omitted or written
+Changes from the archive copy, each marked where it is: private items p1 to p9 (the report's "Privacy" section) are omitted or written
 as <private pN>, with a and b marking two values of p3 that differ; in entry 0026 two filenames are written with <at> for @.
 Nothing else is changed.
 
@@ -85,7 +85,7 @@ user: spike home: /home/spike
 hostname: spike-host
 drvfs mounts: 0
 /mnt/c exists: yes
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/wsl/lib
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:<private p9>
 PATH entries naming /mnt/: 0
 WSLInterop binfmt: <private p4>
 WSLInterop entries present: <private p4>
@@ -1094,7 +1094,7 @@ terminate exit 0
 --- exit 0
 
 === entry 0037  2026-12-10T23:53:14Z  instance 2: copy cmd.exe in as the interop control  [ps]
-$ cmd.exe /c 'wsl.exe -d rigger-spike-1683 -u spike --cd ~ -- sh -c "mkdir -p interop-control && cat > interop-control/cmd.exe && chmod +x interop-control/cmd.exe" < C:\Windows\System32\cmd.exe'
+$ cmd.exe /c 'wsl.exe -d rigger-spike-1683 -u spike --cd ~ -- sh -c "mkdir -p interop-control && cat > interop-control/cmd.exe && chmod +x interop-control/cmd.exe" < <private p8>'
 $ "copy exit $LASTEXITCODE"
 --- output
 copy exit 0
@@ -1118,7 +1118,7 @@ hostname: spike-host
 mounts whose type is drvfs, 9p or virtiofs and whose source is a drive letter: 0
 drvfs mounts: 0
 /mnt/c is a mount point: no
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/wsl/lib
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:<private p9>
 PATH entries under /mnt/: 0
 no Windows executable on PATH
 control file: <private p7> bytes, starts MZ: MZ

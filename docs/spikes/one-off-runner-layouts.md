@@ -101,7 +101,7 @@ On the second distribution, after that restart and before any other capture (ent
 - **No Windows drive mounted.** No `drvfs` mount, no 9p, drvfs or virtiofs mount whose source is a drive letter, and
   `/mnt/c` is not a mount point.
 - **No Windows directory in `PATH`.** `PATH` is
-  `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/wsl/lib`, no entry
+  `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:<private p9>`, no entry
   is under `/mnt/`, and `command -v cmd.exe wsl.exe powershell.exe` finds none.
 - **Interop off, by a control that discriminates.** Entry 0037 copied the Windows host's cmd.exe into
   `/home/spike/interop-control/` through the standard input of wsl.exe. Its stderr discarded, `./interop-control/cmd.exe /c exit 7` gave:
@@ -342,11 +342,15 @@ The card adopts `docs/host-bootstrap.md`, "Spikes on a personal machine".
 | p5 | none |
 | p6 | none |
 | p7 | none |
+| p8 | none |
+| p9 | 10 |
 
-**Rule 2 was breached.** Each of p1 to p7 was captured into the archive unfiltered, and replaced in the committed
+**Rule 2 was breached.** Each of p1 to p9 was captured into the archive unfiltered, and replaced in the committed
 transcript only afterwards. Rule 2 requires the filter to run inside the command, before anything reaches a file, the
 terminal or the agent's context. p2 and p4 to p6 were also published in the pushed head `d7dfa952`. The owner ruled them
 harmless as published: [1692#7604486072](https://github.com/williacj/rigger/pull/1692#issuecomment-7604486072).
+p9 was also published in `d7dfa952`, in entry 0005's `PATH` line. The owner ruled that line harmless as published, and
+ruled p8 and p9 private: [1683#7605337726](https://github.com/williacj/rigger/issues/1683#issuecomment-7605337726).
 
 **Where they are.** In `docs/spikes/one-off-runner-layouts/w-transcript.txt` each is written `<private pN>`, or, for p1, as an omission marked "[private
 item p1 omitted here]". p3's two values are written `<private p3>a` and `<private p3>b`, because they differ.
