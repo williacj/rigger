@@ -119,8 +119,8 @@ Every value is as of when the run starts. The clauses are those of two cells:
   dispatching engine's record.
 
 Clauses (a) and (iii) take "shown" as listed, whatever the read gives as the parent. Clause (ii)
-takes the descendants table's qualified sense. Each of the three is given twice: first not counting
-t, then counting it.
+takes the descendants table's qualified sense, over that table's reads, which exclude t. So (ii)
+has one value. Each of (a) and (iii) is given twice: first not counting t, then counting it.
 
 ### X1 — line 1301
 
@@ -149,7 +149,7 @@ E's record holds it. Its parent, B, running.
 
 Line 1114: (a) yes, by r1; counting t, yes. (b) no. (c) no.
 
-Line 1116: (i) yes. (ii) no, since r1 shows it; counting t, no. (iii) no, by r1; counting t, no.
+Line 1116: (i) yes. (ii) no, since r1 shows it. (iii) no, by r1; counting t, no.
 (iv) no.
 
 Descendants-table rows not met:
@@ -193,7 +193,7 @@ W_E. Its own record: r1 listed it, and E's record holds it. Its parent, B, runni
 
 Line 1114: (a) yes, by r1; counting t, yes. (b) no. (c) no.
 
-Line 1116: (i) no. (ii) no, since r1 shows it; counting t, no. (iii) no, by r1; counting t, no.
+Line 1116: (i) no. (ii) no, since r1 shows it. (iii) no, by r1; counting t, no.
 (iv) yes.
 
 Descendants-table rows not met:
@@ -280,7 +280,7 @@ record holds it, and Rigger made no write of it. Its parent, B, running.
 
 Line 1114: (a) yes, by r1; counting t, yes. (b) yes. (c) no, since Rigger made no write of it.
 
-Line 1116: (i) yes. (ii) no, since r1 shows it; counting t, no. (iii) no, by r1; counting t, no.
+Line 1116: (i) yes. (ii) no, since r1 shows it. (iii) no, by r1; counting t, no.
 (iv) no.
 
 Descendants-table rows not met:
@@ -322,8 +322,8 @@ B, running.
 
 Line 1114: (a) no, since r1 lists nothing; counting t, yes. (b) yes. (c) no.
 
-Line 1116: (i) yes. (ii) yes, by line 1306; counting t, no, since t shows it. (iii) yes; counting
-t, no. (iv) no.
+Line 1116: (i) yes. (ii) yes, by line 1306. (iii) yes; counting t, no, since t lists it.
+(iv) no.
 
 Descendants-table rows not met:
 
@@ -362,8 +362,8 @@ B, running.
 
 Line 1114: (a) no; counting t, yes. (b) yes. (c) no.
 
-Line 1116: (i) yes. (ii) yes, by line 1307; counting t, no, since t shows it. (iii) yes; counting
-t, no. (iv) no.
+Line 1116: (i) yes. (ii) yes, by line 1307. (iii) yes; counting t, no, since t lists it.
+(iv) no.
 
 Also met: line 1307. No read of Rigger's lists X8 at all, and none fails. This needs no answer to
 which parent the escape row tests, the question #1696 holds.
@@ -400,7 +400,7 @@ it. Its parent, P0, running.
 
 Line 1114: (a) yes, by r1; counting t, yes. (b) no. (c) no.
 
-Line 1116: (i) no. (ii) no, since X9 never left G; counting t, no. (iii) no, by r1; counting t, no.
+Line 1116: (i) no. (ii) no, since X9 never left G. (iii) no, by r1; counting t, no.
 (iv) yes.
 
 Descendants-table rows: none met. The table's preamble reads "Each row is one process that
