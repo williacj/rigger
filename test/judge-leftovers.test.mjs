@@ -108,6 +108,9 @@ const listed = (repository, path) => worktreeList(repository).split('\n').includ
 /** The entry of `judgeLeft` on dispatch `id`'s end in `here`'s record naming `path`, or nothing. */
 const named = (here, id, path) => (here.end(id)?.judgeLeft ?? []).find((each) => each.path === path);
 
+/** What L1 kept in judges' directories, as the event record's `dispatch.end` events name it, for the next make to read. */
+const keptIn = (events) => events.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').flatMap((each) => each.judgeLeft ?? []);
+
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
 // Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a path the listing did not hold, at any depth, and one the listing held at another inode
 // proves R-WORK-67
@@ -161,7 +164,7 @@ test('once a judge\'s dispatch left evidence and a file and failed, L1 makes the
 
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a directory holding a .git that is no checkout, and the .git link in it, without following the link
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a directory whose .git is an ordinary file, where git answers that file is no gitfile
 // proves R-WORK-67
 test('a symbolic link pointing outside the judge\'s directory, and a new subdirectory holding a .git link to an ordinary file outside it, are gone once the dispatch ends, and both targets are byte-identical', async (t) => {
   const here = world(t);
@@ -236,6 +239,21 @@ test('a head the judge\'s dispatch replaces with a worktree of its own stays byt
   assert.ok(listed(here.repository, made.head), worktreeList(here.repository));
   const entry = named(here, 'd-head', made.head);
   assert.deepEqual({ card: entry?.card, role: entry?.role }, { card: 42, role: 'reviewer' }, JSON.stringify(here.end('d-head')));
+});
+
+// Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head is the one the judge's last dispatch replaced and L1 kept, before any git call, and changes nothing there
+// proves R-WORK-20
+test('a head the judge\'s dispatch replaces with a worktree of its own refuses the next make of that judge\'s directory, naming it, changes nothing there, and git still lists it', async (t) => {
+  const here = world(t);
+  const made = await here.make();
+  await here.judge(made, 'git worktree remove --force ../head && git worktree add -q --detach ../head && echo keep > ../head/judge-only.txt', { id: 'd-head' });
+  const before = snapshot(made.path);
+
+  await assert.rejects(here.make('reviewer', { kept: keptIn(here.events()) }), (failure) => failure.code === WORKSPACE_REFUSED && failure.message.includes(made.head));
+
+  assert.deepEqual(snapshot(made.path), before);
+  assert.ok(listed(here.repository, made.head), worktreeList(here.repository));
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
@@ -751,7 +769,7 @@ test('rigger once names a repository whose .git the judge leaves unreadable with
 });
 
 // Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a directory holding a .git that git gives no answer for, and names it, while it removes the plain file beside it
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a directory, and names it, where git exits non-zero over it with any answer but that it is not a git repository
 // proves R-WORK-67
 test('rigger once names a repository git errors on with its card and role, in its output and in the event record, and removes the plain file beside it', (t) => {
   const { here } = namedByOnce(t, 'git init -q ../flaky && echo plain > ../plain.txt', 'flaky', {
@@ -787,7 +805,7 @@ test('rigger once names a head the judge replaces with a worktree of its own wit
 });
 
 // Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: the shared escape writes each control character, and the line and paragraph separators, as an escape, and leaves other text as it is
 // proves R-WORK-67
 test('rigger once prints a kept repository whose name holds a newline on one line, the newline escaped', (t) => {
   const { said } = namedByOnce(t, 'git init -q "../re\npo"', 're\npo', { shown: 're\\npo' });
@@ -795,7 +813,7 @@ test('rigger once prints a kept repository whose name holds a newline on one lin
 });
 
 // Host reason: OS behaviour; a real SIGTERM reaches the real `rigger run`, and L0's exit cleanup ends the dispatch and takes L1's exit steps.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes nothing, and names the judge's directory, where that directory is replaced while git is asked
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: on Rigger's exit L1 names the judge's directory as kept, with its card and role, one line to each name, each control character escaped
 // proves R-WORK-67
 test('rigger run ended by SIGTERM while a judge runs names the judge\'s directory as kept, with its card and role, in its output before it exits and in the event record', async (t) => {
   const here = consumer(t, 'git init -q ../repo && echo ready > ../repo/ready && exec /usr/bin/tail -f /dev/null');
@@ -814,7 +832,7 @@ test('rigger run ended by SIGTERM while a judge runs names the judge\'s director
 });
 
 // Host reason: OS behaviour; a real SIGTERM reaches the real `rigger run`, and L0's exit cleanup ends the dispatch and takes L1's exit steps.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes nothing, and names the judge's directory, where that directory is replaced while git is asked
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: on Rigger's exit L1 names the judge's directory as kept, with its card and role, one line to each name, each control character escaped
 // proves R-WORK-67
 test('rigger run ended by SIGTERM while L1 asks git about a judge\'s leftovers names the judge\'s directory as kept, with its card and role, in its output before it exits and in the event record', async (t) => {
   const here = consumer(t, 'git init -q ../repo', undefined,
@@ -831,4 +849,22 @@ test('rigger run ended by SIGTERM while L1 asks git about a judge\'s leftovers n
   assert.ok(printed(run.output.text, here.judge, 'run'), run.output.text);
   const entry = recordedLeft(here, here.judge);
   assert.deepEqual({ card: entry?.card, role: entry?.role }, { card: 40, role: 'reviewer' }, run.output.text);
+});
+
+// Host reason: wiring; the real `rigger once` makes a judge's directory through L1, reading what the event record says L1 kept there.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head is the one the judge's last dispatch replaced and L1 kept, before any git call, and changes nothing there
+// proves R-WORK-20
+test('rigger once, run again after a judge replaced its head, does not make that judge\'s directory, names the head, and leaves it as it was', (t) => {
+  const here = consumer(t, 'if [ ! -e ../head/judge-only.txt ]; then git worktree remove --force ../head && git worktree add -q --detach ../head && echo keep > ../head/judge-only.txt; fi');
+  const head = join(here.judge, 'head');
+  const first = here.verb();
+  assert.ok(printed(first, head), first);
+  const before = snapshot(here.judge);
+
+  const second = here.verb();
+
+  assert.ok(second.includes(head), second);
+  assert.deepEqual(snapshot(here.judge), before);
+  const refused = here.events().filter((each) => each.layer === 'L1' && each.event === 'workspace.failed' && each.role === 'reviewer');
+  assert.ok(refused.some((each) => JSON.stringify(each).includes(head)), JSON.stringify(refused));
 });

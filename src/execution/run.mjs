@@ -12,6 +12,7 @@ import { EVENT_REFUSED, NOT_STARTED, identityOf, killRecordedGroup, runCommand }
 import { processSigns } from '../substrate/process.mjs';
 import { startFailure } from '../substrate/process.mjs';
 import { atExit } from '../substrate/process.mjs';
+import { printable } from '../substrate/printable.mjs';
 
 /**
  * The `code` of the failure a dispatch rejects with when its command ran and the record refused
@@ -316,24 +317,19 @@ atExit(() => {
 });
 
 /** The judge's directory `path` of card `card`'s judge `role`, named as kept, with `why` Rigger kept it all. */
-const retained = (path, card, role, why) => ({ path, card, role, reason: `${why}, so L1 removed nothing from the judge's directory and keeps it as it is` });
+export const retained = (path, card, role, why) => ({ path, card, role, reason: `${why}, so L1 removed nothing from the judge's directory and keeps it as it is` });
+
+/** One line for each path L1 left in a judge's directory, with its card, role and why, each text from outside escaped (`R-WORK-67`). */
+export const leftLines = (left) => left.map(({ path, card, role, reason }) => `rigger: card #${card}'s judge \`${role}\` left ${printable(path)} in its directory: ${printable(reason)}\n`).join('');
 
 /**
- * `text` with each control character, and each line or paragraph separator, written as an escape,
- * so a path holding a newline prints as one line: the C0 and C1 controls, DEL, U+2028 and U+2029,
- * as `src/cli/doctor.mjs`'s `printable` writes them for the verbs.
- */
-const escaped = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g,
-  (character) => ({ '\n': '\\n', '\r': '\\r', '\t': '\\t' })[character] ?? `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
-
-/**
- * Writes to standard error a line for each path L1 left in a judge's directory, with its card, role
- * and why, for an ending no caller is left to print (`R-WORK-67`). A write that fails is let go,
- * since the event record still holds each one.
+ * Writes to standard error `leftLines` for the paths L1 left in a judge's directory, for an ending
+ * no caller is left to print (`R-WORK-67`). A write that fails is let go, since the event record
+ * still holds each one.
  */
 function printLeft(left) {
   try {
-    writeSync(2, left.map(({ path, card, role, reason }) => `rigger: card #${card}'s judge \`${role}\` left ${escaped(path)} in its directory: ${escaped(reason)}\n`).join(''));
+    writeSync(2, leftLines(left));
   } catch {
     // Standard error is gone, and the dispatch's end names each path.
   }

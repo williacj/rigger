@@ -233,7 +233,16 @@ async function claiming(verb, limit, opened, {
   } catch (failure) {
     return { text: `rigger ${verb}: ${failure.message}`, code: 1 };
   }
-  const judgeDirectory = judgeDirectoryHandle({ root, topic: worktreeTopic(config), repository: named, sink });
+  // What L1 kept in judges' directories, from the ends the event record holds, so a judge's next
+  // make refuses a tree the judge replaced. A record that cannot be read names nothing kept.
+  const kept = () => {
+    try {
+      return readRecord().filter((event) => event.layer === 'L1' && event.event === 'dispatch.end').flatMap((event) => event.judgeLeft ?? []);
+    } catch {
+      return [];
+    }
+  };
+  const judgeDirectory = judgeDirectoryHandle({ root, topic: worktreeTopic(config), repository: named, sink, kept });
   const escalationDirectory = escalationDirectoryHandle({ root, topic: worktreeTopic(config), repository: named, sink });
   const workspaceTip = workspace.tip;
   const removeDirectories = (card) => removeCardDirectories({ root, topic: worktreeTopic(config), card, repository: named, sink });
