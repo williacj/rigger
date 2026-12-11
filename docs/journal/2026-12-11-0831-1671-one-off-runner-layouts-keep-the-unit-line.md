@@ -1,12 +1,13 @@
-ABOUTME: Records how card 1671 was decided from spike #1700's measurements: the measured `pnpm dlx`, `yarn dlx` and
-`bunx` layouts keep their outcome on `rigger doctor`'s systemd unit line, and `### R-SCHED-122` names them as decided.
+ABOUTME: Records how card 1713, which superseded 1671, was decided from spike #1700's measurements: the measured
+`pnpm dlx`, `yarn dlx` and `bunx` layouts keep their outcome on `rigger doctor`'s systemd unit line, and
+`### R-SCHED-141`, replacing `### R-SCHED-122`, names them as decided.
 
 # The unit's line, and the measured `pnpm dlx`, `yarn dlx` and `bunx` layouts
 
-Card #1671 asks, from spike #1700's measurements alone, whether `rigger doctor`'s line for `rigger.service` fails
+Card #1713 asks, from spike #1700's measurements alone, whether `rigger doctor`'s line for `rigger.service` fails
 where the unit's program lies in a layout `pnpm dlx`, `yarn dlx` or `bunx` leaves. The measurement is
 `docs/spikes/one-off-runner-layouts.md`, merged as PR #1702. The merge base is `origin/main` `b29889a2`, where
-`### R-SCHED-122` reads as #1649 merged it. Done means every acceptance item of #1671 met at the head.
+`### R-SCHED-122` reads as #1649 merged it. Done means every acceptance item of #1713 met at the head. #1713 superseded #1671 after PR #1709 reached the three-round cap, and holds #1671's acceptance unchanged.
 
 **This delta is a proposal.** It binds only once the owner's sound marker is written on its pull request and that
 pull request merges (`docs/spec/requirements.md`, preamble).
@@ -16,9 +17,9 @@ pull request merges (`docs/spec/requirements.md`, preamble).
 Rounds 1 and 2 on PR #1709 proposed that the measured layouts fail the line. Round 1's draft excluded them by bare
 path segments, and round 2's by whole cache paths rooted at the unit's user's home directory. Judges in both rounds
 found ordinary installs that items 10 to 13 protect moved to a failing row. They also found that rooting at the
-home directory reads an input item 15 does not allow. The owner then ruled that the measured layouts do not fail
-the line ([1671#issuecomment-7631064224](https://github.com/williacj/rigger/issues/1671#issuecomment-7631064224)).
-The head carries that ruling, and none of the earlier rounds' rows.
+home directory reads an input item 15 does not allow. The owner then ruled on #1671 that the measured layouts do not
+fail the line, and #1713 carries that ruling ([1671#issuecomment-7631064224](https://github.com/williacj/rigger/issues/1671#issuecomment-7631064224)).
+The head carries that ruling, and none of the earlier rounds' rows. Round 3 on PR #1709 accepted the outcome and found the wording below too wide; the fixes are in `docs/journal/2026-12-11-1411-1713-measured-examples-only.md`.
 
 ## What the report measured, against the table at the merge base
 
@@ -32,8 +33,8 @@ on entry 0042 and BW on entry 0017. YW's runs 0013 and 0015 are exploratory, and
 | BW, `bunx` 1.4.5 | "BW, `bunx`, entry 0017", rows (b) and (c): a link resolving into a candidate whose `package.json` names `"@williacj/rigger"`, with no `_npx` segment | 7, does not hold | yes: row 7's Examples name `bunx` |
 
 Inside Yarn's process, Yarn's file-system patch returned YW's path unchanged. Whether `rigger doctor` would then read
-the candidate's `package.json` through the zip is unmeasured (the report, "What #1671 must not assume"). Where it
-does, the program meets row 3, 4 or 7 by that `package.json`, as the table's conditions give.
+the candidate's `package.json` through the zip is unmeasured (the report, "What #1671 must not assume"). The head names no
+outcome for that case in any Example. It meets whichever row the table's conditions give.
 
 The runners' own commands, row (a) in each cell, meet row 8, and so do the shims in row (b) for PW and YW. YW's
 shim meets row 8 while the run lasts, and its directory was absent after exit.
@@ -49,12 +50,13 @@ protect. Two judge rounds showed it, and the owner ruled on that ground
 
 The eviction evidence the earlier rounds leaned on is narrower than a general risk:
 
-- **`pnpm dlx`.** `pnpm store prune` deletes an entry only once it has expired. The report measured that with the
-  age forced to 0, when the prune removed PW's row (c) (entry 0028). The default expiry is 1440 minutes, documented
-  and unmeasured. An unexpired entry survived a rerun (entry 0028).
+- **`pnpm dlx`.** `pnpm store prune` deletes a dlx entry once it has expired. The report measured this with the
+  age forced to 0, `pnpm_config_dlx_cache_max_age=0` (entry 0028). Under that setting, a rerun wrote a new entry
+  and left the first run's row (c) in place. The prune that followed then removed it. The default expiry is 1440
+  minutes, documented, and the passive expiry at that default is unmeasured.
 - **`bunx`.** `bun pm cache rm` removed BW's row (c) (entry 0029). Pruning by age is documented and unmeasured.
-- **`yarn dlx`.** Run 0042's zip and its temporary directory were absent after exit, after a restart and after a
-  second run (entries 0043, 0045 and 0046). Row 2 already fails the line for it.
+- **`yarn dlx`.** The report records run 0042's zip and temporary directory as gone after exit (entries 0043, 0045
+  and 0046). Row 2 already fails the line for its path read outside the run's process.
 
 **What would reverse it.** An observed unit broken by a cache eviction, as the owner's ruling names.
 
@@ -66,10 +68,11 @@ Under the preamble that edit withdraws `R-SCHED-122` and allocates a new id. `R-
 `docs/proposals/temporal-rows.md` pins `R-SCHED-132` to `R-SCHED-140` for #1605's rows, and no open pull request
 names an `R-SCHED` id above 131.
 
-- **Row 2's Examples** name the `yarn dlx` layout the report measured.
+- **Row 2's Examples** name the `yarn dlx` `rigger`, its path read outside the run's process, as the report
+  measured it. The register restates none of the report's archive or cleanup facts.
 - **Row 7's Examples** replace "a one-off run cache other than npm's" with the `pnpm dlx` and `bunx` layouts the
-  report measured. They add the `yarn dlx` `rigger` where its path through the zip resolves.
-- **Row 8's Examples** add the runners' own commands and the shims the report measured.
+  report measured. They name no `yarn dlx` case, since its in-process reading is unmeasured.
+- **Row 8's Examples** add the runners' own commands and the shims the report measured, Yarn's read during the run.
 - **The closing paragraph** says which rows decide the measured layouts. It puts out of scope only whether a layout
   the report did not measure should fail the line.
 
