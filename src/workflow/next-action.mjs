@@ -89,7 +89,8 @@ const selecting = (card, kinds) =>
  * default, as `within` says. `sink` is L5's, through which L2 records an optional step's failure,
  * and an attempt's failure with what follows it. `attempt` is the attempt's number, 1 by default,
  * which L3 hands L2 with each outcome, so L2 keeps no count of its own (the architect's ruling 1,
- * A1). `workspace` is the outcome of L1's making the attempt's workspace, where L1 could not make it.
+ * A1). `workspace` is the outcome of L1's making the attempt's workspace, where L1 could not make it,
+ * or of L2's composing its maker, where L2 found the line of work moved or gone (`R-FAIL-8`).
  * `maker` is L1's maker outcome, handed unread by L3 after L2's settle. Where its dispatch never
  * started, L2 records an environment attempt failure and answers another attempt, hold or stop. For
  * any other outcome, L2 answers `settled`, ending the attempt as L2's column changes settled it.
@@ -307,7 +308,8 @@ export function failedAttempt(card, attempt, firstFailure, what, sink) {
 }
 
 /**
- * How L1 failed to make `card`'s workspace, as `outcome`, its rejection, says: the path and why.
+ * How L1 failed to make `card`'s workspace, or how L2 found its line of work moved or gone composing
+ * its maker, as `outcome`, its rejection, says: the path and why.
  * Any other outcome is no workspace's failure, so L2 answers no action for it, naming the card.
  */
 function unmade(outcome, card) {

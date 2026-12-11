@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import rigger from '../rigger.config.mjs';
 import { LINE_MOVED } from '../src/execution/workspace.mjs';
+import { LINE_DELETED } from '../src/execution/workspace.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { boardOf, handleOn } from './loop-world.mjs';
 import { optionalRun } from './optional-config-world.mjs';
@@ -571,6 +572,126 @@ test('an answered card in review, in coding or in the owner\'s column whose faul
   }
 });
 
+/** The owner's critical marker naming no dispatch, so ruled before any answer, and its required action. */
+const OWNER_CRITICAL = { verdict: 'critical', toSound: 'Owner requires a safe shutdown.' };
+
+/** Asserts `world`'s run moved its card from the owner's column to coding, recorded as a continuation from there, and never to review. */
+function continuedFromOwner(world, what) {
+  const fromOwner = transitionsOf(world).filter(({ from }) => from === 'owner');
+  assert.deepEqual(fromOwner.map(({ to, cause }) => ({ to, cause })), [{ to: 'coding', cause: 'continuedFromOwner' }], `${what}: the card left the owner's column for coding alone: ${JSON.stringify(fromOwner)}`);
+}
+
+// proves R-ESCALATE-6
+test('a card in the owner\'s column with no answered escalation whose owner rules a fault that must not merge is escalated as critical by the loop, naming the owner\'s verdict, beside a reviewer\'s revision or no reviewer marker at the head', async (t) => {
+  for (const [what, current] of [['a reviewer\'s revision', { verdict: 'needs revision' }], ['no reviewer marker at the head', { verdict: 'needs revision', head: 'f'.repeat(40) }]]) {
+    await t.test(what, async (t) => {
+      const world = reviewWorld(t, { column: 'Owner', issue: issueOf(10, []), current, owner: OWNER_CRITICAL });
+
+      const answer = await world.start();
+
+      assert.equal(world.makers().length, 0, `${what}: no maker: ${answer.text}`);
+      assert.deepEqual(transitionsOf(world).filter(({ to }) => to === 'review'), [], `${what}: the card did not move to review`);
+      const [escalation, ...rest] = world.events().filter(({ event, card }) => event === 'review.escalate' && card === world.number);
+      assert.deepEqual(rest, [], `${what}: one escalation`);
+      assert.equal(escalation?.category, 'critical', `${what}: escalated as critical: ${answer.text}`);
+      assert.equal(escalation.raiser, 'loop', `${what}: raised by the loop`);
+      assert.ok(escalation.reason.includes(`owner (critical): ${OWNER_CRITICAL.toSound}`), `${what}: naming the owner's verdict: ${escalation.reason}`);
+      const card = await cardOf(world);
+      assert.ok(card.labels.includes(ESCALATED), `${what}: the card carries the escalation label`);
+      assert.match(card.comments.at(-1), /^Rigger escalates card #10 to the owner \(critical\)\./, what);
+    });
+  }
+});
+
+// proves R-ESCALATE-34
+test('an answered card in the owner\'s column whose owner ruled a fault that must not merge before the answer, beside a reviewer\'s revision, has its maker continue it at that pull, given both rulings, and escalates nothing', async (t) => {
+  const world = reviewWorld(t, { column: 'Owner', current: { verdict: 'needs revision', dispatch: dispatchId(3) }, owner: OWNER_CRITICAL, events: STARTED });
+  const escalations = async () => (await cardOf(world)).comments.filter((body) => body.startsWith('Rigger escalates')).length;
+  const before = await escalations();
+
+  const answer = await world.start();
+
+  assert.equal(world.makers().length, 1, `the maker continued the card at the pull that read it in the owner's column: ${answer.text}`);
+  continuedFromOwner(world, 'the owner\'s older critical ruling');
+  const card = await cardOf(world);
+  assert.equal(card.labels.includes(ESCALATED), false, 'nothing was escalated');
+  assert.equal(await escalations(), before, 'no escalation comment was added');
+  const instruction = instructionOf(world);
+  assert.ok(instruction.includes('- owner: critical'), `the maker was given the owner's verdict: ${instruction}`);
+  assert.ok(instruction.includes(`to make it sound: ${OWNER_CRITICAL.toSound}`), `the maker was given the owner's required action: ${instruction}`);
+  assert.ok(instruction.includes('- reviewer: needs revision'), `the maker was given the reviewer's verdict: ${instruction}`);
+  assert.ok(instruction.includes('to make it sound: Make the widget blue.'), `the maker was given the reviewer's required action: ${instruction}`);
+});
+
+// proves R-ESCALATE-34
+test('an answered card in the owner\'s column whose agent judge ruled a fault that must not merge before the answer has its maker given that judge\'s verdict and required action', async (t) => {
+  const world = reviewWorld(t, { column: 'Owner', current: { verdict: 'critical', dispatch: dispatchId(3) }, events: STARTED });
+
+  const answer = await world.start();
+
+  assert.equal(world.makers().length, 1, `the maker continued the card: ${answer.text}`);
+  const instruction = instructionOf(world);
+  assert.ok(instruction.includes('- reviewer: critical'), `the maker was given the reviewer's verdict: ${instruction}`);
+  assert.ok(instruction.includes('to make it sound: Make the widget safe.'), `the maker was given the reviewer's required action: ${instruction}`);
+});
+
+/** An owner's critical marker naming a provider, which the owner's never does (`D24` rule 2), and its required action. */
+const OWNER_NAMING = { verdict: 'critical', toSound: 'OWNER-ACTION', provider: 'claude' };
+
+/** Asserts `instruction` holds no part of `OWNER_NAMING`'s marker. */
+function givenNoOwner(instruction, what) {
+  assert.equal(instruction.includes('- owner:'), false, `${what}: the maker was given no owner verdict: ${instruction}`);
+  assert.equal(instruction.includes(OWNER_NAMING.toSound), false, `${what}: the maker was given no owner required action: ${instruction}`);
+}
+
+// proves R-ESCALATE-34
+test('an answered card in the owner\'s column whose owner marker names a provider, beside a reviewer\'s fault that must not merge ruled before the answer, is continued on the reviewer\'s ruling alone and escalates nothing', async (t) => {
+  const world = reviewWorld(t, { column: 'Owner', current: { verdict: 'critical', dispatch: dispatchId(3) }, owner: OWNER_NAMING, events: STARTED });
+
+  const answer = await world.start();
+
+  assert.equal(world.makers().length, 1, `the maker continued the card at that pull: ${answer.text}`);
+  continuedFromOwner(world, 'the reviewer\'s older critical ruling');
+  assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, 'nothing was escalated');
+  const instruction = instructionOf(world);
+  assert.ok(instruction.includes('- reviewer: critical'), `the maker was given the reviewer's ruling: ${instruction}`);
+  givenNoOwner(instruction, 'beside the reviewer\'s critical ruling');
+});
+
+test('an answered card in the owner\'s column whose owner marker names a provider, beside a reviewer\'s revision, moves to review as with no owner marker, escalating nothing, and the maker a later pull dispatches is given no part of that marker', async (t) => {
+  const options = { column: 'Owner', current: { verdict: 'needs revision', dispatch: dispatchId(3) }, events: STARTED };
+  for (const [what, owner] of [['no owner marker', undefined], ['an owner marker naming a provider', OWNER_NAMING]]) {
+    await t.test(what, async (t) => {
+      const world = reviewWorld(t, { ...options, owner });
+
+      const answer = await world.start();
+
+      assert.equal(world.makers().length, 0, `${what}: no maker at that pull: ${answer.text}`);
+      assert.deepEqual(transitionsOf(world).map(({ from, to }) => ({ from, to })), [{ from: 'owner', to: 'review' }], `${what}: the card moved to review`);
+      assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, `${what}: nothing was escalated`);
+      assert.equal(world.events().filter(({ event }) => event === 'review.escalate').length, 0, `${what}: no escalation was recorded`);
+      if (owner === undefined) return;
+
+      const later = await world.start();
+
+      assert.equal(world.makers().length, 1, `${what}: a later pull dispatched the maker: ${later.text}`);
+      givenNoOwner(instructionOf(world), what);
+    });
+  }
+});
+
+test('an answered card in the owner\'s column whose owner marker names a provider, every agent judge sound, stays in the owner\'s column at that pull with no action', async (t) => {
+  const world = reviewWorld(t, { column: 'Owner', current: { verdict: 'sound', dispatch: dispatchId(3) }, owner: OWNER_NAMING, events: STARTED });
+
+  const answer = await world.start();
+
+  assert.equal(world.makers().length, 0, `no maker: ${answer.text}`);
+  assert.deepEqual(transitionsOf(world), [], 'the card moved nowhere');
+  const card = await cardOf(world);
+  assert.equal(card.column, 'Owner', 'the card stays in the owner\'s column');
+  assert.equal(card.labels.includes(ESCALATED), false, 'nothing was escalated');
+});
+
 // proves R-ESCALATE-6, R-ESCALATE-34
 test('an answered card\'s fault that must not merge from a judge started after the answer\'s first record escalates it as critical, before or after the continuing maker exits', async (t) => {
   for (const column of ['Review', 'Coding', 'Owner']) {
@@ -805,6 +926,68 @@ test('an answered card whose line of work moves or is gone after its maker\'s co
     assert.equal(world.makers().length, 0, 'no maker started at the head the line moved from');
     assert.ok(reads > readsAtMove, `the run's next pull read the card's pull requests again: ${reads} reads, ${readsAtMove} before the move`);
   });
+});
+
+/** The L2 attempt events `world`'s record holds under its card, as `[event, fields]`, in order. */
+const attemptEvents = (world, number = world.number) => world.events()
+  .filter(({ layer, card, event }) => layer === 'L2' && card === number && event.startsWith('attempt.'));
+
+/** Has `world`'s card's line of work move, or be deleted, as `change` names, once its maker's composition read is answered, answering whether it changed. */
+function lineChangedAtComposition(world, change) {
+  const head = pushLine(world);
+  return onComposition(world, () => {
+    if (change === 'moves') pushLine(world, 'Pushed after the composition read.', head);
+    else gitIn(world.origin, 'update-ref', '-d', `refs/heads/${world.line}`);
+  });
+}
+
+// proves R-FAIL-8
+test('an answered card whose line of work moves, or is deleted, after its maker\'s composition read has L2 record the attempt failed as out and decide to stop it, starts no maker at that pull, and the next pull reads the forge again', async (t) => {
+  for (const [change, code] of [['moves', LINE_MOVED], ['is deleted', LINE_DELETED]]) {
+    await t.test(change, async (t) => {
+      const world = answeredWorld(t);
+      const changed = lineChangedAtComposition(world, change);
+
+      const answer = await world.start();
+
+      assert.equal(changed(), true, `${change}: the line changed after the composition read`);
+      const [failed, decided, ...rest] = attemptEvents(world);
+      assert.deepEqual(rest, [], `${change}: L2 recorded one failed attempt and its decision: ${JSON.stringify(attemptEvents(world))}`);
+      assert.equal(failed?.event, 'attempt.failed', `${change}: L2 recorded the attempt failed`);
+      assert.equal(failed.class, 'out', `${change}: classed as out`);
+      assert.equal(failed.code, code, `${change}: naming ${code}`);
+      assert.equal(failed.attempt, 1, `${change}: the first attempt`);
+      assert.equal(decided?.event, 'attempt.decided', `${change}: L2 recorded its decision`);
+      assert.equal(decided.decision, 'stop', `${change}: L2 decided to stop the card`);
+      assert.equal(world.makers().length, 0, `${change}: no maker at that pull: ${answer.text}`);
+      assert.equal(world.events().filter(({ event, card }) => event === 'dispatch.start' && card === world.number).length, 0, `${change}: no dispatch started for the card`);
+
+      await world.start();
+
+      assert.equal(world.makers().length, 1, `${change}: the next pull read the forge again and started the maker`);
+    });
+  }
+});
+
+// proves R-FAIL-8
+test('a second Ready card pulled in the same run as an answered card whose line of work moves, or is deleted, after its maker\'s composition read has its maker dispatched', async (t) => {
+  for (const change of ['moves', 'is deleted']) {
+    await t.test(change, async (t) => {
+      const world = answeredWorld(t);
+      const other = 11;
+      const state = JSON.parse(readFileSync(world.statePath, 'utf8'));
+      state.model.items.push(boardCard(other, 'Ready', { labels: ['type:change'] }));
+      writeFileSync(world.statePath, JSON.stringify(state));
+      world.seed({ issues: [issueOf(world.number, [ANSWERED]), issueOf(other, [])] });
+      const changed = lineChangedAtComposition(world, change);
+
+      await world.start(optionalRun, { stopAtDrain: true });
+
+      assert.equal(changed(), true, `${change}: the line changed after the composition read`);
+      assert.equal(attemptEvents(world).find(({ event }) => event === 'attempt.decided')?.decision, 'stop', `${change}: L2 stopped the answered card`);
+      assert.equal(world.events().filter(({ event, card }) => event === 'dispatch.start' && card === other).length, 1, `${change}: the second card's maker was dispatched: ${JSON.stringify(world.events().filter(({ card }) => card === other).map(({ event }) => event))}`);
+    });
+  }
 });
 
 // proves R-WORK-55, R-ESCALATE-12

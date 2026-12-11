@@ -955,14 +955,18 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       let dispatch;
       // L2 composes each maker from the timeline read it makes now, and records the answers it gives
       // under the maker's dispatch id before L3 dispatches it (`R-ESCALATE-31`). A line it finds
-      // moved or gone stops the card as L1's line check does, for the run's next pull to read again.
+      // moved or gone is handed back to L2 as L1's line check is, and L3 follows the attempt
+      // decision L2 records for it, for the run's next pull to read again (`R-FAIL-8`).
       const makerId = `d-${randomUUID()}`;
       if (typeof l2.composed === 'function') {
         try {
           answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId, continuing?.head ?? card.head) };
         } catch (failure) {
-          if ([LINE_MOVED, LINE_DELETED].includes(failure.code)) throw Object.assign(failure, { card: card.number, attemptFailures: [...failures, { code: failure.code, reason: failure.message }] });
-          throw failure;
+          if (![LINE_MOVED, LINE_DELETED].includes(failure.code)) throw failure;
+          answer = askAttempt([], { attempt: number, workspace: { status: 'rejected', reason: Object.assign(failure, { path }) } });
+          if (await advance(answer, number)) continue;
+          if (answer.action === 'escalate') return escalated(answer);
+          throw new Error(`card #${card.number}'s attempt stopped, as L2 answered: ${JSON.stringify(answer)}`);
         }
       }
       const outcome = await dispatchRole(card, answer.maker, { cwd: path, directory: path, reach: [], scratch, repository, maker: true }, { attempt: number }, (given, id) => {
