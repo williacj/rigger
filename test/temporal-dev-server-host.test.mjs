@@ -9,7 +9,7 @@ import { basename, delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { clientConnection, namespaceDescription } from '../src/substrate/temporal.mjs';
-import { OWNER_PORTS, cliNamespaceId, fileNamespace, runDevServer, teardownCheck } from './temporal-dev-server.mjs';
+import { cliNamespaceId, fileNamespace, freePort, runDevServer, teardownCheck } from './temporal-dev-server.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -89,10 +89,21 @@ test('a host test reads the dev server\'s address from the variable the helper s
 
 // Host reason: OS behaviour.
 // Rigger decision: none; the helper is test infrastructure, and the port is the operating system's answer.
-test('the run\'s dev server listens on a free loopback port the helper chose, never 7233 or 8233', SETTLES_WITHIN, () => {
+test('the run\'s dev server listens on a free loopback port the helper chose, never 7233 or 8233', SETTLES_WITHIN, async () => {
+  // The card's two reserved ports, written here rather than read from the helper.
+  const reserved = [7233, 8233];
   const match = /^127\.0\.0\.1:(\d+)$/.exec(server.address);
   assert.ok(match, `the run's address ${server.address} is not a loopback host and port`);
-  assert.ok(!OWNER_PORTS.includes(Number(match[1])), `the helper took ${server.address}`);
+  assert.ok(!reserved.includes(Number(match[1])), `the helper took ${server.address}`);
+  // Handed each reserved port first, as a stand-in for the operating system's answer, the helper
+  // passes over both and takes the next one, binding neither.
+  for (const order of [reserved, [...reserved].reverse()]) {
+    const offered = [...order, 50123];
+    const asked = [];
+    const chosen = await freePort(() => { asked.push(offered[asked.length]); return asked.at(-1); });
+    assert.equal(chosen, 50123);
+    assert.deepEqual(asked, offered, 'the helper took a reserved port, or asked past a free one');
+  }
   // The temporal CLI, independent of the helper, finds the run's dev server listening there.
   assert.match(cliNamespaceId(namespace, server.address), /\S/, `the temporal CLI found no dev server at ${server.address}`);
 });

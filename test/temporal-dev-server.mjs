@@ -14,7 +14,7 @@ import { clientConnection, namespaceDescription } from '../src/substrate/tempora
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The ports a Service on the owner's Mac listens on, the gRPC port and the Web UI's, which no test takes. */
-export const OWNER_PORTS = Object.freeze([7233, 8233]);
+const OWNER_PORTS = Object.freeze([7233, 8233]);
 
 /**
  * The `temporal` CLI found on `path`, as the shell would find it: the first executable file of that
@@ -37,17 +37,25 @@ export function temporalOnPath(path = process.env.PATH ?? '') {
   throw new Error('the `temporal` CLI is not on PATH, so no Temporal dev server can start for this test (https://docs.temporal.io/cli)');
 }
 
-/** A loopback port the operating system reports free, never one of `OWNER_PORTS`. */
-async function freePort() {
-  for (;;) {
-    const port = await new Promise((resolve, reject) => {
-      const server = createServer();
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        const { port: chosen } = server.address();
-        server.close(() => resolve(chosen));
-      });
+/** A loopback port the operating system reports free, by binding port 0 and closing it. */
+function systemPort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port: chosen } = server.address();
+      server.close(() => resolve(chosen));
     });
+  });
+}
+
+/**
+ * The first port `candidate` answers that is not one of `OWNER_PORTS`, asking again past each one
+ * that is. `candidate` defaults to a loopback port the operating system reports free.
+ */
+export async function freePort(candidate = systemPort) {
+  for (;;) {
+    const port = await candidate();
     if (!OWNER_PORTS.includes(port)) return port;
   }
 }

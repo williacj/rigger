@@ -73,17 +73,34 @@ test('every problem at a start is named at once, so a refusal for the key leaves
   assert.ok(!refusals.some((refusal) => refusal.includes('`temporal.tls.caFile`') || refusal.includes('`temporal.tls.keyFile`')));
 });
 
+/**
+ * What an SDK connection option says about TLS, read by the SDK's documented contract for `tls`
+ * (`@temporalio/worker`'s `NativeConnectionOptions`): a falsy value is a connection without TLS,
+ * and `true` or `{}` is TLS with no customization. A TLS object's settings are what it gives.
+ */
+function tlsMeaning({ tls }) {
+  if (!tls) return { tls: false };
+  const given = tls === true ? {} : tls;
+  return { tls: true, ca: given.serverRootCACertificate, clientCertPair: given.clientCertPair, serverName: given.serverNameOverride };
+}
+
 // proves R-CONFIG-17
-test('each form of tls becomes the SDK\'s TLS option as R-CONFIG-17\'s table gives it', () => {
+test('each form of tls connects as R-CONFIG-17\'s table gives it, read by what the SDK\'s TLS option means', () => {
   const ca = Buffer.from('ca');
   const cert = Buffer.from('cert');
   const key = Buffer.from('key');
-  assert.deepEqual(connectionOptions(LOCAL, {}), { address: '127.0.0.1:7233', tls: false });
-  assert.deepEqual(connectionOptions({ ...LOCAL, tls: true }, {}), { address: '127.0.0.1:7233', tls: true });
-  assert.deepEqual(connectionOptions({ ...LOCAL, tls: {} }, {}), { address: '127.0.0.1:7233', tls: {} });
-  assert.deepEqual(connectionOptions({ ...LOCAL, tls: { caFile: 'ca.pem' } }, { ca }), { address: '127.0.0.1:7233', tls: { serverRootCACertificate: ca } });
-  assert.deepEqual(connectionOptions({ ...LOCAL, tls: { certFile: 'c.pem', keyFile: 'k.pem' } }, { cert, key }), { address: '127.0.0.1:7233', tls: { clientCertPair: { crt: cert, key } } });
-  assert.deepEqual(connectionOptions({ ...LOCAL, tls: { serverName: 'temporal.example' } }, {}), { address: '127.0.0.1:7233', tls: { serverNameOverride: 'temporal.example' } });
+  const meaning = (temporal, credentials) => {
+    const options = connectionOptions(temporal, credentials);
+    assert.equal(options.address, '127.0.0.1:7233');
+    return tlsMeaning(options);
+  };
+  const plain = { tls: true, ca: undefined, clientCertPair: undefined, serverName: undefined };
+  assert.deepEqual(meaning(LOCAL, {}), { tls: false });
+  assert.deepEqual(meaning({ ...LOCAL, tls: true }, {}), plain);
+  assert.deepEqual(meaning({ ...LOCAL, tls: {} }, {}), plain);
+  assert.deepEqual(meaning({ ...LOCAL, tls: { caFile: 'ca.pem' } }, { ca }), { ...plain, ca });
+  assert.deepEqual(meaning({ ...LOCAL, tls: { certFile: 'c.pem', keyFile: 'k.pem' } }, { cert, key }), { ...plain, clientCertPair: { crt: cert, key } });
+  assert.deepEqual(meaning({ ...LOCAL, tls: { serverName: 'temporal.example' } }, {}), { ...plain, serverName: 'temporal.example' });
 });
 
 // proves R-CONFIG-19
