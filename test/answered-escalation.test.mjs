@@ -623,6 +623,27 @@ test('an answered card in the owner\'s column whose owner ruled a fault that mus
   assert.ok(instruction.includes('to make it sound: Make the widget blue.'), `the maker was given the reviewer's required action: ${instruction}`);
 });
 
+/** The reviewer's needs-revision marker at `world`'s head ruling the acceptance's coverage insufficient, ruled before the answer, and its coverage reason. */
+const UNCOVERED = { verdict: 'needs revision', items: ['unmet'], toSound: 'Document the manual fallback.', coverage: 'insufficient', coverageReason: 'The card also asks for a manual fallback.' };
+
+// proves R-LOOP-6
+test('an answered card in the owner\'s column whose owner ruled a fault that must not merge before the answer, beside a reviewer\'s revision ruling the coverage insufficient, has its acceptance returned to its author naming the coverage reason, and no maker at that pull', async (t) => {
+  const world = reviewWorld(t, { column: 'Owner', current: { verdict: 'needs revision', dispatch: dispatchId(3) }, owner: OWNER_CRITICAL, events: STARTED });
+  world.seed({ pullRequests: [{ number: 101, head: world.line, sha: world.head, base: 'main', diff: '', mergeBase: mainHead(world), comments: [
+    markerComment({ card: world.number, pull: 101, head: world.head, body: ADMITTED, dispatch: dispatchId(3), ...UNCOVERED }),
+    markerComment({ card: world.number, pull: 101, head: world.head, body: ADMITTED, role: 'owner', items: ['unmet'], ...OWNER_CRITICAL }),
+  ] }] });
+
+  const answer = await world.start();
+
+  assert.equal(world.makers().length, 0, `no maker at that pull: ${answer.text}`);
+  const [pull] = (await cardOf(world)).pulls;
+  const returns = pull.comments.map(({ body }) => body).filter((body) => /^Rigger returns card #10's acceptance to its author/.test(body));
+  assert.equal(returns.length, 1, `the acceptance was returned once: ${JSON.stringify(pull.comments.map(({ body }) => body.split('\n')[0]))}`);
+  assert.ok(returns[0].includes(`reviewer's reason: ${UNCOVERED.coverageReason}`), `the return names the reviewer's coverage reason: ${returns[0]}`);
+  assert.equal((await cardOf(world)).labels.includes(ESCALATED), false, 'nothing was escalated');
+});
+
 // proves R-ESCALATE-34
 test('an answered card in the owner\'s column whose agent judge ruled a fault that must not merge before the answer has its maker given that judge\'s verdict and required action', async (t) => {
   const world = reviewWorld(t, { column: 'Owner', current: { verdict: 'critical', dispatch: dispatchId(3) }, events: STARTED });
@@ -886,10 +907,7 @@ test('an answered card whose line of work moves or is gone after its maker\'s co
         const world = answeredWorld(t);
         const head = pushLine(world);
         if (start !== 'continues the line') world.seed({ pullRequests: [pullOf(world, 101, head, { closed: true })] });
-        const changed = onComposition(world, () => {
-          if (change === 'moves') pushLine(world, 'Pushed after the composition read.', head);
-          else gitIn(world.origin, 'update-ref', '-d', `refs/heads/${world.line}`);
-        });
+        const changed = lineChangedAtComposition(world, change, { head });
 
         const answer = await world.start();
 
@@ -932,12 +950,16 @@ test('an answered card whose line of work moves or is gone after its maker\'s co
 const attemptEvents = (world, number = world.number) => world.events()
   .filter(({ layer, card, event }) => layer === 'L2' && card === number && event.startsWith('attempt.'));
 
-/** Has `world`'s card's line of work move, or be deleted, as `change` names, once its maker's composition read is answered, answering whether it changed. */
-function lineChangedAtComposition(world, change) {
-  const head = pushLine(world);
+/**
+ * Has `world`'s card's line of work, pushed at `head`, a new commit on main's head by default, move
+ * or be deleted, as `change` names, once its maker's composition read is answered, and then runs
+ * `also`, answering whether it changed.
+ */
+function lineChangedAtComposition(world, change, { head = pushLine(world), also = () => {} } = {}) {
   return onComposition(world, () => {
     if (change === 'moves') pushLine(world, 'Pushed after the composition read.', head);
     else gitIn(world.origin, 'update-ref', '-d', `refs/heads/${world.line}`);
+    also();
   });
 }
 
@@ -976,15 +998,12 @@ test('a Ready card that reaches the board after an answered card\'s line of work
       const world = answeredWorld(t);
       const other = 11;
       world.seed({ issues: [issueOf(world.number, [ANSWERED]), issueOf(other, [])] });
-      const head = pushLine(world);
       // The second card reaches the board only once the line has changed, so only a pull after the stop can take it.
-      const changed = onComposition(world, () => {
-        if (change === 'moves') pushLine(world, 'Pushed after the composition read.', head);
-        else gitIn(world.origin, 'update-ref', '-d', `refs/heads/${world.line}`);
+      const changed = lineChangedAtComposition(world, change, { also: () => {
         const state = JSON.parse(readFileSync(world.statePath, 'utf8'));
         state.model.items.push(boardCard(other, 'Ready', { labels: ['type:change'] }));
         writeFileSync(world.statePath, JSON.stringify(state));
-      });
+      } });
 
       await world.start(optionalRun, { stopAtDrain: true });
 

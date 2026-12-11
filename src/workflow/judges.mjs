@@ -473,6 +473,9 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
     // answer: the owner's own such fault too, at its full verdict, where its marker names no provider (`D24` rule 2).
     const ruling = governing.has(OWNER) && !namesProvider(governing.get(OWNER)) ? stateOf(governing.get(OWNER)) : undefined;
     const owner = before(OWNER, ruling) ? [OWNER] : [];
+    // An agent ruling the acceptance's coverage insufficient returns it to its author first (`R-LOOP-6`).
+    const uncovered = agents.find((role, at) => states[at] === 'insufficient');
+    if ((older.length > 0 || owner.length > 0) && uncovered !== undefined) return returned(card, pull, comments, governing.get(uncovered).marker);
     if (older.length > 0 || owner.length > 0) return continued(pull, [...agents.filter((role, at) => states[at] === 'revision'), ...owner].map((role) => governing.get(role)), items);
     // The owner's own fault that must not merge is escalated by `ownerAnswer` whatever its agent judges rule (`R-ESCALATE-6`).
     if (!states.every((state) => state === 'sound') && ruling !== 'critical') return { action: 'move', to: 'review' };
