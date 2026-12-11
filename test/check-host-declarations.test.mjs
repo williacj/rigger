@@ -380,3 +380,142 @@ test('fast and nightly set the timer record on npm test and run the added-timer 
     }, `${name} runs the added-timer mode directly after npm test`);
   }
 });
+
+const { checkHostDeclarations } = await import('../.github/scripts/check-host-declarations.mjs');
+const { testRegistrationsIn } = await import('../scripts/build-test-matrix.mjs');
+
+test('host declaration policy checks the reason, the decision counterpart, and its tier', () => {
+  const hostFile = 'test/host.test.mjs';
+  const bounded = 'test/bounded.test.mjs';
+  const portable = "import { test } from 'node:test';\ntest('checks the decision', () => {});\n";
+  const declaration = (reason, file, title = 'checks the decision') =>
+    `// host-test: ${reason}; ${file ? JSON.stringify([[file, title]]) : 'no decision'}\n`;
+  const context = { eventName: 'pull_request', ref: 'refs/pull/7/merge', sha: HEAD, event: {} };
+  const cases = [
+    ['H1', '', 'no valid host declaration'],
+    ['H2', declaration('wiring', bounded), null],
+    ['H3', declaration('OS behaviour'), null],
+    ['H4', declaration('convenience'), 'no valid host declaration'],
+    ['H5', declaration('wiring and OS behaviour'), 'no valid host declaration'],
+    ['H6', declaration('wiring', bounded, 'missing decision'), 'names no bounded counterpart'],
+    ['H7', declaration('wiring', hostFile), 'names no bounded counterpart'],
+    ['H8', declaration('wiring', CONVERTING), 'names no bounded counterpart'],
+  ];
+  // This double supplies the committed source and suite-list answers. The scanner and policy
+  // still decide which registrations and declarations those answers describe.
+  for (const [row, marker, refusal] of cases) {
+    const source = portable + marker + "test('added registration', () => {});\n";
+    const facts = {
+      firstParent: () => BASE,
+      present: (sha) => sha === BASE || sha === HEAD,
+      mergeBase: () => BASE,
+      atBase: (sha) => new Map([[hostFile, testRegistrationsIn(sha === BASE ? portable : source, hostFile)]]),
+      readLists: () => ({ converting: [CONVERTING], awaiting: [] }),
+      show: (_sha, file) => file === hostFile ? source : file === bounded || file === CONVERTING ? portable : null,
+    };
+    const result = checkHostDeclarations(context, facts);
+    assert.equal(result.ok, refusal === null, row);
+    if (refusal === null) assert.deepEqual(result.errors, [], row);
+    else {
+      assert.equal(result.errors.length, 1, row);
+      for (const expected of [hostFile, 'added registration', refusal]) {
+        assert.ok(result.errors[0].includes(expected), `${row}: ${result.errors[0]}`);
+      }
+    }
+  }
+});
+
+test('host declaration comparison follows file, title, tier, and call identity', () => {
+  const host = 'test/host.test.mjs';
+  const other = 'test/other.test.mjs';
+  const imports = "import { test, describe, it, before } from 'node:test';\n";
+  const plain = "test('existing', () => {});\n";
+  const unreadable = "test('one ' + 'title', () => {});\n";
+  const declared = "// host-test: wiring; no decision\n" + plain;
+  const scan = (entries) => new Map(entries.map(([file, source]) =>
+    [file, testRegistrationsIn(imports + source, file)]));
+  const context = { eventName: 'pull_request', ref: 'refs/pull/7/merge', sha: HEAD, event: {} };
+  const cases = [
+    ['H9', [[host, plain]], [[host, plain.replace('existing', 'renamed')]], ['renamed']],
+    ['H10', [[host, plain]], [[other, plain]], [other, 'existing']],
+    ['H11', [], [[host, plain]], ['existing']],
+    ['H13 removed file', [[host, plain]], [], []],
+    ['H13 deleted call', [[host, plain]], [[host, '']], []],
+    ['H14', [[host, plain]], [[host, "test('existing', async (t) => { await t.test('nested', () => {}); });"]], []],
+    ['H15', [[host, plain]], [[host, plain]], []],
+    ['H16 retained', [[host, unreadable]], [[host, '\n' + unreadable]], []],
+    ['H16 added', [[host, unreadable]], [[host, unreadable + unreadable]], ['readable title']],
+    ['H19', [], [[host, "describe('top suite', () => it('nested', () => {}));"]], ['top suite']],
+    ['H20', [], [[host, "test.skip('deferred', () => {});"]], ['deferred']],
+    ['H21', [], [[host, "import { 'test' as check } from 'node:test';\ncheck('aliased', () => {});"]], ['aliased']],
+    ['H22', [], [[host, "before('named setup', () => {});"]], []],
+    ['H23', [[host, declared]], [[host, plain + declared.replace('() => {}', '() => { return 1; }')]], ['existing']],
+  ];
+  for (const [row, previous, current, findings] of cases) {
+    const facts = {
+      firstParent: () => BASE,
+      present: (sha) => sha === BASE || sha === HEAD,
+      mergeBase: () => BASE,
+      atBase: (sha) => scan(sha === BASE ? previous : current),
+      readLists: () => assert.fail('no counterpart should be inspected'),
+    };
+    const result = checkHostDeclarations(context, facts);
+    assert.equal(result.ok, findings.length === 0, row);
+    assert.equal(result.errors.length, findings.length === 0 ? 0 : 1, row);
+    for (const expected of findings) assert.ok(result.errors[0].includes(expected), `${row}: ${result.errors[0]}`);
+  }
+});
+
+test('host declaration comparison uses the suite event base and reads its merge base', () => {
+  for (const [name, eventName, ref, event, resolved] of EVENTS) {
+    const merges = [];
+    const read = [];
+    const context = { eventName, ref, sha: HEAD, event: { repository: { default_branch: 'main' }, ...event } };
+    const facts = {
+      present: () => true,
+      firstParent: () => PARENT,
+      mergeBase(head, base) {
+        merges.push([head, base]);
+        return base === 'refs/remotes/origin/main' ? ANCESTOR : MERGED;
+      },
+      atBase(sha) {
+        read.push(sha);
+        return new Map();
+      },
+    };
+    assert.deepEqual(checkHostDeclarations(context, facts), { ok: true, errors: [] }, name);
+    const expected = eventName === 'push' && ref.endsWith('/topic') && event.before === '0'.repeat(40)
+      ? [[HEAD, 'refs/remotes/origin/main'], [HEAD, resolved]]
+      : [[HEAD, resolved]];
+    assert.deepEqual(merges, expected, name);
+    assert.deepEqual(read, [MERGED, HEAD], name);
+  }
+});
+
+test('H18 declaration checking refuses an absent event base before reading snapshots', () => {
+  const context = {
+    eventName: 'merge_group', ref: 'refs/heads/gh-readonly-queue/main/batch', sha: HEAD,
+    event: { merge_group: { base_sha: BEFORE } },
+  };
+  const facts = {
+    present: (sha) => sha === HEAD,
+    mergeBase: () => assert.fail('the absent commit cannot be compared'),
+    atBase: () => assert.fail('no snapshots can be read'),
+  };
+  assert.deepEqual(checkHostDeclarations(context, facts), {
+    ok: false, errors: [`base ${BEFORE} is not present in the clone`],
+  });
+});
+
+test('host declaration policy accepts a marker above an awaited registration', () => {
+  const path = 'test/host.test.mjs';
+  const source = "import { test } from 'node:test';\n// host-test: wiring; no decision\nawait test('ready', () => {});";
+  const context = { eventName: 'pull_request', ref: 'refs/pull/7/merge', sha: HEAD, event: {} };
+  const facts = {
+    present: () => true,
+    firstParent: () => BASE,
+    mergeBase: () => BASE,
+    atBase: (sha) => sha === BASE ? new Map() : new Map([[path, testRegistrationsIn(source, path)]]),
+  };
+  assert.deepEqual(checkHostDeclarations(context, facts), { ok: true, errors: [] });
+});
