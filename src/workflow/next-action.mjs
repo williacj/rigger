@@ -170,7 +170,8 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
  */
 function handRefusal(card, answer, settled) {
   const ready = (settled ? 'review' : card.forge?.stage) ?? 'ready';
-  if (answer.action === 'ignore' || (ready !== 'ready' && !makerAction(answer))) return answer;
+  // An ignore, or the escalated status a fixed label carries, governs before any hand label (`R-SCHED-44`).
+  if (answer.action === 'ignore' || answer.escalated || (ready !== 'ready' && !makerAction(answer))) return answer;
   const names = card.hand.map((label) => `\`${label}\``).join(', ');
   return { action: 'refuse', card: card.number, reason: card.hand.length === 1 ? `it carries the hand label ${names}, which marks work a person does` : `it carries the hand labels ${names}, which mark work a person does` };
 }

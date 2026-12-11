@@ -182,7 +182,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
   if (typeof kill !== 'function') throw new Error(`L3 was handed no kill of recorded process groups, so it cannot start: kill is ${typeof kill}`);
   if (typeof facts !== 'function') throw new Error(`L3 was handed no facts call of L2's, so it cannot ask L2 about a card before claiming it: the facts call is ${typeof facts}`);
   const concurrency = config.concurrency ?? DEFAULT_CONCURRENCY;
-  const claims = new Set();
+  // Each card claimed, holding as `latest` the item each later read of the board found for one still claimed.
+  const claims = Object.assign(new Set(), { latest: new Map() });
   const slots = new Set();
   const generations = new Map();
   let order = 0;
@@ -215,6 +216,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
   const claim = async (limit, setAsides, read, failures, notices, memory) => {
     const columns = await board.readColumns();
     const { items, declared } = await board.readPriority();
+    // The item each read finds for a card already claimed, which L2 answers its next attempt from.
+    for (const item of items) if (claims.has(item.number)) claims.latest.set(item.number, item);
     /** A board item neither claimed nor skipped by this run's memory of the cards it set aside. */
     const available = (item) => !claims.has(item.number) && !setAsides?.skips(item, read);
     const offered = items.filter(available);
@@ -934,6 +937,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       if (answer.action === 'stop') throw ended(answer, false);
       return false;
     };
+    /** L2's refusal of attempt `number`, answered from the item a later read of the board found, where it refuses. */
+    const refusedAfter = (number) => {
+      const read = claims.latest.get(card.number);
+      if (read === undefined) return undefined;
+      const answer = answerFrom(decide, answering(read), [], { attempt: number, continuing });
+      return answer.action === 'refuse' ? answer : undefined;
+    };
     let answer = next;
     for (let number = 1; ; number += 1) {
       const { path, branch, scratch, repository, answer: unmade } = await made(card, number, continuing, failures[0]);
@@ -947,6 +957,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           answer = askAttempt([...outcomes], { attempt: number });
         }
       }
+      // A read of the board since the claim has L2 answer the card's next attempt from what it
+      // found, so a hand label that read found refuses that attempt (`R-SCHED-48`, `R-SCHED-49`).
+      if (answer.action === 'again' && refusedAfter(number + 1) !== undefined) return { card: card.number, ...refusedAfter(number + 1) };
       if (await advance(answer, number)) continue;
       if (answer.action === 'escalate') return escalated(answer);
       if (answer.action !== 'dispatch') {
@@ -1058,6 +1071,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       if (settled.status === 'rejected') placed(settled.reason?.column);
       if (settled.status === 'fulfilled' && !terminal) {
         answer = askAttempt([], { attempt: number, maker: outcome });
+        if (answer.action === 'again' && refusedAfter(number + 1) !== undefined) return { card: card.number, ...refusedAfter(number + 1) };
         if (await advance(answer, number)) continue;
         if (answer.action === 'escalate') return escalated(answer);
       }
@@ -1343,6 +1357,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     failure = released(release, claim, failure);
     holds.delete(card.number);
     asking.delete(card.number);
+    claims.latest.delete(card.number);
     if (claimed) await freed();
     return { reached, failure };
   };
