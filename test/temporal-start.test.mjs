@@ -34,10 +34,12 @@ function consumerWith(temporal, files = {}) {
 /**
  * Starts `verb` in-process from `cwd`, with `variables` as the account's environment for the key
  * variable, and a forge that records every call and refuses it. A call recorded is a start that
- * went on to read the board, which every claim needs first.
+ * went on to read the board, which every claim needs first. `written` holds what the verb wrote to
+ * its output, the channel that is standard output outside a test, beside the text it answers.
  */
 async function started(verb, cwd, variables = {}) {
   const forgeCalls = [];
+  const written = [];
   const send = async (...call) => {
     forgeCalls.push(call);
     throw new Error('the test refuses every forge call');
@@ -55,8 +57,8 @@ async function started(verb, cwd, variables = {}) {
       if (command === 'git') return spawnSync(command, args, { encoding: 'utf8', env: gitEnvironment() });
       throw new Error(`${verb} ran \`${command}\` before refusing`);
     };
-    const answer = await VERBS[verb]({ target: cwd, ask, send, write: () => {} });
-    return { ...answer, forgeCalls };
+    const answer = await VERBS[verb]({ target: cwd, ask, send, write: (text) => { written.push(String(text)); } });
+    return { ...answer, forgeCalls, written: written.join('\n') };
   } finally {
     for (const name of Object.keys(variables)) {
       if (Object.hasOwn(saved, name)) process.env[name] = saved[name];
@@ -105,7 +107,7 @@ test('rigger run and rigger once each refuse a start in every cell of Table R, e
 });
 
 // proves R-CONFIG-24
-test('a refused start shows neither the readable certFile\'s body nor the API key, in its output or its event record', async () => {
+test('a refused start shows neither the readable certFile\'s body nor the API key, in the text it answers, what it writes to its output, or its event record', async () => {
   const certificate = '-----BEGIN CERTIFICATE-----\nMIIB-certificate-body-0x5eed\n-----END CERTIFICATE-----\n';
   const key = 'api-key-value-0xfeed';
   for (const verb of Object.keys(VERBS)) {
@@ -118,7 +120,7 @@ test('a refused start shows neither the readable certFile\'s body nor the API ke
     // wrote one. A refused start that wrote none shows neither there either.
     const state = join(consumer, '.rigger');
     const record = existsSync(state) ? readdirSync(state, { recursive: true }).map((name) => join(state, name)).filter((path) => statSync(path).isFile()).map((path) => readFileSync(path, 'utf8')).join('\n') : '';
-    for (const shown of [answer.text, record]) {
+    for (const shown of [answer.text, answer.written, record]) {
       assert.ok(!shown.includes('certificate-body-0x5eed'), `the certFile's body is shown: ${shown}`);
       assert.ok(!shown.includes(key), `the API key is shown: ${shown}`);
     }

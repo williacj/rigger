@@ -2034,6 +2034,10 @@ function packagedModules(root = PACKAGE_ROOT) {
   return [...new Set([...sources, ...scripts])].sort();
 }
 
+/** A module specifier fixed in the source: a string, or a template with no substitution, by its cooked value. */
+const fixedSpecifier = (node) => (node?.type === 'Literal' && typeof node.value === 'string' ? node.value
+  : node?.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : undefined);
+
 /**
  * Each naming of a Temporal SDK package in `files` that the adapter's review does not admit, as
  * `file:line N1 refuses specifier`. Unlike the entry-point closure, it reads every file it is
@@ -2045,7 +2049,7 @@ function temporalReport(read, files) {
     const source = read(file);
     for (const { node } of nodes(parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true }))) {
       if (!['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type)) continue;
-      const specifier = node.source?.type === 'Literal' ? node.source.value : undefined;
+      const specifier = fixedSpecifier(node.source);
       if (typeof specifier !== 'string' || !specifier.startsWith('@temporalio/')) continue;
       if (!temporalImport(file, node, specifier, source)) violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
     }
@@ -2093,7 +2097,8 @@ test('the Temporal SDK\'s client and NativeConnection are refused in any product
     writeFileSync(join(copy, file), readFileSync(join(PACKAGE_ROOT, file)));
   }
   const unreached = 'src/substrate/unreached.mjs';
-  for (const text of ["import { Connection } from '@temporalio/client';", "import { NativeConnection } from '@temporalio/worker';"]) {
+  // A fixed specifier is refused in either spelling, a string or a template with no substitution.
+  for (const text of ["import { Connection } from '@temporalio/client';", "import { NativeConnection } from '@temporalio/worker';", "import('@temporalio/client');", 'import(`@temporalio/client`);']) {
     writeFileSync(join(copy, unreached), `${text}\n`);
     const files = packagedModules(copy);
     assert.ok(files.includes(unreached), `the inventory misses ${unreached}: ${files.join(', ')}`);
