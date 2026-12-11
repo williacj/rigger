@@ -91,31 +91,36 @@ where Node 26.13.0 here reports `ERR_SSL_TLS_ALERT_BAD_CERTIFICATE`. The host te
 alert by its name after `_ALERT_`, so either spelling of the same alert passes and a different
 alert still fails.
 
-**The host run, quoted.** `npm run test:host` through `suite-slot.sh`, on macOS with Node 26.13.0,
-2026-12-11, at commit `d748ac5f`, exit 0. This entry's own commit changes only this file, so
-`src/`, `test/` and `package.json` are those the run tested. `pgrep -f 'temporal server start-dev'`
-found one process after the run that it had not found before. It is not this run's: its arguments
-(`--port 7670 --ui-port 8670`) are not the helper's, which names `--ip 127.0.0.1` and a port the
-operating system chose, and the run's ledger recorded no server but its own. The first line and the last two are the
-run's own global setup and teardown recording its one dev server and the two files that read it:
+**The host run, quoted.** `npm run test:host -- test/temporal-connection-host.test.mjs
+test/temporal-dev-server-host.test.mjs`, the host tier limited to this card's two host test files,
+through `suite-slot.sh`, on macOS with Node 26.13.0, 2026-12-11, at commit `0e1951e5`, exit 0. This
+entry's own commit changes only this file, so `src/`, `test/` and `package.json` are those the run
+tested. `pgrep -f 'temporal server start-dev'` gave the same processes before the run and after it.
+The first line and the last two are the run's own global setup and teardown recording its one dev
+server and the two files that read it:
 
 ```
-temporal dev server: started at 127.0.0.1:58116, process group 15185; ready, the default Namespace describes
-ℹ tests 3042
-ℹ pass 2940
+temporal dev server: started at 127.0.0.1:59858, process group 45602; ready, the default Namespace describes
+ℹ tests 14
+ℹ pass 14
 ℹ fail 0
 ℹ cancelled 0
-ℹ skipped 102
-temporal dev server: stopped at 127.0.0.1:58116; no process left in group 15185, and nothing listens there
-temporal dev server: 2 test files read the run's 127.0.0.1:58116: temporal-connection-host.test.mjs, temporal-dev-server-host.test.mjs
+ℹ skipped 0
+temporal dev server: stopped at 127.0.0.1:59858; no process left in group 45602, and nothing listens there
+temporal dev server: 2 test files read the run's 127.0.0.1:59858: temporal-connection-host.test.mjs, temporal-dev-server-host.test.mjs
 ```
 
-**The deterministic run, quoted.** `npm test` through `suite-slot.sh`, at commit `d748ac5f`, on the
+Two whole-tier host runs at `0e1951e5` on the same host each failed tests outside this card's files,
+a different set each time: six in `test/provider-claude-live.test.mjs` and
+`test/provider-codex-host.test.mjs`, which passed when run alone, then three in
+`test/restart-kill.test.mjs`. This card's 14 host tests passed in both.
+
+**The deterministic run, quoted.** `npm test` through `suite-slot.sh`, at commit `0e1951e5`, on the
 same host, exit 0. `test/loop.test.mjs` passed within it:
 
 ```
-ℹ tests 6594
-ℹ pass 6592
+ℹ tests 6711
+ℹ pass 6709
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
