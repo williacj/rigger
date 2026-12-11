@@ -24,8 +24,8 @@ One paragraph, line 1299, between the section's opening paragraph and its table:
 
 > In these rows, a process's parent is the process that started it, as the `R-STATE-29` row
 > defines the word. A process that has exited is not descended from the dispatch at a read taken
-> after it exits. A process it started stays the dispatch's after it exits, as the `R-STATE-29` row
-> has it.
+> after it exits. A process that has descended stays the dispatch's after its parent exits, as the
+> `R-STATE-29` row has it.
 
 The text sits in the section, not in the `R-STATE-29` row at line 1274. A sentence in the row would
 sit beside "Once it has descended, it stays the dispatch's after its parent exits", where it could be
@@ -100,14 +100,27 @@ The added text says:
 
 > A process that has exited is not descended from the dispatch at a read taken after it exits.
 
-The two speak of different processes. The row's sentence speaks of a living process whose parent
-has exited: in the history, W after S exits. W stays the dispatch's, so the section's rows still
-cover W, and Rigger's obligation to end W stands. The added sentence speaks of a process after that
-process itself has exited: in the history, S at reads 1 and 2. It says nothing about W's descent.
+The two speak of different processes. The row's sentence speaks of a living process that had
+descended before its parent exited: in the history, W after S exits. W stays the dispatch's, so W is
+a process the section's rows are about. The added sentence speaks of a process after that process
+itself has exited: in the history, S at reads 1 and 2. It says nothing about W's descent.
 
 The escape row's condition tests the parent's state at a read, not the subject's descent. So the
 added sentence settles the condition without touching what the row keeps. The paragraph's third
-sentence states that a process the exited one started stays the dispatch's, as the row has it.
+sentence keeps the row's condition, "once it has descended", and names whose exit it survives: the
+parent's. It does not let W's own exit read differently from the row.
+
+W staying the dispatch's does not by itself oblige Rigger to end W. The row's obligation carries its
+own exception:
+
+> Whenever `R-STATE-17`, `R-STATE-28` or `R-STATE-10` obliges Rigger to end a dispatch's processes,
+> Rigger also ends every process descended from that dispatch, except as
+> `### R-STATE-29 — A dispatch's descendants` allows.
+
+The escape row, line 1309, is that exception. It marks W "out: a known escape". So W is the
+dispatch's descendant, and the section, not descent alone, says Rigger need not end it. Any duty to
+end W that another row gives on its own terms, such as `R-STATE-17` for the dispatch's process group
+or directories, holds or fails by that row's conditions and not by this section.
 
 ## Whether `R-STATE-29` keeps its id
 
@@ -132,6 +145,12 @@ says of the double fork.
 No row's Scope cell moves in or out of scope, and no row is added, split or merged. The preamble
 says that editing a table to move a cell in or out of scope changes what must be true; this edit
 moves none.
+
+The id test reads the obligation the same way the agreement section does. Before and after this
+edit, W descends from the dispatch, and the row's exception sends W to the section. The section marks
+the immediate double fork out, as it did before. Settling which parent the section's rows test
+changes no obligation Rigger carries for W or for any other process: it settles which row the
+double fork meets, and that row is the one the text already named.
 
 The 1696 journal on PR #1708 found that no text in the section settled either question. This entry
 does not contradict that finding: the section's text was silent, while the document as a whole
