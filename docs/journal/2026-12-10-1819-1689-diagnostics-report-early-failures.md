@@ -29,7 +29,8 @@ Two facts shaped the paths:
 - L3 hands a failed workspace to L2 and does not reject the run. A workspace failure therefore
   never reaches `drive`'s rejection, and `world()` now records each failure of a supplied
   workspace in `workspaceFailures`. A `null` workspace is not a supplied one: the world still
-  makes its own, which the held-maker test now checks.
+  makes its own, which the held-maker test now checks. It runs that world under `node:test`'s
+  timer mock, because a real dispatch arms timers and the card's lines may arm none.
 - The first run in H4's own fixture fails early, before any step, so `stoppedRun` cannot end
   its wait on any first-run failure without breaking the boundary H4 asserts. The diagnostic
   tells its own failure from a setup failure by the reasons it carries.

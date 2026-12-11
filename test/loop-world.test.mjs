@@ -3,6 +3,7 @@
 // wrong dispatch show before a test reads, and its stand-ins end with the test that started them.
 
 import { test } from 'node:test';
+import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -203,13 +204,19 @@ test('the world\'s held maker is a stand-in process run through L1: every card t
   assert.deepEqual(built.agent.runs().map((run) => run.card).sort(), [1, 2, 3]);
   assert.deepEqual(built.agent.runs().map((run) => run.role), ['engineer', 'engineer', 'engineer']);
   // A world handed a null workspace makes its maker's workspace itself, as one handed none does.
-  const defaulted = world({ cards: [1], concurrency: 1, workspace: null, makerHold: false });
-  const pull = defaulted.loop.pull();
-  const ended = settledOf(pull);
-  await positive(() => defaulted.workspaceFailures.length > 0 || defaulted.dispatches.started.length > 0 || ended());
-  assert.deepEqual(defaulted.workspaceFailures.map((failure) => failure.message), [], 'a null workspace selects the world\'s own');
-  await pull;
-  assert.deepEqual(defaulted.dispatches.started, [1]);
+  // The timers its dispatch arms are the mock's, so these lines arm none.
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  try {
+    const defaulted = world({ cards: [1], concurrency: 1, workspace: null, makerHold: false });
+    const pull = defaulted.loop.pull();
+    const ended = settledOf(pull);
+    await positive(() => defaulted.workspaceFailures.length > 0 || defaulted.dispatches.started.length > 0 || ended());
+    assert.deepEqual(defaulted.workspaceFailures.map((failure) => failure.message), [], 'a null workspace selects the world\'s own');
+    await pull;
+    assert.deepEqual(defaulted.dispatches.started, [1]);
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test('given an answer that is an Error, that card\'s maker dispatch rejects with NOT_STARTED, no stand-in runs for it, and the outcome L2 receives is rejected', SETTLES_WITHIN, async () => {
