@@ -176,7 +176,12 @@ function addedRegistrations(before, after) {
     takeCount(titles, test.title);
     return false;
   });
-  return unpaired.filter(({ title }) => title === null || !takeCount(titles, title));
+  // Match a declared occurrence before an undeclared same-title occurrence when neither
+  // has a stronger retained identity. Otherwise the insertion order can hide the new test.
+  const ambiguous = unpaired.filter((test) =>
+    test.declaration === null || !takeCount(titles, test.title));
+  return ambiguous.filter(({ title, declaration }) =>
+    title === null || declaration !== null || !takeCount(titles, title));
 }
 
 /** The declaration mode uses the same event comparison as the added-timer mode. */

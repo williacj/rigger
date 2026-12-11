@@ -704,7 +704,10 @@ function registrationsIn(source, tokens, comments, { registrations, taken }) {
   for (let index = 0; index < tokens.length; index++) {
     const [name, accessor, member] = tokens.slice(index, index + 3);
     if (name.depth !== 0 || name.kind !== 'word' || !registrations.has(name.value) || taken.has(name.value)) continue;
-    if (tokens[index - 1]?.value === '.') continue;
+    const previous = tokens[index - 1];
+    if (previous?.value === '.') continue;
+    const at = previous?.kind === 'word' && previous.value === 'await' ? index - 1 : index;
+    const start = tokens[at];
     const modified = accessor?.value === '.' && member?.kind === 'word'
       && ['skip', 'only', 'todo'].includes(member.value);
     const openerIndex = index + (modified ? 3 : 1);
@@ -712,15 +715,15 @@ function registrationsIn(source, tokens, comments, { registrations, taken }) {
     if (opener?.value !== '(') continue;
     const registered = title?.kind === 'string' && [',', ')'].includes(after?.value)
       ? decoded(title.value) : null;
-    for (let at = openerIndex + 1; at < tokens.length; at++) {
-      const token = tokens[at];
+    for (let end = openerIndex + 1; end < tokens.length; end++) {
+      const token = tokens[end];
       if (token.depth !== opener.depth) continue;
       if (token.kind === 'punct' && token.value === ')') {
-        const comment = adjacent.get(index);
-        const marker = registered !== null && comment?.line === name.line - 1
+        const comment = adjacent.get(at);
+        const marker = registered !== null && comment?.line === start.line - 1
           ? hostDeclarationText(comment.text) : null;
         const declaration = marker === null ? null : hostDeclaration(marker.trimEnd());
-        tests.push({ title: registered, call: source.slice(name.start, token.end), declaration, line: name.line, at: index });
+        tests.push({ title: registered, call: source.slice(start.start, token.end), declaration, line: start.line, at });
       }
       break;
     }

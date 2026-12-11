@@ -506,3 +506,16 @@ test('H18 declaration checking refuses an absent event base before reading snaps
     ok: false, errors: [`base ${BEFORE} is not present in the clone`],
   });
 });
+
+test('host declaration policy accepts a marker above an awaited registration', () => {
+  const path = 'test/host.test.mjs';
+  const source = "import { test } from 'node:test';\n// host-test: wiring; no decision\nawait test('ready', () => {});";
+  const context = { eventName: 'pull_request', ref: 'refs/pull/7/merge', sha: HEAD, event: {} };
+  const facts = {
+    present: () => true,
+    firstParent: () => BASE,
+    mergeBase: () => BASE,
+    atBase: (sha) => sha === BASE ? new Map() : new Map([[path, testRegistrationsIn(source, path)]]),
+  };
+  assert.deepEqual(checkHostDeclarations(context, facts), { ok: true, errors: [] });
+});

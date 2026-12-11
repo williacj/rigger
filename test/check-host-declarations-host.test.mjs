@@ -629,3 +629,39 @@ test('H17 and H24 a pull merge compares host changes against its actual first pa
   const checked = runDeclarationCommand(f, head);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
 });
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration comparison follows file, title, tier, and call identity"]]
+test('H23 the new duplicate is refused when the prior test gains a declaration and changes its body', (t) => {
+  const before = "test('one title', () => {});\n";
+  const added = "test('one title', () => { return 1; });\n";
+  const edited = "// host-test: wiring; no decision\ntest('one title', () => { return 2; });\n";
+  const checked = runHostDeclarationFixture(t, added + edited, {}, before);
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  assert.match(checked.stderr, /test\/host-stub\.test\.mjs: added host test "one title"/);
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration policy accepts a marker above an awaited registration"]]
+test('a declaration immediately above a top-level awaited registration satisfies the host command', (t) => {
+  const checked = runHostDeclarationFixture(t,
+    "// host-test: wiring; no decision\nawait test('awaited test', () => {});\n");
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration comparison follows file, title, tier, and call identity"]]
+test('H11 a committed suite-list addition checks the existing registrations in that file', (t) => {
+  const f = suiteFixture(t);
+  const file = 'test/portable.mjs';
+  const source = header + "test('already deterministic', () => {});\n";
+  const base = commit(f.root, { [file]: source });
+  const suite = readFileSync(join(f.root, 'test/suite.sh'), 'utf8');
+  const head = commit(f.root, {
+    'test/suite.sh': suite.replace("host_tests='\n", `host_tests='\n${file}\n`),
+  });
+  assert.equal(gitIn(f.root, 'show', `${base}:${file}`), source);
+  assert.equal(gitIn(f.root, 'show', `${head}:${file}`), source);
+  assert.equal(gitIn(f.root, 'diff', '--name-only', base, head).trim(), 'test/suite.sh');
+
+  const checked = runDeclarationCommand(f, head);
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  assert.match(checked.stderr, /test\/portable\.mjs: added host test "already deterministic"/);
+});
