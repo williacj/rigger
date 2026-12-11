@@ -1,8 +1,11 @@
-// ABOUTME: L2's facts call: what the forge holds of each card's line of work, read before L3
-// claims, and the one read of a card's pull requests, and of the one open among them, L2's settle makes.
+// ABOUTME: L2's facts call: what the forge holds of each card's line of work, and the owner's
+// answers to its escalations, read before L3 claims, and the one read of a card's pull requests,
+// and of the one open among them, L2's settle makes.
 
 import { worktreeTopic } from '../config/validate.mjs';
 import { topicFor } from '../execution/workspace.mjs';
+import { answerFacts, readAnswers, timelineOf } from './escalation.mjs';
+import { LINE_HELD, escalationStatus, makerAction, nextAction } from './next-action.mjs';
 
 /**
  * What `read` answers, or a failure naming `cards`, the numbers it was reading for, and the read's
@@ -52,7 +55,10 @@ export async function pullRequestsFrom(number, line, reads, review = true) {
 /**
  * L2's facts call over the board `config` names, through `reads`, the forge adapter's repository
  * reads (`repositoryReads`). `decide` is
- * L2's next action for a card, as the verb built it.
+ * L2's next action for a card, as the verb built it. `answers`, where the verb hands it, is how
+ * L2 reads the owner's answers to each card's escalations: `reads`, the read side's reads it makes
+ * them through, `record`, which reads the event record, and `sink`, L5's, through which it records
+ * an answer it first reads, as `answerOf` says. A facts call handed none reads no answer.
  *
  * Handed the cards L3 read, it reads, for each card in the `ready`, `coding`, `review` or `owner` column,
  * what the forge holds of its line of work, the branch the topic rule names: whether the branch is
@@ -64,10 +70,12 @@ export async function pullRequestsFrom(number, line, reads, review = true) {
  *
  * It answers the `decide` L3 calls at the pull, synchronously: `decide` handed each card read with
  * its facts as `forge`, `{ stage, line, branch, open, merged, closed }` with `reviewed`'s beside them where
- * they were read, `stage` naming the column's key, and any other card as it was. L3 reads nothing of this answer but calls it (the architect's
+ * they were read, `stage` naming the column's key, and as `answered` what `answerOf` answered for it
+ * where it answered anything, and any other card as it was. Its `answering(card)` answers a card
+ * with that `answered` alone, which L3 hands L2's next action within an attempt and after a maker. L3 reads nothing of this answer but calls it (the architect's
  * ruling 1, Q4, and ruling 2, P2).
  */
-export function factsCall({ config, reads, decide }) {
+export function factsCall({ config, reads, decide, answers }) {
   const { columns } = config.board;
   const topic = worktreeTopic(config);
   const stages = new Map(['ready', 'coding', 'review', 'owner'].map((stage) => [columns[stage], stage]));
@@ -87,6 +95,84 @@ export function factsCall({ config, reads, decide }) {
       const facts = await pullRequestsFrom(card.number, line, reads, stage !== 'ready');
       held.set(card.number, { stage, branch: branches[line] === true, ...facts });
     }
-    return (card, ...rest) => decide(held.has(card.number) ? { ...card, forge: held.get(card.number) } : card, ...rest);
+    const answered = new Map();
+    for (const card of answers === undefined ? [] : offered) {
+      const reading = answerReading({ ...card, forge: held.get(card.number) }, config);
+      if (reading === undefined) continue;
+      const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers }, reading);
+      if (facts !== undefined) answered.set(card.number, facts);
+    }
+    /** `card` with what L2 read of the owner's answers to it beside it, where it read any. */
+    const answering = (card) => (answered.has(card.number) ? { ...card, answered: answered.get(card.number) } : card);
+    return Object.assign((card, ...rest) => decide(held.has(card.number) ? { ...answering(card), forge: held.get(card.number) } : card, ...rest), { answering });
   };
+}
+
+/** The sink a facts call records through where its caller hands none, which records nothing. */
+const UNRECORDED = { emitter: () => ({ emit: () => {} }) };
+
+/**
+ * Whether L2 reads the owner's answers for `card`, a card with its forge facts, and why: `judge`
+ * where its next action would be a dispatch of its judges, `other` where it would be a maker's
+ * dispatch, a refusal for what the forge holds of its line of work, which a Coding card's review
+ * answers as a refusal and any other card's as a loop-raised escalation, or a loop-raised
+ * escalation for spent rounds or a fault that must not merge; and nothing for any other action, or
+ * for a card carrying the escalation label
+ * (`ARCHITECTURE.md`, "An answered escalation"). The action is L2's own next action for the card
+ * with no answer read, which records nothing.
+ */
+function answerReading(card, config) {
+  if (escalationStatus(card) !== undefined) return undefined;
+  let next;
+  try {
+    next = nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, sink: UNRECORDED });
+  } catch {
+    return undefined;
+  }
+  const action = next.action === 'remove' ? next.following : next;
+  if (action.action === 'judge') return 'judge';
+  const refused = action.action === 'refuse' && String(action.reason).includes(LINE_HELD(card.forge.line));
+  return makerAction(action) || action.action === 'escalate' || refused ? 'other' : undefined;
+}
+
+/** The message of `outcome`, a read's failure as `Promise.allSettled` records it. */
+const why = (outcome) => outcome.reason?.message ?? String(outcome.reason);
+
+/**
+ * L2's read of the owner's answers to `card`'s escalations through `answers.reads`, the read
+ * side's, and what the event record `answers.record` reads holds of them, as `answerFacts` answers
+ * it; nothing for a card no answer has been read for. On the first read showing an answer, it
+ * records it as `readAnswers` says.
+ *
+ * Where the card's line of work binds a maker under `R-WORK-57`, and the forge holds neither an
+ * open nor a merged pull request from it, it reads the head the forge holds that line at
+ * (`R-WORK-66`): as `from`, which the maker continues from, where no pull request from it closed
+ * without merging holds that head, and otherwise as `replaces`, the earlier line the maker's work,
+ * started from the beginning, replaces, beside it as `head`, which L2 compares the line's head
+ * with where L3 composes the maker (`composed` in `transitions.mjs`). A head the forge no longer holds,
+ * though L2 read the branch, is a line deleted after Rigger read it, which waits for a later pull
+ * (`R-FAIL-8`).
+ *
+ * The timeline is read as `timelineOf` reads it: where it answers that the card never held the
+ * escalation label, nothing is answered. Where it rejects, and for a failed read of the line's
+ * head, it answers `{ failed }`, naming the card and each read that
+ * failed (`R-ESCALATE-33`), unless `reading` is `judge`: the judges are dispatched anyway.
+ */
+async function answerOf(card, { reads, record, sink }, reading) {
+  const waits = (why) => ({ failed: `the read of the owner's answer to card #${card.number}'s escalations failed, so no maker is dispatched for it until a later pull reads it: ${why}` });
+  let timeline;
+  try {
+    timeline = await timelineOf(reads, card.number);
+  } catch (failure) {
+    return reading === 'judge' ? undefined : waits(failure.message);
+  }
+  const escalations = timeline === null ? [] : readAnswers(timeline, card.number, record, sink);
+  if (escalations.length === 0) return undefined;
+  const facts = answerFacts(escalations, record(), card.number);
+  const { branch, line, open, merged, closed } = card.forge;
+  if (!facts.binds || !branch || open.length > 0 || merged.length > 0 || reading === 'judge') return facts;
+  const [head] = await Promise.allSettled([reads.readBranchHead(line)]);
+  if (head.status === 'rejected') return { failed: `the read of card #${card.number}'s line of work ${line} failed, so no maker is dispatched for it until a later pull reads it: ${why(head)}` };
+  if (head.value === null) return { failed: `card #${card.number}'s line of work ${line} was deleted after L2 read the branches, so no maker is dispatched for it until a later pull reads the forge again` };
+  return { ...facts, head: head.value, ...(closed.some((pull) => pull.head === head.value) ? { replaces: head.value } : { from: head.value }) };
 }

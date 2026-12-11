@@ -24,6 +24,9 @@ const routed = (answer) => answer.action === 'escalate'
 /** The escalation status of an already-read board item, without reading its workflow facts. */
 export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) ? { escalated: true } : undefined;
 
+/** Why L2 refuses a Ready or Coding card whose line of work `line` the forge holds: its work would start again from the beginning over what was pushed (`R-WORK-55`). */
+export const LINE_HELD = (line) => `the forge holds its line of work, ${line}, so its work would not start from the beginning`;
+
 /** The maker action selected by L2, before L3 allocates any dispatch id. */
 export const actionIdentity = (answer) => JSON.stringify(answer);
 
@@ -104,10 +107,16 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
   const escalation = escalationStatus(card);
   if (escalation !== undefined && !(card.forge?.merged?.length > 0)) return { action: 'ignore', ...escalation };
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
+  // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`).
+  if (card.answered?.failed !== undefined) return { action: 'refuse', card: card.number, reason: card.answered.failed };
   const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
     && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
   /** Carries the ordinary answer through an eligible closed-card removal, preserving its origin. */
-  const removing = (ordinary, forgeRefusal = false) => {
+  const removing = (given, forgeRefusal = false) => {
+    // An answered card's dispatch names the answers it carries, so a new answer makes a new action
+    // (`R-WORK-60`), and the head its maker continues from where L2's facts call read one (`R-WORK-66`).
+    const ordinary = given.action === 'dispatch' && card.answered?.escalations !== undefined
+      ? { ...given, answered: card.answered.escalations.map(({ ordinal }) => ordinal), ...(card.answered.head === undefined ? {} : { head: card.answered.head }), ...(card.answered.from === undefined ? {} : { from: card.answered.from }) } : given;
     const facts = card.forge;
     const following = forgeRefusal && escalation === undefined
       ? routed({ action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: ordinary.reason, line: facts.line })
@@ -180,6 +189,11 @@ const numbered = (pulls) => pulls.map((pull) => `#${pull.number}`).join(', ');
 function fromTheForge(card) {
   const { stage, line, branch, open, merged } = card.forge;
   const refuse = (reason) => ({ action: 'refuse', card: card.number, reason });
+  // An answered card no maker has exited for since the answer is started again, or refused naming
+  // each open pull request where it has more than one (`R-WORK-57`).
+  if (card.answered?.binds && merged.length === 0 && open.length !== 1) {
+    return open.length === 0 ? undefined : refuse(`the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
+  }
   if (merged.length > 0 && ['review', 'owner'].includes(stage)) return { action: 'move', to: 'done' };
   if (merged.length > 0) return refuse(`the forge holds pull request ${numbered(merged)}, merged from its line of work ${line}`);
   if (['review', 'owner'].includes(stage) || (stage === 'coding' && open.length === 1)) {
@@ -187,7 +201,7 @@ function fromTheForge(card) {
     if (open.length > 1) return refuse(`the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
   }
   if (stage === 'owner') return refuse(branch ? `the forge holds its line of work ${line} with no pull request from it` : `the forge holds no pull request from its line of work ${line}, open or merged`);
-  if (branch || open.length > 0) return refuse(`the forge holds its line of work, ${line}, so its work would not start from the beginning`);
+  if (branch || open.length > 0) return refuse(LINE_HELD(line));
   return undefined;
 }
 
@@ -408,7 +422,8 @@ export function panelOf(card, kind, roles = {}) {
  * instruction is Rigger's contract with every maker, so no role prompt spends words on it (the M4
  * decomposition's §2.5, on #467). It says Rigger dispatched
  * the session, which a role prompt can condition on. A maker that cannot meet an item receives
- * the escalation note instruction.
+ * the escalation note instruction. L2 gives the owner's answers where L3 composes the maker's
+ * dispatch (`composed` in `transitions.mjs`, `R-ESCALATE-31`).
  *
  * Handed `continuing`, L2's continuing-attempt answer, the instruction names the open pull request
  * and the head L2 read, and asks for commits pushed to the line of work rather than a pull request
@@ -427,6 +442,7 @@ function makerAnswer(card, name, role, tier, line, continuing) {
         `Once your work meets every acceptance item and answers every ruling below, push your commits to \`${line}\`, so they reach pull request #${continuing.pull}. Open no other pull request.`,
       ]),
     `Never switch this workspace off \`${line}\`, never detach \`HEAD\`, and never add a worktree inside this workspace.`,
+    ...starting(card, line, continuing),
     escalationInstruction(card),
     '',
     '',
@@ -436,6 +452,21 @@ function makerAnswer(card, name, role, tier, line, continuing) {
     ...(continuing === undefined ? [] : [...rulings(continuing), '']),
   ].join('\n');
   return { role: name, agent, provider, tier, timeout: roleTimeout(role), instruction, evidence, digest: evidenceDigest(evidence) };
+}
+
+/**
+ * The lines of an answered card's maker's instruction saying where its work starts (`R-WORK-66`):
+ * from the line of work as the forge holds it, at the head L2 read, where the answer names one; or
+ * from the beginning over a line the forge still holds, which its pushed line replaces, the push
+ * leased on the head the forge holds. A continuing attempt, or a card the forge holds no line for,
+ * needs neither.
+ */
+function starting(card, line, continuing) {
+  if (continuing !== undefined || card.answered === undefined) return [];
+  if (card.answered.from !== undefined) return [`This workspace holds \`${line}\` as the forge holds it, at \`${card.answered.from}\`: continue the card's work from it.`];
+  const earlier = card.answered.replaces;
+  if (earlier === undefined) return [];
+  return [`This attempt starts the card's work again from the beginning. The forge still holds an earlier \`${line}\`, at \`${earlier}\`, which your line of work replaces: push it with exactly \`git push --force-with-lease=${line}:${earlier} origin ${line}\`.`];
 }
 
 /**

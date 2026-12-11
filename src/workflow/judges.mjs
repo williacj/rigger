@@ -12,8 +12,10 @@ import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { GATE_CONTEXT, gateAnswer } from './gate.mjs';
 import { acceptanceDigest, evidenceDigest, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
 import { failed, kindOf, panelOf, selectedSteps, stepAnswer, tierOf } from './next-action.mjs';
+import { LINE_HELD } from './next-action.mjs';
 import { failedAttempt, recordingHalt } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
+import { ruledAfterAnswer, ruledAfterExit } from './escalation.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 
 /** L2 fills the minted id before preparing the prompt the provider's adapter will receive. */
@@ -450,13 +452,22 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const read = card.forge.stage === 'owner' ? [...agents, OWNER] : agents;
   for (const role of read.filter((each) => governing.has(each))) markerRead(options.sink, card, pull, round, role, governing.get(role));
   const states = agents.map((role) => stateOf(governing.get(role), required.get(role)));
-  if (card.forge.stage === 'coding') return codingAnswer(card, pull, states, agents.map((role) => governing.get(role)), items);
+  // A fault that must not merge ruled before the owner's answer is answered as needing revision (`R-ESCALATE-34`).
+  const before = (role, state) => card.answered !== undefined && state === 'critical' && !ruledAfterAnswer(card.answered, governing.get(role).marker.dispatch);
+  const older = agents.filter((role, at) => before(role, states[at]));
+  agents.forEach((role, at) => { if (older.includes(role)) states[at] = 'revision'; });
+  // An answered card's fault that must not merge ruled after the answer escalates in every column (`R-ESCALATE-6`).
+  if (card.forge.stage === 'coding' && !(card.answered !== undefined && states.includes('critical'))) return codingAnswer(card, pull, states, agents.map((role) => governing.get(role)), items);
   if (states.includes('critical')) return {
     action: 'escalate', category: 'critical', raiser: 'loop', pull: pull.number, head: pull.head,
     reason: agents.filter((role, at) => states[at] === 'critical')
       .map((role) => markerReason(governing.get(role).marker, items)).join('\n'),
   };
   if (card.forge.stage === 'owner') {
+    // In the owner's column, such a fault continues the card, its maker given each ruling it must
+    // answer: the owner's own such fault too, at its full verdict.
+    const owner = governing.has(OWNER) && before(OWNER, stateOf(governing.get(OWNER))) ? [OWNER] : [];
+    if (older.length > 0) return continued(pull, [...agents.filter((role, at) => states[at] === 'revision'), ...owner].map((role) => governing.get(role)), items);
     if (!states.every((state) => state === 'sound')) return { action: 'move', to: 'review' };
     return ownerAnswer(card, panel, pull, comments, round, governing.get(OWNER), items);
   }
@@ -464,7 +475,7 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const insufficient = agents.find((role, at) => states[at] === 'insufficient');
   if (insufficient !== undefined) return returned(card, pull, comments, governing.get(insufficient).marker);
   const revising = agents.filter((role, at) => states[at] === 'revision');
-  const spent = revising.length > 0 ? roundsOf(comments, round, required) : 0;
+  const spent = revising.length > 0 ? roundsOf(comments, round, required, card.answered) : 0;
   const bound = declared.rounds ?? ROUNDS;
   if (revising.length > 0 && spent >= bound) return {
     action: 'escalate', category: 'ambiguous', raiser: 'loop', pull: pull.number, head: pull.head,
@@ -506,7 +517,7 @@ function codingAnswer(card, pull, states, governing, items) {
     if (mergeable === 'conflicting') return continued(pull, [], items, governing.map(({ comment }) => comment));
     if (mergeable === 'unknown') return { action: 'ignore', reason: `the forge reads pull request #${pull.number}'s mergeability as unknown` };
   }
-  return { action: 'refuse', card: card.number, reason: `the forge holds its line of work, ${card.forge.line}, so its work would not start from the beginning` };
+  return { action: 'refuse', card: card.number, reason: LINE_HELD(card.forge.line) };
 }
 
 /**
@@ -523,7 +534,8 @@ function ownerAnswer(card, panel, pull, comments, round, owner, items) {
   if (owner.state === 'marker' && !owner.edited && owner.marker.provider !== undefined) {
     return { action: 'ignore', reason: `the owner's marker ${at} names a provider, ${owner.marker.provider}, and the owner's names none` };
   }
-  const state = stateOf(owner);
+  // The owner's marker carries no dispatch id, so it is ordered before an answer (`R-ESCALATE-34`).
+  const state = stateOf(owner) === 'critical' && card.answered !== undefined && !ruledAfterAnswer(card.answered, owner.marker.dispatch) ? 'revision' : stateOf(owner);
   if (state === 'owed') {
     const why = owner.state === 'marker' ? 'edited' : `unreadable: ${owner.reason}`;
     return { action: 'ignore', reason: `the owner's marker ${at} is ${why}` };
@@ -584,11 +596,16 @@ function readableAtAnyCount(comment, round) {
  * head the pull request no longer holds included (the architect's r2 ruling 7 on #642). A marker
  * from an earlier acceptance ruled on that acceptance's items, however many it held, so each is
  * read as `readableAtAnyCount` reads it: a marker valid against its own acceptance spends its round
- * after an item is added or removed, and whatever prose its comment holds.
+ * after an item is added or removed, and whatever prose its comment holds. Once the owner has
+ * answered an escalation, as `answered` holds it, a pair counts only where every marker in it was
+ * ruled after a maker exited since that answer (`R-LOOP-30`).
  */
-function roundsOf(comments, round, required) {
+function roundsOf(comments, round, required, answered) {
   const pairs = comments.filter((comment) => !comment.edited).flatMap((comment) => readableAtAnyCount(comment, round));
-  return new Set(pairs.filter((marker) => required.has(marker.role) && marker.provider === required.get(marker.role)).map((marker) => `${marker.head} ${marker.digest}`)).size;
+  const ruled = pairs.filter((marker) => required.has(marker.role) && marker.provider === required.get(marker.role));
+  const pair = (marker) => `${marker.head} ${marker.digest}`;
+  const unspent = new Set(answered === undefined ? [] : ruled.filter((marker) => !ruledAfterExit(answered, marker.dispatch)).map(pair));
+  return new Set(ruled.map(pair).filter((key) => !unspent.has(key))).size;
 }
 
 /**
