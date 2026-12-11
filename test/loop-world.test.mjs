@@ -395,25 +395,25 @@ test('stoppedRun\'s wait, given no clock, on makers that never hold is still pen
   let firstFailure;
   // Every reason an error carries: its message, and those of the errors it aggregates.
   const reasonsOf = (error) => [error].flatMap(function flat(each) { return each === undefined ? [] : [each.message, ...(each.errors ?? []).flatMap(flat)]; });
-  // The reasons this fixture's first run fails with, measured at its head: the run's and its pull's
-  // aggregates, the stand-in forge's refused hold notices, and cards 1 and 2 each held after two
-  // attempts at a workspace L1 could not make.
+  // The shape of this fixture's first-run failure, measured three times at its head: the run's
+  // aggregate of five failed pulls, four of them the stand-in forge refusing a hold's notice and one
+  // the pull's aggregate of two holds, card 1's and card 2's, each after two attempts at a workspace
+  // L1 could not make. Any other shape is the fixture's setup failing, whatever its messages say.
   const workspaceAttempt = (n) => `\\nattempt ${n}: \\{"class":"environment","workspace":"[^"]*","reason":"L1 could not make workspace at [^"]*"\\}`;
-  const fixtureReasons = [
-    /^\d+ of the pulls this run fired failed$/,
-    /^\d+ failures across the \d+ cards this pull claimed$/,
-    /^the notice for hold [0-9a-f]+ failed to open the status issue: writes\.openIssue is not a function$/,
-    ...[1, 2].map((card) => new RegExp(`^card #${card} was held after 2 attempts, each failing before the maker:${workspaceAttempt(1)}${workspaceAttempt(2)}$`)),
-  ];
-  // The first run's setup failure, where it has failed otherwise than its fixture makes it: a reason
-  // of no form above, or a card of 1 and 2 not held.
-  const setupFailure = () => {
-    if (firstFailure === undefined) return undefined;
-    const reasons = reasonsOf(firstFailure);
-    const others = reasons.filter((reason) => !fixtureReasons.some((form) => form.test(reason)));
-    const unheld = [1, 2].filter((card) => !reasons.some((reason) => fixtureReasons[3 + card - 1].test(reason)));
-    return others.length > 0 || unheld.length > 0 ? { others, unheld } : undefined;
+  const notice = (error) => !(error instanceof AggregateError) && Object.hasOwn(error, 'notice') && /^the notice for hold [0-9a-f]+ failed to open the status issue: writes\.openIssue is not a function$/.test(error.message);
+  const hold = (card) => (error) => !(error instanceof AggregateError) && error.card === card && error.decision === 'hold' && new RegExp(`^card #${card} was held after 2 attempts, each failing before the maker:${workspaceAttempt(1)}${workspaceAttempt(2)}$`).test(error.message);
+  const pull = (error) => error instanceof AggregateError && error.message === '2 failures across the 2 cards this pull claimed' && error.errors.length === 2 && [1, 2].every((card) => error.errors.filter(hold(card)).length === 1);
+  const run = (error) => error instanceof AggregateError && error.message === '5 of the pulls this run fired failed' && error.errors.length === 5 && error.errors.filter(notice).length === 4 && error.errors.filter(pull).length === 1;
+  // What of `error` its fixture does not account for: its own message, with its member count where
+  // it aggregates, and whatever of each member fits no part of the shape above.
+  const unaccounted = (error) => {
+    if (run(error)) return [];
+    if (!(error instanceof AggregateError)) return [error.message];
+    const fits = (each) => run(each) || pull(each) || notice(each) || hold(1)(each) || hold(2)(each);
+    return [`${error.message} (${error.errors.length} members)`, ...error.errors.filter((each) => !fits(each)).flatMap(unaccounted)];
   };
+  // The first run's setup failure, where it has failed otherwise than its fixture makes it.
+  const setupFailure = () => (firstFailure === undefined || run(firstFailure) ? undefined : unaccounted(firstFailure));
   // A step of the clock after the first run's setup failed fails naming it instead of stepping.
   const stepOn = clock.step;
   clock.step = (ms) => {
@@ -430,7 +430,7 @@ test('stoppedRun\'s wait, given no clock, on makers that never hold is still pen
     await lookedAgain(clock, () => settled || firstFailure !== undefined);
     // A first run that has failed already failed as its fixture makes it. Any other failure is the
     // fixture's setup failing, named here.
-    assert.equal(JSON.stringify(setupFailure()), undefined, 'the first run\'s setup failed, giving reasons of no form its fixture makes or leaving a card unheld');
+    assert.equal(JSON.stringify(setupFailure()), undefined, 'the first run\'s setup failed, in a shape its fixture does not make');
     assert.deepEqual(await settledAfterSteps(clock, () => settled, [405_999, 406_000]), [false, true], 'whether stoppedRun had settled with its clock 405999 and 406000 ms on');
     assert.match(failure?.message ?? '', /held\(\) === 2/);
     assert.match(failure?.message ?? '', /\b406000 ms\b/);

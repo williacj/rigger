@@ -15,11 +15,13 @@ What each diagnostic now does:
   stepping. The diagnostic looks again once before its first step, so a failure at the wait's
   first poll has landed by then.
 - **H4 (`stoppedRun`).** The diagnostic passes `failing`, so it learns of the first run's
-  failure as it happens. That failure is an aggregate, so finding a hold for each card in it does
-  not show it holds nothing else. H4 matches every reason it carries against the forms its
-  fixture makes (the run's and pull's aggregates, the stand-in forge's refused hold notices, and
-  each card's hold), and needs both cards held. Any other reason fails the diagnostic, after one
-  more look and again at each step of the clock.
+  failure as it happens. That failure is an aggregate, and a message can be copied, so H4
+  matches its structure, as measured three times: the run's aggregate of five failed pulls, four
+  of them the stand-in forge refusing a hold's notice and one the pull's aggregate of exactly two
+  holds, card 1's and card 2's. Any other shape fails the diagnostic, naming what the shape does
+  not account for, after one more look and again at each step of the clock. An earlier version
+  matched each message against a pattern, and a sibling error with a fixture-like message
+  passed.
 - **Releasing the poll.** Each cleanup lets the helper's wait look once more while the clock is
   still the test's, by awaiting one turn of the event loop and nothing that depends on the
   helper's promise. H3's cleanup also sets `built.released`, so `drive` starts no new round.
