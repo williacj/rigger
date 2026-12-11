@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { join, relative, resolve } from 'node:path';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { reaped } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { gitIn, repositoryAt } from './git-repository.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 
@@ -973,7 +974,7 @@ test('host runner runs two listed files with no overlap', (t) => {
   const copy = join(directory, 'suite.sh');
   writeFileSync(copy, script);
   const { NODE_TEST_CONTEXT, ...environment } = process.env;
-  const result = spawnSync('sh', [copy, '--host'], { encoding: 'utf8', env: environment, timeout: 60_000 });
+  const result = spawnSync('sh', [copy, '--host'], { encoding: 'utf8', env: environment, timeout: BACKSTOP });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.ok(reportsPassedTest(result.stdout, 'records its interval'), result.stdout);
   const times = Object.fromEntries(['a', 'b'].map((name) => [name, {

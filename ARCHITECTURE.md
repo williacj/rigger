@@ -3987,12 +3987,12 @@ answer descent count against L1's.
 | Budget | Production lines |
 |---|---|
 | L0 | 3,620 |
-| L1 | 1,300 |
-| L2 | 1,600 |
+| L1 | 1,400 |
+| L2 | 1,800 |
 | The gate | 100 |
 | L3 | 2,000 |
-| L5 | 800 |
-| L6 | 210 |
+| L5 | 600 |
+| L6 | 110 |
 | CLI and config | 2,370 |
 | **Package** | **12,000** |
 

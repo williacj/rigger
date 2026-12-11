@@ -8,7 +8,10 @@ import { factsCall } from '../workflow/facts.mjs';
 import { escalationStatus, nextAction } from '../workflow/next-action.mjs';
 import { CONFIG } from './init.mjs';
 import { PACKAGE, admissionIn, closerLine, consumerConfig, settled, unreadableAdmission } from './doctor.mjs';
-import { recording } from './recording.mjs';
+import { STATE, recording } from './recording.mjs';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { readEvents, streamPath } from '../observation/sink.mjs';
 
 /**
  * One line per card: what the run does with it, its number, and the kind or the reason, and for a
@@ -33,6 +36,12 @@ const pullLine = ({ card, kind, redo, judges, action, to, pull, head, category, 
  * forge would not serve, and `plan` writes nothing but what L0 records of a process it kills.
  */
 const UNRECORDED = { emitter: () => ({ emit: () => {} }) };
+/** The event record in the state directory of the repository `named`, as `once` reads it for L2, holding none where no stream exists yet. */
+const recordIn = (named) => {
+  const state = join(named, STATE);
+  return existsSync(streamPath(state)) ? readEvents(state) : [];
+};
+
 /** Exported because `once` names the cards it refuses in this verb's words. */
 export const refusalLine = ({ card, reason }) => `  refuse  #${card}  ${reason}`;
 
@@ -80,7 +89,8 @@ async function planning(opened, { target = process.cwd(), packageRoot = PACKAGE,
   };
   let decided;
   try {
-    decided = await factsCall({ config, reads: repositoryReads(forge, { send, emitter: sink.emitter({ layer: 'L0' }) }), decide })(read.items);
+    const reads = repositoryReads(forge, { send, emitter: sink.emitter({ layer: 'L0' }) });
+    decided = await factsCall({ config, reads, decide, answers: { reads, record: () => recordIn(named) } })(read.items);
   } catch (threw) {
     return failed(`rigger plan: ${threw.message}`);
   }

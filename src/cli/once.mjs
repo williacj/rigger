@@ -249,7 +249,7 @@ async function claiming(verb, limit, opened, {
   const board = readSide(forge, { send, emitter: sink.emitter({ layer: 'L0' }) });
   const cardReads = (card, dispatch) => repositoryReads(forge, { send, emitter: sink.emitter({ layer: 'L0', card, dispatch }) });
   const reads = cardReads();
-  const l2 = columnChanges({ config, sink, send, cardReads });
+  const l2 = columnChanges({ config, sink, send, cardReads, answers: () => readRecord() });
   // L3 answers, as `trigger` says, a card whose maker ran, with its maker's outcome, L2's settle
   // and the judges L2 then named; a card pulled for its judges alone, with those judges; and,
   // where any card failed, a failure carrying both kinds of card as `reached`, a card one of whose
@@ -299,7 +299,11 @@ async function claiming(verb, limit, opened, {
       panel.withheld.set(role, `was not dispatched, because ${which} could not be made: ${outcome.reason?.message}`);
     }
   };
-  const facts = (cards, options) => factsCall({ config, reads: cards.length === 1 ? cardReads(cards[0].number) : reads, decide })(cards, options);
+  // L2 reads the owner's answers through the same reads, against the event record, which is read here and handed it unread.
+  const facts = (cards, options) => {
+    const handed = cards.length === 1 ? cardReads(cards[0].number) : reads;
+    return factsCall({ config, reads: handed, decide, answers: { reads: handed, record: readRecord, sink } })(cards, options);
+  };
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });
   // L3's read of the event record, handed down as the sink is: its events in order, none where no
