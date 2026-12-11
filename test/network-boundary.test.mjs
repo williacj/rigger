@@ -231,6 +231,7 @@ const BUILTINS = new Map([
   ['node:path', 'Filesystem path construction and comparison.'],
   ['node:readline', 'The terminal confirmation input.'],
   ['node:timers/promises', 'The real host clock pause.'],
+  ['node:tls', 'The runtime\'s bundled certificate authorities, read by the Temporal adapter alone.'],
   ['node:url', 'File URL conversion and parsing.'],
   ['node:util', 'Inspection and plain-data type checks.'],
 ]);
@@ -591,7 +592,7 @@ function networkReport(read, roots, sites = [], pins = []) {
         // The Temporal SDK enters only through the adapter's own reviewed import declarations.
         if (temporalImport(file, node, specifier, source)) continue;
         const builtin = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
-        if (!BUILTINS.has(builtin) || (builtin === 'node:child_process' && file !== 'src/substrate/host.mjs')) {
+        if (!BUILTINS.has(builtin) || (builtin === 'node:child_process' && file !== 'src/substrate/host.mjs') || (builtin === 'node:tls' && file !== TEMPORAL_SDK.adapter)) {
           violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
         }
       }
@@ -2040,16 +2041,24 @@ const fixedSpecifier = (node) => (node?.type === 'Literal' && typeof node.value 
 
 /**
  * Each naming of a Temporal SDK package in `files` that the adapter's review does not admit, as
- * `file:line N1 refuses specifier`. Unlike the entry-point closure, it reads every file it is
- * handed, so a packaged module no entry point reaches is read too.
+ * `file:line N1 refuses specifier`, and each dynamic import whose specifier the source does not fix
+ * and N3's review does not admit, as N3 refuses it. Unlike the entry-point closure, it reads every
+ * file it is handed, so a packaged module no entry point reaches is read too.
  */
 function temporalReport(read, files) {
   const violations = [];
   for (const file of files) {
     const source = read(file);
-    for (const { node } of nodes(parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true }))) {
+    for (const { node, owner } of nodes(parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true }))) {
       if (!['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type)) continue;
       const specifier = fixedSpecifier(node.source);
+      // A dynamic import whose specifier the source does not fix could name the SDK at run time, so
+      // it is refused as N3 refuses it in the closure, unless N3's review admits it.
+      if (specifier === undefined && node.type === 'ImportExpression') {
+        const admitted = DYNAMIC_IMPORTS.some((entry) => entry.file === file && entry.owner === owner && expressionShape(entry.argument) === syntaxShape(node.source));
+        if (!admitted) violations.push(`${file}:${node.loc.start.line} N3 refuses import(${source.slice(node.source.start, node.source.end)}) in ${owner}`);
+        continue;
+      }
       if (typeof specifier !== 'string' || !specifier.startsWith('@temporalio/')) continue;
       if (!temporalImport(file, node, specifier, source)) violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
     }
@@ -2098,7 +2107,8 @@ test('the Temporal SDK\'s client and NativeConnection are refused in any product
   }
   const unreached = 'src/substrate/unreached.mjs';
   // A fixed specifier is refused in either spelling, a string or a template with no substitution.
-  for (const text of ["import { Connection } from '@temporalio/client';", "import { NativeConnection } from '@temporalio/worker';", "import('@temporalio/client');", 'import(`@temporalio/client`);']) {
+  // A dynamic import whose specifier is not fixed in the source is refused too, since it could name the SDK at run time.
+  for (const text of ["import { Connection } from '@temporalio/client';", "import { NativeConnection } from '@temporalio/worker';", "import('@temporalio/client');", 'import(`@temporalio/client`);', "const sdk = ['@temporalio', 'client'].join('/'); import(sdk);"]) {
     writeFileSync(join(copy, unreached), `${text}\n`);
     const files = packagedModules(copy);
     assert.ok(files.includes(unreached), `the inventory misses ${unreached}: ${files.join(', ')}`);

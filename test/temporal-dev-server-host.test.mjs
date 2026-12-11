@@ -54,7 +54,8 @@ const PROBE = [
  * `npm run test:host` runs its files, with `variables` beside the account's and none of this run's
  * dev server variables but those `variables` gives. Each probe run here is one whose setup can
  * start no server. It answers the
- * run's TAP output, its exit, and what the probe recorded.
+ * run's TAP output and standard error, the failed test's own block in that report, its exit, and
+ * what the probe recorded.
  */
 function probe(variables) {
   const directory = temporaryDirectory('rigger-temporal-probe-');
@@ -68,7 +69,10 @@ function probe(variables) {
   Object.assign(environment, { RIGGER_PROBE_RECORDS: records }, variables);
   const ran = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-concurrency=1', `--test-global-setup=${fileURLToPath(HELPER)}`, path], { env: environment, encoding: 'utf8', timeout: 60_000 });
   const record = join(records, `${basename(path)}.json`);
-  return { output: `${ran.stdout}${ran.stderr}`, status: ran.status, recorded: existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : undefined };
+  // The failed test's own block in the child's TAP report, from its `not ok` line to the end of its
+  // diagnostics: what the test threw, apart from anything the setup wrote to standard error.
+  const failed = /^not ok 1 - [^\n]*\n(?: {2}[^\n]*\n)*?(?: {2}\.\.\.)$/m.exec(ran.stdout)?.[0] ?? '';
+  return { output: `${ran.stdout}${ran.stderr}`, failed, status: ran.status, recorded: existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : undefined };
 }
 
 // Host reason: wiring.
@@ -151,10 +155,11 @@ test('with no temporal on PATH the run\'s own setup, clearing a server and refus
   // A server, a group and a refusal left in the environment by some enclosing run are stale: the
   // run's own setup clears them and answers for itself.
   const stale = { RIGGER_TEMPORAL_DEV_SERVER: '127.0.0.1:1', RIGGER_TEMPORAL_DEV_SERVER_GROUP: '1', RIGGER_TEMPORAL_DEV_SERVER_REFUSAL: 'a stale refusal from an enclosing run' };
-  const { output, status, recorded } = probe({ PATH: empty, ...stale });
+  const { output, failed, status, recorded } = probe({ PATH: empty, ...stale });
   assert.notEqual(status, 0, output);
-  assert.match(output, /^not ok 1 - a test using the shared Temporal dev server helper/m, output);
-  assert.match(output, /`temporal` CLI is not on PATH/, output);
+  assert.match(failed, /^not ok 1 - a test using the shared Temporal dev server helper/, output);
+  // The test itself threw naming the CLI, which the setup's own line on standard error does not show.
+  assert.match(failed, /^ {2}error: .*`temporal` CLI is not on PATH/m, output);
   assert.ok(!output.includes('a stale refusal'), `the run answered with a refusal it inherited: ${output}`);
   assert.match(output, /^# fail 1$/m, output);
   assert.match(output, /^# skipped 0$/m, output);
@@ -189,10 +194,11 @@ test('the helper passes over a directory and a file that cannot run named tempor
   mkdirSync(broken);
   // An executable file whose interpreter is absent: found as the CLI, and refused by the kernel at the start.
   writeFileSync(join(broken, 'temporal'), `#!${join(root, 'absent-interpreter')}\n`, { mode: 0o755 });
-  const { output, status, recorded } = probe({ PATH: [folder, plain, broken].join(delimiter) });
+  const { output, failed, status, recorded } = probe({ PATH: [folder, plain, broken].join(delimiter) });
   assert.notEqual(status, 0, output);
-  assert.match(output, /^not ok 1 - a test using the shared Temporal dev server helper/m, output);
-  assert.ok(output.includes(`the \`temporal\` CLI found at ${join(broken, 'temporal')} could not be started`), output);
+  assert.match(failed, /^not ok 1 - a test using the shared Temporal dev server helper/, output);
+  const thrown = failed.split('\n').find((line) => line.startsWith('  error: ')) ?? '';
+  assert.ok(thrown.includes(`the \`temporal\` CLI found at ${join(broken, 'temporal')} could not be started`), output);
   assert.match(output, /^# fail 1$/m, output);
   assert.match(output, /^# skipped 0$/m, output);
   assert.equal(recorded, undefined, 'the probe reached a server');

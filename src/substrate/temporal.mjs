@@ -3,6 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { rootCertificates } from 'node:tls';
 
 import { Connection } from '@temporalio/client';
 import { NativeConnection } from '@temporalio/worker';
@@ -43,14 +44,20 @@ export function readCredentials(temporal, { root, variables = process.env }) {
 }
 
 /**
+ * The certificate authorities Rigger's runtime trusts by default: Node's bundled store, which
+ * `R-CONFIG-17` names for TLS without `caFile`. Handed to the SDK explicitly, because the worker's
+ * connection, given none, would read the host's own store instead.
+ */
+const BUILT_IN_AUTHORITIES = Buffer.from(rootCertificates.join('\n'));
+
+/**
  * What a connection is opened with, as the SDK spells it: the address, TLS in the form
  * `R-CONFIG-17`'s table gives, and the API key where `apiKeyEnv` names one (`R-CONFIG-19`).
  */
 export function connectionOptions(temporal, credentials) {
   const options = { address: temporal.address, tls: temporal.tls };
-  if (temporal.tls !== null && typeof temporal.tls === 'object') {
-    const tls = {};
-    if (credentials.ca !== undefined) tls.serverRootCACertificate = credentials.ca;
+  if (temporal.tls === true || (temporal.tls !== null && typeof temporal.tls === 'object')) {
+    const tls = { serverRootCACertificate: credentials.ca ?? BUILT_IN_AUTHORITIES };
     if (credentials.cert !== undefined && credentials.key !== undefined) tls.clientCertPair = { crt: credentials.cert, key: credentials.key };
     if (temporal.tls.serverName !== undefined) tls.serverNameOverride = temporal.tls.serverName;
     options.tls = tls;

@@ -196,7 +196,7 @@ function loadsOnlyNamed(node, ancestors, program, file, tree, target) {
  * counts, `module`, `vm`, `worker_threads`, `inspector`, `repl`, `test`, `sqlite`, `wasi` and
  * `sea` among them, and so does any builtin Node adds.
  */
-const INERT_BUILTINS = ['crypto', 'events', 'fs', 'os', 'path', 'readline', 'timers/promises', 'url', 'util', 'child_process'];
+const INERT_BUILTINS = ['crypto', 'events', 'fs', 'os', 'path', 'readline', 'timers/promises', 'url', 'util', 'child_process', 'tls'];
 
 /**
  * The rules of `boundaryReport` that refuse a route to code besides `import`: a loader such as

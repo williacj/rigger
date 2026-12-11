@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { rootCertificates } from 'node:tls';
 
 import { clientConnection, connectionOptions, readCredentials, workerConnection } from '../src/substrate/temporal.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -73,34 +74,49 @@ test('every problem at a start is named at once, so a refusal for the key leaves
   assert.ok(!refusals.some((refusal) => refusal.includes('`temporal.tls.caFile`') || refusal.includes('`temporal.tls.keyFile`')));
 });
 
+/** The PEM certificates in `ca`, in order, or `undefined` where it holds none. */
+const pems = (ca) => (ca === undefined ? undefined : String(ca).match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? []);
+
 /**
  * What an SDK connection option says about TLS, read by the SDK's documented contract for `tls`
  * (`@temporalio/worker`'s `NativeConnectionOptions`): a falsy value is a connection without TLS,
- * and `true` or `{}` is TLS with no customization. A TLS object's settings are what it gives.
+ * and `true` or `{}` is TLS with no customization. A TLS object's settings are what it gives. Its
+ * `ca` is the authorities it names; `undefined` leaves the SDK to its own default, which for the
+ * worker's connection is the host's store, not the runtime's.
  */
 function tlsMeaning({ tls }) {
   if (!tls) return { tls: false };
   const given = tls === true ? {} : tls;
-  return { tls: true, ca: given.serverRootCACertificate, clientCertPair: given.clientCertPair, serverName: given.serverNameOverride };
+  return { tls: true, ca: pems(given.serverRootCACertificate), clientCertPair: given.clientCertPair, serverName: given.serverNameOverride };
 }
 
 // proves R-CONFIG-17
-test('each form of tls connects as R-CONFIG-17\'s table gives it, read by what the SDK\'s TLS option means', () => {
-  const ca = Buffer.from('ca');
+test('each form of tls connects as R-CONFIG-17\'s table gives it, by client and worker connection alike, read by what the SDK\'s TLS option means', async () => {
+  const ca = Buffer.from('-----BEGIN CERTIFICATE-----\nprivate\n-----END CERTIFICATE-----\n');
   const cert = Buffer.from('cert');
   const key = Buffer.from('key');
-  const meaning = (temporal, credentials) => {
-    const options = connectionOptions(temporal, credentials);
-    assert.equal(options.address, '127.0.0.1:7233');
-    return tlsMeaning(options);
+  // The authorities Node bundles, from its documented `tls.rootCertificates`, which R-CONFIG-17's
+  // `true` row names as those Rigger's runtime trusts by default.
+  const builtIn = [...rootCertificates];
+  const meanings = async (temporal, credentials) => {
+    const seen = [];
+    for (const open of [clientConnection, workerConnection]) {
+      await open(temporal, credentials, { connect: async (options) => {
+        assert.equal(options.address, '127.0.0.1:7233');
+        seen.push(tlsMeaning(options));
+      } });
+    }
+    assert.deepEqual(seen[1], seen[0], 'the worker\'s connection means what the client\'s does');
+    return seen[0];
   };
-  const plain = { tls: true, ca: undefined, clientCertPair: undefined, serverName: undefined };
-  assert.deepEqual(meaning(LOCAL, {}), { tls: false });
-  assert.deepEqual(meaning({ ...LOCAL, tls: true }, {}), plain);
-  assert.deepEqual(meaning({ ...LOCAL, tls: {} }, {}), plain);
-  assert.deepEqual(meaning({ ...LOCAL, tls: { caFile: 'ca.pem' } }, { ca }), { ...plain, ca });
-  assert.deepEqual(meaning({ ...LOCAL, tls: { certFile: 'c.pem', keyFile: 'k.pem' } }, { cert, key }), { ...plain, clientCertPair: { crt: cert, key } });
-  assert.deepEqual(meaning({ ...LOCAL, tls: { serverName: 'temporal.example' } }, {}), { ...plain, serverName: 'temporal.example' });
+  const plain = { tls: true, ca: builtIn, clientCertPair: undefined, serverName: undefined };
+  assert.deepEqual(await meanings(LOCAL, {}), { tls: false });
+  assert.deepEqual(await meanings({ ...LOCAL, tls: true }, {}), plain);
+  assert.deepEqual(await meanings({ ...LOCAL, tls: {} }, {}), plain);
+  assert.deepEqual(await meanings({ ...LOCAL, tls: { caFile: 'ca.pem' } }, { ca }), { ...plain, ca: pems(ca) });
+  assert.deepEqual(await meanings({ ...LOCAL, tls: { certFile: 'c.pem', keyFile: 'k.pem' } }, { cert, key }), { ...plain, clientCertPair: { crt: cert, key } });
+  assert.deepEqual(await meanings({ ...LOCAL, tls: { serverName: 'temporal.example' } }, {}), { ...plain, serverName: 'temporal.example' });
+  assert.deepEqual(await meanings({ ...LOCAL, tls: true }, { apiKey: 'key' }), plain);
 });
 
 // proves R-CONFIG-19
