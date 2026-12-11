@@ -3,6 +3,7 @@
 // and of the one open among them, L2's settle makes.
 
 import { worktreeTopic } from '../config/validate.mjs';
+import { sameLabel } from '../config/validate.mjs';
 import { topicFor } from '../execution/workspace.mjs';
 import { answerFacts, readAnswers, timelineOf } from './escalation.mjs';
 import { LINE_HELD, escalationStatus, makerAction, nextAction } from './next-action.mjs';
@@ -102,8 +103,14 @@ export function factsCall({ config, reads, decide, answers }) {
       const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers }, reading);
       if (facts !== undefined) answered.set(card.number, facts);
     }
-    /** `card` with what L2 read of the owner's answers to it beside it, where it read any. */
-    const answering = (card) => (answered.has(card.number) ? { ...card, answered: answered.get(card.number) } : card);
+    /**
+     * `card` with what L2 read of the owner's answers to it beside it, where it read any, and as
+     * `hand` each hand label it carries, in any letter case (`R-SCHED-50`), where the config declares any.
+     */
+    const answering = (card) => {
+      const hand = (config.handLabels ?? []).length === 0 ? [] : card.labels.filter((label) => config.handLabels.some((each) => sameLabel(each, label)));
+      return { ...card, ...(answered.has(card.number) ? { answered: answered.get(card.number) } : {}), ...(hand.length === 0 ? {} : { hand }) };
+    };
     return Object.assign((card, ...rest) => decide(held.has(card.number) ? { ...answering(card), forge: held.get(card.number) } : card, ...rest), { answering });
   };
 }

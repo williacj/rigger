@@ -54,6 +54,8 @@ export const SHAPES = {
     // Optional: where it is absent no label marks an epic, and every card is selected by the
     // kinds' own labels alone (`ARCHITECTURE.md`, below the extension-point table).
     epicLabel: {},
+    // Optional: where it is absent no card carries a hand label (`R-SCHED-51`).
+    handLabels: {},
     provisioning: { entries: 'step' },
     // Optional: a destination per escalation category, and a category given none goes to the
     // owner (`ARCHITECTURE.md`, the Escalation destinations row).
@@ -600,6 +602,29 @@ function readEpicLabel(config, refusals) {
 }
 
 /**
+ * What the hand labels may be: a list of one or more label names, each apart from every label
+ * Rigger fixes, the epic label and every label a kind selects by (`R-SCHED-52` to `R-SCHED-54`).
+ * A clock trigger's card template carrying one is refused where the clock is read (`R-SCHED-55`).
+ */
+function readHandLabels(config, refusals) {
+  if (!Object.hasOwn(config, 'handLabels')) return;
+  const { handLabels } = config;
+  if (!Array.isArray(handLabels) || holdsUnnamed(handLabels)) {
+    refusals.push('`handLabels` must be a list of label names');
+    return;
+  }
+  if (handLabels.length === 0) refusals.push('`handLabels` must declare at least one label');
+  const fixed = [...Object.values(FIXED_LABELS), ...(names(config.epicLabel) ? [config.epicLabel] : [])];
+  const kinds = declares(config.kinds) ? Object.entries(config.kinds) : [];
+  for (const label of handLabels) {
+    for (const other of fixed.filter((each) => sameLabel(each, label))) refusals.push(`\`handLabels\` names \`${label}\`, which is \`${other}\`, a label Rigger reads for another purpose`);
+    for (const [name] of kinds.filter(([, kind]) => Array.isArray(kind?.select?.labels) && kind.select.labels.some((each) => sameLabel(each, label)))) {
+      refusals.push(`\`handLabels\` names \`${label}\`, which \`kinds.${name}\` selects by, so no card that kind selects would ever be worked`);
+    }
+  }
+}
+
+/**
  * What a declared board owner may be: the login of one GitHub user or organisation, which is a
  * name. A config that declares none works the repository's owner's board, so only a declared one
  * has anything to read.
@@ -839,6 +864,8 @@ function readClockCard(config, card, where, refusals, canSelect) {
     if (labels.some((label) => sameLabel(label, FIXED_LABELS.status))) {
       refusals.push(`\`${where}.labels\` ${inspect(labels)} holds the status label`);
     }
+    const hand = Array.isArray(config.handLabels) ? labels.filter((label) => config.handLabels.some((each) => sameLabel(each, label))) : [];
+    for (const label of hand) refusals.push(`\`${where}.labels\` holds \`${label}\`, a hand label, so no maker would ever work the card it files`);
   }
 }
 
@@ -882,6 +909,7 @@ export function validate(config) {
   readKinds(config, refusals);
   readKindSteps(config, refusals);
   readEpicLabel(config, refusals);
+  readHandLabels(config, refusals);
   readConcurrency(config, refusals);
   readWorktrees(config.worktrees, refusals);
   readProvisioning(config.provisioning, refusals);
