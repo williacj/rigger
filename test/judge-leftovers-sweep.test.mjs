@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { judgeChecked, judgeLeftovers, judgeSwept, listJudgeDirectory, sweepJudgeDirectory } from '../src/execution/workspace.mjs';
 import { leftLines, retained } from '../src/execution/run.mjs';
@@ -340,7 +340,7 @@ test('L1 keeps a directory whose .git it cannot read, and names it, while it rem
   mkdirSync(join(path, 'repo', '.git'), { recursive: true });
   writeFileSync(join(path, 'repo', 'work.txt'), 'work\n');
   chmodSync(join(path, 'repo', '.git'), 0o000);
-  t.after(() => chmodSync(join(path, 'repo', '.git'), 0o755));
+  t.after(() => existsSync(join(path, 'repo', '.git')) && chmodSync(join(path, 'repo', '.git'), 0o755));
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
 
   // Git answers "not a git repository" for every directory, which L1 would act on had it read the .git.
@@ -514,6 +514,50 @@ test('L1 keeps a leftover whose device or inode changes while git is asked, and 
   assert.equal(readFileSync(join(path, 'notes.txt'), 'utf8'), 'written while git was asked\n');
   assert.equal(existsSync(join(path, 'plain.txt')), false);
   assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'notes.txt')), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 keeps a file that was not the listed one when git was asked about its directory, though it is again by the removal, and names it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'notes.txt'), 'the judge\'s\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+  const aside = join(dirname(path), 'aside.txt');
+
+  const left = await sweptAsking(listing, {
+    registered: () => {
+      renameSync(join(path, 'notes.txt'), aside);
+      writeFileSync(join(path, 'notes.txt'), 'in its place while git was asked\n');
+      return [];
+    },
+    topLevel: (at) => {
+      renameSync(aside, join(path, 'notes.txt'));
+      return onDisk(at);
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'notes.txt'), 'utf8'), 'the judge\'s\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'notes.txt'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a file written while git is asked, in a directory already in the judge\'s directory, and names it', async (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'kept'));
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing, {
+    registered: () => {
+      writeFileSync(join(path, 'kept', 'late.txt'), 'written while git was asked\n');
+      return [];
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'kept', 'late.txt'), 'utf8'), 'written while git was asked\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'kept', 'late.txt')), JSON.stringify(left));
 });
 
 // proves R-WORK-67

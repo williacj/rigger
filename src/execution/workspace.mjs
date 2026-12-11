@@ -665,8 +665,8 @@ const NOT_A_REPOSITORY = / exited \d+: fatal: (?:not a git repository|invalid gi
  * judge's `main`, with its calls recorded through `emitter`, has answered for it that it is no git
  * repository (`NOT_A_REPOSITORY`): for a directory, asked there, and for any other path, asked in
  * the directory holding it, since git is asked in a directory. The answer counts only where that
- * directory and the judge's directory each had the device and inode L1 listed when git was asked,
- * and the leftover itself has them just before L1 removes it. Git also answers through the
+ * directory, each added file it holds, and the judge's directory had the device and inode L1 listed
+ * before and after git was asked, and the leftover itself has them just before L1 removes it. Git also answers through the
  * worktrees the repository registers, each a checkout, with or without its `.git`. Every other
  * answer is doubt, and L1 keeps the path and names it: a git that finds a working tree there, one
  * that exits with any other answer or gives none, a `.git` L1 cannot read, `main` or `head` the
@@ -719,10 +719,14 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
         doubts.set(at, 'its .git cannot be read, so L1 cannot tell whether it is a git checkout, and keeps it');
         continue;
       }
-      if (!unchanged(directory)) {
-        doubts.set(at, changed);
-        continue;
-      }
+      // The directory asked about, and each added file it holds, must be the listed one at the read.
+      const members = found.added.filter((relativePath) => holding(relativePath) === directory);
+      const shifted = () => {
+        const altered = members.filter((relativePath) => !unchanged(relativePath));
+        for (const relativePath of altered) doubts.set(join(path, relativePath), changed);
+        return altered;
+      };
+      if (shifted().includes(directory)) continue;
       let top;
       try {
         top = await worktrees({ repository: at, emitter }).topLevel();
@@ -735,10 +739,7 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
         if (inside === undefined) doubts.set(at, `lies in the git working tree at ${top}, so L1 keeps it`);
         else checkouts.add(inside);
       }
-      if (!unchanged(directory)) {
-        answered.delete(directory);
-        doubts.set(at, changed);
-      }
+      if (shifted().includes(directory)) answered.delete(directory);
       if (!unchanged()) return moved;
     }
     const unread = new Map();
