@@ -12,13 +12,17 @@ card has no other host (see "Why W is the only host").
 | Runner | Row (c), the file Node ran as Rigger's CLI | Its kind | `R-SCHED-122` order | Outlives the run? |
 |---|---|---|---|---|
 | `pnpm dlx` 12.28.0 | `~/.cache/pnpm/dlx/<hash>/<stamp>/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger/src/cli/rigger.mjs` | regular file | 7, does not hold | Yes, at all three points. `pnpm store prune` removed it once the entry had expired |
-| `yarn dlx` 4.19.0 | `/tmp/xfs-<id>/dlx-<pid>/.yarn/cache/@williacj-rigger-npm-0.1.0-<hash>.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs` | a file inside a zip archive | 2 by `readlink -e` outside Yarn; see "What #1671 must not assume" | No. Its zip and its temporary directory were gone at all three points |
+| `yarn dlx` 4.19.0 | `/tmp/xfs-<id>/dlx-<pid>/.yarn/cache/@williacj-rigger-npm-0.1.0-<hash>.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs` | a file inside a zip archive | 2 by `readlink -e` outside Yarn; see "What #1671 must not assume" | No. Run 0042's zip and its temporary directory were gone at all three points |
 | `bunx` 1.4.5 | `~/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/.bin/rigger`, a link to `../@williacj/rigger/src/cli/rigger.mjs` | symbolic link to a regular file | 7, does not hold | Yes, at all three points. `bun pm cache rm` removed it |
 
 `~` is `/home/spike`. Every fact rests on `docs/spikes/one-off-runner-layouts/w-transcript.txt`, cited below as "entry
 NNNN". Entries 0001 to 0032 ran on the first distribution. Entries 0033 to 0056 ran on a second distribution of the
 same name and image, created for round 1 of #1692 under the plan's addendum,
 [1683#7604516871](https://github.com/williacj/rigger/issues/1683#issuecomment-7604516871).
+
+**Which run each cell rests on.** PW rests on entry 0012, YW on entry 0042, and BW on entry 0017. YW's two earlier
+runs, entries 0013 and 0015, are exploratory. They were taken before the checks that run 0042 has, and no cell result
+rests on them. A fact this report draws only from them is marked "exploratory".
 
 `R-SCHED-122` is read at main at `8d23466e`, and is unchanged at `29b50486`. Its candidate is the nearest
 directory above the real path whose last three segments are `node_modules`, `@williacj` and `rigger`.
@@ -28,9 +32,10 @@ directory above the real path whose last three segments are `node_modules`, `@wi
 - **`pnpm dlx` and `bunx` meet row 7 as row 7's Examples say.** Their real paths have a candidate, its `package.json`
   names `"@williacj/rigger"`, and no segment is `_npx`. Both files still existed after the runner exited, after a
   restart, and after a run of another version. A documented eviction removed each.
-- **`yarn dlx` leaves no file at any path its run used.** Row (c)'s zip and its temporary directory, and row (b)'s shim
-  and its directory, were each absent by their recorded paths immediately after exit, after a restart and after a second
-  run (entries 0043, 0045 and 0046).
+- **`yarn dlx` run 0042 left nothing at the temporary paths it recorded.** Row (c)'s zip and its directory
+  `/tmp/xfs-d70b4f2b`, and row (b)'s shim and its directory `/tmp/xfs-70d421c0`, were each absent by those recorded
+  paths immediately after exit, after a restart and after a second run. No `/tmp/xfs-*` directory remained (entries
+  0043, 0045 and 0046). This claim covers no other path, such as Yarn's global cache.
 - **The runners' own commands meet row 8.** Row (a) for each runner, and row (b) for `pnpm dlx` and `yarn dlx`, have no
   candidate.
 
@@ -39,10 +44,9 @@ directory above the real path whose last three segments are `node_modules`, `@wi
 - **Linux outside WSL2 is unmeasured.** W is the only host, so nothing here was seen on a Linux kernel other than WSL2's,
   or on any architecture but x86_64.
 - **Yarn's order depends on who resolves the path.** `readlink -e`, run by a separate shell while Rigger ran, could not
-  resolve row (c), because a component of the path is a regular file, the zip (entries 0015 and 0042, the `rowC` field
-  under `during`). Inside Rigger's own process, which Yarn starts with its Plug'n'Play file-system patch loaded,
-  `fs.realpathSync` returned the path unchanged, as if it resolved (entries 0013, 0015 and 0042, `argv1_real` and
-  `argv1_real_in_process`). Whether `rigger doctor`, run through `yarn dlx`, would then read the candidate's
+  resolve row (c), because a component of the path is a regular file, the zip (entry 0042, the `rowC` and `archive`
+  fields under `during`). Inside Rigger's own process, which Yarn starts with its Plug'n'Play file-system patch loaded,
+  `fs.realpathSync` returned the path unchanged, as if it resolved (entry 0042, `argv1_real_in_process`). Whether `rigger doctor`, run through `yarn dlx`, would then read the candidate's
   `package.json` through the zip, and meet row 7, was not measured.
 - **`bunx`'s directory is named by the spec, not the version.** The first run's directory is
   `/home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest`, holding 0.1.0 (entry 0026). Bun's documentation
@@ -63,17 +67,15 @@ manifest `sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575
 | Cell run | Distribution | Image | Operating system | Kernel | Architecture | Runner | Node | @williacj/rigger resolved |
 |---|---|---|---|---|---|---|---|---|
 | PW, entry 0012 | first | `debian:trixie-slim` at the digests above | Debian GNU/Linux 13 (trixie), 13.8, glibc 2.41 (entry 0030) | `6.18.58.1-microsoft-standard-WSL2`; WSL 3.0.5.0, Windows 10.0.26300.10251 (entries 0030, 0032) | x86_64 (entry 0030) | pnpm 12.28.0 (entry 0030) | v24.24.0 (entry 0030) | 0.1.0 (entry 0012) |
-| PW second run, entry 0023 | first | the same | the same | the same | the same | pnpm 12.28.0 | v24.24.0 | 0.0.0-stage (entry 0023) |
-| YW, entry 0013 | first | the same | the same | the same | the same | Yarn 4.19.0 (entry 0030) | v24.24.0 | 0.1.0 (entry 0013) |
-| YW, entry 0015 | first | the same | the same | the same | the same | Yarn 4.19.0 | v24.24.0 | 0.1.0 (entry 0015) |
-| YW second run, entry 0024 | first | the same | the same | the same | the same | Yarn 4.19.0 | v24.24.0 | 0.0.0-stage (entry 0024) |
-| BW, entry 0017 | first | the same | the same | the same | the same | Bun 1.4.5+a7733435c (entry 0030) | v24.24.0 | 0.1.0 (entry 0017) |
-| BW second run, entry 0025 | first | the same | the same | the same | the same | Bun 1.4.5+a7733435c | v24.24.0 | 0.0.0-stage (entry 0026) |
-| YW, entry 0042 | second | the same (entry 0034) | Debian 13 from the same image; not re-read | not captured on the second distribution | not captured on the second distribution | Yarn 4.19.0 (entries 0040, 0042) | v24.24.0 (entries 0039, 0042) | 0.1.0 (entry 0042) |
-| YW second run, entry 0046 | second | the same | the same | not captured | not captured | Yarn 4.19.0 | v24.24.0 | 0.0.0-stage (entry 0046) |
+| BW, entry 0017 | first | the same | the same | the same | the same | Bun 1.4.5+a7733435c (entry 0030) | v24.24.0 (entry 0030) | 0.1.0 (entry 0017) |
+| YW, entry 0042 | second | the same layer, hashed on W in entry 0034 | unmeasured: `/etc/os-release` was not read on the second distribution | unmeasured: no `uname` ran on the second distribution | unmeasured: no `uname` ran on the second distribution | Yarn 4.19.0 (entries 0040, 0042) | v24.24.0 (entries 0039, 0042) | 0.1.0 (entry 0042) |
 
-The second distribution ran on the same Windows host the same evening, but its kernel and architecture were not printed.
-They are stated here as unmeasured, not as equal to the first's.
+The second distribution's operating system, kernel and architecture were not captured, for one reason: none of
+its scripts (entries 0033 to 0056) printed them. It was unregistered in entry 0056 before the gap was found, and the
+owner chose to fix the report with no new measurement. They are stated as unmeasured, not as equal to the first's.
+
+The second runs, with @williacj/rigger@0.0.0-stage, are survival probes, not cell runs. Their versions are under
+"Whether row (c)'s real path survives".
 
 ## W's `/etc/wsl.conf` and its effect
 
@@ -96,7 +98,7 @@ hostname=spike-host
 default=spike
 ```
 
-On the second distribution, after that restart and before any other capture (entry 0038):
+**The second distribution, which YW 0042 rests on.** After that restart and before any other capture (entry 0038):
 
 - **No Windows drive mounted.** No `drvfs` mount, no 9p, drvfs or virtiofs mount whose source is a drive letter, and
   `/mnt/c` is not a mount point.
@@ -115,9 +117,18 @@ On the second distribution, after that restart and before any other capture (ent
   Exit 7 is the program's own, so with interop on the same file ran as a Windows process. With interop off it did not.
 - **Host name.** `hostname` prints `spike-host`. The user is `spike`, with home `/home/spike`.
 
-On the first distribution the same checks ran in entries 0005 to 0007, and the drive, `PATH` and host-name results
-match. Its interop check ran a four-byte `MZ` file, which fails whether or not interop is on, so it does not show the
-first distribution's interop state. That state rests on its `/etc/wsl.conf` (entry 0003) alone.
+**The first distribution, which PW 0012 and BW 0017 rest on.** After its restart and before the first cell (entries
+0005 to 0007):
+
+- **No Windows drive mounted.** No `drvfs` mount, no 9p, drvfs or virtiofs mount whose source is a drive letter, and
+  `/mnt/c` is an empty directory that is not a mount point.
+- **No Windows directory in `PATH`.** The same `PATH`, no entry under `/mnt/`, and `command -v cmd.exe wsl.exe
+  powershell.exe` finds none (entry 0005).
+- **Interop: unmeasured beyond its `/etc/wsl.conf`** (entry 0003), which sets `[interop] enabled=false`. The check
+  there ran a four-byte file beginning `MZ`, which fails whether or not interop is on, so it does not show the state. A
+  discriminating check was not run, because the need for a real Windows program as a control was found only after
+  this distribution had been unregistered in entry 0031.
+- **Host name.** `hostname` prints `spike-host` (entry 0005).
 
 ## How each runner was installed and run
 
@@ -131,13 +142,12 @@ process runs. Both scripts are quoted in full in entries 0011 and 0014, and inst
 | Cell run | Install command | `command -v <runner>` in the shell that starts the run | Exact command | Exit |
 |---|---|---|---|---|
 | PW, 0012 | as root: `npm install -g pnpm@12` (entry 0009) | `/usr/local/bin/pnpm` | `pnpm dlx @williacj/rigger --version` | 1 |
-| YW, 0013 and 0015 | as root: `corepack enable yarn` (entry 0009); as `spike`: `COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack install -g yarn@4` (entry 0010) | `/usr/local/bin/yarn` | `yarn dlx @williacj/rigger --version` | 1, and 1 |
-| YW, 0042 | the same two commands (entries 0039, 0040) | `/usr/local/bin/yarn` | `yarn dlx @williacj/rigger --version` | 1 |
+| YW, 0042 | as root: `corepack enable yarn` (entry 0039); as `spike`: `COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack install -g yarn@4` (entry 0040) | `/usr/local/bin/yarn` | `yarn dlx @williacj/rigger --version` | 1 |
 | BW, 0017 | as `spike`: `curl -fsSL https://bun.sh/install \| bash` (entry 0010) | `/home/spike/.bun/bin/bunx` | `bunx @williacj/rigger --version` | 1 |
 
 Each exit 1 is Rigger's own: every run printed `rigger --version: no such verb` and its usage, so each runner fetched
-and ran Rigger's CLI module. YW ran three times with the same command. Entry 0013's probe had no view from outside the
-process. Entry 0015 added that view, and entry 0042 is the run whose paths were then checked at each survival point.
+and ran Rigger's CLI module. The exploratory YW runs 0013 and 0015 ran the same command on the first distribution,
+after the installs in entries 0009 and 0010, and each also exited 1 that way.
 
 ## Variables that move each runner's cache
 
@@ -160,14 +170,13 @@ The measured versions were each runner's latest published version when the docum
 | pnpm | "`pnpm dlx` does not" use the global virtual store: "each entry of the dlx cache keeps its own virtual store" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/node-modules.md> |
 | Yarn | `cacheFolder`, default `./.yarn/cache`; `enableGlobalCache`: "If true (the default), Yarn will store the cache files into a folder located within `globalFolder` instead of respecting `cacheFolder`"; `globalFolder`. The measured `yarn config get` printed `/home/spike/.yarn/berry/cache`, `/home/spike/.yarn/berry` and `true` (entry 0048) | <https://github.com/yarnpkg/berry/blob/%40yarnpkg/cli/4.19.0/packages/docusaurus/static/configuration/yarnrc.json> |
 | Yarn | Each setting as a variable prefixed `YARN_` in snake case, so `YARN_CACHE_FOLDER`, `YARN_GLOBAL_FOLDER` and `YARN_ENABLE_GLOBAL_CACHE`. This is from the site's current page, which was for 4.19.0 when read; the 4.19.0 schema does not state it | <https://yarnpkg.com/configuration/yarnrc> |
-| Yarn | `yarn dlx --help` at 4.19.0: "This command will install a package within a temporary environment". It names no variable or location (entry 0048). The runs put it under `/tmp` with `TMPDIR` unset | entry 0048 |
+| Yarn | `yarn dlx`: "This command will install a package within a temporary environment". It names no variable or location; the measured binary's help says the same (entry 0048). Run 0042 put it under `/tmp` with `TMPDIR` unset | <https://github.com/yarnpkg/berry/blob/c914d3776c0ec200cf106e91dd89db22ed83dd38/packages/plugin-dlx/sources/commands/dlx.ts> |
 | Bun | "a global cache at `~/.bun/install/cache`, or the path set by the `BUN_INSTALL_CACHE_DIR` environment variable", and bunfig.toml's `[install.cache]` `dir` | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/global-cache.mdx> |
 | Bun | "`bunx` stores installed packages in Bun's [global cache]" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/bunx.mdx> |
 
 No command in the transcript writes a bunfig.toml, .yarnrc.yml, .npmrc or pnpm-workspace.yaml file.
 
-Each cell run printed only these variables and the four the card names. The command, per runner, is the cell script's
-line, quoted from entry 0012, 0013 and 0017:
+Each cell run's command, per runner, is the cell script's line, quoted from entries 0012, 0042 and 0017:
 
 ```
 $ for v in PNPM_HOME PNPM_CONFIG_CACHE_DIR pnpm_config_cache_dir PNPM_CONFIG_STORE_DIR pnpm_config_store_dir PNPM_CONFIG_DLX_CACHE_MAX_AGE pnpm_config_dlx_cache_max_age PNPM_CONFIG_VIRTUAL_STORE_TYPE HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
@@ -175,19 +184,29 @@ $ for v in YARN_CACHE_FOLDER YARN_GLOBAL_FOLDER YARN_ENABLE_GLOBAL_CACHE COREPAC
 $ for v in BUN_INSTALL_CACHE_DIR BUN_INSTALL HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
 ```
 
-`COREPACK_HOME` moves Corepack's copy of Yarn, and `BUN_INSTALL` moves Bun's install. Neither is named in the cache
-documentation above, and each was printed in addition to the documented variables.
+Besides the documented relocating variables and the four the card names, the loops print these, each named here with
+why it was printed:
+
+| Variable | Runner | Why it was printed |
+|---|---|---|
+| `PNPM_CONFIG_DLX_CACHE_MAX_AGE`, `pnpm_config_dlx_cache_max_age` | pnpm | The environment form of `dlxCacheMaxAge`, which sets when a dlx entry expires rather than where it lives. Printed because an expired entry is reinstalled at a new path, which changes row (c)'s path |
+| `PNPM_CONFIG_VIRTUAL_STORE_TYPE` | pnpm | The environment form of `virtualStoreType`. Printed because a global virtual store would put the package under the store's `links` directory, not the dlx entry; the documentation says `pnpm dlx` does not use it |
+| `COREPACK_HOME` | Yarn | Moves Corepack's copy of Yarn, not Yarn's cache. Printed because row (a), `/usr/local/bin/yarn`, is Corepack's launcher, which runs Yarn from there |
+| `BUN_INSTALL` | Bun | Moves Bun's install directory, not named in Bun's cache page. Printed because the default cache, `~/.bun/install/cache`, lies under the default install directory `~/.bun` |
+
+No loop prints the whole environment.
 
 | Cell run | Output, exactly |
 |---|---|
 | PW 0012, PW second run 0023 | `PNPM_HOME unset`, `PNPM_CONFIG_CACHE_DIR unset`, `pnpm_config_cache_dir unset`, `PNPM_CONFIG_STORE_DIR unset`, `pnpm_config_store_dir unset`, `PNPM_CONFIG_DLX_CACHE_MAX_AGE unset`, `pnpm_config_dlx_cache_max_age unset`, `PNPM_CONFIG_VIRTUAL_STORE_TYPE unset`, `HOME=/home/spike`, `XDG_CACHE_HOME unset`, `XDG_DATA_HOME unset`, `TMPDIR unset`, one line each |
-| YW 0013, 0015, 0042; YW second run 0024 | `YARN_CACHE_FOLDER unset`, `YARN_GLOBAL_FOLDER unset`, `YARN_ENABLE_GLOBAL_CACHE unset`, `COREPACK_HOME unset`, `HOME=/home/spike`, `XDG_CACHE_HOME unset`, `XDG_DATA_HOME unset`, `TMPDIR unset`, one line each |
+| YW 0042 (and the exploratory 0013, 0015 and second run 0024) | `YARN_CACHE_FOLDER unset`, `YARN_GLOBAL_FOLDER unset`, `YARN_ENABLE_GLOBAL_CACHE unset`, `COREPACK_HOME unset`, `HOME=/home/spike`, `XDG_CACHE_HOME unset`, `XDG_DATA_HOME unset`, `TMPDIR unset`, one line each |
 | BW 0017, BW second run 0025 | `BUN_INSTALL_CACHE_DIR unset`, `BUN_INSTALL unset`, `HOME=/home/spike`, `XDG_CACHE_HOME unset`, `XDG_DATA_HOME unset`, `TMPDIR unset`, one line each |
 
 ## The path tables
 
-One table per cell run that ran Rigger's CLI. The second runs ran no Rigger CLI (see "Whether row (c)'s real path
-survives"), so rows (b) and (c) are "none" for them (entries 0023 to 0025, 0046). The order is the first row of
+One table per cell, from the run the cell rests on. The exploratory YW runs 0013 and 0015 have none. The second runs
+ran no Rigger CLI (see "Whether row (c)'s real path survives"), so rows (b) and (c) are "none" for them (entries 0023
+to 0025, 0046). The order is the first row of
 `R-SCHED-122` whose condition the real path meets. Where no real path resolved, the table says why and gives no order.
 
 ### PW, `pnpm dlx`, entry 0012
@@ -201,25 +220,10 @@ exited, from paths that still existed.
 | (b) | `<D>/node_modules/.bin/rigger` | the same | shim script, `#!/bin/sh`, 4734 bytes | 8 | none |
 | (c) | `<D>/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger/src/cli/rigger.mjs` | the same | regular file, `#!/usr/bin/env node`, 2 links | 7 | `<D>/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger`; parses to `"@williacj/rigger"` |
 
-### YW, `yarn dlx`, entry 0013
-
-This run's probe recorded rows (b) and (c) inside the process only. Its outside checks ran after `yarn` exited.
-
-| Row | Path | Real path | Kind | Order | Candidate; its `package.json` `name` |
-|---|---|---|---|---|---|
-| (a) | `/usr/local/bin/yarn` | `/usr/local/lib/node_modules/corepack/dist/yarn.js` | symbolic link to a shim script, `#!/usr/bin/env node`, 186 bytes | 8 | none |
-| (b) | `/tmp/xfs-e03c5e3f/rigger` | did not resolve: after exit `readlink -e` exits 1. It was not read while the process ran | not observed | — | — |
-| (c) | `/tmp/xfs-4c7b26b3/dlx-267/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs` | did not resolve: after exit `readlink -e` exits 1. Inside the process, Yarn's patched `fs.realpathSync` returned the same path | a file inside a zip archive, by its path's zip component | — | — |
-
-### YW, `yarn dlx`, entry 0015
-
-| Row | Path | Real path | Kind | Order | Candidate; its `package.json` `name` |
-|---|---|---|---|---|---|
-| (a) | `/usr/local/bin/yarn` | `/usr/local/lib/node_modules/corepack/dist/yarn.js` | symbolic link to a shim script, 186 bytes | 8 | none |
-| (b) | `/tmp/xfs-e17b5e68/rigger` | the same, read while Rigger ran; after exit `readlink -e` exits 1 | shim script, `#!/bin/sh`, 183 bytes | 8 | none |
-| (c) | `/tmp/xfs-3895ac80/dlx-45/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs` | did not resolve: `readlink -e` exits 1 while Rigger ran, because the zip component is a regular file of 1226039 bytes, beginning `PK` | a file inside a zip archive | — | — |
-
 ### YW, `yarn dlx`, entry 0042
+
+Row (a) was read before the run. Rows (b) and (c), and row (c)'s zip, were read by a separate shell while Rigger ran
+(the `during` fields), and again after it exited.
 
 | Row | Path | Real path | Kind | Order | Candidate; its `package.json` `name` |
 |---|---|---|---|---|---|
@@ -227,7 +231,7 @@ This run's probe recorded rows (b) and (c) inside the process only. Its outside 
 | (b) | `/tmp/xfs-70d421c0/rigger` | the same, read while Rigger ran; after exit `readlink -e` exits 1 | shim script, `#!/bin/sh`, 185 bytes | 8 | none |
 | (c) | `/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs` | did not resolve: `readlink -e` exits 1 while Rigger ran; the zip component is a regular file of 1226039 bytes, beginning `PK` | a file inside a zip archive | — | — |
 
-For entries 0013, 0015 and 0042, row (c) names no resolved real path. `R-SCHED-122` row 2, "its real path cannot be
+For entry 0042, row (c) names no resolved real path. `R-SCHED-122` row 2, "its real path cannot be
 resolved", is the row such a path meets where it is resolved outside Yarn's patch.
 
 ### BW, `bunx`, entry 0017
@@ -257,7 +261,7 @@ and installed 0.0.0-stage, then refused to run it, because that version declares
 | Runner | Refusal | Entries |
 |---|---|---|
 | pnpm | `ERR_PNPM_DLX_NO_BIN` | 0023 |
-| Yarn | `Binary not found (rigger)` | 0024, 0046 |
+| Yarn | `Binary not found (rigger)` | 0046, after YW 0042; also 0024 on the first distribution, after the exploratory runs |
 | Bun | `could not determine executable to run for package @williacj/rigger` | 0025 |
 
 For Yarn, `test -e` is false for any path inside a zip, so row (c) is checked by its zip and its directory, each by the
@@ -267,13 +271,12 @@ path recorded during the run.
 |---|---|---|---|
 | PW, 0012 | exists (entry 0012) | exists (entries 0019, 0022) | exists (entry 0026) |
 | YW, 0042 | zip `/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip` absent, directory `/tmp/xfs-d70b4f2b` absent, no `/tmp/xfs-*` left (entry 0043) | the same, all absent (entry 0045) | the same, all absent (entry 0046) |
-| YW, 0015 | zip and directory `/tmp/xfs-3895ac80` absent (entry 0016) | unmeasured: entry 0019 tested an empty operand | unmeasured: entry 0026 tested the global cache's zip, another file |
-| YW, 0013 | unmeasured: its check tested an empty operand | unmeasured | unmeasured |
 | BW, 0017 | exists (entry 0017) | exists (entries 0019, 0022) | exists (entry 0026) |
 
 Row (b)'s shim for YW 0042, `/tmp/xfs-70d421c0/rigger`, and its directory were absent at the same three points
-(entries 0043, 0045 and 0046). Yarn also keeps a copy of the package in its global cache,
-`/home/spike/.yarn/berry/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-10c0.zip`. No process ran from it.
+(entries 0043, 0045 and 0046). Exploratory: after the first distribution's YW runs, Yarn's global cache held a copy
+of the package, `/home/spike/.yarn/berry/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-10c0.zip` (entries 0016, 0019 and
+0026). No process ran from it. That path was not checked after run 0042.
 
 ## Evictions the documentation names
 
@@ -282,8 +285,8 @@ Row (b)'s shim for YW 0042, `/tmp/xfs-70d421c0/rigger`, and its directory were a
 | pnpm | `dlxCacheMaxAge`, "Default: **1440** (1 day in minutes)": "The time in minutes after which dlx cache expires" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/node-modules.md> | Measured with `pnpm_config_dlx_cache_max_age=0 pnpm dlx @williacj/rigger --version` (entry 0028). The rerun wrote a new `mxi3556e-9l` directory and moved `pkg` to it. The first run's row (c) still existed. The passive expiry at the default 1440 minutes is unmeasured |
 | pnpm | `pnpm store prune`: "Before pruning the store, pnpm deletes the expired entries of the `pnx` cache" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/cli/store.md> | Measured with `pnpm_config_dlx_cache_max_age=0 pnpm store prune` (entry 0028). The hash directory and the first run's row (c) were removed, leaving `~/.cache/pnpm/dlx` empty. The flag form is not accepted: `pnpm dlx --dlx-cache-max-age=0` prints `error: unexpected argument '--dlx-cache-max-age' found` and exits 2, and so does `pnpm store prune --dlx-cache-max-age=0` (entry 0047; entry 0027 is the earlier attempt whose dlx output was discarded) |
 | pnpm | `pnpm cache` and its subcommands, which "Manages the registry metadata cache" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/cli/cache.md> | unmeasured |
-| Yarn | `yarn dlx --help` at 4.19.0 names no eviction (entry 0048). Removal of the temporary project at exit is measured above, not documented there | entry 0048 | measured, entries 0043, 0045 and 0046 |
-| Yarn | `yarn cache clean`: "Remove the shared cache files"; `--mirror` "Remove the global cache files instead of the local cache files"; `--all` both | entry 0055 (the measured binary's help) | `yarn cache clean --mirror`, run in `/home/spike` outside any project, exited 0 and left the global zip (entry 0029). Without a flag, and with `--all`, unmeasured. No form can remove the `dlx` zip, which is already gone at exit |
+| Yarn | `yarn dlx` names no eviction. Its source creates the temporary project inside `xfs.mktempPromise`, and the measured binary's help names none (entry 0048). The removal at exit is measured above | <https://github.com/yarnpkg/berry/blob/c914d3776c0ec200cf106e91dd89db22ed83dd38/packages/plugin-dlx/sources/commands/dlx.ts> | measured, entries 0043, 0045 and 0046 |
+| Yarn | `yarn cache clean`: "This command will remove all the files from the cache"; `--mirror`: "Remove the global cache files instead of the local cache files"; `--all`: "Remove both the global cache files and the local cache files of the current project". The measured binary's help says the same (entry 0055) | <https://github.com/yarnpkg/berry/blob/c914d3776c0ec200cf106e91dd89db22ed83dd38/packages/plugin-essentials/sources/commands/cache/clean.ts> (tag for @yarnpkg/cli 4.19.0) | `yarn cache clean --mirror`, run in `/home/spike` outside any project, exited 0 and left the global zip (entry 0029, exploratory: on the first distribution). Without a flag, and with `--all`, unmeasured. No form was needed for the `dlx` zip, which was gone at exit (entry 0043) |
 | Bun | `bun pm cache rm`: "This deletes everything in the cache directory" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/cli/pm.mdx> | Measured (entry 0029). It printed `Cleared 1 cached 'bunx' packages`, and the first run's row (c) no longer existed |
 | Bun | "`bunx my-cli` asks the registry for newer versions of the package and of its dependencies once a day" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/bunx.mdx> | unmeasured |
 
@@ -322,9 +325,12 @@ Each scope edge of the card, and each case above left open:
 - on W, a runner resolving to a Windows executable under interop;
 - npm's `npx`;
 - a host a person has used;
-- the second distribution's kernel and architecture;
-- the first distribution's interop state, beyond its `/etc/wsl.conf`;
-- YW 0013's and YW 0015's survival points marked unmeasured above;
+- the second distribution's operating system, kernel and architecture: not printed there, and it was unregistered
+  before the gap was found;
+- the first distribution's interop state, beyond its `/etc/wsl.conf`: its only check was not discriminating, and it was
+  unregistered before that was found;
+- any cell result from the exploratory YW runs 0013 and 0015;
+- Yarn's global cache after run 0042;
 - the evictions marked unmeasured above.
 
 ## Privacy

@@ -25,3 +25,7 @@ real Windows program, run with interop on as a control, shows interop is off. Th
 host's distributions, so its boot id, pid 1's start time and the interop binfmt entry describe the host, not the spike,
 and must be filtered inside the capturing command. They were captured unfiltered and replaced afterwards, which rule 2
 does not allow.
+
+Round 2 found that runs taken before a check existed cannot be patched into cell evidence afterwards. The report now
+rests each cell on one run with complete same-run evidence, and labels the earlier Yarn runs exploratory. A spike
+should fix its checks, a host's kernel and architecture among them, before the run it will rest a cell on.
