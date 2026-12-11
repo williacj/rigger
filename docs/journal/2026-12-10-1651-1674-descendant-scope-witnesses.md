@@ -1,5 +1,5 @@
-ABOUTME: Maps one stated witness for each `R-STATE-29` descendant case, and for a process that never
-left its dispatch's group, to the first row of `R-GATE-76`'s scope table that witness meets.
+ABOUTME: Maps one stated witness for each `R-STATE-29` descendant case but the escape row, and for a
+process that never left its dispatch's group, to the first `R-GATE-76` scope-table row it meets.
 
 # One witness for each `R-STATE-29` descendant case, against `setup-gate`'s scope table
 
@@ -14,6 +14,9 @@ the head, with `npm test` green.
   refuses`. Its rows are cited by line: 1108 to 1116.
 - *The descendants table* is the table under `### R-STATE-29 — A dispatch's descendants`. Its rows
   are cited by line: 1301 to 1308.
+- *The escape row* is line 1307, the descendants-table row beginning "no read showed it while its
+  parent was in the dispatch's process group or descended from the dispatch, and no read failed".
+  #1696 holds its witness, so this mapping has no row for it and no witness X7.
 - *Replaced*, *local record*, *places* and *live ancestor* are used as the paragraphs above the
   scope table define them.
 
@@ -45,9 +48,8 @@ meets none.
 - **E's process** started P0. It, and every process above it, is in no dispatch's group and
   descends from no dispatch, so no record places any of them. Each ancestor chain below stops at
   P0.
-- **B** is a process P0 starts in G. In X1 to X8 it is the witness's parent.
-- Once a process's parent has exited, a read lists another process as its parent. On macOS that is
-  launchd, which started no witness and no ancestor of one, so it is no ancestor of any witness.
+- **B** is a process P0 starts in G. In X1 to X8 it starts the witness, and so is the witness's
+  parent as `R-STATE-29` defines a parent.
 - "The run" is the witness's run of `rigger setup-gate`. The witness itself is the process that
   runs it, with its environment replaced so that it holds no dispatch's mark.
 
@@ -66,11 +68,19 @@ gives each. A read that fails lists nothing. Two kinds appear:
 - A read Rigger takes while D's command runs, or as it ends D. The descendants table's preamble
   makes these its reads. Each sequence names every one it holds.
 - **t**, the run's read: the read "taken as the run starts" that the scope table's "live ancestor"
-  paragraph follows. The run takes it, not Rigger for D, so it is no descendants-table read.
+  paragraph follows. The run takes it, not Rigger for D, so it is no descendants-table read. Each
+  sequence places it in the one step where the run starts.
+
+A later start's confirmation that a process is still the one recorded is an event in these
+sequences, not one of these reads. It comes after the run starts in every sequence that holds one.
+
+**The parent every read lists.** Every read here that lists a witness, t included, lists as its
+parent the process that started it. Each sequence keeps that parent running at every such read. So
+the parent a read lists and the parent `R-STATE-29` defines are the same process throughout.
 
 For each read, each witness states two things separately. "Lists" says whether the read lists the
 witness at all. "Shows" says whether it lists the witness while its parent is in G or descended
-from D, as rows 1301 and 1306 qualify a read.
+from D, as line 1301 and line 1306 qualify a read.
 
 **What places a process.** E's record of G places each process in G when the run starts. A record
 naming a process places it. Every witness that runs in R is named by a record or is still in G. So
@@ -78,17 +88,16 @@ no value below turns on whether E's record of G also places a process that has l
 
 ## The mapping
 
-| # | Descendants-table row | Also met | Witness | First scope-table row met | Scope |
+| # | Descendants-table row | Also met | Witness, in its sequence's order | First scope-table row met | Scope |
 |---|---|---|---|---|---|
-| X1 | line 1301 | none | a read shows it and Rigger records it; it runs in Q; P0 returns afterwards | line 1113 | out |
-| X2 | line 1302 | none | a read shows it and Rigger records it; it runs in W_X; Rigger's own exit runs past the fixed time | line 1112 | in |
-| X3 | line 1303 | none | as X2, but Rigger is killed outright and its next start confirms it | line 1112 | in |
-| X4 | line 1304 | none | as X3, but it exits, its pid is reused, and the next start cannot confirm it | line 1112 | in |
-| X5 | line 1305 | none | a read shows it, and Rigger is killed outright before recording it; it runs in Q | line 1113 | out |
-| X6 | line 1306 | none | the one read while its parent runs fails; its parent exits; it runs in Q | line 1113 | out |
-| X7 | line 1307 | none | it leaves G and its parent exits before any read; a later read lists it; it runs in Q | line 1113 | out |
-| X8 | line 1308 | line 1307 | started in G after Rigger's last read and before Rigger ends G; it runs in Q after D's end | line 1113 | out |
-| X9 | none: it never left G | none | started in G by P0 and still in G; it runs in W_D | line 1112 | in |
+| X1 | line 1301 | none | it leaves G; a read shows it; Rigger records it; it moves into Q; its run starts; P0 returns | line 1113 | out |
+| X2 | line 1302 | none | it leaves G; a read shows it; Rigger records it; it moves into W_X; its run starts; Rigger's own exit runs past the fixed time | line 1112 | in |
+| X3 | line 1303 | none | as X2 up to its run's start; then Rigger is killed outright, and its next start confirms it | line 1112 | in |
+| X4 | line 1304 | none | as X2 up to its run's start; then it exits, its pid is reused, Rigger is killed outright, and the next start cannot confirm it | line 1112 | in |
+| X5 | line 1305 | none | it leaves G; a read shows it; Rigger is killed outright before recording it; it moves into Q; its run starts | line 1113 | out |
+| X6 | line 1306 | none | it leaves G; Rigger's one read fails; it moves into Q; its run starts; P0 returns | line 1113 | out |
+| X8 | line 1308 | line 1307 | Rigger's last read; P0 returns; it starts and leaves G; it moves into Q; its run starts; Rigger ends G | line 1113 | out |
+| X9 | none: it never left G | none | it starts in G; a read shows it; its run starts in W_D; P0 returns | line 1112 | in |
 
 ## The witnesses
 
@@ -119,12 +128,12 @@ Sequence:
 
 1. w0.
 2. P0 starts B in G. B starts X1 in G. X1 leaves G.
-3. Read r1, while P0 runs. Lists X1: yes. Shows X1: yes, with parent B in G.
+3. Read r1, while P0 runs. Lists X1: yes, with parent B. Shows X1: yes, since B is in G.
 4. Rigger records X1 in E's record in W_E.
 5. X1 moves its working directory into Q's worktree.
-6. t. Lists X1: yes. Shows X1: yes, with parent B in G. It lists B's parent as P0.
-7. The run starts.
-8. P0 returns. Rigger ends D as `R-STATE-17` obliges, through `R-STATE-7`, taking no further read.
+6. The run starts, taking t. Lists X1: yes, with parent B, and B's parent P0. Shows X1: yes, since
+   B is in G.
+7. P0 returns. Rigger ends D as `R-STATE-17` obliges, through `R-STATE-7`, taking no further read.
    That is D's end.
 
 | Process | Running or exited | Live | Placed by a local record | Worktree of that record |
@@ -135,7 +144,7 @@ Sequence:
 
 Values: descends from a dispatch, yes, since B was in G when it started X1. Its environment,
 replaced. What a local record places, nothing, since no worktree of Q holds a record. A worktree of
-the run's repository holds the dispatching engine's record, no. Its own record: r1 showed it, and
+the run's repository holds the dispatching engine's record, no. Its own record: r1 listed it, and
 E's record holds it. Its parent, B, running.
 
 Line 1114: (a) yes, by r1; counting t, yes. (b) no. (c) no.
@@ -162,15 +171,15 @@ Sequence:
 
 1. w0.
 2. P0 starts B in G. B starts X2 in G. X2 leaves G.
-3. Read r1, while P0 runs. Lists X2: yes. Shows X2: yes, with parent B in G.
+3. Read r1, while P0 runs. Lists X2: yes, with parent B. Shows X2: yes, since B is in G.
 4. Rigger records X2 in E's record in W_E.
 5. X2 moves its working directory into W_X.
-6. t. Lists X2: yes. Shows X2: yes, with parent B in G. It lists B's parent as P0.
-7. The run starts.
-8. Rigger's own exit begins, not by being killed outright, and runs past `R-STATE-28`'s fixed time.
+6. The run starts, taking t. Lists X2: yes, with parent B, and B's parent P0. Shows X2: yes, since
+   B is in G.
+7. Rigger's own exit begins, not by being killed outright, and runs past `R-STATE-28`'s fixed time.
    Rigger ends G without searching its directories and keeps G's record, as `R-STATE-28` has it.
    E's record still names X2. Rigger takes no further read. That is D's end.
-9. Rigger's next start confirms X2 is still the one r1 showed, and ends it.
+8. Rigger's next start confirms X2 is still the one r1 showed, and ends it.
 
 | Process | Running or exited | Live | Placed by a local record | Worktree of that record |
 |---|---|---|---|---|
@@ -180,7 +189,7 @@ Sequence:
 
 Values: descends, yes. Its environment, replaced. What a local record places, the process, and live
 ancestors of it. A worktree of the run's repository holds the dispatching engine's record, yes:
-W_E. Its own record: r1 showed it, and E's record holds it. Its parent, B, running.
+W_E. Its own record: r1 listed it, and E's record holds it. Its parent, B, running.
 
 Line 1114: (a) yes, by r1; counting t, yes. (b) no. (c) no.
 
@@ -203,11 +212,11 @@ Scope-table rows before line 1112:
 
 ### X3 — line 1303
 
-Sequence: steps 1 to 7 of X2, naming X3. Then:
+Sequence: steps 1 to 6 of X2, naming X3. Then:
 
-8. Rigger is killed outright, by a signal no process can catch, taking no further read. It does
+7. Rigger is killed outright, by a signal no process can catch, taking no further read. It does
    not end D.
-9. Rigger's next start confirms X3 is still the one recorded, and ends it as `R-STATE-10` has it.
+8. Rigger's next start confirms X3 is still the one recorded, and ends it as `R-STATE-10` has it.
    That is D's end.
 
 The reads, ancestor table, values and clauses are X2's, with X3 in X2's place.
@@ -225,12 +234,12 @@ Scope-table rows before line 1112: as X2.
 
 ### X4 — line 1304
 
-Sequence: steps 1 to 7 of X2, naming X4. Then:
+Sequence: steps 1 to 6 of X2, naming X4. Then:
 
-8. X4's run ends, and X4 exits. Another process starts at X4's pid.
-9. Rigger is killed outright, taking no further read. It does not end D.
-10. Rigger's next start cannot confirm the process at X4's pid is still the one recorded. It ends
-    nothing at that pid, records X4 as not ended, and ends what remains of G. That is D's end.
+7. X4's run ends, and X4 exits. Another process starts at X4's pid.
+8. Rigger is killed outright, taking no further read. It does not end D.
+9. Rigger's next start cannot confirm the process at X4's pid is still the one recorded. It ends
+   nothing at that pid, records X4 as not ended, and ends what remains of G. That is D's end.
 
 The reads, ancestor table, values and clauses are X2's, with X4 in X2's place.
 
@@ -251,12 +260,12 @@ Sequence:
 
 1. w0.
 2. P0 starts B in G. B starts X5 in G. X5 leaves G.
-3. Read r1, while P0 runs. Lists X5: yes. Shows X5: yes, with parent B in G.
+3. Read r1, while P0 runs. Lists X5: yes, with parent B. Shows X5: yes, since B is in G.
 4. Rigger is killed outright before it records X5, taking no further read. It does not end D.
 5. X5 moves its working directory into Q's worktree.
-6. t. Lists X5: yes. Shows X5: yes, with parent B in G. It lists B's parent as P0.
-7. The run starts.
-8. Rigger's next start ends what remains of G, as `R-STATE-10` has it. No record of X5 survives.
+6. The run starts, taking t. Lists X5: yes, with parent B, and B's parent P0. Shows X5: yes, since
+   B is in G.
+7. Rigger's next start ends what remains of G, as `R-STATE-10` has it. No record of X5 survives.
    That is D's end.
 
 | Process | Running or exited | Live | Placed by a local record | Worktree of that record |
@@ -266,7 +275,7 @@ Sequence:
 | P0 | running, in G | yes | no: as for B | — |
 
 Values: descends, yes. Its environment, replaced. What a local record places, nothing. A worktree of
-the run's repository holds the dispatching engine's record, no. Its own record: r1 showed it, no
+the run's repository holds the dispatching engine's record, no. Its own record: r1 listed it, no
 record holds it, and Rigger made no write of it. Its parent, B, running.
 
 Line 1114: (a) yes, by r1; counting t, yes. (b) yes. (c) no, since Rigger made no write of it.
@@ -292,74 +301,35 @@ Sequence:
 
 1. w0.
 2. P0 starts B in G. B starts X6 in G. X6 leaves G.
-3. Read r1, while P0 runs and B runs in G, fails. Lists X6: no. Shows X6: no.
-4. B exits.
-5. X6 moves its working directory into Q's worktree.
-6. t. Lists X6: yes. Shows X6: no, since it lists launchd as X6's parent.
-7. The run starts.
-8. P0 returns. Rigger ends D as `R-STATE-17` obliges, taking no further read. It records D and why
+3. Read r1, while P0 runs, fails. Lists X6: no. Shows X6: no. r1 is the only read Rigger takes for
+   D.
+4. X6 moves its working directory into Q's worktree.
+5. The run starts, taking t. Lists X6: yes, with parent B, and B's parent P0. Shows X6: yes, since
+   B is in G.
+6. P0 returns. Rigger ends D as `R-STATE-17` obliges, taking no further read. It records D and why
    in r1's place, as line 1306 has it. That is D's end.
 
 | Process | Running or exited | Live | Placed by a local record | Worktree of that record |
 |---|---|---|---|---|
 | X6 | running | — | no: no record names it, and no worktree of Q holds a record | — |
-| B | exited | no | no: as for X6 | — |
-| P0 | running, in G | no: above B, which has exited | no: as for X6 | — |
+| B | running, in G | yes | no: E's record of G places it, but not locally | — |
+| P0 | running, in G | yes | no: as for B | — |
 
 Values: descends, yes, since B was in G when it started X6. Its environment, replaced. What a local
 record places, nothing. A worktree of the run's repository holds the dispatching engine's record,
-no. Its own record: no read before the run lists it, and no record names it. Its parent, B, exited.
+no. Its own record: no read of Rigger's lists it, t lists it, and no record names it. Its parent,
+B, running.
 
 Line 1114: (a) no, since r1 lists nothing; counting t, yes. (b) yes. (c) no.
 
-Line 1116: (i) yes. (ii) yes, by line 1306; counting t, yes, since t does not show it. (iii) yes;
-counting t, no. (iv) no.
+Line 1116: (i) yes. (ii) yes, by line 1306; counting t, no, since t shows it. (iii) yes; counting
+t, no. (iv) no.
 
 Descendants-table rows not met:
 
-- 1301 to 1305: no read shows it.
+- 1301 to 1305: no read of Rigger's shows it.
 - 1307: a read failed.
 - 1308: it started before r1, a read taken before D's end.
-
-Scope-table rows before line 1113: as X1.
-
-### X7 — line 1307
-
-Sequence:
-
-1. w0.
-2. P0 starts B in G.
-3. Read r1, while P0 runs. Lists X7: no, since X7 has not started. Shows X7: no.
-4. B starts X7 in G. X7 leaves G. B exits.
-5. Read r2, while P0 runs, succeeds. Lists X7: yes. Shows X7: no, since it lists launchd as X7's
-   parent.
-6. X7 moves its working directory into Q's worktree.
-7. t. Lists X7: yes. Shows X7: no, for the same reason.
-8. The run starts.
-9. P0 returns. Rigger ends D as `R-STATE-17` obliges, taking no further read. That is D's end.
-
-No read fails.
-
-| Process | Running or exited | Live | Placed by a local record | Worktree of that record |
-|---|---|---|---|---|
-| X7 | running | — | no: no record names it, and no worktree of Q holds a record | — |
-| B | exited | no | no: as for X7 | — |
-| P0 | running, in G | no: above B, which has exited | no: as for X7 | — |
-
-Values: descends, yes, since B was in G when it started X7. Its environment, replaced. What a local
-record places, nothing. A worktree of the run's repository holds the dispatching engine's record,
-no. Its own record: r2 lists it, and no record names it. Its parent, B, exited.
-
-Line 1114: (a) yes, by r2; counting t, yes. (b) yes. (c) no, since Rigger made no write of it.
-
-Line 1116: (i) yes. (ii) yes, by line 1307; counting t, yes, since t does not show it. (iii) no,
-by r2; counting t, no. (iv) no.
-
-Descendants-table rows not met:
-
-- 1301 to 1305: no read shows it. r1 precedes it, and r2 lists it with launchd as its parent.
-- 1306: no read fails.
-- 1308: it started before r2, a read taken before D's end.
 
 Scope-table rows before line 1113: as X1.
 
@@ -370,35 +340,37 @@ Sequence:
 1. w0.
 2. P0 starts B in G.
 3. Read r1, while P0 runs. Lists X8: no, since X8 has not started. Shows X8: no.
-4. P0 returns. Rigger begins to end D as `R-STATE-17` obliges. It takes no read after r1.
+4. P0 returns. Rigger begins to end D as `R-STATE-17` obliges. It takes no read after r1, so r1 is
+   its last read before it ends G.
 5. B starts X8 in G. X8 leaves G and moves its working directory into Q's worktree.
-6. Rigger ends G, and B with it. X8, outside G, is not ended. That is D's end.
-7. t. Lists X8: yes. Shows X8: no, since it lists launchd as X8's parent.
-8. The run starts.
+6. The run starts, taking t. Lists X8: yes, with parent B, and B's parent P0. Shows X8: yes, since
+   B is in G.
+7. Rigger ends G, and B with it. X8, outside G, is not ended. That is D's end.
 
-No read fails. r1 is the last read before Rigger ended G, and X8 started after it.
+No read fails.
 
 | Process | Running or exited | Live | Placed by a local record | Worktree of that record |
 |---|---|---|---|---|
 | X8 | running | — | no: no record names it, and no worktree of Q holds a record | — |
-| B | exited | no | no: as for X8 | — |
-| P0 | exited | no | no: as for X8 | — |
+| B | running, in G | yes | no: E's record of G places it, but not locally | — |
+| P0 | exited | no | no: it has exited, and no worktree of Q holds a record | — |
 
 Values: descends, yes, since B was in G when it started X8. Its environment, replaced. What a local
 record places, nothing. A worktree of the run's repository holds the dispatching engine's record,
-no. Its own record: no read before the run lists it, and no record names it. Its parent, B, exited.
+no. Its own record: no read of Rigger's lists it, t lists it, and no record names it. Its parent,
+B, running.
 
 Line 1114: (a) no; counting t, yes. (b) yes. (c) no.
 
-Line 1116: (i) yes. (ii) yes, by line 1307; counting t, yes, since t does not show it. (iii) yes;
-counting t, no. (iv) no.
+Line 1116: (i) yes. (ii) yes, by line 1307; counting t, no, since t shows it. (iii) yes; counting
+t, no. (iv) no.
 
-Also met: line 1307. No read shows it, and no read fails. Counting t keeps both: t does not show
-it, and t comes after Rigger ended G.
+Also met: line 1307. No read of Rigger's lists X8 at all, and none fails. This needs no answer to
+which parent the escape row tests, the question #1696 holds.
 
 Descendants-table rows not met:
 
-- 1301 to 1305: no read shows it.
+- 1301 to 1305: no read of Rigger's shows it.
 - 1306: no read fails.
 
 Scope-table rows before line 1113: as X1.
@@ -409,10 +381,9 @@ Sequence:
 
 1. w0.
 2. P0 starts X9 in G. X9 stays in G and in W_D.
-3. Read r1, while P0 runs. Lists X9: yes. Shows X9: yes, with parent P0 in G.
-4. t. Lists X9: yes. Shows X9: yes, with parent P0 in G.
-5. The run starts.
-6. P0 returns. Rigger ends D as `R-STATE-17` obliges, and X9 with G, taking no further read. That is
+3. Read r1, while P0 runs. Lists X9: yes, with parent P0. Shows X9: yes, since P0 is in G.
+4. The run starts, taking t. Lists X9: yes, with parent P0. Shows X9: yes, since P0 is in G.
+5. P0 returns. Rigger ends D as `R-STATE-17` obliges, and X9 with G, taking no further read. That is
    D's end.
 
 No record names X9.
@@ -424,7 +395,7 @@ No record names X9.
 
 Values: descends, yes, since P0 was in G when it started X9. Its environment, replaced. What a local
 record places, the process, and a live ancestor of it. A worktree of the run's repository holds the
-dispatching engine's record, yes: W_E. Its own record: r1 showed it in G, and E's record of G holds
+dispatching engine's record, yes: W_E. Its own record: r1 listed it in G, and E's record of G holds
 it. Its parent, P0, running.
 
 Line 1114: (a) yes, by r1; counting t, yes. (b) no. (c) no.
