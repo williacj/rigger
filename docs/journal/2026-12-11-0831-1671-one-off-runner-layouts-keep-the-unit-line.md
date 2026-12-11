@@ -54,15 +54,11 @@ which give the same order:
 protect. Two judge rounds showed it, and the owner ruled on that ground
 ([1671#issuecomment-7631064224](https://github.com/williacj/rigger/issues/1671#issuecomment-7631064224)).
 
-The eviction evidence the earlier rounds leaned on is narrower than a general risk:
-
-- **`pnpm dlx`.** `pnpm store prune` deletes a dlx entry once it has expired. The report measured this with the
-  age forced to 0, `pnpm_config_dlx_cache_max_age=0` (entry 0028). Under that setting, a rerun wrote a new entry
-  and left the first run's row (c) in place. The prune that followed then removed it. The default expiry is 1440
-  minutes, documented, and the passive expiry at that default is unmeasured.
-- **`bunx`.** `bun pm cache rm` removed BW's row (c) (entry 0029). Pruning by age is documented and unmeasured.
-- **`yarn dlx`.** The report holds what run 0042 left after exit ("Whether row (c)'s real path survives"). Row 2
-  already fails the line for its path read outside the run's process.
+The eviction evidence the earlier rounds leaned on is the report's "Evictions the documentation names", entries
+0028 for `pnpm dlx` and 0029 for `bunx`. It shows each runner's own maintenance can remove the program, and for
+`pnpm dlx` only once its entry has expired. It does not show a unit broken by an eviction, so it cannot outweigh
+the ruling's ground. For `yarn dlx`, row 2 already fails the line for its path read outside the run's process, and
+the report holds what run 0042 left after exit ("Whether row (c)'s real path survives").
 
 **What would reverse it.** An observed unit broken by a cache eviction, as the owner's ruling names.
 

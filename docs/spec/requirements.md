@@ -496,7 +496,7 @@ The target changes no row's outcome. Beside the order, the line's faults combine
 - Where row 5, 6 or 8 holds and the program lies inside the target, the line fails and names `R-SCHED-97`'s fault and `R-SCHED-141`'s fault, each once.
 - Where row 5, 6 or 8 holds and the program does not lie inside the target, `R-SCHED-97` names no fault, wherever the target lies.
 
-Row 7's outcome rests on the candidate's path and `package.json` alone, and `_npx` is the only cache segment the rows name. Each layout #1700's report measured meets the first row whose condition it satisfies, as every program does. That report is `docs/spikes/one-off-runner-layouts.md`. Whether a layout it did not measure should fail the line is out of scope here. Such layouts include another runner, another major version of a measured one, a runner whose cache lies at another path, and a host other than WSL2.
+Row 7's outcome rests on the candidate's path and `package.json` alone, and `_npx` is the only cache segment the rows name. Each layout #1700's report measured meets the first row whose condition it satisfies, as every program does. That report is `docs/spikes/one-off-runner-layouts.md`. Whether a one-off runner's cache that report did not measure needs an outcome other than the one the rows give it is out of scope here. Such caches include those of another runner, of another major version of a measured runner, of a measured runner configured to another path, and of any runner on a host other than WSL2. Rows 5 and 8 still decide npm's one-off run cache and a git checkout.
 
 ## R-WORK — isolation and exclusivity
 
