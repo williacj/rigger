@@ -1,8 +1,8 @@
 <!-- ABOUTME: Records why card 1687 moved the Temporal rows file's R-SCHED ids up by ten, and how the move was checked. -->
 # The Temporal rows move from R-SCHED-122 to R-SCHED-132
 
-#1673 merged before #1605 and allocated `R-SCHED-120` to `R-SCHED-131` on main to the systemd
-unit rows of `rigger doctor`. #1605 then merged `docs/proposals/temporal-rows.md` still pinning
+Main holds `R-SCHED-120` to `R-SCHED-131` for the systemd unit rows of `rigger doctor`. #1605
+merged `docs/proposals/temporal-rows.md` still pinning
 its Temporal rows as `R-SCHED-122` and `R-SCHED-126` to `R-SCHED-130`, and naming
 `R-SCHED-123` to `R-SCHED-125` for #1638's trigger rows. The register never reuses an id, so
 each moved up by ten, in order, to `R-SCHED-132` to `R-SCHED-140`.
