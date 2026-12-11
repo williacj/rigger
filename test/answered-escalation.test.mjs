@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { gitIn, worktreeAt } from './git-repository.mjs';
 import {
   ANSWERED, ESCALATED, PERMISSIONS, answeredWorld, answering, by, cardOf, dispatchId, failedRead, inLine, issueOf, mainHead,
-  answerLater, commentOnPull, editAnswer, moving, permitAgain, pushLine, recordBefore, ruleAs, ruling,
+  answerLater, editAnswer, moving, permitAgain, pushLine, recordBefore, ruleAs, ruling,
 } from './answered-escalation-world.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { markerComment } from './fake-repository.mjs';
@@ -459,12 +459,11 @@ test('an answered Review card whose rounds were all spent before the answer is c
     await t.test(`rounds ${rounds}`, async (t) => {
       const settings = minimalConfig();
       settings.kinds.change.rounds = rounds;
-      const world = reviewWorld(t, { settings, current: { verdict: 'needs revision', dispatch: dispatchId(3) }, earlier: SPENT, events: [...STARTED,
-        // A judge started after the answer and before any maker exits rules a round that spends none.
+      // The current round's judge started after the answer and before any maker exits, so it spends none.
+      const world = reviewWorld(t, { settings, current: { verdict: 'needs revision', dispatch: dispatchId(4) }, earlier: [...SPENT, { dispatch: dispatchId(3) }], events: [...STARTED,
         { layer: 'L2', event: 'escalation.answers', answers: [1] },
         { layer: 'L1', dispatch: dispatchId(4), event: 'dispatch.start', command: 'claude', timeout: 1 },
       ], beforeAgent: rulingAs('needs revision') });
-      commentOnPull(world, 101, [ruling(world, { head: world.head, verdict: 'needs revision', dispatch: dispatchId(4) })]);
 
       const first = await world.start();
 
