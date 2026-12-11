@@ -598,10 +598,11 @@ test('L1 keeps a file written while git is asked, in a directory already in the 
 });
 
 // proves R-WORK-67
-test('L1 keeps a directory replaced while git is asked about it, and names it, while it removes the plain file beside it', async (t) => {
+test('L1 keeps a directory replaced while git is asked about it, and names it, with the file carried into it, while it removes the plain file beside it', async (t) => {
   const { path } = judgeDirectory(t);
   const listing = listJudgeDirectory(path);
   mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'notes.txt'), 'notes\n');
   mkdirSync(join(path, 'later'));
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
   const identity = (at) => {
@@ -611,24 +612,30 @@ test('L1 keeps a directory replaced while git is asked about it, and names it, w
   const identities = {};
 
   // Git is asked about evidence first and later after it; evidence is replaced while git is asked
-  // about later, once its own read is done, so only the check just before its removal can see it.
+  // about later, once its own read is done, and its notes.txt carried into the replacement as it was.
   const left = await sweptAsking(listing, {
     topLevel: (at) => {
       if (at === join(path, 'later')) {
-        // The original stays live, aside, so the replacement cannot take its inode.
+        const aside = join(dirname(path), 'evidence-aside');
         identities.original = identity(join(path, 'evidence'));
-        renameSync(join(path, 'evidence'), join(dirname(path), 'evidence-aside'));
+        identities.notes = identity(join(path, 'evidence', 'notes.txt'));
+        // The original stays live, aside, so the replacement cannot take its inode.
+        renameSync(join(path, 'evidence'), aside);
         mkdirSync(join(path, 'evidence'));
+        renameSync(join(aside, 'notes.txt'), join(path, 'evidence', 'notes.txt'));
         identities.replacement = identity(join(path, 'evidence'));
+        identities.carried = identity(join(path, 'evidence', 'notes.txt'));
       }
       return onDisk(at);
     },
   });
 
   assert.ok(identities.original !== undefined && identities.original !== identities.replacement, JSON.stringify(identities));
-  assert.ok(existsSync(join(path, 'evidence')));
+  assert.equal(identities.carried, identities.notes, JSON.stringify(identities));
   assert.equal(existsSync(join(path, 'plain.txt')), false);
   assert.equal(existsSync(join(path, 'later')), false);
+  assert.ok(existsSync(join(path, 'evidence', 'notes.txt')), 'the replacement lost notes.txt');
+  assert.equal(readFileSync(join(path, 'evidence', 'notes.txt'), 'utf8'), 'notes\n');
   assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'evidence')), JSON.stringify(left));
 });
 

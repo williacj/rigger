@@ -745,9 +745,10 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
     }
     const unread = new Map();
     const now = pathsInFolder(path, new Map(), '', JUDGE_TREES, unread);
-    // A path that appeared while L1 asked git is kept; a listed one changed since is kept by the
-    // check just before its removal.
-    for (const relativePath of now.keys()) if (!found.after.has(relativePath)) doubts.set(join(path, relativePath), changed);
+    for (const relativePath of new Set([...found.after.keys(), ...now.keys()])) {
+      const [was, is] = [found.after.get(relativePath), now.get(relativePath)];
+      if (was?.device !== is?.device || was?.inode !== is?.inode) doubts.set(join(path, relativePath), changed);
+    }
     for (const [relativePath, why] of unread) if (!found.unread.has(relativePath)) doubts.set(join(path, relativePath), `could not be read once L1 had asked git, so L1 keeps it: ${why}`);
     const trees = treeIdentities(path);
     for (const tree of JUDGE_TREES) if (trees[tree] !== listing.trees[tree]) doubts.set(join(path, tree), `${tree} was changed by the judge, so L1 keeps it as it is`);
