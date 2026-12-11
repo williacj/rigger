@@ -377,18 +377,24 @@ test('L1 keeps a directory, and names it, where git exits non-zero over it with 
   const listing = listJudgeDirectory(path);
   mkdirSync(join(path, 'sub'));
   writeFileSync(join(path, 'sub', '.git'), 'an ordinary file\n');
+  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'notes.txt'), 'notes\n');
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
 
   const left = await sweptAsking(listing, {
     topLevel: (at) => {
       if (at === join(path, 'sub')) throw topLevelFailed('exited 128: fatal: unable to read current working directory: Permission denied');
+      // Another diagnostic that ends with git's plain answer, which is still not that answer.
+      if (at === join(path, 'evidence')) throw topLevelFailed('exited 128: error: prior read exited 128: fatal: not a git repository (or any of the parent directories): .git');
       return onDisk(at);
     },
   });
 
   assert.equal(readFileSync(join(path, 'sub', '.git'), 'utf8'), 'an ordinary file\n');
+  assert.ok(existsSync(join(path, 'evidence', 'notes.txt')), 'a different git diagnostic authorized removal');
+  assert.equal(readFileSync(join(path, 'evidence', 'notes.txt'), 'utf8'), 'notes\n');
   assert.equal(existsSync(join(path, 'plain.txt')), false);
-  assert.deepEqual(leftPaths(left), [{ path: join(path, 'sub'), ...NAMED }]);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'evidence'), ...NAMED }, { path: join(path, 'sub'), ...NAMED }]);
 });
 
 // proves R-WORK-67

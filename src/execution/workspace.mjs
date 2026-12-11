@@ -648,15 +648,14 @@ export function sweepJudgeDirectory(found, named, { checkouts = new Set(), doubt
 }
 
 /**
- * Git's answer that a directory is no git repository, as L0's workspace adapter words a git that
- * exited non-zero with it: that none is there or above it, the whole line. A copy of git's answer
- * (`D16` rule 2), measured with git 2.54.0 on 2026-12-11 and tied to git by
- * `test/judge-leftovers.test.mjs`, whose real git gives it. Every other answer is doubt, among them
- * "invalid gitfile format" and "not a git repository: <path>" for a gitfile naming no repository,
- * since a broken gitfile can belong to a real worktree; where git words it otherwise, L1 keeps the
- * path.
+ * Git's answer that a directory is no git repository, as L0's workspace adapter words the whole
+ * failure of the top-level read where git exits with it: that none is there or above it. A copy of
+ * git's answer (`D16` rule 2), measured with git 2.54.0 on 2026-12-11 and tied to git by
+ * `test/judge-leftovers.test.mjs`, whose real git gives it. Only that whole failure, equal to this,
+ * is the answer; every other is doubt, among them "invalid gitfile format", "not a git repository:
+ * <path>" for a gitfile naming no repository, and any diagnostic that merely ends with this answer.
  */
-const NOT_A_REPOSITORY = / exited \d+: fatal: not a git repository \(or any of the parent directories\): \.git$/;
+const NOT_A_REPOSITORY = '`git rev-parse --path-format=absolute --show-toplevel` exited 128: fatal: not a git repository (or any of the parent directories): .git';
 
 /**
  * Removes the leftovers of judge `named.role`'s dispatch from the directory `listing` listed, once
@@ -732,7 +731,7 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
       try {
         top = await worktrees({ repository: at, emitter }).topLevel();
       } catch (error) {
-        if (NOT_A_REPOSITORY.test(error.message)) answered.add(directory);
+        if (error.message === NOT_A_REPOSITORY) answered.add(directory);
         else doubts.set(at, `git gave no answer that it is not a git repository, so L1 keeps it: ${error.message}`);
       }
       if (top !== undefined) {
