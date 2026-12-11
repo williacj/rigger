@@ -15,6 +15,7 @@ export const SCRIPT_CHECKS = [
   { name: 'matrix', command: ['npm', 'run', 'matrix:check'] },
   { name: 'spec-style', command: ['npm', 'run', 'lint:spec-style'] },
   { name: 'paths', command: ['npm', 'run', 'check:paths'] },
+  { name: 'host-declarations', command: ['node', '.github/scripts/check-host-declarations.mjs', '--committed'] },
   // Runs the conversion-list files the change adds tests to, with the files appended, before the
   // added-timer mode reads the record that run writes (D30 rule 6).
   { name: 'added-timer', command: ['npm', 'test', '--'] },
@@ -272,7 +273,14 @@ export function preflight(argv, { root = process.cwd(), scriptChecks = SCRIPT_CH
       }
       continue;
     }
-    const result = run(command, { maxBuffer: OUTPUT_LIMIT });
+    const settings = { maxBuffer: OUTPUT_LIMIT };
+    if (name === 'host-declarations') {
+      settings.env = {
+        ...gitEnvironment(env), GIT_OPTIONAL_LOCKS: '0',
+        RIGGER_PREFLIGHT_BASE: base, RIGGER_PREFLIGHT_HEAD: head,
+      };
+    }
+    const result = run(command, settings);
     write(`${name}: ${result.status === 0 ? 'passed' : 'failed'} (${ending(result, (status) => `exit ${status}`)})`);
     if (result.stdout) write(result.stdout.trimEnd());
     if (result.stderr) write(result.stderr.trimEnd());

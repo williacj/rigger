@@ -473,3 +473,159 @@ test('O6 preflight passes matrix for a passing run writing Large to stdout', (t)
   subject.preflight(['1677', '--body-file', f.bodyFile], { root: f.root, scriptChecks, write: (line) => lines.push(line) });
   assert.ok(lines.includes('matrix: passed (exit 0)'), lines.join('\n').slice(0, 2_000));
 });
+
+const declarationFixtureFile = 'test/host-stub.test.mjs';
+
+function runHostDeclarationFixture(t, source, files = {}, baseSource) {
+  const f = suiteFixture(t);
+  if (baseSource !== undefined) commit(f.root, { [declarationFixtureFile]: header + baseSource });
+  const head = commit(f.root, { ...files, [declarationFixtureFile]: header + source });
+  return runDeclarationCommand(f, head);
+}
+
+function runDeclarationCommand(f, head) {
+  const event = join(f.directory, 'host-declaration-event.json');
+  writeFileSync(event, JSON.stringify({ repository: { default_branch: 'main' }, pull_request: { base: { sha: f.base } } }));
+  const before = repositoryState(f.root);
+
+  const checked = spawnSync(process.execPath, [CHECK], {
+    cwd: f.root,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_REF: 'refs/pull/7/merge',
+      GITHUB_SHA: head,
+      GITHUB_EVENT_PATH: event,
+    },
+  });
+
+  assert.deepEqual(repositoryState(f.root), before);
+  return checked;
+}
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration policy checks the reason, the decision counterpart, and its tier"]]
+test('H1 the declaration command refuses an added undeclared host test and names the file and title', (t) => {
+  const title = 'host check with no declaration';
+  const checked = runHostDeclarationFixture(t, `test(${JSON.stringify(title)}, () => {});\n`);
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  assert.ok(checked.stderr.includes(declarationFixtureFile) && checked.stderr.includes(title), checked.stderr);
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration policy checks the reason, the decision counterpart, and its tier"]]
+test('H3 the declaration command accepts a host test that declares an OS behavior with no decision', (t) => {
+  const checked = runHostDeclarationFixture(t, "// host-test: OS behaviour; no decision\ntest('observes a process', () => {});\n");
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration policy checks the reason, the decision counterpart, and its tier"]]
+test('H2 the declaration command accepts a wiring test with a bounded deterministic counterpart', (t) => {
+  const counterpart = 'test/bounded.mjs';
+  const checked = runHostDeclarationFixture(t, [
+    '// host-test: wiring; [["test/bounded.mjs", "the decision holds"]]',
+    "test('checks actual wiring', () => {});",
+    '',
+  ].join('\n'), { [counterpart]: header + "test('the decision holds', () => {});\n" });
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration comparison follows file, title, tier, and call identity"]]
+test('H20 modified registrations in a host file each require a declaration', (t) => {
+  const checked = runHostDeclarationFixture(t, [
+    "test.skip('disabled check', () => {});",
+    "test.only('selected check', () => {});",
+    "test.todo('pending check');",
+    '',
+  ].join('\n'));
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  for (const title of ['disabled check', 'selected check', 'pending check']) {
+    assert.ok(checked.stderr.includes(title), checked.stderr);
+  }
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration comparison follows file, title, tier, and call identity"]]
+test('H22 named top-level hooks do not add a host test registration', (t) => {
+  const checked = runHostDeclarationFixture(t, [
+    "import { before, after, beforeEach, afterEach, mock } from 'node:test';",
+    "before('prepare once', () => {});",
+    "after('release once', () => {});",
+    "beforeEach('prepare per test', () => {});",
+    "afterEach('release per test', () => {});",
+    "mock.fn(() => {});",
+    '',
+  ].join('\n'));
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration comparison follows file, title, tier, and call identity"]]
+test('H16 an unreadable title matches only a byte-identical call at the base', (t) => {
+  const call = "test('inspect ' + 'runtime', () => {});\n";
+  const retained = runHostDeclarationFixture(t, '\n' + call, {}, call);
+  assert.equal(retained.status, 0, retained.stdout + retained.stderr);
+  const added = runHostDeclarationFixture(t, call + call, {}, call);
+  assert.equal(added.status, 1, added.stdout + added.stderr);
+  assert.match(added.stderr, /test\/host-stub\.test\.mjs:3:.*title/);
+});
+
+// host-test: wiring; [["test/preflight.test.mjs", "preflight passes the captured head and merge base to the host declaration check"]]
+test('maker preflight refuses a committed undeclared host test by file and title', (t) => {
+  const f = suiteFixture(t);
+  const title = 'new host test at committed head';
+  commit(f.root, { [declarationFixtureFile]: header + `test(${JSON.stringify(title)}, () => {});\n` });
+  const scriptChecks = subject.SCRIPT_CHECKS.filter(({ name }) => name === 'host-declarations')
+    .map(({ name }) => ({ name, command: [process.execPath, CHECK, '--committed'] }));
+  const output = [];
+  const before = repositoryState(f.root);
+  const status = subject.preflight(['1238', '--body-file', f.bodyFile], {
+    root: f.root, scriptChecks, write: (line) => output.push(line),
+  });
+  assert.deepEqual(repositoryState(f.root), before);
+  assert.equal(status, 1, output.join('\n'));
+  assert.ok(output.some((line) => line.includes(declarationFixtureFile) && line.includes(title)), output.join('\n'));
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration comparison follows file, title, tier, and call identity"]]
+test('H23 an undeclared duplicate added before a declared same-title test still requires a declaration', (t) => {
+  const established = "// host-test: wiring; no decision\ntest('shared title', () => {});\n";
+  const inserted = "test('shared title', () => { return 1; });\n";
+  for (const retained of [established, established.replace('() => {}', '() => { return 2; }')]) {
+    const checked = runHostDeclarationFixture(t, inserted + retained, {}, established);
+    assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+    assert.match(checked.stderr, /test\/host-stub\.test\.mjs: added host test "shared title"/);
+  }
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration comparison follows file, title, tier, and call identity"]]
+test('H21 qualified named imports and quoted named imports bind host registrations', (t) => {
+  const checked = runHostDeclarationFixture(t, [
+    "import { test as named, 'test' as quoted } from 'node:test';",
+    "named('ordinary alias', () => {});",
+    "quoted('quoted alias', () => {});",
+    '',
+  ].join('\n'));
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  for (const title of ['ordinary alias', 'quoted alias']) assert.ok(checked.stderr.includes(title), checked.stderr);
+});
+
+// host-test: wiring; [["test/check-host-declarations.test.mjs", "host declaration comparison uses the suite event base and reads its merge base"]]
+test('H17 and H24 a pull merge compares host changes against its actual first parent', (t) => {
+  const f = suiteFixture(t);
+  f.base = commit(f.root, {
+    [declarationFixtureFile]: header + "test('later removed upstream', () => {});\n",
+  });
+  gitIn(f.root, 'switch', '-qc', 'topic');
+  const topic = commit(f.root, { 'test/portable.mjs': header + "test('topic change', () => {});\n" });
+  gitIn(f.root, 'switch', '-q', '-');
+  const tip = commit(f.root, {
+    [declarationFixtureFile]: header + "test('new upstream registration', () => {});\n",
+  });
+  gitIn(f.root, 'merge', '-q', '--no-edit', topic);
+  const head = gitIn(f.root, 'rev-parse', 'HEAD').trim();
+  assert.equal(gitIn(f.root, 'show', '-s', '--format=%P', head).trim(), `${tip} ${topic}`);
+  const source = gitIn(f.root, 'show', `${head}:${declarationFixtureFile}`);
+  assert.match(source, /new upstream registration/);
+  assert.doesNotMatch(source, /later removed upstream/);
+
+  const checked = runDeclarationCommand(f, head);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+});

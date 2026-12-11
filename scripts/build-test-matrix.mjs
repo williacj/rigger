@@ -177,7 +177,7 @@ export function tokensIn(source, file) {
   };
 
   const push = (kind, end, rest = {}) => {
-    tokens.push({ kind, line: lineOf(starts, index), endLine: lineOf(starts, end - 1), depth: open.length, ...rest });
+    tokens.push({ kind, start: index, end, line: lineOf(starts, index), endLine: lineOf(starts, end - 1), depth: open.length, ...rest });
     index = end;
   };
 
@@ -289,6 +289,7 @@ const ESCAPED = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', 0: '\0' 
  */
 function bindings(tokens) {
   const runner = new Set();
+  const registrations = new Set();
   const taken = new Set();
   for (let at = 0; at < tokens.length; at++) {
     const token = tokens[at];
@@ -317,10 +318,20 @@ function bindings(tokens) {
       for (const piece of tokens.slice(at + 1, from)) {
         if (piece.kind === 'punct' && piece.value === ',') groups.push([]);
         else if (piece.kind === 'word') groups[groups.length - 1].push(piece.value);
+        else if (piece.kind === 'string') groups[groups.length - 1].push(decoded(piece.value));
       }
-      for (const group of groups) {
-        const bound = group[group.length - 1];
-        if (bound) (specifier.value === RUNNER_MODULE ? runner : taken).add(bound);
+      for (const [index, group] of groups.entries()) {
+        const bound = group.at(-1);
+        if (!bound) continue;
+        if (specifier.value !== RUNNER_MODULE) {
+          taken.add(bound);
+          continue;
+        }
+        runner.add(bound);
+        const defaultImport = index === 0 && next?.kind === 'word';
+        if (defaultImport || ['test', 'it', 'describe', 'suite'].includes(group[0])) {
+          registrations.add(bound);
+        }
       }
       at = from + 1;
     } else if (BINDERS.has(token.value)) {
@@ -339,7 +350,7 @@ function bindings(tokens) {
       }
     }
   }
-  return { runner, taken };
+  return { runner, registrations, taken };
 }
 
 /**
@@ -434,10 +445,22 @@ function decoded(raw) {
 export function declarationsIn(source, file) {
   const { tokens, comments } = tokensIn(source, file);
   const bound = bindings(tokens);
+  const hostComments = comments.filter((comment) => comment.kind === 'line' && comment.startsLine
+    && hostDeclarationText(comment.text) !== null);
+  if (hostComments.length > 0) {
+    const calls = new Map(registrationsIn(source, tokens, comments, bound).map((call) => [call.at, call]));
+    for (const comment of hostComments) {
+      const call = calls.get(comment.tokensBefore);
+      if (call?.line !== comment.line + 1) {
+        throw new Error(`${file} line ${comment.line}: host declaration stands above no top-level test`);
+      }
+      if (call.declaration === null) throw new Error(`${file} line ${comment.line}: malformed host declaration`);
+    }
+  }
   const found = [];
   for (const comment of comments) {
     if (comment.kind !== 'line' || !comment.startsLine) continue;
-    const declaration = comment.text.trimEnd().match(DECLARATION);
+    const declaration = comment.text.split(HOST_SUFFIX, 1)[0].trimEnd().match(DECLARATION);
     if (!declaration) continue;
     const at = `${file} line ${comment.line}: \`${comment.text.trimEnd()}\``;
     const head = tokens[comment.tokensBefore];
@@ -639,6 +662,76 @@ function readHostList(root, files, spawn) {
     if (!files.includes(line)) throw new Error('host-list line is not read by the generator: ' + JSON.stringify(line));
   }
   return new Set(lines);
+}
+
+const HOST_SUFFIX = ' | host-test:';
+
+/** A standalone host declaration or the host part of a shared requirement declaration. */
+function hostDeclarationText(text) {
+  if (/^\/\/ host-test(?:[: ]|$)/.test(text)) return text;
+  const suffix = text.startsWith('// proves ') ? text.indexOf(HOST_SUFFIX) : -1;
+  return suffix === -1 ? null : '//'+text.slice(suffix + 2);
+}
+
+/** The adjacent host comment names one reason and zero or more deterministic counterparts. */
+function hostDeclaration(text) {
+  const match = text.match(/^\/\/ host-test: (wiring|OS behaviour|real deadline); (.+)$/);
+  if (!match) return null;
+  if (match[2] === 'no decision') return [];
+  try {
+    const counterparts = JSON.parse(match[2]);
+    if (!Array.isArray(counterparts) || counterparts.length === 0) return null;
+    return counterparts.every((entry) => Array.isArray(entry) && entry.length === 2
+      && typeof entry[0] === 'string' && entry[0].startsWith('test/') && JAVASCRIPT.test(entry[0])
+      && !entry[0].split('/').some((part) => part === '..' || part === '.' || part === '')
+      && typeof entry[1] === 'string' && entry[1].length > 0) ? counterparts : null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+/** Test registrations and their adjacent host declarations, with repetitions preserved. */
+export function testRegistrationsIn(source, file) {
+  const { tokens, comments } = tokensIn(source, file);
+  return registrationsIn(source, tokens, comments, bindings(tokens));
+}
+
+function registrationsIn(source, tokens, comments, { registrations, taken }) {
+  const adjacent = new Map(comments.filter((comment) => comment.kind === 'line' && comment.startsLine)
+    .map((comment) => [comment.tokensBefore, comment]));
+  const tests = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const [name, accessor, member] = tokens.slice(index, index + 3);
+    if (name.depth !== 0 || name.kind !== 'word' || !registrations.has(name.value) || taken.has(name.value)) continue;
+    if (tokens[index - 1]?.value === '.') continue;
+    const modified = accessor?.value === '.' && member?.kind === 'word'
+      && ['skip', 'only', 'todo'].includes(member.value);
+    const openerIndex = index + (modified ? 3 : 1);
+    const [opener, title, after] = tokens.slice(openerIndex, openerIndex + 3);
+    if (opener?.value !== '(') continue;
+    const registered = title?.kind === 'string' && [',', ')'].includes(after?.value)
+      ? decoded(title.value) : null;
+    for (let at = openerIndex + 1; at < tokens.length; at++) {
+      const token = tokens[at];
+      if (token.depth !== opener.depth) continue;
+      if (token.kind === 'punct' && token.value === ')') {
+        const comment = adjacent.get(index);
+        const marker = registered !== null && comment?.line === name.line - 1
+          ? hostDeclarationText(comment.text) : null;
+        const declaration = marker === null ? null : hostDeclaration(marker.trimEnd());
+        tests.push({ title: registered, call: source.slice(name.start, token.end), declaration, line: name.line, at: index });
+      }
+      break;
+    }
+  }
+  return tests;
+}
+
+/** Host membership comes from the suite; test titles come from the files it lists. */
+export function hostTestListing(root, { spawn = spawnSync } = {}) {
+  const files = readHostList(root, testFiles(root), spawn);
+  return new Map([...files].map((file) => [file, testRegistrationsIn(readFileSync(join(root, file), 'utf8'), file)]));
 }
 
 /** What a run finds in one repository. */

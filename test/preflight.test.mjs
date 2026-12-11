@@ -19,7 +19,7 @@ import { gitIn, repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const subject = await import('../scripts/preflight.mjs');
-const CHECKS = ['clean', 'lands-in', 'retired ids', 'matrix', 'spec-style', 'paths', 'added-timer'];
+const CHECKS = ['clean', 'lands-in', 'retired ids', 'matrix', 'spec-style', 'paths', 'host-declarations', 'added-timer'];
 
 function fixture() {
   const directory = temporaryDirectory('978-preflight-');
@@ -83,8 +83,8 @@ function run(f, options = {}) {
   const { argv = ['978', '--body-file', f.bodyFile], ...settings } = options;
   const lines = [];
   // These stand-ins implement child-process exit/stdout/stderr, not any check's algorithm.
-  const scriptChecks = ['matrix', 'spec-style', 'paths', 'added-timer'].map((name) => ({
-    name, command: ['git', 'rev-parse', 'HEAD'],
+  const scriptChecks = ['matrix', 'spec-style', 'paths', 'host-declarations', 'added-timer'].map((name) => ({
+    name, command: ['git', 'rev-parse', name === 'host-declarations' ? '--is-inside-work-tree' : 'HEAD'],
   }));
   const files = () => readdirSync(f.directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -398,7 +398,7 @@ test('retired evidence binds committed comparisons to captured identities during
   // This direct invocation isolates the deliberate fixture transition; run() retains its no-change assertion.
   const status = subject.preflight(['978', '--body-file', f.bodyFile], {
     root: f.root,
-    scriptChecks: ['matrix', 'spec-style', 'paths', 'added-timer'].map((name) => ({ name, command: ['git', 'rev-parse', 'HEAD'] })),
+    scriptChecks: ['matrix', 'spec-style', 'paths', 'host-declarations', 'added-timer'].map((name) => ({ name, command: ['git', 'rev-parse', 'HEAD'] })),
     write: (line) => lines.push(line),
     execute: (command, args, options) => {
       const answer = nativeExecute(command, args, options);
@@ -622,7 +622,7 @@ test('a committed rename checks both paths and treats every destination line as 
 test('each failed script check retains its exit and output while every other check reports', () => {
   const f = fixture();
   for (const broken of ['matrix', 'spec-style', 'paths']) {
-    const scriptChecks = ['matrix', 'spec-style', 'paths', 'added-timer'].map((name) => ({
+    const scriptChecks = ['matrix', 'spec-style', 'paths', 'host-declarations', 'added-timer'].map((name) => ({
       name, command: name === broken ? ['git', 'rev-parse', '--verify', 'refs/heads/preflight-absent']
         : ['git', 'rev-parse', 'HEAD'],
     }));
@@ -671,7 +671,9 @@ test('npm and the mirrored maker prompts wire preflight within the forty-word al
   assert.deepEqual(subject.SCRIPT_CHECKS, [
     { name: 'matrix', command: ['npm', 'run', 'matrix:check'] },
     { name: 'spec-style', command: ['npm', 'run', 'lint:spec-style'] },
-    { name: 'paths', command: ['npm', 'run', 'check:paths'] }, { name: 'added-timer', command: ['npm', 'test', '--'] },
+    { name: 'paths', command: ['npm', 'run', 'check:paths'] },
+    { name: 'host-declarations', command: ['node', '.github/scripts/check-host-declarations.mjs', '--committed'] },
+    { name: 'added-timer', command: ['npm', 'test', '--'] },
   ]);
   const prompt = readFileSync(join(root, '.claude/agents/engineer.md'), 'utf8');
   assert.match(prompt, /Before handing back, run `npm run preflight -- <card>` and fix what it reports\./);
@@ -1188,3 +1190,24 @@ for (const [row, title, answer, expected] of spawnRows) {
     }
   });
 }
+
+test('preflight passes the captured head and merge base to the host declaration check', () => {
+  const f = fixture();
+  commit(f, { 'allowed/host-change.mjs': 'ready\n' });
+  const head = gitIn(f.root, 'rev-parse', 'HEAD').trim();
+  const step = subject.SCRIPT_CHECKS.find(({ name }) => name === 'host-declarations');
+  assert.ok(step);
+  const result = run(f, {
+    scriptChecks: [step],
+    execute(command, args, options) {
+      if (command !== step.command[0]) return nativeExecute(command, args, options);
+      assert.deepEqual(args, step.command.slice(1));
+      assert.equal(options.env.RIGGER_PREFLIGHT_HEAD, head);
+      assert.equal(options.env.RIGGER_PREFLIGHT_BASE, f.base);
+      // A nonzero exit and stderr have the shape spawnSync returns for the native refusal.
+      return { status: 1, stdout: '', stderr: 'fixture declaration refusal\n' };
+    },
+  });
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /host-declarations: failed \(exit 1\)\nfixture declaration refusal/);
+});
