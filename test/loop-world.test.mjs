@@ -319,6 +319,7 @@ test('a world records what each maker was handed as the board item L3 read at th
 });
 
 import { lookedAgain, settledAfterSteps, steppedClock, teardownOverHeldStart } from './loop-world.mjs';
+import { oneTurn } from './loop-world.mjs';
 
 // Harness diagnostics for #1654: each shows, on a clock the test steps, that a shared wait on its
 // default path is still waiting 405,999 ms on and has given up 406,000 ms on, the backstop.
@@ -339,11 +340,22 @@ test('drive\'s wait, given no clock, on a run that never settles is still pendin
   const built = world({ cards: [1], concurrency: 1, workspace: () => new Promise(() => {}) });
   let settled = false;
   let failure;
+  // A fixture failure is drive failing, or the world's workspace failing, which L3 hands to L2
+  // without failing the run. A step of the clock after one fails naming it instead of stepping, so
+  // the diagnostic reports it without stepping on to the backstop.
+  const stepOn = clock.step;
+  clock.step = (ms) => {
+    const fixture = failure ?? built.workspaceFailures[0];
+    if (fixture !== undefined) throw new Error(`drive's fixture failed before its clock was stepped to ${ms} ms on: ${fixture.message}`, { cause: fixture });
+    stepOn(ms);
+  };
   drive(built).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
   try {
     // Once drive's wait has read its first clock reading and looked again.
     await lookedAgain(clock, () => settled);
     assert.equal(failure, undefined, `drive failed before its wait could give up: ${failure?.message}`);
+    // Once drive's wait has looked again, so a fixture failure at its first poll has landed.
+    await lookedAgain(clock, () => settled);
     assert.deepEqual(await settledAfterSteps(clock, () => settled, [405_999, 406_000]), [false, true], 'whether drive had settled with its clock 405999 and 406000 ms on');
     assert.match(failure?.message ?? '', /settles\(\)/);
     assert.match(failure?.message ?? '', /\b406000 ms\b/);
@@ -351,6 +363,10 @@ test('drive\'s wait, given no clock, on a run that never settles is still pendin
     // Has the world report itself settled, so a wait still going ends whatever its bound. The drive
     // is not awaited: the test's verdict is its own assertions'.
     built.settles = () => true;
+    // Releases the drive, and lets its wait look once more while the clock is still the test's, so
+    // it ends there and starts no wait that would read the clock once the test has ended.
+    built.released = true;
+    await oneTurn();
   }
 });
 
@@ -361,21 +377,31 @@ test('stoppedRun\'s wait, given no clock, on makers that never hold is still pen
   writeFileSync(join(scratch, 'workspaces'), '');
   let settled = false;
   let failure;
-  stoppedRun({ scratch }).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
+  let firstFailure;
+  // Every reason an error carries: its message, and those of the errors it aggregates.
+  const reasonsOf = (error) => [error].flatMap(function flat(each) { return each === undefined ? [] : [each.message, ...(each.errors ?? []).flatMap(flat)]; });
+  stoppedRun({ scratch, failing: (thrown) => { firstFailure = thrown; } }).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
   try {
     // Once stoppedRun's wait has read its first clock reading and looked again.
     await lookedAgain(clock, () => settled);
     assert.equal(failure, undefined, `stoppedRun failed before its wait could give up: ${failure?.message}`);
+    // A first run that has failed already failed as one that can make no workspace does, holding
+    // cards 1 and 2 before their makers. Any other failure is the fixture's setup failing, named here.
+    const early = reasonsOf(firstFailure);
+    assert.ok(firstFailure === undefined || [1, 2].every((card) => early.some((reason) => new RegExp(`card #${card} was held .*before the maker`).test(reason))), `the first run's setup failed: ${JSON.stringify(early)}`);
     assert.deepEqual(await settledAfterSteps(clock, () => settled, [405_999, 406_000]), [false, true], 'whether stoppedRun had settled with its clock 405999 and 406000 ms on');
     assert.match(failure?.message ?? '', /held\(\) === 2/);
     assert.match(failure?.message ?? '', /\b406000 ms\b/);
     // The first run failed as a run that can make no workspace does: each card it claimed was held
     // before its maker. Any other failure is the fixture's setup failing, named here.
-    const reasons = [failure?.cause].flatMap(function flat(error) { return error === undefined ? [] : [error.message, ...(error.errors ?? []).flatMap(flat)]; });
+    const reasons = reasonsOf(failure?.cause);
     assert.ok([1, 2].every((card) => reasons.some((reason) => new RegExp(`card #${card} was held .*before the maker`).test(reason))), `the first run's setup failed: ${JSON.stringify(reasons)}`);
   } finally {
     // Moves the clock past the backstop, so a wait still going gives up. The stop is not awaited:
     // the test's verdict is its own assertions'.
     clock.step(10 * 406_000);
+    // Lets the wait look once more while the clock is still the test's, so it gives up there and
+    // reads no clock once the test has ended.
+    await oneTurn();
   }
 });

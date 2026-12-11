@@ -439,6 +439,17 @@ export function world({
   const makers = [...new Set(Object.values(kinds).map((kind) => kind.maker))];
   if (makers.length !== 1) throw new Error(`a world's kinds name one maker role, and these name ${makers.join(', ')}`);
   const [role] = makers;
+  // Each failure of a supplied workspace, as it happens. L3 hands such a failure to L2 and the run
+  // goes on, so a test whose own workspace never fails reads it here.
+  const workspaceFailures = [];
+  if (workspace !== undefined) {
+    const supplied = workspace;
+    workspace = (...args) => {
+      const answer = new Promise((resolve) => resolve(supplied(...args)));
+      answer.catch((failure) => { workspaceFailures.push(failure); });
+      return answer;
+    };
+  }
   const making = workspace ?? (async (card) => {
     const path = join(under, 'workspaces', `rigger-${card}`);
     try {
@@ -653,6 +664,8 @@ export function world({
     attempts,
     agent,
     sink: l3Sink,
+    /** Each failure of a supplied workspace so far, in the order they happened. */
+    workspaceFailures,
     /**
      * Whether the world has settled: every claim L3 holds is held at a stand-in that has started
      * and is unreleased, and no pull trigger is between its trigger event and its claims.
@@ -765,6 +778,8 @@ export const DRIVEN_ROUNDS = 100;
  * every start it can, as a settling wait says, until the run ends. Answers the run's own settling,
  * so a run that fails rejects here with its failure unchanged. A run still going after
  * `DRIVEN_ROUNDS` rounds rejects here, naming the dispatches it started.
+ * A caller that sets `built.released` has the drive reject at its next round, so it starts no wait
+ * after that.
  */
 export async function drive(built, now) {
   let ended = false;
@@ -773,6 +788,8 @@ export async function drive(built, now) {
   });
   run.catch(() => {});
   for (let round = 0; !ended; round += 1) {
+    // A caller that has set `built.released` ends the drive here, before another wait reads a clock.
+    if (built.released) throw new Error(`the drive was released before the run ended, having started dispatches ${built.dispatches.started}`);
     if (round === DRIVEN_ROUNDS) throw new Error(`the run had not ended after ${DRIVEN_ROUNDS} rounds, having started dispatches ${built.dispatches.started}`);
     // A caller passing no clock waits up to the backstop; one passing `now` keeps `waitFor`'s.
     await settling(built, () => ended, now === undefined ? BACKSTOP : undefined, now);
@@ -789,6 +806,8 @@ export async function drive(built, now) {
  * world makes its stand-ins in `scratch`, as `world` says. The test's teardown ends them, or, where
  * `scratch` is given, `endStandIns`. Answers the board, the only thing a second engine is to share
  * with the first.
+ * A caller passing `failing` has it called with the first run's failure as it happens, so it can
+ * tell its fixture's setup failing without waiting for the wait to give up.
  */
 export async function stoppedRun({ directory, scratch, now } = {}) {
   const fake = boardOf([1, 2, 3]);
@@ -796,7 +815,8 @@ export async function stoppedRun({ directory, scratch, now } = {}) {
   // The first run's failure, where it has one: a wait for makers that never held carries it as its
   // failure's cause, so a caller can tell why they never held.
   let failed;
-  first.loop.run().catch((failure) => { failed = failure; });
+  const { failing } = arguments[0] ?? {};
+  first.loop.run().catch((failure) => { failed = failure; failing?.(failure); });
   // Positive: until cards 1 and 2 are held.
   // A caller passing no clock waits up to the backstop; one passing `now` keeps `waitFor`'s.
   try {
