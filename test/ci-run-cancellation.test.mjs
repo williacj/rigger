@@ -30,9 +30,14 @@ test('cancellation controller isolates Node 26 and grants Actions write only to 
   assert.equal(job.steps[1].env.CI_EXPECTED_SOURCE, '${{ needs.plan.outputs.snapshot }}');
   assert.deepEqual(ci.jobs.check.needs, ['plan', 'fast', 'full_ordinary', 'full_host', 'demo', 'cancel_superseded']);
   assert.equal(ci.concurrency['cancel-in-progress'], 'false');
-  // The workflow-level group serializes main runs alone: a pull request run's or the daily run's group is its own run id.
-  for (const github of [{ event_name: 'pull_request', run_id: 7, event: {} }, { event_name: 'schedule', run_id: 7, event: { schedule: declaredSchedules(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')).daily[0] } }]) {
-    assert.equal(String(githubExpression(ci.concurrency.group, { github })), '7', github.event_name);
+  // The workflow-level group serializes main runs alone: every hourly scheduled run shares one group,
+  // while a pull request run's or the daily run's group is its own run id.
+  const { hourly, daily } = declaredSchedules(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
+  const group = (github) => String(githubExpression(ci.concurrency.group, { github }));
+  assert.ok(hourly.length > 0, 'the workflow declares an hourly entry');
+  for (const schedule of hourly) assert.equal(group({ event_name: 'schedule', run_id: 7, event: { schedule } }), group({ event_name: 'schedule', run_id: 8, event: { schedule } }), 'two hourly runs share one group: ' + schedule);
+  for (const github of [{ event_name: 'pull_request', run_id: 7, event: {} }, { event_name: 'schedule', run_id: 7, event: { schedule: daily[0] } }]) {
+    assert.equal(group(github), '7', github.event_name);
   }
   for (const [name, j] of Object.entries(ci.jobs)) {
     if (name === 'host-record') assert.deepEqual(j.concurrency, { group: 'ci-host-record', 'cancel-in-progress': 'false', queue: 'max' });
