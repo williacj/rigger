@@ -812,3 +812,33 @@ test('1437 unreadable record: once records the second failure without escalation
   assert.deepEqual(events.filter(({ event }) => event === 'review.escalate'), []);
   assert.ok(result.text.includes(stream), 'the verb names the record it could not read');
 });
+
+import { dispatch } from '../src/execution/run.mjs';
+import { EVENT_REFUSED } from '../src/substrate/process.mjs';
+import { steppedClock, teardownOverHeldStart } from './loop-world.mjs';
+
+// Harness diagnostics for #1654 on judgeWorld()'s teardown, H2.
+
+test('judgeWorld\'s teardown settles when the only L1 dispatch.start with no L1 dispatch.end is one its refuse refused', async (t) => {
+  // The subtest settles only once its after hook, judgeWorld()'s teardown, has settled. A teardown
+  // that counted the refused start would wait on it until the backstop.
+  await t.test('a world whose sink refuses an L1 dispatch.start', async () => {
+    const built = judgeWorld({ cards: [cardIn(3, COLUMNS.ready)], refuse: ({ layer, event }) => layer === 'L1' && event === 'dispatch.start' });
+    // L1's own dispatch, handed the world's sink as L3 hands it: the sink refuses its start, so it
+    // starts nothing, arms no timer and records no end.
+    const failure = await dispatch({ id: 'd-refused', card: 3, directory: built.directory, sink: built.handed.sink, command: 'claude', args: [], timeout: 1_000 }).then(() => undefined, (error) => error);
+    assert.equal(failure?.code, EVENT_REFUSED, `L1's dispatch was not refused at its start: ${failure?.message}`);
+    const tried = (event) => built.attempts.filter((each) => each.layer === 'L1' && each.event === event).length;
+    assert.deepEqual({ starts: tried('dispatch.start'), ends: tried('dispatch.end'), recorded: recorded(built, 'L1', 'dispatch.start').length }, { starts: 1, ends: 0, recorded: 0 }, 'the world did not leave one refused L1 start and no end, so the test proves nothing');
+  });
+});
+
+test('judgeWorld\'s teardown, over an accepted L1 dispatch.start with no end, is still waiting with its clock 405999 ms on and has given up at 406000 ms', async (t) => {
+  const clock = steppedClock(t);
+  const { seen, ends } = await teardownOverHeldStart(t, clock, () => {
+    const built = judgeWorld({ cards: [cardIn(1, COLUMNS.ready)] });
+    return { attempts: built.attempts, emitter: built.handed.sink.emitter };
+  }, [405_999, 406_000]);
+  assert.deepEqual(seen, [false, true], 'whether the teardown had settled with its clock 405999 and 406000 ms on');
+  assert.equal(ends, 0, 'the held dispatch ended, so the teardown did not give up');
+});
