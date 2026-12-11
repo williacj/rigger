@@ -41,6 +41,10 @@ test('C2 refuses an email address outside its passing cell, beside a passing one
     at('rigger', 'post.zone'),
     `${at('rigger', 'latest.lock')} ${at('ana.quill', 'post.zone')}`,
     at('ana', 'post.locker'), at('ana', 'lock.zone'), at('ana', 'post.lock.zone'),
+    // A domain the ASCII match stops inside, at `lock`, before a label goes on: after a dot, in
+    // another script, or by a digit, an underscore or a hyphen.
+    at('ana', 'post.lock.中国'), at('ana', 'post.locké'), at('ana', 'post.lock1'),
+    at('ana', 'post.lock_zone'), at('ana', 'post.lock-zone'),
   ]) assert.deepEqual(rowsIn(line, []), ['C2'], line);
 });
 

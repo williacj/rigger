@@ -30,6 +30,14 @@ const RESERVED = /\.(?:example|test|invalid|localhost)$|^example\.(?:com|net|org
 const UNIT = /\.(?:service|scope|slice|socket|target|timer)$/;
 /** A lock filename's last label, which is no top-level domain: card #1690's cell. */
 const LOCK = /\.lock$/;
+/** A character that carries a domain on past where `DOMAIN`, which reads ASCII only, stops. */
+const GOES_ON = /[\p{L}\p{N}\p{M}_.-]/uy;
+
+/** Whether the domain goes on at that index, so the match ended inside it. */
+function goesOn(line, index) {
+  GOES_ON.lastIndex = index;
+  return GOES_ON.test(line);
+}
 
 /**
  * C2: whether the line holds an address C2's passing cell does not cover. It walks out from each
@@ -47,7 +55,7 @@ function holdsAddress(line) {
     const local = line.slice(start, at).toLowerCase();
     const domain = found[0].toLowerCase();
     if (local === 'noreply' || local === 'no-reply' || domain === 'users.noreply.github.com') continue;
-    if (RESERVED.test(domain) || UNIT.test(domain) || LOCK.test(domain) || /^\d/.test(domain) || line[DOMAIN.lastIndex] === ':') continue;
+    if (RESERVED.test(domain) || UNIT.test(domain) || (LOCK.test(domain) && !goesOn(line, DOMAIN.lastIndex)) || /^\d/.test(domain) || line[DOMAIN.lastIndex] === ':') continue;
     return true;
   }
   return false;
