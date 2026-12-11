@@ -1,11 +1,14 @@
 // ABOUTME: The stand-in `curl` the release workflow's tests put on PATH: it answers the forge REST
-// requests that workflow makes from a state file, records each, and refuses any other request.
+// requests that workflow makes from a state file, records each, and refuses any other request once
+// it has recorded it, as far as it read it.
 //
 // `installCurl` writes the executable, which hands its arguments to `main`. Each answer follows GitHub's
 // REST documentation (API version 2022-11-28), cited at its route. Curl's own contract is its man
 // page: `-o` writes the body to a file, `-w '%{http_code}'` prints the status after the transfer,
 // `-f` makes a status of 400 or above exit 22 with nothing on stdout, and `-d` makes the request a
-// POST where no `-X` names a method.
+// POST where no `-X` names a method. `-X` sends the method as written. `-d` and `--data-binary` read
+// a file named after `@`, `-d` stripping its carriage returns and newlines; `--data-raw` sends `@` as
+// written; repeated data joins with `&`. An option missing its value sends no request.
 
 import { createVerify } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -19,6 +22,14 @@ export const createdAt = (number) => new Date(Date.UTC(2026, 10, 1) + number * 1
 /** Answers one run of the stand-in `curl` with `args`, from and into the state at `statePath`. */
 export function main(statePath, args) {
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  // Each run is recorded before its arguments are read, with no method, so a request this stand-in
+  // refuses or fails on before it records it in full is still seen, and is no GET.
+  const at = state.calls.push({ route: null, method: null, path: null, authorization: null, body: null }) - 1;
+  writeFileSync(statePath, JSON.stringify(state));
+  const record = (call) => {
+    state.calls[at] = call;
+    writeFileSync(statePath, JSON.stringify(state));
+  };
 
   let method = null;
   let out = null;
@@ -30,7 +41,7 @@ export function main(statePath, args) {
   // Each option in its short, long, attached and `=` spellings; a cluster of short flags; and the
   // flags that change nothing here (`-L`, `--retry`). Any other argument is refused.
   const LONG = {
-    '--request': '-X', '--header': '-H', '--output': '-o', '--write-out': '-w', '--data': '-d', '--data-raw': '-d', '--data-binary': '-d',
+    '--request': '-X', '--header': '-H', '--output': '-o', '--write-out': '-w', '--data': '-d', '--data-raw': 'raw', '--data-binary': 'binary',
     '--url': 'url', '--user-agent': 'retry', '-A': 'retry', '--retry': 'retry', '--max-time': 'retry', '--connect-timeout': 'retry',
   };
   const FLAGS = { '--silent': 's', '--show-error': 'S', '--fail': 'f', '--fail-with-body': 'f', '--location': 'L', '--no-progress-meter': 's' };
@@ -49,21 +60,30 @@ export function main(statePath, args) {
     }
     const attached = /^-([XHowd])(.+)$/s.exec(word);
     if (attached) [, word, value] = [null, `-${attached[1]}`, attached[2]];
-    const take = () => value ?? args[(at += 1)];
+    const take = () => {
+      const taken = value ?? args[(at += 1)];
+      if (taken === undefined) throw new Error(`the option ${word} has no value`);
+      return taken;
+    };
     if (/^-[sSfL]+$/.test(word)) fail ||= word.includes('f');
     else if (word === '-o') out = take();
     else if (word === '-w') format = take();
-    else if (word === '-X') method = take().toUpperCase();
+    else if (word === '-X') method = take();
     else if (word === 'retry') take();
     else if (word === 'url') url = take();
     else if (word === '-H') {
       const header = take();
       headers[header.slice(0, header.indexOf(':')).toLowerCase()] = header.slice(header.indexOf(':') + 1).trim();
-    } else if (word === '-d') {
+    } else if (word === '-d' || word === 'binary' || word === 'raw') {
       const given = take();
-      data = given.startsWith('@') ? readFileSync(given.slice(1), 'utf8') : given;
+      let part = given;
+      if (word !== 'raw' && given.startsWith('@')) part = readFileSync(given.slice(1), 'utf8');
+      if (word === '-d' && given.startsWith('@')) part = part.replace(/[\r\n]/g, '');
+      data = data === null ? part : `${data}&${part}`;
     } else if (/^https?:\/\//.test(word)) url = word;
     else {
+      // The arguments after this one are not read, so the request's method is not known.
+      record({ route: null, method: null, path: url, authorization: headers.authorization ?? null, body: data });
       process.stderr.write(`the stand-in curl does not model the argument ${word}\n`);
       process.exit(2);
     }
@@ -71,8 +91,7 @@ export function main(statePath, args) {
   method ??= data === null ? 'GET' : 'POST';
   /** Records a request this stand-in refuses to answer, so a test sees every request a step made. */
   const unanswered = (why) => {
-    state.calls.push({ route: null, method, path: url, authorization: headers.authorization ?? null, body: data });
-    writeFileSync(statePath, JSON.stringify(state));
+    record({ route: null, method, path: url, authorization: headers.authorization ?? null, body: data });
     process.stderr.write(`the stand-in curl does not model ${why}\n`);
     process.exit(2);
   };
@@ -119,6 +138,8 @@ export function main(statePath, args) {
     // "Create an issue": 201 with the issue.
     if (method === 'POST' && path === `${repo}/issues`) {
       const issue = { number: state.next, title: body.title, body: body.body, state: 'open', labels: (body.labels ?? []).map((name) => ({ name })), created_at: createdAt(state.next) };
+      // Labels a test has the forge add to every issue it opens, beside those the request names.
+      issue.labels.push(...(state.addLabels ?? []).map((name) => ({ name })));
       return ['card', { status: 201, json: issue }, () => { state.next += 1; state.issues.push(issue); }];
     }
     // "List pull requests": `head` filters by `user:ref-name`; `sort=created`, the default, orders by
@@ -150,8 +171,7 @@ export function main(statePath, args) {
   const refused = state.refuse[name];
   const given = refused ? { status: refused, json: { message: 'refused by the test' } } : answer;
   if (!refused) apply?.();
-  state.calls.push({ route: name, method, path, authorization: headers.authorization ?? null, body });
-  writeFileSync(statePath, JSON.stringify(state));
+  record({ route: name, method, path, authorization: headers.authorization ?? null, body });
 
   const text = JSON.stringify(given.json);
   if (fail && given.status >= 400) {

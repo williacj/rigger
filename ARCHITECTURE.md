@@ -22,19 +22,22 @@ ended as a decision on the owner's desk.
 A board holds cards. Scheduling (L3) decides which card is next and when anything runs. Workflow
 (L2) decides what to do with that card from its stage and observable facts. Execution (L1) runs
 the dispatch in an isolated workspace and returns an exit code. Substrate (L0) talks to GitHub,
-git, the OS, and the agent CLIs. Quality (L4) is the consumer's definition of the work and of
+git, the OS, the agent CLIs and the Temporal Service. Quality (L4) is the consumer's definition of the work and of
 good, and every layer but L7 reads some part of it without it being part of Rigger. Observation (L5) records what
 every layer emits and derives signals. Improvement (L6) turns signals into proposals. The owner
 (L7) decides what only the owner can.
+
+On Temporal, each claim runs as a workflow whose history the Temporal Service holds ("Running on
+Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settles.
 
 ## The layers
 
 | Layer | Decides | Never decides | Emits, in part | Changed by | Lives in |
 |---|---|---|---|---|---|
-| **L0 Substrate** | How to talk to one external system: the forge (board, issues, PRs, CI through `gh`), git, the OS process model, each agent CLI. Retries, timeouts, containment mechanics, and which of its own git operations on one repository run one at a time. | Anything about cards or work. L0 does not know what a card is. | Each forge and git call's latency and outcome, process spawn and exit, survivors killed by name and command line | Engineer cards, within the L0 budget | `src/substrate/` |
+| **L0 Substrate** | How to talk to one external system: the forge (board, issues, PRs, CI through `gh`), git, the OS process model, each agent CLI, the Temporal Service. Retries, timeouts, containment mechanics, and which of its own git operations on one repository run one at a time. | Anything about cards or work. L0 does not know what a card is. | Each forge and git call's latency and outcome, process spawn and exit, survivors killed by name and command line | Engineer cards, within the L0 budget | `src/substrate/` |
 | **L1 Execution** | How to run one dispatch in one workspace: isolation, lifetime, result as exit code plus captured output. Making the workspace an attempt at a card runs in. | Whether to run it, or what the result means | Dispatch start, end, duration, exit, timeout, and the workspace each runs in. A workspace made or removed. | Engineer cards, within the L1 budget | `src/execution/` |
 | **L2 Workflow** | The next action for a card from its stage and observable facts, including which kind selects a ready card and the provider each role's dispatch runs on, and whether its acceptance passes the form check. Every change to a card's column; the review loop; the gate rule, and whether a card's pull request merges; escalation routing; whether a failure is the work's, or the environment's, card-local or `out`. Which provisioning steps a card runs, whether a step's failure stops its attempt, and whether a failed attempt is tried again. The card a clock trigger's due firing opens, and whether an earlier firing's card exists. | Which card is next; what good means | Card transitions with cause, verdicts, loop rounds, escalations by category, provisioning failures and attempts, by class | Spec rows, ratified by the owner | `src/workflow/` |
-| **L3 Scheduling** | Pull order by priority; concurrency; claims taken synchronously before any await; the repo lane, which runs the merges L2 decides one at a time. Admission, which is whether any card may be pulled; the hold that closes admission; the three trigger kinds, and when each clock trigger is armed and due. The halt on starts while the sink refuses an event, which is not the admission hold. The stop on a sign of an earlier dispatch's process, which is neither. When Rigger reads the forge again for a write it has not yet shown, and when it stops. | What a card requires or whether it passed | Triggers by kind and target, queue depth, in-flight count, wait, lock contention, throughput, admission holds and their reason, clock triggers' armings and each firing's outcome | Spec rows and config | `src/scheduling/` |
+| **L3 Scheduling** | Pull order by priority; concurrency; claims taken synchronously before any await; the repo lane, which runs the merges L2 decides one at a time. Admission, which is whether any card may be pulled; the hold that closes admission; the three trigger kinds, and when each clock trigger is armed and due. The halt on starts while the sink refuses an event, which is not the admission hold. The stop on a sign of an earlier dispatch's process, which is neither. When Rigger reads the forge again for a write it has not yet shown, and when it stops. On Temporal, how a claim carries out L2's next actions, as the card workflow and its activities. | What a card requires or whether it passed | Triggers by kind and target, queue depth, in-flight count, wait, lock contention, throughput, admission holds and their reason, clock triggers' armings and each firing's outcome | Spec rows and config | `src/scheduling/` |
 | **L4 Quality** | What the work is and what good means: kinds of work, their maker and judge sets, and the providers those run on, roles, review procedure, provisioning steps, recorded decisions, which improvement roles run and which signals count | How Rigger runs, beyond the engine settings the extension points name | Nothing. L2 records what a role produced: findings by code and judge, rounds per kind of work, rework, later defect escape. L3 records each dispatch's role and tier, from which L5 derives the tier corrections tier accuracy counts ("Telemetry") | The owner, in the consumer's repository | The consumer's repository; Rigger ships templates under `templates/` |
 | **L5 Observation** | How every layer's events are recorded and which signals derive from them. Whether and when the stream is pushed to the data ref | Anything that acts on them. L5 records and derives, never decides | The report. Each push's outcome | Engineer cards | `src/observation/` |
 | **L6 Improvement** | What to propose, and to whom, from L5's signals. The object-level loop reorders L3's queue and re-tiers within L4. The meta-level loop proposes changes to any layer. | It changes no code, in any layer, ever | Proposals with target layer, and their outcome | Spec rows | `src/improvement/` |
@@ -112,6 +115,62 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    sends through no forge runner. L3 has L5 push at each drain trigger, and L5 gives L3 each push
    that did not succeed, which L3 hands to the verb unread ("Pushing the stream").
 
+   L0's Temporal adapter, `src/substrate/temporal.mjs`, is the one module that reaches the Temporal
+   Service. L3 reaches it, and so does `doctor`'s check of the Service, as `doctor` reaches the
+   forge's read side and `src/substrate/launchd.mjs`. That check only reads, and writes nothing
+   the Service stores.
+
+   The Service stores what Rigger writes into it as plain text, so Rigger writes into its stored
+   surfaces only what this table admits. Those surfaces are ids, search attributes, memos, a
+   workflow's or activity's input and result, an activity's scheduling fields, heartbeat details,
+   failures, and the reasons given for a cancel or a terminate. What the connection itself carries
+   is outside the rule, as the table's last row says. #1600 lands the requirement and the test that
+   proves it:
+
+   | Where in the Service | What may go there |
+   |---|---|
+   | A workflow's or activity's input and result, heartbeat details, memos | Card, pull request and issue numbers, SHAs, enums, counts, durations, times, and paths relative to Rigger's own roots |
+   | Workflow ids, types, task queues, identities | Fixed literals, card numbers, trigger names from the config, Rigger's package version, and the hash of its bundled workflow code |
+   | An activity's scheduling fields: its id, its type name, its timeouts and its retry policy | The activity's id, made only of fixed literals, card numbers and counts. Its type name, from the closed set of Rigger's activities. Any of its timeouts, as durations. Its retry policy: its count of attempts, and the intervals and backoff coefficient Temporal's SDK or Service sets by default, and no other retry field. Each value is a duration, count, coefficient or name, fixed by Rigger's code, read from Rigger's configuration or set by Temporal by default. No consumer content goes there |
+   | Search attributes | `RiggerStep` alone, holding an enum with a round number |
+   | Failures Rigger's code emits | A type from a closed set, fixed wording with the run's ids, a log id, or more than one of these, with no stack trace and no cause |
+   | A workflow task failure the Temporal SDK's core composes, such as non-determinism | Its cause from the Service's closed set, and the core's own wording over activity types, ids and history event ids, and nothing else |
+   | A cancel or terminate reason Rigger gives | A string Rigger composes only from fixed wording, its package version, a failure type from a closed set, and ids, as the release check's is |
+   | What the connection itself carries: the Service's address, the TLS server name, the SDK's own protocol metadata, the Namespace and the credentials | Outside this rule. None of it carries the owner's work, and the `temporal` key's connection settings govern it (#1598) |
+
+   Nothing else enters what the Service stores, wherever it runs. That stays on the host, named by
+   an id: forge text, diffs, prompts, transcripts, agent output, another tool's error text beyond
+   the core's wording its row admits, absolute paths, host names, user names and tokens. Phase 1
+   therefore needs no codec (`D41`).
+
+   One failure converter, Rigger's, keeps failures to their rows. The workers' data converter and the
+   workflow bundle, through the SDK's `failureConverterPath`, both load it. The SDK hands it what
+   workflow code throws as well as what an activity throws, so a workflow task failure from
+   Rigger's own code passes through it, as the SDK's source at
+   [`vm-shared.ts`](https://github.com/temporalio/sdk-typescript/blob/6f38a51a0b3cea6eb412bf392644522c1607e49a/packages/worker/src/workflow/vm-shared.ts#L495-L503)
+   and
+   [`worker.ts`](https://github.com/temporalio/sdk-typescript/blob/6f38a51a0b3cea6eb412bf392644522c1607e49a/packages/worker/src/worker.ts#L1806-L1812)
+   shows. Its rules:
+
+   - A failure the activity wrapper made passes with its type, wording and log id.
+   - Any other error becomes the type `workflow-code`, with fixed wording and the run's ids.
+   - It drops every stack trace and every cause, and writes no encoded attributes.
+   - It turns a failure back into an error as the SDK's default converter does.
+
+   The original error stays recoverable on the host. Replaying the run's history against the bundle
+   its identity names reproduces it, stack and all. The SDK's own option for this,
+   `encodeCommonAttributes`, moves the message and the stack into an encoded payload, and its
+   [documentation](https://typescript.temporal.io/api/interfaces/common.DefaultFailureConverterOptions)
+   leaves encrypting them to a payload codec. With no codec that payload is stored as plain text, so
+   the option alone admits nothing.
+
+   A failure the SDK's core composes, such as a non-determinism error, never reaches the converter.
+   It falls under its own row. Its wording is the core's own, quoting activity types from the
+   history and the commands, as the one a spike recorded does
+   (`docs/spikes/temporal-dispatch-under-failure/histories/ver-unpatched-stuck.json`, event 16).
+   That is a premise, which the proof below tests. The history proof #1600 lands records one failure
+   of each kind, from Rigger's code and from the core, and finds each within its row.
+
    The gate script reaches only the read side. The gate's workflow, which is no layer, posts the
    gate's status. L4 gives the layers below it names, procedures and settings. If a layer needs to
    know something from two layers down, apart from the provider's prompt limit, the design is
@@ -131,18 +190,28 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
      adapter, for each command's exit code and output, and for its reads of the process table.
      The workspace adapter and the push side, for what git answers. `src/substrate/launchd.mjs`,
      for the loaded job, and `src/substrate/systemd.mjs`, for the loaded unit. Each provider adapter, for the agent file it reads and what its CLI
-     answers.
+     answers. The Temporal adapter, for every answer the Service gives.
    - **L1.** `src/execution/groups.mjs`, for the record of process groups.
    - **L2.** Each module that parses text the forge holds: `marker.mjs`, `escalation.mjs`, the
      module that parses a hold's notice, and the one that parses the mark line.
    - **L3.** `src/scheduling/admission.mjs`, for the entries of `.rigger/admission/`.
    - **L5.** The sink, for each line of the stream it reads back.
    - **The config.** `consumerConfig`, the one import of the consumer's code. Its default export
-     can be any value, so `consumerConfig` hands on a plain-data copy, read once. The validator
-     and every layer read only that copy. The config pin's text enters at the same entry point,
-     through the one parser "Extension points" names for it.
+     can be any value, so `consumerConfig` hands on a plain-data copy, read once at a start. A
+     live setting's re-read reads it again, as "Live settings" sets out, and hands on a fresh copy.
+     The validator and every layer read only such a copy. L0's Temporal adapter is the module that
+     reads the environment variable `temporal.apiKeyEnv` names, and the files `temporal.tls`
+     names, at a start. It is the entry point that checks them, before it connects. It refuses the
+     start, naming the key, where any of these holds:
+     - the variable is unset;
+     - the variable is empty;
+     - a file `temporal.tls` names cannot be read.
+
+     The config pin's text enters at the same entry point, through the one parser "Extension
+     points" names for it.
    - **The CLI.** Each verb, for its arguments and, for `verdict`, its standard input. Each module
-     that reads the environment, for the variables it reads.
+     that reads the environment, for the variables it reads. `doctor`'s check of the systemd unit,
+     for the real paths it resolves and the `package.json` it reads.
 
    An agent Rigger dispatches is outside the process. Its output, its commits and its comments
    reach Rigger only through these entry points.
@@ -245,9 +314,9 @@ workaround.
 
 | Extension point | Declared by the consumer as | Read by | v0 |
 |---|---|---|---|
-| **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first | L0 for the repository, the board and the board's owner. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. |
+| **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first. The Temporal Service's address, the Namespace, TLS and its files, the variable holding an API key, and the heartbeat values, as `temporal` in the form given below the table | L0 for the repository, the board and the board's owner, and for the Service's address, the Namespace, TLS and the API key. L3 for the heartbeat values. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. `temporal` arrives with #1598, and its `namespace` has no default. |
 | **Config pin** | Whether the config in force is the live one or the one at a pinned commit, as the file `rigger.pin.json` beside the config, in the form given below the table (`D38`) | The verbs, for the config they read. The gate script, for the default branch's config, and the `verdict` verb and this repository's `self-hosting` check through it. Every layer reads only the config in force, as the config's entry point hands it on | After v0. Absent by default, so the config is read live |
-| **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, in the form given below the table | L2 for which kind selects a card, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
+| **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, and the card labels that mark hand work, each in the form given below the table | L2 for which kind selects a card, whether a hand label refuses it, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
 | **Roles** | A name, an agent file in the consumer's repository, a provider, a default model tier, the card labels that select another tier, the card labels that select another provider, and the time its dispatch may run | L2 selects the role a card needs and the tier its labels select. L2 selects the provider its labels select. L3 dispatches it. L1 runs it through L0's provider adapter | Yes |
 | **Where provider assets live** | Nothing. A role names its agent file by path, so the directory is whatever the provider reads: Claude Code reads `.claude/` and `.mcp.json`, and a second adapter reads its own. The tools and connectors a dispatched agent may use are among those assets. `init` forks each template where its provider looks for it | L0, through the provider adapter, from the directory the dispatch runs in | Fixed by the provider |
 | | `init` forks a template only where one of these includes it ("The starters `init` writes"): | | |
@@ -356,6 +425,31 @@ card label. L2 reads it when it decides which kind selects a card, and `R-SCHED-
 follows for a card carrying that label. The key is optional. Where it is absent, no label marks an
 epic, and L2 selects every card by the kinds' own labels alone.
 
+The hand-label declaration belongs to Kinds of work too. It is one top-level key beside
+`epicLabel`, written `handLabels: ['hand-work'],`, and its value is a list of label names. The key
+is optional, and `R-SCHED-51` holds what its absence means. `src/config/validate.mjs` validates the
+declaration, and refuses what `R-SCHED-52` to `R-SCHED-55` name.
+
+L2 reads the key wherever its next action for a card would begin a maker's attempt:
+
+- **In Ready.** L2 answers a Ready card in this order, which is the order the rows of
+  `### R-SCHED-44 — A card in Ready carrying a hand label` take:
+  1. Rigger's fixed labels;
+  2. the epic label, or no kind selecting the card, which L2 ignores under `R-SCHED-11`;
+  3. a hand label, which L2 refuses, naming each hand label the card carries;
+  4. two or more kinds selecting the card, the acceptance form check, and every other refusal.
+
+  So the hand-label refusal comes before L2 settles which one kind selects the card. L3 reports
+  that refusal beside its pull order, as it reports any refusal L2 answers, and neither claims nor
+  moves the card.
+- **Outside Ready.** L2 answers the same refusal in place of a maker's dispatch, in
+  `src/workflow/next-action.mjs` and on the routes in `src/workflow/judges.mjs` that continue a
+  card's work.
+
+`R-SCHED-47` and `R-SCHED-49` bound the hand-label refusal. This placement reads a label and never
+a card's paths, so it leaves `D37`'s Notes true. What would reverse this: cards needing hand work dispatched because nobody
+applied the label, often enough that telling them from their paths costs less.
+
 The worktree declaration is one top-level key beside `concurrency`, and it reads `worktrees: {
 root: …, topic: … },` in the published config shape. `root` is a path, and a relative one
 resolves against the top level of the consumer's repository. The verb resolves `root` to an
@@ -370,6 +464,7 @@ The clock declaration is one top-level key, and it reads `clock: { poll, trigger
 what the Clock triggers row lists. `poll` is the milliseconds `run` waits between two polls of the
 board while idle, as "Triggers" sets out. `poll` is required wherever a trigger is declared, and it
 has no default. The config validator refuses a clock declaration without `poll` (`R-SCHED-10`).
+From #1602's merge, `poll` is live, as "Live settings" in "Running on Temporal" sets out.
 
 Each trigger under `triggers` declares these keys, and every key but `author` is required:
 
@@ -398,7 +493,52 @@ with no source would be a judgment presented as a measurement. What would revers
 count of the forge calls one poll makes, giving a figure that stays inside the forge's rate limit
 at a stated board size.
 
-The fenced shape above holds exactly what the validator offers at every commit.
+The fenced shape above holds exactly what the validator offers at every commit. #1598 adds
+`temporal` to it, with the validator's check.
+
+The Temporal declaration is one top-level key, and it reads `temporal: { address, namespace, tls,
+apiKeyEnv, heartbeat: { timeout, interval } }`. The config states TLS and authentication
+explicitly, and infers neither (`D40` rule 8):
+
+- `address` is the Service's host and port, and `namespace` is the repository's own Namespace.
+  Both are required, and neither has a default, because each repository gets its own Namespace
+  (`D40` rule 3).
+- `tls` is required and has no default, so the validator refuses a declaration without it. It is
+  `false`, `true`, or `{ caFile, certFile, keyFile, serverName }`, each key of the object optional.
+  `false` turns TLS off. `true` turns TLS on, trusting the runtime's
+  built-in certificate authorities, and so does an object without `caFile` (#1598 confirms this on
+  the host). `caFile` names a private certificate authority's certificate, and
+  `serverName` the name the Service's certificate must carry. `certFile` and `keyFile` name a
+  client certificate and its key, and the validator refuses one without the other.
+- Where `address` names its host by an IP address and TLS is on, the validator refuses the
+  declaration unless `tls` is an object giving `serverName`, naming `address` and `tls.serverName`.
+  TLS is on where `tls` is `true` or an object, whatever else the object gives, client certificates
+  and `apiKeyEnv` among them. The SDK sends an IP address as the TLS server name, which the runtime
+  refuses, and Rigger invents no server name (#1598).
+- Each file `tls` names is a path, and a relative one resolves against the top level of the
+  consumer's repository, as `worktrees.root` does. The config never holds a certificate or a key.
+- `apiKeyEnv` is optional, and names the environment variable holding an API key. The validator
+  refuses it where TLS is off. An API key and a client certificate may be set together. A variable
+  `apiKeyEnv` names that is unset or empty is refused at a start.
+- `heartbeat.timeout` and `heartbeat.interval` are the milliseconds a dispatch's heartbeat may lapse,
+  and the milliseconds between two of its heartbeats. Each is live ("Live settings"), and #1599
+  lands their defaults and ranges with their requirement.
+- Every other key of `temporal` is read at a start, and a change to it takes effect when `run`
+  restarts.
+
+The declaration reaches each kind of Service as this table gives:
+
+| Service | What `temporal` declares beside `namespace` and `heartbeat` |
+|---|---|
+| Local, on this Mac | `address: '127.0.0.1:7233'`, and `tls: false` |
+| Temporal Cloud, with an API key | Cloud's address, `tls: true` and `apiKeyEnv` |
+| Temporal Cloud or a hosted Service, with client certificates | its address, and `tls: { certFile, keyFile }` |
+| A hosted Service behind a private certificate authority | its address, and `tls: { caFile }` with `serverName` where needed, beside client certificates, `apiKeyEnv`, or both, as it authenticates |
+| Any Service above reached with TLS at an IP address | the row's declaration, with `tls` written as an object that gives `serverName`: `tls: true` becomes `tls: { serverName }`, and client certificates become `tls: { certFile, keyFile, serverName }` |
+
+A Service is **local** only where the host part of `address` is `127.0.0.1`, the one address the
+supervised job serves (`D41` rule 9). For any other host, `localhost` and `[::1]` among them, Rigger
+supervises no Service. Only a local Service has a LaunchAgent on the host ("Supervising `run`").
 
 The config pin is no part of that shape, because a key in the config cannot choose which config is
 read (`D38` rule 4). It is one file at the top level of the consumer's repository, beside
@@ -535,6 +675,363 @@ and this document does not decide it either.
 - **The CLI reading `--starter`:** a starter chosen by anything but `init`'s arguments, such as a
   key in an existing config, which would move the read to the config's entry point.
 
+## Running on Temporal
+
+Rigger is being re-platformed onto Temporal, one host first (epic #1596; `D40`, `D41`). This section
+is the structure that re-platform lands. Each part binds from the merge of the card the table below
+names. Until #1603's switch-over, the v0 engine the rest of this document describes still runs.
+
+### Where each part lives
+
+| Part | Layer | Path | Card |
+|---|---|---|---|
+| The connection and client, the workers' construction, and describe. The entry point for the Service's answers | L0 | `src/substrate/temporal.mjs` | #1598 |
+| The activities, their classes and timeouts, and the wrapper at their boundary | L3 | `src/scheduling/activities.mjs` | #1599 |
+| The failure converter the workers and the workflow bundle load | L3 | `src/scheduling/failures.mjs` | #1600 |
+| The card workflow, and the trigger workflow | L3 | `src/scheduling/workflows.mjs` | #1600 for the card workflow; #1638 settles what the trigger workflow runs |
+| The two workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603 |
+| The engine: admission, pull order, N claims, holds, set-asides, drain and the board poll | L3 | `src/scheduling/loop.mjs`, as today | #1602 |
+| The live settings' re-read | config | `src/config/` | #1599, #1602 |
+| The local Service's job template, and `doctor`'s check of the Service and of that job | a verb, no layer | `templates/launchd/`, `src/cli/doctor.mjs` | #1617 |
+
+The workflows are L3's because carrying out L2's next actions for one claim is what `loop.mjs` does
+today. Every vocabulary boundary rule 2 names is kept. The card workflow hands L2's next action to an
+activity, as `loop.mjs` hands it to L1 or back to L2. Where this document names `loop.mjs` for one
+card's step, the card workflow and its activities carry that step from #1602's merge, and the step
+does what it did. `docs/proposals/temporal-loop-inventory.md` gives each function of `loop.mjs` its
+fate. `src/scheduling/lane.mjs` is deleted: L3's repo lane is the `rigger-merge` worker, which runs
+one merge at a time.
+
+The engine stays client code in `rigger run` and `rigger once` (`D41` rule 2). L1's signs stay in
+L1's record on the host, and the engine reads them there, never through a workflow's history. A
+set-aside a claim answers reaches the engine as the card workflow's result, so the engine acts on it
+when that claim ends rather than mid-claim.
+
+A hold closes admission at the decision, not at the claim's end (`R-FAIL-8`). `decide` runs on the
+`rigger` worker, in the engine's own process. Where L2 answers a hold, `decide` has the engine close
+admission and link the hold's closer before it returns, as v0's `heldJudge` closes admission.
+`decide` sends no status notice. The hold's notice runs afterwards as a Writes activity. No claim is
+admitted once the hold is decided, however late the claim's result arrives. The workflow acts on the
+answer only once `decide` has returned, so the closer exists before an outstanding judge is
+released.
+
+### The Service
+
+- In phase 1, a local Service is `temporal server start-dev` on SQLite, listening on `127.0.0.1`
+  only, under a LaunchAgent of its own ("Supervising `run`"). One local Service serves every
+  repository on the host. A Service at Temporal Cloud or hosted elsewhere needs nothing installed on
+  the host.
+- Each repository has its own Namespace, and the Service registers one search attribute,
+  `RiggerStep`, a keyword.
+- Rigger uses nothing that only the dev server or a self-hosted Service offers, so a move to Temporal
+  Cloud is a change of configuration (`D40` rule 4).
+
+### The workers
+
+`rigger run` and `rigger once` each start both workers in their own process. Any worker clock
+triggers need is #1638's. Every worker and client carries one identity, `rigger-<version>-<hash>`,
+where the hash is of the bundled workflow code.
+
+| Worker, and its task queue | Runs | Under |
+|---|---|---|
+| `rigger` | the card workflow, and every activity but merge | `run` and `once` |
+| `rigger-merge` | the merge activity, one at a time | `run` and `once` |
+
+The engine's N bounds the dispatching claims, a maker's or a judge's, and no worker's slots bound
+them. A merge claim dispatches no role, so it takes no slot and counts toward no N, as in v0. Where
+its fresh read answers anything but a merge of its target, it ends `not merged` ("The card
+workflow"). The process installs Temporal's runtime with
+`shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup owns every one.
+
+### The card workflow
+
+- A claim starts `card-<n>` under the Service's default id policies. A start the Service refuses as
+  already started means the card is already claimed. A card may show as several runs of `card-<n>`,
+  one per claim.
+- A dispatching claim's workflow runs `decide`, then acts on its answer, and repeats until `decide`
+  answers something it does not act on. It returns that answer to the engine.
+- It holds no decision logic and no timer. It calls activities and acts on their typed results, and
+  every branch on a card's state lives in `decide`, or in the merge activity for a merge claim.
+- It carries into `decide` only the card's number and a redo's cause, so every step decides from the
+  board (`D41` rule 8).
+- A merge claim's workflow carries its target instead: the pull request number and head SHA of the
+  merge the admitting decision answered, two ids the data rule admits. It runs the merge activity
+  with that target, on `rigger-merge`, and no `decide` before it. The merge activity reads the card
+  fresh through L2, as `decide` does and as v0's lane does, in v0's order:
+  1. While the answer says mergeability is unknown, it waits and reads again within the activity,
+     under the bound `R-SCHED-26` sets, as rule 1 of "Activities" keeps whole. Such an answer is
+     never compared with the target.
+  2. It compares a known answer with the target. It merges only on a merge of the same pull request
+     at the same head, and checks that before every merge call.
+  3. Any other known answer, such as `continue`, `judge`, or a merge of another pull request or head
+     however mergeable, it returns as `not merged`, with no merge call.
+- A merge claim holds no slot, so its workflow dispatches no role, whatever the merge activity
+  returns. The merge activity records `merge.end` with its outcome before it returns, as v0's lane
+  does. A card not merged goes back through admission, where a dispatch needs a slot under N.
+- Once `merge.end` is accepted, the merge claim keeps its claim through v0's order before its
+  workflow returns, but only where L2's merge call itself answered: merged, already merged or
+  refused. For merged or already merged, workspace removal removes the card's directories first
+  (`R-WORK-35`). The merge's settle then runs as a Writes activity: the move to Done, or the move a
+  conflict answers. Rule 2 of "Activities" covers that removal and that settle like any other
+  mutating activity.
+- A merge whose call rejected with its write marked made still records `merge.end` with the result
+  and SHA the forge answered. Its claim ends with the failure reporting the unrecorded write
+  (`R-RECORD-9`), and it removes nothing and settles nothing, even where `merge.end` was accepted.
+  A later pull that reads the merge does the cleanup.
+- A merge that made no call, ending `not merged` before it, and a merge whose call failed settle
+  nothing either, as in v0.
+- Where the event sink refuses `merge.end`, the claim removes nothing and moves nothing. A later
+  pull that reads the merge does the cleanup, under `R-WORK-35`.
+- #1602 carries v0's order and refusal tests forward, with `test/write-made-callers.test.mjs`'s
+  case of a merge its side marked made.
+- It sets `RiggerStep` before each activity, to an enum with the round, such as
+  `dispatch:reviewer:2`.
+- It ends only by returning or by a typed failure. A catch-all turns any other error into one, so
+  the engine never waits on a run whose tasks keep failing. A non-determinism error escapes the
+  catch-all, and the replay at a start covers it ("The release check"). The Service stores the
+  core's failure for it, under the data rule's row for those.
+- Once cancelled, it returns only as rule 2 of "Activities" allows, and writes nothing more.
+- It has no execution timeout and no run timeout.
+
+After a restart, the engine describes `card-<n>` for each card a claim may still hold, as step 1 of
+"The release check" finds them, and awaits a running one as its claim. It takes up each claim still
+open on the Service rather than starting another. From then on the claim goes on or ends by the
+ordinary rules, and a restart adds no path of its own. An interrupted dispatch follows "Redo on
+Temporal", whatever timeout type the Service records. An interrupted `decide`, write or merge ends
+without settling, so the claim ends with a typed failure. However the claim goes on or ends, its
+next step follows the board and does again only what the board still owes. A claim may end by a
+typed failure, or be no longer open, as one the release check terminated is. Either way the engine
+reads the board again and claims the card under a new claim only where the board still owes it work
+(`D41` rule 8), subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine never
+lists workflows to find a claim, because the Service's list lags behind its starts.
+
+#1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
+
+- open dispatching claims beyond the new invocation's concurrency, or beyond `once`'s one card;
+- a side effect the card workflow scheduled but no worker started before the restart, which must
+  be checked against the board before it runs.
+
+Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both cases.
+
+### Activities
+
+Every activity has one attempt, so Temporal retries nothing. L2's redo is the only retry ("Redo on
+Temporal").
+
+| Class | Activities | Worker |
+|---|---|---|
+| Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
+| Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
+| Merge | merge, with the re-reads `R-SCHED-26` bounds | `rigger-merge` |
+| Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, and workspace removal, which has L1 remove the card's directories under its claim | `rigger` |
+
+Each class's start-to-close, heartbeat and cancellation type are set by #1599, under the two rules
+below. #1599 lands those limits with the proof that they meet both rules. A dispatch's heartbeat
+timeout and interval are the live pair `decide` read for it ("Live settings").
+
+1. **A merge keeps `R-SCHED-26` whole.** A merge `R-SCHED-26` admits runs its re-reads and its
+   merge call to their end. Where its last read is mergeable, it merges the original target, or is
+   refused as `R-SCHED-26` gives. No activity limit ends it first while its worker is alive and
+   reaches the Service.
+2. **A claim is released only after its writes settle.** A claim's workflow returns, and its claim
+   is released, only once every mutating activity it started has settled or can make no further
+   write to the board, the forge or the card's workspace. The mutating activities are the Writes,
+   the merge, a dispatch, and workspace preparation and removal. This holds however the claim ends,
+   a cancel or a terminate included ("Releasing a claim").
+
+- `decide` reads the facts itself, so facts never enter a history. It returns an action, ids and a
+  reason code from a closed set. A failed `decide`, write or merge ends the claim with a typed
+  failure. The engine reads the board again, and claims the card only where the board still owes
+  it work.
+- A dispatch heartbeats with the details `{ role, round }`, an enum and a count, for observability
+  alone. Nothing resumes from them (`D1`). A process group's id stays in L1's record on the host,
+  and never enters a heartbeat. The test of the data rule that #1600 lands reads a dispatch's
+  recorded heartbeat details and finds those two fields alone.
+- On a cancel, a terminate or a heartbeat timeout, a dispatch has L1 end its group, then throws. The
+  Service answers a terminated run's next heartbeat as not found.
+- Before a dispatch starts its first process, L1 ends every group still recorded under an earlier
+  attempt at the same card (#1599). A host waking from sleep can hold such a group.
+
+**When a worker loses the Service.** A heartbeat never reports its own failure, so at each heartbeat
+interval read for it, a dispatch also reads the Service's system information on its worker's own
+connection, with the interval as the read's deadline. A read that succeeds is a confirmed contact.
+The outage spike's Q1 (`docs/spikes/temporal-outage-on-the-laptop.md`) measured what else reaches a
+cut-off worker:
+
+| How the worker is cut off | What the SDK delivers during the outage |
+|---|---|
+| The path refuses, or the Service is stopped | Nothing, until the path returns |
+| The path holds the worker's bytes unanswered | A timeout from its own heartbeat timer, about one heartbeat timeout after the outage began |
+
+On either path, once the heartbeat timeout read for the dispatch passes with no confirmed contact,
+the dispatch has L1 end its group. It then waits for the SDK to deliver its end, and throws. A
+cancel or a terminate the owner makes meanwhile therefore costs at most the dispatch's last
+confirmed contact, plus that timeout, plus one interval for the read in flight, plus L1's time to
+end the group. The requirement #1599 lands allows L1 60 seconds for that. The bound is the heartbeat
+timeout and not an earlier one, because one host runs every attempt (`D41` rule 1), and L1 ends a
+leftover group before the next attempt's first process.
+
+The dispatch measures the time since its last confirmed contact on the wall clock, which runs on
+while the host sleeps. A sleeping host runs nothing, so the time it is asleep counts toward no
+cleanup bound. On waking, each dispatch whose last confirmed contact is more than a timeout old has
+L1 end its group at its first check after the wake.
+
+**Releasing a claim.** The engine releases a claim only once the claim's run has closed and every
+mutating activity the claim started has settled or can make no further write to the board, the
+forge or the card's workspace. No new claim of the card starts before. The mutating activities are
+the Writes, the merge, a dispatch, and workspace preparation and removal. This holds however the
+claim ends, a terminate on the Service included. A terminate can leave a dispatch's group alive, a
+Writes call pending with no group, or workspace preparation or removal holding a change.
+
+A process L1 cannot end, and so records as not ended, stands as a sign until L1 shows it gone, and
+the run stops on it as "Signs of an earlier dispatch's process" gives. While the engine cannot
+reach the Service it sees no close, and the claim stays held. How the engine establishes these
+outcomes is #1599's and #1602's, and #1602 lands the requirement saying so.
+
+Two tests prove these:
+
+- #1599's host test runs a dispatch on a real worker and cuts its path to a dev server through a
+  relay, first one that refuses and then one that holds. It terminates the run from a second client
+  meanwhile, and measures the group gone within the bound above.
+- #1602's tests cover five cases. In the first four, the claim is released only after each settles:
+  a dispatch's group alive at a terminate; a Writes call pending with no group; workspace
+  preparation holding a change; and workspace removal holding a change. In the fifth, a process
+  recorded as not ended raises a sign, the run claims no further card, and a later start claims the
+  card once the process is gone.
+
+**The wrapper.** One wrapper in `activities.mjs` sits at every activity's boundary. It turns every
+throw into a failure Temporal does not retry. The failure's type comes from a closed set, its
+message is fixed wording with ids and a log id, and it carries no cause. The original goes to the
+worker's log on the host, under that log id.
+
+### Live settings
+
+Three settings are live: `temporal.heartbeat.timeout`, `temporal.heartbeat.interval` and
+`clock.poll` (`D40` rule 5). Each is read again from the configuration once, at one point:
+
+- `decide` reads both heartbeat values once for each dispatch, as it answers that dispatch, and
+  returns them in its result. That read is the one sampling point. The card workflow schedules the
+  dispatch with the timeout read, and hands it the interval read. No workflow code reads the
+  configuration.
+- The engine reads `clock.poll` once for each poll, as it arms that poll. A poll already armed keeps
+  its time.
+
+A change saved before `decide`'s read applies to that dispatch. A change saved after it applies from
+the next dispatch `decide` answers, even where the workflow has not yet scheduled this one. A
+dispatch keeps the pair read for it, whether or not a worker has started it yet. A dispatch
+heartbeats on its own timer, at the interval it was handed. Each worker starts with the SDK's
+heartbeat throttle at the smallest interval the configuration admits, so the throttle never holds
+back a heartbeat the timer sends (`D40` rule 6).
+
+A re-read runs `consumerConfig` and the validator again, in a worker thread, so the process keeps no
+second copy of the config module. A key that is not live keeps the value read at the start until the
+next start. The validator therefore judges the configuration in effect: each live setting as the
+re-read finds it, beside each setting that is not live as the start read it. Where that
+configuration is invalid, the re-read is refused whole: L3 records the refusal naming the key, and
+each live setting keeps its last valid value. Removing the `clock` block while `run` keeps a trigger
+read at its start is so refused, naming `clock.poll`, and the poll keeps its last valid interval.
+#1599 and #1602 land what a re-read records.
+
+### The release check
+
+A release ends the old process groups at shutdown, because the old `run`'s exit cleanup ends them.
+What runs next, a second dispatch among it, follows what the board still owes: a judge whose sound
+marker is already posted at the current head and acceptance is not dispatched again. The release
+check is made at every start of `run` and of `once`, before any worker polls:
+
+1. L3 lists the open card workflows. The list lags behind starts, so L3 also describes each
+   workflow that may still be open and the list omits. Step 1 is stated by its outcomes, and #1603
+   lands the mechanism that meets them:
+   - It describes every workflow that may still be open: a Ready card's workflow, which starts
+     before its first activity moves the card, and a merge claim still open after its Done move.
+   - It describes no claim whose release was recorded, as `slot.release` or `merge.release`, and
+     none whose only record is retained v0 history. Its reads stay bounded by the claims that may
+     still be open, not by the event record's length.
+   - Where a claim's release went unrecorded, because L0's exit cleanup ended it or the sink
+     refused its release event, it may describe that claim, but only until the card's next `pull`.
+
+   #1638 adds the workflows clock triggers start.
+2. It replays each one's history against this install's workflow bundle, with no worker polling.
+3. It terminates each one whose replay fails, by id, with the reason `release <version>:
+   replay-incompatible: <failure type>`. The failure type comes from the replay's error class,
+   `DeterminismViolationError` or another, and from a workflow task failure's cause enum in the
+   history, such as `WORKFLOW_TASK_FAILED_CAUSE_NON_DETERMINISTIC_ERROR`. It never comes from a
+   failure's message. #1603 lands the proof of this step's reading, with the release check it
+   builds.
+4. It records the `release` event ("Telemetry"), then starts the workers.
+
+#1603 proves each outcome of step 1, including retained v0 history, a completed merge that ended
+refused and left its card in Review, and both cases that must be described. Two of its tests are:
+
+- **Deterministic.** Which runs the check replays is a function of plain inputs: the list's answer,
+  each describe's answer, the board and the event record. Its test hands it a list that omits a
+  running `card-<n>`, once for a card in Ready and once for a card in Done whose claim the record
+  shows not ended, and the function returns both.
+- **Host.** On a real dev server, the test starts `card-<n>` for a card in Ready and for one moved
+  to Done with its claim not ended, and stops the poller before either closes. It then starts a
+  release whose replay of each run fails. The check terminates both before any worker polls. The
+  dev server's list cannot be made to lag, so the list's omission is the deterministic test's.
+
+The engine then reads the board again, and claims a terminated run's card only where the board still
+owes it work (`D41` rule 8). A merge the check terminated after its Done move is not claimed again,
+and #1603's case of a run moved to Done proves it. Stopping every poller first is
+the owner's release step: the job's `bootout` before a reinstall, and one engine at a time per
+repository (`R-WORK-4`). `D41` rule 4 records that phase 1 has no other versioning check.
+
+### Steering
+
+Steering is the Service's Web UI and CLI: cancel, terminate and describe, beside the board's labels.
+Rigger adds no signal, query, update or reset, because a reset would redo every write made after its
+point. A cancel or a terminate ends a claim, not its card. The engine reads the board again, and
+claims the card only where the board still owes it work. The owner keeps a card from being pulled on
+the board, as in v0.
+
+## Testing Temporal components
+
+`D29` places every test. This section says where Temporal's components fall under it, and what a
+test of them may reach.
+
+**Tiers.**
+
+| What is tested | Tier | Why |
+|---|---|---|
+| What the activities decide, `decide` itself, the reconcile's plan where #1638 gives one, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
+| A dispatch activity's effect on a real process, such as a group it ends | host | Its claim is what the operating system did (`D29` rule 2.3) |
+| The card workflow and the trigger workflow | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares its reason under `D29` rule 11 |
+| A replay of a history | deterministic where #1600 measures that it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection |
+
+**Logic stays testable at commit.** The card workflow holds no decision logic, so the deterministic
+tier tests every branch on a card in `decide`. A workflow test proves wiring: that the workflow
+calls what `decide` answered, in order, and ends as "The card workflow" says.
+
+**Isolation.**
+
+- One dev server serves each run of the host tier, with no exception, by the owner's ruling, item
+  3 at 1453#7461934114. A shared helper under `test/` starts it on a free loopback port with an
+  in-memory store, and stops it when the run ends (#1598).
+- `node --test` runs each test file in its own process, so the server outlives them through Node's
+  `--test-global-setup`. `test/suite.sh --host` adds that flag, naming the helper, to its `node
+  --test` flags. The helper's global setup starts the server once before any file runs, and its
+  teardown stops it after the last. It hands each file's process the server's address in an
+  environment variable, and #1598's test shows that address reaching a file.
+- No test file starts a server of its own. The run's own global setup and teardown prove the
+  helper's start, readiness and stop, and the run records their result. A test of a failure that
+  starts no server, such as a missing CLI, may run the helper in that state.
+- Each test file uses its own Namespace or task queue.
+- No test reaches the owner's Service or Namespace. The helper's address is the only one a test
+  hands Rigger.
+- No test downloads a binary. The helper runs the `temporal` CLI found on `PATH`, and a CI job's
+  install step is outside this rule.
+
+**Where host Temporal tests run.** They run locally under `npm run test:host`, and in each CI job
+that runs the host tier. Each such job installs the `temporal` CLI (#1598, as the owner's hand work
+under `D37` rule 5). Where the CLI is absent, the helper fails and names it, and never skips.
+
+**Doubles.** Temporal's own test tools serve: the dev server, the mock activity environment and the
+replayer. No test fakes the Service by hand, with one exception. An error double at the connection,
+in L0's Temporal adapter, may stand for a documented state the dev server cannot produce, such as a
+permission refusal. Forge and agent doubles stay as v0 has them.
+
 ## Triggers
 
 L3 owns three trigger kinds. **Pull** fires on board occupancy: a card in Ready and a free slot.
@@ -554,6 +1051,15 @@ launchd's relaunch on macOS, or the systemd unit's restart on Linux and WSL2 ("S
 below). While a clock trigger is declared, `run` stays up after the board drains
 and fires each trigger as it comes due. Under `once`, no clock trigger arms or fires, and nothing
 in the two subsections below applies (M7-U2 Q12 on #1009).
+
+### Clock triggers on Temporal
+
+Clock triggers move to Temporal Schedules, by the owner's ruling, item 4 at 1453#7461675490. #1638
+settles the mechanism before #1601. It decides what the Schedule and its workflow run, and how an
+occurrence counts as missed. It also decides what an outage does to a firing, and what the
+switch-over carries. Until #1638 merges,
+this section's v0 design stands, "How a clock trigger fires" among it, and `rigger run` fires
+clock triggers as v0 does.
 
 ### While a clock trigger keeps `run` up
 
@@ -583,7 +1089,8 @@ with no clock trigger declared. A partly occupied `run` therefore sees a new Rea
 next release.
 
 Two polls never run at once. The next poll fires `poll` milliseconds after the previous poll
-settles, not after it starts. A poll whose reads outlast `poll` therefore delays the next one, and
+settles, not after it starts. From #1602's merge, `poll` is live, and the engine reads it as it arms
+each poll ("Live settings"). A poll whose reads outlast `poll` therefore delays the next one, and
 never overlaps it.
 
 The timer lives in `src/scheduling/clock.mjs`, with a clock its caller injects, so a test needs no
@@ -939,6 +1446,32 @@ cells:
   is a Self-hosting path. The live plist is a host file, not a repository path, and the template is
   not what the engine runs under.
 
+#### The Temporal Service, on macOS
+
+From #1617's merge, where the configured Service is local, a second per-user LaunchAgent keeps it
+up (`D41` rule 9). A Service that is not local has no job on the host, and nothing below applies
+to it but `doctor`'s reach of the Service and the exit.
+
+- **What it runs.** `temporal server start-dev`, listening on `127.0.0.1`, with each repository's
+  Namespace and the `RiggerStep` search attribute. Its database file lies outside `.rigger/` and
+  every checkout.
+- **The template.** It lives under `templates/launchd/`, and `init` neither forks nor loads it, as
+  for `run`'s job.
+- **How it is supervised.** `KeepAlive` and `RunAtLoad` are true, so the Service starts at the
+  owner's login and stays up. `run` neither starts nor stops it.
+- **`doctor`'s check.** For every Service, `doctor` reaches it through L0's Temporal adapter, as
+  boundary rule 2 gives, reading its system
+  information and the Namespace's description. It checks that `RiggerStep` is registered, and
+  reports "unknown" where the Service refuses to list search attributes. It prints "unknown", and
+  that leaves its exit status as the other checks set it. Only where the Service is
+  local does `doctor` also check that the Service's job is loaded, through `src/substrate/launchd.mjs`.
+- **Exit.** `run`'s exit cleanup is unchanged, and so are `EXIT_BOUND` and `ExitTimeOut`. L0 ends
+  every group, and no worker drains. Each dispatch in flight then ends however the Service records
+  it ending, and takes the cause the redo table in "Redo on Temporal" gives that ending. An owner's
+  cancel or terminate, a recorded timeout and a release check's terminate are instances. A judge's
+  dispatch is settled as "Redo on Temporal" states, within that rule's scope.
+- **Logs.** Its standard output and standard error go under `~/Library/Logs/rigger/`, beside `run`'s.
+
 #### The systemd user unit, on Linux and WSL2, experimentally
 
 The unit is experimental, and Linux and WSL2 are no hosts Rigger supports (`D39` rule 4).
@@ -1009,24 +1542,48 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   `src/substrate/systemd.mjs`, which spawns `systemctl --user` and `loginctl` only through the
   process adapter. It answers only the unit's fields: its program, its stop timeout, whether it is
   enabled, its state and result, and whether the user lingers. `doctor` compares the stop timeout
-  against `EXIT_BOUND`, as it compares launchd's.
-- **`doctor`'s check.** It runs only on Linux. Where `rigger.service` is loaded, `doctor` checks
-  what the table below gives, and fails the check on any fault it names.
+  against `EXIT_BOUND`, as it compares launchd's. `doctor`'s check itself, in the CLI, resolves
+  the program's real path and the target's path, and reads the candidate's `package.json`. The
+  launchd check makes the same reads in the CLI, and the L0 module makes none of them.
+- **`doctor`'s check.** It runs only on Linux. `doctor` prints the line the table below gives. A row
+  that names a fault holds only where `doctor` establishes that `rigger.service` is loaded, and
+  fails the line. "The candidate" is the directory `### R-SCHED-98` names so.
+  An installed Rigger package is one as `R-SCHED-105` defines it. A row cites a row of
+  `### R-SCHED-122` by its number in that table's first-match order.
 
   | Host state | What `doctor` prints |
   |---|---|
   | macOS | no line for the unit; the launchd check stands |
-  | Linux or WSL2, where all of these hold: | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | Linux or WSL2, `doctor` establishing that `rigger.service` is loaded, where all of these hold (`R-SCHED-72`): | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | — every value `R-SCHED-73` lists is read; | |
   | — the unit is enabled; | |
   | — lingering is on; | |
   | — no row below names a fault. | |
-  | Linux or WSL2, the unit loaded and not enabled, or lingering off | one line, which fails, naming which |
-  | the unit's program inside the target (`R-SAFE-5`) | one line, which fails, as the launchd check fails it |
-  | the unit's stop timeout below `EXIT_BOUND` | one line, which fails, naming both |
-  | the unit failed at the start limit | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
-  | the unit or lingering unreadable, for another reason | one line, which neither passes nor fails, naming why |
-  | no `rigger.service` loaded, or no systemd user manager, as under WSL1 or WSL2 without systemd | no line, as with no launchd job |
-  | any other platform | no line |
+  | Linux or WSL2, the unit not enabled (`R-SCHED-76`) | one line, which fails, naming that the unit is not enabled |
+  | Linux or WSL2, lingering off for the owner's user (`R-SCHED-77`) | one line, which fails, naming that lingering is off |
+  | the unit's program inside the target (`R-SCHED-97`) | one line, which fails, naming that the program and the target share a tree |
+  | the target the root of, or beneath, the installed Rigger package holding the unit's program (`R-SCHED-98`) | one line, which fails, naming that the program and the target share a tree |
+  | both `R-SCHED-97` and `R-SCHED-98` holding | one line, which fails, naming the one shared-tree fault once |
+  | the program's real path unresolved (`R-SCHED-99`) | one line, which fails, naming the program as the unit gives it, and why its real path could not be resolved |
+  | the candidate's `package.json` unreadable or unparsable (`R-SCHED-109`) | one line, which fails, naming why the `package.json` could not be read or parsed |
+  | the candidate's `package.json` parsing to `null` (`R-SCHED-110`) | one line, which fails, naming why the package's name could not be read |
+  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-122`, whatever the target (`R-SCHED-122`) | one line, which fails, naming that the unit's program lies in no installed Rigger package |
+  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-122`, and lying inside the target | one line, which fails, naming `R-SCHED-97`'s fault and `R-SCHED-122`'s fault, each once |
+  | the unit's stop timeout below `EXIT_BOUND` (`R-SCHED-79`) | one line, which fails, naming both |
+  | the unit failed at the start limit (`R-SCHED-80`) | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
+  | two or more distinct faults, as `R-SCHED-130` counts them, whatever rows of this table name them | one line, which fails, naming each distinct fault once, the shared-tree fault included |
+  | Linux or WSL2, `doctor` establishing that `rigger.service` is loaded, where all of these hold (`R-SCHED-83`, `R-SCHED-131`): | one line, which fails, naming each fault, and each value unread and why |
+  | — a value `R-SCHED-73` lists is unread; | |
+  | — a row of this table names a fault. | |
+  | Linux or WSL2, `doctor` establishing that `rigger.service` is loaded, where all of these hold (`R-SCHED-81`, `R-SCHED-129`): | one line, which neither passes nor fails, naming each value unread and why |
+  | — a value `R-SCHED-73` lists is unread; | |
+  | — no row of this table names a fault. | |
+  | Linux or WSL2, where all of these hold (`R-SCHED-93`): | one line, which neither passes nor fails, naming why, and naming no fault |
+  | — `doctor` does not establish that `rigger.service` is loaded; | |
+  | — it does not establish that none is loaded; | |
+  | — it does not establish that no systemd user manager runs. | |
+  | `doctor` establishing that no `rigger.service` is loaded, or that no systemd user manager runs, as under WSL1 or WSL2 without systemd (`R-SCHED-84`) | no line, as with no launchd job |
+  | any other platform (`R-SCHED-85`) | no line |
 
 - **The environment.** The unit runs as the owner's user, under the user manager's environment.
   That manager's `PATH` is the distribution's, not the owner's login shell's. A judgment, from
@@ -1196,7 +1753,7 @@ Of the gate's forge-side pieces, `init` forks only the workflow, and no forge se
 starter it is given.
 
 `rigger setup-gate` writes each setting `R-GATE-10` names, through L0's settings-write side
-(boundary rule 2). `R-GATE-16` names the steps it leaves to the owner. In this repository the owner
+(boundary rule 2). `R-GATE-55` names the steps it leaves to the owner. In this repository the owner
 also provisions what no row has the verb write: the `self-hosting` and `check (26)` contexts, and
 the event policy's coverage of `.github/workflows/self-hosting.yml`.
 
@@ -1377,6 +1934,70 @@ to the owner at its next note. Where the forge refuses the routing comment, L3 d
 The card is then an escalation whose write the forge refused, a case L3 keeps out of later pulls.
 No code of Rigger's removes the routing comment. A person who deletes it lets the card go to a
 role again.
+
+**An answered escalation.** L2 reads whether the owner has answered a card's escalations, and what
+each answer holds, from the card's issue alone (`R-ESCALATE-30`). It reads them through the read
+side's read of the issue's timeline, and `src/workflow/escalation.mjs` parses that timeline as it
+parses notes. L2 makes the read for a card carrying no escalation label, wherever its next action
+would otherwise be one of these:
+
+- a maker's dispatch;
+- a refusal under `R-WORK-55`;
+- a loop-raised escalation because the card's rounds are spent;
+- a loop-raised escalation for a verdict that the work has a fault that must not merge;
+- a dispatch of the card's judges.
+
+L2 makes it for no other action, so a card's moves and its merge cost no read. Where the read
+before a dispatch of the judges fails, L2 dispatches them anyway. Their rulings come before any
+answer no `escalation.answers` yet records. An answer already recorded keeps its place, so a judge
+started after it rules after it.
+
+L2 names each answer by its ordinal among the removals of the escalation label from the issue, in
+the order the timeline read answers them. That order is the forge's, and no time sets it, so two
+removals the forge gives the same time stay apart.
+
+L2 records `escalation.answers` under the card when a read first shows an answer, the escalation
+label's removal, whatever its next action. That event names the answer's ordinal. A maker's
+instruction holds the card's answered escalations (`R-ESCALATE-31`), and L1 delivers it unread. So
+L2 also records `escalation.answers` before L3 dispatches a maker, naming the maker's dispatch id
+and each answer's ordinal. L3 hands L2 the card's events unread, and L2 reads three facts from
+them, ordering events by their lines in the event record:
+
+- **A maker's exit since an answer.** A maker has exited since an answer where an
+  `escalation.answers` names that answer, and L1's `dispatch.end` for the same dispatch id carries
+  the command's exit code. L1 records an exit code only for a command that started, so a dispatch
+  whose command could not start, whose end carries `reason`, is no exit. L2 reads `R-WORK-64`'s
+  maker "dispatched since that answer" as such an exit.
+- **A ruling's order.** L2 orders a ruling only by the dispatch id its marker carries, joined to
+  L1's `dispatch.start` for that id. A ruling comes after an answer only where that start follows
+  the first `escalation.answers` naming the answer. A marker carrying no dispatch id, or one whose
+  id has no `dispatch.start` in the record, comes before the answer. A critical ruling takes its
+  order the same way, so `R-ESCALATE-34` reaches it only where it comes before the answer. A judge
+  started after L2 first recorded the answer, with no maker between, rules after the answer, and
+  its critical ruling keeps its ordinary effect.
+- **A round's order against that exit.** `R-LOOP-30` counts a round only where the `dispatch.start`
+  of each ruling in it, joined as above, follows the `dispatch.end` of that exit. When L2 first read
+  a marker plays no part.
+
+L2 compares no time the forge gives with a time the event record holds, because the two come from
+different clocks.
+
+Where the timeline read fails, L2 falls back on facts read without the timeline. The read side
+answers them from a read apart from the timeline read: the issue's events, which hold its label
+changes. Where that read succeeds and shows the escalation label neither added to the issue nor
+removed from it, the issue never held the label. L2 then answers as for a card with no answered
+escalation. Those facts are the label's own changes on the issue, so no card whose issue ever held
+the escalation label meets them. For every other card, L2 answers as `R-ESCALATE-33` requires:
+
+- it dispatches no maker;
+- it names the card and the read that failed;
+- it reads again at a later pull.
+
+A card whose escalation label a person added by hand, which no Rigger escalation records, takes
+that answer too. The residual is a card never escalated whose two reads both fail: its maker waits
+for a later pull, though no answer exists. What would reverse this: such waits in the event record
+often enough to cost a card's throughput, which would move the label's history into the read of
+the board.
 
 ## Failure model
 
@@ -1746,7 +2367,7 @@ Existing direct set-asides and maker bars still take precedence. A changed ident
 
 An identical remembered action is omitted before pull order, without claim or refusal. For a mixed judge answer, L3 offers only unmatched judge identities, in L2's order. Other L2 actions remain eligible unless direct set-aside memory or the maker bar below excludes them.
 
-After a non-zero maker exit, L2 reads both the card's line and its open, merged and closed pull requests. It answers **absent** only when both reads succeeded and the forge holds nothing of the card's line of work: no branch of it, and no open or merged pull request from it. It answers **present** when either read establishes a branch, or an open or merged pull request. Otherwise it answers **unreadable**, without claiming absence. L3 bars every later maker for that card in this invocation, including `continue` and `remove.following`, when L2 answered absent under `R-LOOP-19`. It also defers later maker work on unreadable facts, without asserting that `R-LOOP-19` applies. `R-WORK-41` permits deferral of an eligible removal in either case.
+After a non-zero maker exit, L2 reads both the card's line and its open, merged and closed pull requests. It answers **absent** only when both reads succeeded and the forge holds nothing of the card's line of work: no branch of it, and no open or merged pull request from it. It answers **present** when either read establishes a branch, or an open or merged pull request. Otherwise it answers **unreadable**, without claiming absence. L3 bars every later maker for that card in this invocation, including `continue` and `remove.following`, when L2 answered absent under `R-LOOP-19`. It also defers later maker work on unreadable facts, without asserting that `R-LOOP-19` applies. `R-WORK-56` permits deferral of an eligible removal in either case.
 
 L3 increments a card's claim generation synchronously when it takes any claim, before awaiting its start. Each pull fixes its original facts-call offer and those cards' generations. After the facts call returns, only an originally offered card that remains unclaimed, is not directly set aside, and retains that generation may reach the returned `decide` or pull order. An intervening claim therefore invalidates an older read even when its maker or removal never starts. An omitted card creates no claim, refusal or queue position; a fresh read reevaluates it.
 
@@ -1810,7 +2431,7 @@ the pull request and on what the forge holds of the card's line of work:
 - **No pull request, and nothing of the line of work on the forge.** The card stays in Coding, and
   the maker's next attempt starts from the beginning.
 - **No pull request, but the maker pushed its line of work.** The card stays in Coding.
-  `R-WORK-19` refuses the next attempt's start from the beginning, and `R-ESCALATE-12` sends the
+  `R-WORK-55` refuses the next attempt's start from the beginning, and `R-ESCALATE-12` sends the
   card to the owner.
 
 Two other ends of the role's dispatch escalate the card. L2 answers each with raiser `loop`, so
@@ -1820,14 +2441,14 @@ Two other ends of the role's dispatch escalate the card. L2 answers each with ra
 - **A non-zero exit** (`R-ESCALATE-25`). L2 answers it as `ambiguous`.
 
 While L2 reads a continuing attempt's pull request at a head other than the tip L1 read, L3 has L2
-read it again under the same claim and slot, until the bound `R-WORK-43` sets has passed. Every wait for the forge to show a write runs this way:
+read it again under the same claim and slot, until the bound `R-WORK-58` sets has passed. Every wait for the forge to show a write runs this way:
 L3 owns the pause, the clock and the bound, and L2 owns what each read shows.
 
-Where a continuing maker exits 0 at the head L2 gave it, L2 answers a loop-raised `ambiguous` escalation in place of the move to Review (`R-LOOP-20`). L3 hands L2 that head unread. The comparison lies within one settle, so it needs no memory.
+Where a continuing maker exits 0 at the head L2 gave it, L2 answers a loop-raised `ambiguous` escalation in place of the move to Review (`R-LOOP-32`). L3 hands L2 that head unread. The comparison lies within one settle, so it needs no memory.
 
 Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
 
-L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-41`.
+L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`.
 
 Once L2 reads a card's pull request as merged, whoever merged it, L3 has L1 remove the card's
 directories: its workspace, and each of its roles' judge, escalation and scratch directories
@@ -1835,20 +2456,20 @@ directories: its workspace, and each of its roles' judge, escalation and scratch
 refuses is left and named, and does not hold the move back. Where a removal failed, the card stays
 where it is, and the next pull that reads it removes again.
 
-For a card satisfying `R-WORK-41` and `R-WORK-37` to `R-WORK-40`, L2 answers removal carrying the action it would otherwise answer. L2 chooses that following action before L3 acts. Its qualifying forge-refusal escalation carries `raiser: 'loop'`. L3 treats removal as pullable work and follows this order:
+For a card satisfying `R-WORK-56` and `R-WORK-37` to `R-WORK-40`, L2 answers removal carrying the action it would otherwise answer. L2 chooses that following action before L3 acts. Its qualifying forge-refusal escalation carries `raiser: 'loop'`. L3 treats removal as pullable work and follows this order:
 
 1. L3 claims the card and records the claim's start without moving the card to Coding.
 2. L3 invokes L1's removal and retains its remaining paths, failures and unrecorded events for its caller.
 3. L3 performs L2's following action under the same claim, even where the removal failed or its event could not be recorded.
 4. L3 releases the claim once the following action ends, and reports the retained removal failures with that action's outcome.
 
-When `R-WORK-41` defers removal, L3 takes no claim and performs neither removal nor its following action. Every admitted removal retains the four-step order above, including the following action after a removal failure.
+When `R-WORK-59` defers removal, L3 takes no claim and performs neither removal nor its following action. Every admitted removal retains the four-step order above, including the following action after a removal failure.
 
 A following attempt moves the card to Coding only after removal, through L2's existing claim operation. Its own start and event boundaries still apply. A sink that continues refusing records therefore prevents the following action's unrecordable start; the removal failure alone does not.
 
 L2 preserves an ordinary refusal's reason and precedence. It converts only the qualifying forge refusal into an ambiguous escalation; it does not convert a form, tier or provider refusal. L3 applies the following action's existing retry exclusions as well as the removal row above.
 
-L3 rechecks claim availability after asynchronous reads and holds one claim through removal and the following action. The decision uses the facts L2 read. Reopening after that read follows `R-WORK-41`'s table; L3 creates no restoration or persisted cleanup state.
+L3 rechecks claim availability after asynchronous reads and holds one claim through removal and the following action. The decision uses the facts L2 read. Reopening after that read follows `R-WORK-56`'s table; L3 creates no restoration or persisted cleanup state.
 
 L3 hands L2 each outcome unread, and L2 answers the next action. A provisioning step is a
 dispatch, so L1 records its group as it records any dispatch's. L2 classifies six failures as
@@ -2050,6 +2671,36 @@ the forge held it when L1 made the directory, and the judge's agent CLI runs the
 the head of the card's pull request, and L3 dispatches the card's provisioning steps there.
 A role's escalation directory holds `main`, and the role's agent CLI runs there, as a judge's does.
 It holds `head` only where the card has an open pull request.
+
+L1 removes a judge's leftovers from the judge's directory (`R-WORK-67`). The operation lives beside
+L1's directory-removal operation in `src/execution/workspace.mjs`, and it runs in this order:
+
+1. **The listing.** Once the card's steps in `head` have run, and before the judge's command
+   starts, L1 lists every path in the directory, at any depth, outside `main` and `head`. It
+   records each path's device and inode, and the directory's own real path, device and inode.
+2. **The leftovers.** Once L0 has settled the dispatch, L1 lists the directory again the same way.
+   A leftover is a path the first listing did not hold, or held with another device or another
+   inode. A leftover nested inside a directory the first listing held is still a leftover. L1 reads
+   nothing inside `main` or `head`, and removes nothing there.
+3. **The removal.** L1 removes each leftover without following a symbolic link, with these
+   exceptions:
+   - L1 removes no git checkout and no worktree it did not create through L0's workspace adapter.
+     In a judge's directory, that adapter creates only `main` and `head`. So L1 keeps every other
+     checkout or worktree, and every directory holding one.
+   - Any worktree L1 removes, it removes through L0's workspace adapter, so its registration goes
+     with it.
+   - L1 removes nothing where the directory at its path is no longer the one the first listing
+     recorded.
+4. **The names.** L1 records the dispatch's end after the removal. The end names each leftover
+   L1 did not remove, with its card, its role and why. L3 hands those names to the verb, which
+   prints each with its card and role, so Rigger's output and the event record both carry it.
+5. **The outcome.** L3 hands L2 the dispatch's outcome only after that end.
+
+Removing a plain leftover depends on nothing but the two listings. The escalation directory gets no
+such removal.
+
+What would reverse this: checkouts a judge's dispatch made, kept and named often enough that a
+person's cleanup costs more than evidence Rigger records of what each dispatch created.
 
 Where a process that left its group holds the command's output open once the group is empty, L0 stops
 reading after a bound it sets and records that it did. A dispatch's containment settles once L0
@@ -2306,6 +2957,70 @@ record still covers that agent's commands while they run in a recorded group or 
 - **The variable and the record as the answer to descent:** a run of `setup-gate` by a descendant
   of a dispatch, of a kind `### R-STATE-29 — A dispatch's descendants` puts in scope, that the
   verb did not refuse.
+
+### Redo on Temporal
+
+From #1602's merge, each redo records its cause. L2 decides each redo from the board, as in v0, so a
+redo after any cause below starts from what the board shows (`D1`).
+
+| Cause | What produces it | What follows |
+|---|---|---|
+| `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | A judge's dispatch is first settled as below. Unless that set the card aside, the card workflow's next `decide` then answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
+| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | A judge's dispatch so ended is first settled as below, before the claim ends. Unless that set the card aside, the engine then reads the board again, and claims the card only where the board still owes it work |
+| `release` | A start's release check terminated the claim's run | The engine reads the board again and claims the card only where the board still owes it work; a merge terminated after its Done move is not claimed again |
+| `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group; the engine reads the board again and claims the card only where the board still owes it work |
+
+**A judge's dispatch ended by a timeout.** A judge's dispatch the Service ends by either timeout is
+settled exactly as v0 settles a judge's dispatch, through v0's whole judge-panel path:
+
+- L1 awaits the group's exit after ending it, so the outcome keeps its exit code.
+- A dead engine's group is reaped at a later start, and not settled.
+- A dispatch that never started takes v0's path for an attempt it could not make.
+- `settledJudge` settles each dispatch. Once every judge dispatched has settled, L2 makes its panel
+  decision, then `remember` runs, then the escalation's write, in v0's loop order.
+
+The Service's timeout type names only the redo cause. The rendered reason stays on the host, and the
+activity that settles returns only a typed result from a closed set. The mechanism and its proof
+land with #1602.
+
+A dispatch other than a judge's takes its cause's path alone.
+
+**Two restart cases.** #1602 settles each, with its restart proof:
+
+- open dispatching claims beyond the new invocation's concurrency, or beyond `once`'s one card;
+- a side effect the card workflow scheduled but no worker started before the restart, which is
+  checked against the board before it runs.
+
+Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both
+("The card workflow").
+
+A host asleep past a dispatch's deadline ends that dispatch, and the timeout type the Service
+records for it decides the cause, as "Redo on Temporal" gives (`D40` rule 7): heartbeat is a
+`heartbeat` redo, and start-to-close is a `failure`. A judge's dispatch is settled first, by the
+rule stated there. The sleep names no cause of its own. In v0 such a dispatch carried on after the
+wake, so either is a change of behaviour. On waking, each such dispatch has L1 end its group first,
+and the time asleep counts toward no cleanup bound ("When a worker loses the Service").
+
+**The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
+up. No claim can start while the Service is unreachable, so the claims held when the outage began
+are those `run` holds at its first failed call to the Service. For each card it held no claim on
+then, it reads nothing from the board, claims nothing and merges nothing. It records the refusal
+once per outage naming the address, and tries the Service again at each of the run's intervals,
+whether or not a clock trigger keeps `run` up. It reads the board again at the first try that
+reaches the Service. Each bound on how soon Rigger acts on such a card starts again in full then.
+
+A standing sign comes first. Where a sign under `R-STATE-30` stands, `run` does not stay up through
+the outage: `R-STATE-36` and `R-STATE-37` govern the run instead, outage or not, and it ends as they
+give ("Signs of an earlier dispatch's process").
+
+A claim held when the outage began is outside that. Each of its activities in flight carries on:
+the merge activity's reads of mergeability and the merge itself among them, under `R-SCHED-26`,
+with that row's deadlines and thresholds measured at each read. What the claim's workflow would
+schedule next waits for the Service. `once` claims nothing where it cannot reach the Service,
+and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs on until
+the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker loses the
+Service"). The Service times it out once it returns, if the timeout has passed (#1599, #1602).
+#1638 settles what an outage does to a clock trigger.
 
 ## Telemetry
 
@@ -2686,7 +3401,7 @@ L2 records `class` at each of these sites, and at no other:
 |---|---|
 | A card-local refusal `failedAttempt` escalates, an attempt pair holding one included (`R-ESCALATE-12`) | `card-local` |
 | A judge's directory refused under `R-WORK-20`, or a judge's scratch directory under `R-WORK-26` (`R-ESCALATE-12`) | `card-local` |
-| The forge's hold on the card's line of work, refused as `R-FAIL-8`'s card-local rows name it, and raised as a loop `ambiguous` on the removal path (`R-WORK-41`) | `card-local` |
+| The forge's hold on the card's line of work, refused as `R-FAIL-8`'s card-local rows name it, and raised as a loop `ambiguous` on the removal path (`R-WORK-56`) | `card-local` |
 | The second non-start of a dispatch of the role an escalation goes to, the fifth environment failure (`R-ESCALATE-26`) | `environment` |
 | A role's escalation directory refused under `R-WORK-32`, or that role's scratch directory under `R-WORK-26` | `card-local` |
 
@@ -3041,7 +3756,7 @@ L2's section:
   An `attempt.failed` carrying `class: 'card-local'` or `class: 'out'` is not counted. One carrying
   `class: 'environment'` and `maker` records the fault its `maker.failed` already counts. The
   denominator is the work claims, by `run` and `card`, as "Redos after an interruption" defines
-  them. It excludes every merge claim, which dispatches nothing.
+  them. It excludes every merge claim, which dispatches no role.
 - **Escalation rate, and why**, per run and across the stream. Its numerator is the cards under
   which a `review.escalate` is recorded. Its denominator is the cards under which a `pull` is
   recorded, and it excludes none. Each escalation shows why by its `category`, `raiser` and
@@ -3141,6 +3856,25 @@ say what went unrecorded. Any one of these would reverse the derivation:
 
 The fix would then be a field on L1's `dispatch.end`, recorded by its exit-cleanup path in
 `src/execution/run.mjs`, and the redo derivation would read it.
+
+**On Temporal.** From #1602's merge, a redo also carries its cause, as "Redo on Temporal" names it:
+
+- L3 records `pull` with `redo: <cause>` where the card's previous run ended by `failure`, `release`
+  or `cancel`. The engine reads that ending by describing the run.
+- L1 records `dispatch.start` with `redo: 'heartbeat'` where the card workflow redoes a dispatch after
+  a heartbeat timeout. The workflow hands the dispatch that cause.
+- `report` counts redos by cause.
+
+From #1602's merge, L3 also records `merge.release` under the card as it releases a merge claim,
+once the claim's run has closed and rule 2 of "Activities" holds. The release check stops at it
+("The release check"). No existing event fits: `merge.end` comes before the removal and the settle
+the claim still runs, and `slot.release` feeds throughput and utilization, which count slots. A
+`merge.release` the sink refuses leaves that card described at each start until its next `pull`,
+and `R-RECORD-9` already has Rigger say what went unrecorded.
+
+From #1603's merge, each start's release check records `release` `{ version, replayed, terminated }`:
+the identity's version, each workflow it replayed with whether the replay passed, and the id of each
+run it terminated.
 
 ### Acceptance changes and who made them
 
@@ -3248,15 +3982,19 @@ answer descent count against L1's.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 3,370 |
-| L1 | 1,300 |
-| L2 | 1,600 |
+| L0 | 3,620 |
+| L1 | 1,400 |
+| L2 | 1,800 |
 | The gate | 100 |
-| L3 | 1,700 |
-| L5 | 800 |
-| L6 | 760 |
+| L3 | 2,000 |
+| L5 | 600 |
+| L6 | 110 |
 | CLI and config | 2,370 |
 | **Package** | **12,000** |
+
+The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
+the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
+moves are judgments, and the package total is unchanged.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.
