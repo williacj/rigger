@@ -11,6 +11,7 @@ import { closeSync, constants as files, existsSync, openSync, readdirSync, readF
 import { mkdirSync } from 'node:fs';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
+import { delimiter, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -292,6 +293,43 @@ export async function until(condition, { signal }) {
   while (!condition()) await turn({ signal });
 }
 
+/**
+ * The host's timers, as the bounded waits here arm them: `schedule(call, delay)` answers a handle
+ * `cancel` takes. A test supplies its own to decide when a bound fires.
+ */
+const HOST_CLOCK = { schedule: setTimeout, cancel: clearTimeout };
+
+/**
+ * Settles once the fixture `name` has written its readiness marker `marker` in `directory`, looked
+ * at as `until` looks. A marker still absent `within` ms after the wait began fails it, naming the
+ * fixture and the marker's path. `clock` arms that bound.
+ */
+export async function readiness(t, directory, name, { marker = 'ready', within = READY_BOUND, clock = HOST_CLOCK } = {}) {
+  const path = join(directory, marker);
+  await boundedWait(() => existsSync(path), t, within, clock,
+    `fixture ${name} did not write its readiness marker ${path} within ${within} ms`);
+}
+
+/** Look for a truthy answer until the supplied clock says the bound has elapsed. */
+async function boundedWait(read, t, within, clock, missing) {
+  let expired = false;
+  let answer;
+  const timer = clock.schedule(() => { expired = true; }, within);
+  try {
+    await until(() => expired || (answer = read()), t);
+    if (!answer) throw new Error(missing);
+    return answer;
+  } finally {
+    clock.cancel(timer);
+  }
+}
+
+/**
+ * The most ms a readiness wait looks for its marker. A judgment, matching `gone`'s default: a
+ * fixture not ready in this long is one the test must report rather than wait on.
+ */
+export const READY_BOUND = 10_000;
+
 /** The pid of every child a fixture in `directory` left through `leave` as `child-<pid>`. */
 export const childrenIn = (directory) => readdirSync(directory).filter((name) => /^child-\d+\.pid$/.test(name)).map((name) => Number(read(directory, name)));
 
@@ -368,6 +406,14 @@ export const leaveWorking = (where, name) => [
 
 /** The state `ps` reads for `pid`: its first character is `T` for a stopped process. */
 export const processState = (pid) => spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+
+/** Wait for a state of `pid` matching `matches`, or fail at the supplied bound. */
+export async function waitForProcessState(t, pid, matches, { read = processState, within = READY_BOUND, clock = HOST_CLOCK } = {}) {
+  return boundedWait(() => {
+    const state = read(pid);
+    return matches(state) && state;
+  }, t, within, clock, `process ${pid} did not reach its requested state within ${within} ms`);
+}
 
 /** Asserts that `pid` is alive and running: the census neither killed it nor left it stopped. */
 export function assertUntouched(pid, what) {
@@ -684,25 +730,84 @@ export async function withoutLeader(t, started) {
  * Register immediately after spawn, retaining the normal close/error result and lifecycle facts.
  * Successful teardown observes exit, the final synchronous owner cleanup, and actual close.
  * A failed spawn supplies error then close without an exit; concrete failures remain failures.
+ * Teardown that has not seen close within `within` ms of its start fails, naming the fixture
+ * `name` and its pid, and invents no close. `clock` arms that bound: `schedule(call, delay)`
+ * answers a handle `cancel` takes, natively the host's timers.
  */
-export function ownedChild(t, child, finalOwner) {
+export function ownedChild(t, child, finalOwner, { name = child.spawnargs?.join(' ') ?? 'owned child', within = CLOSE_BOUND, clock = HOST_CLOCK } = {}) {
   const result = once(child, 'close');
   result.catch(() => {});
   let failure;
-  const stopped = new Promise((resolve) => {
+  // The bound rejects whichever wait is still pending, so it adds no turn to a teardown that closes.
+  const expiring = [];
+  const stopped = new Promise((resolve, reject) => {
+    expiring.push(reject);
     child.once('exit', resolve);
     child.once('error', (error) => { failure = error; resolve(); });
   });
-  const closed = new Promise((resolve) => child.once('close', resolve));
+  const closed = new Promise((resolve, reject) => {
+    expiring.push(reject);
+    child.once('close', resolve);
+  });
+  stopped.catch(() => {});
+  closed.catch(() => {});
   t.after(async () => {
-    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    await stopped;
-    if (failure && child.pid !== undefined) throw failure;
-    finalOwner();
-    await closed;
-    if (failure) throw failure;
+    const timer = clock.schedule(() => {
+      const expired = new Error(`owned fixture ${name} (pid ${child.pid}) did not report close within ${within} ms of its teardown`);
+      for (const reject of expiring) reject(expired);
+    }, within);
+    try {
+      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await stopped;
+      if (failure && child.pid !== undefined) throw failure;
+      finalOwner();
+      await closed;
+      if (failure) throw failure;
+    } finally {
+      clock.cancel(timer);
+    }
   });
   return result;
+}
+
+/**
+ * The most ms an owned teardown waits for close. A judgment, matching `gone`'s default: a killed
+ * child that has not closed in this long is one the teardown must report rather than wait on.
+ */
+export const CLOSE_BOUND = 10_000;
+
+/**
+ * Starts `command` with `args` as a child the test `t` owns (`ownedChild`), in the environment
+ * `offlineEnvironment` builds from `env`, `gh` and `t`; every other option goes to `spawn`.
+ * Answers the child and its close result. `name` names it in a teardown failure, and `finalOwner`
+ * runs between its exit and its close, as `ownedChild` takes them.
+ */
+export function startChild(t, command, args, { gh, env = process.env, name, finalOwner = () => {}, ...options } = {}) {
+  const child = spawn(command, args, { ...options, env: offlineEnvironment(t, { gh, env }) });
+  const result = ownedChild(t, child, finalOwner, name === undefined ? {} : { name });
+  return { child, result };
+}
+
+/**
+ * `env` for a child the test `t` starts: PATH resolves `gh` first to the suite's refusing `gh`, or
+ * to the fake `gh` fixture `gh` (`installFakeGh`'s answer) where the test supplies one, whatever
+ * else PATH holds; and npm runs offline over an empty cache of its own, removed with `t`. Inherited
+ * `npm_config_*` settings are dropped: `npm test` exports its own cache there, and npm documents
+ * no winner between a lowercase and an uppercase setting of one name.
+ */
+export function offlineEnvironment(t, { gh, env = process.env } = {}) {
+  const selected = gh === undefined ? process.env.RIGGER_REFUSING_GH_DIR : dirname(gh.gh);
+  if (!selected) throw new Error('RIGGER_REFUSING_GH_DIR is unset, so a child cannot be given the refusing gh: run tests through test/suite.sh');
+  const kept = Object.fromEntries(Object.entries(env).filter(([key]) => !/^npm_config_/i.test(key)));
+  const cache = temporaryDirectory('rigger-npm-cache-', { context: t });
+  return {
+    ...kept,
+    PATH: `${selected}${delimiter}${env.PATH ?? ''}`,
+    NPM_CONFIG_OFFLINE: 'true',
+    NPM_CONFIG_CACHE: cache,
+    // The update notifier can query the registry separately from the offline npm command.
+    NPM_CONFIG_UPDATE_NOTIFIER: 'false',
+  };
 }
 
 /**

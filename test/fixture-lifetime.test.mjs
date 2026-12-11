@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
-import { ownedChild, processIds, reaped, running, sweep } from './process-fixtures.mjs';
+import { ownedChild as fixtureOwnedChild, processIds, reaped, running, sweep } from './process-fixtures.mjs';
 
 // These are repository fixture diagnostics, outside deployment requirements' Scope.
 // Raw fields follow Node's spawnSync contract; STAT Z/S follow the PS producer contract.
@@ -397,4 +397,132 @@ test('control: sweep checks first later and final qualified reads despite failed
       });
     }
   }
+});
+
+// The bound is the test's own value; the controlled child never closes until the test says so,
+// and the bound fires only when the test calls the scheduler's armed call.
+test('owned teardown fails naming its fixture once close stays pending to its bound', async () => {
+  const held = controlledChild();
+  const clock = controlledScheduler();
+  let ownerRan;
+  const owned = new Promise((resolve) => { ownerRan = resolve; });
+  const ran = ownedChild(held.context, held.child, () => { held.trace.push(['owner']); ownerRan(); }, { name: 'stand-in agent', within: 250, clock });
+  let outcome;
+  const cleanup = Promise.resolve(held.hooks[0]()).then(() => { outcome = 'success'; }, (error) => { outcome = error; });
+  try {
+    held.exit(null, 'SIGKILL');
+    await Promise.race([owned, cleanup]);
+    assert.deepEqual(clock.armed.map(({ delay }) => delay), [250], 'teardown did not arm its bound once at the bound');
+    assert.equal(outcome, undefined, 'teardown settled before its bound with close still pending');
+    clock.armed[0].call();
+    await cleanup;
+    assert.ok(outcome instanceof Error, `teardown did not fail at its bound: ${String(outcome)}`);
+    assert.match(outcome.message, /stand-in agent/, 'the failure does not name the fixture');
+    assert.match(outcome.message, /4242/, 'the failure does not name the pid');
+    assert.match(outcome.message, /close/, 'the failure does not say close stayed pending');
+    assert.deepEqual(held.trace, [['kill', 'SIGKILL'], ['exit', null, 'SIGKILL'], ['owner']], 'the bound invented a close');
+    assert.equal(clock.armed[0].cancelled, true, 'failed teardown left its bound armed');
+  } finally {
+    held.close(null, 'SIGKILL');
+    await ran;
+    await cleanup;
+  }
+});
+
+// Records each armed call and its delay; an armed call runs only when a case calls it.
+function controlledScheduler() {
+  const armed = [];
+  return {
+    armed,
+    schedule: (call, delay) => { const timer = { call, delay, cancelled: false }; armed.push(timer); return timer; },
+    cancel: (timer) => { timer.cancelled = true; },
+  };
+}
+
+// Gives each owned child a fresh controlled scheduler unless the case supplies its own clock.
+function ownedChild(t, child, finalOwner, options = {}) {
+  return fixtureOwnedChild(t, child, finalOwner, { ...options, clock: options.clock ?? controlledScheduler() });
+}
+
+// Appended cases reach the harness's waits through their own imports; ES imports bind wherever they stand.
+import * as harness from './process-fixtures.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+import { writeFileSync as mark } from 'node:fs';
+import { join as inside } from 'node:path';
+
+// A stand-in for a test's context whose signal is never aborted. `turn` reads the signal once per
+// wait round, after the condition read false, so each read is the wait's own report that it looked
+// and found the condition false; `looked` settles on the next such report.
+function controlledTest() {
+  let next = () => {};
+  return {
+    looked: () => new Promise((resolve) => { next = resolve; }),
+    signal: { get aborted() { next(); return false; } },
+  };
+}
+
+test('readiness waits for its named fixture marker and completes only once the marker appears', async () => {
+  const directory = temporaryDirectory('rigger-readiness-');
+  const t = controlledTest();
+  const clock = controlledScheduler();
+  const looked = t.looked();
+  let outcome;
+  const waited = harness.readiness(t, directory, 'stand-in agent', { marker: 'ready', within: 250, clock }).then(() => { outcome = 'ready'; }, (error) => { outcome = error; });
+  await looked;
+  assert.deepEqual(clock.armed.map(({ delay }) => delay), [250], 'readiness did not arm its bound once at the bound');
+  assert.equal(outcome, undefined, 'readiness settled with its marker absent');
+  mark(inside(directory, 'ready'), '');
+  await waited;
+  assert.equal(outcome, 'ready', `readiness did not complete once its marker appeared: ${String(outcome)}`);
+  assert.equal(clock.armed[0].cancelled, true, 'completed readiness left its bound armed');
+});
+
+test('readiness fails naming its fixture and missing marker once the marker stays absent to its bound', async () => {
+  const directory = temporaryDirectory('rigger-readiness-');
+  const t = controlledTest();
+  const clock = controlledScheduler();
+  const looked = t.looked();
+  let outcome;
+  const waited = harness.readiness(t, directory, 'stand-in agent', { marker: 'agent.ready', within: 250, clock }).then(() => { outcome = 'ready'; }, (error) => { outcome = error; });
+  await looked;
+  assert.equal(outcome, undefined, 'readiness settled before its bound with its marker absent');
+  clock.armed[0].call();
+  await waited;
+  assert.ok(outcome instanceof Error, `readiness did not fail at its bound: ${String(outcome)}`);
+  assert.match(outcome.message, /stand-in agent/, 'the failure does not name the fixture');
+  assert.ok(outcome.message.includes(inside(directory, 'agent.ready')), `the failure does not name the missing marker: ${outcome.message}`);
+  assert.equal(clock.armed[0].cancelled, true, 'failed readiness left its bound armed');
+});
+
+test('a process-state wait completes only after observing the requested state', { timeout: 1000 }, async () => {
+  const t = controlledTest();
+  const clock = controlledScheduler();
+  const looked = t.looked();
+  let state = 'S';
+  let outcome;
+  const waited = harness.waitForProcessState(t, 4242, (value) => value.startsWith('T'), { read: () => state, within: 250, clock }).then((value) => { outcome = value; });
+  await Promise.race([looked, waited]);
+  assert.equal(outcome, undefined, 'the wait settled with a nonmatching state');
+  state = 'T+';
+  await waited;
+  assert.equal(outcome, 'T+');
+  assert.equal(clock.armed[0].cancelled, true);
+});
+
+test('a process-state wait fails at its bound if the requested state never appears', { timeout: 1000 }, async () => {
+  const t = controlledTest();
+  const clock = controlledScheduler();
+  const looked = t.looked();
+  let outcome;
+  const waited = harness.waitForProcessState(t, 4242, (state) => state.startsWith('T'), {
+    read: () => 'S', within: 250, clock,
+  }).then((state) => { outcome = state; }, (error) => { outcome = error; });
+  await Promise.race([looked, waited]);
+  assert.equal(outcome, undefined, 'the wait settled before its bound with a nonmatching state');
+  assert.deepEqual(clock.armed.map(({ delay }) => delay), [250]);
+  clock.armed[0].call();
+  await waited;
+  assert.ok(outcome instanceof Error, `the wait did not fail at its bound: ${String(outcome)}`);
+  assert.match(outcome.message, /4242.*250 ms/);
+  assert.equal(clock.armed[0].cancelled, true);
 });
