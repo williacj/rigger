@@ -202,6 +202,14 @@ test('the world\'s held maker is a stand-in process run through L1: every card t
   }
   assert.deepEqual(built.agent.runs().map((run) => run.card).sort(), [1, 2, 3]);
   assert.deepEqual(built.agent.runs().map((run) => run.role), ['engineer', 'engineer', 'engineer']);
+  // A world handed a null workspace makes its maker's workspace itself, as one handed none does.
+  const defaulted = world({ cards: [1], concurrency: 1, workspace: null, makerHold: false });
+  const pull = defaulted.loop.pull();
+  const ended = settledOf(pull);
+  await positive(() => defaulted.workspaceFailures.length > 0 || defaulted.dispatches.started.length > 0 || ended());
+  assert.deepEqual(defaulted.workspaceFailures.map((failure) => failure.message), [], 'a null workspace selects the world\'s own');
+  await pull;
+  assert.deepEqual(defaulted.dispatches.started, [1]);
 });
 
 test('given an answer that is an Error, that card\'s maker dispatch rejects with NOT_STARTED, no stand-in runs for it, and the outcome L2 receives is rejected', SETTLES_WITHIN, async () => {
@@ -380,15 +388,42 @@ test('stoppedRun\'s wait, given no clock, on makers that never hold is still pen
   let firstFailure;
   // Every reason an error carries: its message, and those of the errors it aggregates.
   const reasonsOf = (error) => [error].flatMap(function flat(each) { return each === undefined ? [] : [each.message, ...(each.errors ?? []).flatMap(flat)]; });
+  // The reasons this fixture's first run fails with, measured at its head: the run's and its pull's
+  // aggregates, the stand-in forge's refused hold notices, and cards 1 and 2 each held after two
+  // attempts at a workspace L1 could not make.
+  const workspaceAttempt = (n) => `\\nattempt ${n}: \\{"class":"environment","workspace":"[^"]*","reason":"L1 could not make workspace at [^"]*"\\}`;
+  const fixtureReasons = [
+    /^\d+ of the pulls this run fired failed$/,
+    /^\d+ failures across the \d+ cards this pull claimed$/,
+    /^the notice for hold [0-9a-f]+ failed to open the status issue: writes\.openIssue is not a function$/,
+    ...[1, 2].map((card) => new RegExp(`^card #${card} was held after 2 attempts, each failing before the maker:${workspaceAttempt(1)}${workspaceAttempt(2)}$`)),
+  ];
+  // The first run's setup failure, where it has failed otherwise than its fixture makes it: a reason
+  // of no form above, or a card of 1 and 2 not held.
+  const setupFailure = () => {
+    if (firstFailure === undefined) return undefined;
+    const reasons = reasonsOf(firstFailure);
+    const others = reasons.filter((reason) => !fixtureReasons.some((form) => form.test(reason)));
+    const unheld = [1, 2].filter((card) => !reasons.some((reason) => fixtureReasons[3 + card - 1].test(reason)));
+    return others.length > 0 || unheld.length > 0 ? { others, unheld } : undefined;
+  };
+  // A step of the clock after the first run's setup failed fails naming it instead of stepping.
+  const stepOn = clock.step;
+  clock.step = (ms) => {
+    const setup = setupFailure();
+    if (setup !== undefined) throw new Error(`the first run's setup failed before its clock was stepped to ${ms} ms on: ${JSON.stringify(setup)}`, { cause: firstFailure });
+    stepOn(ms);
+  };
   stoppedRun({ scratch, failing: (thrown) => { firstFailure = thrown; } }).then(() => {}, (thrown) => { failure = thrown; }).finally(() => { settled = true; });
   try {
     // Once stoppedRun's wait has read its first clock reading and looked again.
     await lookedAgain(clock, () => settled);
     assert.equal(failure, undefined, `stoppedRun failed before its wait could give up: ${failure?.message}`);
-    // A first run that has failed already failed as one that can make no workspace does, holding
-    // cards 1 and 2 before their makers. Any other failure is the fixture's setup failing, named here.
-    const early = reasonsOf(firstFailure);
-    assert.ok(firstFailure === undefined || [1, 2].every((card) => early.some((reason) => new RegExp(`card #${card} was held .*before the maker`).test(reason))), `the first run's setup failed: ${JSON.stringify(early)}`);
+    // Once the wait has looked again, or the first run has failed, so its failure has landed.
+    await lookedAgain(clock, () => settled || firstFailure !== undefined);
+    // A first run that has failed already failed as its fixture makes it. Any other failure is the
+    // fixture's setup failing, named here.
+    assert.equal(JSON.stringify(setupFailure()), undefined, 'the first run\'s setup failed, giving reasons of no form its fixture makes or leaving a card unheld');
     assert.deepEqual(await settledAfterSteps(clock, () => settled, [405_999, 406_000]), [false, true], 'whether stoppedRun had settled with its clock 405999 and 406000 ms on');
     assert.match(failure?.message ?? '', /held\(\) === 2/);
     assert.match(failure?.message ?? '', /\b406000 ms\b/);
@@ -399,7 +434,7 @@ test('stoppedRun\'s wait, given no clock, on makers that never hold is still pen
   } finally {
     // Moves the clock past the backstop, so a wait still going gives up. The stop is not awaited:
     // the test's verdict is its own assertions'.
-    clock.step(10 * 406_000);
+    stepOn(10 * 406_000);
     // Lets the wait look once more while the clock is still the test's, so it gives up there and
     // reads no clock once the test has ended.
     await oneTurn();

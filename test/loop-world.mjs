@@ -442,7 +442,7 @@ export function world({
   // Each failure of a supplied workspace, as it happens. L3 hands such a failure to L2 and the run
   // goes on, so a test whose own workspace never fails reads it here.
   const workspaceFailures = [];
-  if (workspace !== undefined) {
+  if (workspace !== undefined && workspace !== null) {
     const supplied = workspace;
     workspace = (...args) => {
       const answer = new Promise((resolve) => resolve(supplied(...args)));

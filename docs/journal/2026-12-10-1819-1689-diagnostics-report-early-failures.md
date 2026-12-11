@@ -15,8 +15,11 @@ What each diagnostic now does:
   stepping. The diagnostic looks again once before its first step, so a failure at the wait's
   first poll has landed by then.
 - **H4 (`stoppedRun`).** The diagnostic passes `failing`, so it learns of the first run's
-  failure as it happens. It asserts that failure, if there is one yet, is the one its fixture
-  makes: cards 1 and 2 held before their makers.
+  failure as it happens. That failure is an aggregate, so finding a hold for each card in it does
+  not show it holds nothing else. H4 matches every reason it carries against the forms its
+  fixture makes (the run's and pull's aggregates, the stand-in forge's refused hold notices, and
+  each card's hold), and needs both cards held. Any other reason fails the diagnostic, after one
+  more look and again at each step of the clock.
 - **Releasing the poll.** Each cleanup lets the helper's wait look once more while the clock is
   still the test's, by awaiting one turn of the event loop and nothing that depends on the
   helper's promise. H3's cleanup also sets `built.released`, so `drive` starts no new round.
@@ -25,7 +28,8 @@ Two facts shaped the paths:
 
 - L3 hands a failed workspace to L2 and does not reject the run. A workspace failure therefore
   never reaches `drive`'s rejection, and `world()` now records each failure of a supplied
-  workspace in `workspaceFailures`.
+  workspace in `workspaceFailures`. A `null` workspace is not a supplied one: the world still
+  makes its own, which the held-maker test now checks.
 - The first run in H4's own fixture fails early, before any step, so `stoppedRun` cannot end
   its wait on any first-run failure without breaking the boundary H4 asserts. The diagnostic
   tells its own failure from a setup failure by the reasons it carries.
