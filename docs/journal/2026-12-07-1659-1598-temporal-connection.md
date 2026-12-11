@@ -92,29 +92,30 @@ alert by its name after `_ALERT_`, so either spelling of the same alert passes a
 alert still fails.
 
 **The host run, quoted.** `npm run test:host` through `suite-slot.sh`, on macOS with Node 26.13.0,
-2026-12-11, at commit `a513aa3e`, exit 0. This entry's own commit changes only this file, so
+2026-12-11, at commit `33563157`, exit 0. This entry's own commit changes only this file, so
 `src/`, `test/` and `package.json` are those the run tested. `pgrep -f 'temporal server start-dev'`
 gave the same processes before the run and after it. The first line and the last two are the
 run's own global setup and teardown recording its one dev server and the two files that read it:
 
 ```
-temporal dev server: started at 127.0.0.1:60910, process group 45466; ready, the default Namespace describes
-ℹ tests 3041
-ℹ pass 2939
+temporal dev server: started at 127.0.0.1:50077, process group 86591; ready, the default Namespace describes
+ℹ tests 3042
+ℹ pass 2940
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 102
-temporal dev server: stopped at 127.0.0.1:60910; no process left in group 45466, and nothing listens there
-temporal dev server: 2 test files read the run's 127.0.0.1:60910: temporal-connection-host.test.mjs, temporal-dev-server-host.test.mjs
+temporal dev server: stopped at 127.0.0.1:50077; no process left in group 86591, and nothing listens there
+temporal dev server: 2 test files read the run's 127.0.0.1:50077: temporal-connection-host.test.mjs, temporal-dev-server-host.test.mjs
 ```
 
-**The deterministic run, quoted.** `npm test`, run by the pre-commit hook of `a513aa3e` through
-`suite-slot.sh`, on the same host, exit 0. `test/loop.test.mjs` passed within it:
+**The deterministic run, quoted.** `npm test` through `suite-slot.sh`, at commit `33563157`, on the
+same host, exit 0. `test/loop.test.mjs` passed within it:
 
 ```
-ℹ tests 6581
-ℹ pass 6581
+ℹ tests 6595
+ℹ pass 6593
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
+ℹ todo 2
 ```
