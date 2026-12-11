@@ -5,10 +5,10 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { parseWorkflow, githubAdmits, githubInterpolate, needsStatus } from './ci-policy-fixtures.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
-import { gitIn, repositoryAt } from './git-repository.mjs';
+import { cloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 export const ci = parseWorkflow(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
@@ -475,11 +475,12 @@ const stepStatus = (earlier) => ({ success: !earlier.some(({ conclusion }) => ['
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idsteps):
  * - its `if:` with the default `success()` check over the steps before it
  *   (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions);
- * - its `run:` text written to a script and run in its declared `shell`, as `SHELLS` gives it,
- *   in `repository`, with the workflow's, the job's and the step's `env` evaluated over `contexts`
- *   and the runner's variables: `GITHUB_API_URL` the local forge, and `GITHUB_OUTPUT`,
+ * - its `run:` text, with each `${{ }}` replaced, written to a script and run in its declared
+ *   `shell`, as `SHELLS` gives it, in the job's workspace, with the workflow's, the job's and the
+ *   step's `env` evaluated over `contexts` and the runner's variables: `GITHUB_API_URL` the local forge, and `GITHUB_OUTPUT`,
  *   `GITHUB_STEP_SUMMARY` and `GITHUB_EVENT_PATH` temporary files;
- * - `actions/checkout`, which checks out its evaluated `ref`, the event commit where it names none,
+ * - `actions/checkout`, which clones `repository` into the workspace at its `path` and checks out
+ *   its evaluated `ref`, the event commit where it names none,
  *   and `actions/setup-node`, which the host's Node stands for where the majors agree;
  * - each value with its `${{ }}` replaced and every other character kept;
  * - a refusal, by throwing, of any workflow, job or step key or shell it does not model;
@@ -488,13 +489,22 @@ const stepStatus = (earlier) => ({ success: !earlier.some(({ conclusion }) => ['
  *   so its conclusion is success whatever its outcome.
  * Answers `{ outcome, conclusion, status, stdout, stderr, outputs }`, `skipped` where its `if:` refuses.
  */
-export async function runWorkflowStep(t, { job, step, contexts, repository, forge, event, earlier = [], runId = 4321 }) {
+export async function runWorkflowStep(t, { job, step, contexts, repository, forge, event, earlier = [], runId = 4321, workspace = temporaryDirectory('rigger-workspace-', { context: t }) }) {
   const skipped = { outcome: 'skipped', conclusion: 'skipped', outputs: {}, stdout: '', stderr: '' };
   refuseUnmodelled(job, step);
   if (!githubAdmits(step.if, contexts, stepStatus(earlier))) return skipped;
   if (step.uses === 'actions/checkout@v5') {
-    const ref = step.with?.ref === undefined ? repository.event : declared(step.with.ref, contexts);
-    gitIn(repository.directory, 'checkout', '-q', '--detach', ref === 'refs/heads/main' ? 'main' : ref);
+    // The inputs https://github.com/actions/checkout/blob/v5/action.yml names that this models:
+    // `ref`, the event commit where absent; `path`, "relative to $GITHUB_WORKSPACE"; `fetch-depth`,
+    // which a full clone always satisfies. Any other input is refused.
+    const inputs = step.with ?? {};
+    for (const key of Object.keys(inputs)) if (!['ref', 'path', 'fetch-depth'].includes(key)) throw new Error(job + ': the harness does not model checkout input ' + key);
+    const ref = inputs.ref === undefined ? repository.event : declared(inputs.ref, contexts);
+    const path = inputs.path === undefined ? '' : String(declared(inputs.path, contexts));
+    if (isAbsolute(path) || path.split('/').includes('..')) throw new Error(job + ': the harness does not model checkout path ' + JSON.stringify(path));
+    const into = join(workspace, path);
+    cloneInto(repository.directory, into);
+    gitIn(into, 'checkout', '-q', '--detach', ref === 'refs/heads/main' ? 'origin/main' : ref);
     return { ...skipped, outcome: 'success', conclusion: 'success' };
   }
   if (step.uses === 'actions/setup-node@v5') {
@@ -506,17 +516,19 @@ export async function runWorkflowStep(t, { job, step, contexts, repository, forg
   assert.equal(typeof step.run, 'string', job + ': a step this harness cannot run: ' + JSON.stringify(step.uses));
   const runner = temporaryDirectory('rigger-step-', { context: t });
   const files = Object.fromEntries(['script', 'output', 'summary', 'event'].map((name) => [name, join(runner, name)]));
-  writeFileSync(files.script, step.run); writeFileSync(files.output, ''); writeFileSync(files.summary, '');
+  // GitHub replaces each `${{ }}` in `run:` before the shell sees the script
+  // (https://docs.github.com/en/actions/concepts/security/script-injections).
+  writeFileSync(files.script, declared(step.run, contexts)); writeFileSync(files.output, ''); writeFileSync(files.summary, '');
   writeFileSync(files.event, JSON.stringify({ repository: { full_name: 'williacj/rigger', id: 44 }, ...event }));
   const env = Object.fromEntries([ci.env, ci.jobs[job].env, step.env].flatMap((block) => Object.entries(block ?? {})).map(([name, value]) => [name, declared(value, contexts)]));
   const { NODE_TEST_CONTEXT, ...inherited } = gitEnvironment();
   const shell = SHELLS.get(step.shell).map((word) => word === '{0}' ? files.script : word);
   const ran = await new Promise((resolve, reject) => {
     const child = spawn(shell[0], shell.slice(1), {
-      cwd: repository.directory, signal: t.signal, stdio: ['ignore', 'pipe', 'pipe'],
+      cwd: workspace, signal: t.signal, stdio: ['ignore', 'pipe', 'pipe'],
       // The runner's GITHUB_ variables come last: a workflow cannot overwrite them
       // (https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables).
-      env: { ...inherited, RUNNER_TEMP: runner, ...env, GITHUB_EVENT_NAME: contexts.github.event_name, GITHUB_EVENT_PATH: files.event, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: repository.event,
+      env: { ...inherited, RUNNER_TEMP: runner, ...env, GITHUB_WORKSPACE: workspace, GITHUB_EVENT_NAME: contexts.github.event_name, GITHUB_EVENT_PATH: files.event, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: repository.event,
         GITHUB_REPOSITORY: 'williacj/rigger', GITHUB_REPOSITORY_OWNER: 'williacj', GITHUB_RUN_ID: String(runId), GITHUB_RUN_NUMBER: '9000', GITHUB_RUN_ATTEMPT: '1', GITHUB_JOB: job,
         GITHUB_API_URL: forge.url, GITHUB_OUTPUT: files.output, GITHUB_STEP_SUMMARY: files.summary },
     });
@@ -545,9 +557,11 @@ export async function runWorkflowJob(t, { job, contexts: given, repository, forg
   const needs = Object.fromEntries([declaredJob.needs ?? []].flat().map((need) => [need, given.needs?.[need] ?? { result: 'skipped', outputs: {} }]));
   const contexts = { ...given, needs };
   if (!githubAdmits(declaredJob.if, { ...contexts, github: { ...contexts.github, job } }, needsStatus(needs))) return { result: 'skipped', outputs: {}, steps: [] };
+  // Each job starts on a fresh runner with an empty workspace, which only its own checkout fills.
+  const workspace = temporaryDirectory('rigger-workspace-', { context: t });
   const steps = [];
   for (const step of declaredJob.steps) {
-    steps.push({ id: step.id, ...await runWorkflowStep(t, { job, step, contexts: { ...contexts, github: { ...contexts.github, job } }, repository, forge, event, earlier: steps, runId }) });
+    steps.push({ id: step.id, ...await runWorkflowStep(t, { job, step, contexts: { ...contexts, github: { ...contexts.github, job } }, repository, forge, event, earlier: steps, runId, workspace }) });
     if (through(step)) break;
   }
   const result = steps.some(({ conclusion }) => conclusion === 'failure') ? 'failure' : 'success';

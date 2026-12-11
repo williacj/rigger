@@ -380,3 +380,35 @@ export function githubInterpolate(value, contexts) {
     return typeof evaluated === 'string' ? evaluated : evaluated === null ? '' : typeof evaluated === 'object' ? JSON.stringify(evaluated) : String(evaluated);
   });
 }
+
+/**
+ * The UTC minutes of one day a five-field cron entry fires in, for the forms GitHub documents for
+ * `on.schedule` (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule):
+ * a number, `*`, a list and a step. Any day-of-month, month or weekday other than `*` is refused,
+ * since an entry restricted by day does not fire every day.
+ */
+export function cronMinutesOfDay(cron) {
+  const fields = cron.trim().split(/\s+/);
+  assert.equal(fields.length, 5, 'a five-field cron: ' + cron);
+  assert.deepEqual(fields.slice(2), ['*', '*', '*'], 'an entry restricted by day: ' + cron);
+  const values = (field, size) => new Set(field.split(',').flatMap((part) => {
+    const [range, step = '1'] = part.split('/');
+    const [low, high] = range === '*' ? [0, size - 1] : range.includes('-') ? range.split('-').map(Number) : [Number(range), step === '1' ? Number(range) : size - 1];
+    assert.ok(Number.isInteger(low) && Number.isInteger(high) && Number.isInteger(Number(step)), 'a field this reader does not read: ' + cron);
+    const held = [];
+    for (let value = low; value <= high; value += Number(step)) held.push(value);
+    return held;
+  }));
+  const minutes = values(fields[0], 60), hours = values(fields[1], 24);
+  return [...hours].flatMap((hour) => [...minutes].map((minute) => hour * 60 + minute));
+}
+
+/**
+ * The schedule entries a workflow's text declares, split by how they fire: `daily` those that
+ * fire in one hour of the day, `hourly` the rest.
+ */
+export function declaredSchedules(text) {
+  const entries = parseWorkflow(text).on.schedule.map((entry) => entry.cron);
+  const daily = entries.filter((cron) => new Set(cronMinutesOfDay(cron).map((minute) => Math.floor(minute / 60))).size === 1);
+  return { daily, hourly: entries.filter((cron) => !daily.includes(cron)) };
+}

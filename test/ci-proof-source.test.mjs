@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { parseWorkflow } from './ci-policy-fixtures.mjs';
 import { evaluateCiPolicy, ciFacts, ciProof, ciFullFixture, ciCollectorFixture } from './ci-policy-fixtures.mjs';
 import { ciNodeMajor } from './ci-policy-fixtures.mjs';
-import { githubExpression, githubTruthy, githubAdmits, githubInterpolate, needsStatus } from './ci-policy-fixtures.mjs';
+import { githubExpression, githubTruthy, githubAdmits, githubInterpolate, needsStatus, cronMinutesOfDay, declaredSchedules } from './ci-policy-fixtures.mjs';
 import { mainRunIssueStore, declaredJobStarts, runDeclaredRecordStep } from './ci-host-fixtures.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { gateAnswer } from '../src/workflow/gate.mjs';
@@ -1102,31 +1102,8 @@ test('an owner\'s ci:full run whose planned demo or full tier result is missing 
   }
 });
 
-/**
- * The UTC minutes of one day a five-field cron entry fires in, for the forms GitHub documents for
- * `on.schedule` (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule):
- * a number, `*`, a list and a step. Any day-of-month, month or weekday other than `*` is refused,
- * since an entry restricted by day does not fire every day.
- */
-function cronMinutesOfDay(cron) {
-  const fields = cron.trim().split(/\s+/);
-  assert.equal(fields.length, 5, 'a five-field cron: ' + cron);
-  assert.deepEqual(fields.slice(2), ['*', '*', '*'], 'an entry restricted by day: ' + cron);
-  const values = (field, size) => new Set(field.split(',').flatMap((part) => {
-    const [range, step = '1'] = part.split('/');
-    const [low, high] = range === '*' ? [0, size - 1] : range.includes('-') ? range.split('-').map(Number) : [Number(range), step === '1' ? Number(range) : size - 1];
-    assert.ok(Number.isInteger(low) && Number.isInteger(high) && Number.isInteger(Number(step)), 'a field this reader does not read: ' + cron);
-    const held = [];
-    for (let value = low; value <= high; value += Number(step)) held.push(value);
-    return held;
-  }));
-  const minutes = values(fields[0], 60), hours = values(fields[1], 24);
-  return [...hours].flatMap((hour) => [...minutes].map((minute) => hour * 60 + minute));
-}
-
-const schedules = () => parseWorkflow(CI_TEXT).on.schedule.map((entry) => entry.cron);
-const dailyEntries = () => schedules().filter((cron) => new Set(cronMinutesOfDay(cron).map((minute) => Math.floor(minute / 60))).size === 1);
-const hourlyEntries = () => schedules().filter((cron) => !dailyEntries().includes(cron));
+const dailyEntries = () => declaredSchedules(CI_TEXT).daily;
+const hourlyEntries = () => declaredSchedules(CI_TEXT).hourly;
 
 test('D42 rule 2: ci.yml declares schedule entries that fire at least once in every UTC hour', () => {
   const hours = new Set(hourlyEntries().flatMap(cronMinutesOfDay).map((minute) => Math.floor(minute / 60)));
@@ -1134,7 +1111,7 @@ test('D42 rule 2: ci.yml declares schedule entries that fire at least once in ev
 });
 
 test('D42 rule 2: no hourly schedule entry fires in the minute the daily entry fires', () => {
-  assert.deepEqual(dailyEntries(), ['0 3 * * *'], 'the daily entry keeps its base time');
+  assert.deepEqual(dailyEntries().map(cronMinutesOfDay), [[3 * 60]], 'the daily entry still fires once a day, at 03:00 UTC');
   const daily = new Set(dailyEntries().flatMap(cronMinutesOfDay));
   for (const cron of hourlyEntries()) {
     assert.deepEqual(cronMinutesOfDay(cron).filter((minute) => daily.has(minute)), [], cron);
@@ -1148,7 +1125,10 @@ const EVENT_COMMIT = 'a'.repeat(40), MOVED_HEAD = 'e'.repeat(40), MAIN_TREE = 'b
 const SLOW = ['full_ordinary', 'full_host', 'demo'];
 const API = 'https://api.github.com';
 const STATUS_PATH = '/repos/williacj/rigger/commits/' + EVENT_COMMIT + '/status?per_page=100';
-const HOURLY = { schedule: '23 * * * *' };
+// The schedule events ci.yml declares, as GitHub names a scheduled run's entry in `github.event.schedule`.
+const [HOURLY_CRON] = hourlyEntries();
+const HOURLY = { schedule: HOURLY_CRON };
+const DAILY = { schedule: dailyEntries()[0] };
 
 /** A commit status as the combined status answers it. */
 const commitStatus = (context, state) => ({ context, state, description: null, target_url: null, id: 1, created_at: '2026-12-10T00:00:00Z' });
@@ -1364,7 +1344,7 @@ async function plannedJobs(github) {
 const BASE_MAIN_FULL_PLANNED = ['demo', 'nightly', 'plan'];
 
 test('D42 main run D1: the daily schedule entry\'s run plans the jobs the base plans for it', async () => {
-  assert.deepEqual(await plannedJobs({ event_name: 'schedule', ref: 'refs/heads/main', event: { schedule: '0 3 * * *' } }), BASE_MAIN_FULL_PLANNED);
+  assert.deepEqual(await plannedJobs({ event_name: 'schedule', ref: 'refs/heads/main', event: DAILY }), BASE_MAIN_FULL_PLANNED);
 });
 
 test('D42 main run D2: a workflow_dispatch run on main plans the jobs the base plans for it', async () => {
@@ -1387,7 +1367,7 @@ test('D42 main run: ci.yml lets no two main runs\' slow jobs be in progress at o
   assert.equal(group(main(1)), group(main(2)), 'two main runs share one group');
   assert.equal(ci.concurrency['cancel-in-progress'], 'false', 'a running main run is never cancelled');
   for (const job of SLOW) assert.equal(ci.jobs[job].concurrency, undefined, job + ' joins no other group');
-  for (const github of [{ event_name: 'schedule', run_id: 1, event: { schedule: '0 3 * * *' } }, { event_name: 'pull_request', run_id: 1, event: {} }, { event_name: 'push', run_id: 1, event: {} }]) {
+  for (const github of [{ event_name: 'schedule', run_id: 1, event: DAILY }, { event_name: 'pull_request', run_id: 1, event: {} }, { event_name: 'push', run_id: 1, event: {} }]) {
     assert.notEqual(group(github), group(main(2)), github.event_name + ' ' + JSON.stringify(github.event));
     assert.notEqual(group(github), group({ ...github, run_id: 2 }), 'two other runs never wait on each other: ' + github.event_name);
   }
@@ -1396,7 +1376,7 @@ test('D42 main run: ci.yml lets no two main runs\' slow jobs be in progress at o
 test('D42 main run: ci.yml still lets no two recording steps run at once', () => {
   const job = parseWorkflow(CI_TEXT).jobs['host-record'];
   const group = (github) => githubExpression(/^\$\{\{/.test(job.concurrency.group) ? job.concurrency.group : '${{ \'' + job.concurrency.group.replaceAll("'", "''") + '\' }}', { github });
-  const runs = [{ event_name: 'schedule', run_id: 1, event: HOURLY }, { event_name: 'schedule', run_id: 2, event: HOURLY }, { event_name: 'schedule', run_id: 3, event: { schedule: '0 3 * * *' } }];
+  const runs = [{ event_name: 'schedule', run_id: 1, event: HOURLY }, { event_name: 'schedule', run_id: 2, event: HOURLY }, { event_name: 'schedule', run_id: 3, event: DAILY }];
   assert.equal(new Set(runs.map(group)).size, 1, 'every recording job joins one group');
   assert.equal(job.concurrency['cancel-in-progress'], 'false', 'a running recorder is never cancelled');
   assert.equal(job.steps.filter((step) => step.env?.CI_RECORD_ACTION === 'run').length, 1, 'one step records');
@@ -1431,7 +1411,7 @@ test('D42 main run: the plan job\'s token holds the permissions the selection\'s
 
 test('D42 main run: a main run whose plan succeeded runs neither fast nor the aggregate, and a failed plan still reaches the aggregate', () => {
   const ci = parseWorkflow(CI_TEXT);
-  const github = { event_name: 'schedule', ref: 'refs/heads/main', event: { schedule: '23 * * * *' } };
+  const github = { event_name: 'schedule', ref: 'refs/heads/main', event: HOURLY };
   const aggregateRuns = (needs) => githubTruthy(githubExpression(ci.jobs.check.if, { github, needs }));
   for (const selected of ['', EVENT_COMMIT]) {
     const needs = { plan: { result: 'success', outputs: { mode: 'MAIN_RUN', selected } } };

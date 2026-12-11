@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { once } from 'node:events';
-import { githubExpression, githubTruthy } from './ci-policy-fixtures.mjs';
+import { readFileSync } from 'node:fs';
+import { githubExpression, githubTruthy, declaredSchedules } from './ci-policy-fixtures.mjs';
 import { ci, hostInvocationCommand, hostRecordInput, observeHostRecord, mainRunIssueStore, ACTIONS_BOT, MAIN_RUN_COMMIT, mainRunNeeds, declaredJobStarts, runDeclaredRecordStep, observeIssueTransport, publicationInvocation, reportInvocation, captureHostScenario, observeHostStep, observeWorkerTransport, observeRuntimeRecordInput, hostIssueStore, hostOutputFields } from './ci-host-fixtures.mjs';
 
 // Break: no matching open labelled issue must create exactly one issue carrying the complete record.
@@ -243,7 +244,11 @@ test('identity lookup refuses malformed or incomplete originals before replay or
 test('both admitted writer orders fresh-read one store and preserve two distinct invocation records', async () => {
   assert.deepEqual(ci.jobs['host-record'].concurrency, { group: 'ci-host-record', 'cancel-in-progress': 'false', queue: 'max' });
   assert.deepEqual(ci.jobs['host-record'].permissions, { issues: 'write' });
-  assert.deepEqual(ci.concurrency, { group: "${{ github.event.schedule == '23 * * * *' && 'ci-main-run' || github.run_id }}", 'cancel-in-progress': 'false' });
+  assert.equal(ci.concurrency['cancel-in-progress'], 'false');
+  // The workflow-level group serializes main runs alone: a pull request run's or the daily run's group is its own run id.
+  for (const github of [{ event_name: 'pull_request', run_id: 7, event: {} }, { event_name: 'schedule', run_id: 7, event: { schedule: declaredSchedules(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')).daily[0] } }]) {
+    assert.equal(String(githubExpression(ci.concurrency.group, { github })), '7', github.event_name);
+  }
   for (const [name, job] of Object.entries(ci.jobs)) if (name !== 'host-record') assert.equal(job.concurrency, undefined);
   assert.equal(ci.jobs['host-record'].steps.some(step => /checkout|download-artifact/.test(step.uses ?? '')), false);
   for (const order of [[123, 124], [124, 123]]) for (const existing of [false, true]) {

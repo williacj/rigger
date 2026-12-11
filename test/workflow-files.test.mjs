@@ -3,7 +3,7 @@
 // job mints and posts in, and, run with stand-ins for node and curl, what its steps post.
 
 import { test } from 'node:test';
-import { ciFacts, ciProof, ciFullFixture, ciCollectorFixture, parseWorkflow } from './ci-policy-fixtures.mjs';
+import { ciFacts, ciProof, ciFullFixture, ciCollectorFixture, parseWorkflow, declaredSchedules } from './ci-policy-fixtures.mjs';
 import { ciNodeVersionPrefix } from './ci-policy-fixtures.mjs';
 import { ci as ciDeclared, hostInvocationCommand, localForge, mainRunRepository, runWorkflowStep, runWorkflowJob, mainRunIssueStore } from './ci-host-fixtures.mjs';
 import assert from 'node:assert/strict';
@@ -746,7 +746,8 @@ function mainRunForge(repository, { statuses = [], statusReply, store = mainRunI
 }
 
 const SLOW_JOBS = ['full_ordinary', 'full_host', 'demo'];
-const MAIN_RUN_EVENT = { schedule: '23 * * * *' };
+// The hourly entry ci.yml declares, as GitHub names a scheduled run's entry in `github.event.schedule`.
+const MAIN_RUN_EVENT = { schedule: declaredSchedules(readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')).hourly[0] };
 const MAIN_RUN_GITHUB = { token: 'fixture-token', event_name: 'schedule', ref: 'refs/heads/main', event: MAIN_RUN_EVENT };
 
 /**
