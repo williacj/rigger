@@ -22,3 +22,9 @@ states it. The cheaper method is to extract every setting and command from each 
 writing, then decide row by row, rather than quoting the settings already known. Two timing sentences also covered
 row (a), which the scripts read before the run, and a `PATH` claim rested on controls that cannot classify the private
 entry it was about.
+
+Round 2 showed the limit of a capture written before its list was known. A loop that prints named variables says
+nothing about a variable it does not name, so a control found later can only be marked unmeasured for that cell, and
+the owner narrowed item 4 to allow that rather than re-run the cells. The other two findings were the same drafting
+habit: one setting's enum quoted in part, and a diagnostic run in one working directory offered as evidence about
+config files it never read.
