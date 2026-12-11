@@ -22,3 +22,19 @@ Host aliases and the Windows host's shell details are private and appear here as
 4. Every later command went through a recorder that sent a PowerShell script (-EncodedCommand) or a bash script (on stdin to
    wsl.exe -d rigger-spike-1683 -u <user> --cd ~ -- bash -s) over SSH, and appended the script, its output and the SSH exit to the
    archive as one numbered entry. w-transcript.txt is that archive.
+
+5. The latest published versions, read before the runs on 2026-12-10, so that each documentation site's current pages were for the
+   measured version when read:
+   npm view @williacj/rigger versions engines bin --json   -> versions ["0.0.0-stage", "0.1.0"]; engines {"node": ">=24"}; bin {"rigger": "src/cli/rigger.mjs"}
+   npm view pnpm version                                   -> 12.28.0
+   npm view @yarnpkg/cli-dist version                      -> 4.19.0
+   npm view bun version                                    -> 1.4.5
+
+6. Documentation at pinned refs, read through the GitHub API on 2026-12-10 for round 1 of #1692:
+   gh api repos/pnpm/pnpm.io/contents/versions.json   -> ["12.x", "13.x", "11.x", "10.x"]; the repository's vite.config.mjs says the first
+     ("latest") version is published from docs/, and versioned_docs/ holds only version-10.x, version-11.x and version-13.x.
+     The pages were read at commit 27a5c5cf4697005459240ea80c4908f09d706c60 under docs/.
+   gh api repos/oven-sh/bun/git/refs/tags/bun-v1.4.5   -> a7733435cf40429e3b35c36072769df2052b80f1, the revision `bun --revision`
+     printed in w-transcript.txt entry 0030 (1.4.5+a7733435c). The pages were read at that tag under docs/pm/.
+   gh api repos/yarnpkg/berry/git/refs/tags/@yarnpkg/cli/4.19.0   -> c914d3776c0ec200cf106e91dd89db22ed83dd38. The settings schema was
+     read at that tag: packages/docusaurus/static/configuration/yarnrc.json.

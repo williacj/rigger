@@ -17,3 +17,11 @@ names a container host should check that the host has a runtime before the card 
 The first Yarn run also taught that a probe inside the process cannot measure a real path under Yarn. Plug'n'Play
 patches `fs.realpathSync`, which "resolved" a path inside a zip that the operating system could not. The cells were
 rerun with a second view, taken by a separate shell while Rigger ran.
+
+Round 1 on #1692 found three faults in the evidence, each now in the report. First, a survival check that tests a
+variable holding an unresolved path tests an empty operand, and answers "no" whatever is on disk, so later checks must
+name the path recorded during the run. Second, a malformed `MZ` file fails whether or not WSL interop is on, so only a
+real Windows program, run with interop on as a control, shows interop is off. Third, WSL2 shares one kernel among the
+host's distributions, so its boot id, pid 1's start time and the interop binfmt entry describe the host, not the spike,
+and must be filtered inside the capturing command. They were captured unfiltered and replaced afterwards, which rule 2
+does not allow.
