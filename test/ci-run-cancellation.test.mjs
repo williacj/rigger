@@ -35,7 +35,8 @@ test('cancellation controller isolates Node 26 and grants Actions write only to 
   const { hourly, daily } = declaredSchedules(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
   const group = (github) => String(githubExpression(ci.concurrency.group, { github }));
   assert.ok(hourly.length > 0, 'the workflow declares an hourly entry');
-  for (const schedule of hourly) assert.equal(group({ event_name: 'schedule', run_id: 7, event: { schedule } }), group({ event_name: 'schedule', run_id: 8, event: { schedule } }), 'two hourly runs share one group: ' + schedule);
+  const hourlyGroups = new Set(hourly.flatMap((schedule) => [7, 8].map((run_id) => group({ event_name: 'schedule', run_id, event: { schedule } }))));
+  assert.equal(hourlyGroups.size, 1, 'runs of every hourly entry share one group: ' + JSON.stringify([...hourlyGroups]));
   for (const github of [{ event_name: 'pull_request', run_id: 7, event: {} }, { event_name: 'schedule', run_id: 7, event: { schedule: daily[0] } }]) {
     assert.equal(group(github), '7', github.event_name);
   }
