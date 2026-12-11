@@ -47,8 +47,9 @@ directory above the real path whose last three segments are `node_modules`, `@wi
 
 ## What #1671 must not assume
 
-- **Linux outside WSL2 is unmeasured.** W is the only host, so nothing here was seen on a Linux kernel other than WSL2's,
-  or on any architecture but x86_64.
+- **Linux outside WSL2 is unmeasured.** W is the only host, so nothing here was seen on a Linux kernel other than WSL2's.
+  The architecture was measured only on the first distribution, where PW and BW ran: x86_64 (entry 0030). YW's
+  architecture is unmeasured (see "Hosts and versions").
 - **Yarn's order depends on who resolves the path.** `readlink -e`, run by a separate shell while Rigger ran, could not
   resolve row (c), because a component of the path is a regular file, the zip (entry 0042, the `rowC` and `archive`
   fields under `during`). Inside Rigger's own process, which Yarn starts with its Plug'n'Play file-system patch loaded,
@@ -108,9 +109,12 @@ default=spike
 
 - **No Windows drive mounted.** No `drvfs` mount, no 9p, drvfs or virtiofs mount whose source is a drive letter, and
   `/mnt/c` is not a mount point.
-- **No Windows directory in `PATH`.** `PATH` is
-  `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:<private p9>`, no entry
-  is under `/mnt/`, and `command -v cmd.exe wsl.exe powershell.exe` finds none.
+- **`PATH`: no entry under `/mnt/`, and no Windows launcher found.** `PATH` is
+  `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:<private p9>`. No entry is
+  under `/mnt/`, and `command -v cmd.exe wsl.exe powershell.exe` finds none. These two controls check one mount prefix
+  and three executable names; they do not decide what kind of directory the last entry is. Whether `PATH` holds no
+  Windows directory is therefore unmeasured in the public record, because that last entry is p9, which the owner ruled
+  private ([1683#7605337726](https://github.com/williacj/rigger/issues/1683#issuecomment-7605337726)).
 - **Interop off, by a control that discriminates.** Entry 0037 copied the Windows host's cmd.exe into
   `/home/spike/interop-control/` through the standard input of wsl.exe. Its stderr discarded, `./interop-control/cmd.exe /c exit 7` gave:
 
@@ -128,8 +132,9 @@ default=spike
 
 - **No Windows drive mounted.** No `drvfs` mount, no 9p, drvfs or virtiofs mount whose source is a drive letter, and
   `/mnt/c` is an empty directory that is not a mount point.
-- **No Windows directory in `PATH`.** The same `PATH`, no entry under `/mnt/`, and `command -v cmd.exe wsl.exe
-  powershell.exe` finds none (entry 0005).
+- **`PATH`: no entry under `/mnt/`, and no Windows launcher found.** The same `PATH`, no entry under `/mnt/`, and
+  `command -v cmd.exe wsl.exe powershell.exe` finds none (entry 0005). As on the second distribution, whether `PATH`
+  holds no Windows directory is unmeasured in the public record, because its last entry is the private p9.
 - **Interop: unmeasured beyond its `/etc/wsl.conf`** (entry 0003), which sets `[interop] enabled=false`. The check
   there ran a four-byte file beginning `MZ`, which fails whether or not interop is on, so it does not show the state. A
   discriminating check was not run, because the need for a real Windows program as a control was found only after
@@ -158,29 +163,76 @@ after the installs in entries 0009 and 0010, and each also exited 1 that way.
 ## Variables that move each runner's cache
 
 The measured versions were each runner's latest published version when the documentation was read
-(`docs/spikes/one-off-runner-layouts/laptop-commands.txt` item 5). Each source below is pinned to a ref
-(`docs/spikes/one-off-runner-layouts/laptop-commands.txt` item 6):
+(`docs/spikes/one-off-runner-layouts/laptop-commands.txt` item 5). This section and "Evictions the documentation names"
+read only the pages #1700 lists under "Documentation pages", each at its pinned ref
+(`docs/spikes/one-off-runner-layouts/laptop-commands.txt` item 6). For Yarn's two source files, only the command's
+usage and option text is read.
 
-- **pnpm.** The 12.x documentation, the latest version, published from `docs/` at commit `27a5c5cf`. It is the 12.x
-  line, not a page for 12.28.0 alone. The measured binary's own help adds that it reads "`PNPM_CONFIG_<KEY>`
-  overrides" (entries 0047, 0048 and 0055).
-- **Yarn.** The settings schema at commit `62edcb0e`, which the tag for @yarnpkg/cli 4.19.0 points to, and the measured binary's help and settings (entries 0048 and
-  0055).
-- **Bun.** The documentation at tag `bun-v1.4.5`, the revision the measured binary printed.
+- **pnpm.** pnpm/pnpm.io at commit `27a5c5cf`, its `docs/` directory: the 12.x line, not a page for 12.28.0 alone.
+- **Yarn.** yarnpkg/berry at commit `62edcb0e`, which the tag for @yarnpkg/cli 4.19.0 points to: the settings schema,
+  and the usage text of `yarn dlx` and `yarn cache clean`.
+- **Bun.** oven-sh/bun at tag `bun-v1.4.5`, the revision the measured binary printed.
 
-| Runner | Setting or variable, as its documentation names it | Source |
+The last column says whether the cell run's capture shows the control unset. A control the capture did not print is
+marked unmeasured. No command in the transcript writes a bunfig.toml, .yarnrc.yml, .npmrc, .env, pnpm-workspace.yaml
+or pnpm config.yaml file, but no capture shows that none existed, so every control that lives only in such a file is
+unmeasured.
+
+**pnpm**, cell run PW 0012. The environment form comes from
+<https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/configuring.md>: "Environment
+variables whose names start with `pnpm_config_` (or `PNPM_CONFIG_`) are loaded into configuration", and "pnpm does not
+read `npm_config_*` environment variables". Each setting below therefore has a variable in either case, such as
+`pnpm_config_cache_dir`.
+
+| Setting or variable, as the page names it | What it places | Page | Shown unset in PW 0012? |
+|---|---|---|---|
+| `cacheDir`: "If the **$XDG_CACHE_HOME** env variable is set, then **$XDG_CACHE_HOME/pnpm**"; "On Linux: **~/.cache/pnpm**" | "The location of the cache (package metadata, dlx cache, and some install verification results)". Row (c) lies under it | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/other.md> | Yes for `XDG_CACHE_HOME`, `PNPM_CONFIG_CACHE_DIR` and `pnpm_config_cache_dir`. Set in a config file: unmeasured |
+| `storeDir`: "If the **$PNPM_HOME** env variable is set, then **$PNPM_HOME/store**"; "If the **$XDG_DATA_HOME** env variable is set, then **$XDG_DATA_HOME/pnpm/store**"; "On Linux: **~/.local/share/pnpm/store**" | "The location where all the packages are saved on the disk" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/store.md> | Yes for `PNPM_HOME`, `XDG_DATA_HOME`, `PNPM_CONFIG_STORE_DIR` and `pnpm_config_store_dir`. Set in a config file: unmeasured |
+| The global config.yaml: "If **$PNPM_CONFIG_HOME** is non-empty, then **$PNPM_CONFIG_HOME/config.yaml**"; "Otherwise, if the **$XDG_CONFIG_HOME** env variable is set, then **$XDG_CONFIG_HOME/pnpm/config.yaml**". Settings such as "`storeDir`, `cacheDir`" "may be set there" | Which file can set `cacheDir` and `storeDir` | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/configuring.md> | Unmeasured: `PNPM_CONFIG_HOME` and `XDG_CONFIG_HOME` were not printed |
+| `modulesDir`, default **node_modules**, and `virtualStoreDir`, default **node_modules/.pnpm**: "The directory with links to the store" | Where a project's packages sit, so where they sit inside each dlx entry. Row (c)'s path in PW 0012 contains node_modules/.pnpm/, both defaults | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/node-modules.md> | Unmeasured: `pnpm_config_modules_dir` and `pnpm_config_virtual_store_dir`, in either case, were not printed |
+| `virtualStoreType`, `enableGlobalVirtualStore` and `globalVirtualStoreDir`, the global virtual store. The page says "`pnpm dlx` does not" use it: "each entry of the dlx cache keeps its own virtual store" | A store shared by every project | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/node-modules.md> | Yes for `PNPM_CONFIG_VIRTUAL_STORE_TYPE`. The forms of the other two, and `pnpm_config_virtual_store_type`, were not printed: unmeasured |
+
+The pnpm page settings/other.md also lists `globalDir`, `globalBinDir` and `stateDir`. They place global installs and pnpm's state, not the
+cache, so they are not counted. On the second distribution, which ran no pnpm cell, `pnpm config get cache-dir` and
+`pnpm config get store-dir` printed `undefined`, and `pnpm store path` printed `/home/spike/.local/share/pnpm/store/v11`
+(entry 0048). That shows no config file there set them; it says nothing about the first distribution, where PW ran.
+
+**Yarn**, cell run YW 0042. The environment form comes from the schema's opening description: "most settings can also
+be defined through environment variables (at least for the simpler ones; arrays and objects aren't supported yet). To
+do this, just prefix the names and write them in snake case: `YARN_CACHE_FOLDER` will set the cache folder". The same
+opening says .yarnrc.yml files are found "in the parent directories". Every row's page is
+<https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/docusaurus/static/configuration/yarnrc.json>,
+except the last.
+
+| Setting or variable, as the page names it | What it places | Shown unset in YW 0042? |
 |---|---|---|
-| pnpm | `cacheDir`: "If the **$XDG_CACHE_HOME** env variable is set, then **$XDG_CACHE_HOME/pnpm**"; "On Linux: **~/.cache/pnpm**" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/other.md> |
-| pnpm | `storeDir`: "If the **$PNPM_HOME** env variable is set, then **$PNPM_HOME/store**"; "If the **$XDG_DATA_HOME** env variable is set, then **$XDG_DATA_HOME/pnpm/store**"; "On Linux: **~/.local/share/pnpm/store**". The measured `pnpm store path` printed `/home/spike/.local/share/pnpm/store/v11` (entry 0048) | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/store.md> |
-| pnpm | "Environment variables whose names start with `pnpm_config_` (or `PNPM_CONFIG_`) are loaded into configuration", and "pnpm does not read `npm_config_*` environment variables". So `cacheDir` and `storeDir` move with `pnpm_config_cache_dir` and `pnpm_config_store_dir`, in either case | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/configuring.md> |
-| pnpm | "`pnpm dlx` does not" use the global virtual store: "each entry of the dlx cache keeps its own virtual store" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/node-modules.md> |
-| Yarn | `cacheFolder`, default `./.yarn/cache`; `enableGlobalCache`: "If true (the default), Yarn will store the cache files into a folder located within `globalFolder` instead of respecting `cacheFolder`"; `globalFolder`. The measured `yarn config get` printed `/home/spike/.yarn/berry/cache`, `/home/spike/.yarn/berry` and `true` (entry 0048) | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/docusaurus/static/configuration/yarnrc.json> |
-| Yarn | Each setting as a variable prefixed `YARN_` in snake case, so `YARN_CACHE_FOLDER`, `YARN_GLOBAL_FOLDER` and `YARN_ENABLE_GLOBAL_CACHE`. This is from the site's current page, which was for 4.19.0 when read; the 4.19.0 schema does not state it | <https://yarnpkg.com/configuration/yarnrc> |
-| Yarn | `yarn dlx`: "This command will install a package within a temporary environment". It names no variable or location; the measured binary's help says the same (entry 0048). Run 0042 put it under `/tmp` with `TMPDIR` unset | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/plugin-dlx/sources/commands/dlx.ts> |
-| Bun | "a global cache at `~/.bun/install/cache`, or the path set by the `BUN_INSTALL_CACHE_DIR` environment variable", and bunfig.toml's `[install.cache]` `dir` | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/global-cache.mdx> |
-| Bun | "`bunx` stores installed packages in Bun's [global cache]" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/bunx.mdx> |
+| `cacheFolder`, default `./.yarn/cache`: "Path where the downloaded packages are stored on your system" | The local cache, relative to the project | Yes for `YARN_CACHE_FOLDER`. Set in a .yarnrc.yml: unmeasured |
+| `enableGlobalCache`, default true: "Yarn will store the cache files into a folder located within `globalFolder` instead of respecting `cacheFolder`" | Whether the cache is the local one or the global one | Yes for `YARN_ENABLE_GLOBAL_CACHE`. Set in a .yarnrc.yml: unmeasured |
+| `globalFolder`, no default stated: "Various files we be stored there: global cache, metadata cache, ..." | The global cache, inside it | Yes for `YARN_GLOBAL_FOLDER`. Set in a .yarnrc.yml: unmeasured |
+| `enableMirror`, default true: "Define whether to mirror local cache entries into the global cache or not"; "This is only useful if `enableGlobalCache` is explicitly set to `false`, as otherwise the cache entries are persisted to the global cache no matter what" | Whether a project with a local cache also writes each entry into the global cache, the mirror | Unmeasured: `YARN_ENABLE_MIRROR` was not printed |
+| `yarn dlx`: "This command will install a package within a temporary environment". It names no setting or location. Page: <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/plugin-dlx/sources/commands/dlx.ts> | The temporary project | Not a control. Run 0042 put it under `/tmp` with `TMPDIR` unset |
 
-No command in the transcript writes a bunfig.toml, .yarnrc.yml, .npmrc or pnpm-workspace.yaml file.
+**Where Yarn's local cache and mirror live.** By the schema, a project's local cache is `cacheFolder`, `./.yarn/cache`
+inside the project, and the global cache, the mirror, is inside `globalFolder`. With `enableGlobalCache` true a project
+uses the global cache instead of a local one; with it false and `enableMirror` true, it uses its local cache and
+mirrors each entry into the global one. Measured: run 0042's row (c) zip was at
+`/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/`, which is `./.yarn/cache` inside the temporary project, so the `dlx` project
+used a local cache (entry 0042). Why it did was not captured: the temporary project's settings were not read. In
+`/home/spike` on the second distribution, `yarn config get` printed `cacheFolder` `/home/spike/.yarn/berry/cache`,
+`globalFolder` `/home/spike/.yarn/berry` and `enableGlobalCache` `true` (entry 0048), so the global cache there is
+`/home/spike/.yarn/berry/cache`. Exploratory: after the first distribution's runs 0013 and 0015, that folder held a zip
+of the package under another name suffix (entry 0016). That it got there as the mirror is a reading of the schema, not
+a measurement. The global cache was not checked after run 0042.
+
+**Bun**, cell run BW 0017.
+
+| Setting or variable, as the page names it | What it places | Page | Shown unset in BW 0017? |
+|---|---|---|---|
+| `BUN_INSTALL_CACHE_DIR`: "a global cache at `~/.bun/install/cache`, or the path set by the `BUN_INSTALL_CACHE_DIR` environment variable" | The global cache, which "`bunx` stores installed packages in" (bunx.mdx). Row (c) lies under it | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/global-cache.mdx>, <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/bunx.mdx> | Yes |
+| bunfig.toml `[install.cache]` `dir`: "the directory to use for the cache" | The global cache | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/global-cache.mdx> | Unmeasured: a file setting |
+| bunfig.toml `[install.cache]` `disable`: "when true, don't use the global cache or cached registry metadata (same as `cache = false`). Bun extracts packages to node_modules/.cache instead" | Where packages are extracted when the global cache is off | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/global-cache.mdx> | Unmeasured: a file setting. Row (c) in BW 0017 lay under the global cache, not under a node_modules/.cache |
+| `BUN_INSTALL` and `--cache-dir`: "`rm` and `prune` take the cache directory from `$BUN_INSTALL_CACHE_DIR`, `--cache-dir` or `$BUN_INSTALL`" | The cache directory `bun pm cache rm` and `prune` act on | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/cli/pm.mdx> | Yes for `BUN_INSTALL`. `--cache-dir` is not in BW 0017's command |
+| A directory "named in bunfig.toml, .npmrc or .env", which the same sentence says `rm` and `prune` ignore. The page names no key for .npmrc or .env | A cache directory named in a project's files | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/cli/pm.mdx> | Unmeasured: file settings |
 
 Each cell run's command, per runner, is the cell script's line, quoted from entries 0012, 0042 and 0017:
 
@@ -190,15 +242,13 @@ $ for v in YARN_CACHE_FOLDER YARN_GLOBAL_FOLDER YARN_ENABLE_GLOBAL_CACHE COREPAC
 $ for v in BUN_INSTALL_CACHE_DIR BUN_INSTALL HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
 ```
 
-Besides the documented relocating variables and the four the card names, the loops print these, each named here with
-why it was printed:
+Besides the relocating variables above and the four the card names, the loops print these, each named here with why it
+was printed:
 
 | Variable | Runner | Why it was printed |
 |---|---|---|
 | `PNPM_CONFIG_DLX_CACHE_MAX_AGE`, `pnpm_config_dlx_cache_max_age` | pnpm | The environment form of `dlxCacheMaxAge`, which sets when a dlx entry expires rather than where it lives. Printed because an expired entry is reinstalled at a new path, which changes row (c)'s path |
-| `PNPM_CONFIG_VIRTUAL_STORE_TYPE` | pnpm | The environment form of `virtualStoreType`. Printed because a global virtual store would put the package under the store's `links` directory, not the dlx entry; the documentation says `pnpm dlx` does not use it |
 | `COREPACK_HOME` | Yarn | Moves Corepack's copy of Yarn, not Yarn's cache. Printed because row (a), `/usr/local/bin/yarn`, is Corepack's launcher, which runs Yarn from there |
-| `BUN_INSTALL` | Bun | Moves Bun's install directory, not named in Bun's cache page. Printed because the default cache, `~/.bun/install/cache`, lies under the default install directory `~/.bun` |
 
 No loop prints the whole environment.
 
@@ -217,8 +267,11 @@ to 0025, 0046). The order is the first row of
 
 ### PW, `pnpm dlx`, entry 0012
 
-`<D>` is `/home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12`. These were read after the runner
-exited, from paths that still existed.
+`<D>` is `/home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12`. Row (a) was read in the shell
+that starts the run, before the run. The paths of rows (b) and (c) were recorded by the probe inside Rigger's process
+while it ran (`rowB`, `argv1` and `argv1_real`). Their real paths, kinds and candidates were read after the runner
+exited, from paths that still existed. Entry 0012's probe had no in-run describer, so nothing of rows (b) and (c) was
+read by a separate shell while Rigger ran.
 
 | Row | Path | Real path | Kind | Order | Candidate; its `package.json` `name` |
 |---|---|---|---|---|---|
@@ -242,8 +295,9 @@ resolved", is the row such a path meets where it is resolved outside Yarn's patc
 
 ### BW, `bunx`, entry 0017
 
-`<B>` is `/home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules`. These were read while Rigger
-ran, and again after it exited, with the same result.
+`<B>` is `/home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules`. Row (a) was read in the
+shell that starts the run, before the run. Rows (b) and (c) were read by a separate shell while Rigger ran (the
+`during` fields), and again after the runner exited, with the same result.
 
 | Row | Path | Real path | Kind | Order | Candidate; its `package.json` `name` |
 |---|---|---|---|---|---|
@@ -288,15 +342,22 @@ not checked after run 0042.
 
 ## Evictions the documentation names
 
-| Runner | Eviction | Source | Measured |
+Each eviction or replacement the pages under #1700's "Documentation pages" name, for any cache entry a `dlx` or `bunx`
+run can leave.
+
+| Runner | Eviction or replacement, as the page names it | Page | Measured |
 |---|---|---|---|
-| pnpm | `dlxCacheMaxAge`, "Default: **1440** (1 day in minutes)": "The time in minutes after which dlx cache expires" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/node-modules.md> | Measured with `pnpm_config_dlx_cache_max_age=0 pnpm dlx @williacj/rigger --version` (entry 0028). The rerun wrote a new `mxi3556e-9l` directory and moved `pkg` to it. The first run's row (c) still existed. The passive expiry at the default 1440 minutes is unmeasured |
+| pnpm | `dlxCacheMaxAge`, "Default: **1440** (1 day in minutes)": "The time in minutes after which dlx cache expires" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/settings/node-modules.md> | Measured as a replacement with `pnpm_config_dlx_cache_max_age=0 pnpm dlx @williacj/rigger --version` (entry 0028). The rerun wrote a new `mxi3556e-9l` directory and moved `pkg` to it. The first run's row (c) still existed. The passive expiry at the default 1440 minutes is unmeasured |
 | pnpm | `pnpm store prune`: "Before pruning the store, pnpm deletes the expired entries of the `pnx` cache" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/cli/store.md> | Measured with `pnpm_config_dlx_cache_max_age=0 pnpm store prune` (entry 0028). The hash directory and the first run's row (c) were removed, leaving `~/.cache/pnpm/dlx` empty. The flag form is not accepted: `pnpm dlx --dlx-cache-max-age=0` prints `error: unexpected argument '--dlx-cache-max-age' found` and exits 2, and so does `pnpm store prune --dlx-cache-max-age=0` (entry 0047; entry 0027 is the earlier attempt whose dlx output was discarded) |
-| pnpm | `pnpm cache` and its subcommands, which "Manages the registry metadata cache" | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/cli/cache.md> | unmeasured |
-| Yarn | `yarn dlx` names no eviction. Its source creates the temporary project inside `xfs.mktempPromise`, and the measured binary's help names none (entry 0048). The removal at exit is measured above | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/plugin-dlx/sources/commands/dlx.ts> | measured, entries 0043, 0045 and 0046 |
-| Yarn | `yarn cache clean`: "This command will remove all the files from the cache"; `--mirror`: "Remove the global cache files instead of the local cache files"; `--all`: "Remove both the global cache files and the local cache files of the current project". The measured binary's help says the same (entry 0055) | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/plugin-essentials/sources/commands/cache/clean.ts> (commit of the tag for @yarnpkg/cli 4.19.0) | `yarn cache clean --mirror`, run in `/home/spike` outside any project, exited 0 and left the global zip (entry 0029, exploratory: on the first distribution). Without a flag, and with `--all`, unmeasured. No form was needed for the `dlx` zip, which was gone at exit (entry 0043) |
+| pnpm | `pnpm cache delete`: "Deletes metadata cache for the specified packages". The page names no dlx entry | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/cli/cache-delete.md>, with `pnpm cache`, which "Manages the registry metadata cache": <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/cli/cache.md> | unmeasured |
+| pnpm | `pnpm cache prune`: "Deletes the registry metadata cache directories that this version of pnpm can no longer read". The page names no dlx entry | <https://github.com/pnpm/pnpm.io/blob/27a5c5cf4697005459240ea80c4908f09d706c60/docs/cli/cache-prune.md> | unmeasured |
+| Yarn | `yarn dlx`: "This command will install a package within a temporary environment". The usage text names no eviction; the removal at exit is measured | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/plugin-dlx/sources/commands/dlx.ts> | Measured: run 0042's zip and temporary directory were absent after exit, after a restart and after a second run (entries 0043, 0045 and 0046) |
+| Yarn | `yarn cache clean`: "This command will remove all the files from the cache"; `--mirror`: "Remove the global cache files instead of the local cache files"; `--all`: "Remove both the global cache files and the local cache files of the current project". The measured binary's help says the same (entry 0055) | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/plugin-essentials/sources/commands/cache/clean.ts> | Exploratory, on the first distribution: `yarn cache clean --mirror`, run in `/home/spike` outside any project, exited 0 and left the global zip (entry 0029). Without a flag, and with `--all`, unmeasured. No form was needed for run 0042's zip, which was gone at exit (entry 0043) |
+| Yarn | `checksumBehavior: reset`, for "when it detects that a cache entry has a different checksum than expected": "the cache entry will be purged and fetched anew". The default is `throw` | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/docusaurus/static/configuration/yarnrc.json> | unmeasured. Its condition here is a project that sets `reset` and shares the global cache holding a copy a `dlx` run left, such as `/home/spike/.yarn/berry/cache`; such a project's install could purge and refetch that copy. Run 0042's own zip, in the temporary project's local cache, was gone at exit |
+| Yarn | `cacheMigrationMode`, default `always`, for "when it detects that a cache entry is outdated": "it'll always regenerate the cache files so they use the current cache version"; `match-spec`: "it'll also rebuild the file if the compression level has changed" | <https://github.com/yarnpkg/berry/blob/62edcb0e2f62c93b7b2ec2ef6a79edeaf2e06b3c/packages/docusaurus/static/configuration/yarnrc.json> | unmeasured. Its condition is the same shared global cache, used by a Yarn release or compression setting other than the one that wrote the copy |
 | Bun | `bun pm cache rm`: "This deletes everything in the cache directory" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/cli/pm.mdx> | Measured (entry 0029). It printed `Cleared 1 cached 'bunx' packages`, and the first run's row (c) no longer existed |
-| Bun | "`bunx my-cli` asks the registry for newer versions of the package and of its dependencies once a day" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/bunx.mdx> | unmeasured |
+| Bun | `bun pm cache prune`: "To remove only the packages that are older than 30 days"; `--max-age 7` for "older than 7 days". "The age of a package is the time since Bun downloaded it", or, "Where the file system records access times", "the time since an install last linked the package from the cache" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/cli/pm.mdx> | unmeasured |
+| Bun | "`bunx my-cli` asks the registry for newer versions of the package and of its dependencies once a day"; "`bunx my-cli@latest` asks on every run" | <https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/pm/bunx.mdx> | unmeasured. BW 0017 ran `bunx @williacj/rigger`, with no version |
 
 ## What would reverse each answer
 
@@ -343,10 +404,12 @@ Each scope edge of the card, and each case above left open:
 - a host a person has used;
 - the second distribution's operating system, kernel and architecture: not printed there, and it was unregistered
   before the gap was found;
+- on either distribution, whether `PATH`'s last entry is a Windows directory: that entry is p9, ruled private;
 - the first distribution's interop state, beyond its `/etc/wsl.conf`: its only check was not discriminating, and it was
   unregistered before that was found;
 - any cell result from the exploratory YW runs 0013 and 0015;
-- Yarn's global cache after run 0042;
+- Yarn's global cache after run 0042, and why run 0042's `dlx` project used a local cache;
+- each relocating control above marked unmeasured;
 - the evictions marked unmeasured above.
 
 ## Privacy
