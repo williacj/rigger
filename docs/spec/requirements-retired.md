@@ -72,15 +72,7 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-SCHED-101 | — no value `rigger doctor` read shows a fault `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` or `R-SCHED-98` name, and none of `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` names a fault. | D39 | 2026-12-09 | R-SCHED-129 |
 | R-SCHED-102 | On Linux, WSL2 included, where `rigger.service` is loaded and two or more faults hold, `rigger doctor`'s line for the unit fails and names each of them. The faults counted are those the values `rigger doctor` read show under `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98`, and those `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` name. | D39 | 2026-12-09 | R-SCHED-130 |
 | R-SCHED-103 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98` name, or one of `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` names a fault. | D39 | 2026-12-09 | R-SCHED-131 |
-| R-SCHED-98 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold, and names that the program and the target share a tree. That fault is the one `R-SCHED-97` names, and where both rows hold the line names it once. The program's path here is its real path, every symbolic link resolved. The target's path is its path resolved as far as it exists, with the rest carried across unresolved. Its cases are in `### R-SCHED-98 — A target inside the installed package that holds the unit's program`: | D39, R-SAFE-5 | 2026-12-11 | R-SCHED-141 |
-| R-SCHED-105 | — its program lies inside an installed Rigger package. That package is the nearest directory above the program whose last three path segments are `node_modules`, `@williacj` and `rigger`, where two things hold. Its `package.json` parses to an object whose `name` is exactly the string `"@williacj/rigger"`, and no segment of its path is `_npx`; | D39, R-SAFE-5 | 2026-12-11 | R-SCHED-142 |
-| R-SCHED-122 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold, and names that the unit's program lies in no installed Rigger package. The program's path here is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change whether this fault holds. Its cases are in `### R-SCHED-122 — A unit's program in no installed Rigger package`: | D39, R-SAFE-5 | 2026-12-11 | R-SCHED-143 |
-| R-SCHED-106 | — the target is that package's root, or lies beneath it. | D39, R-SAFE-5 | 2026-12-11 | R-SCHED-144 |
-| R-SCHED-127 | — the program lies inside no installed Rigger package, as `R-SCHED-105` defines one. | D39, R-SAFE-5 | 2026-12-11 | R-SCHED-145 |
-| R-SCHED-128 | — no other row of `doctor`'s check of the unit names a fault for it: `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79` to `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-97` to `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110`, `R-SCHED-122` or `R-SCHED-130`. | D39 | 2026-12-11 | R-SCHED-146 |
-| R-SCHED-129 | — no value `rigger doctor` read shows a fault `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` or `R-SCHED-98` name, and none of `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110` and `R-SCHED-122` names a fault. | D39 | 2026-12-11 | R-SCHED-147 |
-| R-SCHED-130 | On Linux, WSL2 included, where `rigger.service` is loaded and two or more faults hold, `rigger doctor`'s line for the unit fails and names each of them. The faults counted are those the values `rigger doctor` read show under `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98`, and those `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110` and `R-SCHED-122` name. | D39 | 2026-12-11 | R-SCHED-148 |
-| R-SCHED-131 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98` name, or one of `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110` and `R-SCHED-122` names a fault. | D39 | 2026-12-11 | R-SCHED-149 |
+| R-SCHED-122 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold, and names that the unit's program lies in no installed Rigger package. The program's path here is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change whether this fault holds. Its cases are in `### R-SCHED-122 — A unit's program in no installed Rigger package`: | D39, R-SAFE-5 | 2026-12-11 | R-SCHED-141 |
 | R-INIT-1 | A starter config is the `rigger.config.mjs` that `rigger init` writes into a repository holding none. `rigger init` with no starter named writes one starter config, and each starter it offers writes its own. |  | 2026-12-10 | R-INIT-22 |
 | R-INIT-2 | After `rigger init` with no starter named, the repository holds the core. The core is `rigger.config.mjs`, `.claude/settings.json`, `.claude/hooks/refuse-reserved-git-commands.mjs`, `.githooks/pre-push`, `.codex/config.toml`, and the agent file of each role its starter config declares. |  | 2026-12-10 | R-INIT-23 |
 | R-INIT-9 | `rigger init --starter engineering` writes each file `R-INIT-2` and `R-INIT-3` name, with its own starter config as the one they name. It also writes each skill Rigger ships. |  | 2026-12-10 | R-INIT-24 |
@@ -412,35 +404,6 @@ In a run that creates the App, no rule already present names that App's id. So e
 | `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` naming two different Apps, written by a run given an App id or by hand | — | — | out: no run can read a secret's value, so none can tell the pair apart |
 | a setting changing while the run waits for the owner's confirmation | — | — | out: one owner runs it by hand, as for two runs at once |
 | a public App, or one shared across repositories | — | — | out: the App is the gate of one repository (`R-GATE-41`) |
-
-### R-SCHED-98 — A target inside the installed package that holds the unit's program
-
-Each row has `rigger.service` loaded and its program read; `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-84` and `R-SCHED-93` govern a line where either is not so. The program's path is its real path, every symbolic link resolved. A target whose path cannot be resolved whole adds no fault of its own: each row reads its path resolved as far as it exists, with the rest carried across unresolved.
-
-"The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. A cell reading "any" does not change the outcome, and "—" is not reached. Each outcome says which of `R-SCHED-98`, `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` name a fault, and where `R-SCHED-97` names the same shared-tree fault. Elsewhere `R-SCHED-97` holds as its own row gives. A fault another row names is named beside these (`R-SCHED-130`).
-
-| The program's real path | The candidate's `package.json` | A segment of the candidate's path is `_npx` | The target, against the candidate | The program, against the target | Outcome |
-|---|---|---|---|---|---|
-| cannot be resolved | — | — | — | any | in: `R-SCHED-99`'s fault holds, and the line fails, naming the program as the unit gives it and why its real path could not be resolved |
-| resolves | there is no candidate | — | — | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
-| resolves | cannot be read or parsed | any | any | any | in: `R-SCHED-109`'s fault holds, and the line fails, naming why |
-| resolves | parses to `null` | any | any | any | in: `R-SCHED-110`'s fault holds, and the line fails, naming why the package's name could not be read |
-| resolves | parses to an array, a string, a number or a boolean | any | any | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
-| resolves | parses to an object with no `name`, or with a `name` that is not a string | any | any | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
-| resolves | parses to an object whose `name` is a string other than exactly `"@williacj/rigger"`, one differing only in case included | any | any | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
-| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | yes | any | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
-| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | is its root | inside it, as it always is here | in: `R-SCHED-98`'s fault holds, and the line fails. `R-SCHED-97`'s holds too, and the line names the one fault once |
-| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | lies strictly beneath its root | not inside it | in: `R-SCHED-98`'s fault holds, and the line fails |
-| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | lies strictly beneath its root | inside it | in: `R-SCHED-98`'s fault holds, and the line fails. `R-SCHED-97`'s holds too, and the line names the one fault once |
-| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | strictly contains its root | inside it, as it always is here | in: `R-SCHED-98` names no fault; `R-SCHED-97`'s holds, and the line fails |
-| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | is not its root, and neither lies beneath it nor contains it | not inside it, as it never is here | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault, and nor does `R-SCHED-97` |
-
-Instances of the rows, which add no condition:
-
-- A project's `<project>/node_modules/@williacj/rigger`, a global install's `<prefix>/lib/node_modules/@williacj/rigger` and pnpm's `node_modules/.pnpm/<entry>/node_modules/@williacj/rigger` are each a candidate.
-- A program reached through a link such as `<prefix>/bin/rigger`, and a target reached through a link, take the rows for their real paths.
-- A program in a git checkout, or an interpreter such as `node` whatever script its arguments name, has no candidate where no directory above it has those last three path segments.
-- An npx cache puts `_npx` in the candidate's path.
 
 ### R-SCHED-122 — A unit's program in no installed Rigger package
 
