@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { parseWorkflow } from './ci-policy-fixtures.mjs';
 import { evaluateCiPolicy, ciFacts, ciProof, ciFullFixture, ciCollectorFixture } from './ci-policy-fixtures.mjs';
 import { ciNodeMajor } from './ci-policy-fixtures.mjs';
-import { githubExpression, githubTruthy } from './ci-policy-fixtures.mjs';
+import { githubExpression, githubTruthy, githubAdmits, needsStatus } from './ci-policy-fixtures.mjs';
 import { mainRunIssueStore, declaredJobStarts, runDeclaredRecordStep } from './ci-host-fixtures.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { gateAnswer } from '../src/workflow/gate.mjs';
@@ -1225,9 +1225,12 @@ async function planned(jobs, github, forge, { vars = {} } = {}) {
   const plan = await runPolicyStep('plan', { github, vars }, forge, github.event);
   const needs = plan.ok ? planNeeds(plan.outputs) : { plan: { result: 'failure', outputs: {} } };
   const ran = {};
-  for (const job of jobs) ran[job] = githubJobRuns(job, needs, github) && (await runPolicyStep(job, { github, needs, vars }, forge, github.event)).ok;
+  for (const job of jobs) ran[job] = admitted(job, needs, github) && (await runPolicyStep(job, { github, needs, vars }, forge, github.event)).ok;
   return { plan, needs, ran };
 }
+
+/** Whether GitHub starts `job` for these `needs`: its `if:` with the default `success()` check where it names no status function. */
+const admitted = (job, needs, github) => githubAdmits(parseWorkflow(CI_TEXT).jobs[job].if, { needs, github: { ...github, job } }, needsStatus(needs));
 
 const MAIN_GITHUB = { event_name: 'schedule', ref: 'refs/heads/main', event: HOURLY };
 const mainPlanned = (forge, options) => planned(SLOW, MAIN_GITHUB, forge, options);
@@ -1246,17 +1249,19 @@ test('D42 main run S1: an event commit with no marker plans the three slow jobs 
 test('D42 main run S2: an event commit carrying the marker in success or failure plans none of the three, whatever the combined state, and the plan succeeds', async () => {
   for (const state of ['success', 'failure']) for (const other of ['success', 'failure', 'pending']) {
     const statuses = [commitStatus('rigger/gate', other), commitStatus('ci/main-run', state)];
-    const { plan, ran } = await mainPlanned(mainRunForge(statuses));
+    // A run that plans no macOS job chooses no runner, so a MACOS_RUNNER outside the allowlist does not fail it.
+    const { plan, ran } = await mainPlanned(mainRunForge(statuses), { vars: { MACOS_RUNNER: 'unsupported' } });
     assert.deepEqual([plan.ok, plan.outputs.selected, ran], [true, '', allPlanned(false)], state + ' beside ' + other + ', combined ' + combinedState(statuses));
   }
 });
 
 /**
  * Every job ci.yml declares, after the plan, in an order that puts each after its needs: whether
- * GitHub starts it, by its `if:` over the `needs` the run has given it so far. A job that does
- * not start is `skipped`; one that would start is reported, for the caller to refuse.
+ * GitHub starts it, by its `if:` with the default `success()` check over the `needs` the run has
+ * given it so far. A job that does not start is `skipped`; one that starts is taken as `succeeded`
+ * where `succeeds(job)` holds, which is every job unless the caller says otherwise.
  */
-function laterJobs(planNeeds, github) {
+async function admissions(planNeeds, github, succeeds = async () => true) {
   const jobs = parseWorkflow(CI_TEXT).jobs;
   const results = { plan: planNeeds.plan };
   const started = [];
@@ -1266,9 +1271,10 @@ function laterJobs(planNeeds, github) {
     assert.notEqual(at, -1, 'every job\'s needs are declared jobs');
     const [job] = pending.splice(at, 1);
     const needs = Object.fromEntries([jobs[job].needs ?? []].flat().map((need) => [need, results[need]]));
-    const starts = jobs[job].if === undefined ? Object.values(needs).every(({ result }) => result === 'success') : githubTruthy(githubExpression(jobs[job].if, { needs, github: { ...github, job } }));
-    if (starts) started.push(job);
-    results[job] = { result: 'skipped', outputs: {} };
+    const starts = admitted(job, needs, github);
+    const ok = starts && await succeeds(job, needs);
+    if (ok) started.push(job);
+    results[job] = { result: !starts ? 'skipped' : ok ? 'success' : 'failure', outputs: {}, ancestorFailed: needsStatus(needs).failure };
   }
   return started;
 }
@@ -1276,13 +1282,13 @@ function laterJobs(planNeeds, github) {
 test('D42 main run S2: no job of the workflow starts after a plan that selected nothing, so none concludes failure', async () => {
   const { plan, needs } = await mainPlanned(mainRunForge([commitStatus('ci/main-run', 'success')]));
   assert.deepEqual([plan.ok, needs.plan.outputs.selected], [true, '']);
-  assert.deepEqual(laterJobs(needs, MAIN_GITHUB), []);
+  assert.deepEqual(await admissions(needs, MAIN_GITHUB), []);
 });
 
 test('D42 main run S2 and S4: a run that selected nothing, or whose plan failed, writes no issue or comment', async () => {
   for (const [row, forge] of [['S2', mainRunForge([commitStatus('ci/main-run', 'failure')])], ['S4', (() => { const held = mainRunForge(); held.pages[STATUS_PATH].status = 500; return held; })()]]) {
     const { needs } = await mainPlanned(forge);
-    const started = laterJobs(needs, MAIN_GITHUB);
+    const started = await admissions(needs, MAIN_GITHUB);
     assert.deepEqual(started.filter((job) => ['host-record', 'main-run-mark'].includes(job)), [], row + ': no writer starts');
     assert.deepEqual(forge.calls.filter((path) => path.includes('/issues')), [], row + ': no issue read or write');
   }
@@ -1308,7 +1314,7 @@ async function failedRead(what, change) {
 test('D42 main run S4 N1: a transport error on the status read fails the plan and plans none of the three', () => failedRead('N1', (answer) => { answer.throws = true; }));
 
 test('D42 main run S4 N2: a status read answered other than 200 fails the plan and plans none of the three', async () => {
-  for (const status of [201, 403, 404, 500]) await failedRead('N2 ' + status, (answer) => { answer.status = status; });
+  for (const status of [201, 301, 403, 404, 500]) await failedRead('N2 ' + status, (answer) => { answer.status = status; });
 });
 
 test('D42 main run S4 N3: a status read whose body does not parse fails the plan and plans none of the three', () => failedRead('N3', (answer) => { answer.raw = '{"statuses": ['; }));
@@ -1337,13 +1343,18 @@ test('D42 main run: the marker main-run-mark posts targets the event commit the 
 
 /** The jobs among fast, the slower tiers and nightly planned to run for an event. */
 async function plannedJobs(github) {
-  const { ran } = await planned(['fast', ...SLOW, 'nightly'], github, mainRunForge([], { mainHead: EVENT_COMMIT }));
-  return Object.entries(ran).filter(([, held]) => held).map(([job]) => job);
+  const forge = mainRunForge([], { mainHead: EVENT_COMMIT });
+  const plan = await runPolicyStep('plan', { github, vars: {} }, forge, github.event);
+  assert.equal(plan.ok, true, String(plan.error));
+  const jobs = parseWorkflow(CI_TEXT).jobs;
+  const workers = (job) => jobs[job].steps.some((step) => step.env?.CI_POLICY_ACTION === 'worker');
+  const started = await admissions(planNeeds(plan.outputs), github, async (job, needs) => !workers(job) || (await runPolicyStep(job, { github, needs, vars: {} }, forge, github.event)).ok);
+  return ['plan', ...started].sort();
 }
 
 // The base's plan for these inputs, read at 59590888: MAIN_FULL with the demo needed, which its `if:`s
-// give to demo and nightly alone (D42 card #1676, rows D1 and D2).
-const BASE_MAIN_FULL_PLANNED = ['demo', 'nightly'];
+// give to the plan, demo and nightly alone among all its jobs (D42 card #1676, rows D1 and D2).
+const BASE_MAIN_FULL_PLANNED = ['demo', 'nightly', 'plan'];
 
 test('D42 main run D1: the daily schedule entry\'s run plans the jobs the base plans for it', async () => {
   assert.deepEqual(await plannedJobs({ event_name: 'schedule', ref: 'refs/heads/main', event: { schedule: '0 3 * * *' } }), BASE_MAIN_FULL_PLANNED);

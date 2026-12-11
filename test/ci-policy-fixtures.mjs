@@ -215,20 +215,50 @@ const arity = (name, count, call) => (args, contexts) => {
   if (args.length !== count) throw new Error(`expression function ${name} takes ${count} argument${count === 1 ? '' : 's'}`);
   return call(args, contexts);
 };
+/** Where a caller hands the status-check functions the state they answer from: `{ success, failure }`. */
+export const STATUS = Symbol('status-check state');
+
 /**
  * The functions this evaluator reads, by GitHub's documentation
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#functions):
- * `toJSON` pretty-prints its argument, `fromJSON` parses it, and the status checks answer from
- * `contexts.job.status`, `success` where it is absent, as a job whose needs all succeeded sees it.
+ * `toJSON` pretty-prints its argument and `fromJSON` parses it. The status checks answer from
+ * `contexts[STATUS]`: `success()` "when all previous steps have succeeded", `failure()` "when any
+ * previous step of a job fails" or "if any ancestor job fails", `always()` true and `cancelled()`
+ * true only for a canceled workflow, which no caller models.
  */
 const FUNCTIONS = {
   tojson: arity('toJSON', 1, ([value]) => JSON.stringify(value, null, 2)),
   fromjson: arity('fromJSON', 1, ([value]) => JSON.parse(value)),
   always: arity('always', 0, () => true),
-  success: arity('success', 0, (args, contexts) => (contexts.job?.status ?? 'success') === 'success'),
-  failure: arity('failure', 0, (args, contexts) => contexts.job?.status === 'failure'),
-  cancelled: arity('cancelled', 0, (args, contexts) => contexts.job?.status === 'cancelled'),
+  success: arity('success', 0, (args, contexts) => contexts[STATUS]?.success ?? true),
+  failure: arity('failure', 0, (args, contexts) => contexts[STATUS]?.failure ?? false),
+  cancelled: arity('cancelled', 0, () => false),
 };
+
+/**
+ * Whether GitHub runs a job or a step under its `if:`, as
+ * https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions
+ * gives it: "A default status check of `success()` is applied unless you include one of these
+ * functions", and an absent `if:` is that check alone. `status` is `{ success, failure }` for the
+ * job's dependencies or the step's earlier steps. The `${{ }}` around a condition is optional.
+ */
+export function githubAdmits(condition, contexts, status) {
+  const body = condition === undefined ? '' : String(condition).trim().replace(/^\$\{\{([\s\S]*)\}\}$/, '$1').trim();
+  const checked = /\b(?:always|success|failure|cancelled)\s*\(/i.test(body) ? body : body === '' ? 'success()' : 'success() && (' + body + ')';
+  return githubTruthy(githubExpression('${{ ' + checked + ' }}', { ...contexts, [STATUS]: status }));
+}
+
+/**
+ * A job's status-check state from the results of the jobs it needs, as
+ * https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds
+ * gives it ("If a job fails or is skipped, all jobs that need it are skipped unless the jobs use a
+ * conditional expression"): `success` where every needed job succeeded, `failure` where one failed
+ * or carries a failed ancestor (`ancestorFailed`).
+ */
+export function needsStatus(needs) {
+  const held = Object.values(needs ?? {});
+  return { success: held.every(({ result }) => result === 'success'), failure: held.some(({ result, ancestorFailed }) => result === 'failure' || ancestorFailed === true) };
+}
 
 export function githubExpression(text, contexts) {
   const body = /^\$\{\{([\s\S]*)\}\}$/.exec(text.trim());

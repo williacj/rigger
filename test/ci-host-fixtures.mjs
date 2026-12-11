@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { dirname, join } from 'node:path';
-import { parseWorkflow, githubExpression, githubTruthy } from './ci-policy-fixtures.mjs';
+import { parseWorkflow, githubExpression, githubTruthy, githubAdmits, needsStatus } from './ci-policy-fixtures.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { gitIn, repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -379,9 +379,9 @@ export function mainRunNeeds(results = {}, { selected = MAIN_RUN_COMMIT, plan = 
     ...Object.fromEntries(Object.entries(results).map(([job, result]) => [job, { result, outputs: {} }])) };
 }
 
-/** Whether GitHub starts `job` for these `needs`: its `if:` read from ci.yml, evaluated by GitHub's documented expression rules. */
+/** Whether GitHub starts `job` for these `needs`: its `if:` read from ci.yml, with the default `success()` check where it names no status function. */
 export function declaredJobStarts(job, needs, github = { event_name: 'schedule' }) {
-  return githubTruthy(githubExpression(ci.jobs[job].if, { github, needs }));
+  return githubAdmits(ci.jobs[job].if, { github, needs }, needsStatus(needs));
 }
 
 /** The runner's own variables for a job of main run 4321 (https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables). */
@@ -410,7 +410,8 @@ export async function runDeclaredRecordStep(job, needs, store, { lose = () => fa
 
 /**
  * A forge on 127.0.0.1 for a step run in a real shell: each request's method, path and JSON body
- * go to `answer`, whose `{ status, body | raw, link }` is sent back, and every request is kept.
+ * go to `answer`, whose `{ status, body | raw, link, headers }` is sent back, or whose `destroy`
+ * drops the connection unanswered, and every request is kept.
  * The server closes when the test that made it ends.
  */
 export async function localForge(t, answer) {
@@ -423,7 +424,8 @@ export async function localForge(t, answer) {
       requests.push({ method: request.method, path: request.url, body });
       let reply;
       try { reply = await answer(request.method, request.url, body); } catch { reply = { status: 500, body: { message: 'fixture refused' } }; }
-      response.writeHead(reply.status, { 'content-type': 'application/json', ...(reply.link ? { link: reply.link } : {}) });
+      if (reply.destroy) { request.socket.destroy(); return; }
+      response.writeHead(reply.status, { 'content-type': 'application/json', ...(reply.link ? { link: reply.link } : {}), ...(reply.headers ?? {}) });
       response.end(reply.raw ?? JSON.stringify(reply.body ?? {}));
     });
   });
@@ -445,34 +447,44 @@ export function mainRunRepository(t) {
 /** A workflow value as GitHub hands it on: a `${{ }}` expression evaluated over `contexts`, any other text as written. */
 const declared = (value, contexts) => /^\$\{\{[\s\S]*\}\}$/.test(String(value).trim()) ? String(githubExpression(value, contexts)) : value;
 
+/** The status-check state a step sees from the steps before it: `success()` while each concluded success, `failure()` once one failed. */
+const stepStatus = (earlier) => ({ success: earlier.every(({ conclusion }) => conclusion === 'success'), failure: earlier.some(({ conclusion }) => conclusion === 'failure') });
+
 /**
- * Runs one step of `job` as GitHub Actions does, in a real shell
- * (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell):
- * its `run:` text written to a script and run by its declared `shell`, `bash -e {0}` where it
- * declares none; the job's `actions/checkout` ref, evaluated, checked out in `repository`, which is
- * the working directory; the workflow's, the job's and the step's `env`, evaluated over
- * `contexts`; the runner's variables, with `GITHUB_API_URL` the local forge and `GITHUB_OUTPUT`,
- * `GITHUB_STEP_SUMMARY` and `GITHUB_EVENT_PATH` temporary files. `pick(step)` names the step.
- * Answers its exit status, its streams and the outputs it wrote.
+ * Runs one step of `job` as GitHub Actions does
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idsteps):
+ * - its `if:` with the default `success()` check over the steps before it
+ *   (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions);
+ * - its `run:` text written to a script and run in its declared `shell`, `bash -e {0}` where it
+ *   declares none (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell),
+ *   in `repository`, with the workflow's, the job's and the step's `env` evaluated over `contexts`
+ *   and the runner's variables: `GITHUB_API_URL` the local forge, and `GITHUB_OUTPUT`,
+ *   `GITHUB_STEP_SUMMARY` and `GITHUB_EVENT_PATH` temporary files;
+ * - `actions/checkout`, which checks out its evaluated `ref`, the event commit where it names none,
+ *   and `actions/setup-node`, which the host's Node stands for;
+ * - its `continue-on-error`, which "Prevents a job from failing when a step fails"
+ *   (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepscontinue-on-error),
+ *   so its conclusion is success whatever its outcome.
+ * Answers `{ outcome, conclusion, status, stdout, stderr, outputs }`, `skipped` where its `if:` refuses.
  */
-export async function runWorkflowStep(t, { job, pick, contexts, repository, forge, event, runId = 4321 }) {
-  const declaredJob = ci.jobs[job];
-  const steps = declaredJob.steps.filter(pick);
-  assert.equal(steps.length, 1, job + ' has one step to run');
-  const step = steps[0];
-  const checkout = declaredJob.steps.find((held) => held.uses === 'actions/checkout@v5');
-  if (checkout) {
-    const ref = checkout.with?.ref === undefined ? repository.event : declared(checkout.with.ref, contexts);
+export async function runWorkflowStep(t, { job, step, contexts, repository, forge, event, earlier = [], runId = 4321 }) {
+  const skipped = { outcome: 'skipped', conclusion: 'skipped', outputs: {}, stdout: '', stderr: '' };
+  if (!githubAdmits(step.if, contexts, stepStatus(earlier))) return skipped;
+  if (step.uses === 'actions/checkout@v5') {
+    const ref = step.with?.ref === undefined ? repository.event : declared(step.with.ref, contexts);
     gitIn(repository.directory, 'checkout', '-q', '--detach', ref === 'refs/heads/main' ? 'main' : ref);
+    return { ...skipped, outcome: 'success', conclusion: 'success' };
   }
+  if (step.uses === 'actions/setup-node@v5') return { ...skipped, outcome: 'success', conclusion: 'success' };
+  assert.equal(typeof step.run, 'string', job + ': a step this harness cannot run: ' + JSON.stringify(step.uses));
   const runner = temporaryDirectory('rigger-step-', { context: t });
   const files = Object.fromEntries(['script', 'output', 'summary', 'event'].map((name) => [name, join(runner, name)]));
   writeFileSync(files.script, step.run); writeFileSync(files.output, ''); writeFileSync(files.summary, '');
   writeFileSync(files.event, JSON.stringify({ repository: { full_name: 'williacj/rigger', id: 44 }, ...event }));
-  const env = Object.fromEntries([ci.env, declaredJob.env, step.env].flatMap((block) => Object.entries(block ?? {})).map(([name, value]) => [name, declared(value, contexts)]));
+  const env = Object.fromEntries([ci.env, ci.jobs[job].env, step.env].flatMap((block) => Object.entries(block ?? {})).map(([name, value]) => [name, declared(value, contexts)]));
   const { NODE_TEST_CONTEXT, ...inherited } = gitEnvironment();
   const shell = (step.shell ?? 'bash -e {0}').split(' ').map((word) => word === '{0}' ? files.script : word);
-  const started = await new Promise((resolve, reject) => {
+  const ran = await new Promise((resolve, reject) => {
     const child = spawn(shell[0], shell.slice(1), {
       cwd: repository.directory, signal: t.signal, stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...inherited, GITHUB_EVENT_NAME: contexts.github.event_name, GITHUB_EVENT_PATH: files.event, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: repository.event,
@@ -482,8 +494,35 @@ export async function runWorkflowStep(t, { job, pick, contexts, repository, forg
     console.log(JSON.stringify({ workflowStep: child.pid, job }));
     let stdout = '', stderr = '';
     child.stdout.on('data', (bytes) => { stdout += bytes; }); child.stderr.on('data', (bytes) => { stderr += bytes; });
-    child.on('error', reject); child.on('close', (status, signal) => resolve({ status, signal, stdout, stderr }));
+    child.on('error', reject); child.on('close', (status) => resolve({ status, stdout, stderr }));
   });
   const outputs = Object.fromEntries(readFileSync(files.output, 'utf8').split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
-  return { ...started, outputs };
+  const outcome = ran.status === 0 ? 'success' : 'failure';
+  const tolerated = step['continue-on-error'] !== undefined && String(declared(step['continue-on-error'], contexts)) === 'true';
+  return { ...ran, outputs, outcome, conclusion: tolerated ? 'success' : outcome };
+}
+
+/**
+ * Runs `job` as GitHub Actions does: its `if:` with the default `success()` check over the results
+ * of the jobs it needs (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds),
+ * then each step in order through `runWorkflowStep`, up to and including the one `through` names
+ * where a caller stops at a job's admission step. The job concludes failure where a step concluded
+ * failure, and its `outputs` are its declared mappings over its steps' outputs. Answers
+ * `{ result, outputs, steps }`, result `skipped` where its `if:` refuses.
+ */
+export async function runWorkflowJob(t, { job, contexts: given, repository, forge, event, through = () => false, runId }) {
+  const declaredJob = ci.jobs[job];
+  // A job sees only the jobs it needs (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context).
+  const needs = Object.fromEntries([declaredJob.needs ?? []].flat().map((need) => [need, given.needs?.[need] ?? { result: 'skipped', outputs: {} }]));
+  const contexts = { ...given, needs };
+  if (!githubAdmits(declaredJob.if, { ...contexts, github: { ...contexts.github, job } }, needsStatus(needs))) return { result: 'skipped', outputs: {}, steps: [] };
+  const steps = [];
+  for (const step of declaredJob.steps) {
+    steps.push({ id: step.id, ...await runWorkflowStep(t, { job, step, contexts: { ...contexts, github: { ...contexts.github, job } }, repository, forge, event, earlier: steps, runId }) });
+    if (through(step)) break;
+  }
+  const result = steps.some(({ conclusion }) => conclusion === 'failure') ? 'failure' : 'success';
+  const byId = Object.fromEntries(steps.filter(({ id }) => id).map(({ id, outputs, outcome, conclusion }) => [id, { outputs, outcome, conclusion }]));
+  const outputs = Object.fromEntries(Object.entries(declaredJob.outputs ?? {}).map(([key, mapping]) => [key, String(declared(mapping, { ...contexts, steps: byId }))]));
+  return { result, outputs, steps };
 }

@@ -90,10 +90,11 @@ env:
 
       return { mode: 'FAST_ELIGIBLE', demoNeeded: ownerRequest && f.label === 'ci:demo', sourceValid: true };
     }
-    export async function requestJson(path, { send = fetch, token = process.env.GH_TOKEN, base = process.env.GITHUB_API_URL ?? 'https://api.github.com' } = {}) {
+    // `redirect: 'manual'` hands a redirect back as its own status, which then refuses the read.
+    export async function requestJson(path, { send = fetch, token = process.env.GH_TOKEN, base = process.env.GITHUB_API_URL ?? 'https://api.github.com', redirect = 'follow' } = {}) {
       const url = new URL(path, base);
       if (url.origin !== new URL(base).origin || !token) throw new Error('API scope unavailable');
-      const response = await send(url.href, { method: 'GET', headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000) });
+      const response = await send(url.href, { method: 'GET', redirect, headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000) });
       if (response.status !== 200 || /rel="next"/.test(response.headers.get('link') ?? '')) throw new Error('API status or pagination is incomplete');
       const bytes = new Uint8Array(await response.arrayBuffer());
       const length = response.headers.get('content-length');
@@ -191,12 +192,14 @@ env:
       if (action === 'plan') {
         if (fresh.mode === 'MAIN_RUN' && !(selection && (selection.selected === '' || sha(selection.selected)))) throw new Error('a main run plans only from its selection');
         const selected = fresh.mode === 'MAIN_RUN' ? selection.selected : '';
+        // A main run that selected nothing plans no macOS job, so it chooses no runner.
+        const demoNeeded = fresh.demoNeeded && (fresh.mode !== 'MAIN_RUN' || selected !== '');
         let runner = '"macos-latest"';
-        if ((fresh.mode === 'BROAD_EXECUTED' || fresh.demoNeeded) && (facts?.event !== 'pull_request' || facts.sameRepository === true)) {
+        if ((fresh.mode === 'BROAD_EXECUTED' || demoNeeded) && (facts?.event !== 'pull_request' || facts.sameRepository === true)) {
           runner = macosRunner || runner;
           if (!['"macos-latest"', '["self-hosted","macOS","ARM64"]'].includes(runner)) throw new Error('MACOS_RUNNER is outside the allowlist: ' + JSON.stringify(macosRunner));
         }
-        return { ok: true, output: { runner, mode: fresh.mode, demoNeeded: fresh.demoNeeded && (fresh.mode !== 'MAIN_RUN' || selected !== ''), selected, journalOnly: journalOnly(changes ?? facts?.changes), sha: fresh.sourceValid ? facts.checkout.sha : '', tree: fresh.sourceValid ? facts.checkout.tree : '', snapshot: fresh.sourceValid ? JSON.stringify(source(facts)) : '' } };
+        return { ok: true, output: { runner, mode: fresh.mode, demoNeeded, selected, journalOnly: journalOnly(changes ?? facts?.changes), sha: fresh.sourceValid ? facts.checkout.sha : '', tree: fresh.sourceValid ? facts.checkout.tree : '', snapshot: fresh.sourceValid ? JSON.stringify(source(facts)) : '' } };
       }
       const verified = fresh.sourceValid && proof.sourceValid === true && proof.mode === fresh.mode && JSON.stringify(proof.source) === JSON.stringify(source(facts));
       if (action === 'worker') {
@@ -219,7 +222,7 @@ env:
       const commit = facts.checkout.sha;
       const path = '/repos/' + own.repository + '/commits/' + commit + '/status?per_page=100';
       let answer;
-      try { answer = await request(path); } catch (error) { throw new Error('main run status read failed: GET ' + path + ': ' + error.message); }
+      try { answer = await request(path, { redirect: 'manual' }); } catch (error) { throw new Error('main run status read failed: GET ' + path + ': ' + error.message); }
       const statuses = answer?.statuses;
       if (!Number.isSafeInteger(answer?.total_count) || !Array.isArray(statuses) || answer.total_count !== statuses.length || answer.total_count > 100) throw new Error('main run status read failed: GET ' + path + ': count disagrees with its statuses');
       if (!statuses.every((status) => typeof status?.context === 'string' && typeof status.state === 'string')) throw new Error('main run status read failed: GET ' + path + ': a status without a context or state');
