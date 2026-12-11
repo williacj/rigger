@@ -133,9 +133,9 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-76 | **gap** |
 | R-SCHED-77 | **gap** |
 | R-SCHED-97 | **gap** |
-| R-SCHED-98 | **gap** |
+| R-SCHED-141 | **gap** |
 | R-SCHED-104 | **gap** |
-| R-SCHED-105 | **gap** |
+| R-SCHED-142 | **gap** |
 | R-SCHED-106 | **gap** |
 | R-SCHED-99 | **gap** |
 | R-SCHED-107 | **gap** |
@@ -153,7 +153,7 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-118 | **gap** |
 | R-SCHED-121 | **gap** |
 | R-SCHED-119 | **gap** |
-| R-SCHED-122 | **gap** |
+| R-SCHED-143 | **gap** |
 | R-SCHED-123 | **gap** |
 | R-SCHED-124 | **gap** |
 | R-SCHED-125 | **gap** |
