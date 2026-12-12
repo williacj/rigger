@@ -102,3 +102,9 @@ A pull request into `main` needs only `fast` for `check (26)` (`D42` rule 1). On
 request into `main`, the owner can request the slower tiers by adding `ci:full` or `ci:demo`.
 Where the slower tiers run, `check (26)` does not depend on their conclusions, though it still
 reports only once they finish.
+
+`full_ordinary`, `full_host` and `demo` run hourly on `main` when it has moved since the commit
+the last such run tested (`D42` rule 2).
+
+When one of them fails in such a run, CI records the failure on an open issue labelled
+`main-run`, opening one where none is open (`D42` rule 3).
