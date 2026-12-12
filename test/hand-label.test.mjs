@@ -161,15 +161,15 @@ const READY_ROWS = [
  */
 async function setAsideThenLabelled(world) {
   pushLine(world);
-  let refusing = true;
-  answering(world, async (args, forge) => (refusing && writing(args) ? { code: 1, stdout: '', stderr: 'gh: HTTP 502 on the write' } : forge()));
+  // The forge refuses the run's first write alone: a run that claimed the card again would then
+  // escalate it and go idle, so the row fails on its claim count rather than waits on a busy run.
+  let refused = 0;
+  answering(world, async (args, forge) => (writing(args) && refused++ === 0 ? { code: 1, stdout: '', stderr: 'gh: HTTP 502 on the write' } : forge()));
   const reads = completedReads(world);
   const claims = () => world.events().filter((event) => event.layer === 'L3' && event.event === 'pull' && event.card === 10).length;
   world.start(optionalRun);
   await optionalUntil(() => world.settled() || world.events().some((event) => event.layer === 'L3' && event.event === 'slot.release' && event.card === 10));
   assert.equal(claims(), 1, 'the run claimed the card once');
-  // From here the forge accepts writes: a run that claimed the card again would escalate it and go idle.
-  refusing = false;
   await nextPull(world, reads, () => claims() > 1);
   assert.equal(claims(), 1, 'a later pull skipped the card, which carries no hand label: the run set it aside');
   labelled(world, withHand('type:change'));
