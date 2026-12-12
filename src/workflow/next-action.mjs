@@ -105,13 +105,19 @@ const selecting = (card, kinds) =>
  */
 export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) {
   // A card carrying a hand label is never worked by a maker (`R-SCHED-44`, `R-SCHED-48`).
-  if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
   if (judgeSettled !== undefined) return routed(settledJudge(given, judgeSettled, sink));
   // The facts L2's settle answered are of a card it moved to review.
   const card = forge === undefined ? given : { ...given, forge: { stage: 'review', ...forge } };
   if (carries(card, FIXED_LABELS.status)) return { action: 'ignore' };
   const escalation = escalationStatus(card);
   if (escalation !== undefined && !(card.forge?.merged?.length > 0)) return { action: 'ignore', ...escalation };
+  // In Ready, a hand label refuses the card once Rigger's fixed labels and the kinds' selection
+  // leave it, before L2 settles which one kind selects it (`R-SCHED-44`; `ARCHITECTURE.md`, "Kinds of work").
+  if (given.hand?.length > 0 && escalation === undefined && forge === undefined && (card.forge?.stage ?? 'ready') === 'ready') {
+    return carries(card, epicLabel) || selecting(card, kinds).length === 0 ? { action: 'ignore' } : handRefused(given);
+  }
+  // Elsewhere, and for an escalated card, it refuses what L2 would answer but for it, as `handRefusal` says.
+  if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
   // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`).
   if (card.answered?.failed !== undefined) return { action: 'refuse', card: card.number, reason: card.answered.failed };
@@ -172,6 +178,11 @@ function handRefusal(card, answer, settled) {
   const ready = (settled ? 'review' : card.forge?.stage) ?? 'ready';
   // An ignore, or the escalated status a fixed label carries, governs before any hand label (`R-SCHED-44`).
   if (answer.action === 'ignore' || answer.escalated || (ready !== 'ready' && !makerAction(answer))) return answer;
+  return handRefused(card);
+}
+
+/** L2's refusal of `card` for `card.hand`, the hand labels it carries, naming each (`R-SCHED-46`). */
+function handRefused(card) {
   const names = card.hand.map((label) => `\`${label}\``).join(', ');
   return { action: 'refuse', card: card.number, reason: card.hand.length === 1 ? `it carries the hand label ${names}, which marks work a person does` : `it carries the hand labels ${names}, which mark work a person does` };
 }

@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 
 import rigger from '../rigger.config.mjs';
 import { validate } from '../src/config/validate.mjs';
+import { nextAction } from '../src/workflow/next-action.mjs';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { realHost } from '../src/substrate/host.mjs';
 
 /** The one refusal the validator answers for `config`. */
 function refusal(config) {
@@ -41,6 +45,8 @@ test('a config in which a kind selects by a hand label, in any letter case, is r
   assert.ok(reason.includes('`kinds.change`') && reason.includes('`TYPE:Change`') && reason.includes('`type:change`'), reason);
   const accented = refusal({ ...rigger, kinds: { ...rigger.kinds, team: { ...rigger.kinds.change, select: { labels: ['type:équipe'] } } }, handLabels: ['TYPE:ÉQUIPE'] });
   assert.ok(accented.includes('`kinds.team`') && accented.includes('`TYPE:ÉQUIPE`') && accented.includes('`type:équipe`'), accented);
+  const both = refusal({ ...rigger, kinds: { ...rigger.kinds, change: { ...rigger.kinds.change, select: { labels: ['type:change', 'TYPE:Change'] } } }, handLabels: ['TYPE:CHANGE'] });
+  for (const spelling of ['TYPE:CHANGE', 'type:change', 'TYPE:Change']) assert.ok(both.includes(`\`${spelling}\``), `every matching selector is named, ${spelling} among them: ${both}`);
 });
 
 // proves R-SCHED-55
@@ -50,6 +56,22 @@ test('a config in which a clock trigger\'s card template carries a hand label, i
   assert.ok(reason.includes('`clock.triggers.audit') && reason.includes('`Hand-Work`') && reason.includes('`hand-work`'), reason);
   const accented = refusal({ ...rigger, clock: filing(['type:change', 'ÉQUIPE']), handLabels: ['équipe'] });
   assert.ok(accented.includes('`clock.triggers.audit') && accented.includes('`ÉQUIPE`') && accented.includes('`équipe`'), accented);
+  const both = refusal({ ...rigger, clock: filing(['type:change', 'Hand-Work']), handLabels: ['HAND-WORK', 'HaNd-WoRk'] });
+  for (const spelling of ['Hand-Work', 'HAND-WORK', 'HaNd-WoRk']) assert.ok(both.includes(`\`${spelling}\``), `every matching hand label is named, ${spelling} among them: ${both}`);
+});
+
+// proves R-SCHED-44
+test('L2 refuses a Ready card carrying a hand label before it settles a kind, the acceptance form or a role', () => {
+  const config = minimalConfig();
+  const reads = [];
+  const watched = (name, value) => new Proxy(value, { get: (target, key) => { reads.push(`${name}.${String(key)}`); return target[key]; } });
+  // A card the one kind selects, whose acceptance passes, so only the hand label stands between it and its maker.
+  const handed = { ...card(10, 'Ready', { labels: ['type:change', HAND] }), hand: [HAND], forge: { stage: 'ready', line: 'rigger-10', branch: false, open: [], merged: [], closed: [] } };
+
+  const answer = nextAction(handed, config.kinds, undefined, { roles: watched('roles', config.roles), provisioning: watched('provisioning', {}) });
+
+  assert.deepEqual(answer, { action: 'refuse', card: 10, reason: `it carries the hand label \`${HAND}\`, which marks work a person does` });
+  assert.deepEqual(reads, [], 'no role or provisioning step was read to answer it');
 });
 
 import { join } from 'node:path';
@@ -57,7 +79,8 @@ import { readFileSync } from 'node:fs';
 import { plan } from '../src/cli/plan.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { optionalRun, optionalUntil, optionalWorld } from './optional-config-world.mjs';
-import { card } from './verb-consumer.mjs';
+import { ADMITTED, card } from './verb-consumer.mjs';
+import { markerComment } from './fake-repository.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { closerText, seed } from './admission-world.mjs';
 import { ANSWERED, PERMISSIONS, answering, cardOf, issueOf, mainHead, moving, pushLine, ruling } from './answered-escalation-world.mjs';
@@ -112,7 +135,11 @@ async function untouched(world, column, what, before) {
   assert.deepEqual(now.labels, before.labels, `${what}: no label was added or removed`);
   assert.deepEqual(now.comments, before.comments, `${what}: no comment was written`);
   assert.equal(claimsOf(world), before.claims ?? 0, `${what}: the card was not claimed`);
+  assert.equal(world.state().writes.length, before.writes, `${what}: the board took no write, not even a move and its return`);
 }
+
+/** What `untouched` compares: card 10 as the fake forge holds it, its claims so far, and the board's write ledger. */
+const snapshotOf = async (world) => ({ ...(await cardOf(world)), claims: claimsOf(world), writes: world.state().writes.length });
 
 /** How many times `world`'s runs have claimed card 10. */
 const claimsOf = (world) => world.events().filter((event) => event.layer === 'L3' && event.event === 'pull' && event.card === 10).length;
@@ -219,7 +246,7 @@ test('every in-scope row of a card in Ready carrying a hand label holds through 
     await t.test(row, async (t) => {
       const world = handWorld(t, { labels, body, settings });
       await arrange?.(world);
-      const before = { ...(await cardOf(world)), claims: claimsOf(world) };
+      const before = await snapshotOf(world);
 
       const reported = await world.start(plan);
       planned(reported.text, `${row}: plan`);
@@ -233,7 +260,7 @@ test('every in-scope row of a card in Ready carrying a hand label holds through 
 // proves R-SCHED-50
 test('a card carrying `Hand-Work` under a declared `hand-work` carries a hand label', async (t) => {
   const world = handWorld(t, { labels: ['type:change', 'Hand-Work'] });
-  const before = await cardOf(world);
+  const before = await snapshotOf(world);
 
   refusedFor(refusalOf((await world.start(plan)).text), ['Hand-Work'], 'plan');
   await world.start();
@@ -244,7 +271,7 @@ test('a card carrying `Hand-Work` under a declared `hand-work` carries a hand la
 // proves R-SCHED-50
 test('a card carrying `équipe` under a declared `Équipe` carries a hand label', async (t) => {
   const world = handWorld(t, { labels: ['type:change', 'équipe'], settings: { ...handConfig(), handLabels: ['Équipe'] } });
-  const before = await cardOf(world);
+  const before = await snapshotOf(world);
 
   refusedFor(refusalOf((await world.start(plan)).text), ['équipe'], 'plan');
   await world.start();
@@ -262,17 +289,44 @@ test('under the same config, a card carrying no hand label runs its selected pro
 });
 
 // proves R-SCHED-51
-test('under a config declaring no hand label, plan and once answer a card carrying `hand-work` as at the merge base', async (t) => {
-  const world = handWorld(t, { settings: minimalConfig() });
+test('under a config declaring no hand label, four cards carrying `hand-work`, one per column, are answered as at the merge base', async (t) => {
+  for (const [column, arrange, outcome] of [
+    ['Ready', () => {}, (world, reported) => {
+      assert.match(reported, /^ {2}pull {4}#10 {2}change$/m, `plan prints the card's pull line: ${reported}`);
+      assert.equal(world.roles('engineer').length, 1, 'once dispatches its maker');
+    }],
+    ['Coding', () => {}, (world, reported) => {
+      assert.match(reported, /^ {2}pull {4}#10 {2}change {2}\(redo\)$/m, `plan prints the card's pull line: ${reported}`);
+      assert.equal(world.roles('engineer').length, 1, 'once begins its maker\'s attempt');
+    }],
+    ['Review', (world) => underReview(world), (world, reported) => {
+      assert.match(reported, /^ {2}pull {4}#10 {2}change {2}judges reviewer$/m, `plan prints the card's judges: ${reported}`);
+      assert.deepEqual(world.agent.runs().map(({ role }) => role), ['reviewer'], 'once dispatches its judges');
+    }],
+    ['Owner', (world) => ownerSound(world), (world, reported) => {
+      assert.match(reported, /^ {2}pull {4}#10 {2}.*merge/m, `plan prints the card's merge: ${reported}`);
+      assert.equal(world.state().repository.pullRequests.find(({ number }) => number === 101).merged, true, 'once merges its pull request');
+    }],
+  ]) {
+    await t.test(column, async (t) => {
+      const world = handWorld(t, { column, settings: minimalConfig() });
+      arrange(world);
 
-  const reported = await world.start(plan);
-  assert.equal(refusalOf(reported.text), undefined, reported.text);
-  assert.match(reported.text, /pull/, reported.text);
-  await world.start();
+      const reported = (await world.start(plan)).text;
+      assert.equal(refusalOf(reported), undefined, reported);
+      await world.start();
 
-  assert.equal(world.roles('engineer').length, 1, 'the maker was dispatched as for any other card');
+      outcome(world, reported);
+    });
+  }
 });
 
+/** Seeds `world`'s card's open pull request #101, mergeable, with the reviewer's sound marker and the owner's sound marker at its head. */
+function ownerSound(world) {
+  const sha = pushLine(world);
+  const owner = markerComment({ card: world.number, pull: 101, head: sha, body: ADMITTED, role: 'owner', verdict: 'sound', items: ['met'] });
+  seedRepositoryAt(world.statePath, { issues: [world.issue], permissions: PERMISSIONS, mergeable: { 101: 'MERGEABLE' }, pullRequests: [{ number: 101, head: world.line, sha, base: 'main', diff: '', mergeBase: mainHead(world), comments: [ruling(world, { head: sha, verdict: 'sound' }), owner] }] });
+}
 
 /** Every request `world`'s fake forge received that writes: a GraphQL mutation, or a REST call with a writing method. */
 const forgeWrites = (world) => world.state().sent.filter(writing);
@@ -285,11 +339,13 @@ function writesFor(world) {
 }
 
 // proves R-SCHED-44, R-SCHED-47
-test('across three pulls of one clock-held run, a card in Ready or in coding carrying a hand label is never claimed, and nothing is written for it', async (t) => {
-  for (const column of ['Ready', 'Coding']) {
+test('across three pulls of one clock-held run, a card in Ready, in coding or in review carrying a hand label is never claimed, and nothing is written for it', async (t) => {
+  for (const column of ['Ready', 'Coding', 'Review']) {
     await t.test(column, async (t) => {
       const settings = { ...handConfig(), clock: QUIET_CLOCK };
       const world = handWorld(t, { column, settings });
+      // The Review card's judges ruled that its work needs revision, with rounds left.
+      if (column === 'Review') underReview(world, 'needs revision');
       const before = writesFor(world);
       const reads = completedReads(world);
 
@@ -313,7 +369,7 @@ test('across three pulls of one clock-held run, a card in Ready or in coding car
 // proves R-SCHED-48
 test('a card in coding the forge holds nothing for, carrying a hand label, gets no maker, stays in coding and is not escalated', async (t) => {
   const world = handWorld(t, { column: 'Coding' });
-  const before = await cardOf(world);
+  const before = await snapshotOf(world);
 
   refusedFor(refusalOf((await world.start(plan)).text), [HAND, NEEDS], 'plan');
 
@@ -335,7 +391,7 @@ function underReview(world, verdict, mergeable) {
 test('a card in review carrying a hand label whose judges rule that the work needs revision, with rounds remaining, gets no maker, stays in review and is not escalated', async (t) => {
   const world = handWorld(t, { column: 'Review' });
   underReview(world, 'needs revision');
-  const before = await cardOf(world);
+  const before = await snapshotOf(world);
 
   refusedFor(refusalOf((await world.start(plan)).text), [HAND, NEEDS], 'plan');
 
@@ -385,34 +441,58 @@ function labelled(world, labels) {
 }
 
 // proves R-SCHED-49
-test('a card claimed before the first read that found its hand label runs its attempt to its end, its maker included', async (t) => {
-  // Card 10's maker waits until a later board read, begun when card 11's attempt frees its slot,
-  // has been answered with card 10 carrying a hand label, and then opens its pull request.
+test('a card claimed before the first read that found its hand label runs its attempt to its end, its step and its maker included', async (t) => {
   let world;
-  let readWhileRunning = false;
   world = optionalWorld(t, 'minimal', { settings: handConfig(), items: [card(10, 'Ready', { labels: ['type:change'] }), card(11, 'Ready', { labels: ['type:change'] })],
-    plan: { 10: { engineer: { pr: true }, reviewer: { findings: true } }, 11: { engineer: { pr: true }, reviewer: { findings: true } } },
-    beforeAgent: async (request) => {
-      if (!/as the maker for card #10\./.test(request.input)) return;
-      labelled(world, ['type:change', HAND]);
-      const before = reads.count();
-      await optionalUntil(() => reads.count() > before);
-      readWhileRunning = true;
-    } });
+    plan: { 10: { engineer: { pr: true }, reviewer: { findings: true } }, 11: { engineer: { pr: true }, reviewer: { findings: true } } } });
   seedRepositoryAt(world.statePath, { issues: [{ ...issueOf(10, []), labels: ['type:change'] }, { ...issueOf(11, []), labels: ['type:change'] }], permissions: PERMISSIONS });
   Object.assign(world, { number: 10, line: 'rigger-10' });
   const reads = completedReads(world);
+  let readWhileStepRan = false;
 
-  await world.start(optionalRun, { stopAtDrain: true });
+  const running = world.start(optionalRun, { stopAtDrain: true });
+  // Card 10's selected step holds until a board read, begun when card 11 frees its slot, has been
+  // answered with card 10 carrying a hand label: the claimed attempt still has its maker to start.
+  holdingStep(world, 10, async () => {
+    labelled(world, ['type:change', HAND]);
+    const before = reads.count();
+    await optionalUntil(() => reads.count() > before);
+    readWhileStepRan = true;
+  });
+  await running;
 
-  assert.equal(readWhileRunning, true, 'a board read finding the hand label was answered while card 10\'s maker ran');
+  assert.equal(readWhileStepRan, true, 'a board read finding the hand label was answered while card 10\'s step ran');
+  const steps = world.events().filter((event) => event.layer === 'L3' && event.event === 'dispatch' && event.card === 10 && event.step === 'probe' && event.attempt === 1 && event.role === undefined);
+  assert.equal(steps.length, 1, 'the attempt dispatched its selected step');
   const makers = world.agent.runs().filter(({ role, card: number }) => role === 'engineer' && number === 10);
-  assert.equal(makers.length, 1, 'the running attempt dispatched its maker');
+  assert.equal(makers.length, 1, 'and its maker after the step');
   const now = await cardOf(world);
   assert.equal(now.pulls.filter(({ merged, closed }) => !merged && !closed).length, 1, 'its maker\'s pull request is open');
   // Its judges then rule as for any other card outside Ready, which moves it on to the owner.
   assert.ok(['Review', 'Owner'].includes(now.column), `and the attempt settled, moving the card on from coding: ${now.column}`);
 });
+
+/**
+ * Holds the first provisioning step `world`'s running verb starts in card `number`'s workspace until
+ * `release()` resolves, by wrapping the host spawn the verb runs under while it runs. The held step
+ * then starts as the world's host starts it, its output and exit handed on unchanged.
+ */
+function holdingStep(world, number, release) {
+  const spawn = realHost.spawn;
+  let first = true;
+  Object.defineProperty(realHost, 'spawn', { configurable: true, value: (command, args, options) => {
+    if (!first || command !== '/bin/sh' || !String(options.cwd).includes(world.topic(number))) return spawn(command, args, options);
+    first = false;
+    const held = Object.assign(new EventEmitter(), { pid: 899999999, exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(), stdin: new EventEmitter() });
+    release().then(() => {
+      const child = spawn(command, args, options);
+      child.stdout.pipe(held.stdout);
+      child.stderr.pipe(held.stderr);
+      child.on('exit', (code, signal) => Object.assign(held, { exitCode: code, signalCode: signal }).emit('exit', code, signal));
+    });
+    return held;
+  } });
+}
 
 // proves R-SCHED-49
 test('a card whose hand label a person removed is pulled from Ready at the next read as any other card', async (t) => {
@@ -432,7 +512,7 @@ test('an answered card carrying a hand label, whose line of work the forge holds
     await t.test(column, async (t) => {
       const world = handWorld(t, { column, escalations: [ANSWERED] });
       pushLine(world);
-      const before = await cardOf(world);
+      const before = await snapshotOf(world);
 
       await world.start();
 

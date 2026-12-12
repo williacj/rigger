@@ -625,8 +625,8 @@ function readHandLabels(config, refusals) {
   for (const label of handLabels) {
     for (const other of fixed.filter((each) => sameHandLabel(each, label))) refusals.push(`\`handLabels\` names \`${label}\`, which is \`${other}\`, a label Rigger reads for another purpose`);
     for (const [name, kind] of kinds.filter(([, kind]) => Array.isArray(kind?.select?.labels) && kind.select.labels.some((each) => sameHandLabel(each, label)))) {
-      const selector = kind.select.labels.find((each) => sameHandLabel(each, label));
-      refusals.push(`\`handLabels\` names \`${label}\`, which \`kinds.${name}\` selects by as \`${selector}\`, so no card that kind selects would ever be worked`);
+      const selectors = kind.select.labels.filter((each) => sameHandLabel(each, label)).map((each) => `\`${each}\``).join(', ');
+      refusals.push(`\`handLabels\` names \`${label}\`, which \`kinds.${name}\` selects by as ${selectors}, so no card that kind selects would ever be worked`);
     }
   }
 }
@@ -872,7 +872,10 @@ function readClockCard(config, card, where, refusals, canSelect) {
       refusals.push(`\`${where}.labels\` ${inspect(labels)} holds the status label`);
     }
     const hand = Array.isArray(config.handLabels) ? labels.filter((label) => config.handLabels.some((each) => sameHandLabel(each, label))) : [];
-    for (const label of hand) refusals.push(`\`${where}.labels\` holds \`${label}\`, which is the hand label \`${config.handLabels.find((each) => sameHandLabel(each, label))}\`, so no maker would ever work the card it files`);
+    for (const label of hand) {
+      const declared = config.handLabels.filter((each) => sameHandLabel(each, label)).map((each) => `\`${each}\``).join(', ');
+      refusals.push(`\`${where}.labels\` holds \`${label}\`, which is the hand label ${declared}, so no maker would ever work the card it files`);
+    }
   }
 }
 
