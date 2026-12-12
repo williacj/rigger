@@ -1937,7 +1937,6 @@ const REVIEWED_SITES = [
   {"file": "src/workflow/judges.mjs", "text": "  const unspent = new Set(answered === undefined ? [] : ruled.filter((marker) => !ruledAfterExit(answered, marker.dispatch)).map(pair));", "mentions": 1, "reason": "Count a round only where its marker's dispatch started after a maker's exit since the answer.", "line": 600},
   {"file": "src/workflow/next-action.mjs", "text": "    const ordinary = given.action === 'dispatch' && card.answered?.escalations !== undefined", "mentions": 1, "reason": "Name the answers an answered card's maker dispatch carries, and the line's head it continues from.", "line": 118},
   {"file": "src/workflow/judges.mjs", "text": "  const state = stateOf(owner) === 'critical' && card.answered !== undefined && !ruledAfterAnswer(card.answered, owner.marker.dispatch) ? 'revision' : stateOf(owner);", "mentions": 1, "reason": "Order the owner's critical ruling against the owner's answer by its marker's dispatch id.", "line": 533},
-  {"file": "src/scheduling/loop.mjs", "text": "      const answer = answerFrom(decide, answering(read), [], { attempt: number, continuing });", "mentions": 1, "reason": "Ask L2 about a claimed card's next attempt from what a later board read found.", "line": 944},
 ];
 
 /** Table S is copied from the card; offsets and cooked names are independent refusal oracles. */
