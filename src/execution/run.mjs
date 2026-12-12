@@ -1,16 +1,18 @@
 // ABOUTME: L1 records each dispatch around L0's process adapter, sweeps its provider folder after
 // L0 settles, and kills groups a dead engine left in its record.
 
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, writeSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
 
 import { addGroup, addTracked, holdsDispatch, recordPath, partialPath, readGroups, writeGroups } from './groups.mjs';
 import { failedWriteSigns, readPartial, entrySigns, signFailure, settleGroup } from './groups.mjs';
-import { listCliFolder, sweepCliFolder } from './workspace.mjs';
+import { judgeSwept, listCliFolder, listJudgeDirectory, sweepCliFolder } from './workspace.mjs';
 import { gitEnvironment } from '../substrate/git-environment.mjs';
 import { EVENT_REFUSED, NOT_STARTED, identityOf, killRecordedGroup, runCommand } from '../substrate/process.mjs';
 import { processSigns } from '../substrate/process.mjs';
 import { startFailure } from '../substrate/process.mjs';
+import { atExit } from '../substrate/process.mjs';
+import { printable } from '../substrate/printable.mjs';
 
 /**
  * The `code` of the failure a dispatch rejects with when its command ran and the record refused
@@ -53,6 +55,16 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * that listing once L0 settles. `dispatch.end` names paths or a reason in `folderLeft` only where
  * a sweep left something or could not safely run.
  *
+ * For a judge's dispatch, `roleDispatch` also hands `judge`, the judge's role, and `workspace` is
+ * then the judge's directory. L1 lists it before L0 starts the command, and once L0 settles, with a
+ * command result or without one, and before `dispatch.end`, removes the dispatch's leftovers there,
+ * asking git in `cwd`, the judge's `main`, which are checkouts (`R-WORK-67`, `judgeSwept`).
+ * `dispatch.end` names each path L1 left there in `judgeLeft`, with the card, the role and why, and
+ * the result, or the failure, carries the same `judgeLeft` for the verb to print. Where Rigger exits
+ * while the judge runs, or while L1 asks git about its leftovers, L1 removes nothing, names the
+ * judge's directory as kept in the end it records, and prints that to standard error, escaped, since
+ * no caller is left to.
+ *
  * The order is fixed (the architect's ruling 2, §4, on #332): L1 appends `dispatch.start`; shows
  * the record writable; has L0 spawn the command, and writes the entry; L0 runs the command, kills
  * what is left of its group, and settles; L1 retains any signs or removes the sign-free entry,
@@ -94,7 +106,7 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * call rejects with a `RECORD_REFUSED` failure carrying the result, and the record's failure as
  * `recordFailure`.
  */
-export async function dispatch({ id, card, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
+export async function dispatch({ id, card, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, judge, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
   // L3 allocates the id (the architect's ruling 1, P4 on #332), and an entry without one could
   // not be told from another dispatch's. Null and the empty string are no id either.
   if (id === undefined || id === null || id === '') throw startFailure(Object.assign(new Error(`L1 was given no dispatch id, so it did not start ${command}`), { code: NOT_STARTED }), 'dispatch-identity');
@@ -112,6 +124,7 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
   let recorded;
   let attemptedEntry;
   let folderListing;
+  let judgeListing;
   let result;
   let failure;
   let containmentSigns;
@@ -135,6 +148,7 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     const { unread, held } = scratch === undefined ? {} : scratchHeld(scratch);
     if (unread !== undefined) throw startFailure(Object.assign(new Error(`dispatch ${id} did not start ${command}: ${unread}`), { code: NOT_STARTED }), 'directory-unusable');
     if (folder !== undefined) folderListing = listCliFolder(folder);
+    if (judge !== undefined) judgeListing = listJudgeDirectory(workspace);
     result = await runCommand({
       command,
       args,
@@ -190,6 +204,12 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
         ended = true;
         const fields = { ...ending, ms: Math.round(clock() - began) };
         if (folder !== undefined) fields.folderLeft = [unsweptFolder(folder, folderListing, 'Rigger exited before the CLI folder sweep')];
+        // Rigger is exiting and cannot wait on git, so L1 removes nothing, and no caller is left to
+        // print what stays, so L1 prints it to standard error.
+        if (judge !== undefined) {
+          fields.judgeLeft = [retained(workspace, card, judge, 'Rigger exited while the judge ran')];
+          printLeft(fields.judgeLeft);
+        }
         try {
           // A group L0 killed bare has directories nothing swept, so the next start's kill needs its entry.
           if (unswept === undefined) settleGroup(directory, group, containmentSigns);
@@ -255,8 +275,25 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     ? [unsweptFolder(folder, folderListing, `the command did not start or settle, so its CLI folder was not swept: ${failure.message}`)]
     : sweepCliFolder(folderListing);
   const folderFields = folderLeft.length === 0 ? {} : { folderLeft };
-  record('dispatch.end', result === undefined ? { reason: failure.message, ms, ...folderFields } : { exit: result.exit, ms, ...folderFields });
+  const ending = result === undefined ? { reason: failure.message, ms, ...folderFields } : { exit: result.exit, ms, ...folderFields };
+  // A judge's leftovers go once the dispatch has settled, with a result or without one, since L0
+  // contains a group it started before it rejects, and the end names what stays (`R-WORK-67`).
+  // Should Rigger exit while git is asked, its exit records the end, keeping the directory.
+  const exiting = () => {
+    const judgeLeft = [retained(workspace, card, judge, 'Rigger exited while L1 asked git about its leftovers')];
+    printLeft(judgeLeft);
+    record('dispatch.end', { ...ending, judgeLeft });
+  };
+  if (judgeListing !== undefined) sorting.add(exiting);
+  const judgeLeft = judgeListing === undefined ? [] : await judgeSwept(judgeListing, { card, role: judge }, cwd, sink.emitter({ layer: 'L0', card, dispatch: id }));
+  sorting.delete(exiting);
+  const judgeFields = judgeLeft.length === 0 ? {} : { judgeLeft };
+  record('dispatch.end', { ...ending, ...judgeFields });
   if (unrecorded.length > 0) failure = alongside(failure, refused(id, card, unrecorded, result));
+  if (judgeLeft.length > 0) {
+    if (failure !== undefined) failure.judgeLeft = judgeLeft;
+    else result = { ...result, judgeLeft };
+  }
   const signs = failure?.signs ?? signsStanding(directory, { host, readTimeout });
   if (signs.length > 0) {
     if (failure !== undefined) failure.signs = signs;
@@ -264,6 +301,38 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
   }
   if (failure !== undefined) throw failure;
   return result;
+}
+
+/**
+ * The ending each judge's dispatch records should Rigger exit while L1 asks git about its leftovers,
+ * by dispatch, until that dispatch records its own end. L0's exit cleanup takes each last, so Rigger
+ * names the judge's directory as kept before it exits (`R-WORK-67`).
+ */
+const sorting = new Set();
+atExit(() => {
+  for (const exiting of [...sorting]) {
+    sorting.delete(exiting);
+    exiting();
+  }
+});
+
+/** The judge's directory `path` of card `card`'s judge `role`, named as kept, with `why` Rigger kept it all. */
+export const retained = (path, card, role, why) => ({ path, card, role, reason: `${why}, so L1 removed nothing from the judge's directory and keeps it as it is` });
+
+/** One line for each path L1 left in a judge's directory, with its card, role and why, each text from outside escaped (`R-WORK-67`). */
+export const leftLines = (left) => left.map(({ path, card, role, reason }) => `rigger: card #${card}'s judge \`${role}\` left ${printable(path)} in its directory: ${printable(reason)}\n`).join('');
+
+/**
+ * Writes to standard error `leftLines` for the paths L1 left in a judge's directory, for an ending
+ * no caller is left to print (`R-WORK-67`). A write that fails is let go, since the event record
+ * still holds each one.
+ */
+function printLeft(left) {
+  try {
+    writeSync(2, leftLines(left));
+  } catch {
+    // Standard error is gone, and the dispatch's end names each path.
+  }
 }
 
 /** The safe folder path, where one can be named, and why L1 left it without a sweep. */

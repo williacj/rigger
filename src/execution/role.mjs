@@ -35,7 +35,8 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * that redirects git (`gitEnvironment`); less the variables the adapter's `unset` names; and then
  * the adapter's `env`, set over what is left. The evidence itself reaches no event.
  * The adapter also answers `folder`, or none, from the role's working directory and this
- * environment. L1 hands it to `dispatch` beside the role's scratch directory.
+ * environment. L1 hands it to `dispatch` beside the role's scratch directory. For a dispatch L3
+ * marks `judge`, it also answers the role as `judge`, so `dispatch` removes the judge's leftovers.
  *
  * `scratch` is the card's scratch base, and `repository` the repository L1 made from, each of which
  * L3 hands unread from L1's make (the architect's rulings 19 and 21 on #467). Once the provider is
@@ -54,7 +55,7 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * ("Failure model", step 4). A sink that refused one of L1's scratch events rejects as the
  * refused event it is (`EVENT_REFUSED`).
  */
-export async function roleDispatch({ answer, cwd, directory, scratch, repository, reach, maker = false, env, sink, id, card, adapters = ADAPTERS }) {
+export async function roleDispatch({ answer, cwd, directory, scratch, repository, reach, maker = false, judge = false, env, sink, id, card, adapters = ADAPTERS }) {
   const { provider } = answer;
   if (!Object.hasOwn(adapters, provider)) throw unstarted(`L0 holds no provider adapter named ${JSON.stringify(provider)}, which role ${answer.role} names`);
   if (typeof scratch !== 'string' || !isAbsolute(scratch)) throw startFailure(unstarted(`L3 handed it the scratch base ${JSON.stringify(scratch)} as scratch, which is no absolute path`), 'dispatch-location');
@@ -103,7 +104,7 @@ export async function roleDispatch({ answer, cwd, directory, scratch, repository
   }
   for (const name of unset) delete environment[name];
   Object.assign(environment, set);
-  return { provider, command, args, input, cwd, workspace: directory, scratch: made, env: environment, folder, timeout: answer.timeout, facts: answer.facts, digest: answer.digest };
+  return { provider, command, args, input, cwd, workspace: directory, scratch: made, env: environment, folder, ...(judge ? { judge: answer.role } : {}), timeout: answer.timeout, facts: answer.facts, digest: answer.digest };
 }
 
 /**

@@ -362,6 +362,12 @@ test('a git call its timeout ends rejects, naming the git command and the timeou
     workspaces({ repository, emitter: recorder(), git: hanging, timeout: OUTLIVED }).isWorktree(repository),
     (error) => error.message.includes(`${hanging} rev-parse`) && error.message.includes(`${OUTLIVED} ms`),
   );
+
+  // The failure its timeout ends carries git's exit and its whole standard error, as one that exits does.
+  const speaking = fixture(scratch(t), 'git', ['printf \'fixture first line\\nfixture second line\\n\' >&2', '/usr/bin/mkfifo "$here/git-hold"', 'read answer < "$here/git-hold"'].join('\n'));
+  const ended = await workspaces({ repository, emitter: recorder(), git: speaking, timeout: OUTLIVED }).topLevel().then(() => undefined, (error) => error);
+  assert.equal(ended?.message, `\`${speaking} rev-parse --path-format=absolute --show-toplevel\` ran past its timeout of ${OUTLIVED} ms, and L0 ended it`);
+  assert.deepEqual({ exit: typeof ended.exit, stderr: ended.stderr }, { exit: 'number', stderr: 'fixture first line\nfixture second line\n' }, 'failed() timeout fields');
 });
 
 test('a git call that exits non-zero rejects, naming the git command, its exit code and the first line of its standard error', async (t) => {
@@ -787,7 +793,7 @@ test('only src/execution/ imports the workspace adapter: an import from any othe
     const found = boundaryMessages({ [file]: `import { workspaces } from '${up}substrate/worktrees.mjs';\nexport const peek = workspaces;` });
     assert.ok(found.some((message) => message.startsWith(`${file} `) && message.includes('breaks rule 10:')), `${file}:\n${found.join('\n') || '(nothing)'}`);
   }
-  assert.deepEqual(boundaryMessages({ 'src/execution/workspace.mjs': "import { workspaces } from '../substrate/worktrees.mjs';\nexport const make = workspaces;\nexport const WORKSPACE_NOT_MADE = 'WORKSPACE_NOT_MADE';\nexport const WORKSPACE_REFUSED = 'WORKSPACE_REFUSED';\nexport const BRANCH_ELSEWHERE = 'BRANCH_ELSEWHERE';\nexport const SCRATCH_REFUSED = 'SCRATCH_REFUSED';\nexport const LINE_MOVED = 'LINE_MOVED';\nexport const LINE_DELETED = 'LINE_DELETED';\nexport const FETCH_FAILED = 'FETCH_FAILED';\nexport const BRANCH_REFUSED = 'BRANCH_REFUSED';\nexport const ROOT_NOT_ABSOLUTE = 'ROOT_NOT_ABSOLUTE';\nexport function workspaceHandle() {}\nexport const topicFor = () => '';\nexport function cardOfBranch() {}\nexport function makeScratch() {}\nexport function judgeDirectoryHandle() {}\nexport function makeEscalationDirectory() {}\nexport function escalationDirectoryHandle() {}\nexport function removeCardDirectories() {}\nexport function listCliFolder() {}\nexport function sweepCliFolder() {}" }), []);
+  assert.deepEqual(boundaryMessages({ 'src/execution/workspace.mjs': "import { workspaces } from '../substrate/worktrees.mjs';\nexport const make = workspaces;\nexport const WORKSPACE_NOT_MADE = 'WORKSPACE_NOT_MADE';\nexport const WORKSPACE_REFUSED = 'WORKSPACE_REFUSED';\nexport const BRANCH_ELSEWHERE = 'BRANCH_ELSEWHERE';\nexport const SCRATCH_REFUSED = 'SCRATCH_REFUSED';\nexport const LINE_MOVED = 'LINE_MOVED';\nexport const LINE_DELETED = 'LINE_DELETED';\nexport const FETCH_FAILED = 'FETCH_FAILED';\nexport const BRANCH_REFUSED = 'BRANCH_REFUSED';\nexport const ROOT_NOT_ABSOLUTE = 'ROOT_NOT_ABSOLUTE';\nexport function workspaceHandle() {}\nexport const topicFor = () => '';\nexport function cardOfBranch() {}\nexport function makeScratch() {}\nexport function judgeDirectoryHandle() {}\nexport function makeEscalationDirectory() {}\nexport function escalationDirectoryHandle() {}\nexport function removeCardDirectories() {}\nexport function listCliFolder() {}\nexport function sweepCliFolder() {}\nexport function judgeSwept() {}\nexport function listJudgeDirectory() {}" }), []);
 });
 
 test('rule 10 follows a namespace import, an import binding no name, a dynamic import, and a re-export relayed through src/execution/', () => {
