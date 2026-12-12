@@ -153,7 +153,7 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-118 | **gap** |
 | R-SCHED-121 | **gap** |
 | R-SCHED-119 | **gap** |
-| R-SCHED-122 | **gap** |
+| R-SCHED-141 | **gap** |
 | R-SCHED-123 | **gap** |
 | R-SCHED-124 | **gap** |
 | R-SCHED-125 | **gap** |

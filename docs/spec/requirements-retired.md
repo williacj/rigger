@@ -72,6 +72,7 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-SCHED-101 | — no value `rigger doctor` read shows a fault `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` or `R-SCHED-98` name, and none of `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` names a fault. | D39 | 2026-12-09 | R-SCHED-129 |
 | R-SCHED-102 | On Linux, WSL2 included, where `rigger.service` is loaded and two or more faults hold, `rigger doctor`'s line for the unit fails and names each of them. The faults counted are those the values `rigger doctor` read show under `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98`, and those `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` name. | D39 | 2026-12-09 | R-SCHED-130 |
 | R-SCHED-103 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98` name, or one of `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` names a fault. | D39 | 2026-12-09 | R-SCHED-131 |
+| R-SCHED-122 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold, and names that the unit's program lies in no installed Rigger package. The program's path here is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change whether this fault holds. Its cases are in `### R-SCHED-122 — A unit's program in no installed Rigger package`: | D39, R-SAFE-5 | 2026-12-11 | R-SCHED-141 |
 | R-INIT-1 | A starter config is the `rigger.config.mjs` that `rigger init` writes into a repository holding none. `rigger init` with no starter named writes one starter config, and each starter it offers writes its own. |  | 2026-12-10 | R-INIT-22 |
 | R-INIT-2 | After `rigger init` with no starter named, the repository holds the core. The core is `rigger.config.mjs`, `.claude/settings.json`, `.claude/hooks/refuse-reserved-git-commands.mjs`, `.githooks/pre-push`, `.codex/config.toml`, and the agent file of each role its starter config declares. |  | 2026-12-10 | R-INIT-23 |
 | R-INIT-9 | `rigger init --starter engineering` writes each file `R-INIT-2` and `R-INIT-3` name, with its own starter config as the one they name. It also writes each skill Rigger ships. |  | 2026-12-10 | R-INIT-24 |
@@ -403,3 +404,33 @@ In a run that creates the App, no rule already present names that App's id. So e
 | `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` naming two different Apps, written by a run given an App id or by hand | — | — | out: no run can read a secret's value, so none can tell the pair apart |
 | a setting changing while the run waits for the owner's confirmation | — | — | out: one owner runs it by hand, as for two runs at once |
 | a public App, or one shared across repositories | — | — | out: the App is the gate of one repository (`R-GATE-41`) |
+
+### R-SCHED-122 — A unit's program in no installed Rigger package
+
+The rows below are an ordered list. A program meets the first row whose condition it satisfies, and takes that row's outcome; no later row is read. The last row meets every program the rows above it leave, so every program meets exactly one row.
+
+Each row has `rigger.service` loaded. `R-SCHED-84`, `R-SCHED-85` and `R-SCHED-93` govern the line where the unit is not loaded or no systemd user manager runs. They also govern it where the unit's load state is not known, or the platform is not Linux, and `R-SCHED-122` names no fault there.
+
+"Holds" means `R-SCHED-122`'s fault holds, and the line fails. "Does not hold" means `R-SCHED-122` names no fault, and the line takes the outcome the other rows give it. The program is the loaded unit's program, and its path is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change which row it meets.
+
+"The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. Whether the candidate is an installed Rigger package is as `R-SCHED-105` defines it.
+
+An example under a row is a program that satisfies no condition above that row. A like program that satisfies an earlier condition meets that earlier row.
+
+| Order | Condition | Outcome | Examples |
+|---|---|---|---|
+| 1 | the unit's program cannot be read | in: does not hold; `R-SCHED-81` or `R-SCHED-83` governs the line | — |
+| 2 | its real path cannot be resolved | in: does not hold; the line fails as `R-SCHED-99` gives | — |
+| 3 | there is a candidate, and its `package.json` cannot be read or parsed | in: does not hold; the line fails as `R-SCHED-109` gives | the same where the candidate's path has an `_npx` segment |
+| 4 | there is a candidate, and its `package.json` parses to `null` | in: does not hold; the line fails as `R-SCHED-110` gives | the same where the candidate's path has an `_npx` segment |
+| 5 | there is a candidate, and a segment of its path is `_npx` | in: holds | npm's one-off run cache; a checkout whose nearest candidate's path has an `_npx` segment, its `package.json` naming `"@williacj/rigger"`; a valid outer package behind an `_npx` candidate whose `package.json` parses to a value other than `null` |
+| 6 | there is a candidate, and its `package.json` parses to anything but an object whose `name` is exactly the string `"@williacj/rigger"` | in: holds | an array, a string, a number or a boolean; an object with no `name`, or a `name` that is not a string; a `name` differing only in case |
+| 7 | there is a candidate | in: does not hold | a project's `<project>/node_modules/@williacj/rigger`; a global install's `<prefix>/lib/node_modules/@williacj/rigger`; pnpm's `node_modules/.pnpm/<entry>/node_modules/@williacj/rigger`; `<prefix>/bin/rigger` linking into one of those. Also a git checkout cloned to `<dir>/node_modules/@williacj/rigger`, that candidate's path having no `_npx` segment; a one-off run cache other than npm's, such as `pnpm dlx`, `yarn dlx` or `bunx`, as below |
+| 8 | every program the rows above leave: its real path resolves and there is no candidate | in: holds | a git checkout; a link `npm link` or `npm install <folder>` left, resolving into a checkout; a launcher or interpreter, such as `/usr/bin/env` in `ExecStart=/usr/bin/env rigger run`, or `node`; any other program, such as `/usr/bin/sleep` |
+
+The target changes no row's outcome. Beside the order, the line's faults combine as these two rules give:
+
+- Where row 5, 6 or 8 holds and the program lies inside the target, the line fails and names `R-SCHED-97`'s fault and `R-SCHED-122`'s fault, each once.
+- Where row 5, 6 or 8 holds and the program does not lie inside the target, `R-SCHED-97` names no fault, wherever the target lies.
+
+Row 7 gives a one-off run cache other than npm's no fault, because the rows decide by the candidate's path and `package.json` alone. `_npx` is the only cache segment they name, and whether other caches should fail the line is out of scope here.
