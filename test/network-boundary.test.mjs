@@ -2070,6 +2070,11 @@ function temporalReport(read, files) {
         if (!admitted) violations.push(`${file}:${node.loc.start.line} N3 refuses import(${source.slice(node.source.start, node.source.end)}) in ${owner}`);
         continue;
       }
+      // The runtime's certificate authorities are read by the Temporal adapter alone, as N1 admits them in the closure.
+      if (typeof specifier === 'string' && specifier.replace(/^node:/, '') === 'tls') {
+        if (file !== TEMPORAL_SDK.adapter) violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
+        continue;
+      }
       if (typeof specifier !== 'string' || !specifier.startsWith('@temporalio/')) continue;
       if (!temporalImport(file, node, specifier, source)) violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
     }
@@ -2109,7 +2114,7 @@ test('the Temporal SDK\'s client and NativeConnection are refused in any product
   // The real inventory: every packaged production module, whether an entry point reaches it or not.
   const inventory = packagedModules();
   for (const file of [TEMPORAL_ADAPTER, ...ENTRY_POINTS]) assert.ok(inventory.includes(file), `the package inventory holds ${file}`);
-  assert.deepEqual(temporalReport((file) => readFileSync(join(PACKAGE_ROOT, file), 'utf8'), inventory), [], 'no packaged module but the adapter names the Temporal SDK');
+  assert.deepEqual(temporalReport((file) => readFileSync(join(PACKAGE_ROOT, file), 'utf8'), inventory), [], 'no packaged module but the adapter names the Temporal SDK or the runtime\'s certificate authorities');
   // A packaged module nothing imports is in the inventory, and refused there, naming it.
   const copy = temporaryDirectory('rigger-temporal-inventory-');
   for (const file of ['package.json', TEMPORAL_ADAPTER, 'src/cli/rigger.mjs']) {
@@ -2119,7 +2124,8 @@ test('the Temporal SDK\'s client and NativeConnection are refused in any product
   const unreached = 'src/substrate/unreached.mjs';
   // A fixed specifier is refused in either spelling, a string or a template with no substitution.
   // A dynamic import whose specifier is not fixed in the source is refused too, since it could name the SDK at run time.
-  for (const text of ["import { Connection } from '@temporalio/client';", "import { NativeConnection } from '@temporalio/worker';", "import('@temporalio/client');", 'import(`@temporalio/client`);', "const sdk = ['@temporalio', 'client'].join('/'); import(sdk);"]) {
+  // The runtime's certificate authorities are the adapter's alone, in either spelling of the builtin.
+  for (const text of ["import { Connection } from '@temporalio/client';", "import { NativeConnection } from '@temporalio/worker';", "import('@temporalio/client');", 'import(`@temporalio/client`);', "const sdk = ['@temporalio', 'client'].join('/'); import(sdk);", "export { rootCertificates } from 'node:tls';", "import { rootCertificates } from 'tls';", "import('node:tls');"]) {
     writeFileSync(join(copy, unreached), `${text}\n`);
     const files = packagedModules(copy);
     assert.ok(files.includes(unreached), `the inventory misses ${unreached}: ${files.join(', ')}`);
