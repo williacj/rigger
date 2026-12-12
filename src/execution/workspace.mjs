@@ -648,14 +648,15 @@ export function sweepJudgeDirectory(found, named, { checkouts = new Set(), doubt
 }
 
 /**
- * Git's answer that a directory is no git repository, as L0's workspace adapter words the whole
- * failure of the top-level read where git exits with it: that none is there or above it. A copy of
- * git's answer (`D16` rule 2), measured with git 2.54.0 on 2026-12-11 and tied to git by
- * `test/judge-leftovers.test.mjs`, whose real git gives it. Only that whole failure, equal to this,
- * is the answer; every other is doubt, among them "invalid gitfile format", "not a git repository:
- * <path>" for a gitfile naming no repository, and any diagnostic that merely ends with this answer.
+ * Git's answer that a directory is no git repository: that none is there or above it, exit 128 and
+ * this whole diagnostic on its standard error, as L0's workspace adapter carries a failed call. A
+ * copy of git's answer (`D16` rule 2), measured with git 2.54.0 on 2026-12-11 and tied to git by
+ * `test/judge-leftovers.test.mjs`, whose real git gives it. Only that exit with exactly this
+ * diagnostic is the answer; every other is doubt, among them "invalid gitfile format", "not a git
+ * repository: <path>" for a gitfile naming no repository, a diagnostic that merely ends with this
+ * one, and this one followed by more output.
  */
-const NOT_A_REPOSITORY = '`git rev-parse --path-format=absolute --show-toplevel` exited 128: fatal: not a git repository (or any of the parent directories): .git';
+const NOT_A_REPOSITORY = 'fatal: not a git repository (or any of the parent directories): .git\n';
 
 /**
  * Removes the leftovers of judge `named.role`'s dispatch from the directory `listing` listed, once
@@ -719,8 +720,9 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
         doubts.set(at, 'its .git cannot be read, so L1 cannot tell whether it is a git checkout, and keeps it');
         continue;
       }
-      // The directory asked about, and each added file it holds, must be the listed one at the read.
-      const members = found.added.filter((relativePath) => holding(relativePath) === directory);
+      // The directory asked about, added or already there, and each added file it holds, must be the
+      // listed one at the read.
+      const members = [...new Set([...(directory === '' ? [] : [directory]), ...found.added.filter((relativePath) => holding(relativePath) === directory)])];
       const shifted = () => {
         const altered = members.filter((relativePath) => !unchanged(relativePath));
         for (const relativePath of altered) doubts.set(join(path, relativePath), changed);
@@ -731,7 +733,7 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
       try {
         top = await worktrees({ repository: at, emitter }).topLevel();
       } catch (error) {
-        if (error.message === NOT_A_REPOSITORY) answered.add(directory);
+        if (error.exit === 128 && error.stderr === NOT_A_REPOSITORY) answered.add(directory);
         else doubts.set(at, `git gave no answer that it is not a git repository, so L1 keeps it: ${error.message}`);
       }
       if (top !== undefined) {

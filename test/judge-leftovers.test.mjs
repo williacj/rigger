@@ -796,6 +796,17 @@ test('rigger once names a repository git errors on with its card and role, in it
   assert.equal(existsSync(join(here.judge, 'plain.txt')), false);
 });
 
+// Host reason: wiring; the real `rigger once` reads, through L0's real adapter, what a stand-in git prints after its plain answer.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a directory, and names it, where git's plain answer there is followed by more output, while it removes the plain file beside it
+// proves R-WORK-67
+test('rigger once names a directory where git prints more after its plain answer with its card and role, in its output and in the event record, keeps what it holds, and removes the plain file beside it', (t) => {
+  const { here } = namedByOnce(t, 'mkdir ../twolines && echo note > ../twolines/note.txt && echo plain > ../plain.txt', 'twolines', {
+    git: () => 'case "$(pwd -P) $*" in */twolines\\ *--show-toplevel*) printf \'fatal: not a git repository (or any of the parent directories): .git\\nwarning: additional fixture diagnostic\\n\' >&2; exit 128 ;; esac',
+  });
+  assert.equal(readFileSync(join(here.judge, 'twolines', 'note.txt'), 'utf8'), 'note\n');
+  assert.equal(existsSync(join(here.judge, 'plain.txt')), false);
+});
+
 // Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge in a judge's directory L1 made through git, and prints what L1 left.
 // Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 keeps a leftover whose device or inode changes while git is asked, and names it, while it removes the plain file beside it
 // proves R-WORK-67

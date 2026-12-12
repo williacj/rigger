@@ -283,8 +283,15 @@ const gitStandIn = (answers = {}) => ({ repository }) => ({
   topLevel: async () => (answers.topLevel ?? onDisk)(repository),
 });
 
-/** A rejection of `topLevel()` at `path`, as L0's adapter words a git that exited with `how`. */
-const topLevelFailed = (how) => new Error(`\`git rev-parse --path-format=absolute --show-toplevel\` ${how}`);
+/**
+ * A rejection of `topLevel()` at `path`, as L0's adapter words a git that exited with `how`, with
+ * the `exit` and whole `stderr` it carries: `stderr` where given, and otherwise the line `how` names.
+ */
+const topLevelFailed = (how, stderr) => {
+  const [, exit, line] = /^exited (\d+): (.*)$/.exec(how) ?? [];
+  const error = new Error(`\`git rev-parse --path-format=absolute --show-toplevel\` ${how}`);
+  return exit === undefined ? error : Object.assign(error, { exit: Number(exit), stderr: stderr ?? `${line}\n` });
+};
 
 /** A rejection of `registered()`, as L0's adapter words a git that exited with `how`. */
 const listFailed = (how) => new Error(`\`git worktree list --porcelain -z\` ${how}`);
@@ -601,6 +608,73 @@ test('L1 keeps a file written while git is asked, in a directory already in the 
   assert.equal(readFileSync(join(path, 'kept', 'late.txt'), 'utf8'), 'written while git was asked\n');
   assert.equal(existsSync(join(path, 'plain.txt')), false);
   assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'kept', 'late.txt')), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 keeps a directory, and names it, where git\'s plain answer there is followed by more output, while it removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'notes.txt'), 'notes\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  // The adapter's message holds only the first line; git's whole diagnostic has a second.
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'evidence')) throw topLevelFailed(NOT_A_REPOSITORY, 'fatal: not a git repository (or any of the parent directories): .git\nwarning: additional fixture diagnostic\n');
+      return onDisk(at);
+    },
+  });
+
+  assert.ok(existsSync(join(path, 'evidence', 'notes.txt')), 'a diagnostic with more output authorized removal');
+  assert.equal(readFileSync(join(path, 'evidence', 'notes.txt'), 'utf8'), 'notes\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'evidence'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a file in a directory already in the judge\'s directory that was not the listed one at the read git was asked there, and names it', async (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'existing'));
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'existing', 'note.txt'), 'note\n');
+  mkdirSync(join(path, 'zz'));
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+  const identity = (at) => {
+    const held = lstatSync(at, { bigint: true });
+    return `${held.dev}:${held.ino}`;
+  };
+  const aside = join(dirname(path), 'existing-aside');
+  const identities = {};
+
+  // Git is asked in existing while it is a replacement holding the same note.txt; the original
+  // comes back while git is asked about zz, after it, so the last listing sees it as listed.
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'existing')) {
+        identities.listed = identity(at);
+        identities.note = identity(join(at, 'note.txt'));
+        renameSync(at, aside);
+        mkdirSync(at);
+        renameSync(join(aside, 'note.txt'), join(at, 'note.txt'));
+        identities.atRead = identity(at);
+        identities.noteAtRead = identity(join(at, 'note.txt'));
+      }
+      if (at === join(path, 'zz')) {
+        renameSync(join(path, 'existing', 'note.txt'), join(aside, 'note.txt'));
+        rmdirSync(join(path, 'existing'));
+        renameSync(aside, join(path, 'existing'));
+        identities.restored = identity(join(path, 'existing'));
+      }
+      return onDisk(at);
+    },
+  });
+
+  assert.ok(identities.atRead !== identities.listed && identities.noteAtRead === identities.note && identities.restored === identities.listed, JSON.stringify(identities));
+  assert.ok(existsSync(join(path, 'existing', 'note.txt')), 'git was asked in a different directory and the file was removed');
+  assert.equal(readFileSync(join(path, 'existing', 'note.txt'), 'utf8'), 'note\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'existing')), JSON.stringify(left));
 });
 
 // proves R-WORK-67

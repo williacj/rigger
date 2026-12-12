@@ -510,7 +510,7 @@ function realOrLeft(path) {
 function failed(git, { args, exit, timedOut, stderr }, timeout) {
   const command = `\`${[git, ...args].join(' ')}\``;
   if (timedOut) return new Error(`${command} ran past its timeout of ${timeout} ms, and L0 ended it`);
-  return new Error(`${command} exited ${exit}: ${firstLine(stderr)}`);
+  return Object.assign(new Error(`${command} exited ${exit}: ${firstLine(stderr)}`), { exit, stderr });
 }
 
 /** The first line of `text` holding anything but blanks. */
