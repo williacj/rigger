@@ -214,7 +214,11 @@ function assertKillsFirst(world, pids) {
 function assertOneMakerOfItsOwn(world, verb, ran) {
   const { restarted } = restartRecord(world);
   const own = restarted.filter((event) => event.dispatch !== undefined && event.event !== 'recorded.killed');
-  assert.deepEqual(own.map(({ layer, event }) => `${layer} ${event}`), ['L3 dispatch', 'L0 call.end', 'L1 workspace.made', 'L1 dispatch.start', 'L1 dispatch.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L2 review.escalate', 'L0 call.end'], JSON.stringify(own));
+  assert.deepEqual(own.map(({ layer, event }) => `${layer} ${event}`), ['L0 call.end', 'L3 dispatch', 'L0 call.end', 'L1 workspace.made', 'L1 dispatch.start', 'L1 dispatch.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L2 review.escalate', 'L0 call.end'], JSON.stringify(own));
+  // The first event is L2's composition read of the card's issue timeline, made under the maker's
+  // dispatch id before L3 dispatches it (#1656; ARCHITECTURE.md, "An answered escalation").
+  const [composition, dispatched] = own;
+  assert.deepEqual({ system: composition.system, side: composition.side, dispatch: composition.dispatch }, { system: 'forge', side: 'read', dispatch: dispatched.dispatch }, JSON.stringify(own));
   // The escalation's comment write, the last event, is L0's outside any dispatch; every other event keeps the maker's one identity.
   const written = own.at(-1);
   assert.deepEqual({ layer: written.layer, event: written.event, system: written.system, side: written.side, dispatch: written.dispatch }, { layer: 'L0', event: 'call.end', system: 'forge', side: 'repository-write', dispatch: null }, JSON.stringify(own));
