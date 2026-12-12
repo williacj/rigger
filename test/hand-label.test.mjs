@@ -167,10 +167,10 @@ async function setAsideThenLabelled(world) {
   world.start(optionalRun);
   await optionalUntil(() => world.settled() || world.events().some((event) => event.layer === 'L3' && event.event === 'slot.release' && event.card === 10));
   assert.equal(claims(), 1, 'the run claimed the card once');
-  await nextPull(world, reads);
+  await nextPull(world, reads, () => claims() > 1);
   assert.equal(claims(), 1, 'a later pull skipped the card, which carries no hand label: the run set it aside');
   labelled(world, withHand('type:change'));
-  await nextPull(world, reads);
+  await nextPull(world, reads, () => claims() > 1);
   // The run reports the escalation write the forge refused, which set the card aside.
   await world.stop();
   assert.equal(claims(), 1, 'and never claimed it once it carried a hand label');
@@ -192,11 +192,14 @@ function completedReads(world) {
   return { count: () => count };
 }
 
-/** Advances `world`'s clock to its next poll, and waits until that pull's board read is answered and the run waits on its clock again. */
-async function nextPull(world, reads) {
+/**
+ * Advances `world`'s clock to its next poll, and waits until that pull's board read is answered and
+ * the run waits on its clock again, or until `ended()`, where given, says the pull went otherwise.
+ */
+async function nextPull(world, reads, ended = () => false) {
   const before = reads.count();
   await world.clock.advance(world.clock.now() + 1000);
-  await optionalUntil(() => world.settled() || (reads.count() > before && world.clock.pending() > 0));
+  await optionalUntil(() => world.settled() || ended() || (reads.count() > before && world.clock.pending() > 0));
 }
 
 /** Seeds `world`'s card's line of work, with one pull request from it, #101, merged. */
