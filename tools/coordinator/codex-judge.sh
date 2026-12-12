@@ -34,7 +34,31 @@ git -C "$work" fetch -q origin "pull/$pr/head"
 git -C "$work" checkout -q --detach "$sha"
 git -C "$work" remote set-url --push origin "judge-never-pushes"
 git -C "$work" config core.hooksPath .githooks
-accrev=$(gh issue view "$card" -R williacj/rigger --json body -q .body | shasum -a 256 | cut -c1-12)
+# The acceptance label is L2's acceptanceDigest at the commit the gate workflow on origin/main
+# pins as RIGGER_COMMIT, the one the gate computes a marker's digest with (#1570).
+fail() { printf 'codex-judge.sh: %s\n' "$1" >&2; exit 1; }
+gate=$(git -C "$work" show origin/main:.github/workflows/rigger-gate.yml) ||
+  fail "cannot read .github/workflows/rigger-gate.yml on origin/main"
+pin=$(printf '%s\n' "$gate" | sed -n 's/^ *RIGGER_COMMIT: *\([0-9a-f]\{40\}\) *$/\1/p' | sed -n 1p)
+[ -n "$pin" ] || fail "cannot read RIGGER_COMMIT in .github/workflows/rigger-gate.yml on origin/main"
+git -C "$work" cat-file -e "$pin^{commit}" 2>/dev/null || fail "cannot read the pinned commit $pin in the clone"
+pinned="$tmp/rigger-$pin"; mkdir -p "$pinned"
+git -C "$work" archive -o "$pinned.tar" "$pin" src && tar -xf "$pinned.tar" -C "$pinned" ||
+  fail "cannot read src/ at the pinned commit $pin"
+gh issue view "$card" -R williacj/rigger --json body -q .body > "$tmp/card-$card-body" ||
+  fail "cannot read card #$card's body"
+accrev=$(node --input-type=module -e '
+const [marker, body, card] = process.argv.slice(1);
+const { readFileSync } = await import("node:fs");
+const { pathToFileURL } = await import("node:url");
+const { acceptanceDigest } = await import(pathToFileURL(marker).href);
+const digest = acceptanceDigest(readFileSync(body, "utf8"));
+if (digest === acceptanceDigest("")) {
+  process.stderr.write(`codex-judge.sh: card #${card} holds no acceptance items\n`);
+  process.exit(1);
+}
+process.stdout.write(digest);
+' "$pinned/src/workflow/marker.mjs" "$tmp/card-$card-body" "$card")
 sed -e "s|@PR@|$pr|g" -e "s|@CARD@|$card|g" -e "s|@ROUND@|$round|g" -e "s|@SHA@|$sha|g" \
     -e "s|@ACCREV@|$accrev|g" -e "s|@BASE@|$base|g" -e "s|@TMP@|$tmp|g" \
     -e "s|@BRIEF@|$brief|g" -e "s|@ROLE@|$role|g" -e "s|@SLOT@|$tools/suite-slot.sh|g" \
