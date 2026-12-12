@@ -362,6 +362,12 @@ test('a git call its timeout ends rejects, naming the git command and the timeou
     workspaces({ repository, emitter: recorder(), git: hanging, timeout: OUTLIVED }).isWorktree(repository),
     (error) => error.message.includes(`${hanging} rev-parse`) && error.message.includes(`${OUTLIVED} ms`),
   );
+
+  // The failure its timeout ends carries git's exit and its whole standard error, as one that exits does.
+  const speaking = fixture(scratch(t), 'git', ['printf \'fixture first line\\nfixture second line\\n\' >&2', '/usr/bin/mkfifo "$here/git-hold"', 'read answer < "$here/git-hold"'].join('\n'));
+  const ended = await workspaces({ repository, emitter: recorder(), git: speaking, timeout: OUTLIVED }).topLevel().then(() => undefined, (error) => error);
+  assert.equal(ended?.message, `\`${speaking} rev-parse --path-format=absolute --show-toplevel\` ran past its timeout of ${OUTLIVED} ms, and L0 ended it`);
+  assert.deepEqual({ exit: typeof ended.exit, stderr: ended.stderr }, { exit: 'number', stderr: 'fixture first line\nfixture second line\n' }, 'failed() timeout fields');
 });
 
 test('a git call that exits non-zero rejects, naming the git command, its exit code and the first line of its standard error', async (t) => {

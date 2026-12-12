@@ -509,7 +509,7 @@ function realOrLeft(path) {
 /** The failure for a git call that exited non-zero or that its timeout ended. */
 function failed(git, { args, exit, timedOut, stderr }, timeout) {
   const command = `\`${[git, ...args].join(' ')}\``;
-  if (timedOut) return new Error(`${command} ran past its timeout of ${timeout} ms, and L0 ended it`);
+  if (timedOut) return Object.assign(new Error(`${command} ran past its timeout of ${timeout} ms, and L0 ended it`), { exit, stderr });
   return Object.assign(new Error(`${command} exited ${exit}: ${firstLine(stderr)}`), { exit, stderr });
 }
 
