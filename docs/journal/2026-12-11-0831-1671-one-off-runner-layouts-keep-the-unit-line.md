@@ -23,18 +23,18 @@ The head carries that ruling, and none of the earlier rounds' rows. Round 3 on P
 
 ## What the report measured, against the table at the merge base
 
-The report runs three cells on W, which stands for Linux on that card; its "Hosts and versions" says which WSL2
-distribution each cell ran on. PW rests on entry 0012, YW on entry 0042 and BW on entry 0017. YW's runs 0013 and 0015 are exploratory, and nothing below rests on them.
+The report's cells are PW, YW and BW. Its "Hosts and versions" table gives the entry each rests on and where it ran.
+Nothing below rests on the runs its "The answer" marks exploratory.
 
 | Cell | The report's cell | Order of `### R-SCHED-122` the measured real path meets | Matches row 7's Examples at the base? |
 |---|---|---|---|
-| PW, `pnpm dlx` 12.28.0 | "PW, `pnpm dlx`, entry 0012", row (c): a regular file whose candidate's `package.json` names `"@williacj/rigger"`, with no `_npx` segment | 7, does not hold | yes: row 7's Examples name `pnpm dlx` |
-| YW, `yarn dlx` 4.19.0 | "YW, `yarn dlx`, entry 0042", row (c): a file inside a zip archive. `readlink -e` could not resolve it while Rigger ran | 2, outside Yarn's process: its real path cannot be resolved, so the line fails as `R-SCHED-99` gives | no: row 7's Examples name `yarn dlx`, which meets row 2 |
-| BW, `bunx` 1.4.5 | "BW, `bunx`, entry 0017", rows (b) and (c): a link resolving into a candidate whose `package.json` names `"@williacj/rigger"`, with no `_npx` segment | 7, does not hold | yes: row 7's Examples name `bunx` |
+| PW, `pnpm dlx` 12.28.0 | "PW, `pnpm dlx`, entry 0012", row (c) | 7, does not hold | yes: row 7's Examples name `pnpm dlx` |
+| YW, `yarn dlx` 4.19.0 | "YW, `yarn dlx`, entry 0042", row (c) | 2, outside Yarn's process: its real path cannot be resolved, so the line fails as `R-SCHED-99` gives | no: row 7's Examples name `yarn dlx`, which meets row 2 |
+| BW, `bunx` 1.4.5 | "BW, `bunx`, entry 0017", rows (b) and (c) | 7, does not hold | yes: row 7's Examples name `bunx` |
 
-Inside Yarn's process, the real-path read was measured: Yarn's file-system patch returned YW's path unchanged
-(entry 0042). The later read of the candidate's `package.json` through the zip is unmeasured (the report, "What #1671 must not assume"). The head names no
-outcome for that case in any Example. It meets whichever row the table's conditions give.
+The report's "What #1671 must not assume" separates YW's path read inside Yarn's process from the `package.json`
+read that would follow it, which that section leaves unmeasured. The head names no outcome for that case in any
+Example. It meets whichever row the table's conditions give.
 
 Every row the report records, checked against the first matching row of the table at the base and at the head,
 which give the same order:
@@ -54,11 +54,10 @@ which give the same order:
 protect. Two judge rounds showed it, and the owner ruled on that ground
 ([1671#issuecomment-7631064224](https://github.com/williacj/rigger/issues/1671#issuecomment-7631064224)).
 
-The eviction evidence the earlier rounds leaned on is the report's "Evictions the documentation names", entries
-0028 for `pnpm dlx` and 0029 for `bunx`. It shows each runner's own maintenance can remove the program, and for
-`pnpm dlx` only once its entry has expired. It does not show a unit broken by an eviction, so it cannot outweigh
-the ruling's ground. For `yarn dlx`, row 2 already fails the line for its path read outside the run's process, and
-the report holds what run 0042 left after exit ("Whether row (c)'s real path survives").
+The eviction evidence the earlier rounds leaned on is in the report's "Evictions the documentation names", entries
+0028 for `pnpm dlx` and 0029 for `bunx`. None of it is a unit broken by an eviction, so it cannot outweigh the
+ruling's ground. For `yarn dlx`, row 2 already fails the line for its path read outside the run's process. The
+report's "Whether row (c)'s real path survives" holds what run 0042 left.
 
 **What would reverse it.** An observed unit broken by a cache eviction, as the owner's ruling names.
 
@@ -73,8 +72,8 @@ names an `R-SCHED` id above 131.
 - **Row 2's Examples** name the `yarn dlx` `rigger`, its path read outside the run's process, as the report
   measured it. The register restates none of the report's archive or cleanup facts.
 - **Row 7's Examples** replace "a one-off run cache other than npm's" with the `pnpm dlx` and `bunx` layouts the
-  report measured. They name no `yarn dlx` case: its in-process real-path read was measured, and the `package.json` read after it
-  was not.
+  report measured. They name no `yarn dlx` case, because the report's "What #1671 must not assume" leaves the
+  `package.json` read after its in-process path read unmeasured.
 - **Row 8's Examples** add the runners' own commands and the shims the report measured, Yarn's read during the run.
 - **The closing paragraph** keeps the base's candidate clause, now qualifying row 7 alone. It says each measured
   layout meets the table's first matching row, summarizes no outcome per layout, and puts out of scope only whether

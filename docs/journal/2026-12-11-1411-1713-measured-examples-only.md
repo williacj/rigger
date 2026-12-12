@@ -15,9 +15,9 @@ pull request merges (`docs/spec/requirements.md`, preamble).
 
 | Finding | Fix at the head |
 |---|---|
-| Row 7 named a `yarn dlx` `rigger` "where its path through the zip archive resolves". The report measured that resolution inside Yarn's process, and left the `package.json` read after it unmeasured, so such a program could meet row 3 instead | Row 7 names no `yarn dlx` case. Row 2 names YW 0042's path read outside the run's process, which the report measured. The unmeasured case meets whatever row the conditions give |
+| Row 7 named a `yarn dlx` `rigger` "where its path through the zip archive resolves". The report's "What #1671 must not assume" leaves the `package.json` read after that resolution unmeasured, so such a program could meet row 3 instead | Row 7 names no `yarn dlx` case. Row 2 names YW 0042's path read outside the run's process, which the report measured. The unmeasured case meets whatever row the conditions give |
 | Row 2 restated the report's archive kind and its cleanup after exit | Row 2 refers to the layout the report measured, and states neither fact |
-| The journal called the pnpm entry that survived a rerun "unexpired". Entry 0028 forced the age to 0, so that entry had expired; it survived the rerun and the prune removed it | The journal states the forced setting and both observed file states |
+| The main journal's account of the pnpm eviction disagreed with the report's entry 0028 | At the head, the main journal cites the report's "Evictions the documentation names", entries 0028 and 0029, and restates none of their observations |
 | The journal's header named `### R-SCHED-122` as deciding the layouts | The header names `### R-SCHED-141`, which replaces it |
 
 ## The lesson
