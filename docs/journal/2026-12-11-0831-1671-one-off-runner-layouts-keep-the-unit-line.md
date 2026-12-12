@@ -73,7 +73,7 @@ names an `R-SCHED` id above 131.
 - **Row 7's Examples** replace "a one-off run cache other than npm's" with the `pnpm dlx` and `bunx` layouts of
   cells PW and BW. They name no `yarn dlx` case, because the report's "What #1671 must not assume" holds one this
   card cannot settle.
-- **Row 8's Examples** add the runners' own commands and the shims of cells PW and YW, each referring to the report.
+- **Row 8's Examples** add the runners' own commands and row (b) of cells PW and YW in the report's "The path tables".
 - **The closing paragraph** keeps the base's candidate clause, now qualifying row 7 alone. It says each layout of
   cells PW, YW and BW meets the table's first matching row, and summarizes no outcome per layout. It puts out of
   scope only whether a one-off runner's cache outside the report needs an outcome other than the one the rows give it.
