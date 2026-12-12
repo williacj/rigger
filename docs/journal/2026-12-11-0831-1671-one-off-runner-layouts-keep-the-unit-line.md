@@ -1,8 +1,8 @@
-ABOUTME: Records how card 1713, which superseded 1671, was decided from spike #1700's measurements: the measured
-`pnpm dlx`, `yarn dlx` and `bunx` layouts keep their outcome on `rigger doctor`'s systemd unit line, and
+ABOUTME: Records how card 1713, which superseded 1671, was decided from spike #1700's report: the
+`pnpm dlx`, `yarn dlx` and `bunx` layouts of its cells PW, YW and BW keep their outcome on `rigger doctor`'s systemd unit line, and
 `### R-SCHED-141`, replacing `### R-SCHED-122`, names them as decided.
 
-# The unit's line, and the measured `pnpm dlx`, `yarn dlx` and `bunx` layouts
+# The unit's line, and the layouts of cells PW, YW and BW
 
 Card #1713 asks, from spike #1700's measurements alone, whether `rigger doctor`'s line for `rigger.service` fails
 where the unit's program lies in a layout `pnpm dlx`, `yarn dlx` or `bunx` leaves. The measurement is
@@ -14,40 +14,40 @@ pull request merges (`docs/spec/requirements.md`, preamble).
 
 ## How it got here
 
-Rounds 1 and 2 on PR #1709 proposed that the measured layouts fail the line. Round 1's draft excluded them by bare
+Rounds 1 and 2 on PR #1709 proposed that the report's layouts fail the line. Round 1's draft excluded them by bare
 path segments, and round 2's by whole cache paths rooted at the unit's user's home directory. Judges in both rounds
 found ordinary installs that items 10 to 13 protect moved to a failing row. They also found that rooting at the
-home directory reads an input item 15 does not allow. The owner then ruled on #1671 that the measured layouts do not
+home directory reads an input item 15 does not allow. The owner then ruled on #1671 that those layouts do not
 fail the line, and #1713 carries that ruling ([1671#issuecomment-7631064224](https://github.com/williacj/rigger/issues/1671#issuecomment-7631064224)).
 The head carries that ruling, and none of the earlier rounds' rows. Round 3 on PR #1709 accepted the outcome and found the wording below too wide; the fixes are in `docs/journal/2026-12-11-1411-1713-measured-examples-only.md`.
 
-## What the report measured, against the table at the merge base
+## The report's cells, against the table at the merge base
 
-The report's cells are PW, YW and BW. Its "Hosts and versions" table gives the entry each rests on and where it ran.
+The report's cells are PW, YW and BW. Its "Hosts and versions" table gives the entry each rests on.
 Nothing below rests on the runs its "The answer" marks exploratory.
 
-| Cell | The report's cell | Order of `### R-SCHED-122` the measured real path meets | Matches row 7's Examples at the base? |
+| Cell | The report's cell | Order of `### R-SCHED-122` row (c) meets | Matches row 7's Examples at the base? |
 |---|---|---|---|
-| PW, `pnpm dlx` 12.28.0 | "PW, `pnpm dlx`, entry 0012", row (c) | 7, does not hold | yes: row 7's Examples name `pnpm dlx` |
-| YW, `yarn dlx` 4.19.0 | "YW, `yarn dlx`, entry 0042", row (c) | 2, outside Yarn's process: its real path cannot be resolved, so the line fails as `R-SCHED-99` gives | no: row 7's Examples name `yarn dlx`, which meets row 2 |
-| BW, `bunx` 1.4.5 | "BW, `bunx`, entry 0017", rows (b) and (c) | 7, does not hold | yes: row 7's Examples name `bunx` |
+| PW, `pnpm dlx` | "PW, `pnpm dlx`, entry 0012", row (c) | 7, does not hold | yes: row 7's Examples name `pnpm dlx` |
+| YW, `yarn dlx` | "YW, `yarn dlx`, entry 0042", row (c) | 2, as the report's "The path tables" gives it, so the line fails as `R-SCHED-99` gives | no: row 7's Examples name `yarn dlx`, which meets row 2 |
+| BW, `bunx` | "BW, `bunx`, entry 0017", rows (b) and (c) | 7, does not hold | yes: row 7's Examples name `bunx` |
 
-The report's "What #1671 must not assume" separates YW's path read inside Yarn's process from the `package.json`
-read that would follow it, which that section leaves unmeasured. The head names no outcome for that case in any
-Example. It meets whichever row the table's conditions give.
+The report's "What #1671 must not assume" holds a YW case this card cannot settle from the report. The head names
+no outcome for that case in any Example. It meets whichever row the table's conditions give.
 
 Every row the report records, checked against the first matching row of the table at the base and at the head,
-which give the same order:
+which give the same order. The report's "The path tables" owns each row's path and what was read of it; this table
+gives only the order each meets:
 
 | Cell | Row (a), the runner's command | Row (b) | Row (c) |
 |---|---|---|---|
-| PW | 8: its real path has no candidate | 8: the shim's real path has no candidate | 7 |
-| YW | 8: its real path has no candidate | 8 where its path resolves, with no candidate; 2 where it does not. The report holds when each held | 2, read outside Yarn's process |
-| BW | 8: its real path has no candidate | 7: the link resolves into the candidate row (c) records | 7 |
+| PW | 8 | 8 | 7 |
+| YW | 8 | 8 or 2, as the report's "The path tables" gives each | 2 |
+| BW | 8 | 7 | 7 |
 
 ## What it recommends
 
-**No measured layout fails the line beyond what the base table gives it.** `pnpm dlx` and `bunx` stay at row 7,
+**No layout of cells PW, YW or BW fails the line beyond what the base table gives it.** `pnpm dlx` and `bunx` stay at row 7,
 "does not hold". `yarn dlx` stays at row 2, where the line already fails as `R-SCHED-99` gives.
 
 **Why.** No path test within this card's inputs separates those caches from the ordinary installs items 10 to 13
@@ -56,28 +56,27 @@ protect. Two judge rounds showed it, and the owner ruled on that ground
 
 The eviction evidence the earlier rounds leaned on is in the report's "Evictions the documentation names", entries
 0028 for `pnpm dlx` and 0029 for `bunx`. None of it is a unit broken by an eviction, so it cannot outweigh the
-ruling's ground. For `yarn dlx`, row 2 already fails the line for its path read outside the run's process. The
-report's "Whether row (c)'s real path survives" holds what run 0042 left.
+ruling's ground. For `yarn dlx`, row 2 already fails the line, as the first table
+gives. The report's "Whether row (c)'s real path survives" holds what run 0042 left.
 
 **What would reverse it.** An observed unit broken by a cache eviction, as the owner's ruling names.
 
 ## What changed in the register
 
 Only `### R-SCHED-122`'s Examples and its closing paragraph change. At the base, its closing paragraph put "whether
-other caches should fail the line" out of scope. The head decides the measured layouts, which moves them into scope.
+other caches should fail the line" out of scope. The head decides the layouts of cells PW, YW and BW, which moves them into scope.
 Under the preamble that edit withdraws `R-SCHED-122` and allocates a new id. `R-SCHED-141` is the first free id:
 `docs/proposals/temporal-rows.md` pins `R-SCHED-132` to `R-SCHED-140` for #1605's rows, and no open pull request
 names an `R-SCHED` id above 131.
 
-- **Row 2's Examples** name the `yarn dlx` `rigger`, its path read outside the run's process, as the report
-  measured it. The register restates none of the report's archive or cleanup facts.
-- **Row 7's Examples** replace "a one-off run cache other than npm's" with the `pnpm dlx` and `bunx` layouts the
-  report measured. They name no `yarn dlx` case, because the report's "What #1671 must not assume" leaves the
-  `package.json` read after its in-process path read unmeasured.
-- **Row 8's Examples** add the runners' own commands and the shims the report measured, Yarn's read during the run.
-- **The closing paragraph** keeps the base's candidate clause, now qualifying row 7 alone. It says each measured
-  layout meets the table's first matching row, and summarizes no outcome per layout. It puts out of scope only
-  whether a one-off runner's cache the report did not measure needs an outcome other than the one the rows give it.
+- **Row 2's Examples** gain cell YW's `yarn dlx` `rigger`, and refer to the report for its layout.
+- **Row 7's Examples** replace "a one-off run cache other than npm's" with the `pnpm dlx` and `bunx` layouts of
+  cells PW and BW. They name no `yarn dlx` case, because the report's "What #1671 must not assume" holds one this
+  card cannot settle.
+- **Row 8's Examples** add the runners' own commands and the shims of cells PW and YW, each referring to the report.
+- **The closing paragraph** keeps the base's candidate clause, now qualifying row 7 alone. It says each layout of
+  cells PW, YW and BW meets the table's first matching row, and summarizes no outcome per layout. It puts out of
+  scope only whether a one-off runner's cache outside the report needs an outcome other than the one the rows give it.
   Rows 5 and 8 still decide npm's `_npx` cache and a git checkout.
 
 No condition and no outcome of any row changes, so every program meets the same order at the head as at the base.
@@ -94,7 +93,7 @@ The test is whether the edit changes what must be true of Rigger, read across th
 | `R-SCHED-105` | kept | unchanged definition |
 | `R-SCHED-120` | kept | unchanged |
 | `R-SCHED-121` | kept | unchanged |
-| `R-SCHED-122` | withdrawn, replaced by `R-SCHED-141` | its table's closing paragraph moves the measured layouts from out of scope to decided |
+| `R-SCHED-122` | withdrawn, replaced by `R-SCHED-141` | its table's closing paragraph moves the layouts of cells PW, YW and BW from out of scope to decided |
 | `R-SCHED-123` to `R-SCHED-127` | kept | unchanged conditions, now under `R-SCHED-141` |
 | `R-SCHED-128` | kept | only its citation moves to `R-SCHED-141`. `R-SCHED-141` names a fault in exactly the cases `R-SCHED-122` did, so the line passes in the same cases |
 | `R-SCHED-129` | kept | as `R-SCHED-128`: the line neither passes nor fails in the same cases |

@@ -1,7 +1,7 @@
 ABOUTME: Records card 1713's round-3 fixes to `### R-SCHED-141`'s Examples, and the lesson: a binding Example names
-only what a measurement observed, and refers to the report for the rest.
+only what the report records, and refers to the report for the rest.
 
-# Examples name only what was measured
+# Examples name only what the report records
 
 #1713 superseded #1671 after PR #1709 reached the three-round cap. Round 3 accepted the outcome the owner ruled
 ([1671#issuecomment-7631064224](https://github.com/williacj/rigger/issues/1671#issuecomment-7631064224)), and
@@ -15,14 +15,14 @@ pull request merges (`docs/spec/requirements.md`, preamble).
 
 | Finding | Fix at the head |
 |---|---|
-| Row 7 named a `yarn dlx` `rigger` "where its path through the zip archive resolves". The report's "What #1671 must not assume" leaves the `package.json` read after that resolution unmeasured, so such a program could meet row 3 instead | Row 7 names no `yarn dlx` case. Row 2 names YW 0042's path read outside the run's process, which the report measured. The unmeasured case meets whatever row the conditions give |
-| Row 2 restated the report's archive kind and its cleanup after exit | Row 2 refers to the layout the report measured, and states neither fact |
+| Row 7 named a `yarn dlx` `rigger` by a condition the report's "What #1671 must not assume" holds open, so such a program could meet row 3 instead | Row 7 names no `yarn dlx` case. Row 2 names cell YW's `rigger` and refers to the report's "The path tables" for its layout. Any other `yarn dlx` case meets whatever row the conditions give |
+| Row 2 restated facts the report owns about cell YW | Row 2 refers to the report for its layout, and restates none of them |
 | The main journal's account of the pnpm eviction disagreed with the report's entry 0028 | At the head, the main journal cites the report's "Evictions the documentation names", entries 0028 and 0029, and restates none of their observations |
 | The journal's header named `### R-SCHED-122` as deciding the layouts | The header names `### R-SCHED-141`, which replaces it |
 
 ## The lesson
 
 An Examples cell binds as its row does, so it is a claim about Rigger, not a summary of the evidence. Each Example
-has to satisfy its row's condition on measured facts alone. Where a measurement stops short of a condition, as
-YW's measured real-path read did before the unmeasured `package.json` read, the Example stops there too, and the rows' conditions decide the rest. A fact the
-report owns, such as what a runner leaves after exit, is referred to and never restated.
+has to satisfy its row's condition on the report's facts alone. Where the report's "What #1671 must not assume"
+holds a condition open, the Example stops short of it, and the rows' conditions decide the rest. A fact the report
+owns is referred to and never restated.
