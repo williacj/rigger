@@ -76,8 +76,9 @@ names an `R-SCHED` id above 131.
   `package.json` read after its in-process path read unmeasured.
 - **Row 8's Examples** add the runners' own commands and the shims the report measured, Yarn's read during the run.
 - **The closing paragraph** keeps the base's candidate clause, now qualifying row 7 alone. It says each measured
-  layout meets the table's first matching row, summarizes no outcome per layout, and puts out of scope only whether
-  a layout the report did not measure should fail the line.
+  layout meets the table's first matching row, and summarizes no outcome per layout. It puts out of scope only
+  whether a one-off runner's cache the report did not measure needs an outcome other than the one the rows give it.
+  Rows 5 and 8 still decide npm's `_npx` cache and a git checkout.
 
 No condition and no outcome of any row changes, so every program meets the same order at the head as at the base.
 `R-SCHED-128` to `R-SCHED-131` gain `R-SAFE-5` in `from`, beside `D39`, since they cite a row resting on it. A
