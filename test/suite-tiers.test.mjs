@@ -182,6 +182,8 @@ expectedLists.host.push('test/loop-host.test.mjs');
 expectedLists.host.push('test/in-process-fixtures-host.test.mjs');
 expectedLists.host.push('test/check-host-declarations-host.test.mjs');
 expectedLists.host.push('test/provider-codex-host.test.mjs');
+expectedLists.host.push('test/temporal-connection-host.test.mjs');
+expectedLists.host.push('test/temporal-dev-server-host.test.mjs');
 expectedLists.host.push('test/release-workflow.test.mjs');
 expectedLists.host.push('test/suite-test-bound.test.mjs');
 expectedLists.host.push('test/gh-contract-host.test.mjs');
@@ -277,6 +279,9 @@ test('host mode forwards node test options to a named fixture outside test', (t)
   assert.equal(reportsPassedTest(result.stdout, 'excluded host fixture'), false, result.stdout);
 });
 
+// The host tier names a global setup module; this fixture's tests need no Temporal dev server.
+const HOST_SETUP_STUB = '// ABOUTME: Stands in for the Temporal dev-server global setup in a host-tier fixture.\nexport async function globalSetup() {}\n';
+
 function isolatedHostTree(t) {
   const directory = temporaryDirectory('rigger-host-default-', { context: t });
   const tests = join(directory, 'test');
@@ -284,6 +289,7 @@ function isolatedHostTree(t) {
   for (const name of ['suite-guard.cjs', 'suite-path.cjs', 'suite-reaper']) {
     symlinkSync(resolve('test', name), join(tests, name));
   }
+  writeFileSync(join(tests, 'temporal-dev-server.mjs'), HOST_SETUP_STUB);
   const host = 'test/host.test.mjs';
   const marker = join(directory, 'non-host-ran');
   writeFileSync(join(directory, host), "import { test } from 'node:test';\ntest('selected host fixture', () => {});\n");

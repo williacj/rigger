@@ -351,7 +351,7 @@ test('the adapter\'s operations, reads and writes alike, are exactly the fake bo
 });
 
 test('every command the forge adapter runs is gh', async () => {
-  // The forge adapter's share of `R-SAFE-2`: every call it makes to the forge is handed to the
+  // The forge adapter's share of `R-SAFE-11`: every call it makes to the forge is handed to the
   // runner's spawn as `gh`, which holds the credentials the owner already gave it. It declares no
   // proof of the requirement, whose other network paths, git and the agent CLIs, it never reaches.
   const send = forge();

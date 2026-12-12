@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { posix } from 'node:path';
 import { parse, tokenizer } from 'acorn';
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('P1 to P9: unreviewed mentions are refused in every static name form on their cooked value', () => {
   const classes = [
     ['P1', ['runCommand']],
@@ -64,7 +64,7 @@ test('P1 to P9: unreviewed mentions are refused in every static name form on the
   assert.deepEqual(networkReport(() => '// env runCommand URL\n"prefix env suffix"; `environment suffix`;', ['fixture.mjs'], []).violations, [], 'Comments and literals with a different cooked value are not mentions');
 });
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('P7: reviewed wrapper calls reach a fixed point and retain static import identity', () => {
   const file = 'wrappers.mjs';
   const lines = [
@@ -104,7 +104,7 @@ test('P7: reviewed wrapper calls reach a fixed point and retain static import id
   }
 });
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('P reviewed lines: only the exact text and independently counted mentions are admitted', () => {
   for (const [text, mentions] of [
     ['const env = {};', 1],
@@ -124,7 +124,7 @@ test('P reviewed lines: only the exact text and independently counted mentions a
   }
 });
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('P missing entries: a reviewed line absent from the closure refuses its inventory entry', () => {
   const site = { file: 'fixture.mjs', text: 'process.env;', mentions: 1, line: 1, reason: 'The fixture engine environment read.' };
   for (const source of ['process.version;', '// process.env;']) {
@@ -135,7 +135,7 @@ test('P missing entries: a reviewed line absent from the closure refuses its inv
   assert.ok(outside.violations.some((line) => line.startsWith('outside.mjs:1 P ') && line.includes('entry 1')), 'An inventory entry outside the reached closure is also missing');
 });
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('P duplicate lines: each inventory entry admits exactly one source occurrence', () => {
   const site = { file: 'fixture.mjs', text: 'process.env;', mentions: 1, line: 1, reason: 'One fixture engine environment read.' };
   const report = networkReport(() => 'process.env;\nprocess.env;', ['fixture.mjs'], [site]);
@@ -155,7 +155,7 @@ test('P duplicate lines: each inventory entry admits exactly one source occurren
 
 });
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('P changed lines: changing one character of a reviewed source line is refused', () => {
   const site = { file: 'fixture.mjs', text: 'const env = 0;', mentions: 1, line: 1, reason: 'The fixture environment declaration.' };
   const report = networkReport(() => 'const env = 1;', ['fixture.mjs'], [site]);
@@ -198,7 +198,7 @@ test('P changed lines: changing one character of a reviewed source line is refus
 
 });
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('N1 and N2: the closure refuses unlisted built-ins through imports, re-exports and literal imports', () => {
   for (const specifier of ['node:https', 'node:child_process', 'http', 'dns/promises', 'node:dns/promises', '_http_client', '_http_agent', '_tls_wrap', 'inspector', 'node:quic', 'module', 'cluster', 'vm', 'worker_threads']) {
     for (const source of [`import '${specifier}';`, `export * from '${specifier}';`, `import('${specifier}');`]) {
@@ -231,6 +231,7 @@ const BUILTINS = new Map([
   ['node:path', 'Filesystem path construction and comparison.'],
   ['node:readline', 'The terminal confirmation input.'],
   ['node:timers/promises', 'The real host clock pause.'],
+  ['node:tls', 'The runtime\'s bundled certificate authorities, read by the Temporal adapter alone.'],
   ['node:url', 'File URL conversion and parsing.'],
   ['node:util', 'Inspection and plain-data type checks.'],
 ]);
@@ -327,7 +328,7 @@ function processReport(file, program) {
   return [...refused.values()];
 }
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('P8: only listed literal process members may receive the engine object', () => {
   for (const object of ['process', 'globalThis.process', 'global.process']) {
     for (const access of ['.cwd()', '["cwd"]()', '[`\\x63wd`]()', '?.cwd()']) {
@@ -588,8 +589,10 @@ function networkReport(read, roots, sites = [], pins = []) {
       if (specifier.startsWith('./') || specifier.startsWith('../')) {
         visit(posix.normalize(posix.join(posix.dirname(file), specifier)));
       } else {
+        // The Temporal SDK enters only through the adapter's own reviewed import declarations.
+        if (temporalImport(file, node, specifier, source)) continue;
         const builtin = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
-        if (!BUILTINS.has(builtin) || (builtin === 'node:child_process' && file !== 'src/substrate/host.mjs')) {
+        if (!BUILTINS.has(builtin) || (builtin === 'node:child_process' && file !== 'src/substrate/host.mjs') || (builtin === 'node:tls' && file !== TEMPORAL_SDK.adapter)) {
           violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
         }
       }
@@ -612,7 +615,7 @@ function networkReport(read, roots, sites = [], pins = []) {
   return { violations, modules, dynamic, wrappers, pinnedFiles: pinned.files };
 }
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('N3 to N6: the guard refuses unreviewed imports, globals, loaders and code generation by site', () => {
   const cases = [
     ['N3', "const specifier = './other.mjs'; import(specifier);", 'import'],
@@ -667,8 +670,12 @@ import { fileURLToPath } from 'node:url';
 import { parseExpressionAt } from 'acorn';
 import { consumerConfig } from '../src/cli/doctor.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { TEMPORAL_SDK } from './layer-boundaries.mjs';
+import { existsSync } from 'node:fs';
+import { dirname, relative, sep } from 'node:path';
+import { productionFiles } from '../scripts/package-budget.mjs';
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('N11: consumerConfig loads only the target config outside the guarded closure', async () => {
   const root = temporaryDirectory('rigger-network-config-');
   const absent = join(root, 'absent root config');
@@ -887,7 +894,7 @@ function unbound(program) {
   return found;
 }
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('the real entry-point closure admits only the reviewed network boundaries', () => {
   const report = packageReport();
   assert.deepEqual(report.violations, [], 'N1 to N6 and Table P: every real module must satisfy the positive boundary');
@@ -914,7 +921,7 @@ const LOCAL_PROGRAMS = new Map([
   ['launchctl', 'launchctl print queries the local launchd bootstrap domain.'],
 ]);
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('N8: every process-starting inventory entry declares only programs in the closed set', () => {
   const closed = new Set(['gh', 'git', 'claude', 'codex', '/bin/sh', ...LOCAL_PROGRAMS.keys()]);
   const report = packageReport();
@@ -1926,6 +1933,7 @@ const REVIEWED_SITES = [
   {"file":"src/scheduling/loop.mjs","text":"    const decision = ask({ judged: Object.fromEntries(settled.map((each, at) => [answer.judges[at].role, { decision: each.status === 'fulfilled' ? each.value.decision : undefined }])) });","mentions":2,"line":1188,"reason":"Remember each judge role's settled decision for the next policy step."},
   {"file":"src/execution/run.mjs","text":"    const { escape, place, identity, startCause } = workspace === undefined ? {} : dispatchPlacement(cwd, workspace, directory);","mentions":1,"line":131,"reason":"Validate workspace containment and occupancy before handing its identity to L0.","programs":["/bin/ps","src/substrate/process-table.sh"]},
   {"file":"src/execution/run.mjs","text":"function dispatchPlacement(cwd, workspace, directory) {","mentions":1,"line":306,"reason":"Declare the workspace placement and occupancy check that can refuse a dispatch."},
+  { file: 'src/substrate/temporal.mjs', text: 'export function readCredentials(temporal, { root, variables = process.env }) {', mentions: 1, reason: 'Read the variable temporal.apiKeyEnv names from the account environment at a start.', line: 20 },
   {"file": "src/substrate/forge/read.mjs", "text": "    reading: (branch) => `branch ${branch}'s head`,", "mentions": 1, "reason": "Name the branch-head read in its failure, as every repository read names what it reads.", "line": 645},
   {"file": "src/substrate/forge/read.mjs", "text": "    reading: (number) => `issue #${number}'s label changes`,", "mentions": 1, "reason": "Name the label-change read in its failure, as every repository read names what it reads.", "line": 817},
   {"file": "src/workflow/escalation.mjs", "text": "        if (typeof event.dispatch === 'string') makers.add(event.dispatch);", "mentions": 2, "reason": "Collect the maker dispatch ids an escalation.answers record names for the latest answer.", "line": 194},
@@ -1971,7 +1979,7 @@ const TABLE_S = [
   { id: 'S28', file: 'src/cli/once.mjs', anchor: 'import { NOT_STARTED } from \'../substrate/process.mjs\';', replacement: 'import { NOT_STARTED } from \'../substrate/process.mjs\';\nconst { execve: attackExecve } = process;', checks: [[1, 'process']] },
 ];
 
-// proves R-SAFE-2
+// proves R-SAFE-11
 test('S1 to S28: the card fixtures are refused at their added or changed source lines', () => {
   const original = packageReport();
   assert.deepEqual(original.violations, [], 'The real closure is the admitted fixture premise');
@@ -2003,3 +2011,129 @@ const WHOLE_TEXT_PINS = [
   {"file":"src/execution/run.mjs","name":"dispatch","kind":"statement","text":"export async function dispatch({ id, card, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {\n  // L3 allocates the id (the architect's ruling 1, P4 on #332), and an entry without one could\n  // not be told from another dispatch's. Null and the empty string are no id either.\n  if (id === undefined || id === null || id === '') throw startFailure(Object.assign(new Error(`L1 was given no dispatch id, so it did not start ${command}`), { code: NOT_STARTED }), 'dispatch-identity');\n  // An id or card the record would refuse on its next read would refuse every later dispatch and\n  // start, so it is refused here, before anything is recorded or started.\n  if (!holdsDispatch(id, card)) throw startFailure(Object.assign(new Error(`L1's record of process groups cannot hold dispatch id ${JSON.stringify(id)} with card ${JSON.stringify(card)}, so it did not start ${command}`), { code: NOT_STARTED }), 'dispatch-identity');\n  const events = sink.emitter({ layer: 'L1', card, dispatch: id });\n  const began = clock();\n  const start = { command, timeout, ...(workspace === undefined ? {} : { workspace }), ...(facts === undefined ? {} : { facts }), ...(digest === undefined ? {} : { digest }) };\n  try {\n    events.emit('dispatch.start', start);\n  } catch (cause) {\n    throw refused(id, card, [{ event: 'dispatch.start', ...start, cause }]);\n  }\n  let recorded;\n  let attemptedEntry;\n  let folderListing;\n  let result;\n  let failure;\n  let containmentSigns;\n  // Whether L1 has recorded the dispatch's end, or is about to in the step it is taking.\n  let ended = false;\n  try {\n    // The record is shown writable before anything starts, by writing it back as it stands, so a\n    // dispatch whose group could not be recorded runs no command.\n    const entries = startingGroups(directory, { host, readTimeout });\n    try {\n      writeGroups(directory, entries);\n    } catch (cause) {\n      throw startFailure(Object.assign(new Error(`L1 cannot write its record of process groups in the state directory ${directory}, so dispatch ${id} did not start ${command}: ${cause.message}`, { cause }), { code: NOT_STARTED }), 'groups-unwritable');\n    }\n    // The dispatch's directory, its workspace's real path, as the record names it and L0's census\n    // of it compares.\n    const { escape, place, identity, startCause } = workspace === undefined ? {} : dispatchPlacement(cwd, workspace, directory);\n    if (escape !== undefined) throw Object.assign(new Error(`dispatch ${id} did not start ${command}: ${escape}`), { code: NOT_STARTED, startCause });\n    // A role's scratch directory, by its real path, device and inode, as the record names it and\n    // L0's census of it compares (the architect's ruling 20 on #467).\n    const { unread, held } = scratch === undefined ? {} : scratchHeld(scratch);\n    if (unread !== undefined) throw startFailure(Object.assign(new Error(`dispatch ${id} did not start ${command}: ${unread}`), { code: NOT_STARTED }), 'directory-unusable');\n    if (folder !== undefined) folderListing = listCliFolder(folder);\n    result = await runCommand({\n      command,\n      args,\n      input,\n      cwd,\n      // In a card's workspace, an inherited redirecting variable would send the command's git to\n      // another repository, which is #151's fault (the architect's ruling 1, A7, on #423).\n      env: workspace === undefined ? env : gitEnvironment(env),\n      timeout,\n      host,\n      readTimeout,\n      track: true,\n      directory: place,\n      scratch: held?.path,\n      emitter: sink.emitter({ layer: 'L0', card, dispatch: id }),\n      onGroup: (group, started) => {\n        // The window this leaves open. L0 spawns, then hands the group over in the same step, and\n        // this writes the entry before anything else runs. So between the spawn and the write\n        // there is one synchronous step, and no await. An engine killed by SIGKILL inside it leaves\n        // a group that no entry names, and no later start ends it. The dispatch's start event,\n        // which L1 appended before the spawn, still shows that dispatch, as a start with no end\n        // and no kill.\n        // The window is left open, not closed by holding the spawn until the write (the owner,\n        // round 4, and the architect's ruling 3, §6, on #332). Either of two findings reverses\n        // that: a production incident, in which an unpaired start's processes outlive a restart;\n        // or #335 (M2-S1) finding that an environment marker read through `ps` reaches a\n        // dispatch's processes, so a restart could find them without the record. #335 read the\n        // marker only from binaries that are not Apple's, and every survivor the Claude CLI left\n        // was one of Apple's (`docs/spikes/what-leaves-the-process-group.md`).\n        attemptedEntry = { group, started, dispatch: id, card, ...(place === undefined ? {} : { workspace: place, ...identity }), ...(held === undefined ? {} : { scratch: held }) };\n        addGroup(directory, attemptedEntry);\n        recorded = group;\n      },\n      // Each process L0's tracker adds is named in the entry, so a later start ends it after Rigger\n      // was killed outright or its exit ran past its budget. A rewrite that fails leaves it\n      // tracked in L0's memory alone (\"Failure model\").\n      onTracked: (group, added) => addTracked(directory, group, added, { host, readTimeout }),\n      onSigns: (group, signs) => {\n        containmentSigns = signs;\n        if (recorded === undefined && attemptedEntry !== undefined) {\n          try { writeGroups(directory, [...readGroups(directory), { ...attemptedEntry, ...signs, settled: true }], { host, readTimeout }); }\n          catch { /* The writer retains the omitted processes in its failed-write memory. */ }\n        }\n      },\n      // On Rigger's own exit, L0 kills and records the group, and then hands it here with how the\n      // command ended, its exit code or why its status could not be read, to retain its signs or remove its sign-free entry and\n      // record the dispatch's end, which says why the entry was kept where the record refused its\n      // removal. No caller is left to hear of a\n      // refused end, so L0 writes this refusal to standard error. L0 can hand over a dispatch\n      // whose end L1 has already recorded, which is left as it is.\n      onExit: (group, { unswept, ...ending }) => {\n        if (ended) return;\n        ended = true;\n        const fields = { ...ending, ms: Math.round(clock() - began) };\n        if (folder !== undefined) fields.folderLeft = [unsweptFolder(folder, folderListing, 'Rigger exited before the CLI folder sweep')];\n        try {\n          // A group L0 killed bare has directories nothing swept, so the next start's kill needs its entry.\n          if (unswept === undefined) settleGroup(directory, group, containmentSigns);\n          else fields.kept = keptEntry(directory, group, { message: unswept });\n        } catch (cause) {\n          fields.kept = keptEntry(directory, group, cause);\n        }\n        try {\n          events.emit('dispatch.end', fields);\n        } catch (cause) {\n          throw refused(id, card, [{ event: 'dispatch.end', ...fields, cause }]);\n        }\n      },\n    });\n  } catch (thrown) {\n    failure = thrown;\n    if (failure.startCause?.command !== undefined) {\n      const { command: named, ...cause } = failure.startCause;\n      failure.startCause = { ...cause, provider: provider ?? named };\n    }\n    result = thrown.result;\n  }\n  // The exit cleanup has ended the dispatch, and a process kept running past its ending records\n  // nothing more of it.\n  if (ended) {\n    if (failure !== undefined) throw failure;\n    return result;\n  }\n  ended = true;\n  // Whole containment keeps only the dispatch's remaining signs. A failure before containment\n  // settles keeps the running entry for the next start. A refused rewrite accompanies the\n  // original event refusal, or carries the result where the command ran.\n  if (recorded !== undefined && (failure === undefined || failure.code === EVENT_REFUSED)) {\n    try {\n      settleGroup(directory, recorded, containmentSigns);\n    } catch (recordFailure) {\n      const kept = keptEntry(directory, recorded, recordFailure);\n      if (failure === undefined) {\n        failure = Object.assign(new Error(`${named(id, card)} ran ${command}, which exited ${result.exit}, and ${kept}`), { code: RECORD_REFUSED, result, recordFailure });\n      } else {\n        failure.message += `\\nand ${kept}`;\n        failure.recordFailure = recordFailure;\n      }\n    }\n  }\n  // Every append is tried whatever became of those before it, so a refused timeout event still\n  // leaves the dispatch its end.\n  const unrecorded = [];\n  const record = (event, fields) => {\n    try {\n      events.emit(event, fields);\n    } catch (cause) {\n      unrecorded.push({ event, ...fields, cause });\n    }\n  };\n  if (result?.timedOut) record('dispatch.timeout', { timeout });\n  // One end for every start L1 recorded, carrying the exit code where the command ran, or why it\n  // did not start (the architect's ruling 2, §4, on #332).\n  const ms = Math.round(clock() - began);\n  const folderLeft = folder === undefined ? [] : folderListing === undefined\n    ? [unsweptFolder(folder, folderListing, `L1 did not list or sweep its CLI folder: ${failure.message}`)]\n    : result === undefined\n    ? [unsweptFolder(folder, folderListing, `the command did not start or settle, so its CLI folder was not swept: ${failure.message}`)]\n    : sweepCliFolder(folderListing);\n  const folderFields = folderLeft.length === 0 ? {} : { folderLeft };\n  record('dispatch.end', result === undefined ? { reason: failure.message, ms, ...folderFields } : { exit: result.exit, ms, ...folderFields });\n  if (unrecorded.length > 0) failure = alongside(failure, refused(id, card, unrecorded, result));\n  const signs = failure?.signs ?? signsStanding(directory, { host, readTimeout });\n  if (signs.length > 0) {\n    if (failure !== undefined) failure.signs = signs;\n    else result = { ...result, signs };\n  }\n  if (failure !== undefined) throw failure;\n  return result;\n}","start":7284,"ordinal":10,"line":97,"reason":"Preserve both reviewed builders through the L1 forwarding call to runCommand."},
   { file: 'src/substrate/process-table.sh', name: 'process-table.sh', kind: 'file', text: '#!/bin/bash\n# ABOUTME: Reads Linux process groups, raw command names and zombie wait statuses for L0.\n\n# proc_pid_comm(5) exposes the kernel name without ps replacing control bytes.\nif [[ $# == 4 && $1 == -p && $2 =~ ^[1-9][0-9]*$ && $3 == -o && $4 == ucomm= ]]; then\n  [[ -r /proc/$2/comm ]] || exit 1\n  exec /bin/cat /proc/"$2"/comm\nfi\n\nargs=("$@")\nwait_status=0\nfor argument in "$@"; do\n  if [[ $argument == pid=,stat=,xstat= ]]; then wait_status=1; fi\ndone\nfor ((index=0; index<${#args[@]}; index++)); do\n  if [[ ${args[index]} == -g && index+1 -lt ${#args[@]} ]]; then\n    group=${args[index+1]}\n    unset \'args[index]\' \'args[index+1]\'\n    /bin/ps -A -o pgid= "${args[@]}" |\n      /usr/bin/awk -v group="$group" -v wait_status="$wait_status" \'\n        $1 == group {\n          sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "")\n          if (wait_status) {\n            status = 0\n            if ($2 ~ /^Z/) {\n              path = "/proc/" $1 "/stat"\n              read = (getline record < path)\n              close(path)\n              # proc_pid_stat(5): field 52 is the decimal POSIX wait status.\n              # The comm field may contain spaces and closing parentheses.\n              sub(/^.*\\) /, "", record)\n              count = split(record, fields, " ")\n              if (read != 1 || count < 50 || fields[1] != "Z") next\n              status = fields[50]\n            }\n            sub(/[^[:space:]]+[[:space:]]*$/, sprintf("%x", status))\n          }\n          print\n          found=1\n        }\n        END { exit !found }\n      \'\n    status=("${PIPESTATUS[@]}")\n    if [[ ${status[0]} != 0 ]]; then exit "${status[0]}"; fi\n    exit "${status[1]}"\n  fi\ndone\nexec /bin/ps "$@"\n', line: 1, reason: 'Preserve every byte of the packaged local Linux process census program.' },
 ];
+
+/** L0's Temporal adapter, the one module that reaches the Temporal Service (`ARCHITECTURE.md`, boundary rule 2). */
+const { adapter: TEMPORAL_ADAPTER } = TEMPORAL_SDK;
+
+/** The Temporal SDK packages a module may name only as the adapter's reviewed imports name them. */
+const TEMPORAL_PACKAGES = new Set(TEMPORAL_SDK.packages);
+
+/** The adapter's reviewed import declarations, each admitted by its exact source line. */
+const TEMPORAL_IMPORTS = [
+  { file: TEMPORAL_ADAPTER, text: "import { Connection } from '@temporalio/client';", reason: 'The client connection to the configured Temporal Service.' },
+  { file: TEMPORAL_ADAPTER, text: "import { NativeConnection } from '@temporalio/worker';", reason: 'The worker connection to the configured Temporal Service.' },
+];
+
+/**
+ * Whether a module specifier is a Temporal SDK import the adapter's review admits: a static import
+ * declaration in the adapter whose line is one `TEMPORAL_IMPORTS` holds. Any other naming of those
+ * packages falls through to N1, which refuses it at its module and line.
+ */
+function temporalImport(file, node, specifier, source) {
+  if (!TEMPORAL_PACKAGES.has(specifier) || node.type !== 'ImportDeclaration') return false;
+  const line = source.split('\n')[node.loc.start.line - 1];
+  return TEMPORAL_IMPORTS.some((entry) => entry.file === file && entry.text === line);
+}
+
+/**
+ * Every packaged production module under `root`, repository-relative: each source file under
+ * src/, reached from an entry point or not, and each script the manifest ships.
+ */
+function packagedModules(root = PACKAGE_ROOT) {
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const sources = productionFiles(root).map((path) => relative(root, path).split(sep).join('/'));
+  const scripts = manifest.files.filter((entry) => /\.(?:m|c)?js$/.test(entry));
+  return [...new Set([...sources, ...scripts])].sort();
+}
+
+/** A module specifier fixed in the source: a string, or a template with no substitution, by its cooked value. */
+const fixedSpecifier = (node) => (node?.type === 'Literal' && typeof node.value === 'string' ? node.value
+  : node?.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : undefined);
+
+/**
+ * Each naming of a Temporal SDK package in `files` that the adapter's review does not admit, as
+ * `file:line N1 refuses specifier`, and each dynamic import whose specifier the source does not fix
+ * and N3's review does not admit, as N3 refuses it. Unlike the entry-point closure, it reads every
+ * file it is handed, so a packaged module no entry point reaches is read too.
+ */
+function temporalReport(read, files) {
+  const violations = [];
+  for (const file of files) {
+    const source = read(file);
+    for (const { node, owner } of nodes(parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true }))) {
+      if (!['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type)) continue;
+      const specifier = fixedSpecifier(node.source);
+      // A dynamic import whose specifier the source does not fix could name the SDK at run time, so
+      // it is refused as N3 refuses it in the closure, unless N3's review admits it.
+      if (specifier === undefined && node.type === 'ImportExpression') {
+        const admitted = DYNAMIC_IMPORTS.some((entry) => entry.file === file && entry.owner === owner && expressionShape(entry.argument) === syntaxShape(node.source));
+        if (!admitted) violations.push(`${file}:${node.loc.start.line} N3 refuses import(${source.slice(node.source.start, node.source.end)}) in ${owner}`);
+        continue;
+      }
+      // The runtime's certificate authorities are read by the Temporal adapter alone, as N1 admits them in the closure.
+      if (typeof specifier === 'string' && specifier.replace(/^node:/, '') === 'tls') {
+        if (file !== TEMPORAL_SDK.adapter) violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
+        continue;
+      }
+      if (typeof specifier !== 'string' || !specifier.startsWith('@temporalio/')) continue;
+      if (!temporalImport(file, node, specifier, source)) violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
+    }
+  }
+  return violations;
+}
+
+// proves R-SAFE-11
+test('the Temporal SDK\'s client and NativeConnection are refused in any production module but the Temporal adapter, naming the module', () => {
+  const adapter = TEMPORAL_IMPORTS.map(({ text }) => text).join('\n');
+  assert.deepEqual(networkReport(() => adapter, [TEMPORAL_ADAPTER]).violations, [], 'the adapter\'s reviewed imports are admitted');
+  for (const file of ['src/cli/once.mjs', 'src/scheduling/workers.mjs', 'src/substrate/forge/read.mjs', 'src/substrate/temporal-other.mjs']) {
+    for (const text of [
+      "import { Connection } from '@temporalio/client';",
+      "import { Client } from '@temporalio/client';",
+      "import * as client from '@temporalio/client';",
+      "import { NativeConnection } from '@temporalio/worker';",
+      "import { NativeConnection as Native } from '@temporalio/worker';",
+    ]) {
+      const report = networkReport(() => text, [file]);
+      assert.ok(report.violations.some((line) => line.startsWith(`${file}:1 `) && line.includes('@temporalio/')), `${text} in ${file} is refused, naming ${file}: ${report.violations.join('\n')}`);
+    }
+  }
+  for (const text of [
+    "export * from '@temporalio/client';",
+    "export { Connection } from '@temporalio/client';",
+    "import('@temporalio/client');",
+    "import { Connection, Client } from '@temporalio/client';",
+    "import { NativeConnection, Worker } from '@temporalio/worker';",
+  ]) {
+    const report = networkReport(() => text, [TEMPORAL_ADAPTER]);
+    assert.ok(report.violations.some((line) => line.startsWith(`${TEMPORAL_ADAPTER}:1 `) && line.includes('@temporalio/')), `an unreviewed ${text} in the adapter itself is refused: ${report.violations.join('\n')}`);
+  }
+  const tree = new Map([['entry.mjs', "import './src/substrate/temporal.mjs';\nimport './elsewhere.mjs';"], [TEMPORAL_ADAPTER, adapter], ['elsewhere.mjs', "import { NativeConnection } from '@temporalio/worker';"]]);
+  const reached = networkReport((file) => tree.get(file), ['entry.mjs']);
+  assert.deepEqual(reached.violations.filter((line) => line.includes('@temporalio/')).map((line) => line.split(' ')[0]), ['elsewhere.mjs:1'], 'through the closure, only the module beside the adapter is refused');
+  // The real inventory: every packaged production module, whether an entry point reaches it or not.
+  const inventory = packagedModules();
+  for (const file of [TEMPORAL_ADAPTER, ...ENTRY_POINTS]) assert.ok(inventory.includes(file), `the package inventory holds ${file}`);
+  assert.deepEqual(temporalReport((file) => readFileSync(join(PACKAGE_ROOT, file), 'utf8'), inventory), [], 'no packaged module but the adapter names the Temporal SDK or the runtime\'s certificate authorities');
+  // A packaged module nothing imports is in the inventory, and refused there, naming it.
+  const copy = temporaryDirectory('rigger-temporal-inventory-');
+  for (const file of ['package.json', TEMPORAL_ADAPTER, 'src/cli/rigger.mjs']) {
+    mkdirSync(join(copy, dirname(file)), { recursive: true });
+    writeFileSync(join(copy, file), readFileSync(join(PACKAGE_ROOT, file)));
+  }
+  const unreached = 'src/substrate/unreached.mjs';
+  // A fixed specifier is refused in either spelling, a string or a template with no substitution.
+  // A dynamic import whose specifier is not fixed in the source is refused too, since it could name the SDK at run time.
+  // The runtime's certificate authorities are the adapter's alone, in either spelling of the builtin.
+  for (const text of ["import { Connection } from '@temporalio/client';", "import { NativeConnection } from '@temporalio/worker';", "import('@temporalio/client');", 'import(`@temporalio/client`);', "const sdk = ['@temporalio', 'client'].join('/'); import(sdk);", "export { rootCertificates } from 'node:tls';", "import { rootCertificates } from 'tls';", "import('node:tls');"]) {
+    writeFileSync(join(copy, unreached), `${text}\n`);
+    const files = packagedModules(copy);
+    assert.ok(files.includes(unreached), `the inventory misses ${unreached}: ${files.join(', ')}`);
+    const report = temporalReport((file) => (existsSync(join(copy, file)) ? readFileSync(join(copy, file), 'utf8') : ''), files);
+    assert.deepEqual(report.map((line) => line.split(' ')[0]), [`${unreached}:1`], `${text} in a module no entry point reaches is refused, naming it: ${report.join('\n')}`);
+  }
+  for (const { file, text, reason } of TEMPORAL_IMPORTS) {
+    assert.equal(file, TEMPORAL_ADAPTER, 'every reviewed Temporal import is the adapter\'s');
+    assert.ok(reason.trim() && !reason.includes('\n'), `${text} has a one-line reason`);
+  }
+});

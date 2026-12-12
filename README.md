@@ -200,6 +200,8 @@ evidence that would bring it back.
   repository and board.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
+- A Temporal Service for Rigger to connect to: one on your Mac, Temporal Cloud, or one you host.
+  A Service on your Mac also needs the [`temporal`](https://docs.temporal.io/cli) CLI, which runs it.
 - **macOS** today. **Windows** is planned through WSL2, pending a spike; native Windows is not in
   v0.
 - Linux and WSL2 are not hosts Rigger supports. `D39` records an experimental systemd user unit
@@ -311,6 +313,18 @@ and only an ambiguity a maker raises goes to a role. Scheduled work is declared 
 creates a card on your board, and that card goes through the loop like any other.
 [`ARCHITECTURE.md`](ARCHITECTURE.md) lists every extension point; there are no others.
 
+The `temporal` key says which Temporal Service Rigger connects to, and how:
+
+- `address`, the Service's host and port. It is required.
+- `namespace`, your repository's own Namespace. It is required, and has no default.
+- `tls`, required: `false` for no TLS, `true` for TLS, or an object of the optional keys `caFile`,
+  `certFile`, `keyFile` and `serverName`. Give `certFile` and `keyFile` together or not at all.
+  Where `address` names its host by an IP address, TLS also needs `serverName`.
+- `apiKeyEnv`, optional: the environment variable holding an API key. Rigger refuses it while `tls`
+  is `false`.
+
+A change to any of these takes effect at the next start of `rigger run`.
+
 Almost every feature is optional. A project with a dozen roles and binding decision documents runs
 the full set. A project with one command that checks its work runs the minimum, and an absent
 block is a tested state, not a degraded one. The exception is acceptance: no card is admitted
@@ -362,7 +376,8 @@ the engine on its own. The improvement loops land after v0; the measurement is t
 Rigger writes one JSONL event stream to your repository's state directory: dispatches, verdicts,
 merges, escalations, holds, and every other layer's events. It is sent to nobody. If you turn it
 on, Rigger also pushes that stream to a data ref in your own repository so it survives the machine.
-Rigger makes no network calls except through `gh`, `git` and your agent CLI.
+Rigger makes no network calls except through `gh`, `git` and your agent CLI, and to the Temporal
+Service your configuration names.
 
 ## Contributing
 

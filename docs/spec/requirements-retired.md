@@ -77,6 +77,7 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-INIT-9 | `rigger init --starter engineering` writes each file `R-INIT-2` and `R-INIT-3` name, with its own starter config as the one they name. It also writes each skill Rigger ships. |  | 2026-12-10 | R-INIT-24 |
 | R-INIT-13 | In a repository where an earlier `rigger init` wrote the core, `rigger init --starter engineering` writes each file `R-INIT-9` names that is absent. Its output names each role its starter config declares that the repository's `rigger.config.mjs` does not. | | 2026-12-10 | R-INIT-19, R-INIT-20, R-INIT-21 |
 | R-GATE-22 | `rigger setup-gate`, run by a process descended from a dispatch as `R-STATE-29` defines descent, writes no setting, says it refuses because its process descends from a dispatch, and exits non-zero. The dispatched agent can still write the same settings through `gh` itself (`R-SAFE-4`). |  | 2026-12-09 | R-GATE-76 |
+| R-SAFE-2 | Rigger makes no network call except through those same tools. | | 2026-12-10 | R-SAFE-11 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 

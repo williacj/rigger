@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,6 +44,8 @@ for (const cell of cases) {
   const checkout = join(at, 'checkout');
   mkdirSync(checkout, { recursive: true, mode: 0o700 });
   for (const path of ['src', 'test', 'package.json']) cpSync(join(source, path), join(checkout, path), { recursive: true });
+  // The host tier's global setup loads the Temporal adapter, so the copy runs with the checkout's dependencies.
+  symlinkSync(join(source, 'node_modules'), join(checkout, 'node_modules'), 'dir');
   const mutable = join(checkout, production);
   assert.ok(readFileSync(mutable).equals(original), 'disposable source differs before mutation');
   const record = { head: head.stdout.trim(), platform: process.platform, node: process.version, sourceSha256: digest(original), requirement: cell.requirement, title: cell.title };
