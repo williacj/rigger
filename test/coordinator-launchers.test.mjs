@@ -148,24 +148,18 @@ function judged(prefix, body, gate = {}) {
 }
 
 // D29 reason: wiring; the real codex-judge.sh reads the pin from the gate workflow on its clone's
-// origin/main. Its claim depends on no decision Rigger makes: the launchers are the coordinator's
-// tooling, not Rigger's code.
-test('codex-judge.sh takes the acceptance label from the commit the gate pins, where main\'s head computes another', () => {
+// origin/main and runs that commit's acceptanceDigest. Deterministic counterpart:
+// test/marker.test.mjs, "the acceptance digest of a two-item acceptance is SHA-256 of the two
+// items' text, each followed by one LF".
+test('codex-judge.sh takes the acceptance label from the commit the workflow\'s env pins, bare or quoted, with LF or CRLF line endings, where main\'s head computes another', () => {
   // Main's head digests every body but the empty one to zeros, so a label taken there is zeros.
   const headMarker = `export const acceptanceDigest = (body) => (body === '' ? '' : '${'0'.repeat(64)}');\n`;
-  const { result, label } = judged('coord-judge-pinned-', CARD, { headMarker });
+  const forms = ['', "'", '"'].flatMap((quote) => ['\n', '\r\n'].map((ending) => ({ quote, ending })));
+  const runs = forms.map(({ quote, ending }, at) => judged(`coord-judge-pinned-${at}-`, CARD, {
+    headMarker, workflow: (pin) => gateWorkflow(`${quote}${pin}${quote}`).replaceAll('\n', ending),
+  }));
 
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(label, digestOf(ITEMS));
-});
-
-// D29 reason: wiring; the real codex-judge.sh reads the pin from the gate workflow's text. Its
-// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling.
-test('codex-judge.sh reads a RIGGER_COMMIT the gate workflow quotes, in single or double quotes', () => {
-  const runs = ["'", '"'].map((quote, at) => judged(`coord-judge-quoted-${at}-`, CARD, { workflow: (pin) => gateWorkflow(`${quote}${pin}${quote}`) }));
-
-  assert.deepEqual(runs.map(({ result }) => [result.status, result.stderr]), [[0, ''], [0, '']]);
-  assert.deepEqual(runs.map(({ label }) => label), [digestOf(ITEMS), digestOf(ITEMS)]);
+  assert.deepEqual(runs.map(({ result, label }) => [result.status, result.stderr, label]), forms.map(() => [0, '', digestOf(ITEMS)]));
 });
 
 // D29 reason: wiring; the real codex-judge.sh carries the body from the stub gh to node through
@@ -253,7 +247,10 @@ test('codex-judge.sh exits nonzero naming what it could not read, and starts no 
   const absent = '1'.repeat(40);
   const cases = [
     { name: 'no workflow', gate: null, says: 'cannot read .github/workflows/rigger-gate.yml' },
-    { name: 'no RIGGER_COMMIT', gate: { workflow: () => 'name: rigger/gate\n' }, says: 'RIGGER_COMMIT' },
+    { name: 'no RIGGER_COMMIT', gate: { workflow: () => 'name: rigger/gate\n' }, says: 'RIGGER_COMMIT in .github/workflows/rigger-gate.yml on origin/main: no line assigns it' },
+    { name: 'RIGGER_COMMIT only in run-name text', gate: { workflow: (pin) => `name: rigger/gate\nrun-name: |\n  RIGGER_COMMIT: ${pin}\n` }, says: "line 3 is not in the workflow's top-level env" },
+    { name: 'two assignments', gate: { workflow: (pin) => `${gateWorkflow(pin)}jobs:\n  gate:\n    env:\n      RIGGER_COMMIT: ${pin}\n` }, says: '2 lines assign it' },
+    { name: 'a value that is no commit', gate: { workflow: () => gateWorkflow('${{ vars.PIN }}') }, says: 'does not assign it a 40-hex commit' },
     { name: 'pinned commit absent', gate: { workflow: () => gateWorkflow(absent) }, says: `pinned commit ${absent}` },
   ];
   for (const { name, gate, says } of cases) {
