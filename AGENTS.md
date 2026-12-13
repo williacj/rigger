@@ -175,7 +175,7 @@ Ask before any of these.
   your card's.
 - Any time you do not understand the task.
 
-Otherwise act autonomously and finish, including the obvious follow-ups.
+Otherwise act autonomously and finish, obvious follow-ups included.
 
 ## Review and merge
 

@@ -7,9 +7,10 @@ on `e3d6744d`. `main` moved to `d7cce1d3` with requirement edits before the firs
 split was rerun from the same scripts against `d7cce1d3`. Every figure here is at that merge base
 and at the work's first commit, `b154675b`, unless it says otherwise.
 
-The second commit, which carries this entry, changes no script. It changes one import line in
-`test/build-test-matrix.test.mjs` back to its base text, adding the import beside it, and two
-links in `docs/guide.md` (below, under "Links in the guide and the reference").
+The commits after it change no script. The second, which added this entry, changes one import
+line in `test/build-test-matrix.test.mjs` back to its base text, adding the import beside it, and
+two links in `docs/guide.md` (below, under "Links in the guide and the reference"). The third
+applies the owner's PV-U53 ruling to `AGENTS.md` (item 13).
 
 The helpers named below are throwaway scripts outside the repository, except the card's own
 "Verification script", which is `verify.mjs`. Each output is quoted as it printed.
@@ -43,7 +44,8 @@ exit=0
 it replaces, and compares the result with the head, whitespace collapsed. For
 `docs/spec/requirements.md` it starts from the base text above the first `## R-` heading and
 appends the groups table built from the base's `## R-` headings, in base order. An anchor found
-other than once fails the run.
+other than once fails the run. This run is at `b154675b`, before the PV-U53 change to `AGENTS.md`
+that item 13 records.
 
 ```text
 $ node pinned.mjs d7cce1d3 b154675b
@@ -270,12 +272,26 @@ $ npm run matrix:check
 exit=0
 ```
 
-`npm test` is under "How the runs were made". `budget:instructions` fails, and this card escalates
-that item as `ambiguous`. The pinned `AGENTS.md` text weighs 2,501 words against 2,500. The card
-measured the base at 2,495 words on `05e2b41a`; at `d7cce1d3` it is 2,499. The pinned row
-replacement and new row add 16 words and the pinned deletion removes 14, so the pinned text alone
-cannot meet the budget. Item 3 forbids any other change to `AGENTS.md`, and the budget is
-`ARCHITECTURE.md`'s to state. The live `.claude/` pool is 15,264 of 15,300.
+`npm test` is under "How the runs were made". At `b154675b`, `budget:instructions` failed. The
+pinned `AGENTS.md` text weighed 2,501 words against 2,500. The card measured the base at 2,495 words
+on `05e2b41a`; at `d7cce1d3` it is 2,499. The pinned row replacement and new row add 16 words, and
+the pinned deletion removes 14. This card escalated the item as `ambiguous`.
+
+The owner ruled it under PV-U53 on #1542. `AGENTS.md` line 178, "Otherwise act autonomously and
+finish, including the obvious follow-ups.", now reads "Otherwise act autonomously and finish,
+obvious follow-ups included." No `.claude/` or `templates/claude/` file carries that line
+(`git grep -n 'obvious follow-ups'` outside `docs/journal/` found only `AGENTS.md:178`). With the
+ruling applied, on the laptop:
+
+```text
+$ npm run budget:instructions
+  2500  words, against a budget of 2500
+ 15264  live words, against a budget of 15300
+exit=0
+```
+
+So `AGENTS.md` differs from the base by the pinned changes and the PV-U53 change, line breaks
+aside.
 
 ## Item 14: changed test lines
 
