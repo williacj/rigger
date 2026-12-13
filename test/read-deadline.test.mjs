@@ -196,7 +196,7 @@ test('startOf refuses an exit-0 read whose output stays open past the synchronou
     `import { runCommand } from ${JSON.stringify(new URL('../src/substrate/process.mjs', import.meta.url).href)};`,
     "import { writeFileSync } from 'node:fs';",
     `import { realHost } from ${JSON.stringify(new URL('../src/substrate/host.mjs', import.meta.url).href)};`,
-    `try { await runCommand({ command: '/usr/bin/tail', args: ['-f', ${JSON.stringify(join(directory, 'hold'))}], cwd: ${JSON.stringify(directory)}, env: {}, timeout: ${BACKSTOP}, host: { ...realHost, ps: ${JSON.stringify(ps)} }, readTimeout: ${readTimeout}, onGroup() {}, emitter: { emit() {} } }); writeFileSync(${JSON.stringify(join(directory, 'result'))}, 'resolved'); }`,
+    `try { await runCommand({ command: '/usr/bin/tail', args: ['-f', ${JSON.stringify(join(directory, 'hold'))}], cwd: ${JSON.stringify(directory)}, env: {}, timeout: 15_000, host: { ...realHost, ps: ${JSON.stringify(ps)} }, readTimeout: ${readTimeout}, onGroup() {}, emitter: { emit() {} } }); writeFileSync(${JSON.stringify(join(directory, 'result'))}, 'resolved'); }`,
     `catch (error) { writeFileSync(${JSON.stringify(join(directory, 'result'))}, error.message); }`,
   ].join('\n'));
   const child = spawn(process.execPath, [caller], { cwd: directory, stdio: 'ignore' });

@@ -3190,6 +3190,16 @@ async function bExit(t, afterKill) {
 const EXIT_CELLS = { U1: ['U1'], U2: ['U2'], C1: ['C1'], C2: ['C2'], A0: ['A'], 'A0 zombie': ['A', 'zombie'], B0: ['B'], B1: ['B', 'zombie'], X0: ['X'] };
 
 /**
+ * The exit `censusExit` recorded for `t`. A run that ended before it recorded one has no exit to
+ * classify, so its own `failure` is the result and is rethrown.
+ */
+function publishedExit(t, failure) {
+  const result = exitResults.get(t);
+  if (!result) throw failure ?? new Error('the exit run recorded no result and threw nothing');
+  return result;
+}
+
+/**
  * Runs `name`'s exit with `forcing` and checks how L0 ended it against `expect`: a `cutoff` or
  * `answered` run goes through the cell's ordinary test, which must pass; a `diagnostic` run, or one
  * marked `fails`, must fail that test's answered scenario. Either way the classification and the
@@ -3206,9 +3216,7 @@ async function forcedExit(t, name, forcing, expect) {
   let failure;
   try { await (expect.fails ?? expect.branch === 'diagnostic' ? censusExit(t, ...EXIT_CELLS[name]) : EXIT_RUNS[name](t)); }
   catch (error) { failure = error; }
-  // A run that ended before it recorded its exit has no class to classify: its own failure is the result.
-  if (!exitResults.has(t)) throw failure ?? new Error('the exit run recorded no result and threw nothing');
-  const { exit, events, directory } = exitResults.get(t);
+  const { exit, events, directory } = publishedExit(t, failure);
   const reached = forcingReached(directory, forcing);
   // A real-deadline cutoff the forcing did not ask for pre-empts any non-cutoff class: `exitCutoff`
   // has already proved its real bound, and the class's own terminal was never reached. So does a
@@ -3464,7 +3472,7 @@ for (const name of Object.keys(EXIT_RUNS)) {
     exitForcings.set(t, { signals: [refusedKill] });
     let failure;
     try { await censusExit(t, ...EXIT_CELLS[name]); } catch (error) { failure = error; }
-    const { exit, events, directory } = exitResults.get(t);
+    const { exit, events, directory } = publishedExit(t, failure);
     const reached = forcingReached(directory, { signals: [refusedKill] });
     if (exit.branch !== 'answered' || !reached) {
       // A real-bound cutoff that still met the refused kill is the K1-cutoff class: its ordinary
@@ -3487,7 +3495,7 @@ test('A0 exit forced F4z propagates a failure other than the one its forcing spe
   const forcing = { reads: [forced('confirm', 1, 'fail')] };
   let thrown;
   try { await forcedExit(t, 'A0', forcing, { branch: 'diagnostic', failure: /a failure this forcing never specifies/ }); } catch (error) { thrown = error; }
-  if (!forcingReached(exitResults.get(t).directory, forcing)) return;
+  if (!forcingReached(publishedExit(t, thrown).directory, forcing)) return;
   assert.match(thrown?.message ?? '', /the exit took the diagnostic branch/, 'forcedExit swallowed a failure its forcing did not specify');
 });
 

@@ -3056,7 +3056,7 @@ function heldChildCustody(prefix, child) {
   };
 }
 
-test('the target guard reports a held second-world board read before its shared bound', { timeout: BACKSTOP }, () => {
+test('the target guard reports a held second-world board read before its shared bound', { timeout: 20_000 }, () => {
   const custodyPrefix = process.env.RIGGER1099_PRIVATE_EVIDENCE_PREFIX;
   const env = { ...process.env, RIGGER_596_TARGET_HOLD: 'second' };
   delete env.NODE_TEST_CONTEXT;
@@ -4113,8 +4113,10 @@ test('resume removes the closer through admission and the next pull claims as wh
   const done = settledOf(next);
   try {
     await positive(() => done() || built.dispatches.heldNow(83), BACKSTOP);
+    // A pull that settled without holding card 83 never will, so L3 ends here rather than wait on it.
+    if (done() && !built.dispatches.heldNow(83)) throw new Error('the pull settled without holding card 83');
     assert.deepEqual(built.dispatches.started, [83]);
-    await positive(() => built.dispatches.heldNow(83), BACKSTOP);
+    await positive(() => built.dispatches.heldNow(83));
     assert.deepEqual(built.dispatches.started, [83]);
     assert.deepEqual(await columnsOf(built.fake), { 83: COLUMNS.coding });
   } finally {
