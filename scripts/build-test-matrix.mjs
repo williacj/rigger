@@ -1,7 +1,7 @@
 // ABOUTME: Builds docs/derived/test-matrix.md from the declarations in Rigger's own tests, reading
 // each test file as the syntax it is, and refuses a matrix gone stale or edited by hand.
 
-import { readdirSync, readFileSync, writeFileSync, mkdirSync, lstatSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, lstatSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -264,7 +264,7 @@ export function tokensIn(source, file) {
 // of the source's syntax rather than matched against the text of a line, so a declaration written
 // inside a string or a template literal is the text of a fixture and claims nothing, and one
 // inside a comment is commented out along with the test beneath it. The ids are not matched
-// against a shape here: `docs/spec/requirements.md` says which ids exist, and a declaration naming
+// against a shape here: `docs/spec/requirements/` says which ids exist, and a declaration naming
 // anything else is refused by name rather than passed over in silence.
 const DECLARATION = /^\/\/ proves (\S.*)$/;
 // The module a call has to reach to be a test. `npm test` is `node --test`, which installs no
@@ -511,7 +511,7 @@ const PREAMBLE = [
   '',
   '# Test matrix',
   '',
-  'One row per requirement in `docs/spec/requirements.md`, naming the tests that prove it. A test',
+  'One row per requirement in `docs/spec/requirements/`, naming the tests that prove it. A test',
   'declares what it proves in a `// proves R-GROUP-#` comment on the line above it, and this file',
   'is built from those declarations, so what it says cannot drift from what the suite asserts.',
   'Regenerate it with `npm run matrix`; editing it by hand fails the build (D8).',
@@ -523,7 +523,7 @@ const PREAMBLE = [
 ];
 
 /**
- * What a requirement's row says when no test claims it. `docs/spec/requirements.md` already
+ * What a requirement's row says when no test claims it. `docs/spec/requirements/` already
  * records, in `checked by`, the requirements nothing observes; where it does, the matrix repeats
  * that rather than reporting a gap the register has already accounted for. A `nothing could`
  * carrying no reason is read as `nothing yet`, which is the reading the register's preamble
@@ -553,7 +553,8 @@ export function render(requirements, claims) {
   return [...PREAMBLE, '| requirement | proved by |', '|---|---|', ...rows, ...heading, ''].join('\n');
 }
 
-const REQUIREMENTS = 'docs/spec/requirements.md';
+const REQUIREMENTS = 'docs/spec/requirements';
+const GROUPS = 'docs/spec/requirements.md';
 const RETIRED = 'docs/spec/requirements-retired.md';
 const TESTS = 'test';
 // Directories no run reads: the one npm installs into, which `node --test` does not descend
@@ -641,10 +642,50 @@ function readHostList(root, files, spawn) {
   return new Set(lines);
 }
 
+/** The groups the register's preamble lists in its groups table, in the order it lists them. */
+function groups(text) {
+  const listed = [];
+  let headings = null;
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('|')) {
+      headings = null;
+      continue;
+    }
+    const row = cells(trimmed);
+    if (!headings) headings = row;
+    else if (headings[0] === 'group' && !/^-+$/.test(row[0])) listed.push(row[0].replace(/`/g, ''));
+  }
+  return listed;
+}
+
+/**
+ * Every live requirement: the rows of each file under the register's directory, ordered by group
+ * as the preamble's groups table lists them and then by number. A file's name orders nothing, so
+ * the order is the same whatever order the directory is listed in. A group the table does not
+ * list sorts after those it does, by name.
+ */
+export function liveRequirements(root) {
+  const read = (path) => readFileSync(join(root, path), 'utf8');
+  const order = existsSync(join(root, GROUPS)) ? groups(read(GROUPS)) : [];
+  const rank = (id) => {
+    const [, group, number] = id.match(/^(.*)-(\d+)$/) ?? [null, id, '0'];
+    const at = order.indexOf(group);
+    return { at: at === -1 ? order.length : at, group, number: Number(number) };
+  };
+  const compare = (a, b) => {
+    const [x, y] = [rank(a.id), rank(b.id)];
+    return x.at - y.at || (x.group < y.group ? -1 : x.group > y.group ? 1 : 0) || x.number - y.number;
+  };
+  return filesUnder(root, REQUIREMENTS)
+    .flatMap((name) => register(read(`${REQUIREMENTS}/${name}`)))
+    .sort(compare);
+}
+
 /** What a run finds in one repository. */
 export function check(root, { spawn = spawnSync } = {}) {
   const read = (path) => readFileSync(join(root, path), 'utf8');
-  const requirements = register(read(REQUIREMENTS));
+  const requirements = liveRequirements(root);
   const live = new Set(requirements.map((row) => row.id));
   const withdrawn = new Set(register(read(RETIRED)).map((row) => row.id));
   const hosts = readHostList(root, testFiles(root), spawn);
@@ -659,7 +700,7 @@ export function check(root, { spawn = spawnSync } = {}) {
         ? `${claim.file}: \`${claim.title}\` declares ${id}, which ${RETIRED} records as ` +
           'withdrawn. A withdrawn requirement binds nothing, so no test proves it.'
         : `${claim.file}: \`${claim.title}\` declares ${id}, which is in neither ` +
-          `${REQUIREMENTS} nor ${RETIRED}. No test can prove a requirement that does not exist.`);
+          `${REQUIREMENTS}/ nor ${RETIRED}. No test can prove a requirement that does not exist.`);
     }
   }
 

@@ -4,6 +4,7 @@
     "docs/spec/decisions.md": "strict",
     "docs/spec/decisions/": "strict",
     "docs/spec/requirements.md": "strict",
+    "docs/spec/requirements/": "strict",
     "docs/host-bootstrap.md": "strict",
     ".claude/agents/architect.md": "strict",
     ".claude/agents/engineer.md": "strict",

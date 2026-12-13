@@ -248,7 +248,7 @@ test('the refusal names the file, the heading and the clause count it found', ()
 // The ref is the point of it. A section in the working tree can dissolve again, as this one
 // did; `755c809^` cannot.
 const SOURCE_REF = '755c809^:ARCHITECTURE.md';
-const REGISTER = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'spec', 'requirements.md');
+const REGISTER = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'spec', 'requirements');
 
 // Counted by hand off `git show 755c809^:ARCHITECTURE.md`, where the section spans lines
 // 219-237: a heading, a blank line, and eight bullets. Not taken from bullets(), which would

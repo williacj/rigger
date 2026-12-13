@@ -147,7 +147,7 @@ Otherwise, Rigger ends a process of yours working in a running dispatch's direct
 that dispatch ends. A process that leaves its group and works elsewhere is outside that
 containment. While Rigger holds a sign that a dispatch's process may have outlived the dispatch,
 it starts no further dispatch for your repository and names the sign;
-`docs/spec/requirements.md` says what counts as a sign. Rigger cannot make an agent more
+`docs/spec/requirements/` says what counts as a sign. Rigger cannot make an agent more
 restricted than the account it runs under.
 An agent running as you can still post a verdict in your name with `gh`, or confirm one with
 `rigger verdict` at a terminal it opens itself, and the gate cannot tell either from yours.
@@ -158,7 +158,7 @@ that an agent acts on through your own login. A dispatched agent never uses a co
 connected to your own account unless your repository declares it. Where your repository allows a
 Bash command that runs an agent CLI, such as `claude` or `codex`, a dispatched agent running it
 acts with your account. So that rule gives the agent your account.
-`docs/spec/requirements.md` says what counts as declared.
+`docs/spec/requirements/` says what counts as declared.
 
 **Telemetry is yours.** See [Telemetry](#telemetry).
 
@@ -336,7 +336,7 @@ so a card reaches you only through an escalation category you configured.
 
 Three documents hold the rest, and they read in this order:
 
-1. [`docs/spec/requirements.md`](docs/spec/requirements.md) — what must be true of Rigger.
+1. [`docs/spec/requirements/`](docs/spec/requirements/) — what must be true of Rigger.
 2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — the structure that satisfies them: what each layer
    decides, what it may never decide, what it emits, who may change it, and every extension point
    a consumer has.

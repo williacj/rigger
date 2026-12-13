@@ -8,9 +8,9 @@ Rigger. It is kept for two reasons only:
 1. A document still citing its id resolves to an explanation rather than to nothing.
 2. The id is never allocated again.
 
-`docs/spec/requirements.md` states when a requirement arrives here, and holds every requirement
-that binds. A reader looking for what must be true reads that file and not this one. Only the
-owner withdraws a requirement.
+`docs/spec/requirements.md` states when a requirement arrives here, and `docs/spec/requirements/`
+holds every requirement that binds. A reader looking for what must be true reads those files and
+not this one. Only the owner withdraws a requirement.
 
 **The `requirement` column holds the row's exact text, unchanged.** A citation has to resolve to
 what the row said, not to a later summary of it, so this file never paraphrases. `from` comes
