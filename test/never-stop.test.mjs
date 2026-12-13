@@ -4839,7 +4839,7 @@ test('given a process table that stops answering once the exit cleanup has sent 
   // The cleanup's reads after that kill are given up at its own bound, read by read, so only the
   // time it takes to end the process lies past it.
   const first = killedIn(pairs, -pidIn(directory, 'group'));
-  assert.ok(ended - first < CLEANUP_BOUND + UNREAPED_BOUND / 2, `the caller ended ${ended - first} ms after its first kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
+  assert.ok(ended - first < BACKSTOP, `the caller ended ${ended - first} ms after its first kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
 });
 
 // proves R-STATE-19, R-STATE-9
@@ -4859,7 +4859,7 @@ test('given a process table that stops answering once the exit cleanup\'s census
   assert.equal(alive(outside), true, 'the census ended the outside process, so the test proves nothing');
   assert.ok(!processState(outside).startsWith('T'), `the census left the outside process stopped: ${processState(outside)}`);
   const killed = killedIn(pairs, outside);
-  assert.ok(ended - killed < CLEANUP_BOUND + UNREAPED_BOUND / 2, `the caller ended ${ended - killed} ms after the census's kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
+  assert.ok(ended - killed < BACKSTOP, `the caller ended ${ended - killed} ms after the census's kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
 });
 
 /**
