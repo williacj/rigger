@@ -11,7 +11,7 @@ import { basename } from 'node:path';
 
 import { judgeChecked, judgeLeftovers, judgeSwept, listJudgeDirectory, sweepJudgeDirectory } from '../src/execution/workspace.mjs';
 import { leftLines, retained } from '../src/execution/run.mjs';
-import { printLeft } from '../src/execution/run.mjs';
+import { keptOnExit } from '../src/execution/run.mjs';
 import { printable } from '../src/substrate/printable.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -124,6 +124,7 @@ test('L1 keeps a directory whose .git is a symbolic link to an ordinary file, an
     },
   });
 
+  assert.ok(existsSync(join(path, 'sub')), 'L1 removed sub, whose .git git answered is no gitfile');
   assert.equal(readlinkSync(join(path, 'sub', '.git')), join(root, 'ordinary.txt'));
   assert.equal(readFileSync(join(root, 'ordinary.txt'), 'utf8'), 'outside\n');
   assert.deepEqual(leftPaths(left), [{ path: join(path, 'sub'), ...NAMED }]);
@@ -307,6 +308,31 @@ test('L1 refuses a judge\'s directory whose head is the one the judge\'s last di
       assert.deepEqual(snapshot(join(root, 'reviewer')), before);
     });
   }
+});
+
+// proves R-WORK-20
+test('L1 refuses a judge\'s directory whose head the judge replaced and L1 kept under a symbolic link to the root, once that link is gone, before any git call, and changes nothing there', async (t) => {
+  const { root } = judgeDirectory(t);
+  const spelled = rootSpellings(root);
+  const through = join(spelled.alias, 'reviewer');
+  const listing = listJudgeDirectory(through);
+  renameSync(join(root, 'reviewer', 'head'), join(root, 'made'));
+  mkdirSync(join(root, 'reviewer', 'head'));
+  writeFileSync(join(root, 'reviewer', 'head', '.git'), 'gitdir: /the-judge\'s\n');
+  writeFileSync(join(root, 'reviewer', 'head', 'original-only'), 'the judge\'s\n');
+  const kept = await sweptAsking(listing);
+  assert.deepEqual(leftPaths(kept), [{ path: join(through, 'head'), ...NAMED }]);
+  renameSync(spelled.alias, `${root}-old-alias`);
+  t.after(() => rmSync(`${root}-old-alias`));
+  assert.equal(existsSync(spelled.alias), false);
+  const path = join(root, 'reviewer');
+  const before = snapshot(path);
+  const adapter = { topLevel: async () => { throw new Error('L1 asked git'); }, listing: async () => { throw new Error('L1 asked git'); }, isWorktree: async () => { throw new Error('L1 asked git'); } };
+
+  await assert.rejects(judgeChecked({ adapter, path, repository: root, only: ['main', 'head'], kept }),
+    (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${join(path, 'head')}, which the judge's last dispatch replaced`));
+
+  assert.deepEqual(snapshot(path), before);
 });
 
 // proves R-WORK-20
@@ -794,6 +820,7 @@ test('L1 keeps a directory replaced while git is asked about it, and names it, w
   assert.equal(readFileSync(join(path, 'evidence', 'notes.txt'), 'utf8'), 'notes\n');
   assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'evidence')), JSON.stringify(left));
   assert.equal(armed, false, 'swapped.txt was not replaced after the last listing read it');
+  assert.ok(existsSync(join(path, 'swapped.txt')), 'L1 removed the replacement swapped.txt');
   assert.equal(readFileSync(join(path, 'swapped.txt'), 'utf8'), 'the replacement\n');
   assert.equal(readFileSync(join(dirname(path), 'swapped-aside'), 'utf8'), 'the judge\'s\n');
   assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'swapped.txt')), JSON.stringify(left));
@@ -818,7 +845,6 @@ test('L1 names main or head where the judge changed it, reads nothing inside it,
   assert.deepEqual(leftPaths(left), [{ path: join(path, 'head'), ...NAMED }]);
 });
 
-// proves R-WORK-67
 test('the shared escape writes each control character, and the line and paragraph separators, as an escape, and leaves other text as it is', () => {
   const controls = [...Array.from({ length: 0x20 }, (_, code) => code), ...Array.from({ length: 0x21 }, (_, code) => 0x7f + code), 0x2028, 0x2029];
   for (const code of controls) {
@@ -830,7 +856,6 @@ test('the shared escape writes each control character, and the line and paragrap
   assert.equal(printable(42), '42');
 });
 
-// proves R-WORK-67
 test('on Rigger\'s exit L1 names the judge\'s directory as kept, with its card and role, one line to each name, each control character escaped', () => {
   const kept = retained('/judges/rigger-42/re\tviewer\nx', 42, 'reviewer', 'Rigger exited while the judge ran');
 
@@ -849,11 +874,22 @@ test('on Rigger\'s exit L1 writes to standard error the judge\'s directory and t
     mkdirSync(join(path, tree), { recursive: true });
     writeFileSync(join(path, tree, '.git'), 'gitdir: /elsewhere\n');
   }
-  listJudgeDirectory(path);
+  const listing = listJudgeDirectory(path);
   renameSync(join(path, 'head'), join(root, 'made'));
   mkdirSync(join(path, 'head'));
   writeFileSync(join(path, 'head', '.git'), 'gitdir: /the-judge\'s\n');
   writeFileSync(join(path, 'head', 'sentinel'), 'the judge\'s\n');
+  writeFileSync(join(path, 'disappearing-leftover'), 'unrelated\n');
+  // An unrelated leftover disappears as the exit first reads anything in the judge's directory.
+  const lstat = fs.lstatSync;
+  let disappeared = false;
+  t.mock.method(fs, 'lstatSync', (at, ...rest) => {
+    if (!disappeared && typeof at === 'string' && at.startsWith(`${path}/`)) {
+      disappeared = true;
+      renameSync(join(path, 'disappearing-leftover'), join(root, 'moved-leftover'));
+    }
+    return lstat(at, ...rest);
+  });
   // Each write to standard error, as `fs.writeSync` is handed it (Node's documented
   // `fs.writeSync(fd, string)`, answering the bytes written); every other descriptor writes as it would.
   const written = [];
@@ -864,15 +900,16 @@ test('on Rigger\'s exit L1 writes to standard error the judge\'s directory and t
     return Buffer.byteLength(data);
   });
   syncBuiltinESMExports();
-  // As each of L1's exit steps hands the judge's directory over (`dispatch` in src/execution/run.mjs).
-  const left = [retained(path, 42, 'reviewer', 'Rigger exited while the judge ran')];
+  let left;
   try {
-    printLeft(left);
+    left = keptOnExit(path, 42, 'reviewer', listing, 'Rigger exited while the judge ran');
   } finally {
     t.mock.restoreAll();
     syncBuiltinESMExports();
   }
 
+  assert.equal(disappeared, true, 'the unrelated leftover never disappeared during the exit');
+  assert.equal(existsSync(join(path, 'disappearing-leftover')), false);
   const shown = `${root}/re\\n\\tviewer`;
   assert.equal(Buffer.concat(written).toString('utf8'),
     `rigger: card #42's judge \`reviewer\` left ${shown} in its directory: Rigger exited while the judge ran, so L1 removed nothing from the judge's directory and keeps it as it is\n`
@@ -882,4 +919,18 @@ test('on Rigger\'s exit L1 writes to standard error the judge\'s directory and t
   await assert.rejects(judgeChecked({ adapter, path, repository: root, only: ['main', 'head'], kept: left }),
     (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${join(path, 'head')}, which the judge's last dispatch replaced`));
   assert.deepEqual(snapshot(path), before);
+  // Standard error refusing the write keeps nothing from the end the caller records.
+  t.mock.method(fs, 'writeSync', (fd, data, ...rest) => {
+    if (fd !== 2) return write(fd, data, ...rest);
+    throw Object.assign(new Error('EPIPE: broken pipe, write'), { code: 'EPIPE' });
+  });
+  syncBuiltinESMExports();
+  let unwritten;
+  try {
+    assert.doesNotThrow(() => { unwritten = keptOnExit(path, 42, 'reviewer', listing, 'Rigger exited while the judge ran'); });
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(unwritten, left);
 });

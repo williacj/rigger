@@ -62,8 +62,8 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * `dispatch.end` names each path L1 left there in `judgeLeft`, with the card, the role and why, and
  * the result, or the failure, carries the same `judgeLeft` for the verb to print. Where Rigger exits
  * while the judge runs, or while L1 asks git about its leftovers, L1 removes nothing, names the
- * judge's directory as kept in the end it records, and prints that to standard error, escaped, since
- * no caller is left to.
+ * judge's directory as kept in the end it records, with each of `main` and `head` the judge changed,
+ * and prints that to standard error, escaped, since no caller is left to (`keptOnExit`).
  *
  * The order is fixed (the architect's ruling 2, §4, on #332): L1 appends `dispatch.start`; shows
  * the record writable; has L0 spawn the command, and writes the entry; L0 runs the command, kills
@@ -206,10 +206,7 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
         if (folder !== undefined) fields.folderLeft = [unsweptFolder(folder, folderListing, 'Rigger exited before the CLI folder sweep')];
         // Rigger is exiting and cannot wait on git, so L1 removes nothing, and no caller is left to
         // print what stays, so L1 prints it to standard error.
-        if (judge !== undefined) {
-          fields.judgeLeft = [retained(workspace, card, judge, 'Rigger exited while the judge ran')];
-          printLeft(fields.judgeLeft);
-        }
+        if (judge !== undefined) fields.judgeLeft = keptOnExit(workspace, card, judge, judgeListing, 'Rigger exited while the judge ran');
         try {
           // A group L0 killed bare has directories nothing swept, so the next start's kill needs its entry.
           if (unswept === undefined) settleGroup(directory, group, containmentSigns);
@@ -280,9 +277,7 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
   // contains a group it started before it rejects, and the end names what stays (`R-WORK-67`).
   // Should Rigger exit while git is asked, its exit records the end, keeping the directory.
   const exiting = () => {
-    const judgeLeft = [retained(workspace, card, judge, 'Rigger exited while L1 asked git about its leftovers')];
-    printLeft(judgeLeft);
-    record('dispatch.end', { ...ending, judgeLeft });
+    record('dispatch.end', { ...ending, judgeLeft: keptOnExit(workspace, card, judge, judgeListing, 'Rigger exited while L1 asked git about its leftovers') });
   };
   if (judgeListing !== undefined) sorting.add(exiting);
   const judgeLeft = judgeListing === undefined ? [] : await judgeSwept(judgeListing, { card, role: judge }, cwd, sink.emitter({ layer: 'L0', card, dispatch: id }));
@@ -322,16 +317,29 @@ export const retained = (path, card, role, why) => ({ path, card, role, reason: 
 /** One line for each path L1 left in a judge's directory, with its card, role and why, each text from outside escaped (`R-WORK-67`). */
 export const leftLines = (left) => left.map(({ path, card, role, reason }) => `rigger: card #${card}'s judge \`${role}\` left ${printable(path)} in its directory: ${printable(reason)}\n`).join('');
 
+// Imported below `dispatch`, whose statement position test/network-boundary.test.mjs pins.
+import { changedTreesKept } from './workspace.mjs';
+
 /**
- * Adds to `left`, the judge's directories Rigger's exit keeps as it is, each of `main` and `head` in
- * them the judge changed since its dispatch began, as listing each again names them, with its device
- * and inode, so the next make refuses it while it is still that one (`R-WORK-20`,
- * `listJudgeDirectory`), and writes `leftLines` for them all to standard error, since no caller is
- * left to print them (`R-WORK-67`). A write that fails is let go, since the event record still
- * holds each one.
+ * What card `card`'s judge `role` left in its directory `workspace`, named on Rigger's exit, with
+ * `why` it exited then: the directory, kept as it is, since the exit cannot wait on git, and each of
+ * `main` and `head` the judge changed since `listing`, that dispatch's own listing, read them, with
+ * its device and inode, so the next make refuses it while it is still that one (`R-WORK-20`,
+ * `changedTreesKept`). The same entries go to standard error (`printLeft`) and back to the caller
+ * for the event record.
  */
-export function printLeft(left) {
-  left.push(...left.flatMap(({ path, card, role }) => (listJudgeDirectory(path).changed ?? []).map((tree) => ({ ...tree, card, role }))));
+export function keptOnExit(workspace, card, role, listing, why) {
+  const left = [retained(workspace, card, role, why), ...changedTreesKept(listing, { card, role })];
+  printLeft(left);
+  return left;
+}
+
+/**
+ * Writes to standard error `leftLines` for the paths L1 left in a judge's directory, for an ending
+ * no caller is left to print (`R-WORK-67`). A write that fails is let go, since the event record
+ * still holds each one.
+ */
+function printLeft(left) {
   try {
     writeSync(2, leftLines(left));
   } catch {
