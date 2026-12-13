@@ -200,10 +200,12 @@ test('startOf refuses an exit-0 read whose output stays open past the synchronou
     `catch (error) { writeFileSync(${JSON.stringify(join(directory, 'result'))}, error.message); }`,
   ].join('\n'));
   const child = spawn(process.execPath, [caller], { cwd: directory, stdio: 'ignore' });
+  // Observed from the spawn, so an exit before the fixture's readiness is seen is not missed.
+  const exited = once(child, 'exit');
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
 
   await cut.started();
-  const [status] = await once(child, 'exit');
+  const [status] = await exited;
 
   assert.equal(status, 0, 'the caller failed before it recorded the start-time result');
   assert.match(readFileSync(join(directory, 'result'), 'utf8'), /timed out|ETIMEDOUT/i);

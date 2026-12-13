@@ -3449,7 +3449,8 @@ for (const name of Object.keys(EXIT_RUNS)) {
     if (!applies(name)) continue;
     if (controlledCensusExits.has(name + ' exit ' + title)) continue;
     const cellExpect = { ...expect, fails: typeof expect.fails === 'function' ? expect.fails(name) : expect.fails };
-    test(`${name} exit ${title}`, { timeout: BACKSTOP }, async (t) => {
+    // B0's F6z cell alone takes the backstop (PV-U31); every other generated cell keeps SETTLES_WITHIN.
+    test(`${name} exit ${title}`, name === 'B0' && title.startsWith('F6z:') ? { timeout: BACKSTOP } : SETTLES_WITHIN, async (t) => {
       // A reaper the forcing stopped is continued in pass and fail teardown alike.
       t.after(() => {
         const held = exitResults.get(t)?.directory && join(exitResults.get(t).directory, 'held-reaper');
