@@ -3,6 +3,7 @@
 // and of the one open among them, L2's settle makes.
 
 import { worktreeTopic } from '../config/validate.mjs';
+import { sameHandLabel } from '../config/validate.mjs';
 import { topicFor } from '../execution/workspace.mjs';
 import { answerFacts, readAnswers, timelineOf } from './escalation.mjs';
 import { LINE_HELD, escalationStatus, makerAction, nextAction } from './next-action.mjs';
@@ -71,8 +72,10 @@ export async function pullRequestsFrom(number, line, reads, review = true) {
  * It answers the `decide` L3 calls at the pull, synchronously: `decide` handed each card read with
  * its facts as `forge`, `{ stage, line, branch, open, merged, closed }` with `reviewed`'s beside them where
  * they were read, `stage` naming the column's key, and as `answered` what `answerOf` answered for it
- * where it answered anything, and any other card as it was. Its `answering(card)` answers a card
- * with that `answered` alone, which L3 hands L2's next action within an attempt and after a maker. L3 reads nothing of this answer but calls it (the architect's
+ * where it answered anything, and as `hand` each hand label the card carries where the config
+ * declares any (`R-SCHED-50`), and any other card as it was. Its `answering(card)` answers a card
+ * with that `answered` and `hand` alone, which L3 hands L2's next action within an attempt and after
+ * a maker, and for a later attempt with the labels a later read of the board found (`R-SCHED-48`). L3 reads nothing of this answer but calls it (the architect's
  * ruling 1, Q4, and ruling 2, P2).
  */
 export function factsCall({ config, reads, decide, answers }) {
@@ -102,8 +105,14 @@ export function factsCall({ config, reads, decide, answers }) {
       const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers }, reading);
       if (facts !== undefined) answered.set(card.number, facts);
     }
-    /** `card` with what L2 read of the owner's answers to it beside it, where it read any. */
-    const answering = (card) => (answered.has(card.number) ? { ...card, answered: answered.get(card.number) } : card);
+    /**
+     * `card` with what L2 read of the owner's answers to it beside it, where it read any, and as
+     * `hand` each hand label it carries, in any letter case (`R-SCHED-50`), where the config declares any.
+     */
+    const answering = (card) => {
+      const hand = (config.handLabels ?? []).length === 0 ? [] : card.labels.filter((label) => config.handLabels.some((each) => sameHandLabel(each, label)));
+      return { ...card, ...(answered.has(card.number) ? { answered: answered.get(card.number) } : {}), ...(hand.length === 0 ? {} : { hand }) };
+    };
     return Object.assign((card, ...rest) => decide(held.has(card.number) ? { ...answering(card), forge: held.get(card.number) } : card, ...rest), { answering });
   };
 }

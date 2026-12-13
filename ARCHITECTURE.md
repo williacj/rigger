@@ -384,6 +384,7 @@ export default {
                  provisioning: ['npm-ci', 'vhs'] },
   },
   epicLabel: 'type:epic',
+  handLabels: ['hand-work'],
   provisioning: {
     'npm-ci': { run: 'npm ci', cwd: '.', required: true, timeout: 1800000 },
     // Only cards that touch the demo tape pay for this.
