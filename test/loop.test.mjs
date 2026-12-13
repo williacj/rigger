@@ -2476,7 +2476,7 @@ function boundedPhaseResult(record, bodyStart, guardReport) {
   return {
     world: boundary.world,
     phase: boundary.phase,
-    elapsedMs: Math.max(0, Math.min(20_000, Math.round(boundary.elapsedMs))),
+    elapsedMs: Math.max(0, Math.min(BACKSTOP, Math.round(boundary.elapsedMs))),
     lastBoundary: boundary.lastBoundary,
     readOperation,
     guardBeforeInnerBound,
@@ -2978,7 +2978,7 @@ function childOutcome(child, output = '') {
   const kind = errorCode === 'ETIMEDOUT' ? 'parent timeout'
     : errorCode ? 'launch error'
       : child.signal ? 'signal'
-        : child.status !== 0 && output.includes('test timed out after 10000ms') ? 'inner target timeout'
+        : child.status !== 0 && output.includes(`test timed out after ${BACKSTOP}ms`) ? 'inner target timeout'
           : child.status !== 0 ? 'nonzero exit' : 'exited zero';
   return {
     kind,
@@ -3320,7 +3320,7 @@ test('a child outcome uses a bounded observed Q record and distinguishes an inne
   assert.equal(observed.guardBeforeInnerBound, 'before');
   assert.equal(observed.incompleteEvidence, 'none');
 
-  const timedOut = childOutcome({ status: 1, error: undefined, signal: null }, `${record}\ntest timed out after 10000ms`);
+  const timedOut = childOutcome({ status: 1, error: undefined, signal: null }, `${record}\ntest timed out after ${BACKSTOP}ms`);
   assert.equal(timedOut.kind, 'inner target timeout');
   assert.equal(timedOut.phase, 'Q');
   const unrelatedExit = childOutcome({ status: 1, error: undefined, signal: null }, record);
