@@ -656,7 +656,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * writes a judge's id into its instruction (the architect's r2 ruling 6 on #642). The outcome
    * carries the id as `dispatch`, as `dispatchStep`'s does.
    */
-  const dispatchRole = async (card, answer, { cwd, directory, reach, scratch, repository, maker }, fields, stamp = (given) => given, id = `d-${randomUUID()}`) => {
+  const dispatchRole = async (card, answer, { cwd, directory, reach, scratch, repository, maker, judge }, fields, stamp = (given) => given, id = `d-${randomUUID()}`) => {
     if (stoppedSigns.length > 0) throw signFailure(stoppedSigns);
     try {
       sink.emitter({ layer: 'L3', card: card.number, dispatch: id }).emit('dispatch', { role: answer.role, tier: answer.tier, ...fields });
@@ -664,7 +664,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       throw refusedStart(`card #${card.number}'s role \`${answer.role}\` was not started, because the event sink refused to record its start`, refusal);
     }
     const run = async () => {
-      const handed = await roleDispatch({ answer: stamp(answer, id), cwd, directory, scratch, repository, reach, maker, env: environment, sink, id, card: card.number });
+      const handed = await roleDispatch({ answer: stamp(answer, id), cwd, directory, scratch, repository, reach, maker, judge, env: environment, sink, id, card: card.number });
       return dispatchOnL1({ id, card: card.number, directory: state, sink, host, readTimeout, ...handed });
     };
     const [outcome] = await Promise.allSettled([run()]);
@@ -955,14 +955,18 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       let dispatch;
       // L2 composes each maker from the timeline read it makes now, and records the answers it gives
       // under the maker's dispatch id before L3 dispatches it (`R-ESCALATE-31`). A line it finds
-      // moved or gone stops the card as L1's line check does, for the run's next pull to read again.
+      // moved or gone is handed back to L2 as L1's line check is, and L3 follows the attempt
+      // decision L2 records for it, for the run's next pull to read again (`R-FAIL-8`).
       const makerId = `d-${randomUUID()}`;
       if (typeof l2.composed === 'function') {
         try {
           answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId, continuing?.head ?? card.head) };
         } catch (failure) {
-          if ([LINE_MOVED, LINE_DELETED].includes(failure.code)) throw Object.assign(failure, { card: card.number, attemptFailures: [...failures, { code: failure.code, reason: failure.message }] });
-          throw failure;
+          if (![LINE_MOVED, LINE_DELETED].includes(failure.code)) throw failure;
+          answer = askAttempt([], { attempt: number, workspace: { status: 'rejected', reason: Object.assign(failure, { path }) } });
+          if (await advance(answer, number)) continue;
+          if (answer.action === 'escalate') return escalated(answer);
+          throw new Error(`card #${card.number}'s attempt stopped, as L2 answered: ${JSON.stringify(answer)}`);
         }
       }
       const outcome = await dispatchRole(card, answer.maker, { cwd: path, directory: path, reach: [], scratch, repository, maker: true }, { attempt: number }, (given, id) => {
@@ -1098,9 +1102,11 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * dispatched with `main` as its working directory, its judge directory as the dispatch's, and
    * `head` as the directory it may reach, each as L1's make answered it, never from L2's answer (the
    * architect's ruling 3, P8, and ruling 4's addendum), its instruction carrying its dispatch id as
-   * L2's `dispatched` writes it. Where L1 reports that the judge's dispatch did not start, L3 hands
-   * that report unread to L2 as the role's in `directories`, and L2 withholds the judge where the
-   * report names its scratch directory as missing ("Failure model", step 4). Where L2 answers either
+   * L2's `dispatched` writes it, and marked a judge's, so L1 removes its leftovers before its outcome
+   * comes back, which carries what L1 left there for the verb (`R-WORK-67`). Where L1 reports that
+   * the judge's dispatch did not start, L3 hands that report unread to L2 as the role's in
+   * `directories`, and L2 withholds the judge where the report names its scratch directory as
+   * missing ("Failure model", step 4). Where L2 answers either
    * of those two asks `hold`, L3 closes admission at once, without waiting for the card's other
    * judges, and answers `{ role, held }`, `held` the failure `heldJudge` names. Answers `{ role,
    * outcome }`, the judge's
@@ -1138,7 +1144,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (ready.action === 'escalate') return { role, escalation: ready, decision: ready };
     current = named(ready, role);
     if (current === undefined) return { role, decision: ready };
-    const outcome = await dispatchRole(card, current, { cwd: main, directory: path, reach: [head], scratch, repository }, {}, (given) => given, id);
+    const outcome = await dispatchRole(card, current, { cwd: main, directory: path, reach: [head], scratch, repository, judge: true }, {}, (given) => given, id);
     if (scope !== undefined && (outcome.status === 'fulfilled' || outcome.reason?.result !== undefined)) {
       scope.memory.actions.add(`${card.number}:${judgeIdentity(current)}`);
     }

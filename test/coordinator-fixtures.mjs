@@ -4,10 +4,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
+import { cloneInto } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The checkout these tests run in, and the tooling directory in it. */
@@ -81,8 +83,8 @@ function executable(path, text) {
 }
 
 /**
- * A world for one test: a `bin` directory holding stub `codex` and `gh` (and `sleep` where asked),
- * the stub's record directory, an empty `home`, and the environment that puts the stubs first on
+ * A world for one test: a `bin` directory holding stub `codex` and `gh` (and `sleep` where asked)
+ * and a `node` resolving to the one running the suite, the stub's record directory, an empty `home`, and the environment that puts the stubs first on
  * `PATH`. The environment is built from nothing, so no variable of the suite's leaks into it.
  */
 export function world(prefix, { stubSleep = false } = {}) {
@@ -93,6 +95,7 @@ export function world(prefix, { stubSleep = false } = {}) {
   for (const dir of [bin, stub, home]) mkdirSync(dir);
   executable(join(bin, 'codex'), CODEX);
   executable(join(bin, 'gh'), GH(process.execPath));
+  symlinkSync(process.execPath, join(bin, 'node'));
   if (stubSleep) executable(join(bin, 'sleep'), SLEEP);
   const ghFixture = join(base, 'gh.json');
   writeFileSync(ghFixture, JSON.stringify({ repo: 'williacj/rigger' }));
@@ -155,6 +158,36 @@ export function forge(w, pulls = []) {
     gitIn(seed, 'push', '-q', bare, `HEAD:refs/pull/${pr}/head`);
   }
   return { bare, heads };
+}
+
+/**
+ * The gate workflow's text naming `pin` as `RIGGER_COMMIT`, laid out as the `env` block of
+ * `.github/workflows/rigger-gate.yml` lays it out.
+ */
+export const gateWorkflow = (pin) => `name: rigger/gate\n\nenv:\n  # The commit of Rigger the gate runs. Changing it changes the live gate.\n  RIGGER_COMMIT: ${pin}\n  NODE_MAJOR: '24'\n`;
+
+/**
+ * Puts the gate's pin on the fixture forge's `main`: a commit holding `src/workflow/marker.mjs`
+ * and `src/workflow/form-check.mjs` copied from the checkout, then a commit adding
+ * `.github/workflows/rigger-gate.yml` with the text `workflow(pin)` gives. Where `headMarker` is
+ * given, a third commit replaces `src/workflow/marker.mjs` at main's head with it. Returns the pin.
+ */
+export function pinGate(w, bare, { workflow = gateWorkflow, headMarker } = {}) {
+  const seed = cloneInto(bare, join(w.base, `pin-seed-${readdirSync(w.base).length}`));
+  const commit = (message) => { gitIn(seed, 'add', '-A'); gitIn(seed, 'commit', '-qm', message); };
+  mkdirSync(join(seed, 'src', 'workflow'), { recursive: true });
+  for (const name of ['marker.mjs', 'form-check.mjs']) copyFileSync(join(CHECKOUT, 'src', 'workflow', name), join(seed, 'src', 'workflow', name));
+  commit('the pinned rigger');
+  const pin = gitIn(seed, 'rev-parse', 'HEAD').trim();
+  mkdirSync(join(seed, '.github', 'workflows'), { recursive: true });
+  writeFileSync(join(seed, '.github', 'workflows', 'rigger-gate.yml'), workflow(pin));
+  commit('the gate workflow');
+  if (headMarker !== undefined) {
+    writeFileSync(join(seed, 'src', 'workflow', 'marker.mjs'), headMarker);
+    commit('rigger after the pin');
+  }
+  gitIn(seed, 'push', '-q', bare, 'HEAD:main');
+  return pin;
 }
 
 /** Runs a shell script with the world's environment and `extra`, returning what spawnSync does. */

@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { parseWorkflow } from './ci-policy-fixtures.mjs';
 import { evaluateCiPolicy, ciFacts, ciProof, ciFullFixture, ciCollectorFixture } from './ci-policy-fixtures.mjs';
 import { ciNodeMajor } from './ci-policy-fixtures.mjs';
-import { githubExpression, githubTruthy } from './ci-policy-fixtures.mjs';
+import { githubExpression, githubTruthy, githubAdmits, githubInterpolate, needsStatus, cronMinutesOfDay, declaredSchedules } from './ci-policy-fixtures.mjs';
+import { mainRunIssueStore, declaredJobStarts, runDeclaredRecordStep } from './ci-host-fixtures.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { gateAnswer } from '../src/workflow/gate.mjs';
 
@@ -206,9 +207,9 @@ test('a code pull request into main verifies at the required name and later sour
 
 test('aggregate naming preserves the required job routing matrix and failure boundary', () => {
   const ci = parseWorkflow(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
-  assert.deepEqual(Object.keys(ci.jobs).sort(), ['cancel_superseded', 'check', 'demo', 'fast', 'full_host', 'full_ordinary', 'host-record', 'mac_smoke', 'nightly', 'plan']);
+  assert.deepEqual(Object.keys(ci.jobs).sort(), ['cancel_superseded', 'check', 'demo', 'fast', 'full_host', 'full_ordinary', 'host-record', 'mac_smoke', 'main-run-mark', 'nightly', 'plan']);
   assert.deepEqual(ci.jobs.check.needs, ['plan', 'fast', 'full_ordinary', 'full_host', 'demo', 'cancel_superseded']);
-  assert.equal(ci.jobs.check.if, "${{ always() && !(needs.plan.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.plan.outputs.mode == 'MAIN_FULL') }}");
+  assert.equal(ci.jobs.check.if, "${{ always() && !(needs.plan.result == 'success' && github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode == 'MAIN_FULL' || github.event_name == 'schedule' && needs.plan.outputs.mode == 'MAIN_RUN')) }}");
   assert.deepEqual(ci.jobs.check.strategy, { 'fail-fast': 'false', matrix: { node: ['26'] } });
   assert.equal(ci.jobs.check['runs-on'], 'ubuntu-latest');
   assert.equal(ci.jobs.check['continue-on-error'], undefined);
@@ -401,7 +402,8 @@ test('non-PR routes preserve literal source shapes without event-base fields', a
 
 test('inline CI worker admits exactly major 26 and restores the fixture Node version', async (t) => {
   const ci = parseWorkflow(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
-  const policyJobs = Object.entries(ci.jobs).filter(([, job]) => job.steps.some((step) => step.env?.CI_POLICY_ACTION));
+  const policyJobs = Object.entries(ci.jobs).filter(([, job]) => job.steps.some((step) => step.env?.CI_POLICY_ACTION || step.env?.CI_RECORD_ACTION));
+  assert.ok(['main-run-mark', 'host-record'].every((name) => policyJobs.some(([held]) => held === name)), 'the marker and recorder run under the guard');
   assert.ok(policyJobs.length > 0, 'the workflow runs the inline policy');
   for (const [name, job] of policyJobs) {
     const installed = job.steps.find((step) => step.uses === 'actions/setup-node@v5').with['node-version'];
@@ -868,6 +870,12 @@ const ROUTES = [
 
 const CI_TEXT = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
+/** The plan job's outputs as a later job reads them: each `jobs.plan.outputs` mapping evaluated over the policy step's outputs, which GitHub carries as strings. */
+function planNeeds(output, text = CI_TEXT) {
+  const steps = { policy: { outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  return { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(parseWorkflow(text).jobs.plan.outputs).map(([key, mapping]) => [key, githubInterpolate(mapping, { steps })])) } };
+}
+
 /** Whether GitHub starts `job` for these plan outputs: its `if:` read from `text`, evaluated by GitHub's documented expression rules. */
 const githubJobRuns = (job, needs, github, text = CI_TEXT) => githubTruthy(githubExpression(parseWorkflow(text).jobs[job].if, { needs, github }));
 
@@ -882,7 +890,7 @@ async function routed(route) {
   facts.pr.draft = facts.live.draft = route.draft;
   route.event(facts);
   const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts });
-  const needs = { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  const needs = planNeeds(output);
   const github = { event_name: 'pull_request', base_ref: route.base };
   const results = { plan: 'success', fast: 'success', cancel_superseded: 'success', full_ordinary: route.full ? 'success' : 'skipped', full_host: route.full ? 'success' : 'skipped', demo: route.demo ? 'success' : 'skipped' };
   const proof = { mode: output.mode, demoNeeded: output.demoNeeded, sourceValid: true, source: output.snapshot === '' ? null : JSON.parse(output.snapshot), results };
@@ -1019,7 +1027,7 @@ test('a merge group for main with demo planned fails its aggregate on a failed d
   facts.group = { head: 'a'.repeat(40), base: 'c'.repeat(40), baseRef: 'refs/heads/main', baseAncestor: true };
   const { output } = await evaluateCiPolicy('runPolicy', { action: 'plan', facts });
   assert.deepEqual([output.mode, output.demoNeeded], ['BROAD_EXECUTED', true], 'the plan the policy makes for a merge group');
-  const needs = { plan: { result: 'success', outputs: Object.fromEntries(Object.entries(output).map(([key, value]) => [key, String(value)])) } };
+  const needs = planNeeds(output);
   assert.equal(githubJobRuns('demo', needs, { event_name: 'merge_group' }), true, 'demo is planned');
   assert.equal(githubJobRuns('cancel_superseded', needs, { event_name: 'merge_group' }), false, 'the cancellation job runs only for a pull_request event');
   const proof = { mode: output.mode, demoNeeded: output.demoNeeded, sourceValid: true, source: JSON.parse(output.snapshot),
@@ -1091,5 +1099,327 @@ test('an owner\'s ci:full run whose planned demo or full tier result is missing 
     const { facts, proof } = await routed(ROUTES.find(({ row }) => row === 'E'));
     proof.results[tier] = result;
     assert.equal(await aggregateOk(facts, proof), false, tier + ':' + JSON.stringify(result));
+  }
+});
+
+const dailyEntries = () => declaredSchedules(CI_TEXT).daily;
+const hourlyEntries = () => declaredSchedules(CI_TEXT).hourly;
+
+test('D42 rule 2: ci.yml declares schedule entries that fire at least once in every UTC hour', () => {
+  const hours = new Set(hourlyEntries().flatMap(cronMinutesOfDay).map((minute) => Math.floor(minute / 60)));
+  assert.deepEqual([...hours].sort((a, b) => a - b), Array.from({ length: 24 }, (_, hour) => hour));
+});
+
+test('D42 rule 2: no hourly schedule entry fires in the minute the daily entry fires', () => {
+  assert.deepEqual(dailyEntries().map(cronMinutesOfDay), [[3 * 60]], 'the daily entry still fires once a day, at 03:00 UTC');
+  const daily = new Set(dailyEntries().flatMap(cronMinutesOfDay));
+  for (const cron of hourlyEntries()) {
+    assert.deepEqual(cronMinutesOfDay(cron).filter((minute) => daily.has(minute)), [], cron);
+  }
+});
+
+// D42 rule 2's main run. The forge doubles follow GitHub's documented response shapes: the combined
+// status of a ref (https://docs.github.com/en/rest/commits/statuses#get-the-combined-status-for-a-specific-reference),
+// `total_count` and `statuses` with `context` and `state` among error, failure, pending and success.
+const EVENT_COMMIT = 'a'.repeat(40), MOVED_HEAD = 'e'.repeat(40), MAIN_TREE = 'b'.repeat(40), MAIN_PARENT = 'c'.repeat(40);
+const SLOW = ['full_ordinary', 'full_host', 'demo'];
+const API = 'https://api.github.com';
+const STATUS_PATH = '/repos/williacj/rigger/commits/' + EVENT_COMMIT + '/status?per_page=100';
+// The schedule events ci.yml declares, as GitHub names a scheduled run's entry in `github.event.schedule`.
+const [HOURLY_CRON] = hourlyEntries();
+const HOURLY = { schedule: HOURLY_CRON };
+const DAILY = { schedule: dailyEntries()[0] };
+
+/** A commit status as the combined status answers it. */
+const commitStatus = (context, state) => ({ context, state, description: null, target_url: null, id: 1, created_at: '2026-12-10T00:00:00Z' });
+
+/** The combined state the endpoint documents: failure if any context reports error or failure, pending if none reports or any is pending, success otherwise. */
+const combinedState = (statuses) => statuses.some(({ state }) => ['error', 'failure'].includes(state)) ? 'failure'
+  : statuses.length === 0 || statuses.some(({ state }) => state === 'pending') ? 'pending' : 'success';
+
+/**
+ * A forge for one event: the repository, main's ref (by default moved past the event commit, as it
+ * may while a run waits), and the event commit's statuses. `pages` maps each path to its answer,
+ * for a test to break; an answer's `raw` is sent as the body as given.
+ */
+function mainRunForge(statuses = [], { mainHead = MOVED_HEAD } = {}) {
+  const pages = {
+    '/repos/williacj/rigger': { status: 200, body: { full_name: 'williacj/rigger', default_branch: 'main', owner: { login: 'williacj' } } },
+    '/repos/williacj/rigger/git/ref/heads/main': { status: 200, body: { object: { sha: mainHead } } },
+    [STATUS_PATH]: { status: 200, body: { state: combinedState(statuses), sha: EVENT_COMMIT, total_count: statuses.length, statuses } },
+  };
+  const calls = [];
+  const send = async (url, options) => {
+    assert.equal(options.method, 'GET');
+    const path = url.slice(API.length);
+    calls.push(path);
+    const answer = pages[path];
+    if (!answer) return new Response('{"message":"Not Found"}', { status: 404 });
+    if (answer.throws) throw new TypeError('fetch failed');
+    return new Response(answer.raw ?? JSON.stringify(answer.body), { status: answer.status });
+  };
+  return { pages, calls, send };
+}
+
+/** Git as the checkout of the event commit answers the policy's reads. */
+const mainGit = (args) => {
+  const answers = { [JSON.stringify(['rev-parse', 'HEAD'])]: EVENT_COMMIT, [JSON.stringify(['rev-parse', 'HEAD^{tree}'])]: MAIN_TREE, [JSON.stringify(['show', '-s', '--format=%P', 'HEAD'])]: MAIN_PARENT };
+  const key = JSON.stringify(args);
+  if (!Object.hasOwn(answers, key)) throw new Error('unexpected Git command ' + key);
+  return Buffer.from(answers[key] + '\n');
+};
+
+/** The runner's own variables for a job of this run (https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables). */
+const runnerEnv = (github, job) => ({ GITHUB_EVENT_NAME: github.event_name, GITHUB_EVENT_PATH: '/github/workflow/event.json', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: EVENT_COMMIT,
+  GITHUB_REPOSITORY: 'williacj/rigger', GITHUB_REPOSITORY_OWNER: 'williacj', GITHUB_RUN_ID: '90000', GITHUB_RUN_NUMBER: '9000', GITHUB_OUTPUT: '/github/output', GITHUB_JOB: job, GITHUB_API_URL: API });
+
+/** A job's CI_POLICY step as the workflow declares it: its `env` block evaluated over the job's contexts, with the runner's variables. */
+function policyStepEnv(job, contexts) {
+  const steps = parseWorkflow(CI_TEXT).jobs[job].steps.filter((held) => held.env?.CI_POLICY_ACTION);
+  assert.equal(steps.length, 1, job + ' runs one CI_POLICY step');
+  const github = { token: 'fixture-token', job, ...contexts.github };
+  const env = Object.fromEntries(Object.entries(steps[0].env).map(([name, value]) => [name, githubInterpolate(value, { ...contexts, github })]));
+  return { ...runnerEnv(github, job), ...env };
+}
+
+/** Runs one CI_POLICY step through the workflow's own entry point; answers whether it succeeded and the outputs it wrote. */
+async function runPolicyStep(job, contexts, forge, event) {
+  const outputs = {};
+  const original = AbortSignal.timeout;
+  AbortSignal.timeout = () => new AbortController().signal;
+  try {
+    await evaluateCiPolicy('policyStep', policyStepEnv(job, contexts), {
+      send: forge.send, git: mainGit, log: () => {},
+      read: (path) => { assert.equal(path, '/github/workflow/event.json'); return JSON.stringify({ repository: { full_name: 'williacj/rigger', id: 44 }, ...event }); },
+      append: (path, text) => { assert.equal(path, '/github/output'); for (const line of text.trimEnd().split('\n')) outputs[line.slice(0, line.indexOf('='))] = line.slice(line.indexOf('=') + 1); },
+    });
+    return { ok: true, outputs };
+  } catch (error) {
+    return { ok: false, outputs, error };
+  } finally {
+    AbortSignal.timeout = original;
+  }
+}
+
+/** The plan step and then each job among `jobs`, as GitHub runs them for this event: the plan's mapped outputs, each `if:`, and each worker's own step. */
+async function planned(jobs, github, forge, { vars = {} } = {}) {
+  const plan = await runPolicyStep('plan', { github, vars }, forge, github.event);
+  const needs = plan.ok ? planNeeds(plan.outputs) : { plan: { result: 'failure', outputs: {} } };
+  const ran = {};
+  for (const job of jobs) ran[job] = admitted(job, needs, github) && (await runPolicyStep(job, { github, needs, vars }, forge, github.event)).ok;
+  return { plan, needs, ran };
+}
+
+/** Whether GitHub starts `job` for these `needs`: its `if:` with the default `success()` check where it names no status function. */
+const admitted = (job, needs, github) => githubAdmits(parseWorkflow(CI_TEXT).jobs[job].if, { needs, github: { ...github, job } }, needsStatus(needs));
+
+const MAIN_GITHUB = { event_name: 'schedule', ref: 'refs/heads/main', event: HOURLY };
+const mainPlanned = (forge, options) => planned(SLOW, MAIN_GITHUB, forge, options);
+const allPlanned = (value) => Object.fromEntries(SLOW.map((job) => [job, value]));
+
+test('D42 main run S1: an event commit with no marker plans the three slow jobs at it, read from its own statuses', async () => {
+  for (const statuses of [[], [commitStatus('rigger/gate', 'success')], [commitStatus('rigger/gate', 'success'), commitStatus('self-hosting', 'failure')]]) {
+    const forge = mainRunForge(statuses);
+    const { plan, ran } = await mainPlanned(forge);
+    assert.deepEqual(ran, allPlanned(true), JSON.stringify(statuses));
+    assert.equal(plan.outputs.selected, EVENT_COMMIT, 'the commit selected is the event commit, though main has moved');
+    assert.deepEqual(forge.calls.filter((path) => path.includes('/status')), [STATUS_PATH], 'the one status read targets the event commit');
+  }
+});
+
+test('D42 main run S2: an event commit carrying the marker in success or failure plans none of the three, whatever the combined state, and the plan succeeds', async () => {
+  for (const state of ['success', 'failure']) for (const other of ['success', 'failure', 'pending']) for (const at of [0, 1, 2]) {
+    // The endpoint fixes no order for its statuses, so the marker stands first, between and last.
+    const statuses = [commitStatus('rigger/gate', other), commitStatus('self-hosting', 'success')];
+    statuses.splice(at, 0, commitStatus('ci/main-run', state));
+    // A run that plans no macOS job chooses no runner, so a MACOS_RUNNER outside the allowlist does not fail it.
+    const { plan, ran } = await mainPlanned(mainRunForge(statuses), { vars: { MACOS_RUNNER: 'unsupported' } });
+    assert.deepEqual([plan.ok, plan.outputs.selected, ran], [true, '', allPlanned(false)], state + ' at ' + at + ' beside ' + other + ', combined ' + combinedState(statuses));
+  }
+});
+
+/**
+ * Every job ci.yml declares, after the plan, in an order that puts each after its needs: whether
+ * GitHub starts it, by its `if:` with the default `success()` check over the `needs` the run has
+ * given it so far. A job that does not start is `skipped`; one that starts is taken as `succeeded`
+ * where `succeeds(job)` holds, which is every job unless the caller says otherwise.
+ */
+async function admissions(planNeeds, github, succeeds = async () => true) {
+  const jobs = parseWorkflow(CI_TEXT).jobs;
+  const results = { plan: planNeeds.plan };
+  const started = [];
+  const pending = Object.keys(jobs).filter((job) => job !== 'plan');
+  while (pending.length > 0) {
+    const at = pending.findIndex((job) => [jobs[job].needs ?? []].flat().every((need) => Object.hasOwn(results, need)));
+    assert.notEqual(at, -1, 'every job\'s needs are declared jobs');
+    const [job] = pending.splice(at, 1);
+    const needs = Object.fromEntries([jobs[job].needs ?? []].flat().map((need) => [need, results[need]]));
+    const starts = admitted(job, needs, github);
+    const ok = starts && await succeeds(job, needs);
+    if (ok) started.push(job);
+    results[job] = { result: !starts ? 'skipped' : ok ? 'success' : 'failure', outputs: {}, ancestorFailed: needsStatus(needs).failure };
+  }
+  return started;
+}
+
+test('D42 main run S2: no job of the workflow starts after a plan that selected nothing, so none concludes failure', async () => {
+  const { plan, needs } = await mainPlanned(mainRunForge([commitStatus('ci/main-run', 'success'), commitStatus('rigger/gate', 'success')]));
+  assert.deepEqual([plan.ok, needs.plan.outputs.selected], [true, '']);
+  assert.deepEqual(await admissions(needs, MAIN_GITHUB), []);
+});
+
+test('D42 main run S2 and S4: a run that selected nothing, or whose plan failed, writes no issue or comment', async () => {
+  for (const [row, forge] of [['S2', mainRunForge([commitStatus('ci/main-run', 'failure'), commitStatus('rigger/gate', 'success')])], ['S4', (() => { const held = mainRunForge(); held.pages[STATUS_PATH].status = 500; return held; })()]]) {
+    const { needs } = await mainPlanned(forge);
+    const started = await admissions(needs, MAIN_GITHUB);
+    assert.deepEqual(started.filter((job) => ['host-record', 'main-run-mark'].includes(job)), [], row + ': no writer starts');
+    assert.deepEqual(forge.calls.filter((path) => path.includes('/issues')), [], row + ': no issue read or write');
+  }
+});
+
+test('D42 main run S3: an event commit carrying the marker only in pending or error plans the three at it', async () => {
+  for (const states of [['pending'], ['error'], ['pending', 'error']]) {
+    const { plan, ran } = await mainPlanned(mainRunForge(states.map((state) => commitStatus('ci/main-run', state))));
+    assert.deepEqual([plan.outputs.selected, ran], [EVENT_COMMIT, allPlanned(true)], JSON.stringify(states));
+  }
+});
+
+/** The plan concluded failure, and so planned none of the three. */
+async function failedRead(what, change) {
+  const forge = mainRunForge([commitStatus('ci/main-run', 'success')]);
+  change(forge.pages[STATUS_PATH]);
+  const { plan, ran } = await mainPlanned(forge);
+  assert.equal(plan.ok, false, what + ': the plan concludes failure');
+  assert.match(String(plan.error), /main run status read failed: GET \/repos\/williacj\/rigger\/commits\/a{40}\/status/, what);
+  assert.deepEqual(ran, allPlanned(false), what);
+}
+
+test('D42 main run S4 N1: a transport error on the status read fails the plan and plans none of the three', () => failedRead('N1', (answer) => { answer.throws = true; }));
+
+test('D42 main run S4 N2: a status read answered other than 200 fails the plan and plans none of the three', async () => {
+  for (const status of [201, 301, 403, 404, 500]) await failedRead('N2 ' + status, (answer) => { answer.status = status; });
+});
+
+test('D42 main run S4 N3: a status read whose body does not parse fails the plan and plans none of the three', () => failedRead('N3', (answer) => { answer.raw = '{"statuses": ['; }));
+
+test('D42 main run S4 N4: a total_count differing from the statuses, or above 100, fails the plan and plans none of the three', async () => {
+  await failedRead('N4 above', (answer) => { answer.body.total_count += 1; });
+  await failedRead('N4 below', (answer) => { answer.body.statuses.push(commitStatus('rigger/gate', 'success')); answer.body.total_count = 1; });
+  await failedRead('N4 zero with one status', (answer) => { answer.body.total_count = 0; });
+  await failedRead('N4 above 100', (answer) => {
+    answer.body.statuses = Array.from({ length: 101 }, (_, at) => commitStatus('context-' + at, 'success'));
+    answer.body.total_count = 101;
+  });
+});
+
+test('D42 main run S4 N5: a status with no string context or state fails the plan and plans none of the three', async () => {
+  for (const value of [undefined, 1, null]) {
+    await failedRead('N5 context ' + JSON.stringify(value), (answer) => { if (value === undefined) delete answer.body.statuses[0].context; else answer.body.statuses[0].context = value; });
+    await failedRead('N5 state ' + JSON.stringify(value), (answer) => { if (value === undefined) delete answer.body.statuses[0].state; else answer.body.statuses[0].state = value; });
+  }
+});
+
+test('D42 main run: the marker main-run-mark posts targets the event commit the plan read', async () => {
+  const { needs } = await mainPlanned(mainRunForge());
+  const store = mainRunIssueStore();
+  const marking = { ...needs, full_ordinary: { result: 'success', outputs: {} }, full_host: { result: 'failure', outputs: {} }, demo: { result: 'success', outputs: {} } };
+  assert.equal(declaredJobStarts('main-run-mark', marking), true);
+  await runDeclaredRecordStep('main-run-mark', marking, store);
+  assert.deepEqual(store.statuses.map((status) => [status.sha, status.context, status.state]), [[EVENT_COMMIT, 'ci/main-run', 'failure']]);
+});
+
+/** The jobs among fast, the slower tiers and nightly planned to run for an event. */
+async function plannedJobs(github) {
+  const forge = mainRunForge([], { mainHead: EVENT_COMMIT });
+  const plan = await runPolicyStep('plan', { github, vars: {} }, forge, github.event);
+  assert.equal(plan.ok, true, String(plan.error));
+  const jobs = parseWorkflow(CI_TEXT).jobs;
+  const workers = (job) => jobs[job].steps.some((step) => step.env?.CI_POLICY_ACTION === 'worker');
+  const started = await admissions(planNeeds(plan.outputs), github, async (job, needs) => !workers(job) || (await runPolicyStep(job, { github, needs, vars: {} }, forge, github.event)).ok);
+  return ['plan', ...started].sort();
+}
+
+// The base's plan for these inputs, read at 59590888: MAIN_FULL with the demo needed, which its `if:`s
+// give to the plan, demo and nightly alone among all its jobs (D42 card #1676, rows D1 and D2).
+const BASE_MAIN_FULL_PLANNED = ['demo', 'nightly', 'plan'];
+
+test('D42 main run D1: the daily schedule entry\'s run plans the jobs the base plans for it', async () => {
+  assert.deepEqual(await plannedJobs({ event_name: 'schedule', ref: 'refs/heads/main', event: DAILY }), BASE_MAIN_FULL_PLANNED);
+});
+
+test('D42 main run D2: a workflow_dispatch run on main plans the jobs the base plans for it', async () => {
+  assert.deepEqual(await plannedJobs({ event_name: 'workflow_dispatch', ref: 'refs/heads/main', event: {} }), BASE_MAIN_FULL_PLANNED);
+});
+
+test('D42 main run: the runner planned for the three slow jobs is the one D31 rule 1 gives, with MACOS_RUNNER unset or naming the self-hosted runner', async () => {
+  for (const [variable, runner] of [[undefined, '"macos-latest"'], ['', '"macos-latest"'], ['["self-hosted","macOS","ARM64"]', '["self-hosted","macOS","ARM64"]']]) {
+    const { needs } = await mainPlanned(mainRunForge(), { vars: variable === undefined ? {} : { MACOS_RUNNER: variable } });
+    for (const job of SLOW) assert.deepEqual(githubExpression(parseWorkflow(CI_TEXT).jobs[job]['runs-on'], { needs }), JSON.parse(runner), job + ' ' + JSON.stringify(variable));
+  }
+});
+
+// GitHub admits one running workflow run in a concurrency group and never cancels it while
+// `cancel-in-progress` is false (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency).
+test('D42 main run: ci.yml lets no two main runs\' slow jobs be in progress at once', () => {
+  const ci = parseWorkflow(CI_TEXT);
+  const group = (github) => githubExpression(ci.concurrency.group, { github });
+  const main = (run_id) => ({ event_name: 'schedule', run_id, event: HOURLY });
+  assert.equal(group(main(1)), group(main(2)), 'two main runs share one group');
+  assert.equal(ci.concurrency['cancel-in-progress'], 'false', 'a running main run is never cancelled');
+  for (const job of SLOW) assert.equal(ci.jobs[job].concurrency, undefined, job + ' joins no other group');
+  for (const github of [{ event_name: 'schedule', run_id: 1, event: DAILY }, { event_name: 'pull_request', run_id: 1, event: {} }, { event_name: 'push', run_id: 1, event: {} }]) {
+    assert.notEqual(group(github), group(main(2)), github.event_name + ' ' + JSON.stringify(github.event));
+    assert.notEqual(group(github), group({ ...github, run_id: 2 }), 'two other runs never wait on each other: ' + github.event_name);
+  }
+});
+
+test('D42 main run: ci.yml still lets no two recording steps run at once', () => {
+  const job = parseWorkflow(CI_TEXT).jobs['host-record'];
+  const group = (github) => githubExpression(/^\$\{\{/.test(job.concurrency.group) ? job.concurrency.group : '${{ \'' + job.concurrency.group.replaceAll("'", "''") + '\' }}', { github });
+  const runs = [{ event_name: 'schedule', run_id: 1, event: HOURLY }, { event_name: 'schedule', run_id: 2, event: HOURLY }, { event_name: 'schedule', run_id: 3, event: DAILY }];
+  assert.equal(new Set(runs.map(group)).size, 1, 'every recording job joins one group');
+  assert.equal(job.concurrency['cancel-in-progress'], 'false', 'a running recorder is never cancelled');
+  assert.equal(job.steps.filter((step) => step.env?.CI_RECORD_ACTION === 'run').length, 1, 'one step records');
+});
+
+test('D42 main run: every hourly schedule entry starts a main run, by the policy and the concurrency group alike, and the daily entry starts none', async () => {
+  const ci = parseWorkflow(CI_TEXT);
+  const group = (cron, run_id) => githubExpression(ci.concurrency.group, { github: { event_name: 'schedule', run_id, event: { schedule: cron } } });
+  const recognised = async (cron) => {
+    const facts = mainFacts('schedule'); facts.schedule = cron;
+    return [(await evaluateCiPolicy('policy', facts)).mode === 'MAIN_RUN', group(cron, 1) === group(cron, 2)];
+  };
+  assert.ok(hourlyEntries().length > 0);
+  for (const cron of hourlyEntries()) assert.deepEqual(await recognised(cron), [true, true], cron);
+  for (const cron of dailyEntries()) assert.deepEqual(await recognised(cron), [false, false], cron);
+});
+
+// GitHub's REST reference names Commit statuses read for the combined status the selection reads and
+// Contents read for its read of main's ref
+// (https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps, "Repository
+// permissions for \"Commit statuses\"" and "Contents").
+test('D42 main run: the plan job\'s token holds the permissions the selection\'s reads need, and no write', async () => {
+  const forge = mainRunForge();
+  await runPolicyStep('plan', { github: MAIN_GITHUB }, forge, HOURLY);
+  assert.deepEqual(forge.calls, ['/repos/williacj/rigger', '/repos/williacj/rigger/git/ref/heads/main', STATUS_PATH]);
+  const { permissions } = parseWorkflow(CI_TEXT).jobs.plan;
+  assert.equal(permissions?.statuses, 'read', 'GET .../commits/{sha}/status');
+  assert.equal(permissions?.contents, 'read', 'GET .../git/ref/heads/main');
+  assert.equal(permissions?.['pull-requests'], 'read', 'a pull request\'s reads keep the base grant');
+  assert.deepEqual(Object.values(permissions).filter((granted) => granted !== 'read'), []);
+});
+
+test('D42 main run: a main run whose plan succeeded runs neither fast nor the aggregate, and a failed plan still reaches the aggregate', () => {
+  const ci = parseWorkflow(CI_TEXT);
+  const github = { event_name: 'schedule', ref: 'refs/heads/main', event: HOURLY };
+  const aggregateRuns = (needs) => githubTruthy(githubExpression(ci.jobs.check.if, { github, needs }));
+  for (const selected of ['', EVENT_COMMIT]) {
+    const needs = { plan: { result: 'success', outputs: { mode: 'MAIN_RUN', selected } } };
+    assert.equal(githubJobRuns('fast', needs, github), false, 'fast: ' + selected);
+    assert.equal(aggregateRuns(needs), false, 'check: ' + selected);
+  }
+  assert.equal(aggregateRuns({ plan: { result: 'failure', outputs: {} } }), true, 'a failed plan');
+  for (const event_name of ['pull_request', 'push', 'merge_group', 'workflow_dispatch']) {
+    assert.equal(githubTruthy(githubExpression(ci.jobs.check.if, { github: { event_name, ref: 'refs/heads/main' }, needs: { plan: { result: 'success', outputs: { mode: 'MAIN_RUN' } } } })), true, 'a MAIN_RUN plan output never skips the aggregate of a ' + event_name + ' run');
   }
 });

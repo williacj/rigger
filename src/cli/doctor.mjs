@@ -18,6 +18,7 @@ import { admission } from '../scheduling/admission.mjs';
 import { repositoryReads } from '../substrate/forge/read.mjs';
 import { GATE_CONTEXT } from '../workflow/gate.mjs';
 import { loadedJob } from '../substrate/launchd.mjs';
+import { printable } from '../substrate/printable.mjs';
 
 /**
  * Runs a command through L0's process adapter and hands back what it answered: its exit code as
@@ -827,20 +828,6 @@ export function report(where, results) {
  * `run`, `plan` and `doctor` each name a closer in them.
  */
 export const closedBy = ({ kind, reason, time }) => `admission is closed by ${kind}: ${reason}; time ${time}`;
-
-/** The escapes `printable` writes for the line breaks a reader most often meets. */
-const ESCAPES = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
-
-/**
- * `text` with every character that ends a line or drives a terminal written as an escape: the C0
- * and C1 controls, DEL, and the line and paragraph separators. A closer's reason and an entry's
- * name are whatever anyone who can write the state directory chose, and `doctor` and `plan` print
- * a line per check and per card, so a break left raw would let either text print a line of its
- * own, such as one reading as a pull. Any other text prints as it is, so an ordinary reason reads
- * in `once`'s words exactly.
- */
-const printable = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g,
-  (character) => ESCAPES[character] ?? `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /** `printable`, as `once`, `run` and `resume` print text from outside the process (U109 rule 4). */
 export { printable as outsideText };

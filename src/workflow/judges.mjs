@@ -409,9 +409,14 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  * First, in every column, a card whose labels select two providers for its maker or one of its
  * judges is refused, naming the role and each label, as the panel function answers it (`R-LOOP-16`).
  * A Coding card is answered as `codingAnswer` says, and an Owner card whose agent judges are all
- * sound as `ownerAnswer` says. Otherwise L2 takes the first rule that applies (architect review B's
- * R3 on #642):
- * 1. a governing critical marker escalates the card as `critical`, spending no round (`R-ESCALATE-6`);
+ * sound, or whose owner's marker rules a fault that must not merge, as `ownerAnswer` says.
+ * Otherwise L2 takes the first rule that applies (architect review B's R3 on #642):
+ * 1. a governing critical marker escalates the card as `critical`, spending no round (`R-ESCALATE-6`):
+ *    in the owner's column the owner's too, whatever its agent judges rule, where it is readable,
+ *    unedited and names no provider (the architect's ruling on #1710), as `ownerAnswer` answers it.
+ *    Once the owner has answered an escalation, a critical marker ruled before that answer is
+ *    answered as needing revision (`R-ESCALATE-34`): in the owner's column the card continues, its
+ *    maker given the owner's such ruling at its full verdict and each agent ruling that is not sound;
  * 2. an Owner card any of whose agent markers no longer governs, or is not sound, moves to Review;
  * 3. agent judges owed a marker, absent, unreadable, edited or on another provider than the one
  *    the panel function requires, are dispatched, and only they, as
@@ -465,10 +470,15 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   };
   if (card.forge.stage === 'owner') {
     // In the owner's column, such a fault continues the card, its maker given each ruling it must
-    // answer: the owner's own such fault too, at its full verdict.
-    const owner = governing.has(OWNER) && before(OWNER, stateOf(governing.get(OWNER))) ? [OWNER] : [];
-    if (older.length > 0) return continued(pull, [...agents.filter((role, at) => states[at] === 'revision'), ...owner].map((role) => governing.get(role)), items);
-    if (!states.every((state) => state === 'sound')) return { action: 'move', to: 'review' };
+    // answer: the owner's own such fault too, at its full verdict, where its marker names no provider (`D24` rule 2).
+    const ruling = governing.has(OWNER) && !namesProvider(governing.get(OWNER)) ? stateOf(governing.get(OWNER)) : undefined;
+    const owner = before(OWNER, ruling) ? [OWNER] : [];
+    // An agent ruling the acceptance's coverage insufficient returns it to its author first (`R-LOOP-6`).
+    const uncovered = agents.find((role, at) => states[at] === 'insufficient');
+    if ((older.length > 0 || owner.length > 0) && uncovered !== undefined) return returned(card, pull, comments, governing.get(uncovered).marker);
+    if (older.length > 0 || owner.length > 0) return continued(pull, [...agents.filter((role, at) => states[at] === 'revision'), ...owner].map((role) => governing.get(role)), items);
+    // The owner's own fault that must not merge is escalated by `ownerAnswer` whatever its agent judges rule (`R-ESCALATE-6`).
+    if (!states.every((state) => state === 'sound') && ruling !== 'critical') return { action: 'move', to: 'review' };
     return ownerAnswer(card, panel, pull, comments, round, governing.get(OWNER), items);
   }
   if (states.includes('owed')) return judgeAnswer(card, kinds, epicLabel, options);
@@ -521,7 +531,8 @@ function codingAnswer(card, pull, states, governing, items) {
 }
 
 /**
- * L2's answer for `card` in the Owner column, every agent judge sound, from `owner`, the owner's
+ * L2's answer for `card` in the Owner column, every agent judge sound or the owner's marker ruling a
+ * fault that must not merge, from `owner`, the owner's
  * governing marker at the head and digest: with none, the card stays in Owner and nothing is
  * dispatched, since the owner is never dispatched (`R-LOOP-11`); an unreadable or edited one, or
  * one naming a provider, which the owner's never does (`D24` rule 2), is named and left for the
@@ -531,7 +542,7 @@ function codingAnswer(card, pull, states, governing, items) {
 function ownerAnswer(card, panel, pull, comments, round, owner, items) {
   const at = `at head ${pull.head}, acceptance digest ${round.digest}`;
   if (owner === undefined) return { action: 'ignore', reason: `every agent judge is sound, and the owner has written no marker ${at}` };
-  if (owner.state === 'marker' && !owner.edited && owner.marker.provider !== undefined) {
+  if (namesProvider(owner)) {
     return { action: 'ignore', reason: `the owner's marker ${at} names a provider, ${owner.marker.provider}, and the owner's names none` };
   }
   // The owner's marker carries no dispatch id, so it is ordered before an answer (`R-ESCALATE-34`).
@@ -548,6 +559,9 @@ function ownerAnswer(card, panel, pull, comments, round, owner, items) {
   if (state === 'revision') return continued(pull, [owner], items);
   return mergeAnswer(card, panel, pull, comments, round);
 }
+
+/** Whether `owner`, the owner's governing marker, is a readable, unedited one naming a provider, which the owner's never does (`D24` rule 2). */
+const namesProvider = (owner) => owner.state === 'marker' && !owner.edited && owner.marker.provider !== undefined;
 
 /**
  * L2's answer returning `card`'s acceptance to its author for `marker`, which rules its coverage

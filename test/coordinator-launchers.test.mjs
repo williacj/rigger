@@ -16,21 +16,31 @@ import { delimiter } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { TOOLS, answer, assertToolingClean, codexCalls, forge, run, world } from './coordinator-fixtures.mjs';
+import { gateWorkflow, ghCalls, pinGate } from './coordinator-fixtures.mjs';
 import { postWorld, referenceHeadings } from './coordinator-fixtures.mjs';
 import { cloneInto, gitIn } from './git-repository.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { SOURCE, sourceText } from './coordinator-source.mjs';
 import { parseMarker } from '../src/workflow/marker.mjs';
+import { acceptanceDigest } from '../src/workflow/marker.mjs';
 import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const launcher = (name) => join(LAUNCHERS, name);
 
-/** A world with a local forge holding pull request 12, and a root and log directory outside HOME. */
+/** Card 7's acceptance items, and a body holding them between prose and a later section. */
+const ITEMS = ['The launcher hands the judge a label.', 'The label is the acceptance digest.'];
+const CARD = `Card prose.\n\n## Acceptance\n\n${ITEMS.map((item) => `- ${item}`).join('\n')}\n\n## Notes\n\n- Not an item.\n`;
+
+/**
+ * A world with a local forge holding pull request 12, whose main carries the gate's pin, and a
+ * root and log directory outside HOME.
+ */
 function setup(prefix, options) {
   const w = world(prefix, options);
   const { bare, heads } = forge(w, [12]);
-  answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: 'the card body' } });
+  pinGate(w, bare);
+  answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: CARD } });
   const root = join(w.base, 'root');
   const logs = join(w.base, 'logs');
   return { w, bare, sha: heads[12], root, logs };
@@ -109,6 +119,160 @@ test('codex-judge.sh writes a prompt naming suite-slot.sh by the absolute path o
   const prompt = readFileSync(join(logs, 'judge-12-codex-r1-prompt.md'), 'utf8');
   assert.ok(prompt.includes(`\`${join(LAUNCHERS, 'suite-slot.sh')} 12-reviewer-r1 -- `), 'the slot line names the suite-slot.sh beside the launcher');
   assertToolingClean();
+});
+
+/**
+ * The acceptance digest of `items`, derived as `ARCHITECTURE.md`, "Markers", and the comment on
+ * `acceptanceDigest` define it, without calling it: SHA-256 of the items in order, each followed by
+ * one LF, as 64 lowercase hex characters.
+ */
+const digestOf = (items) => createHash('sha256').update(items.map((item) => `${item}\n`).join(''), 'utf8').digest('hex');
+
+/** The acceptance label the prompt's opening paragraph names. */
+const labelIn = (prompt) => /acceptance revision `([^`]*)`/.exec(prompt)?.[1];
+
+/**
+ * Runs codex-judge.sh for pull request 12 and card 7, the stub `gh` answering `body` for the card
+ * (no card where it is undefined) and the forge's main pinned by `pinGate` with `gate` (no pin
+ * where it is null). Returns the world, the run, codex's calls and the label codex was handed.
+ */
+function judged(prefix, body, gate = {}) {
+  const w = world(prefix);
+  const { bare, heads } = forge(w, [12]);
+  if (gate !== null) pinGate(w, bare, gate);
+  answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: body === undefined ? {} : { 7: body } });
+  const env = { RIGGER_WORKTREE_ROOT: join(w.base, 'root'), RIGGER_REPO_URL: bare, CODEX_LOG_DIR: join(w.base, 'logs') };
+  const result = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env });
+  const calls = codexCalls(w);
+  return { w, result, calls, prompt: calls[0]?.stdin, label: calls[0] && labelIn(calls[0].stdin) };
+}
+
+// D29 reason: wiring; the real codex-judge.sh reads the pin from the gate workflow on its clone's
+// origin/main and runs that commit's acceptanceDigest. Deterministic counterpart:
+// test/marker.test.mjs, "the acceptance digest of a two-item acceptance is SHA-256 of the two
+// items' text, each followed by one LF".
+test('codex-judge.sh takes the acceptance label from the commit the workflow\'s env pins, bare or quoted, in either case, with or without a comment, with LF or CRLF line endings, where main\'s head computes another', () => {
+  // Main's head digests every body but the empty one to zeros, so a label taken there is zeros.
+  const headMarker = `export const acceptanceDigest = (body) => (body === '' ? '' : '${'0'.repeat(64)}');\n`;
+  const forms = ['', "'", '"'].flatMap((quote) => ['', '  # the gate\'s commit'].flatMap((comment) => ['\n', '\r\n'].map((ending) => ({ quote, comment, ending }))));
+  // Git resolves a commit id in either case, so an uppercase pin names the same commit.
+  forms.push(...['', "'", '"'].flatMap((quote) => ['\n', '\r\n'].map((ending) => ({ quote, comment: '', ending, upper: true }))));
+  const runs = forms.map(({ quote, comment, ending, upper }, at) => judged(`coord-judge-pinned-${at}-`, CARD, {
+    headMarker, workflow: (pin) => gateWorkflow(`${quote}${upper ? pin.toUpperCase() : pin}${quote}${comment}`).replaceAll('\n', ending),
+  }));
+
+  assert.deepEqual(runs.map(({ result, label }) => [result.status, result.stderr, label]), forms.map(() => [0, '', digestOf(ITEMS)]));
+});
+
+// D29 reason: wiring; the real codex-judge.sh carries the body from the stub gh to node through
+// the shell. Its claim depends on no decision Rigger makes: it compares the label with
+// acceptanceDigest of the same bytes, whatever that function counts as an item.
+test('codex-judge.sh labels a CRLF body whose items hold backslash escapes, %, $, a leading dash, non-ASCII and a final CR by acceptanceDigest of that body', () => {
+  const items = ['Holds \\n and \\c in its text.', 'Holds 100% of $HOME and $(true).', '-leads with a dash.', 'Holds café, naïve, — and 日本, and ends in a literal CR.\r'];
+  const body = ['Card prose.', '', '## Acceptance', '', ...items.map((item) => `- ${item}`)].join('\r\n');
+  const { result, label } = judged('coord-judge-bytes-', body);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(label, acceptanceDigest(body));
+});
+
+// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
+// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
+// the coordinator's tooling, not Rigger's code.
+test('codex-judge.sh puts the opening paragraph\'s acceptance label in the verdict heading the prompt prescribes', () => {
+  const { result, prompt, label } = judged('coord-judge-heading-', CARD);
+
+  assert.equal(result.status, 0, result.stderr);
+  const heading = prompt.split('\n').find((line) => line.startsWith('**Codex '));
+  assert.equal(/, acceptance ([^:]*): /.exec(heading)?.[1], label, heading);
+});
+
+// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
+// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
+// the coordinator's tooling, not Rigger's code.
+test('codex-judge.sh introduces the acceptance label as the acceptance digest a marker carries in its digest field', () => {
+  const { result, prompt, label } = judged('coord-judge-sentence-', CARD);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(prompt.includes(`acceptance revision \`${label}\`, the acceptance digest a marker carries in its \`digest\` field.`), prompt.split('\n')[1]);
+});
+
+// D29 reason: wiring; the real codex-judge.sh carries the body from the stub gh to node through
+// the shell. Deterministic counterpart: test/marker.test.mjs, "the acceptance digest does not
+// change when the card's body changes outside its Acceptance section".
+test('codex-judge.sh hands the same acceptance label for bodies that differ by a trailing LF, prose before the acceptance or a section after it', () => {
+  const plain = `Card prose.\n\n## Acceptance\n\n${ITEMS.map((item) => `- ${item}`).join('\n')}\n`;
+  const labels = [plain, `${plain}\n`, `More prose.\n\n${plain}`, `${plain}\n## Notes\n\n- Not an item.\n`]
+    .map((body, at) => judged(`coord-judge-outside-${at}-`, body).label);
+
+  assert.match(labels[0], /^[0-9a-f]{64}$/);
+  assert.deepEqual(labels, Array(4).fill(labels[0]));
+});
+
+// D29 reason: wiring; the real codex-judge.sh carries the body from the stub gh to node through
+// the shell. Deterministic counterpart: test/marker.test.mjs, "the acceptance digest changes when
+// an acceptance item's text changes".
+test('codex-judge.sh hands different acceptance labels for bodies that differ in one item\'s text', () => {
+  const edited = [ITEMS[0], 'The label is the acceptance digest, edited.'];
+  const body = `Card prose.\n\n## Acceptance\n\n${edited.map((item) => `- ${item}`).join('\n')}\n`;
+
+  const runs = [judged('coord-judge-item-a-', CARD), judged('coord-judge-item-b-', body)];
+
+  assert.deepEqual(runs.map(({ result, calls }) => [result.status, calls.length]), [[0, 1], [0, 1]], runs.map(({ result }) => result.stderr).join(''));
+  for (const { label } of runs) assert.match(label, /^[0-9a-f]{64}$/);
+  assert.notEqual(runs[0].label, runs[1].label);
+});
+
+// D29 reason: wiring; the real codex-judge.sh runs under /bin/sh with set -eu, where a failed
+// command inside a pipeline goes unseen. Its claim depends on no decision Rigger makes.
+test('codex-judge.sh exits nonzero naming the card, and starts no codex, where the card\'s body cannot be read', () => {
+  const { result, calls } = judged('coord-judge-unread-', undefined);
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /cannot read card #7\b/);
+  assert.deepEqual(calls, []);
+});
+
+// D29 reason: wiring; the real codex-judge.sh runs the pinned acceptanceDigest under node.
+// Deterministic counterpart: test/form-check.test.mjs, "an acceptance section holding no plain
+// bullet is missing acceptance".
+test('codex-judge.sh exits nonzero saying the card holds no acceptance items, and starts no codex, where it holds none', () => {
+  const { result, calls } = judged('coord-judge-empty-', 'Only prose.\n\n## Acceptance\n\nNo bullets here.\n');
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /card #7 holds no acceptance items/);
+  assert.deepEqual(calls, []);
+});
+
+// D29 reason: wiring; the real codex-judge.sh reads the pin with git from its clone. Its claim
+// depends on no decision Rigger makes: the launchers are the coordinator's tooling.
+test('codex-judge.sh exits nonzero naming what it could not read, and starts no codex, where the pin cannot be read', () => {
+  const absent = '1'.repeat(40);
+  const cases = [
+    { name: 'no workflow', gate: null, says: 'cannot read .github/workflows/rigger-gate.yml' },
+    { name: 'no RIGGER_COMMIT', gate: { workflow: () => 'name: rigger/gate\n' }, says: 'RIGGER_COMMIT in .github/workflows/rigger-gate.yml on origin/main: no line assigns it' },
+    { name: 'RIGGER_COMMIT only in run-name text', gate: { workflow: (pin) => `name: rigger/gate\nrun-name: |\n  RIGGER_COMMIT: ${pin}\n` }, says: "line 3 is not in the workflow's top-level env" },
+    { name: 'two assignments', gate: { workflow: (pin) => `${gateWorkflow(pin)}jobs:\n  gate:\n    env:\n      RIGGER_COMMIT: ${pin}\n` }, says: '2 lines assign it' },
+    { name: 'a value that is no commit', gate: { workflow: () => gateWorkflow('${{ vars.PIN }}') }, says: 'does not assign it a 40-hex commit' },
+    { name: 'a commit with # attached', gate: { workflow: (pin) => gateWorkflow(`${pin}#suffix`) }, says: 'does not assign it a 40-hex commit' },
+    { name: 'a quoted key assigning it again', gate: { workflow: (pin) => `${gateWorkflow(pin)}jobs:\n  gate:\n    env:\n      "RIGGER_COMMIT": "${'1'.repeat(40)}"\n` }, says: '2 lines assign it' },
+    { name: 'pinned commit absent', gate: { workflow: () => gateWorkflow(absent) }, says: `pinned commit ${absent}` },
+  ];
+  for (const { name, gate, says } of cases) {
+    const { result, calls } = judged('coord-judge-nopin-', CARD, gate);
+    assert.notEqual(result.status, 0, name);
+    assert.ok(result.stderr.includes(says), `${name}: ${result.stderr}`);
+    assert.deepEqual(calls, [], name);
+  }
+});
+
+// D29 reason: wiring; the real codex-judge.sh calls the stub gh. Its claim depends on no decision
+// Rigger makes: the launchers are the coordinator's tooling, not Rigger's code.
+test('codex-judge.sh makes only pr view and issue view calls of gh', () => {
+  const { result, w } = judged('coord-judge-gh-', CARD);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(ghCalls(w).filter((call) => !/^(pr view|issue view) /.test(call)), []);
 });
 
 /** The lines around a prompt's host-private rule (card #1530, "The rule's markers and terms"). */
@@ -483,6 +647,7 @@ function withoutPolicy(lines) {
  * Card #1527's lines are set aside the same way: each prompt's brief line, the maker's "The PR"
  * bullet with its sub-bullets, its two flake lines that name where a record goes, and the judge's
  * independence bullet, the PR read in its fifth step, and its "Rule on" and "Measure" bullets.
+ * Card #1570's acceptance label and the opening sentence's words introducing it are set aside too.
  */
 const placed = (text) => text
   .replace(/^Write the verdict to `[\s\S]*?^(?:Below that line, give:|After the block's closing fence, give:)$/m, '<marker placement>')
@@ -494,7 +659,8 @@ const placed = (text) => text
   .replace(/^- Stay independent of the other judges\. .*$/m, '<independence>')
   .replace(/^5\. The PR's (?:body and its )?diff:\n {3}- `gh pr view .*$/m, '<PR read>')
   .replace(/^- Rule on every acceptance item, .*$/m, '<rule on evidence>')
-  .replace(/^- Measure; don't trust .*$/m, '<measure>');
+  .replace(/^- Measure; don't trust .*$/m, '<measure>')
+  .replace(/ and on acceptance revision `[0-9a-f]+`, (?:the first 12 hex digits of the sha256 of the card's body|the acceptance digest a marker carries in its `digest` field)\./, ' and on acceptance revision <the acceptance label>.');
 
 /** What one copy of a launcher handed the stub codex, with that run's own paths named generically. */
 /** The arguments without the flags the launchers gained for the post check, which the source copies predate. */
@@ -553,9 +719,10 @@ test('each launcher hands the stub codex the invocation its rebuilt source copy 
   for (const launch of launches) {
     const w = world('coord-differential-', { stubSleep: true });
     const { bare, heads } = forge(w, [12]);
-    answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: 'the card body' } });
+    answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: CARD } });
     writeFileSync(join(w.base, 'message.md'), 'carry on\n');
-    const prepare = (root) => { mkdirSync(root, { recursive: true }); launch.prepare(bare)(root); };
+    let pin;
+    const prepare = (root) => { pin ??= pinGate(w, bare); mkdirSync(root, { recursive: true }); launch.prepare(bare)(root); };
     const moved = invocation(w, 'moved', { ...launch, prepare });
     const source = invocation(w, 'source', { ...launch, prepare });
     assert.ok(moved.length > 0, `${launch.name} reached codex`);

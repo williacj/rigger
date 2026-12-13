@@ -71,6 +71,10 @@ const selecting = (card, kinds) =>
  * where it would also refuse the card for what the forge holds, for its acceptance's form, or for
  * both, the one refusal names each of those reasons too.
  *
+ * A card carrying `hand`, the hand labels L2's facts call found on it, is answered as
+ * `handRefusal` says, the continuing makers `reviewAnswer` answers included (`R-SCHED-44` to
+ * `R-SCHED-49`).
+ *
  * An actually selected forge refusal becomes an ambiguous escalation; composed
  * tier/provider conflicts and form or kind refusals remain refusals. An eligible closed card is
  * answered `{ action: 'remove', following }`, carrying that answer. Removal is selected between
@@ -89,7 +93,8 @@ const selecting = (card, kinds) =>
  * default, as `within` says. `sink` is L5's, through which L2 records an optional step's failure,
  * and an attempt's failure with what follows it. `attempt` is the attempt's number, 1 by default,
  * which L3 hands L2 with each outcome, so L2 keeps no count of its own (the architect's ruling 1,
- * A1). `workspace` is the outcome of L1's making the attempt's workspace, where L1 could not make it.
+ * A1). `workspace` is the outcome of L1's making the attempt's workspace, where L1 could not make it,
+ * or of L2's composing its maker, where L2 found the line of work moved or gone (`R-FAIL-8`).
  * `maker` is L1's maker outcome, handed unread by L3 after L2's settle. Where its dispatch never
  * started, L2 records an environment attempt failure and answers another attempt, hold or stop. For
  * any other outcome, L2 answers `settled`, ending the attempt as L2's column changes settled it.
@@ -100,12 +105,20 @@ const selecting = (card, kinds) =>
  * default rule where none is given.
  */
 export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) {
+  // A card carrying a hand label is never worked by a maker (`R-SCHED-44`, `R-SCHED-48`).
   if (judgeSettled !== undefined) return routed(settledJudge(given, judgeSettled, sink));
   // The facts L2's settle answered are of a card it moved to review.
   const card = forge === undefined ? given : { ...given, forge: { stage: 'review', ...forge } };
   if (carries(card, FIXED_LABELS.status)) return { action: 'ignore' };
   const escalation = escalationStatus(card);
   if (escalation !== undefined && !(card.forge?.merged?.length > 0)) return { action: 'ignore', ...escalation };
+  // In Ready, a hand label refuses the card once Rigger's fixed labels and the kinds' selection
+  // leave it, before L2 settles which one kind selects it (`R-SCHED-44`; `ARCHITECTURE.md`, "Kinds of work").
+  if (given.hand?.length > 0 && escalation === undefined && forge === undefined && (card.forge?.stage ?? 'ready') === 'ready') {
+    return carries(card, epicLabel) || selecting(card, kinds).length === 0 ? { action: 'ignore' } : handRefused(given);
+  }
+  // Elsewhere, and for an escalated card, it refuses what L2 would answer but for it, as `handRefusal` says.
+  if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
   // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`).
   if (card.answered?.failed !== undefined) return { action: 'refuse', card: card.number, reason: card.answered.failed };
@@ -154,6 +167,25 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
   if (named.length > 0) return removing({ action: 'refuse', card: card.number, reason: named.join('; and '), ...escalation }, conflicts.length === 0 && held?.action === 'refuse');
   if (provisioning === undefined && maker === undefined) return removing({ action: 'dispatch', kind });
   return removing(within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker }));
+}
+
+/**
+ * L2's answer for `card`, which carries the hand labels `card.hand`, in place of `answer`, what it
+ * answers but for them: in Ready, a refusal naming each in place of any answer but an ignore, and
+ * in any other column in place of a maker's attempt, which `settled`, a card L2's settle moved to
+ * review, never is in Ready (`R-SCHED-46`, `R-SCHED-48`). Every other answer stands (`R-SCHED-49`).
+ */
+function handRefusal(card, answer, settled) {
+  const ready = (settled ? 'review' : card.forge?.stage) ?? 'ready';
+  // An ignore, or the escalated status a fixed label carries, governs before any hand label (`R-SCHED-44`).
+  if (answer.action === 'ignore' || answer.escalated || (ready !== 'ready' && !makerAction(answer))) return answer;
+  return handRefused(card);
+}
+
+/** L2's refusal of `card` for `card.hand`, the hand labels it carries, naming each (`R-SCHED-46`). */
+function handRefused(card) {
+  const names = card.hand.map((label) => `\`${label}\``).join(', ');
+  return { action: 'refuse', card: card.number, reason: card.hand.length === 1 ? `it carries the hand label ${names}, which marks work a person does` : `it carries the hand labels ${names}, which mark work a person does` };
 }
 
 /**
@@ -307,7 +339,8 @@ export function failedAttempt(card, attempt, firstFailure, what, sink) {
 }
 
 /**
- * How L1 failed to make `card`'s workspace, as `outcome`, its rejection, says: the path and why.
+ * How L1 failed to make `card`'s workspace, or how L2 found its line of work moved or gone composing
+ * its maker, as `outcome`, its rejection, says: the path and why.
  * Any other outcome is no workspace's failure, so L2 answers no action for it, naming the card.
  */
 function unmade(outcome, card) {
