@@ -151,12 +151,14 @@ function judged(prefix, body, gate = {}) {
 // origin/main and runs that commit's acceptanceDigest. Deterministic counterpart:
 // test/marker.test.mjs, "the acceptance digest of a two-item acceptance is SHA-256 of the two
 // items' text, each followed by one LF".
-test('codex-judge.sh takes the acceptance label from the commit the workflow\'s env pins, bare or quoted, with or without a comment, with LF or CRLF line endings, where main\'s head computes another', () => {
+test('codex-judge.sh takes the acceptance label from the commit the workflow\'s env pins, bare or quoted, in either case, with or without a comment, with LF or CRLF line endings, where main\'s head computes another', () => {
   // Main's head digests every body but the empty one to zeros, so a label taken there is zeros.
   const headMarker = `export const acceptanceDigest = (body) => (body === '' ? '' : '${'0'.repeat(64)}');\n`;
   const forms = ['', "'", '"'].flatMap((quote) => ['', '  # the gate\'s commit'].flatMap((comment) => ['\n', '\r\n'].map((ending) => ({ quote, comment, ending }))));
-  const runs = forms.map(({ quote, comment, ending }, at) => judged(`coord-judge-pinned-${at}-`, CARD, {
-    headMarker, workflow: (pin) => gateWorkflow(`${quote}${pin}${quote}${comment}`).replaceAll('\n', ending),
+  // Git resolves a commit id in either case, so an uppercase pin names the same commit.
+  forms.push(...['', "'", '"'].flatMap((quote) => ['\n', '\r\n'].map((ending) => ({ quote, comment: '', ending, upper: true }))));
+  const runs = forms.map(({ quote, comment, ending, upper }, at) => judged(`coord-judge-pinned-${at}-`, CARD, {
+    headMarker, workflow: (pin) => gateWorkflow(`${quote}${upper ? pin.toUpperCase() : pin}${quote}${comment}`).replaceAll('\n', ending),
   }));
 
   assert.deepEqual(runs.map(({ result, label }) => [result.status, result.stderr, label]), forms.map(() => [0, '', digestOf(ITEMS)]));
@@ -252,6 +254,8 @@ test('codex-judge.sh exits nonzero naming what it could not read, and starts no 
     { name: 'RIGGER_COMMIT only in run-name text', gate: { workflow: (pin) => `name: rigger/gate\nrun-name: |\n  RIGGER_COMMIT: ${pin}\n` }, says: "line 3 is not in the workflow's top-level env" },
     { name: 'two assignments', gate: { workflow: (pin) => `${gateWorkflow(pin)}jobs:\n  gate:\n    env:\n      RIGGER_COMMIT: ${pin}\n` }, says: '2 lines assign it' },
     { name: 'a value that is no commit', gate: { workflow: () => gateWorkflow('${{ vars.PIN }}') }, says: 'does not assign it a 40-hex commit' },
+    { name: 'a commit with # attached', gate: { workflow: (pin) => gateWorkflow(`${pin}#suffix`) }, says: 'does not assign it a 40-hex commit' },
+    { name: 'a quoted key assigning it again', gate: { workflow: (pin) => `${gateWorkflow(pin)}jobs:\n  gate:\n    env:\n      "RIGGER_COMMIT": "${'1'.repeat(40)}"\n` }, says: '2 lines assign it' },
     { name: 'pinned commit absent', gate: { workflow: () => gateWorkflow(absent) }, says: `pinned commit ${absent}` },
   ];
   for (const { name, gate, says } of cases) {

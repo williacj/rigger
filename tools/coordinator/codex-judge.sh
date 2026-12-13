@@ -38,18 +38,19 @@ git -C "$work" config core.hooksPath .githooks
 # pins as RIGGER_COMMIT, the one the gate computes a marker's digest with (#1570).
 fail() { printf 'codex-judge.sh: %s\n' "$1" >&2; exit 1; }
 git -C "$work" show origin/main:.github/workflows/rigger-gate.yml > "$tmp/rigger-gate.yml" || fail "cannot read .github/workflows/rigger-gate.yml on origin/main"
-# The pin is the one line keyed RIGGER_COMMIT, a direct child of the top-level env, whose value is
-# 40 hex digits, bare or quoted. Any other shape, count or place is refused, never guessed at.
+# The pin is the one line keyed RIGGER_COMMIT, quoted or not, a direct child of the top-level env,
+# whose value is 40 hex digits in either case, bare or quoted, any comment set off by a space.
+# Any other shape, count or place is refused, never guessed at.
 pin=$(node -e '
 const lines = require("node:fs").readFileSync(process.argv[1], "utf8").split("\n").map((line) => line.replace(/\r$/, ""));
 const fail = (why) => {
   process.stderr.write(`codex-judge.sh: cannot read RIGGER_COMMIT in .github/workflows/rigger-gate.yml on origin/main: ${why}\n`);
   process.exit(1);
 };
-const keyed = lines.flatMap((line, at) => (/^\s*RIGGER_COMMIT\s*:/.test(line) ? [at] : []));
+const keyed = lines.flatMap((line, at) => (/^\s*(["\x27]?)RIGGER_COMMIT\1\s*:/.test(line) ? [at] : []));
 if (keyed.length !== 1) fail(keyed.length === 0 ? "no line assigns it" : `${keyed.length} lines assign it`);
 const [at] = keyed;
-const value = /^(\s+)RIGGER_COMMIT:\s*([\x27"]?)([0-9a-f]{40})\2\s*(#.*)?$/.exec(lines[at]);
+const value = /^(\s+)RIGGER_COMMIT:\s*([\x27"]?)([0-9a-fA-F]{40})\2(\s+#.*)?\s*$/.exec(lines[at]);
 if (!value) fail(`line ${at + 1} does not assign it a 40-hex commit, bare or quoted`);
 const significant = (line) => line.trim() !== "" && !line.trim().startsWith("#");
 const top = lines.slice(0, at).findLastIndex((line) => /^\S/.test(line) && significant(line));
@@ -57,7 +58,7 @@ const child = lines.slice(top + 1).find(significant);
 if (top < 0 || !/^env:\s*(#.*)?$/.test(lines[top]) || !child.startsWith(value[1]) || /^\s/.test(child.slice(value[1].length))) {
   fail(`line ${at + 1} is not in the workflow\x27s top-level env`);
 }
-process.stdout.write(value[3]);
+process.stdout.write(value[3].toLowerCase());
 ' "$tmp/rigger-gate.yml")
 pinned="$tmp/rigger-$pin"; mkdir -p "$pinned"
 git -C "$work" archive -o "$pinned.tar" "$pin" src || fail "cannot read src/ at the pinned commit $pin in the clone"
