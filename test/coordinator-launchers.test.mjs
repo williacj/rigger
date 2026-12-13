@@ -203,7 +203,8 @@ test('codex-judge.sh hands the same acceptance label for bodies that differ by a
   const labels = [plain, `${plain}\n`, `More prose.\n\n${plain}`, `${plain}\n## Notes\n\n- Not an item.\n`]
     .map((body, at) => judged(`coord-judge-outside-${at}-`, body).label);
 
-  assert.deepEqual(labels, Array(4).fill(digestOf(ITEMS)));
+  assert.match(labels[0], /^[0-9a-f]{64}$/);
+  assert.deepEqual(labels, Array(4).fill(labels[0]));
 });
 
 // D29 reason: wiring; the real codex-judge.sh carries the body from the stub gh to node through

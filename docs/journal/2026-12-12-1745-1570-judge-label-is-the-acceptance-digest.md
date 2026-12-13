@@ -161,3 +161,70 @@ Each finding had a probe that failed at `a0ae09d8`. Each fix is at `774dc7b9`, w
 - `npm run preflight -- 1570`: lands-in, matrix, spec-style, paths and added-timer passed. `clean`
   failed only because this entry was uncommitted, and the run after this commit is quoted in the
   pull request.
+
+## Round 2 (pin read; the coordinator ruled this round fixes the class, not instances)
+
+The sed pin read failed twice. Round 1 missed quoted scalars. Round 2 missed a CRLF workflow's
+pin, and took a pin from `run-name` text that only mentions `RIGGER_COMMIT`. The read now fails
+closed, in node:
+
+- It reads `.github/workflows/rigger-gate.yml` at `origin/main` and strips each line's CR.
+- It finds every line keyed `RIGGER_COMMIT:` and requires exactly one.
+- That line must be the assignment shape: 40 hex digits, bare or in matching single or double
+  quotes, with an optional comment.
+- It must be a direct child of the top-level `env:`, at the indent of that block's first child.
+- Anything else exits 1 before codex starts, naming why: no line assigns it, N lines assign it,
+  the line is not a 40-hex commit, or the line is not in the top-level env.
+
+The coordinator's wording refuses "a mention anywhere that isn't that assignment shape". Taken
+literally, that refuses the real workflow, which also mentions `${RIGGER_COMMIT}` on its two
+`npm install` lines. So a mention here is a line keyed `RIGGER_COMMIT:`. The read gives
+`1f3175411699244b137582e266606992c2eed599` from the real workflow in LF and in CRLF.
+
+### Tests and receipts
+
+- **The matrix.** One test replaces the pinned-label and quoted-pin tests. It covers bare,
+  single- and double-quoted values, each with and without a trailing comment, each with LF and
+  with CRLF line endings, while main's head computes another digest: 12 launches, each must exit 0
+  with the derived digest. Its counterpart is `test/marker.test.mjs`, "the acceptance digest of a
+  two-item acceptance …". The counterpart receipt applied the judge's
+  `acceptanceItems(body).slice(0, 1).map((item)` to `src/workflow/marker.mjs` at `b1830d73`. It was
+  killed: that test got `e8328625…38e5` against `e083e751…f525`.
+- **The refusals.** The refusal test gains three cases: `RIGGER_COMMIT` only in `run-name` text,
+  two assignments, and a value that is no commit. Each must exit nonzero, name its reason, and
+  start no codex.
+- **Red first.** At `7842ca13`'s launcher, every CRLF row of the matrix exited 1 with "cannot read
+  RIGGER_COMMIT", and the refusal test failed on its first case, whose message named no reason.
+- **Receipts** at `93b68a16`, each anchor found once, unmutated exit 0, restoration exit 0:
+
+  | Mutation | Result | The failing assertion |
+  |---|---|---|
+  | q2: `keyed.length !== 1` becomes `=== 0` | killed | the "two assignments" case exited 0 |
+  | q3: the top-level env check becomes `if (false)` | killed | the "RIGGER_COMMIT only in run-name text" case exited 0 |
+  | q4: the quote group becomes `()` | killed | the quoted matrix rows exited 1 |
+  | q5: the shape check becomes `if (false)` | killed | the "a value that is no commit" case crashed with a TypeError, not the named reason |
+  | q6: `keyed.length !== 1` becomes `> 1` | killed | the "no RIGGER_COMMIT" case said "line NaN does not assign it …" |
+  | q1: the CR strip removed | survived | none: `\s` already takes a line-final CR |
+
+  I added a commented pin line to the matrix: `.` stops at a CR, so a CRLF line with a comment
+  reads only once the CR is stripped. At `b1830d73`, q1 is killed: a CRLF commented row exited 1
+  with "line 5 does not assign it a 40-hex commit".
+- **The outside-edits test.** It asserted the fixed `digestOf(ITEMS)`, but its counterpart (the
+  digest does not change outside the Acceptance section) stays green under the judge's
+  `.slice(0, 1)` edit. Its claim is stability, so it now asserts four equal 64-hex labels. It is
+  green at the head and red against the base launcher, whose label `500810268acc` fails the 64-hex
+  match. The judge's search
+  `rg -n 'depends on no decision Rigger makes|digestOf\(ITEMS\)' test/coordinator-launchers.test.mjs`
+  then leaves one `digestOf(ITEMS)`, in the matrix, whose declaration names its counterpart.
+
+### Real-host proof and runs
+
+- **Real-host proof, rerun with the new read:**
+  - `codex-judge.sh 1546 1501 1` exited 0, with
+    `f7d778f1f867f0f43768e9b291e0e3aa4f4b4338b381478b8dfa693d2a14f3d8` in the opening and the
+    heading.
+  - `codex-judge.sh 1546 999999 1` exited 1 with "cannot read card #999999's body", and codex made
+    no call.
+- **`npm test` commit hooks** at `93b68a16` and `b1830d73`: 6727 tests, 6725 passed, 0 failed.
+- **`npm run test:host -- test/coordinator-launchers.test.mjs`** at `b1830d73`: 40 tests, 40
+  passed. The outside-edits change after it was run by name: 1 of 1 passed.
