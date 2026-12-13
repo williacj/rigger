@@ -151,12 +151,12 @@ function judged(prefix, body, gate = {}) {
 // origin/main and runs that commit's acceptanceDigest. Deterministic counterpart:
 // test/marker.test.mjs, "the acceptance digest of a two-item acceptance is SHA-256 of the two
 // items' text, each followed by one LF".
-test('codex-judge.sh takes the acceptance label from the commit the workflow\'s env pins, bare or quoted, with LF or CRLF line endings, where main\'s head computes another', () => {
+test('codex-judge.sh takes the acceptance label from the commit the workflow\'s env pins, bare or quoted, with or without a comment, with LF or CRLF line endings, where main\'s head computes another', () => {
   // Main's head digests every body but the empty one to zeros, so a label taken there is zeros.
   const headMarker = `export const acceptanceDigest = (body) => (body === '' ? '' : '${'0'.repeat(64)}');\n`;
-  const forms = ['', "'", '"'].flatMap((quote) => ['\n', '\r\n'].map((ending) => ({ quote, ending })));
-  const runs = forms.map(({ quote, ending }, at) => judged(`coord-judge-pinned-${at}-`, CARD, {
-    headMarker, workflow: (pin) => gateWorkflow(`${quote}${pin}${quote}`).replaceAll('\n', ending),
+  const forms = ['', "'", '"'].flatMap((quote) => ['', '  # the gate\'s commit'].flatMap((comment) => ['\n', '\r\n'].map((ending) => ({ quote, comment, ending }))));
+  const runs = forms.map(({ quote, comment, ending }, at) => judged(`coord-judge-pinned-${at}-`, CARD, {
+    headMarker, workflow: (pin) => gateWorkflow(`${quote}${pin}${quote}${comment}`).replaceAll('\n', ending),
   }));
 
   assert.deepEqual(runs.map(({ result, label }) => [result.status, result.stderr, label]), forms.map(() => [0, '', digestOf(ITEMS)]));
