@@ -78,7 +78,7 @@ test('the exit cleanup records the kill of a group in place of its members where
  * The exit cleanup of a group whose two directory survivors outlive their kill, where the first
  * listing of the dispatch's directory ends 900 ms after the exit began, so the reads before the
  * kill take most of the first bound: when the census killed them, when the caller's cleanup ended,
- * and the events it recorded for them.
+ * and the `survivor.unended` events it recorded for them.
  */
 async function outlivedKill(t) {
   const group = groupOf(1);
@@ -87,17 +87,17 @@ async function outlivedKill(t) {
   const kills = ran.signals.filter(({ target, name }) => survivors.includes(target) && name === 'SIGKILL');
   assert.deepEqual(kills.map(({ target }) => target), survivors, `the premise: the census killed both survivors: ${JSON.stringify(ran.signals)}`);
   const unended = ran.events.filter(({ event }) => event === 'survivor.unended');
-  assert.deepEqual(unended.map(({ pid, reason, directory }) => ({ pid, reason, directory })), survivors.map((pid) => ({
-    pid, reason: 'still alive when L0\'s read bound ran out after its kill', directory: ran.work,
-  })), 'the census did not record each survivor as still alive at its read bound');
-  return { killed: Math.min(...kills.map(({ at }) => at)), ended: ran.elapsed };
+  assert.deepEqual(unended.map(({ pid, directory }) => ({ pid, directory })), survivors.map((pid) => ({ pid, directory: ran.work })),
+    'the premise: the census recorded each survivor as one it could not end');
+  return { killed: Math.min(...kills.map(({ at }) => at)), ended: ran.elapsed, unended };
 }
 
 // N3's upper cell: the census waits on what it killed within its read bound, not `UNREAPED_BOUND` past it.
 test('the exit cleanup\'s census of a dispatch\'s directory ends its caller before half the unreaped bound past its read bound from its kill of a process the kill does not end', async (t) => {
-  const { killed, ended } = await outlivedKill(t);
+  const { killed, ended, unended } = await outlivedKill(t);
 
   assert.ok(ended - killed < BOUND + UNREAPED_BOUND / 2, `the caller's cleanup ended ${ended - killed} ms after the census's kill, against its read bound of ${BOUND} ms`);
+  assert.deepEqual(unended.map(({ reason }) => reason), unended.map(() => 'still alive when L0\'s read bound ran out after its kill'), 'the census did not record each survivor as still alive at its read bound');
 });
 
 // N3's lower cell: the bound is counted from the kill, so the reads before it do not spend it.
