@@ -2275,7 +2275,7 @@ function assertPreparedCache(retained, cell) {
     assert.equal(end.status, 0, `preparation read ${id} failed`);
     assert.equal(end.error, null, `preparation read ${id} returned an error`);
     assert.equal(end.signal, null, `preparation read ${id} was interrupted`);
-    assert.ok(start.timeout > 0 && start.timeout <= 500, `preparation read ${id} exceeded its 500 ms admission timeout`);
+    assert.ok(start.timeout > 0 && start.timeout <= BACKSTOP, `preparation read ${id} exceeded its ${BACKSTOP} ms admission timeout`);
     assert.ok(BigInt(end.endedNs) >= BigInt(start.startedNs), `preparation read ${id} ended before start`);
     assert.ok(BigInt(end.endedNs) - BigInt(start.startedNs) <= BigInt(start.timeout) * 1_000_000n,
       `preparation read ${id} exceeded its actual admission deadline`);
@@ -2289,8 +2289,8 @@ function assertPreparedCache(retained, cell) {
     assert.ok(returned.stdout.length > 0, `preparation read ${id} returned no required answer`);
     return { start, end, ...returned };
   });
-  assert.ok(BigInt(records.at(-1).end.endedNs) - BigInt(records[0].start.startedNs) <= 6_000_000_000n,
-    'the prepared answer exceeded its six-second admission deadline');
+  assert.ok(BigInt(records.at(-1).end.endedNs) - BigInt(records[0].start.startedNs) <= BigInt(2 * BACKSTOP) * 1_000_000n,
+    `the prepared answer exceeded its ${2 * BACKSTOP} ms admission deadline`);
   assert.equal(readFileSync(join(retained, 'sighting-cache.state'), 'utf8'), records[3].stdout);
   assert.equal(readFileSync(join(retained, 'sighting-cache.command'), 'utf8'), records[4].stdout);
   ids.forEach((pid, index) => {
@@ -2400,10 +2400,10 @@ test('C615 fixture-cache-binding rejects a consumed value different from its pre
       change: (file) => {
         const receipt = JSON.parse(readFileSync(file, 'utf8'));
         const first = JSON.parse(readFileSync(join(file, '..', '001.start.json'), 'utf8'));
-        assert.equal(receipt.timeout, 500);
-        const late = BigInt(receipt.startedNs) + 501_000_000n;
+        assert.equal(receipt.timeout, BACKSTOP);
+        const late = BigInt(receipt.startedNs) + BigInt(BACKSTOP + 1) * 1_000_000n;
         assert.notEqual(receipt.endedNs, String(late), 'the late read was not forced');
-        assert.ok(late - BigInt(first.startedNs) <= 6_000_000_000n, 'the control also exceeded the total deadline');
+        assert.ok(late - BigInt(first.startedNs) <= BigInt(2 * BACKSTOP) * 1_000_000n, 'the control also exceeded the total deadline');
         receipt.endedNs = String(late);
         writeFileSync(file, JSON.stringify(receipt) + '\n');
         assert.equal(JSON.parse(readFileSync(file, 'utf8')).endedNs, String(late));
@@ -2631,8 +2631,9 @@ test('C615 fixture-read-refusal retains synthetic failed and incomplete returns'
 
 test('C615 fixture-read-refusal denies a synthetic deadline overrun after return', SETTLES_WITHIN, () => {
   const directory = syntheticPreparationDirectory('deadline');
-  const ticks = [0n, 0n, 0n, 7_000_000_000n, 7_000_000_000n];
-  const clock = () => ticks.shift() ?? 7_000_000_000n;
+  const past = BigInt(2 * BACKSTOP + 1_000) * 1_000_000n;
+  const ticks = [0n, 0n, 0n, past, past];
+  const clock = () => ticks.shift() ?? past;
   let calls = 0;
   const reader = (tool, argv) => {
     assert.equal(tool, PS);
@@ -2641,7 +2642,7 @@ test('C615 fixture-read-refusal denies a synthetic deadline overrun after return
     return { status: 0, signal: null, error: undefined,
       stdout: 'Mon Oct 11 10:00:00 2026\n', stderr: '' };
   };
-  assert.throws(() => prepareSighting(directory, { reader, clock }), /exceeded its 6000 ms total bound/);
+  assert.throws(() => prepareSighting(directory, { reader, clock }), new RegExp(`exceeded its ${2 * BACKSTOP} ms total bound`));
   assert.equal(calls, 1, 'the synthetic clock did not cut the first returned read');
   assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false);
   const prepared = join(directory, 'sighting-prepared');
@@ -9520,17 +9521,17 @@ test('C615 preparation refuses a returned read past its configured deadline', SE
   let calls = 0;
   const reader = (tool, argv, settings) => {
     assert.equal(tool, PS);
-    assert.equal(settings.timeout, 500);
-    if (calls === 0) now = 501_000_000n;
+    assert.equal(settings.timeout, BACKSTOP);
+    if (calls === 0) now = BigInt(BACKSTOP + 1) * 1_000_000n;
     return { status: 0, signal: null, error: undefined, stdout: answers[calls++], stderr: '' };
   };
-  assert.throws(() => prepareSighting(directory, { reader, clock: () => now }), /exceeded its 500 ms read bound/);
+  assert.throws(() => prepareSighting(directory, { reader, clock: () => now }), new RegExp(`exceeded its ${BACKSTOP} ms read bound`));
   assert.equal(calls, 1, 'a late returned read started another preparation read');
   assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false);
   const prepared = join(directory, 'sighting-prepared');
   const receipt = JSON.parse(readFileSync(join(prepared, '001.json'), 'utf8'));
   assert.equal(receipt.clockSource, 'synthetic-clock');
-  assert.equal(BigInt(receipt.endedNs) - BigInt(receipt.startedNs), 501_000_000n);
+  assert.equal(BigInt(receipt.endedNs) - BigInt(receipt.startedNs), BigInt(BACKSTOP + 1) * 1_000_000n);
   assert.equal(readFileSync(join(prepared, '001.stdout.utf8'), 'utf8'), birth);
   assert.equal(readFileSync(join(prepared, '001.stderr.utf8'), 'utf8'), '');
 });
