@@ -2,7 +2,7 @@
 # Test bounds on the backstop
 
 #1726 gives the test-set real-clock bounds that #1721's loaded runs found the backstop, under
-PV-U31. The merge base is `ec009e55`. Line numbers are at the merge base unless they say "head", which means `30c75104`.
+PV-U31. The merge base is `ec009e55`. Line numbers are at the merge base unless they say "head", which means `bcc3719e`, the last commit that changes code.
 The backstop is `BACKSTOP`, 406 000 ms, which `test/loop.test.mjs` and `test/never-stop.test.mjs`
 already import from `test/process-fixtures.mjs`. `test/census-sightings.mjs` gains its own import
 line for it; no existing import line changes.
@@ -43,7 +43,7 @@ bound of the backstop and a total of twice the backstop. The second pass below f
 | R7 | `test/loop.test.mjs` head `:2874`, `:2882`, `:2894` | `{ timeout: BACKSTOP }`, the child capture's `timeout: BACKSTOP`, and `result.elapsedMs < BACKSTOP` (G6) |
 
 **Assert lines.** `git diff ec009e55 HEAD -- test/ | grep -E '^[-+]' | grep -v '^[-+]{3}' | grep assert`
-at `30c75104` gives 14 changed lines on each side:
+at `bcc3719e` gives 14 changed lines on each side:
 - G2's three `elapsedMs` expectations, R7's `:2894` (G6), L2's `:3110` and R6's `:6830` (G5);
 - G3's `:2278`, `:2292`, `:2403`, `:2406`, `:2644`, `:9521`, `:9525` and `:9531`.
 
@@ -51,7 +51,8 @@ None is outside those grants. (`:2293`, the message line of `:2292`, holds no `a
 
 **Existing lines changed** are only those in the table: R1, R2, R5, R6 and R7's declarations, R1's
 deadline, R3's two waits, R7's capture, G1's two sites, G2's six lines, L2's line, G5's line, G6's
-line, R4's bounds and messages, and G3's readings, expected values and messages. Added lines are R5's
+line, R4's bounds and messages, G3's readings, expected values and messages, and round 1's three
+lines under `D33` rule 3 (below): `:2479`, `:2981` and `:3323`. Added lines are R5's
 two, `test/census-sightings.mjs`'s import, and the `past` reading in `:2632`'s test. No test is added or removed, so no test needs a `// proves` note.
 
 ## Red first, and the receipts
@@ -94,14 +95,96 @@ two, `test/census-sightings.mjs`'s import, and the `past` reading in `:2632`'s t
   The third shows that the total must stay above the per-read bound, for `:9511`'s test as well as for
   `:2358`'s control.
 
+## Round 1's findings
+
+Both judges ruled needs revision at `08b45f1d`. What each finding asked, and what the head does:
+
+- **R7 passed a world past the backstop** (both judges). `boundedPhaseResult` clamped elapsed time at
+  20 000 ms (`test/loop.test.mjs:2479`), below R7's new upper bound at `:2894`. The class is an
+  elapsed-time upper assertion whose producer clamps the value below the asserted ceiling; the judges'
+  search, `rg -n 'Math\.min\(20_000, Math\.round\(boundary\.elapsedMs\)\)|result\.elapsedMs < BACKSTOP' test/loop.test.mjs`,
+  finds the producer and its one upper assertion, and the wider `rg -n 'Math\.min\([0-9_A-Z]+, Math\.round\([a-zA-Z.]*[eE]lapsed' test`
+  finds only that producer. The head clamps at `BACKSTOP` (head `:2479`), so a world at or past R1's
+  bound reports `BACKSTOP` and R7 rejects it. R7 is a test the acceptance names, so `D33` rule 3 lets
+  this card change the helper it loads; no `assert` line changes.
+- **The child outcome named an inner timeout only at R1's former 10 000 ms** (architect). The class is
+  a consumer or fixture that encodes R1's old timeout as the child's termination signature. `rg -n
+  'test timed out after' test tools` at the head gives the classifier (`test/loop.test.mjs:2981`), its
+  fixture (`:3323`), and five other hits that each match their own test's timer, not R1's:
+  `test/suite-test-bound.test.mjs:193`, `test/suite-reaper.test.mjs:403` and `:409`, and
+  `test/never-stop.test.mjs:3974` and `:10061`. The classifier and its fixture now read
+  `test timed out after ${BACKSTOP}ms`; `:3324`'s assertion is unchanged. The test is the card's own
+  under `D33` rule 1, since a judge's blocking finding names its class.
+- **Two exit-cleanup tolerances in R6's class** (`test/never-stop.test.mjs:4839` and `:4859`, head
+  `:4842` and `:4862`; architect). Completing that class changes two `assert` lines the freeze item
+  holds byte-identical and no grant covers. The head leaves them unchanged, and they go to the card's
+  author.
+- **Item 8's witnesses** (reviewer). The `:2358` test checks `assertPreparedCache`'s audit of a forged
+  receipt, not `prepareSighting`'s refusal, so it cannot show the refusal item 8 asks for. That is the
+  acceptance's wording, and it goes to the card's author. The head is unchanged for it.
+- **Evidence for the submitted tree** (both judges). The runs below are at `bcc3719e`, and every later
+  commit changes only this journal. The pid files are named.
+
+**Red first, and the receipts**, at macOS arm64 27.2.1 with Node v26.13.0, through the second host's
+slot:
+
+- **R7, before the fix:** a receipt at `08b45f1d` that hands `boundedPhaseResult`'s `targetBoundary`
+  the clock `() => bodyStart + BACKSTOP + 1` (anchor found once) **survived**: unmutated exit 0, mutant
+  exit 0, 1 test each, file restored with the same hash. That is the defect.
+- **R7, after the fix:** the same receipt at `bcc3719e` was **killed**: the mutant failed R7 at head
+  `:2894`, `result.elapsedMs < BACKSTOP`; unmutated and restored exit 0, hash unchanged.
+- **The classifier, red:** with the fixture at `${BACKSTOP}ms` and the classifier still at
+  `10000ms`, the child-outcome test failed at `:3324`, actual `'nonzero exit'`. **Green:** with the
+  classifier changed, it passed, and so did R7 and L2 (3 tests, 3 pass).
+- **The classifier's receipt** at `bcc3719e`, replacing the classifier's `${BACKSTOP}ms` with
+  `'test timed out after 10000ms'` (anchor found once), was **killed** at `:3324`, actual
+  `'nonzero exit'`; hash unchanged.
+
+**Found outside the card:**
+
+- CI's fast job on the merge of `08b45f1d` failed L14 ("L14: a drain that reads admission closed …")
+  on `the condition () => agent.held(10) did not hold within 5000 ms`. That wait (`test/loop.test.mjs`
+  head `:5718`) takes `WAIT_WITHIN`'s default and is not one of R1 to R7. It is a PV-U31 instance named
+  here for its own card (`R-CARD-42`).
+- The architect's local run failed once in `test/forge-runners.test.mjs:382` (`3 !== 2` proxy
+  requests) and passed on retry. That file is unchanged here; it is named for its own card.
+
 ## Runs
 
-The load is #1721's: 24 `yes > /dev/null` spinners started 65 s before the run and ended after it,
-from a local script whose pid files sit beside it and are not quoted. The loaded run went through the
-laptop's suite slot, on macOS arm64 27.2.1 with Node v26.13.0 and 12 CPUs. Times are local. Loads
-are the one-minute average.
+The load is #1721's: 24 `yes > /dev/null` spinners started 65 s before the run and ended after it.
+The loaded runs went through the laptop's suite slot, on macOS arm64 27.2.1 with Node v26.13.0 and
+12 CPUs. A local script records each run's spinner pids in `<run>.pids` beside it, which this entry
+names and does not quote. Times are local. Loads are the one-minute average.
 
-- **`npm test -- test/loop.test.mjs` under the load**, for the deterministic load item, at `f4ee5c3c`:
+- **`npm test -- test/loop.test.mjs` under the load**, for item 14, at `bcc3719e`, pids in
+  `head-loop-2.pids`:
+  - spinners: 24, started at 14:06:05;
+  - load: 49.12 at the start and 95.54 at the end;
+  - run: 14:07:10 to 14:15:19, **exit 0**;
+  - spinners alive afterwards, by `ps -p` over the recorded pids: 0;
+  - result: 345 tests, 345 pass, 0 fail, 0 cancelled, 0 skipped. Nothing was left out.
+  - The rows passed: R2 in 5 612 ms, R1 in 4 835 ms, G2's test in 0.7 ms, R7 in 3 148 ms, L2 in
+    9 942 ms, R3 (J16) in 1 960 ms, and the child-outcome test in 0.1 ms.
+- **`npm run test:host -- '--test-skip-pattern=^A0 exit answered control: the after-state sighting is
+  confirmed live before the kill$' test/never-stop.test.mjs` under the load**, for item 15, at
+  `bcc3719e`, pids in `head-host-2.pids`. The pattern leaves out exactly N2, the test at `:3502`; its
+  title occurs once in the file, and the run's log names it only in the command line.
+  - spinners: 24, started at 14:55:42;
+  - load: 47.16 at the start and 197.61 at the end;
+  - run: 14:56:47 to 15:10:42, **exit 0**;
+  - spinners alive afterwards, by `ps -p` over the recorded pids: 0;
+  - result: 667 tests, 667 pass, 0 fail, 0 cancelled, 0 skipped.
+  - R5, R6, B0 exit F6z (#1721's N1), the G3 tests and the `:2348` test passed.
+- **`npm test`**, for item 17, ran in the pre-commit hook of `bcc3719e` on the second macOS arm64
+  host: 6727 tests, 6725 pass, 0 fail, 0 cancelled, 2 todo. Every later commit changes only this
+  journal, so `git diff bcc3719e HEAD -- test src package.json` is empty at the head.
+
+### Earlier runs
+
+These ran before round 1. The runs above supersede them.
+
+
+- **`npm test -- test/loop.test.mjs` under the load**, at `f4ee5c3c`, pids in `head-loop-1.pids`:
   - spinners: 24, started at 09:00:00;
   - load: 80.42 at the start and 282.74 at the end;
   - run: 09:01:05 to 09:09:19, **exit 0**;
@@ -110,8 +193,7 @@ are the one-minute average.
   - The rows passed: R2 in 6 042 ms, R1 in 2 688 ms, G2's test in 0.3 ms, R7 in 3 744 ms, L2 in
     9 945 ms and R3 (J16) in 1 080 ms.
 - **`npm run test:host -- '--test-skip-pattern=^A0 exit answered control: the after-state sighting is
-  confirmed live before the kill$' test/never-stop.test.mjs` under the load**, for the host load item,
-  at `30c75104`. The pattern leaves out exactly N2, the test at `:3502`; its title occurs once in the
+  confirmed live before the kill$' test/never-stop.test.mjs` under the load**, at `30c75104`, pids in `head-host-1.pids`. The pattern leaves out exactly N2, the test at `:3502`; its title occurs once in the
   file, and the run's report holds no result for it.
   - spinners: 24, started at 11:13:00;
   - load: 48.50 at the start and 300.27 at the end;
