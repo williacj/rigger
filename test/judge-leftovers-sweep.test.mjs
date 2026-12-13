@@ -908,12 +908,12 @@ test('on Rigger\'s exit L1 writes to standard error the judge\'s directory and t
     syncBuiltinESMExports();
   }
 
-  assert.equal(disappeared, true, 'the unrelated leftover never disappeared during the exit');
-  assert.equal(existsSync(join(path, 'disappearing-leftover')), false);
   const shown = `${root}/re\\n\\tviewer`;
   assert.equal(Buffer.concat(written).toString('utf8'),
     `rigger: card #42's judge \`reviewer\` left ${shown} in its directory: Rigger exited while the judge ran, so L1 removed nothing from the judge's directory and keeps it as it is\n`
     + `rigger: card #42's judge \`reviewer\` left ${shown}/head in its directory: head was changed by the judge, so L1 keeps it as it is\n`);
+  assert.equal(disappeared, true, 'the unrelated leftover never disappeared during the exit');
+  assert.equal(existsSync(join(path, 'disappearing-leftover')), false);
   const adapter = { topLevel: async () => { throw new Error('L1 asked git'); }, listing: async () => { throw new Error('L1 asked git'); }, isWorktree: async () => { throw new Error('L1 asked git'); } };
   const before = snapshot(path);
   await assert.rejects(judgeChecked({ adapter, path, repository: root, only: ['main', 'head'], kept: left }),

@@ -1017,9 +1017,9 @@ test('rigger once, run after rigger run was ended by SIGTERM while a judge that 
   run.child.kill('SIGTERM');
   const { signal, code } = await run.closed;
   assert.ok(signal === 'SIGTERM' || code !== 0, `rigger run ended with ${code} ${signal}`);
+  assert.ok(printed(run.output.text, join(here.judge, 'head'), 'run'), run.output.text);
   assert.equal(existsSync(join(here.judge, 'disappearing-leftover')), false, 'the unrelated leftover did not disappear during the exit');
   assert.equal(readFileSync(join(dirname(here.judge), 'moved-leftover'), 'utf8'), 'unrelated\n');
-  assert.ok(printed(run.output.text, join(here.judge, 'head'), 'run'), run.output.text);
   const before = snapshot(here.judge);
 
   const again = here.verb();
