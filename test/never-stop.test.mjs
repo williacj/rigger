@@ -3500,7 +3500,7 @@ test('A0 exit forced F4z propagates a failure other than the one its forcing spe
 });
 
 // Host reason: real deadline; the exit cleanup's census and its read before the kill race L0's read bound, CLEANUP_BOUND here, on the real process table.
-// Ordinary decision counterpart: test/exit-read-bound.test.mjs :: the exit cleanup names each member of a group whose census reads all answer before the read bound its caller gives the call
+// Ordinary decision counterpart: test/exit-read-bound.test.mjs :: the exit cleanup's containment confirms in time a member only its census's after-state read showed, and records the kill of its group in that member's place
 test('A0 exit answered control: the after-state sighting is confirmed live before the kill', SETTLES_WITHIN, async (t) => {
   exitAnswerRequired.add(t);
   await unnamedCensusCell(t, 'exit', 'A');
