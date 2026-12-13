@@ -1296,6 +1296,8 @@ Each row is a comment on the card's issue, unless it says otherwise. "Given" mea
 
 Each row is one process that descended from a dispatch and left its process group. A read is one read of the process table that Rigger takes while the dispatch's command runs, or as it ends the dispatch.
 
+In these rows, a process's parent is the process that started it, as the `R-STATE-29` row defines the word. A process that has exited is not descended from the dispatch at a read taken after it exits. A process that has descended stays the dispatch's after its parent exits, as the `R-STATE-29` row has it.
+
 | What the reads showed | How Rigger ends the dispatch | Scope |
 |---|---|---|
 | a read showed it while its parent was in the dispatch's process group or descended from the dispatch, whatever a later read showed or whether a later read failed | as `R-STATE-17` obliges | in: ended |
