@@ -1,27 +1,27 @@
-<!-- ABOUTME: Records card 1726's first pass: the loop and never-stop rows given the backstop, the escalation that holds R4 and G3, and the runs at the head. -->
-# Test bounds on the backstop, and what holds R4
+<!-- ABOUTME: Records card 1726: the loop, never-stop and census-sighting bounds given the backstop, the escalation that settled R4 and G3, the receipts, and the loaded runs at the head. -->
+# Test bounds on the backstop
 
 #1726 gives the test-set real-clock bounds that #1721's loaded runs found the backstop, under
-PV-U31. The merge base is `ec009e55`. Line numbers are at the merge base unless they say "head".
+PV-U31. The merge base is `ec009e55`. Line numbers are at the merge base unless they say "head", which means `30c75104`.
 The backstop is `BACKSTOP`, 406 000 ms, which `test/loop.test.mjs` and `test/never-stop.test.mjs`
-already import from `test/process-fixtures.mjs`; no import line changes.
+already import from `test/process-fixtures.mjs`. `test/census-sightings.mjs` gains its own import
+line for it; no existing import line changes.
 
-## Where the card stands
+## The escalation, and how the card settled it
 
-R4 and G3 are held by an `ambiguous` escalation on the card,
+The first pass stopped short of R4 and G3 with an `ambiguous` escalation,
 [1726#issuecomment-7673915738](https://github.com/williacj/rigger/issues/1726#issuecomment-7673915738):
 
-- `assertPreparedCache` asserts `prepareSighting`'s old per-read bound at `test/never-stop.test.mjs:2278`
+- `assertPreparedCache` asserted `prepareSighting`'s old per-read bound at `test/never-stop.test.mjs:2278`
   (`start.timeout <= 500`) and its old total at `:2292`–`:2293` (6 s, measured on the real clock).
   It runs on every real prepared census cell (`:1180`), in the test at `:2348`, and in G3's `:2358`.
-- G3 grants `:2403`, `:2406`, `:2644`, `:9521` and `:9525`, but not `:2278`, `:2292`–`:2293` or `:9531`.
-  With `prepareSighting`'s bounds at the backstop, `:2278` fails on every real cell, so the R4 item and
-  the assertion-freeze item cannot both hold.
+- G3 then granted `:2403`, `:2406`, `:2644`, `:9521` and `:9525`, but not `:2278`, `:2292`–`:2293` or
+  `:9531`, so the R4 item and the assertion-freeze item could not both hold.
 - G3's `:2358` control needs a read late against its own bound but within the total, which holds only
-  if the total stays above the per-read bound. That choice is the author's.
+  if the total stays above the per-read bound.
 
-So `test/census-sightings.mjs` and the G3 tests are unchanged at this head, and the host load item for
-`test/never-stop.test.mjs` waits for the revision, since R4 is #1721's row N1's most likely cause.
+The author's revision grants `:2278`, `:2292`–`:2293` and `:9531` under G3, and fixes R4 at a per-read
+bound of the backstop and a total of twice the backstop. The second pass below follows it.
 
 ## The head, item by item
 
@@ -33,20 +33,28 @@ So `test/census-sightings.mjs` and the G3 tests are unchanged at this head, and 
 | G2 | head `:2850`–`:2862` | clock readings `BACKSTOP + 99`, `+ 100`, `+ 101` from a body start of 100, expected `elapsedMs` `BACKSTOP - 1`, `BACKSTOP`, `BACKSTOP + 1`; `beforeBound` stays `true`, `false`, `false` |
 | R2 | head `:1737` | `{ timeout: BACKSTOP }`; its subtests and body pass no bound |
 | R3 | head `:5226`, waits at `:5230`–`:5231` | it relied on `WAIT_WITHIN`'s default; both `positive` waits now pass `BACKSTOP`. Its declaration has no `timeout` option, so the tier's per-test bound, the backstop, governs it |
-| R4, G3 | unchanged | held, above |
-| R5 | `test/never-stop.test.mjs` head `:4653`, added `:4674`–`:4675` | `{ timeout: BACKSTOP }`; two added lines read `processState(unread.group)` once per turn until it matches `/^(?:Z|$)/` or `BACKSTOP` ms have passed. `:4674`'s assertion is byte-identical (head `:4676`) |
-| R6 | head `:6809`, `:6832` | `{ timeout: BACKSTOP }`; the upper tolerance is `ended - killed < BACKSTOP`, its message unchanged. `:6829`'s lower bound is byte-identical (head `:6831`) |
+| R4 | `test/census-sightings.mjs` head `:9`, `:107`, `:116`, and the five messages at `:115`, `:140`, `:167`, `:172`, `:174` | a new import line for `BACKSTOP`; the total is `clock() + BigInt(2 * BACKSTOP) * 1_000_000n`, 812 000 ms; each read's bound is `Math.min(BACKSTOP, remainingMs)`; each total-bound message names `${2 * BACKSTOP}` ms. The read-bound message already names the read's own `timeout` |
+| G3, `:2632`'s test | `test/never-stop.test.mjs` head `:2634`–`:2636`, `:2645` | the synthetic readings past the total are `past`, `BigInt(2 * BACKSTOP + 1_000) * 1_000_000n`, held on one added line; the expected message is `exceeded its ${2 * BACKSTOP} ms total bound` |
+| G3, `:9511`'s test | head `:9524`, `:9525`, `:9528`, `:9534` | the expected `settings.timeout` is `BACKSTOP`; the clock reads `BACKSTOP + 1` ms; the expected message is `exceeded its ${BACKSTOP} ms read bound`; the receipt's elapsed is `BACKSTOP + 1` ms |
+| G3, `:2358`'s test | head `:2403`, `:2404`, `:2406` | read 012's expected timeout is `BACKSTOP`; the late reading is `BACKSTOP + 1` ms after its start; the control's total is `2 * BACKSTOP` ms |
+| G3, `assertPreparedCache` | head `:2278`, `:2292`–`:2293` | each read's timeout is at most `BACKSTOP`, and the message names it; the measured preparation is at most `2 * BACKSTOP` ms, and the message names it |
+| R5 | `test/never-stop.test.mjs` head `:4654`, added `:4675`–`:4676` | `{ timeout: BACKSTOP }`; two added lines read `processState(unread.group)` once per turn until it matches `/^(?:Z|$)/` or `BACKSTOP` ms have passed. `:4674`'s assertion is byte-identical (head `:4677`) |
+| R6 | head `:6810`, `:6833` | `{ timeout: BACKSTOP }`; the upper tolerance is `ended - killed < BACKSTOP`, its message unchanged. `:6829`'s lower bound is byte-identical (head `:6832`) |
 | R7 | `test/loop.test.mjs` head `:2874`, `:2882`, `:2894` | `{ timeout: BACKSTOP }`, the child capture's `timeout: BACKSTOP`, and `result.elapsedMs < BACKSTOP` (G6) |
 
 **Assert lines.** `git diff ec009e55 HEAD -- test/ | grep -E '^[-+]' | grep -v '^[-+]{3}' | grep assert`
-gives six changed lines on each side: G2's three `elapsedMs` expectations, R7's `:2894` (G6), L2's
-`:3110`, and R6's `:6830` (G5). None is outside those grants.
+at `30c75104` gives 14 changed lines on each side:
+- G2's three `elapsedMs` expectations, R7's `:2894` (G6), L2's `:3110` and R6's `:6830` (G5);
+- G3's `:2278`, `:2292`, `:2403`, `:2406`, `:2644`, `:9521`, `:9525` and `:9531`.
+
+None is outside those grants. (`:2293`, the message line of `:2292`, holds no `assert`.)
 
 **Existing lines changed** are only those in the table: R1, R2, R5, R6 and R7's declarations, R1's
-deadline, R3's two waits, R7's capture, G1's two sites, G2's six lines, L2's line, G5's line and G6's
-line. R5's two lines are added. No test is added or removed, so no test needs a `// proves` note.
+deadline, R3's two waits, R7's capture, G1's two sites, G2's six lines, L2's line, G5's line, G6's
+line, R4's bounds and messages, and G3's readings, expected values and messages. Added lines are R5's
+two, `test/census-sightings.mjs`'s import, and the `past` reading in `:2632`'s test. No test is added or removed, so no test needs a `// proves` note.
 
-## Red first, and the receipt
+## Red first, and the receipts
 
 - **G2, red:** with G2's three cases at the backstop and `beforeBound` still comparing against
   `SETTLES_WITHIN.timeout`, the test failed on `assert.equal(before.beforeBound, true)` with
@@ -62,6 +70,29 @@ line. R5's two lines are added. No test is added or removed, so no test needs a 
   - restored: exit 0, 1 test; the file's hash before the run and after it are the same,
     `980d1fef…a178`.
   The receipt's full output is kept locally, beside the load script, and not quoted.
+- **G3, red:** with G3's edits made and `prepareSighting` still at 500 ms and 6 s, a host run of the
+  three G3 tests and the `:2348` test, on macOS arm64 27.2.1, gave 4 tests, 1 pass, 3 fail:
+  - `:2632`'s test: `The input did not match the regular expression /exceeded its 812000 ms total
+    bound/`, actual `exceeded its 6000 ms total bound`;
+  - `:9511`'s test: `/exceeded its 406000 ms read bound/` did not match `a controlled sighting
+    preparation read threw before returning`, because the reader's `settings.timeout` was 500;
+  - `:2358`'s test: an assertion failed, `Expected values to be strictly equal`, on read 012's timeout;
+  - `:2348`'s test passed, since 500 is within the new `:2278` bound.
+- **G3, green:** with R4's change applied, the same run gave 4 tests, 4 pass.
+- **R4's receipts**, each `npm run mutation:receipt` on `test/census-sightings.mjs` with
+  `--test test/never-stop.test.mjs --test-name-pattern '^C615 preparation refuses a returned read
+  past its configured deadline$'`, at `30c75104` on macOS arm64 27.2.1. Each found its anchor once,
+  mutated, and restored the file with the same hash before and after. Each ran the unmutated test
+  (exit 0, 1 test), the mutant (exit 1, 1 test) and the restored test (exit 0). All three were killed:
+
+| Mutation | Anchor → replacement | What the mutant did | Failed on (head line) |
+|---|---|---|---|
+| per-read bound back to 500 ms | `Math.min(BACKSTOP, remainingMs)` → `Math.min(500, remainingMs)` | the read's bound became 500 ms, so the reader's `assert.equal(settings.timeout, BACKSTOP)` threw and the preparation refused with `read threw before returning` | `:9528`, the expected read-bound message |
+| total back to 6 s | `clock() + BigInt(2 * BACKSTOP) * 1_000_000n` → `clock() + 6_000_000_000n` | the remaining time capped the first read's bound at 6 000 ms, so the reader's assertion threw the same way | `:9528` |
+| total equal to the per-read bound | the same anchor → `clock() + BigInt(BACKSTOP) * 1_000_000n` | a read `BACKSTOP + 1` ms long also passed the total, so the total check refused first, with `exceeded its 812000 ms total bound` (the message still names the unmutated total) | `:9528` |
+
+  The third shows that the total must stay above the per-read bound, for `:9511`'s test as well as for
+  `:2358`'s control.
 
 ## Runs
 
@@ -78,11 +109,24 @@ are the one-minute average.
   - result: 345 tests, 345 pass, 0 fail, 0 cancelled, 0 skipped. Nothing was left out.
   - The rows passed: R2 in 6 042 ms, R1 in 2 688 ms, G2's test in 0.3 ms, R7 in 3 744 ms, L2 in
     9 945 ms and R3 (J16) in 1 080 ms.
-- **`npm test`** ran in the pre-commit hook of `f4ee5c3c`: 6727 tests, 6725 pass, 0 fail,
-  0 cancelled, 2 todo.
+- **`npm run test:host -- '--test-skip-pattern=^A0 exit answered control: the after-state sighting is
+  confirmed live before the kill$' test/never-stop.test.mjs` under the load**, for the host load item,
+  at `30c75104`. The pattern leaves out exactly N2, the test at `:3502`; its title occurs once in the
+  file, and the run's report holds no result for it.
+  - spinners: 24, started at 11:13:00;
+  - load: 48.50 at the start and 300.27 at the end;
+  - run: 11:14:05 to 11:27:45, **exit 0**;
+  - spinners alive afterwards, by `ps -p` over the recorded pids: 0;
+  - result: 667 tests, 665 pass, 0 fail, 0 cancelled, 2 skipped.
+  - The two skips are the tests' own, not the pattern's: `U1 exit K1 answered` skipped itself with
+    `no answered confirmation: C4/F2z`, and `A0 exit F4e` with `forcing not reached before the real
+    bound`.
+  - R5, R6, B0 exit F6z (#1721's N1) and the G3 tests passed.
+- **`npm test`** ran in the pre-commit hooks of `f4ee5c3c`, `37754552` and `30c75104`: each gave 6727
+  tests, 6725 pass, 0 fail, 0 cancelled, 2 todo. The first ran on the laptop and the other two on a
+  second macOS arm64 host.
 - **Focused, unloaded, before the commit:** the six loop tests above (9 tests with R2's subtests),
   9 pass; and `npm run test:host` over R5 and R6, 2 tests, 2 pass.
-- **The host load item** for `test/never-stop.test.mjs` is not run at this head: it waits for R4.
 
 ## Searches
 
@@ -90,4 +134,11 @@ are the one-minute average.
   `rg -n "CLEANUP_BOUND \+ UNREAPED_BOUND / 2" test` at `ec009e55` gives `test/never-stop.test.mjs:4839`,
   `:4859` and `:6830`. Only `:6830` is R6; `:4839` and `:4859` are other tests the card does not
   name, and the head leaves them unchanged. They are named here for their own card (`R-CARD-42`).
-- **R4's bounds in assertions:** the search the escalation quotes.
+- **R4's bounds in assertions:** the escalation's search, `rg -n "500 ms|6000 ms|6_000_000_000n|501_000_000n|timeout, 500|six-second" test/never-stop.test.mjs`,
+  gave 11 hits at `ec009e55`: `:2278`, `:2292`, `:2293`, `:2403`, `:2404`, `:2406`, `:2644`, `:9521`,
+  `:9522`, `:9525` and `:9531`. Each is a G3 line or a synthetic reading. At `30c75104` the same search
+  gives none.
+- **R4's messages elsewhere:** `rg -ln "controlled sighting" test` at `30c75104` lists only
+  `test/census-sightings.mjs`, whose messages name the head's bounds. `rg -n "\b6000 ms|6_000_000_000n"
+  test` gives no hit at `30c75104`. `\b500 ms` hits only `test/provider-codex.test.mjs` (`:74`, `:76`, `:345`,
+  `:493`), Codex's own start bound, which is not `prepareSighting`'s.
