@@ -81,6 +81,7 @@ function pathShapeOf(path) {
   if (/^rules\/branches\/[^?]+\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/rules/branches/_?per_page=100&page=_';
   if (/^branches\/[^/]+\/protection$/.test(tail)) return 'repos/_/_/branches/_/protection';
   if (/^commits\/[^/]+\/(check-runs|statuses)\?per_page=100&page=\d+$/.test(tail)) return `repos/_/_/commits/_/${tail.split('/')[2].replace(/page=\d+$/, 'page=_')}`;
+  if (/^issues\/\d+\/events\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/issues/_/events?per_page=100&page=_';
   if (/^collaborators\/[^/]+\/permission$/.test(tail)) return 'repos/_/_/collaborators/_/permission';
   if (/^actions\/policies\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/actions/policies?per_page=100&page=_';
   if (tail.startsWith('compare/') && tail.includes('...')) return 'repos/_/_/compare/_..._';
@@ -501,6 +502,14 @@ const TIMELINE = 'pageInfo { hasNextPage endCursor } nodes { __typename ... on I
 // Where real gh can differ (D29 rule 12.5): a comment entry's ID, author and edit fields are
 // `commentOf`'s defaults, as for a pull request's comments; the contract ties their form only.
 async function timeline(board, state, operation) {
+  // An issue only the board holds answers its timeline from the board's issue, as its comments are
+  // answered: the labels it was opened with, and no comment.
+  inTheRepository(state, operation);
+  const number = Number(valueOf(fieldIn(operation.selections, 'issue'), 'number'));
+  if (!repositoryOf(state).held().issues.some((issue) => issue.number === number)) {
+    const onBoard = (await board.operations.readItems()).find((item) => item.type === 'issue' && item.number === number && item.repository.toLowerCase() === state.repo.toLowerCase());
+    if (onBoard) return { repository: { issue: { timelineItems: page(timelineNodes({ number, labels: onBoard.labels ?? [] }), fieldIn(fieldIn(operation.selections, 'issue').selections, 'timelineItems')) } } };
+  }
   const held = heldIssue(state, operation);
   const field = fieldIn(fieldIn(operation.selections, 'issue').selections, 'timelineItems');
   return { repository: { issue: { timelineItems: page(timelineNodes(held), field) } } };
@@ -747,6 +756,16 @@ const COMMANDS = {
     const branch = originOf(state) ? defaultBranchIn(originOf(state)) : null;
     return { repository: { defaultBranchRef: branch && { name: branch.name, target: { oid: branch.head } } } };
   },
+  // A branch's head is the commit the test's `origin` holds it at; a ref the repository does not hold
+  // GitHub answers as null (https://docs.github.com/en/graphql/reference/objects#repository, `ref`).
+  // Where real gh can differ (D29 rule 12.5): a branch only seeded by name, which no `origin` holds,
+  // answers null here, where GitHub answers its commit. The contract ties the answer's form.
+  [graphql(repositoryShape('ref(qualifiedName: _) { target { oid } }'))]: async (board, state, operation) => {
+    inTheRepository(state, operation);
+    const name = valueOf(fieldIn(operation.selections, 'ref'), 'qualifiedName').replace(/^refs\/heads\//, '');
+    const head = originOf(state) ? headIn(originOf(state), name) : null;
+    return { repository: { ref: head && { target: { oid: head } } } };
+  },
   [graphql(repositoryShape(`object(oid: _) { ... on Commit { oid file(path: _) { ${ENTRY} } } }`))]: fileAt,
   // Where real gh can differ (D29 rule 12.5): the value is the test's seed, `UNKNOWN` where none is
   // given; GitHub computes it. The contract ties its form only.
@@ -800,6 +819,26 @@ const COMMANDS = {
     const pageNumber = Number(new URLSearchParams(endpoint.split('?')[1]).get('page'));
     const all = state.repository?.checks?.[sha] ?? [];
     return JSON.stringify({ total_count: all.length, check_runs: all.slice((pageNumber - 1) * 100, pageNumber * 100) });
+  },
+  // An issue's events, of which this answers its label changes alone, in its timeline's order.
+  // GitHub's REST reference documents each issue event with its `event`, `actor` and `created_at`, and a
+  // label event with its `label`
+  // (https://docs.github.com/en/rest/issues/events#list-issue-events).
+  // Where real gh can differ (D29 rule 12.5): GitHub answers every kind of event and each whole; this
+  // answers only `labeled` and `unlabeled`, with the fields the adapter reads, its actor and time as
+  // `timelineNodes` gives them. The contract ties those fields' form. An issue the repository does not
+  // hold answers 404 here, untied, and one only the board holds, as an issue's comments are answered
+  // here, answers no event, since the fake holds none of its label changes.
+  [commandOf(['api', 'repos/_/_/issues/_/events?per_page=100&page=_', '-X', 'GET'])]: async (board, state, args) => {
+    const [, number, endpoint] = pathIn(state, args).split('/');
+    const held = repositoryOf(state).held().issues.find((issue) => issue.number === Number(number))
+      ?? ((await board.operations.readItems()).some((item) => item.type === 'issue' && item.number === Number(number) && item.repository.toLowerCase() === state.repo.toLowerCase()) ? {} : undefined);
+    if (!held) throw notFound('https://docs.github.com/rest/issues/events#list-issue-events');
+    const kinds = { LabeledEvent: 'labeled', UnlabeledEvent: 'unlabeled' };
+    const events = timelineNodes(held).filter((node) => Object.hasOwn(kinds, node.__typename))
+      .map((node) => ({ event: kinds[node.__typename], actor: node.actor, created_at: node.createdAt, label: { name: node.label.name } }));
+    const pageNumber = Number(new URLSearchParams(endpoint.split('?')[1]).get('page'));
+    return JSON.stringify(events.slice((pageNumber - 1) * 100, pageNumber * 100));
   },
   // Where real gh can differ (D29 rule 12.5): each status is the test's seed; the contract ties the
   // fields the adapter reads.

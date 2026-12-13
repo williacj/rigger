@@ -10,6 +10,7 @@ import { PS, runCommand } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { TAIL, alive, fixture, shellQuote, heldOutput, holding, leave, read, until } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 
 const { 20_000: SETTLES_WITHIN } = BOUNDS;
 
@@ -177,7 +178,7 @@ test('whole rows and the whole answer are timed out when their output closes aft
   }
 });
 
-test('startOf refuses an exit-0 read whose output stays open past the synchronous deadline', SETTLES_WITHIN, async (t) => {
+test('startOf refuses an exit-0 read whose output stays open past the synchronous deadline', { timeout: BACKSTOP }, async (t) => {
   const directory = holding(t);
   const readTimeout = 300;
   const cut = heldOutput(t, directory, '');
@@ -199,10 +200,12 @@ test('startOf refuses an exit-0 read whose output stays open past the synchronou
     `catch (error) { writeFileSync(${JSON.stringify(join(directory, 'result'))}, error.message); }`,
   ].join('\n'));
   const child = spawn(process.execPath, [caller], { cwd: directory, stdio: 'ignore' });
+  // Observed from the spawn, so an exit before the fixture's readiness is seen is not missed.
+  const exited = once(child, 'exit');
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
 
   await cut.started();
-  const [status] = await once(child, 'exit');
+  const [status] = await exited;
 
   assert.equal(status, 0, 'the caller failed before it recorded the start-time result');
   assert.match(readFileSync(join(directory, 'result'), 'utf8'), /timed out|ETIMEDOUT/i);

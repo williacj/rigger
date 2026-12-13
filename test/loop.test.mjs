@@ -22,6 +22,7 @@ import { createFakeBoard } from './fake-board.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { until } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import {
   COLUMNS, DRIVEN_ROUNDS, KINDS, boardOf, cardIn, columnsOf, drive, handleOn, waitFor, readyCard, world,
 } from './loop-world.mjs';
@@ -708,7 +709,7 @@ test('a refused move names both columns and leaves another card in the same pull
   });
 
   const tick = built.loop.pull();
-  await positive(() => built.dispatches.holding().includes(92));
+  await positive(() => built.dispatches.holding().includes(92), BACKSTOP);
   built.dispatches.releaseAll();
   await assert.rejects(tick, (failure) => {
     const messages = leavesOf(failure).map(({ message }) => message);
@@ -1824,6 +1825,10 @@ const pendingMergeReplies = [
   {"request":"gh api repos/_/_/commits/_/statuses?per_page=100&page=_ -X GET","replies":[{"phase":1,"status":0,"stdout":"[]","stderr":""}]},
   {"request":"gh api repos/_/_/collaborators/_/permission -X GET","replies":[{"phase":2,"status":0,"stdout":"{\"permission\":\"write\",\"role_name\":\"write\"}","stderr":""}]},
   {"request":"gh api repos/_/_/pulls/_ -X GET","replies":[{"phase":2,"status":0,"stdout":"{\"state\":\"open\",\"merged\":false,\"mergeable\":\"MERGEABLE\",\"head\":{\"sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"merge_commit_sha\":null}","stderr":""}]},
+  // Not among the measured responses: the timeline read L2 makes before a maker's dispatch, in the form
+  // the contract case "an issue's timeline, a page and the page after it" ties, holding the label the
+  // card was opened with and no escalation.
+  {"request":"gh api graphql -f query=query { repository(owner: _, name: _) { issue(number: _) { timelineItems(itemTypes: [], first: _) { pageInfo { hasNextPage endCursor } nodes { __typename ... on IssueComment { body createdAt id author { login } lastEditedAt includesCreatedEdit } ... on LabeledEvent { createdAt actor { login } label { name } } ... on UnlabeledEvent { createdAt actor { login } label { name } } ... on ClosedEvent { createdAt actor { login } } ... on ReopenedEvent { createdAt actor { login } } } } } } }","replies":[{"phase":0,"status":0,"stdout":"{\"data\":{\"repository\":{\"issue\":{\"timelineItems\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"MQ\"},\"nodes\":[{\"__typename\":\"LabeledEvent\",\"createdAt\":\"2026-10-01T00:00:00Z\",\"actor\":{\"login\":\"williacj\"},\"label\":{\"name\":\"type:change\"}}]}}}}}\n","stderr":""}]},
   {"request":"gh api repos/_/_/pulls/_/merge -X PUT -f sha=_ -f merge_method=merge","replies":[{"phase":2,"status":1,"stdout":"{\"status\":\"405\",\"message\":\"Repository rule violations found\\n\\nRequired status check \\\"ci\\\" is pending.\"}","stderr":"gh: Method Not Allowed (HTTP 405)\n"}]},
 ];
 
@@ -3064,7 +3069,7 @@ test('the target guard reports a held second-world board read before its shared 
   ], {
     env,
     encoding: 'buffer',
-    timeout: 18_000,
+    timeout: BACKSTOP,
   });
   const finishCustody = heldChildCustody(custodyPrefix, target);
   const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
@@ -4107,7 +4112,9 @@ test('resume removes the closer through admission and the next pull claims as wh
   const next = built.loop.pull();
   const done = settledOf(next);
   try {
-    await positive(() => done() || built.dispatches.heldNow(83));
+    await positive(() => done() || built.dispatches.heldNow(83), BACKSTOP);
+    // A pull that settled without holding card 83 never will, so L3 ends here rather than wait on it.
+    if (done() && !built.dispatches.heldNow(83)) throw new Error('the pull settled without holding card 83');
     assert.deepEqual(built.dispatches.started, [83]);
     await positive(() => built.dispatches.heldNow(83));
     assert.deepEqual(built.dispatches.started, [83]);

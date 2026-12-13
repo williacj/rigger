@@ -4,6 +4,7 @@
 import * as nodeFs from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { printable as escaped } from '../substrate/printable.mjs';
 
 /** The kinds of closer, each by the word its file's name starts with. */
 const KINDS = ['owner', 'hold'];
@@ -361,8 +362,7 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
         try {
           record('admission.open', { kind, id, name, by: 'resume' });
         } catch (refusal) {
-          const why = printable(refusal).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (character) =>
-            ({ '\n': '\\n', '\r': '\\r', '\t': '\\t' })[character] ?? `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+          const why = escaped(printable(refusal));
           unrecorded.push({ name, why });
         }
       }

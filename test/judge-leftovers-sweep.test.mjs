@@ -1,0 +1,762 @@
+// ABOUTME: Tests L1's decisions on a judge's leftovers (`R-WORK-67`) with no process: which paths
+// its listing and removal treat as leftovers, which it keeps and names, and when its end is recorded.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import { judgeChecked, judgeLeftovers, judgeSwept, listJudgeDirectory, sweepJudgeDirectory } from '../src/execution/workspace.mjs';
+import { leftLines, retained } from '../src/execution/run.mjs';
+import { printable } from '../src/substrate/printable.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+
+/**
+ * A judge's directory for card 42's `reviewer`, laid out as L1 makes one: `main` and `head`, each a
+ * plain directory standing in for its worktree, holding a `.git` file as a worktree does, in a
+ * temporary directory removed when the test ends.
+ */
+function judgeDirectory(t) {
+  const root = temporaryDirectory('rigger-leftovers-', { context: t });
+  const path = join(root, 'reviewer');
+  for (const tree of ['main', 'head']) {
+    mkdirSync(join(path, tree), { recursive: true });
+    writeFileSync(join(path, tree, '.git'), 'gitdir: /elsewhere\n');
+  }
+  return { root, path };
+}
+
+const NAMED = { card: 42, role: 'reviewer' };
+
+/** The paths a sweep left, each as `{ path, card, role }`, without its reason, sorted by path. */
+const leftPaths = (left) => left.map(({ path, card, role }) => ({ path, card, role })).sort((one, other) => (one.path < other.path ? -1 : 1));
+
+/** Sweeps what `listing` listed, taking the directories in `checkouts` as the git checkouts there. */
+const swept = (listing, checkouts = []) => sweepJudgeDirectory(judgeLeftovers(listing), NAMED, { checkouts: new Set(checkouts) });
+
+/**
+ * Everything at `path`, read without following a link: each path under it with its mode, device,
+ * inode and bytes, or a link's target. Two reads are equal only where nothing changed.
+ */
+function snapshot(path, prefix = '') {
+  const held = lstatSync(join(path, prefix), { bigint: true });
+  const head = [prefix, String(held.mode), String(held.dev), String(held.ino)];
+  if (held.isSymbolicLink()) return [[...head, readlinkSync(join(path, prefix))]];
+  if (!held.isDirectory()) return [[...head, readFileSync(join(path, prefix)).toString('base64')]];
+  return [head, ...readdirSync(join(path, prefix)).sort().flatMap((name) => snapshot(path, join(prefix, name)))];
+}
+
+// proves R-WORK-67
+test('L1 removes a path the listing did not hold, at any depth, and one the listing held at another inode', (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'already'));
+  writeFileSync(join(path, 'replaced.txt'), 'listed\n');
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'notes.txt'), 'new\n');
+  mkdirSync(join(path, 'evidence', 'deeper'), { recursive: true });
+  writeFileSync(join(path, 'evidence', 'deeper', 'findings.md'), 'new\n');
+  writeFileSync(join(path, 'already', 'new.txt'), 'new\n');
+  rmSync(join(path, 'replaced.txt'));
+  mkdirSync(join(path, 'spacer'));
+  writeFileSync(join(path, 'replaced.txt'), 'a new file at a listed path\n');
+
+  const left = swept(listing);
+
+  assert.deepEqual(readdirSync(path).sort(), ['already', 'head', 'main']);
+  assert.deepEqual(readdirSync(join(path, 'already')), []);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'already'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a checkout, everything in it and each directory holding it, names them, and removes every plain leftover beside them', (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'already'));
+  const listing = listJudgeDirectory(path);
+  const repo = join(path, 'a', 'b', 'repo');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  writeFileSync(join(repo, 'work.txt'), 'work\n');
+  writeFileSync(join(path, 'a', 'note'), 'plain\n');
+  writeFileSync(join(path, 'a', 'b', 'beside.txt'), 'plain\n');
+  writeFileSync(join(path, 'already', 'new.txt'), 'plain\n');
+
+  const left = swept(listing, [repo]);
+
+  assert.equal(readFileSync(join(repo, 'work.txt'), 'utf8'), 'work\n');
+  assert.deepEqual(readdirSync(join(path, 'a')), ['b']);
+  assert.deepEqual(readdirSync(join(path, 'a', 'b')), ['repo']);
+  assert.deepEqual(readdirSync(join(path, 'already')), []);
+  assert.deepEqual(leftPaths(left).map(({ path: at }) => at), [join(path, 'a'), join(path, 'a', 'b'), repo, join(path, 'already')].sort());
+  for (const each of left.filter(({ path: at }) => at !== join(path, 'already'))) assert.match(each.reason, /git checkout/);
+});
+
+// proves R-WORK-67
+test('L1 keeps the whole judge\'s directory and names it where the directory itself is a checkout', (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, '.git'));
+  writeFileSync(join(path, 'work.txt'), 'work\n');
+
+  const left = swept(listing, [path]);
+
+  assert.equal(readFileSync(join(path, 'work.txt'), 'utf8'), 'work\n');
+  assert.ok(existsSync(join(path, '.git')));
+  assert.deepEqual(leftPaths(left), [{ path, ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 removes a directory holding a .git that is no checkout, and the .git link in it, without following the link', (t) => {
+  const { root, path } = judgeDirectory(t);
+  writeFileSync(join(root, 'ordinary.txt'), 'outside\n');
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'sub'));
+  symlinkSync(join(root, 'ordinary.txt'), join(path, 'sub', '.git'));
+
+  assert.deepEqual(swept(listing), []);
+
+  assert.equal(existsSync(join(path, 'sub')), false);
+  assert.equal(readFileSync(join(root, 'ordinary.txt'), 'utf8'), 'outside\n');
+});
+
+// proves R-WORK-67
+test('L1 leaves each entry the listing held directly in the directory as it was, and names it', (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'findings.md'), 'from before\n');
+  writeFileSync(join(path, 'note.txt'), 'from before\n');
+  const listing = listJudgeDirectory(path);
+
+  const left = swept(listing);
+
+  assert.equal(readFileSync(join(path, 'evidence', 'findings.md'), 'utf8'), 'from before\n');
+  assert.equal(readFileSync(join(path, 'note.txt'), 'utf8'), 'from before\n');
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'evidence'), ...NAMED }, { path: join(path, 'note.txt'), ...NAMED }]);
+  for (const each of left) assert.match(each.reason, /before the dispatch began/);
+});
+
+// proves R-WORK-67
+test('L1 removes a symbolic link it did not list without following it', (t) => {
+  const { root, path } = judgeDirectory(t);
+  const target = join(root, 'outside');
+  mkdirSync(target);
+  writeFileSync(join(target, 'kept.txt'), 'outside\n');
+  const listing = listJudgeDirectory(path);
+  symlinkSync(target, join(path, 'link'));
+
+  assert.deepEqual(swept(listing), []);
+
+  assert.throws(() => lstatSync(join(path, 'link')), { code: 'ENOENT' });
+  assert.equal(readFileSync(join(target, 'kept.txt'), 'utf8'), 'outside\n');
+});
+
+// proves R-WORK-67
+test('L1 names a leftover whose removal fails, and leaves it', (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'locked'));
+  writeFileSync(join(path, 'locked', 'inside.txt'), 'kept\n');
+  chmodSync(join(path, 'locked'), 0o555);
+  t.after(() => chmodSync(join(path, 'locked'), 0o755));
+
+  const left = swept(listing);
+
+  assert.equal(readFileSync(join(path, 'locked', 'inside.txt'), 'utf8'), 'kept\n');
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'locked'), ...NAMED }, { path: join(path, 'locked', 'inside.txt'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 names a new subdirectory it cannot read, and still removes the plain file beside it', (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'locked'));
+  writeFileSync(join(path, 'locked', 'inside.txt'), 'kept\n');
+  chmodSync(join(path, 'locked'), 0o000);
+  t.after(() => chmodSync(join(path, 'locked'), 0o755));
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = swept(listing);
+
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'locked'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 removes nothing where the directory at the path is no longer the one listed, and names it', (t) => {
+  const { root, path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  renameSync(path, join(root, 'moved'));
+  mkdirSync(path);
+  writeFileSync(join(path, 'new.txt'), 'new\n');
+
+  const left = swept(listing);
+
+  assert.equal(readFileSync(join(path, 'new.txt'), 'utf8'), 'new\n');
+  assert.deepEqual(leftPaths(left), [{ path, ...NAMED }]);
+  assert.match(left[0].reason, /no longer the one L1 listed/);
+});
+
+// proves R-WORK-67
+test('L1 neither lists nor removes anything inside main and head', (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'main', 'build.log'), 'new\n');
+  writeFileSync(join(path, 'head', 'out.txt'), 'new\n');
+
+  assert.deepEqual(swept(listing), []);
+
+  assert.deepEqual(readdirSync(join(path, 'main')).sort(), ['.git', 'build.log']);
+  assert.deepEqual(readdirSync(join(path, 'head')).sort(), ['.git', 'out.txt']);
+  assert.deepEqual([...listing.before.keys()], []);
+});
+
+/**
+ * A stand-in for L0's workspace adapter over a repository whose handed worktree is `repository`
+ * and which lists the detached worktrees `listed`, answering only the three reads `judgeChecked`
+ * makes, each as `src/substrate/worktrees.mjs` documents it: `topLevel` the handed worktree's real
+ * path, `listing` each worktree git lists with its path, branch, detachment and lock, and
+ * `isWorktree` whether a path is a linked worktree of the repository. It has no method that writes.
+ */
+const readingAdapter = (repository, listed) => ({
+  topLevel: async () => repository,
+  listing: async () => listed.map((at) => ({ at, branch: undefined, detached: true, locked: undefined })),
+  isWorktree: async (path) => listed.includes(path),
+});
+
+// proves R-WORK-20
+test('L1 refuses a judge\'s directory holding an entry that is no worktree, or a worktree of the repository other than main and head, naming it, and changes no path in it, its bytes, mode, device or inode', async (t) => {
+  for (const [entry, worktree] of [['evidence', false], ['extra', true]]) {
+    const { root, path } = judgeDirectory(t);
+    const real = realpathSync.native(path);
+    mkdirSync(join(path, entry));
+    writeFileSync(join(path, entry, worktree ? '.git' : 'findings.md'), worktree ? 'gitdir: /elsewhere\n' : 'from before\n');
+    const listed = ['main', 'head', ...(worktree ? [entry] : [])].map((name) => join(real, name));
+    const before = snapshot(path);
+
+    await assert.rejects(judgeChecked({ adapter: readingAdapter(realpathSync.native(root), listed), path, repository: root, only: ['main', 'head'] }),
+      (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(join(real, entry)), entry);
+
+    assert.deepEqual(snapshot(path), before, entry);
+  }
+});
+
+// proves R-WORK-20
+test('L1 refuses a judge\'s directory whose head is the one the judge\'s last dispatch replaced and L1 kept, before any git call, and changes nothing there', async (t) => {
+  const { root, path } = judgeDirectory(t);
+  const held = lstatSync(join(path, 'head'), { bigint: true });
+  const kept = [{ path: join(path, 'head'), card: 42, role: 'reviewer', reason: 'head was changed by the judge', identity: `${held.dev}:${held.ino}` }];
+  const before = snapshot(path);
+  const adapter = { topLevel: async () => { throw new Error('L1 asked git'); }, listing: async () => { throw new Error('L1 asked git'); }, isWorktree: async () => { throw new Error('L1 asked git'); } };
+
+  await assert.rejects(judgeChecked({ adapter, path, repository: root, only: ['main', 'head'], kept }),
+    (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(join(path, 'head')));
+
+  assert.deepEqual(snapshot(path), before);
+});
+
+// proves R-WORK-20
+test('L1 does not refuse a judge\'s directory for a head the record names as kept once that head is no longer the one kept', async (t) => {
+  const { root, path } = judgeDirectory(t);
+  const kept = [{ path: join(path, 'head'), card: 42, role: 'reviewer', reason: 'head was changed by the judge', identity: '1:1' }];
+  const asked = [];
+  const adapter = { topLevel: async () => { asked.push('topLevel'); return realpathSync.native(root); }, listing: async () => [], isWorktree: async () => false };
+
+  await assert.rejects(judgeChecked({ adapter, path, repository: root, only: ['main', 'head'], kept }),
+    (failure) => failure.code === 'REPLACEMENT_REFUSED' && !failure.message.includes('replaced'));
+
+  assert.deepEqual(asked, ['topLevel']);
+});
+
+/**
+ * A stand-in for L0's workspace adapter factory, `workspaces`, answering only the two reads
+ * `judgeSwept` makes, each as `src/substrate/worktrees.mjs` documents it, and as its `failed`
+ * words a git that answered otherwise: `registered()`, from `git worktree list --porcelain -z`,
+ * the path of every worktree git lists for the repository; and `topLevel()`, from
+ * `git rev-parse --path-format=absolute --show-toplevel` run at the adapter's `repository`, the
+ * real path of the top of the working tree git finds there. Unless a test gives its own answer,
+ * the repository lists no worktree, and git finds a working tree's top at a directory holding a
+ * `.git` directory, and answers any other directory as git 2.54.0 does where there is none,
+ * `fatal: not a git repository (or any of the parent directories): .git` (measured on
+ * 2026-12-11 in a directory with no repository above it). `answers.registered()` and
+ * `answers.topLevel(repository)` may throw or change the file system first, as a test needs.
+ */
+const gitStandIn = (answers = {}) => ({ repository }) => ({
+  registered: async () => (answers.registered ?? (() => []))(),
+  topLevel: async () => (answers.topLevel ?? onDisk)(repository),
+});
+
+/**
+ * A rejection of `topLevel()` at `path`, as L0's adapter words a git that exited with `how`, with
+ * the `exit` and whole `stderr` it carries: `stderr` where given, and otherwise the line `how` names.
+ */
+const topLevelFailed = (how, stderr) => {
+  const [, exit, line] = /^exited (\d+): (.*)$/.exec(how) ?? [];
+  const error = new Error(`\`git rev-parse --path-format=absolute --show-toplevel\` ${how}`);
+  return exit === undefined ? error : Object.assign(error, { exit: Number(exit), stderr: stderr ?? `${line}\n` });
+};
+
+/** A rejection of `registered()`, as L0's adapter words a git that exited with `how`. */
+const listFailed = (how) => new Error(`\`git worktree list --porcelain -z\` ${how}`);
+
+/** Git's answer at `path` with no repository there or above it, as L0's adapter words it. */
+const NOT_A_REPOSITORY = 'exited 128: fatal: not a git repository (or any of the parent directories): .git';
+
+/** The stand-in's default `topLevel` answer: `path` where it holds a `.git` directory, and otherwise git's "not a git repository". */
+function onDisk(path) {
+  if (lstatSync(join(path, '.git'), { throwIfNoEntry: false })?.isDirectory()) return realpathSync.native(path);
+  throw topLevelFailed(NOT_A_REPOSITORY);
+}
+
+/** Sweeps judge `reviewer`'s leftovers in `listing` through `judgeSwept`, with `answers` as git's. */
+const sweptAsking = (listing, answers) => judgeSwept(listing, NAMED, '/repository', { emit: () => {} }, gitStandIn(answers));
+
+// proves R-WORK-67
+test('L1 keeps every leftover, and names each, nested ones included, where git does not list the repository\'s worktrees', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'notes.txt'), 'new\n');
+  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'findings.md'), 'new\n');
+
+  const left = await sweptAsking(listing, { registered: () => { throw listFailed('ran past its timeout of 300000 ms, and L0 ended it'); } });
+
+  assert.equal(readFileSync(join(path, 'notes.txt'), 'utf8'), 'new\n');
+  assert.equal(readFileSync(join(path, 'evidence', 'findings.md'), 'utf8'), 'new\n');
+  assert.deepEqual(leftPaths(left), [join(path, 'evidence'), join(path, 'evidence', 'findings.md'), join(path, 'notes.txt')].map((at) => ({ path: at, ...NAMED })));
+});
+
+// proves R-WORK-67
+test('L1 names main or head the judge changed even where git does not list the repository\'s worktrees', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  rmSync(join(path, 'head'), { recursive: true });
+  mkdirSync(join(path, 'spacer'));
+  mkdirSync(join(path, 'head'));
+  writeFileSync(join(path, 'head', '.git'), 'gitdir: /elsewhere\n');
+  rmdirSync(join(path, 'spacer'));
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing, { registered: () => { throw listFailed('exited 128: fatal: the test makes git fail here'); } });
+
+  assert.equal(readFileSync(join(path, 'plain.txt'), 'utf8'), 'plain\n');
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'head'), ...NAMED }, { path: join(path, 'plain.txt'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a directory whose .git it cannot read, and names it, while it removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'repo', '.git'), { recursive: true });
+  writeFileSync(join(path, 'repo', 'work.txt'), 'work\n');
+  chmodSync(join(path, 'repo', '.git'), 0o000);
+  t.after(() => existsSync(join(path, 'repo', '.git')) && chmodSync(join(path, 'repo', '.git'), 0o755));
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  // Git answers "not a git repository" for every directory, which L1 would act on had it read the .git.
+  const left = await sweptAsking(listing, { topLevel: () => { throw topLevelFailed(NOT_A_REPOSITORY); } });
+
+  assert.equal(readFileSync(join(path, 'repo', 'work.txt'), 'utf8'), 'work\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'repo')), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 keeps a directory git gives no answer for, and names it, while it removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'repo', '.git'), { recursive: true });
+  writeFileSync(join(path, 'repo', 'work.txt'), 'work\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'repo')) throw topLevelFailed('ran past its timeout of 300000 ms, and L0 ended it');
+      return onDisk(at);
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'repo', 'work.txt'), 'utf8'), 'work\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'repo'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a directory, and names it, where git exits non-zero over it with any answer but that it is not a git repository', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'sub'));
+  writeFileSync(join(path, 'sub', '.git'), 'an ordinary file\n');
+  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'notes.txt'), 'notes\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'sub')) throw topLevelFailed('exited 128: fatal: unable to read current working directory: Permission denied');
+      // Another diagnostic that ends with git's plain answer, which is still not that answer.
+      if (at === join(path, 'evidence')) throw topLevelFailed('exited 128: error: prior read exited 128: fatal: not a git repository (or any of the parent directories): .git');
+      return onDisk(at);
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'sub', '.git'), 'utf8'), 'an ordinary file\n');
+  assert.ok(existsSync(join(path, 'evidence', 'notes.txt')), 'a different git diagnostic authorized removal');
+  assert.equal(readFileSync(join(path, 'evidence', 'notes.txt'), 'utf8'), 'notes\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'evidence'), ...NAMED }, { path: join(path, 'sub'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a directory whose .git points at no repository, and names it with what it holds, where git answers so, while it removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'stale'));
+  writeFileSync(join(path, 'stale', '.git'), 'gitdir: ../metadata\n');
+  writeFileSync(join(path, 'stale', 'work.txt'), 'work\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  // Git 2.54.0's answer in a directory whose gitfile names an empty directory, measured on 2026-12-11.
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'stale')) throw topLevelFailed('exited 128: fatal: not a git repository: (null)');
+      return onDisk(at);
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'stale', 'work.txt'), 'utf8'), 'work\n');
+  assert.equal(readFileSync(join(path, 'stale', '.git'), 'utf8'), 'gitdir: ../metadata\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'stale'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a directory whose .git is an ordinary file, and names it, where git answers that file is no gitfile, while it removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'sub'));
+  writeFileSync(join(path, 'sub', '.git'), 'an ordinary file\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  // Git 2.54.0's answer for a .git file in no gitfile's form, measured on 2026-12-11.
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'sub')) throw topLevelFailed(`exited 128: fatal: invalid gitfile format: ${join(at, '.git')}`);
+      return onDisk(at);
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'sub', '.git'), 'utf8'), 'an ordinary file\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'sub'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a worktree git registers in the judge\'s directory, with its .git moved out, and names it', async (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'extra'));
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'extra', 'README'), 'one\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing, { registered: () => [realpathSync.native(join(path, 'main')), realpathSync.native(join(path, 'extra'))] });
+
+  assert.equal(readFileSync(join(path, 'extra', 'README'), 'utf8'), 'one\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'extra'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 names a worktree git registers in a directory already in the judge\'s directory, though nothing was added in it', async (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'extra'));
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing, { registered: () => [realpathSync.native(join(path, 'extra'))] });
+
+  assert.ok(existsSync(join(path, 'extra')));
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.ok(left.some(({ path: at, card, role }) => at === join(path, 'extra') && card === 42 && role === 'reviewer'), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 names a worktree git registers in a directory nested in one already in the judge\'s directory, where the dispatch added nothing', async (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'existing', 'extra'), { recursive: true });
+  const listing = listJudgeDirectory(path);
+
+  const left = await sweptAsking(listing, { registered: () => [realpathSync.native(join(path, 'existing', 'extra'))] });
+
+  assert.ok(existsSync(join(path, 'existing', 'extra')));
+  assert.ok(left.some(({ path: at, card, role }) => at === join(path, 'existing', 'extra') && card === 42 && role === 'reviewer'), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 keeps a directory that becomes a checkout while git is asked, with what was in it, and names it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'note'), 'the judge\'s\n');
+
+  const left = await sweptAsking(listing, {
+    registered: () => {
+      mkdirSync(join(path, 'evidence', '.git'));
+      return [];
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'evidence', 'note'), 'utf8'), 'the judge\'s\n');
+  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'evidence')), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 keeps every leftover, and names it with main, where the judge changed main, through which git is asked', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  rmSync(join(path, 'main'), { recursive: true });
+  mkdirSync(join(path, 'spacer'));
+  mkdirSync(join(path, 'main'));
+  writeFileSync(join(path, 'main', '.git'), 'gitdir: /elsewhere\n');
+  rmdirSync(join(path, 'spacer'));
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing);
+
+  assert.equal(readFileSync(join(path, 'plain.txt'), 'utf8'), 'plain\n');
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'main'), ...NAMED }, { path: join(path, 'plain.txt'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 removes nothing, and names the judge\'s directory, where that directory is replaced while git is asked', async (t) => {
+  const { root, path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'note'), 'the judge\'s\n');
+
+  const left = await sweptAsking(listing, {
+    registered: () => {
+      renameSync(path, join(root, 'moved'));
+      mkdirSync(join(path, 'evidence'), { recursive: true });
+      writeFileSync(join(path, 'evidence', 'note'), 'the replacement\'s\n');
+      return [];
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'evidence', 'note'), 'utf8'), 'the replacement\'s\n');
+  assert.equal(readFileSync(join(root, 'moved', 'evidence', 'note'), 'utf8'), 'the judge\'s\n');
+  assert.deepEqual(leftPaths(left), [{ path, ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a leftover whose device or inode changes while git is asked, and names it, while it removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'notes.txt'), 'the judge\'s\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing, {
+    registered: () => {
+      rmSync(join(path, 'notes.txt'));
+      writeFileSync(join(path, 'spacer'), 'holds the old inode number\n');
+      writeFileSync(join(path, 'notes.txt'), 'written while git was asked\n');
+      return [];
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'notes.txt'), 'utf8'), 'written while git was asked\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'notes.txt')), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 keeps a file that was not the listed one when git was asked about its directory, though it is again by the removal, and names it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'notes.txt'), 'the judge\'s\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+  const aside = join(dirname(path), 'aside.txt');
+
+  const left = await sweptAsking(listing, {
+    registered: () => {
+      renameSync(join(path, 'notes.txt'), aside);
+      writeFileSync(join(path, 'notes.txt'), 'in its place while git was asked\n');
+      return [];
+    },
+    topLevel: (at) => {
+      renameSync(aside, join(path, 'notes.txt'));
+      return onDisk(at);
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'notes.txt'), 'utf8'), 'the judge\'s\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'notes.txt'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a file written while git is asked, in a directory already in the judge\'s directory, and names it', async (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'kept'));
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing, {
+    registered: () => {
+      writeFileSync(join(path, 'kept', 'late.txt'), 'written while git was asked\n');
+      return [];
+    },
+  });
+
+  assert.equal(readFileSync(join(path, 'kept', 'late.txt'), 'utf8'), 'written while git was asked\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'kept', 'late.txt')), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 keeps a directory, and names it, where git\'s plain answer there is followed by more output, while it removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'notes.txt'), 'notes\n');
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  // The adapter's message holds only the first line; git's whole diagnostic has a second.
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'evidence')) throw topLevelFailed(NOT_A_REPOSITORY, 'fatal: not a git repository (or any of the parent directories): .git\nwarning: additional fixture diagnostic\n');
+      return onDisk(at);
+    },
+  });
+
+  assert.ok(existsSync(join(path, 'evidence', 'notes.txt')), 'a diagnostic with more output authorized removal');
+  assert.equal(readFileSync(join(path, 'evidence', 'notes.txt'), 'utf8'), 'notes\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'evidence'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('L1 keeps a file in a directory already in the judge\'s directory that was not the listed one at the read git was asked there, and names it', async (t) => {
+  const { path } = judgeDirectory(t);
+  mkdirSync(join(path, 'existing'));
+  const listing = listJudgeDirectory(path);
+  writeFileSync(join(path, 'existing', 'note.txt'), 'note\n');
+  mkdirSync(join(path, 'zz'));
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+  const identity = (at) => {
+    const held = lstatSync(at, { bigint: true });
+    return `${held.dev}:${held.ino}`;
+  };
+  const aside = join(dirname(path), 'existing-aside');
+  const identities = {};
+
+  // Git is asked in existing while it is a replacement holding the same note.txt; the original
+  // comes back while git is asked about zz, after it, so the last listing sees it as listed.
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'existing')) {
+        identities.listed = identity(at);
+        identities.note = identity(join(at, 'note.txt'));
+        renameSync(at, aside);
+        mkdirSync(at);
+        renameSync(join(aside, 'note.txt'), join(at, 'note.txt'));
+        identities.atRead = identity(at);
+        identities.noteAtRead = identity(join(at, 'note.txt'));
+      }
+      if (at === join(path, 'zz')) {
+        renameSync(join(path, 'existing', 'note.txt'), join(aside, 'note.txt'));
+        rmdirSync(join(path, 'existing'));
+        renameSync(aside, join(path, 'existing'));
+        identities.restored = identity(join(path, 'existing'));
+      }
+      return onDisk(at);
+    },
+  });
+
+  assert.ok(identities.atRead !== identities.listed && identities.noteAtRead === identities.note && identities.restored === identities.listed, JSON.stringify(identities));
+  assert.ok(existsSync(join(path, 'existing', 'note.txt')), 'git was asked in a different directory and the file was removed');
+  assert.equal(readFileSync(join(path, 'existing', 'note.txt'), 'utf8'), 'note\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'existing')), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 keeps a directory replaced while git is asked about it, and names it, with the file carried into it, while it removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  mkdirSync(join(path, 'evidence'));
+  writeFileSync(join(path, 'evidence', 'notes.txt'), 'notes\n');
+  mkdirSync(join(path, 'later'));
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+  const identity = (at) => {
+    const held = lstatSync(at, { bigint: true });
+    return `${held.dev}:${held.ino}`;
+  };
+  const identities = {};
+
+  // Git is asked about evidence first and later after it; evidence is replaced while git is asked
+  // about later, once its own read is done, and its notes.txt carried into the replacement as it was.
+  const left = await sweptAsking(listing, {
+    topLevel: (at) => {
+      if (at === join(path, 'later')) {
+        const aside = join(dirname(path), 'evidence-aside');
+        identities.original = identity(join(path, 'evidence'));
+        identities.notes = identity(join(path, 'evidence', 'notes.txt'));
+        // The original stays live, aside, so the replacement cannot take its inode.
+        renameSync(join(path, 'evidence'), aside);
+        mkdirSync(join(path, 'evidence'));
+        renameSync(join(aside, 'notes.txt'), join(path, 'evidence', 'notes.txt'));
+        identities.replacement = identity(join(path, 'evidence'));
+        identities.carried = identity(join(path, 'evidence', 'notes.txt'));
+      }
+      return onDisk(at);
+    },
+  });
+
+  assert.ok(identities.original !== undefined && identities.original !== identities.replacement, JSON.stringify(identities));
+  assert.equal(identities.carried, identities.notes, JSON.stringify(identities));
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.equal(existsSync(join(path, 'later')), false);
+  assert.ok(existsSync(join(path, 'evidence', 'notes.txt')), 'the replacement lost notes.txt');
+  assert.equal(readFileSync(join(path, 'evidence', 'notes.txt'), 'utf8'), 'notes\n');
+  assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'evidence')), JSON.stringify(left));
+});
+
+// proves R-WORK-67
+test('L1 names main or head where the judge changed it, reads nothing inside it, and removes the plain file beside it', async (t) => {
+  const { path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+  rmSync(join(path, 'head'), { recursive: true });
+  mkdirSync(join(path, 'spacer'));
+  mkdirSync(join(path, 'head'));
+  writeFileSync(join(path, 'head', '.git'), 'gitdir: /elsewhere\n');
+  writeFileSync(join(path, 'head', 'judge-only.txt'), 'the judge\'s\n');
+  rmdirSync(join(path, 'spacer'));
+  writeFileSync(join(path, 'plain.txt'), 'plain\n');
+
+  const left = await sweptAsking(listing);
+
+  assert.equal(readFileSync(join(path, 'head', 'judge-only.txt'), 'utf8'), 'the judge\'s\n');
+  assert.equal(existsSync(join(path, 'plain.txt')), false);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'head'), ...NAMED }]);
+});
+
+// proves R-WORK-67
+test('the shared escape writes each control character, and the line and paragraph separators, as an escape, and leaves other text as it is', () => {
+  const controls = [...Array.from({ length: 0x20 }, (_, code) => code), ...Array.from({ length: 0x21 }, (_, code) => 0x7f + code), 0x2028, 0x2029];
+  for (const code of controls) {
+    const written = printable(`a${String.fromCharCode(code)}b`);
+    const expected = { 0x0a: 'a\\nb', 0x0d: 'a\\rb', 0x09: 'a\\tb' }[code] ?? `a\\u${code.toString(16).padStart(4, '0')}b`;
+    assert.equal(written, expected, `U+${code.toString(16).padStart(4, '0')}`);
+  }
+  assert.equal(printable('plain text, é and 🚀'), 'plain text, é and 🚀');
+  assert.equal(printable(42), '42');
+});
+
+// proves R-WORK-67
+test('on Rigger\'s exit L1 names the judge\'s directory as kept, with its card and role, one line to each name, each control character escaped', () => {
+  const kept = retained('/judges/rigger-42/re\tviewer\nx', 42, 'reviewer', 'Rigger exited while the judge ran');
+
+  assert.deepEqual({ path: kept.path, card: kept.card, role: kept.role }, { path: '/judges/rigger-42/re\tviewer\nx', card: 42, role: 'reviewer' });
+  assert.match(kept.reason, /keeps it as it is/);
+  assert.equal(leftLines([kept, { path: '/a\u2028b', card: 42, role: 'reviewer', reason: 'why\r' }]),
+    `rigger: card #42's judge \`reviewer\` left /judges/rigger-42/re\\tviewer\\nx in its directory: ${kept.reason}\n`
+    + 'rigger: card #42\'s judge `reviewer` left /a\\u2028b in its directory: why\\r\n');
+});

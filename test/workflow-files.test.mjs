@@ -3,9 +3,9 @@
 // job mints and posts in, and, run with stand-ins for node and curl, what its steps post.
 
 import { test } from 'node:test';
-import { ciFacts, ciProof, ciFullFixture, ciCollectorFixture, parseWorkflow } from './ci-policy-fixtures.mjs';
+import { ciFacts, ciProof, ciFullFixture, ciCollectorFixture, parseWorkflow, declaredSchedules } from './ci-policy-fixtures.mjs';
 import { ciNodeVersionPrefix } from './ci-policy-fixtures.mjs';
-import { hostInvocationCommand } from './ci-host-fixtures.mjs';
+import { ci as ciDeclared, hostInvocationCommand, localForge, mainRunRepository, runWorkflowStep, runWorkflowJob, mainRunIssueStore } from './ci-host-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -33,7 +33,7 @@ const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 // Deterministic wiring counterpart: test/macos-runner.test.mjs :: R8: unrelated jobs keep their literal base runners.
 test('CI assigns portable candidate, selected macOS and protected-main regression lanes with Node 26', () => {
   const ci = parseWorkflow(readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8'));
-  assert.deepEqual(Object.keys(ci.jobs).sort(), ['cancel_superseded', 'check', 'demo', 'fast', 'full_host', 'full_ordinary', 'host-record', 'mac_smoke', 'nightly', 'plan']);
+  assert.deepEqual(Object.keys(ci.jobs).sort(), ['cancel_superseded', 'check', 'demo', 'fast', 'full_host', 'full_ordinary', 'host-record', 'mac_smoke', 'main-run-mark', 'nightly', 'plan']);
   for (const name of ['plan', 'fast', 'check']) assert.equal(ci.jobs[name]['runs-on'], 'ubuntu-latest', name);
   for (const name of ['full_ordinary', 'full_host', 'demo']) assert.equal(ci.jobs[name]['runs-on'], '${{ fromJSON(needs.plan.outputs.runner) }}', name);
   assert.deepEqual(ci.jobs.nightly['runs-on'], ['self-hosted', 'macOS', 'ARM64']);
@@ -481,7 +481,7 @@ test('staged CI preserves finite events, independent full lanes, every command a
   assert.deepEqual(ci.on.pull_request.types, ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled']);
   assert.deepEqual(ci.on.push.branches, ['main']);
   assert.ok(Object.hasOwn(ci.on, 'merge_group'));
-  assert.deepEqual(ci.on.schedule, [{ cron: '0 3 * * *' }]);
+  assert.deepEqual(ci.on.schedule, [{ cron: '0 3 * * *' }, { cron: '23 * * * *' }]);
   assert.equal(ci.on.workflow_dispatch, null, 'dispatch must expose no arbitrary ref/input selector');
   assert.deepEqual(ci.permissions, { contents: 'read', 'pull-requests': 'read' });
   assert.deepEqual(ci.jobs.check.needs, ['plan', 'fast', 'full_ordinary', 'full_host', 'demo', 'cancel_superseded']);
@@ -731,6 +731,263 @@ test('actual inline CLI plans and verifies real Git source through a local read-
   assert.ok(requests.length > 0); assert.ok(requests.every((request) => request.method === 'GET'));
 });
 
+
+/** A main run's forge: the repository, main's ref (moved past the event commit), the event commit's combined status, and an issue store for the writers. */
+function mainRunForge(repository, { statuses = [], statusReply, store = mainRunIssueStore(), redirected } = {}) {
+  const combined = statuses.some(({ state }) => ['error', 'failure'].includes(state)) ? 'failure' : statuses.length === 0 || statuses.some(({ state }) => state === 'pending') ? 'pending' : 'success';
+  const statusPath = '/repos/williacj/rigger/commits/' + repository.event + '/status?per_page=100';
+  return { store, statusPath, answer: async (method, path, body) => {
+    if (method === 'GET' && path === '/repos/williacj/rigger') return { status: 200, body: { full_name: 'williacj/rigger', default_branch: 'main', owner: { login: 'williacj' } } };
+    if (method === 'GET' && path === '/repos/williacj/rigger/git/ref/heads/main') return { status: 200, body: { object: { sha: repository.moved } } };
+    if (method === 'GET' && path === statusPath) return statusReply ?? { status: 200, body: { state: combined, sha: repository.event, total_count: statuses.length, statuses } };
+    if (method === 'GET' && redirected && path === redirected.path) return redirected.reply;
+    return store.request(path, method === 'POST' ? { method, body } : {});
+  } };
+}
+
+const SLOW_JOBS = ['full_ordinary', 'full_host', 'demo'];
+// The hourly entry ci.yml declares, as GitHub names a scheduled run's entry in `github.event.schedule`.
+const MAIN_RUN_EVENT = { schedule: declaredSchedules(readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')).hourly[0] };
+const MAIN_RUN_GITHUB = { token: 'fixture-token', event_name: 'schedule', ref: 'refs/heads/main', event: MAIN_RUN_EVENT };
+
+/**
+ * One main run, every job GitHub would start run as GitHub runs it through the shared harness:
+ * the plan; each slow job up to its admission step, whose own result is then the row's conclusion
+ * for it (`results`, `success` by default), as its later test steps would give it; then
+ * `main-run-mark` and `host-record`. Answers each job's result and outputs, and the forge.
+ */
+async function mainRun(t, { statuses, statusReply, redirected, store, vars = {}, results = {}, runId = 4321, repository = mainRunRepository(t) } = {}) {
+  const held = mainRunForge(repository, { statuses, statusReply, store, redirected });
+  const forge = await localForge(t, held.answer);
+  const common = { repository, forge, event: MAIN_RUN_EVENT, runId };
+  const plan = await runWorkflowJob(t, { job: 'plan', contexts: { github: MAIN_RUN_GITHUB, vars, needs: {} }, ...common });
+  const needs = { plan: { result: plan.result, outputs: plan.outputs } };
+  const slow = {};
+  for (const job of SLOW_JOBS) {
+    slow[job] = await runWorkflowJob(t, { job, contexts: { github: MAIN_RUN_GITHUB, vars, needs }, through: (step) => step.env?.CI_POLICY_ACTION !== undefined, ...common });
+    needs[job] = { result: slow[job].result === 'success' ? results[job] ?? 'success' : slow[job].result, outputs: slow[job].outputs };
+  }
+  const mark = await runWorkflowJob(t, { job: 'main-run-mark', contexts: { github: MAIN_RUN_GITHUB, needs }, ...common });
+  const nightly = { result: 'skipped', outputs: {} };
+  const record = await runWorkflowJob(t, { job: 'host-record', contexts: { github: MAIN_RUN_GITHUB, needs: { ...needs, nightly } }, ...common });
+  return { repository, forge, store: held.store, statusPath: held.statusPath, plan, slow, mark, record, needs: { ...needs, nightly } };
+}
+
+const posts = (run) => run.forge.requests.filter(({ method }) => method === 'POST').map(({ path }) => path);
+const stderrOf = (job) => job.steps.map(({ stderr }) => stderr).join('');
+const slowResults = (run) => SLOW_JOBS.map((job) => run.slow[job].result);
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash, against a local forge and a real checkout (D29 rule 11).
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S1: an event commit with no marker plans the three slow jobs at it, read from its own statuses.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S3: an event commit carrying the marker only in pending or error plans the three at it.
+test('D42 main run S1 and S3 in bash: an event commit with no marker, or one only pending or in error, runs the three slow jobs at it', async (t) => {
+  for (const statuses of [[], [{ context: 'ci/main-run', state: 'pending' }], [{ context: 'ci/main-run', state: 'error' }]]) {
+    const run = await mainRun(t, { statuses });
+    assert.deepEqual([run.plan.result, run.plan.outputs.selected], ['success', run.repository.event], JSON.stringify(statuses));
+    assert.deepEqual(slowResults(run), ['success', 'success', 'success'], JSON.stringify(statuses));
+    assert.deepEqual(run.forge.requests.filter(({ path }) => path.includes('/commits/')).map(({ path }) => path), [run.statusPath], 'one status read, of the event commit');
+  }
+  // Each slow job's admission step checks its checkout against the plan's snapshot: one naming another commit fails the job.
+  const run = await mainRun(t);
+  const forged = { ...run.needs.plan, outputs: { ...run.needs.plan.outputs, snapshot: JSON.stringify({ ...JSON.parse(run.needs.plan.outputs.snapshot), sha: run.repository.moved }) } };
+  for (const job of SLOW_JOBS) {
+    const refused = await runWorkflowJob(t, { job, contexts: { github: MAIN_RUN_GITHUB, vars: {}, needs: { plan: forged } }, through: (step) => step.env?.CI_POLICY_ACTION !== undefined, repository: run.repository, forge: run.forge, event: MAIN_RUN_EVENT });
+    assert.equal(refused.result, 'failure', job + ' refuses a snapshot of another commit');
+  }
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge whose event commit carries the marker (D29 rule 11).
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S2: an event commit carrying the marker in success or failure plans none of the three, whatever the combined state, and the plan succeeds.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S2: no job of the workflow starts after a plan that selected nothing, so none concludes failure.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S2 and S4: a run that selected nothing, or whose plan failed, writes no issue or comment.
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run K5: a run that selected nothing, or whose plan failed, posts no marker.
+test('D42 main run S2 and K5 in bash: a marked event commit runs no slow job, marks and records nothing, and fails nothing, whatever MACOS_RUNNER holds', async (t) => {
+  // The endpoint fixes no order for its statuses, so the marker stands first and last.
+  for (const [state, vars, first] of [['success', {}, true], ['failure', { MACOS_RUNNER: 'unsupported' }, false]]) {
+    const statuses = [{ context: 'rigger/gate', state: 'success' }];
+    statuses.splice(first ? 0 : 1, 0, { context: 'ci/main-run', state });
+    const run = await mainRun(t, { statuses, vars });
+    assert.deepEqual([run.plan.result, run.plan.outputs.selected], ['success', ''], state + ': ' + stderrOf(run.plan));
+    assert.deepEqual([...slowResults(run), run.mark.result, run.record.result], Array(5).fill('skipped'), state);
+    assert.deepEqual(posts(run), [], state);
+  }
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge whose status read fails each way (D29 rule 11).
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S4 N1: a transport error on the status read fails the plan and plans none of the three.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S4 N2: a status read answered other than 200 fails the plan and plans none of the three.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S4 N3: a status read whose body does not parse fails the plan and plans none of the three.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S4 N4: a total_count differing from the statuses, or above 100, fails the plan and plans none of the three.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S4 N5: a status with no string context or state fails the plan and plans none of the three.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run S2 and S4: a run that selected nothing, or whose plan failed, writes no issue or comment.
+test('D42 main run S4 in bash: each failed status read, a redirect among them, fails the plan job, runs no slow job, and marks and records nothing', async (t) => {
+  const many = Array.from({ length: 101 }, (_, at) => ({ context: 'context-' + at, state: 'success' }));
+  for (const [name, options] of [
+    ['N1 transport', { statusReply: { destroy: true } }],
+    ['N2 500', { statusReply: { status: 500, body: { message: 'unavailable' } } }],
+    ['N2 301', { statusReply: { status: 301, headers: { location: '/redirected-status' }, raw: '' }, redirected: { path: '/redirected-status', reply: { status: 200, body: { state: 'pending', total_count: 0, statuses: [] } } } }],
+    ['N3 unparsable', { statusReply: { status: 200, raw: '{"statuses": [' } }],
+    ['N4 above', { statusReply: { status: 200, body: { state: 'pending', total_count: 1, statuses: [] } } }],
+    ['N4 zero with one status', { statusReply: { status: 200, body: { state: 'success', total_count: 0, statuses: [{ context: 'ci/main-run', state: 'success' }] } } }],
+    ['N4 above 100', { statusReply: { status: 200, body: { state: 'success', total_count: 101, statuses: many } } }],
+    ['N5 no context', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ state: 'success' }] } } }],
+    ['N5 numeric context', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ context: 1, state: 'success' }] } } }],
+    ['N5 null context', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ context: null, state: 'success' }] } } }],
+    ['N5 numeric state', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ context: 'ci/main-run', state: 1 }] } } }],
+    ['N5 null state', { statusReply: { status: 200, body: { state: 'success', total_count: 1, statuses: [{ context: 'ci/main-run', state: null }] } } }],
+  ]) {
+    const run = await mainRun(t, options);
+    assert.equal(run.plan.result, 'failure', name);
+    assert.match(stderrOf(run.plan), /main run status read failed: GET \/repos\/williacj\/rigger\/commits\/[a-f0-9]{40}\/status/, name);
+    assert.deepEqual([...slowResults(run), run.mark.result, run.record.result], Array(5).fill('skipped'), name);
+    assert.deepEqual(posts(run), [], name);
+  }
+});
+
+const statusPosts = (run) => run.store.statuses.map((status) => [status.sha, status.context, status.state, status.target_url]);
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge, all three slow jobs succeeding (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run K1: three successful slow jobs post one ci/main-run success on the event commit, pointing at the run.
+// Ordinary decision counterpart: test/ci-proof-source.test.mjs :: D42 main run: the marker main-run-mark posts targets the event commit the plan read.
+test('D42 main run K1 in bash: three successful slow jobs mark the event commit success, pointing at the run', async (t) => {
+  const run = await mainRun(t);
+  assert.equal(run.mark.result, 'success', stderrOf(run.mark));
+  assert.deepEqual(statusPosts(run), [[run.repository.event, 'ci/main-run', 'success', 'https://github.com/williacj/rigger/actions/runs/4321']]);
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge, each slow job the sole failure in turn (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run K2: slow jobs that each succeeded or failed, at least one failing, post one ci/main-run failure on the event commit, pointing at the run.
+test('D42 main run K2 in bash: each slow job failing alone marks the event commit failure, pointing at the run', async (t) => {
+  for (const job of SLOW_JOBS) {
+    const run = await mainRun(t, { results: { [job]: 'failure' } });
+    assert.equal(run.mark.result, 'success', job + ': ' + stderrOf(run.mark));
+    assert.deepEqual(statusPosts(run), [[run.repository.event, 'ci/main-run', 'failure', 'https://github.com/williacj/rigger/actions/runs/4321']], job);
+  }
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge, each slow job cancelled alone, as a timeout ends it (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run K3: any slow job cancelled, a timed-out one among them, or skipped posts no marker.
+test('D42 main run K3 in bash: each slow job cancelled alone, as a timeout ends it, leaves the event commit unmarked', async (t) => {
+  for (const job of SLOW_JOBS) {
+    const run = await mainRun(t, { results: { [job]: 'cancelled' } });
+    assert.equal(run.mark.result, 'skipped', job);
+    assert.deepEqual(run.store.statuses, [], job);
+  }
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge that refuses the marker (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run K4: a refused or failed marker write fails the marking step, naming the call.
+test('D42 main run K4 in bash: a refused marker write fails the marking job, naming the call, and posts nothing', async (t) => {
+  const store = mainRunIssueStore([], { before: (path, options) => options.method === 'POST' && path.includes('/statuses/') ? { status: 403, body: { message: 'Resource not accessible by integration' }, link: null } : undefined });
+  const run = await mainRun(t, { store });
+  assert.equal(run.mark.result, 'failure');
+  assert.match(stderrOf(run.mark), new RegExp('POST /repos/williacj/rigger/statuses/' + run.repository.event));
+  assert.deepEqual(run.store.statuses, []);
+});
+
+const issuesPath = '/repos/williacj/rigger/issues';
+/** The writes a store took on issues and comments, leaving out the marker's status. */
+const issueWrites = (store) => store.writes.filter(([path]) => path.startsWith(issuesPath));
+
+// Host reason: wiring; runs a main run's declared jobs in bash, then the declared recording step itself with F1's inputs, against a local forge (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F1: a main run whose three slow jobs all succeeded records nothing, and the step exits 0 with no forge call.
+test('D42 main run F1 in bash: three successful slow jobs record nothing, and the recording step run with those inputs exits 0 with no forge call', async (t) => {
+  const run = await mainRun(t);
+  assert.equal(run.record.result, 'skipped');
+  assert.deepEqual(issueWrites(run.store), []);
+  const forge = await localForge(t, async () => { throw new Error('no forge call expected'); });
+  const step = ciDeclared.jobs['host-record'].steps.find((held) => held.env?.CI_RECORD_ACTION !== undefined);
+  const ran = await runWorkflowStep(t, { job: 'host-record', step, contexts: { github: MAIN_RUN_GITHUB, needs: run.needs }, repository: run.repository, forge, event: MAIN_RUN_EVENT });
+  assert.equal(ran.outcome, 'success', ran.stderr);
+  assert.deepEqual(forge.requests, []);
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge holding F2's and F3's open issues (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F2: a failed slow job with no open main-run issue opens one labelled main-run.
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F3: a failed slow job with one open main-run issue comments on it and opens none.
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F2 and F3: the record names the run's URL, the commit it selected and exactly the slow jobs that failed.
+test('D42 main run F2 and F3 in bash: a failed slow job opens a main-run issue, or comments on the one open, naming the run, the commit and the failed jobs exactly', async (t) => {
+  for (const issues of [[], [{ number: 71 }]]) for (const results of [{ demo: 'failure' }, { full_ordinary: 'failure', full_host: 'cancelled' }]) {
+    const store = mainRunIssueStore(issues);
+    const run = await mainRun(t, { store, results });
+    const where = JSON.stringify([issues.length, results]);
+    assert.equal(run.record.result, 'success', where + ': ' + stderrOf(run.record));
+    assert.deepEqual(issueWrites(store).map(([path]) => path), [issues.length === 0 ? issuesPath : issuesPath + '/71/comments'], where);
+    if (issues.length === 0) assert.deepEqual(issueWrites(store)[0][1].labels, ['main-run'], where);
+    const lines = issueWrites(store)[0][1].body.split('\n');
+    const field = (name) => lines.filter((line) => line.startsWith(name + ': ')).map((line) => line.slice(name.length + 2));
+    const failed = Object.keys(results).filter((job) => results[job] === 'failure');
+    assert.deepEqual([field('Run'), field('Commit'), field('Failed')], [['https://github.com/williacj/rigger/actions/runs/4321'], [run.repository.event], [failed.map((job) => '`' + job + '`').join(', ')]], where);
+  }
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge holding several open main-run issues (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F4: with two or more open main-run issues the record comments on the lowest-numbered, naming the others.
+test('D42 main run F4 in bash: with several open main-run issues the record comments on the lowest-numbered, naming the others', async (t) => {
+  const store = mainRunIssueStore([{ number: 75 }, { number: 71 }, { number: 73 }]);
+  await mainRun(t, { store, results: { full_host: 'failure' } });
+  assert.deepEqual(issueWrites(store).map(([path]) => path), [issuesPath + '/71/comments']);
+  for (const other of [73, 75]) assert.match(issueWrites(store)[0][1].body, new RegExp('#' + other + '\\b'));
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge, no slow job failing (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F5: a main run with no failed slow job but one cancelled or skipped records nothing.
+test('D42 main run F5 in bash: a cancelled slow job and none failing records nothing', async (t) => {
+  const run = await mainRun(t, { store: mainRunIssueStore([{ number: 71 }]), results: { full_host: 'cancelled' } });
+  assert.equal(run.record.result, 'skipped');
+  assert.deepEqual(issueWrites(run.store), []);
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge that refuses the lookup, then the write (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F6: a refused or failed lookup or write fails the recording step, naming the refused call, and writes nothing.
+test('D42 main run F6 in bash: a refused lookup or write fails the recording job, naming the call, and writes nothing', async (t) => {
+  for (const [method, path] of [['GET', issuesPath + '?state=open&labels=main-run&per_page=100&page=1'], ['POST', issuesPath]]) {
+    const store = mainRunIssueStore([], { before: (asked, options) => (options.method ?? 'GET') === method && asked === path ? { status: 403, body: { message: 'Resource not accessible by integration' }, link: null } : undefined });
+    const run = await mainRun(t, { store, results: { demo: 'failure' } });
+    assert.equal(run.record.result, 'failure', method);
+    assert.ok(stderrOf(run.record).includes(method + ' ' + path), method + ': ' + stderrOf(run.record));
+    assert.deepEqual(issueWrites(store), [], method);
+  }
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash twice against a local forge that drops the first write's reply (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F7: the recording step rerun after a write whose response was lost writes no second record.
+test('D42 main run F7 in bash: a rerun after a write whose reply was lost records nothing twice', async (t) => {
+  const store = mainRunIssueStore();
+  const repository = mainRunRepository(t);
+  let dropped = false;
+  const lossy = { ...store, request: async (path, options = {}) => {
+    const answer = await store.request(path, options);
+    if (options.method === 'POST' && path.startsWith(issuesPath) && !dropped) { dropped = true; return { destroy: true }; }
+    return answer;
+  } };
+  const first = await mainRun(t, { store: lossy, repository, results: { full_host: 'failure' } });
+  assert.equal(first.record.result, 'failure', 'the lost reply fails the first step');
+  const rerun = await mainRun(t, { store: lossy, repository, results: { full_host: 'failure' } });
+  assert.equal(rerun.record.result, 'success', stderrOf(rerun.record));
+  assert.equal(issueWrites(store).length, 1, 'no second issue');
+});
+
+// Host reason: wiring; runs a main run's declared jobs and steps in bash against a local forge whose one open issue closes as the record is written (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run F8: an open issue that closes between the lookup and the write leaves the record on an open main-run issue.
+test('D42 main run F8 in bash: an issue closing between the lookup and the write leaves the record on an open main-run issue', async (t) => {
+  const store = mainRunIssueStore([{ number: 71 }], { before: (path, options, held) => {
+    if (options.method === 'POST' && path === issuesPath + '/71/comments') held.issues[0].state = 'closed';
+  } });
+  await mainRun(t, { store, results: { demo: 'failure' } });
+  const open = store.issues.filter((issue) => issue.state === 'open');
+  assert.equal(open.length, 1);
+  assert.ok([open[0].body, ...open[0].comments.map((comment) => comment.body)].some((text) => text.includes('/actions/runs/4321')));
+});
+
+// Host reason: wiring; runs two main runs' declared jobs and steps in bash against one local forge (D29 rule 11).
+// Ordinary decision counterpart: test/ci-host-record.test.mjs :: D42 main run: a later main run's failure at a later commit comments on the issue the first one opened and opens none.
+test('D42 main run in bash: a later main run\'s failure comments on the issue the first one opened and opens none', async (t) => {
+  const store = mainRunIssueStore();
+  await mainRun(t, { store, results: { full_host: 'failure' } });
+  await mainRun(t, { store, results: { demo: 'failure' }, runId: 4322 });
+  assert.deepEqual(issueWrites(store).map(([path]) => path), [issuesPath, issuesPath + '/100/comments']);
+});
 
 const live = parseWorkflow(readFileSync(LIVE, 'utf8'));
 const template = parseWorkflow(readFileSync(TEMPLATE, 'utf8'));

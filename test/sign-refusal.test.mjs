@@ -9,6 +9,7 @@ import { dispatch } from '../src/execution/run.mjs';
 import { readGroups } from '../src/execution/groups.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { workingProcess } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -1102,7 +1103,7 @@ test('S10-S11: a successful empty census or a replaced group or directory admits
 });
 
 // The verb must render L3's named report independently of a successful stop-event append.
-test('S1 S9 S14a S15 S16 S21 S22 output: the real run verb names every sign kind and a refused sign.stopped', { timeout: 20_000 }, async (t) => {
+test('S1 S9 S14a S15 S16 S21 S22 output: the real run verb names every sign kind and a refused sign.stopped', { timeout: BACKSTOP }, async (t) => {
   const { optionalWorld, optionalRun } = await import('./optional-config-world.mjs');
   const { minimalConfig } = await import('./optional-config.mjs');
   const { card } = await import('./verb-consumer.mjs');

@@ -656,7 +656,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * writes a judge's id into its instruction (the architect's r2 ruling 6 on #642). The outcome
    * carries the id as `dispatch`, as `dispatchStep`'s does.
    */
-  const dispatchRole = async (card, answer, { cwd, directory, reach, scratch, repository, maker }, fields, stamp = (given) => given, id = `d-${randomUUID()}`) => {
+  const dispatchRole = async (card, answer, { cwd, directory, reach, scratch, repository, maker, judge }, fields, stamp = (given) => given, id = `d-${randomUUID()}`) => {
     if (stoppedSigns.length > 0) throw signFailure(stoppedSigns);
     try {
       sink.emitter({ layer: 'L3', card: card.number, dispatch: id }).emit('dispatch', { role: answer.role, tier: answer.tier, ...fields });
@@ -664,7 +664,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       throw refusedStart(`card #${card.number}'s role \`${answer.role}\` was not started, because the event sink refused to record its start`, refusal);
     }
     const run = async () => {
-      const handed = await roleDispatch({ answer: stamp(answer, id), cwd, directory, scratch, repository, reach, maker, env: environment, sink, id, card: card.number });
+      const handed = await roleDispatch({ answer: stamp(answer, id), cwd, directory, scratch, repository, reach, maker, judge, env: environment, sink, id, card: card.number });
       return dispatchOnL1({ id, card: card.number, directory: state, sink, host, readTimeout, ...handed });
     };
     const [outcome] = await Promise.allSettled([run()]);
@@ -674,6 +674,15 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (result !== undefined) keepOutput({ directory: state, id, card: card.number, sink, result });
     return { ...outcome, dispatch: id };
   };
+
+  /** The facts call each claimed card was decided by at its pull, by card. */
+  const asking = new Map();
+
+  /**
+   * `card` with what L2's facts call read of the owner's answers to it at its pull, which L3 hands
+   * L2 unread within the card's attempts and after its maker, as the facts call's `answering` says.
+   */
+  const answering = (card) => asking.get(card.number)?.answering?.(card) ?? card;
 
   /** Each claimed card's close for its first `hold` answer under its claim, by card, until the claim is released. */
   const holds = new Map();
@@ -851,7 +860,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * or, where L1 could not make it, L2's answer for that attempt, handed the failure unread.
    */
   const made = async (card, number, continuing, firstFailure) => {
-    const [outcome] = await Promise.allSettled([new Promise((resolve) => resolve(workspace(card.number, continuing?.head)))]);
+    const [outcome] = await Promise.allSettled([new Promise((resolve) => resolve(workspace(card.number, continuing?.head ?? card.from)))]);
     if (outcome.status === 'fulfilled') return { path: outcome.value.path, branch: outcome.value.branch, scratch: outcome.value.scratch, repository: outcome.value.repository };
     return { answer: answerFrom(decide, card, [], { attempt: number, firstFailure, workspace: outcome, continuing }) };
   };
@@ -888,9 +897,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * `placed` takes each column an L2 column change answered, as `work` says.
    */
   const attempt = async (card, next, kept, remember, placed, scope) => {
+    // An answered card's maker continues from the head of its line of work L2 names (`R-WORK-66`),
+    // and is settled as an attempt that continues the card's work (`R-WORK-58`).
+    if (next.head !== undefined) card = { ...card, head: next.head, ...(next.from === undefined ? {} : { from: next.from }) };
+    const resuming = next.action === 'continue' || card.from !== undefined;
     const continuing = next.action === 'continue' ? next : undefined;
     const failures = [];
-    const askAttempt = (outcomes, options) => answerFrom(decide, card, outcomes, { ...options, firstFailure: failures[0], continuing });
+    const askAttempt = (outcomes, options) => answerFrom(decide, answering(card), outcomes, { ...options, firstFailure: failures[0], continuing });
     const escalated = async (answer) => {
       remember(answer);
       placed(await l2.escalated(card, answer));
@@ -940,10 +953,26 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         throw new Error(`card #${card.number}'s attempt stopped, as L2 answered: ${JSON.stringify(answer)}`);
       }
       let dispatch;
+      // L2 composes each maker from the timeline read it makes now, and records the answers it gives
+      // under the maker's dispatch id before L3 dispatches it (`R-ESCALATE-31`). A line it finds
+      // moved or gone is handed back to L2 as L1's line check is, and L3 follows the attempt
+      // decision L2 records for it, for the run's next pull to read again (`R-FAIL-8`).
+      const makerId = `d-${randomUUID()}`;
+      if (typeof l2.composed === 'function') {
+        try {
+          answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId, continuing?.head ?? card.head) };
+        } catch (failure) {
+          if (![LINE_MOVED, LINE_DELETED].includes(failure.code)) throw failure;
+          answer = askAttempt([], { attempt: number, workspace: { status: 'rejected', reason: Object.assign(failure, { path }) } });
+          if (await advance(answer, number)) continue;
+          if (answer.action === 'escalate') return escalated(answer);
+          throw new Error(`card #${card.number}'s attempt stopped, as L2 answered: ${JSON.stringify(answer)}`);
+        }
+      }
       const outcome = await dispatchRole(card, answer.maker, { cwd: path, directory: path, reach: [], scratch, repository, maker: true }, { attempt: number }, (given, id) => {
         dispatch = id;
         return dispatchedEscalation(given, id);
-      });
+      }, makerId);
       if (scope !== undefined && (outcome.status === 'fulfilled' || outcome.reason?.result !== undefined)) {
         scope.memory.actions.add(`${card.number}:${actionIdentity(next)}`);
       }
@@ -966,14 +995,14 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           tipFailure = failure;
         }
       }
-      if (continuing !== undefined && exitedZero) {
+      if (resuming && exitedZero) {
         const first = now();
         let reads = 0;
         let lastForgeHead;
         for (;;) {
           const elapsedMs = now() - first;
           reads += 1;
-          [settled] = await settling({ continuing: true, startHead: continuing.head, rulings: continuing.markers, expectedHead, tipFailure, lastForgeHead, last: elapsedMs >= 60_000, reads, elapsedMs });
+          [settled] = await settling({ continuing: true, startHead: continuing?.head, rulings: continuing?.markers ?? [], expectedHead, tipFailure, lastForgeHead, last: elapsedMs >= 60_000, reads, elapsedMs });
           if (settled.status !== 'fulfilled' || !settled.value?.waiting) break;
           lastForgeHead = settled.value.forgeHead;
           // D16 rule 3: the forge can still show the old head after a push. #664's journal/P58
@@ -982,7 +1011,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           await pause(5_000);
         }
       } else {
-        [settled] = await settling({ continuing: continuing !== undefined, ...(scope === undefined ? {} : { noClock: true }),
+        [settled] = await settling({ continuing: resuming, ...(scope === undefined ? {} : { noClock: true }),
           ...(exitedZero ? { tip: expectedHead, tipUnread: tipFailure, workspace: path } : {}) });
       }
       // Only L2's settlement answer supplies this halt; a generic L1 failure is not terminal.
@@ -1049,7 +1078,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       if (settled.status !== 'fulfilled' || settled.value === undefined) return reached;
       // The facts L2's settle answered go back to L2 unread, so one read decides both the move and
       // the judges (the architect's ruling 3, AQ4, on #467).
-      const ask = (options) => answerFrom(decide, card, [], { ...options, forge: settled.value });
+      const ask = (options) => answerFrom(decide, answering(card), [], { ...options, forge: settled.value });
       const judging = eligible(card, ask({}), scope?.memory);
       if (judging.action !== 'judge') return reached;
       return { ...reached, judges: await judges(card, judging, ask, (ended) => kept({ ...reached, judges: ended }), remember, placed, scope) };
@@ -1073,9 +1102,11 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * dispatched with `main` as its working directory, its judge directory as the dispatch's, and
    * `head` as the directory it may reach, each as L1's make answered it, never from L2's answer (the
    * architect's ruling 3, P8, and ruling 4's addendum), its instruction carrying its dispatch id as
-   * L2's `dispatched` writes it. Where L1 reports that the judge's dispatch did not start, L3 hands
-   * that report unread to L2 as the role's in `directories`, and L2 withholds the judge where the
-   * report names its scratch directory as missing ("Failure model", step 4). Where L2 answers either
+   * L2's `dispatched` writes it, and marked a judge's, so L1 removes its leftovers before its outcome
+   * comes back, which carries what L1 left there for the verb (`R-WORK-67`). Where L1 reports that
+   * the judge's dispatch did not start, L3 hands that report unread to L2 as the role's in
+   * `directories`, and L2 withholds the judge where the report names its scratch directory as
+   * missing ("Failure model", step 4). Where L2 answers either
    * of those two asks `hold`, L3 closes admission at once, without waiting for the card's other
    * judges, and answers `{ role, held }`, `held` the failure `heldJudge` names. Answers `{ role,
    * outcome }`, the judge's
@@ -1113,7 +1144,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (ready.action === 'escalate') return { role, escalation: ready, decision: ready };
     current = named(ready, role);
     if (current === undefined) return { role, decision: ready };
-    const outcome = await dispatchRole(card, current, { cwd: main, directory: path, reach: [head], scratch, repository }, {}, (given) => given, id);
+    const outcome = await dispatchRole(card, current, { cwd: main, directory: path, reach: [head], scratch, repository, judge: true }, {}, (given) => given, id);
     if (scope !== undefined && (outcome.status === 'fulfilled' || outcome.reason?.result !== undefined)) {
       scope.memory.actions.add(`${card.number}:${judgeIdentity(current)}`);
     }
@@ -1237,6 +1268,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    */
   const work = async (claim, freed, setAsides) => {
     const { card, decide: atPull, scope } = claim;
+    asking.set(card.number, atPull);
     let next = claim.next;
     // Whether the run sets the card aside once its work ends, and whether its claim ended at a stop
     // for its line of work, which counts in place of every other rule.
@@ -1316,6 +1348,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (aside) setAsides?.add(card.number);
     failure = released(release, claim, failure);
     holds.delete(card.number);
+    asking.delete(card.number);
     if (claimed) await freed();
     return { reached, failure };
   };

@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { join, relative, resolve } from 'node:path';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { reaped } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { gitIn, repositoryAt } from './git-repository.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 
@@ -184,6 +185,7 @@ expectedLists.host.push('test/provider-codex-host.test.mjs');
 expectedLists.host.push('test/release-workflow.test.mjs');
 expectedLists.host.push('test/suite-test-bound.test.mjs');
 expectedLists.host.push('test/gh-contract-host.test.mjs');
+expectedLists.host.push('test/judge-leftovers.test.mjs');
 expectedLists.host.sort();
 expectedLists.awaiting.push('test/claude-folder-live.test.mjs');
 expectedLists.awaiting.sort();
@@ -967,7 +969,7 @@ test('host runner runs two listed files with no overlap', (t) => {
   const copy = join(directory, 'suite.sh');
   writeFileSync(copy, script);
   const { NODE_TEST_CONTEXT, ...environment } = process.env;
-  const result = spawnSync('sh', [copy, '--host'], { encoding: 'utf8', env: environment, timeout: 60_000 });
+  const result = spawnSync('sh', [copy, '--host'], { encoding: 'utf8', env: environment, timeout: BACKSTOP });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.ok(reportsPassedTest(result.stdout, 'records its interval'), result.stdout);
   const times = Object.fromEntries(['a', 'b'].map((name) => [name, {

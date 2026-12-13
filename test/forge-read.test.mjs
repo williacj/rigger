@@ -815,6 +815,7 @@ function repositoryForge(answers = {}) {
     if (document.includes('defaultBranchRef')) return answer('default branch', document);
     if (document.includes('headRepository')) return answer('pull request', document);
     if (document.includes('issues(states:')) return ok({ repository: { issues: { pageInfo: { hasNextPage: false, endCursor: 'MQ' }, nodes: [] } } });
+    if (document.includes('ref(qualifiedName:')) return ok({ repository: { ref: null } });
     if (document.includes('timelineItems(')) return answer('timeline', document);
     if (isHistoryRequest(args)) return answer('history', document);
     if (document.includes('issue(')) return answer('issue', document);
@@ -1264,6 +1265,8 @@ const REPOSITORY_READS = {
   readIssue: { call: (reads) => reads.readIssue(214), names: 'issue #214' },
   readIssueHistory: { call: (reads) => reads.readIssueHistory(1302), names: 'issue #1302' },
   readIssueTimeline: { call: (reads) => reads.readIssueTimeline(214), names: 'issue #214\'s timeline' },
+  readIssueLabelChanges: { call: (reads) => reads.readIssueLabelChanges(214), names: 'issue #214\'s label changes' },
+  readBranchHead: { call: (reads) => reads.readBranchHead('rigger-214'), names: 'branch rigger-214\'s head' },
   readFileAt: { call: (reads) => reads.readFileAt('a'.repeat(40), 'rigger.config.mjs'), names: `rigger.config.mjs at ${'a'.repeat(40)}` },
   readPermission: { call: (reads) => reads.readPermission('rigger-bot'), names: 'rigger-bot\'s permission' },
   readLabelledIssues: { call: (reads) => reads.readLabelledIssues('rigger:status'), names: 'the open issues labelled rigger:status' },
@@ -1327,6 +1330,7 @@ test('every request a full repository read issues reaches the spawn through the 
     'repos/williacj/rigger/branches/main/protection': { required_status_checks: { checks: [], contexts: [] } },
     'repos/williacj/rigger/collaborators/rigger-bot/permission': { role_name: 'write' },
     'repos/williacj/rigger/issues?state=all&sort=created&direction=desc&per_page=1': '[]',
+    'repos/williacj/rigger/issues/214/events?per_page=100&page=1': '[]',
     'repos/williacj/rigger/actions/policies?per_page=100&page=1': readFileSync(join(FIXTURES, 'rigger-actions-policies-2026-11-09.json'), 'utf8'),
     'repos/williacj/rigger/actions/policies/12504': readFileSync(join(FIXTURES, 'rigger-actions-policy-2026-11-09.json'), 'utf8'),
     visibility: JSON.parse(readFileSync(join(FIXTURES, 'rigger-visibility-2026-11-09.json'), 'utf8')).data,
@@ -2091,4 +2095,86 @@ test('readLabelledIssues requests the repository\'s open issues carrying the lab
   assert.equal(first, 'query { repository(owner: "williacj", name: "rigger") { issues(states: [OPEN], labels: ["rigger:status"], first: 100) { pageInfo { hasNextPage endCursor } nodes { number } } } }');
   assert.match(second, /issues\(states: \[OPEN\], labels: \["rigger:status"\], first: 100, after: "MTAw"\)/);
   assert.ok(!sent.some((args) => args.join(' ').includes('search')), 'the label read went through the search index');
+});
+
+import { answerFakeGh, seedRepositoryAt } from './fake-gh.mjs';
+import { writeFileSync } from 'node:fs';
+
+/** The fake gh's state for `williacj/rigger` in a directory of its own, its repository seeded with `seed`. */
+function fakeGhState(seed) {
+  const statePath = join(temporaryDirectory('rigger-forge-read-gh-'), 'board.json');
+  writeFileSync(statePath, JSON.stringify({ repo: 'williacj/rigger', project: 6, model: {}, writes: [], sent: [] }));
+  seedRepositoryAt(statePath, seed);
+  return statePath;
+}
+
+test('the label-change read, run over the fake gh, answers each label added to and removed from an issue, in the order the forge gives them', async () => {
+  const statePath = fakeGhState({ issues: [{ number: 12, labels: ['type:change'], comments: [{ body: 'Rigger escalates.' }, { body: 'The answer.' }], events: [
+    { kind: 'labeled', label: 'rigger:escalated', actor: 'rigger-bot', after: 1 },
+    { kind: 'unlabeled', label: 'rigger:escalated', actor: 'williacj', after: 2 },
+    { kind: 'closed', actor: 'williacj', after: 2 },
+    { kind: 'labeled', label: 'rigger:escalated', actor: null, after: 2 },
+    { kind: 'unlabeled', label: 'rigger:escalated', actor: 'williacj', after: 2 },
+  ] }] });
+  const sent = [];
+  const send = (command, args) => {
+    sent.push(args);
+    return answerFakeGh(statePath, args);
+  };
+
+  const changes = await repositoryReads(BOARD, { send }).readIssueLabelChanges(12);
+
+  assert.deepEqual(changes.map(({ kind, label, actor }) => ({ kind, label, actor })), [
+    { kind: 'labeled', label: 'type:change', actor: 'rigger-fake' },
+    { kind: 'labeled', label: 'rigger:escalated', actor: 'rigger-bot' },
+    { kind: 'unlabeled', label: 'rigger:escalated', actor: 'williacj' },
+    { kind: 'labeled', label: 'rigger:escalated', actor: null },
+    { kind: 'unlabeled', label: 'rigger:escalated', actor: 'williacj' },
+  ]);
+  assert.ok(changes.every(({ createdAt }) => typeof createdAt === 'string' && createdAt !== ''), JSON.stringify(changes));
+  assert.ok(sent.length > 0 && sent.every((args) => args[1].startsWith('repos/williacj/rigger/issues/12/events?')), JSON.stringify(sent));
+  assert.ok(!sent.some((args) => args.includes('graphql')), 'the label-change read is apart from the timeline read');
+});
+
+import { clonedFromOrigin, gitIn } from './git-repository.mjs';
+
+test('the branch-head read, run over the fake gh, answers the commit the forge holds a branch at, and null for a branch it does not hold', async () => {
+  const { origin, repository } = clonedFromOrigin(temporaryDirectory('rigger-branch-head-'));
+  gitIn(repository, 'switch', '--quiet', '-c', 'rigger-12');
+  gitIn(repository, 'commit', '--quiet', '--allow-empty', '-m', 'The line of work.');
+  gitIn(repository, 'push', '--quiet', 'origin', 'rigger-12');
+  const pushed = gitIn(repository, 'rev-parse', 'HEAD').trim();
+  const statePath = fakeGhState({});
+  writeFileSync(statePath, JSON.stringify({ ...JSON.parse(readFileSync(statePath, 'utf8')), origin }));
+  const reads = repositoryReads(BOARD, { send: (command, args) => answerFakeGh(statePath, args) });
+
+  assert.equal(await reads.readBranchHead('rigger-12'), pushed);
+  assert.equal(await reads.readBranchHead('rigger-13'), null);
+});
+
+test('the label-change read answers a change on a later page of the issue\'s events, and a later page that fails fails the whole read', async () => {
+  const filler = Array.from({ length: 60 }, (_, at) => [
+    { kind: 'labeled', label: `area:${at}`, actor: 'williacj', after: 0 },
+    { kind: 'unlabeled', label: `area:${at}`, actor: 'williacj', after: 0 },
+  ]).flat();
+  const statePath = fakeGhState({ issues: [{ number: 12, labels: [], comments: [], events: [...filler,
+    { kind: 'labeled', label: 'rigger:escalated', actor: 'rigger-bot', after: 0 },
+    { kind: 'unlabeled', label: 'rigger:escalated', actor: 'williacj', after: 0 },
+  ] }] });
+  const pages = [];
+  const send = (command, args) => {
+    pages.push(new URLSearchParams(args[1].split('?')[1]).get('page'));
+    return answerFakeGh(statePath, args);
+  };
+
+  const changes = await repositoryReads(BOARD, { send }).readIssueLabelChanges(12);
+
+  assert.equal(changes.length, 122, 'every change across the pages');
+  assert.deepEqual(changes.slice(-2).map(({ kind, label }) => ({ kind, label })), [
+    { kind: 'labeled', label: 'rigger:escalated' }, { kind: 'unlabeled', label: 'rigger:escalated' },
+  ], 'the escalation label\'s changes, on the second page, in the forge\'s order');
+  assert.deepEqual(pages, ['1', '2']);
+
+  const failing = (command, args) => (args[1].endsWith('page=2') ? { status: 1, stdout: '', stderr: 'gh: HTTP 502\n' } : answerFakeGh(statePath, args));
+  await assert.rejects(repositoryReads(BOARD, { send: failing }).readIssueLabelChanges(12), /issue #12's label changes.*HTTP 502/s);
 });
