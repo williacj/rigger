@@ -22,6 +22,7 @@ import { cloneInto, gitIn } from './git-repository.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { SOURCE, sourceText } from './coordinator-source.mjs';
 import { parseMarker } from '../src/workflow/marker.mjs';
+import { acceptanceDigest } from '../src/workflow/marker.mjs';
 import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
@@ -146,17 +147,6 @@ function judged(prefix, body, gate = {}) {
   return { w, result, calls, prompt: calls[0]?.stdin, label: calls[0] && labelIn(calls[0].stdin) };
 }
 
-// D29 reason: wiring; the real codex-judge.sh reads the gate's pin from its clone and runs the
-// pinned acceptanceDigest under node. Deterministic counterpart: test/marker.test.mjs, "the
-// acceptance digest of a two-item acceptance is SHA-256 of the two items' text, each followed by
-// one LF".
-test('codex-judge.sh hands codex, as the acceptance label, the acceptance digest of the card\'s body', () => {
-  const { result, label } = judged('coord-judge-label-', CARD);
-
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(label, digestOf(ITEMS));
-});
-
 // D29 reason: wiring; the real codex-judge.sh reads the pin from the gate workflow on its clone's
 // origin/main. Its claim depends on no decision Rigger makes: the launchers are the coordinator's
 // tooling, not Rigger's code.
@@ -169,16 +159,25 @@ test('codex-judge.sh takes the acceptance label from the commit the gate pins, w
   assert.equal(label, digestOf(ITEMS));
 });
 
+// D29 reason: wiring; the real codex-judge.sh reads the pin from the gate workflow's text. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling.
+test('codex-judge.sh reads a RIGGER_COMMIT the gate workflow quotes, in single or double quotes', () => {
+  const runs = ["'", '"'].map((quote, at) => judged(`coord-judge-quoted-${at}-`, CARD, { workflow: (pin) => gateWorkflow(`${quote}${pin}${quote}`) }));
+
+  assert.deepEqual(runs.map(({ result }) => [result.status, result.stderr]), [[0, ''], [0, '']]);
+  assert.deepEqual(runs.map(({ label }) => label), [digestOf(ITEMS), digestOf(ITEMS)]);
+});
+
 // D29 reason: wiring; the real codex-judge.sh carries the body from the stub gh to node through
-// the shell. Deterministic counterpart: test/marker.test.mjs, "the acceptance digest of a two-item
-// acceptance is SHA-256 of the two items' text, each followed by one LF".
-test('codex-judge.sh labels a CRLF body whose items hold backslash escapes, %, $, a leading dash and non-ASCII by their acceptance digest', () => {
-  const items = ['Holds \\n and \\c in its text.', 'Holds 100% of $HOME and $(true).', '-leads with a dash.', 'Holds café, naïve, — and 日本.'];
-  const body = ['Card prose.', '', '## Acceptance', '', ...items.map((item) => `- ${item}`), ''].join('\r\n');
+// the shell. Its claim depends on no decision Rigger makes: it compares the label with
+// acceptanceDigest of the same bytes, whatever that function counts as an item.
+test('codex-judge.sh labels a CRLF body whose items hold backslash escapes, %, $, a leading dash, non-ASCII and a final CR by acceptanceDigest of that body', () => {
+  const items = ['Holds \\n and \\c in its text.', 'Holds 100% of $HOME and $(true).', '-leads with a dash.', 'Holds café, naïve, — and 日本, and ends in a literal CR.\r'];
+  const body = ['Card prose.', '', '## Acceptance', '', ...items.map((item) => `- ${item}`)].join('\r\n');
   const { result, label } = judged('coord-judge-bytes-', body);
 
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(label, digestOf(items));
+  assert.equal(label, acceptanceDigest(body));
 });
 
 // D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
@@ -220,7 +219,11 @@ test('codex-judge.sh hands different acceptance labels for bodies that differ in
   const edited = [ITEMS[0], 'The label is the acceptance digest, edited.'];
   const body = `Card prose.\n\n## Acceptance\n\n${edited.map((item) => `- ${item}`).join('\n')}\n`;
 
-  assert.notEqual(judged('coord-judge-item-a-', CARD).label, judged('coord-judge-item-b-', body).label);
+  const runs = [judged('coord-judge-item-a-', CARD), judged('coord-judge-item-b-', body)];
+
+  assert.deepEqual(runs.map(({ result, calls }) => [result.status, calls.length]), [[0, 1], [0, 1]], runs.map(({ result }) => result.stderr).join(''));
+  for (const { label } of runs) assert.match(label, /^[0-9a-f]{64}$/);
+  assert.notEqual(runs[0].label, runs[1].label);
 });
 
 // D29 reason: wiring; the real codex-judge.sh runs under /bin/sh with set -eu, where a failed
@@ -233,8 +236,9 @@ test('codex-judge.sh exits nonzero naming the card, and starts no codex, where t
   assert.deepEqual(calls, []);
 });
 
-// D29 reason: wiring; the real codex-judge.sh runs the pinned acceptanceDigest under node. Its
-// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling.
+// D29 reason: wiring; the real codex-judge.sh runs the pinned acceptanceDigest under node.
+// Deterministic counterpart: test/form-check.test.mjs, "an acceptance section holding no plain
+// bullet is missing acceptance".
 test('codex-judge.sh exits nonzero saying the card holds no acceptance items, and starts no codex, where it holds none', () => {
   const { result, calls } = judged('coord-judge-empty-', 'Only prose.\n\n## Acceptance\n\nNo bullets here.\n');
 
@@ -654,7 +658,7 @@ const placed = (text) => text
   .replace(/^5\. The PR's (?:body and its )?diff:\n {3}- `gh pr view .*$/m, '<PR read>')
   .replace(/^- Rule on every acceptance item, .*$/m, '<rule on evidence>')
   .replace(/^- Measure; don't trust .*$/m, '<measure>')
-  .replace(/ and on acceptance revision `[0-9a-f]+`, [^.]*\./, ' and on acceptance revision <the acceptance label>.');
+  .replace(/ and on acceptance revision `[0-9a-f]+`, (?:the first 12 hex digits of the sha256 of the card's body|the acceptance digest a marker carries in its `digest` field)\./, ' and on acceptance revision <the acceptance label>.');
 
 /** What one copy of a launcher handed the stub codex, with that run's own paths named generically. */
 /** The arguments without the flags the launchers gained for the post check, which the source copies predate. */

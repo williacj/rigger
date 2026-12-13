@@ -93,9 +93,6 @@ Two tests were sharpened after their mutations survived or redded for the wrong 
 
 - `npm test`, the deterministic tier, at base `624dfa5a`: 6727 tests, 6725 passed, 0 failed.
   Each commit hook gave the same counts at `ffafe23c`, `5b03ced2`, `8f8b0ee9` and `a1d539b6`.
-- The mini's hook refused `5b03ced2` twice on `test/loop.test.mjs` timing waits (13 and 14
-  failures). The coordinator put this down to two stray CPU-bound processes there, and the
-  commit moved to the laptop.
 - `npm run test:host -- test/coordinator-launchers.test.mjs` at `a1d539b6`: 41 tests, 41 passed,
   0 failed.
 - `npm run preflight -- 1570` at `a1d539b6`: clean, lands-in, matrix, spec-style, paths and

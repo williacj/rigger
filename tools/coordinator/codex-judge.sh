@@ -38,7 +38,10 @@ git -C "$work" config core.hooksPath .githooks
 # pins as RIGGER_COMMIT, the one the gate computes a marker's digest with (#1570).
 fail() { printf 'codex-judge.sh: %s\n' "$1" >&2; exit 1; }
 gate=$(git -C "$work" show origin/main:.github/workflows/rigger-gate.yml) || fail "cannot read .github/workflows/rigger-gate.yml on origin/main"
-pin=$(printf '%s\n' "$gate" | sed -n 's/^ *RIGGER_COMMIT: *\([0-9a-f]\{40\}\) *$/\1/p' | sed -n 1p)
+# The value may be bare or a quoted YAML scalar, and may carry a comment.
+hex='\([0-9a-f]\{40\}\)'; end=' *\( \{1,\}#.*\)\{0,1\}$'
+pin=$(printf '%s\n' "$gate" | sed -n -e "s/^ *RIGGER_COMMIT: *$hex$end/\1/p" -e "s/^ *RIGGER_COMMIT: *'$hex'$end/\1/p" \
+  -e "s/^ *RIGGER_COMMIT: *\"$hex\"$end/\1/p" | sed -n 1p)
 [ -n "$pin" ] || fail "cannot read RIGGER_COMMIT in .github/workflows/rigger-gate.yml on origin/main"
 pinned="$tmp/rigger-$pin"; mkdir -p "$pinned"
 git -C "$work" archive -o "$pinned.tar" "$pin" src || fail "cannot read src/ at the pinned commit $pin in the clone"
@@ -49,7 +52,9 @@ const [marker, body, card] = process.argv.slice(1);
 const { readFileSync } = await import("node:fs");
 const { pathToFileURL } = await import("node:url");
 const { acceptanceDigest } = await import(pathToFileURL(marker).href);
-const digest = acceptanceDigest(readFileSync(body, "utf8"));
+// gh -q prints the body followed by one LF (card #1570); the gate digests the body without it.
+const text = readFileSync(body, "utf8");
+const digest = acceptanceDigest(text.endsWith("\n") ? text.slice(0, -1) : text);
 if (digest === acceptanceDigest("")) {
   process.stderr.write(`codex-judge.sh: card #${card} holds no acceptance items\n`);
   process.exit(1);
