@@ -69,6 +69,27 @@ what the read returned.
   `1000 S` and `1001 S`. The cleanup then records `survivor.killed` for each, by the name and
   command line the world's table gives them. This is N2's `answered` branch: a confirming read
   with rows before the kill.
+- **A0's own sighting:** "the exit cleanup's containment confirms in time a member only its
+  census's after-state read showed, and records the kill of its group in that member's place".
+  This cell runs `containNow`, the exit cleanup's containment, over `trackerWorld`'s group
+  (`test/process-fixtures.mjs:786`) on an injected clock. The group holds a third member, hidden as
+  `test/census-sightings.mjs`'s A0 cell hides one (`:53`–`:87`):
+  - the census's first read of states omits it and its second shows it;
+  - every later read of states, every read of command lines, and the read before the kill omit it;
+  - signal 0 still reaches it.
+
+  The world's own answers are passed through `trackerWorld`'s `inject` seam with that member's row
+  taken out where the A0 cell takes it out. The cell requires, in order:
+  - a census read showed the hidden member, and no read gave its command line (the premises);
+  - the confirming read, `-g <group> -o pid=,stat=`, answered with the two named members alive
+    before the kill;
+  - between that read and the kill, signal 0 was asked of the hidden member;
+  - the kill reached the group, whose three members the world then holds as zombies;
+  - `survivor.killed` for the two named members by name and command line;
+  - one `group.killed` for the group, whose reason says a member's complete name and command line
+    were unavailable.
+
+  N2 takes this `answered` branch with `C0` and `F3z`, and records that same group reason.
 - **Cutoff in the census:** "the exit cleanup records the kill of a group in place of its members
   where its census reads take the whole read bound its caller gives the call". Each read answers a
   millisecond short of what is left (`speed: 'last'`), so the census's next read begins with
@@ -78,7 +99,8 @@ what the read returned.
   members where the read confirming its census has no answer within the read bound its caller gives
   the call". The census answers, and the confirming read never does (`expires: ['confirm']`). It is
   given no more than twice the bound, the step's own bound and its spare
-  (`src/substrate/process.mjs:1310`), and it times out. The cleanup records only `group.killed`,
+  (`src/substrate/process.mjs:1310`), and it times out. A kill then reaches the group after the
+  timeout, and the world holds both members as zombies. The cleanup records only `group.killed`,
   whose reason says the read timed out after 1000 ms. This is N2's forced F5Tz case,
   "A0 exit F5Tz: a confirming read timed out", on an injected clock.
 
@@ -93,7 +115,7 @@ Head `test/never-stop.test.mjs:3502`–`:3503`, directly above N2:
 
 ```
 // Host reason: real deadline; the exit cleanup's census and its read before the kill race L0's read bound, CLEANUP_BOUND here, on the real process table.
-// Ordinary decision counterpart: test/exit-read-bound.test.mjs :: the exit cleanup names each member of a group whose census reads all answer before the read bound its caller gives the call
+// Ordinary decision counterpart: test/exit-read-bound.test.mjs :: the exit cleanup's containment confirms in time a member only its census's after-state read showed, and records the kill of its group in that member's place
 ```
 
 It is the form `test/exit-cleanup.test.mjs:35`–`:36` uses. N2 is no test this card adds, so no
@@ -101,7 +123,20 @@ host-declaration step requires it; the card's acceptance does.
 
 ### N2 at the head under the load
 
-The same command and load, at the code head `c3cbedbd`, in this card's worktree:
+The same command and load, at the code head `5912d1a4`, in this card's worktree:
+
+| Run | Spinners started | Load at start | Run, local | Exit | Load at end | Alive after | Summary |
+|---|---|---|---|---|---|---|---|
+| head3-n2-1 | 24 at 16:46:12 | 43.70 | 16:47:17 to 16:47:20 | 0 | 43.70 | 0 | 1 test, 1 pass, 0 fail, 0 cancelled, 0 skipped; N2 passed in 1 144 ms, branch `answered` (`C0`, `F3z`), with the group recorded for a member whose complete name and command line were unavailable |
+| head3-n2-2 | 24 at 16:47:20 | 81.66 | 16:48:25 to 16:48:27 | 0 | 84.09 | 0 | 1 test, 1 pass, 0 fail, 0 cancelled, 0 skipped; N2 passed in 1 098 ms, branch `answered` (`C0`, `F3z`), with the group recorded for a member whose complete name and command line were unavailable |
+| head3-n2-3 | 24 at 16:48:28 | 83.53 | 16:49:33 to 16:49:35 | 0 | 83.53 | 0 | 1 test, 1 pass, 0 fail, 0 cancelled, 0 skipped; N2 passed in 953 ms, branch `answered` (`C0`, `F3z`), with the group recorded for a member whose complete name and command line were unavailable |
+| head3-n2-4 | 24 at 16:49:35 | 84.37 | 16:50:40 to 16:50:43 | 0 | 87.14 | 0 | 1 test, 1 pass, 0 fail, 0 cancelled, 0 skipped; N2 passed in 1 150 ms, branch `answered` (`C0`, `F3z`), with the group recorded for a member whose complete name and command line were unavailable |
+| head3-n2-5 | 24 at 16:50:43 | 90.22 | 16:51:48 to 16:51:51 | 0 | 90.22 | 0 | 1 test, 1 pass, 0 fail, 0 cancelled, 0 skipped; N2 passed in 1 343 ms, branch `answered` (`C0`, `F3z`), with the group recorded for a member whose complete name and command line were unavailable |
+
+Each of the five exited 0, with N2 the one test selected. No run at the head failed, so the
+escalation item does not fire and the card does not escalate.
+
+Earlier rounds ran the same five at `c3cbedbd` and at `20ae7275`, and all passed too. At `c3cbedbd`:
 
 | Run | Spinners started | Load at start | Run, local | Exit | Load at end | Alive after | Summary |
 |---|---|---|---|---|---|---|---|
@@ -111,10 +146,7 @@ The same command and load, at the code head `c3cbedbd`, in this card's worktree:
 | head2-n2-4 | 24 at 14:41:06 | 88.40 | 14:42:11 to 14:42:14 | 0 | 90.69 | 0 | 1 test, 1 pass, 0 fail, 0 cancelled, 0 skipped; N2 passed in 944 ms, branch `answered` (`C0`, `F3z`) |
 | head2-n2-5 | 24 at 14:42:14 | 72.69 | 14:43:19 to 14:43:21 | 0 | 72.69 | 0 | 1 test, 1 pass, 0 fail, 0 cancelled, 0 skipped; N2 passed in 1 077 ms, branch `answered` (`C0`, `F3z`) |
 
-Each of the five exited 0, with N2 the one test selected. No run at the head failed, so the
-escalation item does not fire and the card does not escalate.
-
-The first round ran the same five at `20ae7275`. All five passed too:
+At `20ae7275`:
 
 | Run | Spinners started | Load at start | Run, local | Exit | Load at end | Alive after | Summary |
 |---|---|---|---|---|---|---|---|
@@ -142,8 +174,10 @@ on `UNREAPED_BOUND`, which applies only where reads fail outright.
 - Its listing after the kill, at 935 ms, never answers (`expires: ['listing']`). It takes the rest
   of the first bound, and the census records `directory.unread` with `the process-table read timed
   out after 1000 ms`, as N3's does.
-- The census then waits on what it killed, records each as `survivor.unended` with `still alive
-  when L0's read bound ran out after its kill`, and the cleanup ends at 1 930 ms.
+- The census then waits on what it killed and records each as `survivor.unended` with `still alive
+  when L0's read bound ran out after its kill`. Both cells require each record to carry the name
+  and command line the world's table gives a directory survivor, `left` and `left --held`, as
+  `R-STATE-19` requires. The cleanup ends at 1 930 ms.
 
 - **Upper cell:** "the exit cleanup's census of a dispatch's directory ends its caller before half
   the unreaped bound past its read bound from its kill of a process the kill does not end":
@@ -216,23 +250,26 @@ dispatch.
 
 The revised card's Claims name each row's requirements. Each test this card adds declares exactly
 those with `// proves`, and `npm run matrix` regenerated `docs/derived/test-matrix.md`. Its diff
-adds these six tests to the rows they name and changes nothing else.
+adds these seven tests to the rows they name and changes nothing else.
 
 | Test | Declares |
 |---|---|
 | exit cleanup names each member … answer before the read bound (N2) | `R-STATE-12`, `R-STATE-19` |
+| exit cleanup's containment confirms in time a member only its census's after-state read showed … (N2, A0) | `R-STATE-12`, `R-STATE-19` |
 | exit cleanup records the kill of a group … census reads take the whole read bound (N2) | `R-STATE-12`, `R-STATE-19` |
-| exit cleanup records the kill of a group … read confirming its census has no answer (N2) | `R-STATE-12`, `R-STATE-19` |
+| exit cleanup records the kill of a group … read confirming its census has no answer (N2) | `R-STATE-12`, `R-STATE-19`. `R-STATE-12` holds because the cell requires the kill to reach the group, not just its record |
 | census of a dispatch's directory ends its caller before half the unreaped bound … (N3) | `R-STATE-19` |
 | census of a dispatch's directory does not end its caller before its read bound … (N3) | `R-STATE-19` |
 | a maker's dispatch reaches L0's read timeout … no judge starts (E1) | `R-STATE-30`, `R-STATE-32` |
 
-## Tests that found L0's exit cleanup by its private name
+## Exit tests that depend on which `exit` listeners are registered
 
-Both judges of round 1 named this class: a test taking L0's exit cleanup off `exit` by the name of
-its function, `cleanup`. A delegate that registers the same cleanup under another name keeps every
-behaviour and fails those tests. The class is the card's own under `R-CARD-42`, and `D33` rule 3
-reaches the tests and the helper they share.
+Round 1 named the first instance of this class: a test taking L0's exit cleanup off `exit` by its
+function's private name, `cleanup`. Round 2 named the second: round 1's helper, which took the cleanup
+as the one listener added since the test file loaded, and so failed whenever any other listener was
+added. The invariant both break is this: an exit test's outcome does not depend on which other
+`exit` listeners are registered, in what order, or under what names. The class is the card's own
+under `R-CARD-42`, and `D33` rule 3 reaches the tests and the helper they share.
 
 - **Search, at the round-1 head:** `rg -n "listeners\('exit'\).*name === 'cleanup'" test` gave 8
   hits:
@@ -240,15 +277,93 @@ reaches the tests and the helper they share.
   - `test/descendant-tracker.test.mjs:77`;
   - `test/exit-budget.test.mjs:24`;
   - `test/sign-refusal.test.mjs:471`, `:783`, `:1469`, `:1499` and `:1579`.
-- **The fix:** each test takes the cleanup from `test/exit-cleanup-listener.mjs` (new). That helper
-  notes the `exit` listeners present when the test file loads. It runs the one listener added after
-  them, which is the cleanup L0 installs before its first group (`ARCHITECTURE.md`, "Failure
-  model").
-- **The same search at the head:** `rg -n "listeners\('exit'\)" test` gives only the helper's own
-  two lines, `test/exit-cleanup-listener.mjs:12` and `:16`, and neither selects a listener by name.
-- **The world.** `test/exit-budget-world.mjs` gains `expires` for the N2 and N3 cells above.
-  `test/exit-budget.test.mjs` loads it, and that test is one of this class's hits, so `D33` rule 3
-  reaches it. No existing plan sets `expires`, so every other test of the world reads as before.
+- **Search, at the round-2 head:** `rg -n "listeners\('exit'\)" test` gave the round-1 helper's two
+  lines, `test/exit-cleanup-listener.mjs:12` and `:16`.
+- **The fix:** every one of these tests now takes the cleanup from `test/exit-cleanup-listener.mjs`.
+  - That helper observes each way of registering an `exit` listener, and passes each on unchanged.
+  - It keeps each listener registered while L0's process adapter, `src/substrate/process.mjs`, is
+    on the registering stack.
+  - `exitCleanup()` runs those listeners still registered, in `exit`'s order. That is what the
+    process's `exit` runs for L0.
+  - A listener from anywhere else is never run, counted or required. L0's listeners are found
+    whatever their names.
+- **The same search at the head:** `rg -n "listeners\('exit'\)" test` gives only
+  `test/exit-cleanup-listener.mjs:28`, which filters the registered listeners and selects none by
+  name or count.
+
+### The matrix
+
+The matrix ran at the code head on the second host, over the four files the class reached:
+`test/exit-read-bound.test.mjs`, `test/exit-budget.test.mjs`, `test/descendant-tracker.test.mjs` and
+`test/sign-refusal.test.mjs`.
+
+| Cell | How | exit-read-bound | exit-budget | descendant-tracker | sign-refusal |
+|---|---|---|---|---|---|
+| the code head | `npm test -- <the four files>` | all 301 tests across the four files pass, 0 fail | | | |
+| an unrelated listener before the file loads | the same, with `--import` of `unrelated-before-load.mjs` | 301 of 301 pass. Each file's process printed `exit listeners in order: unrelatedBeforeLoad, cleanup` | | | |
+| an unrelated listener after it loads | the same, with `--import` of `unrelated-after-load.mjs` | 301 of 301 pass. Each printed `exit listeners in order: cleanup, unrelatedAfterLoad` | | | |
+| L0's cleanup renamed | receipt: `process.on('exit', cleanup);` becomes `process.on('exit', function exitContainment() { cleanup(); });` | survived, 6 of 6 | survived, 36 of 36 | survived, 116 of 116 | survived, 143 of 143 |
+| a second listener of L0's own, after the cleanup | receipt: the round-2 judges' probe, `process.on('exit', () => {});` added just after `process.on('exit', cleanup);` | survived, 6 of 6 | survived, 36 of 36 | survived, 116 of 116 | survived, 143 of 143 |
+
+The first three rows ran the four files in one `npm test`, so their counts are joint. "Survived" is
+`mutation:receipt`'s word for a mutant every selected test passed under, as these must.
+
+The two `--import` modules sit in a local directory beside the run scripts. Each prints the `exit`
+listeners in order once one is registered, which shows the cell's premise:
+
+- `unrelated-before-load.mjs` registers `function unrelatedBeforeLoad() {}` on `exit` before the
+  test file loads.
+- `unrelated-after-load.mjs` registers `function unrelatedAfterLoad() {}` on `exit` just after each
+  `exit` listener anyone registers, so one follows L0's cleanup.
+
+### The world
+
+`test/exit-budget-world.mjs` gains `expires` for the N2 and N3 cells above. `test/exit-budget.test.mjs`
+loads it, and that file is one of this class's hits, so `D33` rule 3 reaches the world too. No plan
+of any other test sets `expires`. The world reads it only where a plan does, so every other test of
+the world runs as before.
+
+## Preserving the tests these rewrites reach (`D33` rule 3)
+
+`D33` rule 3 binds each test the rewrite reaches, and each test that loads a helper it changed.
+None of those tests loses an assertion.
+
+- In the three rewritten files, each change replaces how the test reaches the cleanup. A private-name
+  lookup or a local `exitCleanup` becomes the shared helper's `exitCleanup()`.
+- `test/exit-budget-world.mjs` gains only the `expires` option. No existing plan sets it.
+
+The rest of each test is unchanged.
+
+**Condition 1, declared requirements.** Each requirement a reached test declares, it still declares
+with the same assertions, and the matrix rows keep every earlier entry. The declaring tests reached
+are:
+
+- `test/sign-refusal.test.mjs` S14c (`R-STATE-34`) and S20 (`R-STATE-37`);
+- in `test/exit-budget.test.mjs`, the nine Table X cases that declare `R-STATE-9`, `R-STATE-12`,
+  `R-STATE-17`, `R-STATE-19` or `R-STATE-28`;
+- in `test/exit-cleanup.test.mjs`, the X2 to X11 cases that run the world's `BUDGET`.
+
+**Condition 2, the claimless tests.** Each one below still checks the same behaviour itself.
+
+| Test, at the merge base | What it checks | Now checked by |
+|---|---|---|
+| `test/descendant-tracker.test.mjs:9`, "T11: …", subtest "exit final reads serve dispatches not yet reached" | A's final read at exit retains B's descendant through its reparenting, and the exit kills and records it once as a survivor | the same subtest, its assertions unchanged |
+| `test/sign-refusal.test.mjs:1457`, "normal exit saves the omitted group leader under an entry absent from the record" | the exit writes an entry holding the omitted leader, unended, unsettled | itself, unchanged |
+| `test/sign-refusal.test.mjs:1477`, "normal exit prints no failed-write sign once its omitted process is shown gone" | exit prints no write sign, and the record ends empty with no partial left | itself, unchanged |
+| `test/sign-refusal.test.mjs:1564`, "normal exit does not restore a gone entry beside another failed write still standing" | exit writes back only the live failed write's entry and drops the gone one | itself, unchanged |
+| `test/exit-budget.test.mjs:69`, "with no group held at the exit, the cleanup makes no read, sends no signal, and the sink still ends" | an exit with no group held reads nothing, signals nothing, and still ends the sink | itself, unchanged |
+| `test/exit-budget.test.mjs:131`, "T15: after the care bound passes both directories share one sweep of the loop" | past the care bound, two directories take no more listings than one | itself, unchanged |
+| `test/exit-budget.test.mjs:140`, "dispatch descendant decisions preserve identities, endings, isolation and the known escape" | the descendant tracker's exit decisions over the table world | itself, unchanged |
+| `test/exit-budget.test.mjs:312`, "a dispatch's entry names each process the tracker adds, keeps it whatever later reads show, and its exit ends one whose rewrite failed" | the tracked set in the dispatch's entry and its exit kill | itself, unchanged |
+| `test/exit-cleanup.test.mjs:2032`, "X1: with no group held, the exit cleanup makes no read, and the sink's end still writes what it held" | the world's `BUDGET.noGroup` case through a real caller | itself, unchanged |
+
+These rows come from a listing of the merge base's top-level tests in each file that reach the exit
+cleanup or the world, each with the `// proves` line above it or none.
+
+**Condition 3, nothing weakened.** `git diff ec009e55 HEAD` on those files removes three assertion
+lines, each `assert.equal(typeof cleanup, 'function', …)`: that L0 had installed its exit cleanup.
+The helper makes the same check, `L0 has not installed its exit cleanup`, before it runs any listener.
+No other assertion line is removed.
 
 ## Mutations
 
@@ -262,34 +377,37 @@ host" below). Every receipt reports:
 - the file restored to its preimage hash, with the restored run passing.
 
 The receipts' output stays in a local directory beside the run scripts. What each reported is
-quoted here, at the code head `c3cbedbd`.
+quoted here, at the code head `5912d1a4`. Unless a row says otherwise, each ran the whole of
+`test/exit-read-bound.test.mjs`, 6 tests.
 
-| # | Mutation | Tests run | Result |
-|---|---|---|---|
-| r1 | `containNow`'s read before the kill removed: `named = members; listed = new Set(members.map(({ pid }) => pid));` in place of the `beforeKill` step (`src/substrate/process.mjs:1310`) | N2 answered and N2 confirmation cutoff | killed: answered failed `no read confirmed the census before the kill`. The confirmation cell failed its premise, `no read confirming the census was made` |
-| r2 | that step's spare `readTimeout` becomes `2 * readTimeout` | the same two | killed: the confirmation cell alone failed, `the confirming read was given 3000 ms, past its step's bound and spare of 2000 ms` |
-| r3 | `runOnce`'s `if (remaining <= 0) throw late(timeout);` becomes `remaining <= timeout` | N2 answered | killed: `no read confirmed the census before the kill: []` |
-| r4 | the same line becomes `if (false) …` | N2 census cutoff | killed: its events were the two `survivor.killed`, not the one `group.killed` |
-| r5 | `sweptNow`'s wait counted from `began` where the census's listing went unread: `(found.unread !== undefined ? began : (found.killedAt ?? began)) + readTimeout` | both N3 cells | killed: the lower cell alone failed, `the caller's cleanup ended 115 ms after the census's kill, before its read bound of 1000 ms` |
-| r6 | `sweptNow`'s wait and its read deadline get `UNREAPED_BOUND` more where the listing went unread | both N3 cells | killed: the upper cell alone failed, `the caller's cleanup ended 2000 ms after the census's kill, against its read bound of 1000 ms` |
-| r7 | `dispatchRole`'s `if (stoppedSigns.length > 0) throw signFailure(stoppedSigns);` removed (`src/scheduling/loop.mjs:660`) | E1's test, both cells | killed: the deadline cell alone failed, `L2 was handed a judge's report beside the sign` |
-| r8 | `run`'s deadline timer `Math.min(remaining, TIMER_MAX)` becomes `remaining - 1` (`src/substrate/process.mjs:1134`) | E1's test, both cells | killed: the deadline cell alone failed, `the census gave up on its read before L0's read deadline` |
-| r9 | L0 installs its cleanup through a delegate of another name: `process.on('exit', function exitContainment() { cleanup(); });` (`src/substrate/process.mjs:357`) | each of the four files the class reached, run whole | survived, as it should: exit-read-bound 5 of 5, exit-budget 36, descendant-tracker 116 and sign-refusal 143, each passing in full |
+| # | Mutation | Result |
+|---|---|---|
+| q01 | `beforeKill` stops checking census sightings: `new Set([...sightings.keys(), ...extra])` becomes `new Set(extra)` (`src/substrate/process.mjs:737`) | killed: the A0 cell alone, `the confirmation did not ask whether the hidden member was still there` |
+| q02 | `beforeKill` skips its confirmation where the census left a sighting unnamed: `if (known.length < sightings.size) return { named: known, listed: … }` before it reads | killed: the A0 cell alone, with the same message |
+| q03 | the read before the kill removed: `named = members; listed = new Set(members.map(({ pid }) => pid));` in place of the `beforeKill` step (`:1310`) | killed: the answered cell and the A0 cell (`no read confirmed the census before the kill`), and the confirmation cutoff's premise |
+| q04 | that step's spare `readTimeout` becomes `2 * readTimeout` | killed: the confirmation cutoff alone, `the confirming read was given 3000 ms, past its step's bound and spare of 2000 ms` |
+| q05 | `containNow` sends no group kill once its confirming read timed out, the round-2 reviewer's probe: `const kill = host.signal;` becomes a delegate that returns before `SIGKILL` to the group where `unnamed` says `timed out` | killed: the confirmation cutoff alone, `no kill reached the group after its confirming read timed out: []` |
+| q06 | `runOnce`'s `if (remaining <= 0) throw late(timeout);` becomes `remaining <= timeout` | killed: all six, each on its first assertion or premise |
+| q07 | the same line becomes `if (false) …` | run on the census cutoff alone: killed, its events were the two `survivor.killed`, not the one `group.killed` |
+| q08 | `sweptNow`'s wait counted from `began` where the census's listing went unread | killed: the N3 lower cell alone, `the caller's cleanup ended 115 ms after the census's kill, before its read bound of 1000 ms` |
+| q09 | `sweptNow`'s wait and its read deadline get `UNREAPED_BOUND` more where the listing went unread | killed: the N3 upper cell alone, `the caller's cleanup ended 2000 ms after the census's kill, against its read bound of 1000 ms` |
+| q10 | `sweptEvents` drops the name and command line of each unended process, the round-2 architect's probe: `unended.map(({ name, cmd, ...each }) => …)` | killed: both N3 cells, `the census did not record each survivor by name and command line as one it could not end` |
+| q11 | `dispatchRole`'s `if (stoppedSigns.length > 0) throw signFailure(stoppedSigns);` removed (`src/scheduling/loop.mjs:660`), in `test/maker-read-deadline.test.mjs` | killed: the deadline cell alone, `L2 was handed a judge's report beside the sign` |
+| q12 | `run`'s deadline timer `Math.min(remaining, TIMER_MAX)` becomes `remaining - 1` (`:1134`), in `test/maker-read-deadline.test.mjs` | killed: the deadline cell alone, `the census gave up on its read before L0's read deadline` |
 
-r1 to r6 are the judges' round-1 probes. r5 and r6 take the round-1 reviewer's form, which acts
-only after an unread listing. r9 is the probe both judges ran. Round 1's receipts at `49c0f8bc` and
-`20ae7275` are superseded. Their N3 cells then lacked the late post-kill listing. The round-1 reviewer
-found that r5 and r6 passed them.
+The listener matrix's two mutations are in its table above. q07 first ran over the whole file and
+reached no verdict, because the mutant reported 4 tests to the original's 6. A read given no time is
+then answered in no time, so the N3 cells' wait never runs out of its bound. Its rerun selects the
+cell it targets. Earlier rounds' receipts, at `49c0f8bc`, `20ae7275` and `c3cbedbd`, are superseded.
 
 ## Verification at the head
 
-- **`npm test`** ran in the pre-commit hook of `c3cbedbd`, on the second host through its slot:
-  `ℹ tests 6736`, `ℹ pass 6734`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ todo 2`. Every later commit
-  changes only this journal, so `git diff c3cbedbd HEAD -- test src package.json` is empty at the
-  head.
-- **Host:** `npm run test:host -- test/never-stop.test.mjs` at `c3cbedbd`, the one host file this
+- **`npm test`** ran in the pre-commit hook of `5912d1a4`, on the second host through its slot:
+  `ℹ tests 6737`, `ℹ pass 6735`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ todo 2`. Every later commit changes
+  only this journal, so `git diff 5912d1a4 HEAD -- test src package.json` is empty at the head.
+- **Host:** `npm run test:host -- test/never-stop.test.mjs` at `5912d1a4`, the one host file this
   card changes, on the second host: 668 tests, 668 pass, 0 fail, 0 cancelled, 0 skipped, 0 todo.
-- **Preflight** at `c3cbedbd`: `clean`, `lands-in`, `retired ids`, `matrix`, `spec-style`, `paths`
+- **Preflight** at `5912d1a4`: `clean`, `lands-in`, `retired ids`, `matrix`, `spec-style`, `paths`
   and `added-timer` all passed.
 - **The diff under `test/`:**
   - `git diff ec009e55 HEAD -- test/` adds three new files: the two test files and
