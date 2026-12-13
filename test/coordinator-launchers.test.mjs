@@ -228,7 +228,7 @@ test('codex-judge.sh exits nonzero naming the card, and starts no codex, where t
   const { result, calls } = judged('coord-judge-unread-', undefined);
 
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /card #7\b/);
+  assert.match(result.stderr, /cannot read card #7\b/);
   assert.deepEqual(calls, []);
 });
 
@@ -247,7 +247,7 @@ test('codex-judge.sh exits nonzero saying the card holds no acceptance items, an
 test('codex-judge.sh exits nonzero naming what it could not read, and starts no codex, where the pin cannot be read', () => {
   const absent = '1'.repeat(40);
   const cases = [
-    { name: 'no workflow', gate: null, says: '.github/workflows/rigger-gate.yml' },
+    { name: 'no workflow', gate: null, says: 'cannot read .github/workflows/rigger-gate.yml' },
     { name: 'no RIGGER_COMMIT', gate: { workflow: () => 'name: rigger/gate\n' }, says: 'RIGGER_COMMIT' },
     { name: 'pinned commit absent', gate: { workflow: () => gateWorkflow(absent) }, says: absent },
   ];

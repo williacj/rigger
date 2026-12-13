@@ -37,16 +37,13 @@ git -C "$work" config core.hooksPath .githooks
 # The acceptance label is L2's acceptanceDigest at the commit the gate workflow on origin/main
 # pins as RIGGER_COMMIT, the one the gate computes a marker's digest with (#1570).
 fail() { printf 'codex-judge.sh: %s\n' "$1" >&2; exit 1; }
-gate=$(git -C "$work" show origin/main:.github/workflows/rigger-gate.yml) ||
-  fail "cannot read .github/workflows/rigger-gate.yml on origin/main"
+gate=$(git -C "$work" show origin/main:.github/workflows/rigger-gate.yml) || fail "cannot read .github/workflows/rigger-gate.yml on origin/main"
 pin=$(printf '%s\n' "$gate" | sed -n 's/^ *RIGGER_COMMIT: *\([0-9a-f]\{40\}\) *$/\1/p' | sed -n 1p)
 [ -n "$pin" ] || fail "cannot read RIGGER_COMMIT in .github/workflows/rigger-gate.yml on origin/main"
-git -C "$work" cat-file -e "$pin^{commit}" 2>/dev/null || fail "cannot read the pinned commit $pin in the clone"
 pinned="$tmp/rigger-$pin"; mkdir -p "$pinned"
-git -C "$work" archive -o "$pinned.tar" "$pin" src && tar -xf "$pinned.tar" -C "$pinned" ||
-  fail "cannot read src/ at the pinned commit $pin"
-gh issue view "$card" -R williacj/rigger --json body -q .body > "$tmp/card-$card-body" ||
-  fail "cannot read card #$card's body"
+git -C "$work" archive -o "$pinned.tar" "$pin" src || fail "cannot read src/ at the pinned commit $pin in the clone"
+tar -xf "$pinned.tar" -C "$pinned"
+gh issue view "$card" -R williacj/rigger --json body -q .body > "$tmp/card-$card-body" || fail "cannot read card #$card's body"
 accrev=$(node --input-type=module -e '
 const [marker, body, card] = process.argv.slice(1);
 const { readFileSync } = await import("node:fs");
