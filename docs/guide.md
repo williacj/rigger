@@ -35,7 +35,7 @@ has your config give each column a display name, so this guide calls each by its
    roles judge it, and no judge is the maker ([`R-LOOP-3`](spec/requirements/R-LOOP-3.md)). The agent judges
    rule without waiting for each other ([`R-LOOP-7`](spec/requirements/R-LOOP-7.md)), and each rules on every
    acceptance item ([`R-LOOP-5`](spec/requirements/R-LOOP-5.md)). A change to the work or to the acceptance
-   sends every judge back and spends one round ([`R-LOOP-8`](spec/requirements-retired.md)). The rounds each
+   sends every judge back and spends one round ([`R-LOOP-31`](spec/requirements/R-LOOP-31.md)). The rounds each
    kind of work gets are bounded ([`R-LOOP-9`](spec/requirements/R-LOOP-9.md)); what happens when they run
    out is in [Answering escalations](#answering-escalations).
 4. **`owner`.** Where the card's kind of work names you as a judge, the card waits here for you, and
@@ -353,7 +353,7 @@ A card that seems stuck usually has one of these causes:
   role and the labels ([`R-LOOP-13`](spec/requirements/R-LOOP-13.md), [`R-LOOP-16`](spec/requirements/R-LOOP-16.md)).
 - **The forge already holds its line of work, or a merged pull request from it, when its work would
   start from the beginning.** Refused, naming what the forge holds
-  ([`R-WORK-19`](spec/requirements-retired.md)).
+  ([`R-WORK-55`](spec/requirements/R-WORK-55.md)).
 - **A directory at its workspace path that Rigger may not replace.** The attempt fails, naming the
   path, and nothing changes ([`R-WORK-13`](spec/requirements/R-WORK-13.md)).
 - **It carries the escalation label** that [`ARCHITECTURE.md`,
