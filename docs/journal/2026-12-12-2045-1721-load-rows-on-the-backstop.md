@@ -1,7 +1,9 @@
-<!-- ABOUTME: Records how card 1721 reproduced the load rows of main run 49001150565 under 24 spinners, which bound each gave up on, what the head changed, and the two items it escalates. -->
+<!-- ABOUTME: Records how card 1721 reproduced the load rows of main run 49001150565 under 24 spinners, which bound each gave up on, what the head changed, and how the card's revision placed the rest. -->
 # The load rows of main run 49001150565 take the backstop
 
-#1721 covers seven rows of main run 49001150565 at `fcfd9975`: L1, L2, L3, E1, G1, N1 and D1.
+#1721 began with seven rows of main run 49001150565 at `fcfd9975`: L1, L2, L3, E1, G1, N1 and D1.
+Its revision on this entry's first escalation moved E1 to #1723, so the card's rows are now L1, L2,
+L3, G1, N1 and D1. E1's evidence below is kept as the record that moved it.
 None of the six row files changed between `fcfd9975` and the merge base `624dfa5a`. Line numbers
 below are at the merge base unless they say "head".
 
@@ -81,7 +83,7 @@ many times over in one file run: L1, L3 and E1 60 times each, G1 15 times, and N
   `timeout: 18_000` (`:3071`), take `BACKSTOP`. That does not stop the row failing under load: the
   bound it races is the child test's 10 000 ms, which is not the row's own. The row's assertion
   `report.elapsedMs >= 8_000 && report.elapsedMs < SETTLES_WITHIN.timeout` (`:3109`) states that
-  race. "Escalated" below carries it.
+  race. "Placed by the card's revision" below says where it went.
 
 ### L3 — `test/loop.test.mjs:4104`
 
@@ -102,7 +104,7 @@ many times over in one file run: L1, L3 and E1 60 times each, G1 15 times, and N
   `finally` can no longer turn an early give-up into a hang. That is why the head leaves the
   `finally` unchanged.
 
-### E1 — `test/environment-retry.test.mjs:891`
+### E1 — `test/environment-retry.test.mjs:891`, now #1723's
 
 - **Merge base under the load:** not reproduced, in five file runs and 75 repeats.
 - **Its own waits and bounds:** none. Its declaration has no `timeout` option, and its body calls
@@ -118,7 +120,7 @@ many times over in one file run: L1, L3 and E1 60 times each, G1 15 times, and N
   `:74`). A census read cut by one of them at the maker's end leaves a sign. The sign stops the run
   before any judge is dispatched, which would leave `world.handed` empty. This is a judgment from
   the code, not a reproduction. If it is right, E1 races a product deadline, which no test bound
-  sets. "Escalated" below carries it.
+  sets. "Placed by the card's revision" below says where it went.
 - **Head:** no change.
 
 ### G1 — `test/sign-refusal.test.mjs:1105`
@@ -194,58 +196,66 @@ many times over in one file run: L1, L3 and E1 60 times each, G1 15 times, and N
 
 ## The head under the load
 
-Both runs use the same load and script as the merge-base runs.
+These runs use the same load and script as the merge-base runs. The revised card names exactly
+which tests each run may leave out. The commands are quoted as the patterns reached `node --test`;
+the scripts that ran them escape the backtick in `:2785`'s title for the shell.
 
-- **The ordinary files** ran at `ab6d1268`. The only later code commit, `44f2e42d`, changes
-  `test/read-deadline.test.mjs` alone, so this run stands for the head.
-  - Command: `npm test -- test/loop.test.mjs test/environment-retry.test.mjs test/sign-refusal.test.mjs`
-  - Spinners: 24, started at 20:17:34.
-  - Load: 55.71 at the start and 119.88 at the end.
-  - Run: 20:18:39 to 20:26:25, **exit 0**.
+- **The ordinary files**, at `67c31ba6`. This is the revised deterministic load item.
+  - Command:
+
+    ```
+    npm test -- "--test-skip-pattern=^(the target guard reports a held second-world board read before its shared bound|after `loop`'s single pull returns, the state directory holds nothing but the event stream|a no-clock continuing maker runs once per governing comment while failure set-aside precedes a new identity|J16: the default clock fires a report while a claim holds run open|L2 is handed a judge's scratch directory not made apart from one refused under R-WORK-26 and one whose dispatch never started for another cause, and withholds only the first)$" test/loop.test.mjs test/environment-retry.test.mjs test/sign-refusal.test.mjs
+    ```
+
+  - The pattern leaves out L2, `test/loop.test.mjs:2785`, `:1736`, J16 at `:5223` and E1.
+  - Spinners: 24, started at 21:52:02.
+  - Load: 44.90 at the start and 104.96 at the end.
+  - Run: 21:53:07 to 22:00:20, **exit 0**.
   - Spinners alive afterwards: 0.
-  - Result: 701 tests, 701 pass, 0 fail, 0 cancelled. All five ordinary rows passed.
-- **The host files** ran at `44f2e42d`.
-  - Command: `npm run test:host -- "--test-skip-pattern=^(A0 exit answered control: the after-state
-    sighting is confirmed live before the kill|given a census of a dispatch's directory whose
-    listing after its kill takes the rest of its read bound)" test/never-stop.test.mjs
-    test/read-deadline.test.mjs`
-  - Spinners: 24, started at 20:54:10.
-  - Load: 34.32 at the start and 63.61 at the end.
-  - Run: 20:55:15 to 21:08:35, **exit 1**.
+  - Result: 693 tests, 693 pass, 0 fail, 0 cancelled, 0 skipped.
+  - What it left out: I compared the test names this run reported with those of the unskipped
+    head run at `ab6d1268` (701 tests). The 8 missing names are the five named tests and the
+    three subtests of `:1736` (`unchanged`, `new comment`, `failed continuation`). No other name
+    is missing.
+- **The host files**, at `67c31ba6`. This is the revised item 9.
+  - Command:
+
+    ```
+    npm run test:host -- "--test-skip-pattern=^(B0 exit F6z: an occupancy check that fails with another error|A0 exit answered control: the after-state sighting is confirmed live before the kill|given a census of a dispatch's directory whose listing after its kill takes the rest of its read bound.*|an exit-cleanup read whose child exits 0 with its output open is reported by runNow as timed out)$" test/never-stop.test.mjs test/read-deadline.test.mjs
+    ```
+
+  - The pattern leaves out N1, N2, N3 and `test/never-stop.test.mjs:4641`.
+  - Spinners: 24, started at 22:03:08.
+  - Load: 51.91 at the start and 180.99 at the end.
+  - Run: 22:04:13 to 22:17:25, **exit 0**.
   - Spinners alive afterwards: 0.
-  - Result: 673 tests, 672 pass, 1 fail, 0 skipped. 673 is the base's 675 less N2 and N3, so the
-    pattern left out those two and nothing else.
-  - N1 and D1 passed. The one failure is `test/never-stop.test.mjs:4641`, below.
-- **`npm test`** ran in the pre-commit hook of `44f2e42d`: 6727 tests, 6725 pass, 0 fail,
+  - Result: 671 tests, 671 pass, 0 fail, 0 cancelled, 0 skipped.
+  - What it left out: I compared names with the head host run at `44f2e42d`, which left out only N2
+    and N3 (673 tests). The two missing names are N1 and `:4641`. D1 passed.
+- **`npm test`** ran in the pre-commit hook of `67c31ba6`: 6727 tests, 6725 pass, 0 fail,
   0 cancelled, 2 todo.
 
-## Escalated
+### Earlier head runs
 
-These cannot be met inside the card's scope, so they go back to its author as `ambiguous`.
+These ran before the card's revision, and the revised items supersede them:
 
-- **Item 9, the host-file run under load.** Every loaded host run fails on a test that is not a
-  row: `test/never-stop.test.mjs:4641`, "an exit-cleanup read whose child exits 0 with its output
-  open is reported by runNow as timed out".
-  - It failed in all five base runs and at the head, on
-    `the command still runs after its exit-cleanup read timed out` (actual `'Rs'`).
-  - It reads the killed group's state once, straight after the caller exits.
-  - The item leaves out only N2 and N3, and item 11 bars changing that test. So the item cannot
-    exit 0 under the load.
-- **L2 and item 5.** L2's own bounds now take the backstop, but the row still races its child
-  test's 10 000 ms bound, which its assertions state. No item lets this card change that bound or
-  that assertion.
-- **E1, by judgment.** E1 most likely raced a product deadline. It is reported here rather than
-  worked around.
+- At `ab6d1268`, the ordinary files with nothing left out exited 0, with 701 of 701 passing. That run
+  began at 20:17:34, with load 55.71 at the start and 119.88 at the end.
+- At `44f2e42d`, the host files with only N2 and N3 left out exited 1. That run began at 20:54:10,
+  with load 34.32 at the start and 63.61 at the end. It ran 673 tests, of which 672 passed. The one
+  failure was `test/never-stop.test.mjs:4641`. It failed the same way in all five base host runs:
+  `the command still runs after its exit-cleanup read timed out`, with actual `'Rs'`.
 
-## Found outside the rows
+## Placed by the card's revision
 
-Each needs its own card.
+The first version of this entry escalated three points as `ambiguous`. The author revised the card on
+[1721#issuecomment-7665307424](https://github.com/williacj/rigger/issues/1721#issuecomment-7665307424):
 
-- `test/never-stop.test.mjs:4641`, above.
-- `test/loop.test.mjs:1736`, "a no-clock continuing maker runs once per governing comment while
-  failure set-aside precedes a new identity". It timed out at its 10 000 ms `SETTLES_WITHIN` in
-  base-ord-1, and its subtest at `:1738` was cancelled.
-- `test/loop.test.mjs:5223`, "J16: the default clock fires a report while a claim holds run
-  open". It gave up on `WAIT_WITHIN`'s 5 000 ms in base-ord-1.
-- `test/census-sightings.mjs:106` and `:115`, `prepareSighting`'s 6 000 ms and 500 ms bounds,
-  which N1's prepared cells run under.
+- **E1** moved to #1723 under PV-K32, as most likely an L0 deadline race. `:4641` moved with it.
+- **L2's residual race** with its child's 10 000 ms bound moved to #1726. So did **N1's** with
+  `prepareSighting`, together with `test/loop.test.mjs:1736` and J16. #1721 claims for L2 and N1
+  only their own waits and bounds, which the head gives the backstop.
+- **The two loaded-run items** now name exactly which tests each run may leave out. Both runs above
+  exit 0 with those tests left out.
+
+No code changed for the revision.
