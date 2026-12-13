@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runCommand } from '../src/substrate/process.mjs';
+import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 
@@ -74,9 +75,7 @@ test('T11: the tracker reads every injected second and serializes a read that ou
       if (args.includes('-g') && Number(args[args.indexOf('-g') + 1]) === world.group) finalOnly.parent = 1;
       return undefined;
     });
-    const cleanup = process.listeners('exit').find(({ name }) => name === 'cleanup');
-    assert.equal(typeof cleanup, 'function');
-    cleanup();
+    exitCleanup();
     finishSecond();
     world.finish();
     await Promise.all([firstRunning, secondRunning]);

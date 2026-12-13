@@ -52,6 +52,7 @@ async function judgedAfterMaker(t, { reach }) {
 const handed = (world) => Object.assign({}, ...world.decisions.map(({ options }) => options.directories).filter(Boolean));
 
 // E1's decision: a maker's dispatch that reaches READ_TIMEOUT leaves a sign before any judge starts.
+// proves R-STATE-30, R-STATE-32
 test('where a maker\'s dispatch reaches L0\'s read timeout in its census of the dispatch\'s directory, L2 is handed no judge\'s report and no judge starts', { timeout: 20_000 }, async (t) => {
   // The premise, in a world of its own: without the deadline, L2 is handed E1's kind of report.
   await t.test('control: the maker\'s reads answer', async (t) => {
