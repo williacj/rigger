@@ -228,3 +228,30 @@ literally, that refuses the real workflow, which also mentions `${RIGGER_COMMIT}
 - **`npm test` commit hooks** at `93b68a16` and `b1830d73`: 6727 tests, 6725 passed, 0 failed.
 - **`npm run test:host -- test/coordinator-launchers.test.mjs`** at `b1830d73`: 40 tests, 40
   passed. The outside-edits change after it was run by name: 1 of 1 passed.
+
+## Round 3 (the architect's verdict; one restricted final fix under PV-K57 on #1542)
+
+- **Uppercase hex.** Git resolves a commit id in either case, so the read now takes
+  `[0-9a-fA-F]{40}` and lowercases the pin before `git archive`. The matrix gains six uppercase
+  rows: bare, single- and double-quoted, each with LF and CRLF. All 18 rows must exit 0 with the
+  derived digest. Red at `6f61e328`'s launcher: every uppercase row exited 1 with "line 5 does not
+  assign it a 40-hex commit, bare or quoted".
+- **An attached `#`.** In YAML, a `#` with no space before it belongs to the scalar, so a comment
+  must now be set off by whitespace. The refusal test gains the architect's
+  `gateWorkflow(pin + '#suffix')` row. Red at `6f61e328`: that case exited 0.
+- **A quoted duplicate key.** A line keyed `"RIGGER_COMMIT":` or `'RIGGER_COMMIT':` now counts as
+  an assignment. The refusal test gains the architect's row, a job-level
+  `"RIGGER_COMMIT": "111…1"` after the real pin, which must say "2 lines assign it".
+- **Receipts** at `4f37f21c`, each anchor found once, unmutated exit 0, mutant exit 1, restoration
+  exit 0, all killed:
+
+  | Mutation | The failing assertion |
+  |---|---|
+  | s1: back to lowercase hex only | the uppercase matrix rows exited 1 |
+  | s2: the comment no longer needs a space | the "a commit with # attached" case exited 0 |
+  | s3: bare keys only | the "a quoted key assigning it again" case exited 0 |
+
+- **Real workflow:** the read still gives `1f3175411699244b137582e266606992c2eed599` from it, in LF
+  and in CRLF.
+- **Runs at `4f37f21c`:** the `npm test` commit hook passed 6727 tests, 6725 passed, 0 failed.
+  `npm run test:host -- test/coordinator-launchers.test.mjs` passed 40 of 40.
