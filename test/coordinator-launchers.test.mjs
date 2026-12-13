@@ -161,7 +161,8 @@ test('codex-judge.sh hands codex, as the acceptance label, the acceptance digest
 // origin/main. Its claim depends on no decision Rigger makes: the launchers are the coordinator's
 // tooling, not Rigger's code.
 test('codex-judge.sh takes the acceptance label from the commit the gate pins, where main\'s head computes another', () => {
-  const headMarker = `export const acceptanceDigest = () => '${'0'.repeat(64)}';\n`;
+  // Main's head digests every body but the empty one to zeros, so a label taken there is zeros.
+  const headMarker = `export const acceptanceDigest = (body) => (body === '' ? '' : '${'0'.repeat(64)}');\n`;
   const { result, label } = judged('coord-judge-pinned-', CARD, { headMarker });
 
   assert.equal(result.status, 0, result.stderr);
