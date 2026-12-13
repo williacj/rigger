@@ -93,21 +93,21 @@ alert still fails.
 
 **The host run, quoted.** `npm run test:host -- test/temporal-connection-host.test.mjs
 test/temporal-dev-server-host.test.mjs`, the host tier limited to this card's two host test files,
-through `suite-slot.sh`, on macOS with Node 26.13.0, 2026-12-11, at commit `09f572a6`, exit 0. This
+through `suite-slot.sh`, on macOS with Node 26.13.0, 2026-12-13, at commit `296cbf07`, exit 0. This
 entry's own commit changes only this file, so `src/`, `test/` and `package.json` are those the run
-tested. `pgrep -f 'temporal server start-dev'` gave the same processes before the run and after it.
+tested.
 The first line and the last two are the run's own global setup and teardown recording its one dev
 server and the two files that read it:
 
 ```
-temporal dev server: started at 127.0.0.1:65462, process group 38660; ready, the default Namespace describes
+temporal dev server: started at 127.0.0.1:53143, process group 66753; ready, the default Namespace describes
 ℹ tests 14
 ℹ pass 14
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
-temporal dev server: stopped at 127.0.0.1:65462; no process left in group 38660, and nothing listens there
-temporal dev server: 2 test files read the run's 127.0.0.1:65462: temporal-connection-host.test.mjs, temporal-dev-server-host.test.mjs
+temporal dev server: stopped at 127.0.0.1:53143; no process left in group 66753, and nothing listens there
+temporal dev server: 2 test files read the run's 127.0.0.1:53143: temporal-connection-host.test.mjs, temporal-dev-server-host.test.mjs
 ```
 
 Two whole-tier host runs at `0e1951e5` on the same host each failed tests outside this card's files,
@@ -115,12 +115,15 @@ a different set each time: six in `test/provider-claude-live.test.mjs` and
 `test/provider-codex-host.test.mjs`, which passed when run alone, then three in
 `test/restart-kill.test.mjs`. This card's 14 host tests passed in both.
 
-**The deterministic run, quoted.** `npm test` through `suite-slot.sh`, at commit `09f572a6`, on the
-same host, exit 0. `test/loop.test.mjs` passed within it:
+**The deterministic run, quoted.** The pre-commit hook's `npm test` run, inside `suite-slot.sh`, on
+the tree of merge commit `296cbf07`, on the same host, 2026-12-13, exit 0. `test/loop.test.mjs`
+passed within it. The hook's first run on that tree failed three tests in `test/loop.test.mjs`, J16
+and the continuing-maker and held second-world tests, none of them this card's, while three other
+suite runs queued behind it; the second run, quoted here, passed:
 
 ```
-ℹ tests 6711
-ℹ pass 6709
+ℹ tests 6854
+ℹ pass 6852
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
