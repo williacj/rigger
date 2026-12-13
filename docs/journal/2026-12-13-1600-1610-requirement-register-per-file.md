@@ -1,4 +1,4 @@
-<!-- ABOUTME: Records how card 1610 split the requirement register into one file per lead requirement, the evidence for each acceptance item, and the one item it escalates. -->
+<!-- ABOUTME: Records how card 1610 split the requirement register into one file per lead requirement, and the evidence for each acceptance item at the work's code head. -->
 # The requirement register, one file per lead requirement
 
 #1610 moved every lead row of `docs/spec/requirements.md` into its own file under
@@ -7,10 +7,11 @@ on `e3d6744d`. `main` moved to `d7cce1d3` with requirement edits before the firs
 split was rerun from the same scripts against `d7cce1d3`. Every figure here is at that merge base
 and at the work's first commit, `b154675b`, unless it says otherwise.
 
-The commits after it change no script. The second, which added this entry, changes one import
-line in `test/build-test-matrix.test.mjs` back to its base text, adding the import beside it, and
-two links in `docs/guide.md` (below, under "Links in the guide and the reference"). The third
-applies the owner's PV-U53 ruling to `AGENTS.md` (item 13).
+The second commit, which added this entry, changes one import line in
+`test/build-test-matrix.test.mjs` back to its base text, adding the import beside it, and two links
+in `docs/guide.md`. The third applies the owner's PV-U53 ruling to `AGENTS.md` (item 13). The
+fourth, `84f188ba`, answers the judges' first round: it is the code head, and "Rerun at the code
+head" below repeats every item's evidence there.
 
 The helpers named below are throwaway scripts outside the repository, except the card's own
 "Verification script", which is `verify.mjs`. Each output is quoted as it printed.
@@ -28,6 +29,22 @@ The helpers named below are throwaway scripts outside the repository, except the
   `$PWD` check), so only the suite's run is evidence.
 - **Acceptance evidence.** One script on a scratch clone of `b154675b`, through the mini's slot. It
   prints each command, then its output and `exit=`. Its sections are quoted below.
+
+## Rerun at the code head
+
+The same evidence script ran on a scratch clone of `84f188ba`, through the mini's slot. Every
+output matched the `b154675b` outputs quoted under each item below, with three differences:
+
+- The pinned-text check reports `AGENTS.md` as differing at one sentence. The head reads
+  "Otherwise act autonomously and finish, obvious follow-ups included.", where the pinned text
+  leaves "…including the obvious follow-ups." That is the PV-U53 change (item 13). The other 17
+  files print `identical, line breaks aside`.
+- `git merge-tree --write-tree --name-only one two` printed tree
+  `97ce93abf4a802b361e16b36bf5b1c7104587b37`, exit 0, with no conflicted path.
+- `npm run budget:instructions` exits 0, as item 13 records after PV-U53.
+
+The commit hook ran `npm test` for `84f188ba` through the mini's slot, on macOS arm64 27.2.1 with
+Node v26.13.0: `tests 6820`, `pass 6818`, `fail 0`, `cancelled 0`, `todo 2`, exit 0.
 
 ## Item 1: the verification script
 
@@ -116,8 +133,13 @@ so it is now the id's link, `[`R-ESCALATE-19`](spec/requirements/R-ESCALATE-19.m
 Two guide links cited withdrawn ids, `R-LOOP-8` and `R-WORK-19`. Retargeted to the retired
 register, they made `npm run preflight -- 1610` fail its retired-id check on the two lines this
 card rewrites. They now cite the ids the retired register names as their replacements,
-`R-LOOP-31` and `R-WORK-55`, each linking its own file. The guide's sentences state what both
-replacements still require.
+`R-LOOP-31` and `R-WORK-55`, each linking its own file. Each replacement makes an exception the
+guide's sentence did not state, so the sentence now states it and links the row making it:
+
+- a change spends one round, except a round ruled after you answer an escalation and before a
+  maker exits, which spends none (`R-LOOP-30`);
+- a fresh start is refused where the forge holds the line of work, except where you answered the
+  card's escalation and the states there still start it from the beginning (`R-WORK-57`).
 
 ## Item 6: the self-hosting check
 
@@ -232,6 +254,39 @@ $ node scripts/absorption-check.mjs '755c809^:ARCHITECTURE.md' docs/spec/require
 8 source clauses, 486 destination rows
 ```
 
+### Scope warnings across the layouts
+
+At the base the check compared a clause with its two closest rows, so a tie at second place was
+broken by read order. Read in the split's file order, the telemetry clause's tie put `R-CONFIG-8`
+second where the register's order put `R-SAFE-3`, and its `record, beyond` warning disappeared.
+The check now compares a clause with its two closest rows and every row tied with the second. Its
+diagnostic is under item 15, as `A1`.
+
+On the scratch clone of `84f188ba`, the base script read the base register file, and the head
+script read the same file and then the split directory:
+
+```text
+-- base script, base register file
+  WIDER?  added scope words: outside, carry, any, refuse
+  WIDER?  added scope words: two, inside
+  WIDER?  added scope words: one
+  WIDER?  added scope words: each, record, beyond, outside
+  WIDER?  added scope words: record, beyond
+-- head script, base register file
+  WIDER?  added scope words: outside, carry, any, refuse, all, one, none, except, give, record, each
+  WIDER?  added scope words: two, inside
+  WIDER?  added scope words: each, either, hold, every, anything, any, outside, record
+  WIDER?  added scope words: one
+  WIDER?  added scope words: each, record, beyond, outside
+  WIDER?  added scope words: record, beyond
+-- head script, split directory: the same six lines
+WIDER lines identical across layouts
+```
+
+Every warning the base printed is still printed. Two clauses gain warnings: each has rows tied at
+second place, which the check now reads together. The match lists printed under `became` may
+still order tied rows differently between the layouts; the card lets the written order change.
+
 ## Item 12: two branches adding requirements merge cleanly
 
 Branch `one` adds `R-WORK-99.md`. Branch `two` adds `R-WORK-98.md` and changes the row in
@@ -309,29 +364,39 @@ aside.
   the register's form;
 - `test/build-test-matrix.test.mjs`'s order case, which now reads the ids off the register's files
   in the groups table's order, still off their text rather than through the generator's reader;
-- the expected matrix bytes in `test/in-process-fixtures-host.test.mjs`, and the digest of the
-  expected matrix document in `test/build-test-matrix.test.mjs`.
+- the expected matrix bytes in `test/in-process-fixtures-host.test.mjs`;
+- the `baseNoHostSHA256` value in `test/build-test-matrix.test.mjs`, which the card's revision of
+  item 14 grants. It is the SHA-256 of the bytes the head's generator writes for that test's
+  fixture, `fff76b4d…`. Writing their register sentence back as `docs/spec/requirements.md` gives
+  `a851897b…`, the base's recorded digest.
 
-The digest is the one line outside the item's list, so its derivation is recorded beside it. The
-head's document hashes to `fff76b4d…`. Writing its register sentence back as
-`docs/spec/requirements.md` gives `a851897b…`, the base's recorded digest. No test was deleted.
+No existing test was deleted.
 
 ## Item 15: the tests this card adds
 
-Each claims no requirement: they are harness diagnostics of the document checks. Each receipt is
-`npm run mutation:receipt` at `b154675b`, through the mini's slot. In each, the anchor was found
-once, the read-back and diff show the replacement, and the unmutated run passed the one test. The
-mutant run failed that test on the assertion shown, and the restored run passed it with the file
-hash back at its preimage. Every receipt's status is `killed`.
+Each test the pull request adds claims no requirement. Each is a harness diagnostic of the
+duplicate-id check, the card check, or the absorption check's tie, which the card's revision of
+item 15 names. The diagnostics assert the refusal and the path the check reports, not its wording.
+
+The first round's matrix diagnostic is removed. Each defect it recorded is caught by an existing
+test in `test/build-test-matrix.test.mjs` that reads this repository's register (X1 to X3 below),
+so under the TDD skill's redundancy class it proved nothing of its own.
+
+Each receipt is `npm run mutation:receipt` at `84f188ba`, through the mini's slot. In each, the
+anchor was found once, and the read-back and diff show the replacement. The unmutated run passed
+the one test named, the mutant run failed it on the assertion shown, and the restored run passed
+it, with the file's hash back at its preimage. Every receipt's status is `killed`.
 
 | Mutation | What it removes | The test that failed, and its assertion |
 |---|---|---|
 | M1 | the requirement files' rows from the duplicate count | `a requirement id two requirement files hold fails, naming both files`: `failing` false |
-| M2 | the first-row check, `if (ids[0] !== id)` to `if (false)` | `a requirement file whose first row names another id fails, naming the file`: `failing` false |
-| M3 | the no-table finding | `a requirement file holding no row table fails, naming the file`: no `/holds no row table/` |
-| M4 | the file-name finding | `a file in docs/spec/requirements/ not named for a requirement id fails, naming the file`: no `/is not named R-GROUP-#\.md/` |
+| M2 | the first-row branch, `if (ids[0] !== id) {` to `if (false) {` | `a requirement file whose first row names another id fails, naming the file`: `failing` false |
+| M3 | the same branch, which also refuses a file with no row table | `a requirement file holding no row table fails, naming the file`: `failing` false |
+| M4 | the file-name finding; the fixture `notes.md` opens with a row `notes`, so only the name's form is wrong | `a file in docs/spec/requirements/ not named for a requirement id fails, naming the file`: `failing` false |
 | M5 | the preamble-row finding, `if (held.length > 0)` to `if (false)` | `a requirement row in docs/spec/requirements.md fails, naming that file`: `failing` false |
-| M6 | the matrix's sort | `the live ids are the rows of the files under docs/spec/requirements/, in the groups table's order and then by number`: order deep-equal |
-| M7 | the matrix's register directory, to `docs/spec/no-requirements` | the same test: the run exits non-zero, refusing `R-ONE-3` as in no register |
 | M8 | each requirement file's rows but its first, in the card check | `the allocated ids are the rows of every file under docs/spec/requirements/, continuation rows included`: `R-CARD-2` reported new |
 | M9 | the card check's listing of the directory, to `[]` | the same test: `R-CARD-1` and `R-GATE-36` reported new |
+| A1 | the tie, `ranked.filter((r, at) => at < 2 \|\| r.s === ranked[1].s)` to `ranked.slice(0, 2)` | `a scope word a row tied for the closest matches adds is reported whatever order the rows are read in`: `addedScope` `[]` where `['beyond']` was expected |
+| X1 | the matrix's sort, `.sort(compare);` to `;` | existing `this repository holds a matrix that is current, and nothing else under docs/derived`: the committed matrix is not what the tests say |
+| X2 | each requirement file's rows but its first, in the matrix generator | existing `every run prints how many requirements no test claims`: no `/1 of 2 requirements have no test/` |
+| X3 | every row whose `requirement` cell opens with `—`, inserted after the separator check in `register` | existing `this repository holds a matrix that is current, and nothing else under docs/derived`: `test/answered-escalation.test.mjs` declares `R-WORK-63`, which is in neither register |
