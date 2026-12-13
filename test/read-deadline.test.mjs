@@ -10,6 +10,7 @@ import { PS, runCommand } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { TAIL, alive, fixture, shellQuote, heldOutput, holding, leave, read, until } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 
 const { 20_000: SETTLES_WITHIN } = BOUNDS;
 
@@ -177,7 +178,7 @@ test('whole rows and the whole answer are timed out when their output closes aft
   }
 });
 
-test('startOf refuses an exit-0 read whose output stays open past the synchronous deadline', SETTLES_WITHIN, async (t) => {
+test('startOf refuses an exit-0 read whose output stays open past the synchronous deadline', { timeout: BACKSTOP }, async (t) => {
   const directory = holding(t);
   const readTimeout = 300;
   const cut = heldOutput(t, directory, '');

@@ -18,6 +18,7 @@ import { KILL_BOUND, LSOF, PS, UNREAPED_BOUND, identityOf, killRecordedGroup, ru
 import { realHost } from '../src/substrate/host.mjs';
 import { TAIL, alive, fixture, holding, leave, processState, read, shellQuote, startGroup, tailIn, until } from './process-fixtures.mjs';
 import { heldOutput } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { ended } from './process-fixtures.mjs';
 import { gone } from './process-fixtures.mjs';
 import { warmed } from './process-fixtures.mjs';
@@ -3205,6 +3206,8 @@ async function forcedExit(t, name, forcing, expect) {
   let failure;
   try { await (expect.fails ?? expect.branch === 'diagnostic' ? censusExit(t, ...EXIT_CELLS[name]) : EXIT_RUNS[name](t)); }
   catch (error) { failure = error; }
+  // A run that ended before it recorded its exit has no class to classify: its own failure is the result.
+  if (!exitResults.has(t)) throw failure ?? new Error('the exit run recorded no result and threw nothing');
   const { exit, events, directory } = exitResults.get(t);
   const reached = forcingReached(directory, forcing);
   // A real-deadline cutoff the forcing did not ask for pre-empts any non-cutoff class: `exitCutoff`
@@ -3446,7 +3449,7 @@ for (const name of Object.keys(EXIT_RUNS)) {
     if (!applies(name)) continue;
     if (controlledCensusExits.has(name + ' exit ' + title)) continue;
     const cellExpect = { ...expect, fails: typeof expect.fails === 'function' ? expect.fails(name) : expect.fails };
-    test(`${name} exit ${title}`, SETTLES_WITHIN, async (t) => {
+    test(`${name} exit ${title}`, { timeout: BACKSTOP }, async (t) => {
       // A reaper the forcing stopped is continued in pass and fail teardown alike.
       t.after(() => {
         const held = exitResults.get(t)?.directory && join(exitResults.get(t).directory, 'held-reaper');

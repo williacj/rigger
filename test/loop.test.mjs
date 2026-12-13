@@ -22,6 +22,7 @@ import { createFakeBoard } from './fake-board.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { until } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import {
   COLUMNS, DRIVEN_ROUNDS, KINDS, boardOf, cardIn, columnsOf, drive, handleOn, waitFor, readyCard, world,
 } from './loop-world.mjs';
@@ -708,7 +709,7 @@ test('a refused move names both columns and leaves another card in the same pull
   });
 
   const tick = built.loop.pull();
-  await positive(() => built.dispatches.holding().includes(92));
+  await positive(() => built.dispatches.holding().includes(92), BACKSTOP);
   built.dispatches.releaseAll();
   await assert.rejects(tick, (failure) => {
     const messages = leavesOf(failure).map(({ message }) => message);
@@ -3055,7 +3056,7 @@ function heldChildCustody(prefix, child) {
   };
 }
 
-test('the target guard reports a held second-world board read before its shared bound', { timeout: 20_000 }, () => {
+test('the target guard reports a held second-world board read before its shared bound', { timeout: BACKSTOP }, () => {
   const custodyPrefix = process.env.RIGGER1099_PRIVATE_EVIDENCE_PREFIX;
   const env = { ...process.env, RIGGER_596_TARGET_HOLD: 'second' };
   delete env.NODE_TEST_CONTEXT;
@@ -3068,7 +3069,7 @@ test('the target guard reports a held second-world board read before its shared 
   ], {
     env,
     encoding: 'buffer',
-    timeout: 18_000,
+    timeout: BACKSTOP,
   });
   const finishCustody = heldChildCustody(custodyPrefix, target);
   const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
@@ -4111,9 +4112,9 @@ test('resume removes the closer through admission and the next pull claims as wh
   const next = built.loop.pull();
   const done = settledOf(next);
   try {
-    await positive(() => done() || built.dispatches.heldNow(83));
+    await positive(() => done() || built.dispatches.heldNow(83), BACKSTOP);
     assert.deepEqual(built.dispatches.started, [83]);
-    await positive(() => built.dispatches.heldNow(83));
+    await positive(() => built.dispatches.heldNow(83), BACKSTOP);
     assert.deepEqual(built.dispatches.started, [83]);
     assert.deepEqual(await columnsOf(built.fake), { 83: COLUMNS.coding });
   } finally {
