@@ -250,7 +250,7 @@ test('codex-judge.sh exits nonzero naming what it could not read, and starts no 
   const cases = [
     { name: 'no workflow', gate: null, says: 'cannot read .github/workflows/rigger-gate.yml' },
     { name: 'no RIGGER_COMMIT', gate: { workflow: () => 'name: rigger/gate\n' }, says: 'RIGGER_COMMIT' },
-    { name: 'pinned commit absent', gate: { workflow: () => gateWorkflow(absent) }, says: absent },
+    { name: 'pinned commit absent', gate: { workflow: () => gateWorkflow(absent) }, says: `pinned commit ${absent}` },
   ];
   for (const { name, gate, says } of cases) {
     const { result, calls } = judged('coord-judge-nopin-', CARD, gate);
