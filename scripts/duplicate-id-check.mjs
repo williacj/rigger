@@ -99,8 +99,9 @@ function misfiledRequirements(files) {
   return files.flatMap(({ name, path, ids }) => {
     if (!/^R-[A-Z]+-\d+\.md$/.test(name)) return [{ path, problem: 'is not named R-GROUP-#.md' }];
     const id = name.slice(0, -'.md'.length);
-    if (ids.length === 0) return [{ path, problem: 'holds no row table' }];
-    if (ids[0] !== id) return [{ path, problem: `opens with ${ids[0]}, not the id ${name} is named for` }];
+    if (ids[0] !== id) {
+      return [{ path, problem: ids.length === 0 ? 'holds no row table' : `opens with ${ids[0]}, not the id ${name} is named for` }];
+    }
     return [];
   });
 }

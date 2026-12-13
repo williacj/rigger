@@ -198,9 +198,11 @@ export function report(sources, destRows, { min = 0.2, show = 4 } = {}) {
     // Asymmetric on purpose. A word is only LOST if no row that absorbed the clause
     // carries it, so dropped is judged against every match. A word is only WIDER if
     // the row closest to the clause added it; judged against all matches, the union
-    // is the whole vocabulary and says nothing.
+    // is the whole vocabulary and says nothing. The closest rows are the first two and every row
+    // tied with the second, so which of the tied rows is read first cannot hide a widening.
     const isMech = (w) => MECHANISM.has(w) || MECHANISM.has(stem(w));
-    const wide = compare(source, ranked.slice(0, 2).map((r) => r.text));
+    const closest = ranked.filter((r, at) => at < 2 || r.s === ranked[1].s);
+    const wide = compare(source, closest.map((r) => r.text));
     const lost = compare(source, ranked.map((r) => r.text));
     return {
       source,

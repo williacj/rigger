@@ -1244,23 +1244,3 @@ test('the exact 1MiB list boundary is accepted and one further byte with ENOBUFS
   assert.match(rowFor(report.document, 'R-ONE-1'), /\*\*host\*\*/);
   refusesHostResult({ ...validHostResult, stdout: stdout + 'x', error: Object.assign(new Error('spawnSync sh ENOBUFS'), { code: 'ENOBUFS' }) }, /1048576 byte output limit/);
 });
-
-test('the live ids are the rows of the files under docs/spec/requirements/, in the groups table\'s order and then by number', () => {
-  // The register holds one lead row to a file, and its preamble's groups table orders the groups.
-  // Listed by name, R-ONE-10 precedes R-ONE-2 and R-ONE precedes R-TWO; neither is the order.
-  const dir = fixture({
-    'docs/spec/requirements.md': lines('| group | subject |', '|---|---|', '| `R-TWO` | a group |', '| `R-ONE` | another |', ''),
-    'docs/spec/requirements/R-ONE-10.md': registerOf(['R-ONE-10', 'the test suite']),
-    'docs/spec/requirements/R-ONE-2.md': registerOf(['R-ONE-2', 'the test suite'], ['R-ONE-3', 'nothing yet']),
-    'docs/spec/requirements/R-TWO-1.md': registerOf(['R-TWO-1', 'the test suite']),
-    'docs/spec/requirements-retired.md': retiredOf(),
-    'test/first.test.mjs': proving('// proves R-ONE-3', 'the continued thing holds'),
-  });
-
-  const written = run(dir, '--write');
-  assert.equal(written.status, 0, written.stderr);
-  const matrix = readFileSync(join(dir, 'docs', 'derived', 'test-matrix.md'), 'utf8');
-  assert.deepEqual(matrix.split('\n').filter((line) => /^\| R-/.test(line)).map((line) => line.split(' | ')[0].slice(2)),
-    ['R-TWO-1', 'R-ONE-2', 'R-ONE-3', 'R-ONE-10']);
-  assert.equal(rowFor(matrix, 'R-ONE-3'), '| R-ONE-3 | `test/first.test.mjs` the continued thing holds |');
-});

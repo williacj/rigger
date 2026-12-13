@@ -13,6 +13,7 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'absorption-check.mjs');
 const { bullets, MIN_CLAUSES } = await import(pathToFileURL(script).href);
+const { report } = await import(pathToFileURL(script).href);
 
 /**
  * Run the script as a caller runs it, for the exit code and the two streams.
@@ -325,4 +326,19 @@ test('the file states its accepted invocations in the comment block, above its f
 
   assert.ok(preamble.includes('--self-test'), 'the self-test form is not stated in the preamble');
   assert.ok(preamble.includes('<source.md> <destination.md>'), 'the two-document form is not stated in the preamble');
+});
+
+test('a scope word a row tied for the closest matches adds is reported whatever order the rows are read in', () => {
+  // The register's layout decides the order its rows are read in, and moving the rows between
+  // files changes no row. Two rows tie for the second-closest match; only one adds `beyond`.
+  const clause = 'alpha beta gamma delta';
+  const closest = { id: 'R-ONE-1', text: 'alpha beta gamma delta epsilon' };
+  const plain = { id: 'R-ONE-2', text: 'alpha beta zeta' };
+  const wider = { id: 'R-ONE-3', text: 'alpha beta beyond' };
+
+  const [first] = report([clause], [closest, plain, wider]);
+  const [second] = report([clause], [closest, wider, plain]);
+
+  assert.deepEqual(first.addedScope, ['beyond']);
+  assert.deepEqual(second.addedScope, ['beyond']);
 });
