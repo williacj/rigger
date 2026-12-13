@@ -79,9 +79,11 @@ many times over in one file run: L1, L3 and E1 60 times each, G1 15 times, and N
   for its first world alone in base-ord-1. So the child hit its own 10 000 ms bound, and the row
   failed on its child. In main run 49001150565 the same child timeout shows as the provenance
   assertion at `:3007`, because the timed-out world recorded no run.
-- **Head:** the row's own bounds, its `{ timeout: 20_000 }` (`:3058`) and its `spawnSync`
-  `timeout: 18_000` (`:3071`), take `BACKSTOP`. That does not stop the row failing under load: the
-  bound it races is the child test's 10 000 ms, which is not the row's own. The row's assertion
+- **Head:** the `spawnSync` capture's `timeout: 18_000` (`:3071`) takes `BACKSTOP` (head `:3072`).
+  - The test timer `{ timeout: 20_000 }` (`:3058`) is inert under PV-K56: the body is synchronous,
+    so the timer cannot end it. It keeps its base text, and the card claims nothing for it.
+  - None of this stops the row failing under load: the bound it races is the child test's
+    10 000 ms, which is not the row's own. The row's assertion
   `report.elapsedMs >= 8_000 && report.elapsedMs < SETTLES_WITHIN.timeout` (`:3109`) states that
   race. "Placed by the card's revision" below says where it went.
 
@@ -99,10 +101,20 @@ many times over in one file run: L1, L3 and E1 60 times each, G1 15 times, and N
   - In a scratch worktree at the merge base, giving `:4114` a bound of 0 ms makes the test end only
     at its timeout: `'test timed out after 30000ms'` under `--test-timeout=30000`, 1 test, 1
     cancelled.
-- **Head:** `:4114` and `:4116` pass `BACKSTOP` (head `:4115`, `:4117`). A wait can now give up only
-  at the backstop, where the test's own bound ends it too. So the release-before-hold in the
-  `finally` can no longer turn an early give-up into a hang. That is why the head leaves the
-  `finally` unchanged.
+- **Head:**
+  - **The first wait.** `:4114` passes `BACKSTOP` (head `:4115`). It can now give up only at the
+    backstop, where the test's own bound ends it too. So the release-before-hold in the `finally`
+    can no longer turn an early give-up into a hang.
+  - **The second wait.** `:4116` is inert under PV-K56 and keeps its base text (head `:4119`).
+  - **A settled pull.** Round 2's architect found that a pull can settle with card 83 dispatched
+    and never held. `started` records the dispatch, so the assertion at `:4115` passes, and the
+    second wait then waits on a holder that cannot come.
+    - Head `:4116`–`:4117` now ends the test at once in that state, with `the pull settled
+      without holding card 83`. The second wait still requires the maker to be held on the
+      successful path.
+    - Red first, with a probe run in the world with `makerHold: false`: the code before this
+      change was cancelled at 30 070 ms under `--test-timeout=30000`.
+    - Green: the head fails in 948 ms with that message.
 
 ### E1 — `test/environment-retry.test.mjs:891`, now #1723's
 
@@ -153,8 +165,25 @@ many times over in one file run: L1, L3 and E1 60 times each, G1 15 times, and N
   undefined`. With the head's `test/never-stop.test.mjs` and the same mutation, it failed with
   `Error: ENOENT: no such file or directory, open '…/exiting'` from `cleanedUp`. The same
   mutation on the fixed code names the failure the old code masked.
-- **The defect outside a real-clock bound:** the masking, in `forcedExit`, is fixed at the head.
-  - It now rethrows the run's own failure when `censusExit` recorded no result (head `:3209`–`:3210`).
+- **The defect outside a real-clock bound:** the masking is fixed at the head, for every caller
+  of its class.
+  - **Class:** "a test catches a census failure, then reads the result the failed census never
+    published".
+  - **The fix:** `publishedExit` (head `:3196`) returns the published result, or rethrows the run's
+    own failure where there is none. All three callers use it:
+    - `forcedExit` (head `:3219`);
+    - the K1 answered cells (base `:3466`–`:3467`, head `:3475`);
+    - A0's forced F4z (base `:3489`–`:3490`, head `:3498`).
+  - **Search:** round 2's `rg -n -U 'catch[^\n]*\{[^\n]*(failure|thrown) = error[^\n]*\}\n(?:[^\n]*\n){0,3}[^\n]*exitResults\.get\(t\)' test`
+    gives no hit at the head. The other reads of `exitResults.get(t)` (head `:1180`, `:3464`,
+    `:3468`, `:3775`, `:3818`, `:3824`) each run only where a result exists, or read it
+    optionally. None follows a caught census failure.
+  - **Red first:** at the start of `censusExit`, a probe throws for the census cell. Before the
+    fix, B0 K1 answered failed with `TypeError [Error]: Cannot destructure property 'exit' of
+    'exitResults.get(...)' as it is undefined`. A0's forced F4z failed with `TypeError [Error]:
+    Cannot read properties of undefined (reading 'directory')`.
+  - **Green:** at the head, both, and B0 F6z, fail with the probe's own `probe: census failed
+    before an exit result was recorded`.
   - The row's declaration takes `{ timeout: BACKSTOP }` (head `:3453`). The loop registers every
     generated cell from that one line, so the option is conditional, `name === 'B0' &&
     title.startsWith('F6z:')`, and every other cell keeps `SETTLES_WITHIN`.
@@ -176,8 +205,9 @@ many times over in one file run: L1, L3 and E1 60 times each, G1 15 times, and N
   reproduced it.
 - **Head:**
   - the declaration takes `{ timeout: BACKSTOP }` (head `:181`);
-  - the child's command run bound, which the body sets as `timeout: 15_000` (`:198`), takes
-    `${BACKSTOP}`;
+  - the child's command run bound, `timeout: 15_000` (`:198`), is inert under PV-K56. L0's
+    start-time refusal comes before that timer is armed. So it keeps its base text, and the card
+    claims nothing for it;
   - the 300 ms `readTimeout` is the read deadline D1 asserts, and is unchanged;
   - the child's exit is observed from its spawn (head `:204`) and awaited after readiness (head
     `:208`). Round 1's reviewer found that the base subscribed only after `cut.started()`.
@@ -211,57 +241,73 @@ many times over in one file run: L1, L3 and E1 60 times each, G1 15 times, and N
 ## The head
 
 - **Changes:**
-  - each row file imports `BACKSTOP` from `test/process-fixtures.mjs` on a line of its own;
-  - the rows' waits and bounds named above take it;
-  - `forcedExit` gains the two lines that rethrow;
+  - each changed row file imports `BACKSTOP` from `test/process-fixtures.mjs` on a line of its
+    own;
+  - `BACKSTOP` goes to L1's wait, L2's capture, L3's first wait, and the declarations of G1, N1
+    and D1;
+  - `publishedExit` unmasks every census-failure caller;
+  - L3 ends on a pull that settled without holding card 83;
   - D1 observes its child's exit from the spawn.
+- **Inert bounds:** the three that PV-K56 names keep their merge-base text, and `git diff
+  624dfa5a HEAD -- test/` touches none of their lines:
+  - L2's test timer at `test/loop.test.mjs:3058` (head `:3059`);
+  - L3's second wait at `:4116` (head `:4119`);
+  - D1's child command timer at `test/read-deadline.test.mjs:198` (head `:199`).
 - **Assert lines:** `git diff 624dfa5a HEAD -- test/ | grep -cE '^[-+].*assert'` gives `0`.
-- **Tests:** no test is added or removed, so no test needs a `// proves` note here.
-- **Item 10, the proof that each change mattered.** No row failed under the load at the merge
-  base on a bound of its own: L2's one failure was on its child's bound, which #1726 owns. So
-  every row is proved by argument, as the revised item allows. "Probes" below gives the method of
-  each run.
+- **Tests:** none is added or removed, so no test needs a `// proves` note here.
+- **Item 10, as revised under PV-K56:** each changed bound other than an inert one is proved
+  causal by argument, since no row failed at the base on a bound of its own. For each, restoring
+  it alone makes the row give up early: a run shows it with an injected clock where the row's file
+  takes one, and with a forced-slow host otherwise. "Probes" gives the method.
 
-| Row | Old value, merge base | What it governs | With only it restored | Not #1726's bound |
-|---|---|---|---|---|
-| L1 | `positive(…)` with no bound at `test/loop.test.mjs:711`, so `WAIT_WITHIN` 5 000 ms (`test/loop-world.mjs:139`, thrown at `:149`) | the wait for card 92's maker to be held | **Run, injected clock** (`positive`'s `now`, reading 0 and then 5 001 ms). Restored: red, `the condition () => built.dispatches.holding().includes(92) did not hold within 5000 ms`. Head with the same clock: passed. | n/a |
-| L2 | `{ timeout: 20_000 }` at `test/loop.test.mjs:3058` | the parent test | **Argued; no clock can be injected** into a test's timeout or a `spawnSync`. The capture is synchronous and the child holds at least its 8 000 ms guard, plus start-up. If the capture plus the parse runs past 20 000 ms, node's timer fires once the loop resumes, and the test ends `test timed out after 20000ms` before its assertions read the report. | The changed lines are the parent's declaration and its capture. `:1168`, the child's 10 000 ms `SETTLES_WITHIN`, is unchanged in `git diff 624dfa5a HEAD`. |
-| L2 | `timeout: 18_000` at `test/loop.test.mjs:3071` | the `spawnSync` capture of the child | **Argued.** A child run past 18 000 ms is killed with `ETIMEDOUT`. `childOutcome` classes that `parent timeout`, and the provenance assertion fails before the child's report exists. Round 1's reviewer showed that path with a 1 ms capture: `kind: "parent timeout"`, then `recorded stand-in provenance needs both worlds exactly once`. | as above |
-| L3 | `positive(…)` with no bound at `test/loop.test.mjs:4114`, so 5 000 ms | the wait for the pull to hold card 83 or settle | **Run, injected clock**, with the `finally` waiting for the hold so the message is not lost to the hang `:4120`–`:4121` cause. Restored: red, `the condition () => done() \|\| built.dispatches.heldNow(83) did not hold within 5000 ms`. Head with the same clock: passed. | n/a |
-| L3 | `positive(…)` with no bound at `test/loop.test.mjs:4116`, so 5 000 ms | the wait for card 83 still held | **Argued.** It runs only after `:4114` has returned. If card 83 was held, its condition holds at its first check, so its bound never elapses. If the pull settled without holding 83, the assertion at `:4115` fails first. Restored alone, it cannot make the row give up; it changed only because item 5 counts every own wait. | n/a |
-| G1 | `{ timeout: 20_000 }` at `test/sign-refusal.test.mjs:1105` | the parent test and its seven subtests | **Run, forced slow:** each subtest's `beforeAgent` burns 4 s of real time, as a busy wait, because the deterministic tier refuses timers and the world mocks `Date` and `performance`. Restored: red at 23 145 ms, `test timed out after 20000ms`, with `refused stop` cancelled (8 tests, 6 pass, 2 cancelled). Head with the same slowing: 8 of 8 passed. | n/a |
-| N1 | `SETTLES_WITHIN`, 20 000 ms, at `test/never-stop.test.mjs:3449` | the cell test | **Run, forced slow:** the N1 cell awaits a 21 000 ms delay before its body. Restored: cancelled at 20 006 ms, `test timed out after 20000ms`. Head with the same delay: passed. | `prepareSighting`'s bounds (`test/census-sightings.mjs:106`, `:115`) are unchanged by the head and by both runs. |
-| D1 | `SETTLES_WITHIN`, 20 000 ms, at `test/read-deadline.test.mjs:180` (from `:14`) | the test | **Run, forced slow:** a 21 000 ms delay before the readiness wait. Restored: cancelled at 20 120 ms, `test timed out after 20000ms`. Head with the same delay: passed. | n/a |
-| D1 | `timeout: 15_000` at `test/read-deadline.test.mjs:198` | the child's `runCommand` run of `tail -f` | **Argued.** The start-time read is cut at 300 ms, and the command is killed then. The 15 000 ms bound fires only on a host some fifty times slower. If it fires, `runCommand` rejects with a timeout message that the row's `/timed out\|ETIMEDOUT/` also matches. So restored, it does not make the row give up: it lets the row pass on the wrong bound. The change keeps the timeout the row asserts the start read's own. | n/a |
+| Row | Old value, merge base | What it governs | Restored alone, in a probe run | Head, same run | Not #1726's bound |
+|---|---|---|---|---|---|
+| L1 | `positive(…)` with no bound at `test/loop.test.mjs:711`, so `WAIT_WITHIN` 5 000 ms (`test/loop-world.mjs:139`, thrown at `:149`) | the wait for card 92's maker to be held | **Injected clock** (`positive`'s `now`, reading 0 and then 5 001 ms): red, `the condition () => built.dispatches.holding().includes(92) did not hold within 5000 ms` | passed | n/a |
+| L2 | `timeout: 18_000` at `test/loop.test.mjs:3071` | the `spawnSync` capture of the child | **Forced slow:** the child's `NODE_OPTIONS` import burns 10 s at start-up in each process that runs `loop.test.mjs`. Red at 18 011 ms: the child was killed (`kind: "parent timeout"`, `ETIMEDOUT`), then `recorded stand-in provenance needs both worlds exactly once` | passed in 19 157 ms, with the child exiting 0 in phase Q | `:1168`, the child's 10 000 ms, is unchanged and untouched by the probe |
+| L3 | `positive(…)` with no bound at `test/loop.test.mjs:4114`, so 5 000 ms | the wait for the pull to hold card 83 or settle | **Injected clock**, with the `finally` waiting for the hold so the message is not lost to the release-before-hold hang: red, `the condition () => done() \|\| built.dispatches.heldNow(83) did not hold within 5000 ms` | passed | n/a |
+| G1 | `{ timeout: 20_000 }` at `test/sign-refusal.test.mjs:1105` | the parent test and its seven subtests | **Forced slow:** each subtest's `beforeAgent` burns 4 s as a busy wait, because the deterministic tier refuses timers and the world mocks `Date` and `performance`. Red at 23 229 ms, `test timed out after 20000ms`, with `refused stop` cancelled (8 tests, 6 pass, 2 cancelled) | 8 of 8 passed | n/a |
+| N1 | `SETTLES_WITHIN`, 20 000 ms, at `test/never-stop.test.mjs:3449` | the cell test | **Forced slow:** the N1 cell awaits a 21 000 ms delay before its body. Cancelled at 20 005 ms, `test timed out after 20000ms` | passed | `prepareSighting`'s bounds (`test/census-sightings.mjs:106`, `:115`) are unchanged and untouched by the probe |
+| D1 | `SETTLES_WITHIN`, 20 000 ms, at `test/read-deadline.test.mjs:180` (from `:14`) | the test | **Forced slow:** a 21 000 ms delay before the readiness wait. Cancelled at 20 089 ms, `test timed out after 20000ms` | passed | n/a |
 
 ### Probes
 
-- **Where they ran:** `probes.py`, a local script beside the load script, ran each probe through
-  the laptop slot at `4a753ad5`, on macOS arm64 27.2 with Node v26.13.0 and no spinners.
+- **Where they ran:** `probes.py`, `probes2.py` and `probes3.py` are local scripts beside the load
+  script. Each probe ran through the laptop slot, with no spinners, on macOS arm64 27.2 with Node
+  v26.13.0.
+- **The red probes** ran before the fix existed, at `d488181a`. **Every other probe** ran at
+  `33d958eb`.
 - **The guards on each probe:**
-  - it required the tree to be clean;
   - it applied its edits to one row file, each anchor occurring exactly once;
-  - it checked that the edit landed and kept `git diff` of it;
-  - it ran the named row with `--test-name-pattern`, `--host` for N1 and D1;
-  - it restored the file with `git checkout`, and checked the restored bytes' hash and a clean
+  - it checked that the edit landed and kept its `git diff`;
+  - it ran the named row with `--test-name-pattern`, `--host` for the never-stop and read-deadline
+    rows;
+  - it wrote the file's original bytes back, and checked their hash and an unchanged
     `git status`.
-- **Every probe restored its file.** Each restored run's count is 1 test for the rows without
-  subtests, and 8 tests for G1.
+- **Every probe restored its file.**
 
-| Probe | Exit | Tests, pass, fail, cancelled |
-|---|---|---|
-| L1-restored-forced-slow | 1 | 1, 0, 1, 0 |
-| L1-head-forced-slow | 0 | 1, 1, 0, 0 |
-| L3-restored-forced-slow | 1 | 1, 0, 1, 0 |
-| L3-head-forced-slow | 0 | 1, 1, 0, 0 |
-| G1-restored-forced-slow | 1 | 8, 6, 0, 2 |
-| G1-head-forced-slow | 0 | 8, 8, 0, 0 |
-| N1-restored-forced-slow | 1 | 1, 0, 0, 1 |
-| N1-head-forced-slow | 0 | 1, 1, 0, 0 |
-| D1-restored-forced-slow | 1 | 1, 0, 0, 1 |
-| D1-head-forced-slow | 0 | 1, 1, 0, 0 |
-| D1-head-exit-before-readiness | 0 | 1, 1, 0, 0 |
-| D1-base-order-exit-before-readiness | 1 | 1, 0, 0, 1 |
+| Probe | Ref | Exit | Tests, pass, fail, cancelled | What it reported |
+|---|---|---|---|---|
+| L1-restored-forced-slow | `33d958eb` | 1 | 1, 0, 1, 0 | `… did not hold within 5000 ms` |
+| L1-head-forced-slow | `33d958eb` | 0 | 1, 1, 0, 0 | |
+| L2-capture-restored-slow-child | `33d958eb` | 1 | 1, 0, 1, 0 | `parent timeout`; `recorded stand-in provenance needs both worlds exactly once` |
+| L2-capture-head-slow-child | `33d958eb` | 0 | 1, 1, 0, 0 | child `exited zero`, phase Q |
+| L3-restored-forced-slow | `33d958eb` | 1 | 1, 0, 1, 0 | `… did not hold within 5000 ms` |
+| L3-head-forced-slow | `33d958eb` | 0 | 1, 1, 0, 0 | |
+| L3-settled-without-hold (red) | `d488181a` | 1 | 1, 0, 0, 1 | `test timed out after 30000ms`, under `--test-timeout=30000` |
+| L3-settled-without-hold | `33d958eb` | 1 | 1, 0, 1, 0 | `the pull settled without holding card 83`, in 948 ms |
+| G1-restored-forced-slow | `33d958eb` | 1 | 8, 6, 0, 2 | `test timed out after 20000ms` |
+| G1-head-forced-slow | `33d958eb` | 0 | 8, 8, 0, 0 | |
+| N1-restored-forced-slow | `33d958eb` | 1 | 1, 0, 0, 1 | `test timed out after 20000ms` |
+| N1-head-forced-slow | `33d958eb` | 0 | 1, 1, 0, 0 | |
+| D1-restored-forced-slow | `33d958eb` | 1 | 1, 0, 0, 1 | `test timed out after 20000ms` |
+| D1-head-forced-slow | `33d958eb` | 0 | 1, 1, 0, 0 | |
+| D1-head-exit-before-readiness | `33d958eb` | 0 | 1, 1, 0, 0 | |
+| D1-base-order-exit-before-readiness | `33d958eb` | 1 | 1, 0, 0, 1 | `test timed out after 20000ms` |
+| K1-early-census-failure (red) | `d488181a` | 1 | 1, 0, 1, 0 | `Cannot destructure property 'exit' of 'exitResults.get(...)'` |
+| K1-early-census-failure | `33d958eb` | 1 | 1, 0, 1, 0 | `probe: census failed before an exit result was recorded` |
+| A0-forced-early-census-failure (red) | `d488181a` | 1 | 1, 0, 1, 0 | `Cannot read properties of undefined (reading 'directory')` |
+| A0-forced-early-census-failure | `33d958eb` | 1 | 1, 0, 1, 0 | `probe: census failed before an exit result was recorded` |
+| F6z-early-census-failure | `33d958eb` | 1 | 1, 0, 1, 0 | `probe: census failed before an exit result was recorded` |
 
 ## The head under the load
 
@@ -269,10 +315,9 @@ These runs use the same load and script as the merge-base runs. The revised card
 which tests each run may leave out. The commands are quoted as the patterns reached `node --test`;
 the scripts that ran them escape the backtick in `:2785`'s title for the shell.
 
-- **Where they ran:** both runs ran at `4a753ad5` on 2026-12-13, local time; `4a753ad5` is the last
-  commit that changes code. Every later
-  commit changes only this journal, so `git diff 4a753ad5 HEAD -- test src package.json` is
-  empty at the head.
+- **Where they ran:** both runs ran at `33d958eb` on 2026-12-13, local time. `33d958eb` is the last
+  commit that changes code: every later commit changes only this journal, so `git diff 33d958eb
+  HEAD -- test src package.json` is empty at the head.
 - **The ordinary files**, for the deterministic load item.
   - Command:
 
@@ -281,9 +326,9 @@ the scripts that ran them escape the backtick in `:2785`'s title for the shell.
     ```
 
   - The pattern leaves out L2, `test/loop.test.mjs:2785`, `:1736`, J16 at `:5223` and E1.
-  - Spinners: 24, started at 00:52:52.
-  - Load: 112.68 at the start and 144.14 at the end.
-  - Run: 00:53:57 to 01:01:22, **exit 0**.
+  - Spinners: 24, started at 04:27:54.
+  - Load: 93.95 at the start and 115.54 at the end.
+  - Run: 04:28:59 to 04:36:42, **exit 0**.
   - Spinners alive afterwards: 0.
   - Result: 693 tests, 693 pass, 0 fail, 0 cancelled, 0 skipped.
   - What it left out: I compared this run's reported test names with those of the unskipped head
@@ -298,19 +343,26 @@ the scripts that ran them escape the backtick in `:2785`'s title for the shell.
     ```
 
   - The pattern leaves out N1, N2, N3 and `test/never-stop.test.mjs:4641`.
-  - Spinners: 24, started at 01:04:10.
-  - Load: 72.42 at the start and 106.02 at the end.
-  - Run: 01:05:15 to 01:18:56, **exit 0**.
+  - Spinners: 24, started at 04:38:44.
+  - Load: 93.21 at the start and 307.91 at the end.
+  - Run: 04:39:49 to 04:53:33, **exit 0**.
   - Spinners alive afterwards: 0.
-  - Result: 671 tests, 671 pass, 0 fail, 0 cancelled, 0 skipped.
+  - Result: 671 tests, 670 pass, 0 fail, 0 cancelled, 1 skipped.
+  - The skip is the test's own. `U1 exit F5Te status 1` ran and skipped itself in `forcedExit`, with
+    `forcing not reached before the real bound`, as that function does by design. The pattern did
+    not leave it out.
   - What it left out: I compared names with the head host run at `44f2e42d`, which left out only N2
     and N3 (673 tests). The two missing are N1 and `:4641`. D1 passed.
-- **`npm test`** ran in the pre-commit hook of `4a753ad5`: 6727 tests, 6725 pass, 0 fail,
+- **`npm test`** ran in the pre-commit hook of `33d958eb`: 6727 tests, 6725 pass, 0 fail,
   0 cancelled, 2 todo.
 
 ### Earlier head runs
 
-These ran before round 2, and the runs above supersede them:
+These ran before round 3, and the runs above supersede them:
+
+- At `4a753ad5`, with the revised patterns, the ordinary run exited 0 with 693 of 693 passing,
+  under a load of 112.68 at the start and 144.14 at the end. The host run exited 0 with 671 of 671,
+  under a load of 72.42 at the start and 106.02 at the end.
 
 - At `67c31ba6`, with the revised patterns, the ordinary run exited 0 with 693 of 693 passing,
   under a load of 44.90 at the start and 104.96 at the end. The host run exited 0 with 671 of 671,
@@ -403,3 +455,17 @@ Both judges ruled "needs revision" at `729a5651`. Round 2 answers each point:
 - **The loaded receipts** now run at the last commit that changes code.
 - **Item 10**, which the author revised on the verdicts, is met by argument and by the probe runs
   in "The head".
+
+## Round 2
+
+Both judges ruled "needs revision" at `d488181a`. The PM narrowed the card under
+[PV-K56](https://github.com/williacj/rigger/issues/1542#issuecomment-7669965731). Round 3 answers
+each point:
+
+- **Three inert bounds** are back at their merge-base text, and the card claims nothing for them:
+  L2's test timer, D1's child command timer and L3's second wait.
+- **L3** ends on a pull that settled without holding card 83; "L3" above gives the red and green
+  runs.
+- **N1's unmasking** covers every caller of its class through `publishedExit`; "N1" above gives the
+  search and the red and green runs.
+- **Each remaining changed bound** is proved causal by a probe run in "The head".
