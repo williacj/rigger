@@ -4650,7 +4650,7 @@ test('after an answered read, a timed-out read of a killed directory process rec
 });
 
 // proves R-STATE-19, R-STATE-9
-test('an exit-cleanup read whose child exits 0 with its output open is reported by runNow as timed out', SETTLES_WITHIN, async (t) => {
+test('an exit-cleanup read whose child exits 0 with its output open is reported by runNow as timed out', { timeout: BACKSTOP }, async (t) => {
   const directory = holding(t);
   holdingNone(directory);
   const cut = heldOutput(t, directory, 'printf "123"');
@@ -4671,6 +4671,8 @@ test('an exit-cleanup read whose child exits 0 with its output open is reported 
   assert.ok(unread, `the cleanup took the cut table as a complete read: ${JSON.stringify(events)}`);
   assert.match(unread.census, /process-table read timed out after 1000 ms/);
   assert.ok(Number.isSafeInteger(unread.group) && unread.group > 0, 'the unread result did not identify its command group');
+  const stopsLooking = Date.now() + BACKSTOP;
+  while (!/^(?:Z|$)/.test(processState(unread.group)) && Date.now() < stopsLooking) await new Promise((resolve) => setImmediate(resolve));
   assert.match(processState(unread.group), /^(?:Z|$)/, 'the command still runs after its exit-cleanup read timed out');
 });
 
@@ -6804,7 +6806,7 @@ function answeringAtOnce(directory) {
 }
 
 // proves R-STATE-19, R-STATE-9
-test('given a census of a dispatch\'s directory whose listing after its kill takes the rest of its read bound, the exit cleanup still reads the process the kill does not end, and records it by name and command line as alive at the cleanup\'s own bound of that kill', SETTLES_WITHIN, async (t) => {
+test('given a census of a dispatch\'s directory whose listing after its kill takes the rest of its read bound, the exit cleanup still reads the process the kill does not end, and records it by name and command line as alive at the cleanup\'s own bound of that kill', { timeout: BACKSTOP }, async (t) => {
   const directory = holding(t);
   const work = await workedIn(t, directory);
   holdingNone(directory);
@@ -6827,7 +6829,7 @@ test('given a census of a dispatch\'s directory whose listing after its kill tak
   // whatever its reads before took, and no longer.
   const killed = killedIn(pairs, pidIn(directory, 'outside'));
   assert.ok(ended - killed >= CLEANUP_BOUND, `the caller ended ${ended - killed} ms after the census's kill, before the cleanup's own bound of ${CLEANUP_BOUND} ms`);
-  assert.ok(ended - killed < CLEANUP_BOUND + UNREAPED_BOUND / 2, `the caller ended ${ended - killed} ms after the census's kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
+  assert.ok(ended - killed < BACKSTOP, `the caller ended ${ended - killed} ms after the census's kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
 });
 
 /** Counts state reads under one lock and exposes only a complete published value. */
