@@ -98,21 +98,22 @@ export function factsCall({ config, reads, decide, answers }) {
       const facts = await pullRequestsFrom(card.number, line, reads, stage !== 'ready');
       held.set(card.number, { stage, branch: branches[line] === true, ...facts });
     }
+    /** `card` with, as `hand`, each hand label it carries, in any letter case (`R-SCHED-50`), where the config declares any. */
+    const handed = (card) => {
+      const hand = (config.handLabels ?? []).length === 0 ? [] : card.labels.filter((label) => config.handLabels.some((each) => sameHandLabel(each, label)));
+      return hand.length === 0 ? card : { ...card, hand };
+    };
     const answered = new Map();
     for (const card of answers === undefined ? [] : offered) {
-      const reading = answerReading({ ...card, forge: held.get(card.number) }, config);
+      // A card's hand labels govern before its maker is selected, so its answers are read only
+      // where L2 would answer it as `answerReading` says with them (`R-SCHED-44`).
+      const reading = answerReading({ ...handed(card), forge: held.get(card.number) }, config);
       if (reading === undefined) continue;
       const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers }, reading);
       if (facts !== undefined) answered.set(card.number, facts);
     }
-    /**
-     * `card` with what L2 read of the owner's answers to it beside it, where it read any, and as
-     * `hand` each hand label it carries, in any letter case (`R-SCHED-50`), where the config declares any.
-     */
-    const answering = (card) => {
-      const hand = (config.handLabels ?? []).length === 0 ? [] : card.labels.filter((label) => config.handLabels.some((each) => sameHandLabel(each, label)));
-      return { ...card, ...(answered.has(card.number) ? { answered: answered.get(card.number) } : {}), ...(hand.length === 0 ? {} : { hand }) };
-    };
+    /** `card` with what L2 read of the owner's answers to it beside it, where it read any, and its hand labels, as `handed` says. */
+    const answering = (card) => ({ ...handed(card), ...(answered.has(card.number) ? { answered: answered.get(card.number) } : {}) });
     return Object.assign((card, ...rest) => decide(held.has(card.number) ? { ...answering(card), forge: held.get(card.number) } : card, ...rest), { answering });
   };
 }
