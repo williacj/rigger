@@ -323,11 +323,15 @@ export const retained = (path, card, role, why) => ({ path, card, role, reason: 
 export const leftLines = (left) => left.map(({ path, card, role, reason }) => `rigger: card #${card}'s judge \`${role}\` left ${printable(path)} in its directory: ${printable(reason)}\n`).join('');
 
 /**
- * Writes to standard error `leftLines` for the paths L1 left in a judge's directory, for an ending
- * no caller is left to print (`R-WORK-67`). A write that fails is let go, since the event record
- * still holds each one.
+ * Adds to `left`, the judge's directories Rigger's exit keeps as it is, each of `main` and `head` in
+ * them the judge changed since its dispatch began, as listing each again names them, with its device
+ * and inode, so the next make refuses it while it is still that one (`R-WORK-20`,
+ * `listJudgeDirectory`), and writes `leftLines` for them all to standard error, since no caller is
+ * left to print them (`R-WORK-67`). A write that fails is let go, since the event record still
+ * holds each one.
  */
-function printLeft(left) {
+export function printLeft(left) {
+  left.push(...left.flatMap(({ path, card, role }) => (listJudgeDirectory(path).changed ?? []).map((tree) => ({ ...tree, card, role }))));
   try {
     writeSync(2, leftLines(left));
   } catch {

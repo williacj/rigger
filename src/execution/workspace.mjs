@@ -504,15 +504,32 @@ function treeIdentities(path) {
  * that cannot be read, with why, what identifies `main` and `head` (`treeIdentities`), and the
  * directory's own real path, device and inode. Where the directory itself cannot be read, it
  * answers why, and no later removal runs there.
+ *
+ * Where L1 listed `path` before in this process, the listing also holds, as `changed`, each of
+ * `main` and `head` whose identity is not what that earlier listing read, with why and its device
+ * and inode, as `keptIn` names it. Listed again on Rigger's exit, that names each tree the judge
+ * changed since its dispatch began, without git, which the exit cannot wait on (`R-WORK-20`).
  */
 export function listJudgeDirectory(path) {
+  const earlier = listedTrees.get(path);
+  listedTrees.delete(path);
   try {
     const unread = new Map();
-    return { path, root: folderIdentity(path), before: pathsInFolder(path, new Map(), '', JUDGE_TREES, unread), unread, trees: treeIdentities(path) };
+    const listing = { path, root: folderIdentity(path), before: pathsInFolder(path, new Map(), '', JUDGE_TREES, unread), unread, trees: treeIdentities(path) };
+    listedTrees.set(path, listing.trees);
+    if (earlier === undefined) return listing;
+    const changed = JUDGE_TREES.filter((tree) => listing.trees[tree] !== earlier[tree]).map((tree) => keptIn(path, join(path, tree), {}, treeChanged(tree)));
+    return { ...listing, changed };
   } catch (error) {
     return { path, reason: `the judge's directory could not be listed before its command started, so L1 removes nothing there: ${error.message}` };
   }
 }
+
+/**
+ * What identified `main` and `head` in each judge's directory L1 listed (`treeIdentities`), by the
+ * path it was listed at, as its last listing read them.
+ */
+const listedTrees = new Map();
 
 /**
  * What a judge's dispatch left in the directory `listing` listed, read once the dispatch has
@@ -566,6 +583,18 @@ function withinJudge(path, real, listed) {
 }
 
 /**
+ * `at`, in the judge's directory `path`, named as kept with `named`'s card and role and `reason`:
+ * `main` or `head` with its device and inode, so the next make can tell it is the one kept.
+ */
+function keptIn(path, at, named, reason) {
+  const tree = JUDGE_TREES.includes(relative(path, at)) ? lstatOrAbsent(at, { bigint: true }) : undefined;
+  return { path: at, ...named, reason, ...(tree === undefined ? {} : { identity: `${tree.dev}:${tree.ino}` }) };
+}
+
+/** Why L1 keeps `tree`, `main` or `head`, which the judge changed. */
+const treeChanged = (tree) => `${tree} was changed by the judge, so L1 keeps it as it is`;
+
+/**
  * Removes a judge's leftovers from the directory `found` describes (`judgeLeftovers`), and answers
  * each path it leaves there, with `named`'s card and role and why (`R-WORK-67`). `kept.checkouts`
  * holds the git checkouts there L1 did not make, and `kept.doubts` each path L1 cannot show is no
@@ -585,11 +614,9 @@ function withinJudge(path, real, listed) {
  */
 export function sweepJudgeDirectory(found, named, { checkouts = new Set(), doubts = new Map(), answered, all } = {}) {
   const left = [];
-  /** Names `at` once, with why; `main` or `head` with its device and inode, so the next make can tell it is the one kept. */
+  /** Names `at` once, with why. */
   const keep = (at, reason) => {
-    if (left.some((each) => each.path === at)) return;
-    const tree = JUDGE_TREES.includes(relative(found.path, at)) ? lstatOrAbsent(at, { bigint: true }) : undefined;
-    left.push({ path: at, ...named, reason, ...(tree === undefined ? {} : { identity: `${tree.dev}:${tree.ino}` }) });
+    if (!left.some((each) => each.path === at)) left.push(keptIn(found.path, at, named, reason));
   };
   if (found.reason !== undefined) {
     keep(found.path, found.reason);
@@ -681,7 +708,7 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
   const found = judgeLeftovers(listing);
   if (found.reason !== undefined) return sweepJudgeDirectory(found, named);
   const { path } = found;
-  const doubts = new Map(found.changedTrees.map((tree) => [join(path, tree), `${tree} was changed by the judge, so L1 keeps it as it is`]));
+  const doubts = new Map(found.changedTrees.map((tree) => [join(path, tree), treeChanged(tree)]));
   if (found.changedTrees.includes('main')) return sweepJudgeDirectory(found, named, { doubts, all: 'main was changed by the judge, and git is asked through it, so L1 keeps every leftover' });
   const moved = [{ path, ...named, reason: 'the judge\'s directory changed while L1 asked git about its leftovers, so L1 removes nothing there and keeps it as it is' }];
   /** Whether the path at `relativePath`, `''` for the judge's directory, has the device and inode L1 listed, and the judge's directory too. */
@@ -752,7 +779,7 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
     }
     for (const [relativePath, why] of unread) if (!found.unread.has(relativePath)) doubts.set(join(path, relativePath), `could not be read once L1 had asked git, so L1 keeps it: ${why}`);
     const trees = treeIdentities(path);
-    for (const tree of JUDGE_TREES) if (trees[tree] !== listing.trees[tree]) doubts.set(join(path, tree), `${tree} was changed by the judge, so L1 keeps it as it is`);
+    for (const tree of JUDGE_TREES) if (trees[tree] !== listing.trees[tree]) doubts.set(join(path, tree), treeChanged(tree));
     if (!unchanged()) return moved;
     return sweepJudgeDirectory(found, named, { checkouts, doubts, answered: (relativePath) => answered.has(holding(relativePath)) && unchanged(relativePath) });
   } catch (error) {
@@ -833,10 +860,11 @@ export async function judgeChecked({ adapter, path, repository, only, kept = [] 
     }
   }
   // A tree the judge's last dispatch replaced, which L1 kept and named, is still that one where
-  // its device and inode are the ones that end recorded (`R-WORK-67`).
+  // its device and inode are the ones that end recorded (`R-WORK-67`), and its path is this one by
+  // real path, whichever spelling of the root either make was handed.
   for (const name of names) {
     const held = lstatOrAbsent(join(path, name), { bigint: true });
-    const replaced = kept.find((entry) => entry.path === join(path, name) && entry.identity === `${held?.dev}:${held?.ino}`);
+    const replaced = kept.find((entry) => entry.identity === `${held?.dev}:${held?.ino}` && real(entry.path) === join(own, name));
     if (replaced !== undefined) throw leaves(`holds ${join(path, name)}, which the judge's last dispatch replaced and L1 kept`);
   }
   const inside = (at) => {

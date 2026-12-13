@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { symlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import template from '../templates/rigger.config.mjs';
@@ -842,7 +843,7 @@ test('rigger once prints a kept repository whose name holds a newline on one lin
 });
 
 // Host reason: OS behaviour; a real SIGTERM reaches the real `rigger run`, and L0's exit cleanup ends the dispatch and takes L1's exit steps.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: on Rigger's exit L1 names the judge's directory as kept, with its card and role, one line to each name, each control character escaped
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: on Rigger's exit L1 writes to standard error the judge's directory and the head the judge replaced, one line to each, a newline and a tab in the name escaped, and the next make of that directory refuses that head
 // proves R-WORK-67
 test('rigger run ended by SIGTERM while a judge runs names the judge\'s directory as kept, with its card and role, in its output before it exits and in the event record', async (t) => {
   const here = consumer(t, 'git init -q ../repo && echo ready > ../repo/ready && exec /usr/bin/tail -f /dev/null');
@@ -861,7 +862,7 @@ test('rigger run ended by SIGTERM while a judge runs names the judge\'s director
 });
 
 // Host reason: OS behaviour; a real SIGTERM reaches the real `rigger run`, and L0's exit cleanup ends the dispatch and takes L1's exit steps.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: on Rigger's exit L1 names the judge's directory as kept, with its card and role, one line to each name, each control character escaped
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: on Rigger's exit L1 writes to standard error the judge's directory and the head the judge replaced, one line to each, a newline and a tab in the name escaped, and the next make of that directory refuses that head
 // proves R-WORK-67
 test('rigger run ended by SIGTERM while L1 asks git about a judge\'s leftovers names the judge\'s directory as kept, with its card and role, in its output before it exits and in the event record', async (t) => {
   const here = consumer(t, 'git init -q ../repo', undefined,
@@ -896,4 +897,85 @@ test('rigger once, run again after a judge replaced its head, does not make that
   assert.deepEqual(snapshot(here.judge), before);
   const refused = here.events().filter((each) => each.layer === 'L1' && each.event === 'workspace.failed' && each.role === 'reviewer');
   assert.ok(refused.some((each) => JSON.stringify(each).includes(head)), JSON.stringify(refused));
+});
+
+/** A judge's script that replaces its `head` with a worktree of its own and writes `sentinel` there, once. */
+const REPLACES_HEAD = 'if [ ! -e ../head/sentinel ]; then git worktree remove --force ../head && git worktree add -q --detach ../head && echo "the judge\'s" > ../head/sentinel; fi';
+
+/** Sets the `worktrees.root` of the config in `here`'s target to `root`, as the next verb reads it. */
+function rootedAt(here, root) {
+  const file = join(here.target, 'rigger.config.mjs');
+  const config = JSON.parse(readFileSync(file, 'utf8').replace(/^export default /, '').replace(/;\n$/, ''));
+  writeFileSync(file, `export default ${JSON.stringify({ ...config, worktrees: { ...config.worktrees, root } })};\n`);
+}
+
+/**
+ * Asserts that `said`, the output of a `rigger once` run after `here`'s reviewer replaced its head,
+ * names the head at `shown`, that the event record holds a refused make of the reviewer's directory
+ * naming it, that the reviewer's directory reads as `before` did, and that git still lists the head.
+ */
+function refusedHead(here, said, shown, before) {
+  assert.ok(said.includes(shown), said);
+  const refused = here.events().filter((each) => each.layer === 'L1' && each.event === 'workspace.failed' && each.role === 'reviewer');
+  assert.ok(refused.some((each) => JSON.stringify(each).includes(shown)), JSON.stringify(refused));
+  assert.deepEqual(snapshot(here.judge), before);
+  assert.equal(readFileSync(join(here.judge, 'head', 'sentinel'), 'utf8'), 'the judge\'s\n');
+  assert.ok(listed(here.target, join(here.judge, 'head')), worktreeList(here.target));
+}
+
+// Host reason: wiring; the real `rigger once` makes a judge's directory through L1 under the root its config names, reading what the event record says L1 kept there.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head is the one the judge's last dispatch replaced and L1 kept, before any git call, where the root it was kept under and the root it is made under are spelled differently
+// proves R-WORK-20
+test('rigger once, run again under another spelling of its worktree root after a judge replaced its head, does not make that judge\'s directory, names the head, leaves every file in it as it was, and git still lists it', async (t) => {
+  const rows = [
+    ['S1, first under the root itself and next under a symbolic link to it', 'itself', 'alias'],
+    ['S2, first under a symbolic link to the root and next under the root itself', 'alias', 'itself'],
+    ['S3, first under the root itself and next under its path in another case, on a volume that folds case', 'itself', 'upper'],
+  ];
+  for (const [row, first, next] of rows) {
+    await t.test(row, (each) => {
+      const here = consumer(each, REPLACES_HEAD);
+      const disk = join(here.directory, 'widgets-worktrees');
+      mkdirSync(disk);
+      symlinkSync(disk, join(here.directory, 'alias'));
+      const upper = join(here.directory, 'WIDGETS-worktrees');
+      const folds = existsSync(upper) && !readdirSync(here.directory).includes('WIDGETS-worktrees');
+      const spelled = { itself: disk, alias: join(here.directory, 'alias'), upper: folds ? upper : undefined };
+      if (spelled[next] === undefined) {
+        each.skip('this volume does not fold case, so no spelling in another case names the root');
+        return;
+      }
+      rootedAt(here, spelled[first]);
+      const said = here.verb();
+      assert.ok(printed(said, join(spelled[first], 'judges', 'rigger-40', 'reviewer', 'head')), said);
+      const before = snapshot(here.judge);
+
+      rootedAt(here, spelled[next]);
+      const again = here.verb();
+
+      refusedHead(here, again, join(spelled[next], 'judges', 'rigger-40', 'reviewer', 'head'), before);
+    });
+  }
+});
+
+// Host reason: OS behaviour; a real SIGTERM reaches the real `rigger run`, and L0's exit cleanup ends the dispatch and takes L1's exit steps, before the real `rigger once` makes the judge's directory again.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: on Rigger's exit L1 writes to standard error the judge's directory and the head the judge replaced, one line to each, a newline and a tab in the name escaped, and the next make of that directory refuses that head
+// proves R-WORK-20
+test('rigger once, run after rigger run was ended by SIGTERM while a judge that replaced its head ran, does not make that judge\'s directory, names the head, leaves the sentinel the judge wrote there as it was, and git still lists it', async (t) => {
+  const here = consumer(t, `${REPLACES_HEAD}; exec /usr/bin/tail -f /dev/null`);
+  const sentinel = join(here.judge, 'head', 'sentinel');
+  const run = here.running();
+  const written = () => existsSync(sentinel) && readFileSync(sentinel, 'utf8') === 'the judge\'s\n';
+  await until(() => written() || run.child.exitCode !== null || run.child.signalCode !== null, { signal: t.signal });
+  assert.ok(written(), `rigger run ended before its judge wrote the sentinel: ${run.output.text}`);
+
+  run.child.kill('SIGTERM');
+  const { signal, code } = await run.closed;
+  assert.ok(signal === 'SIGTERM' || code !== 0, `rigger run ended with ${code} ${signal}`);
+  assert.ok(printed(run.output.text, join(here.judge, 'head'), 'run'), run.output.text);
+  const before = snapshot(here.judge);
+
+  const again = here.verb();
+
+  refusedHead(here, again, join(here.judge, 'head'), before);
 });
