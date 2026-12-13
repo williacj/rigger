@@ -97,3 +97,67 @@ Two tests were sharpened after their mutations survived or redded for the wrong 
   0 failed.
 - `npm run preflight -- 1570` at `a1d539b6`: clean, lands-in, matrix, spec-style, paths and
   added-timer all passed.
+
+## Round 1 (judges' verdicts 1724#7666508903 and 1724#7666776926)
+
+Each finding had a probe that failed at `a0ae09d8`. Each fix is at `774dc7b9`, which the
+`npm test` hook passed with 6727 tests, 6725 passed and 0 failed.
+
+- **The exact body.** `gh -q` prints the body followed by one LF. That LF turned a final literal
+  CR into a line ending, so the last item lost its CR. The launcher now drops that one LF before
+  digesting. The CRLF test's body now ends in an item that ends in a literal CR, with no
+  separator after it. Its expected value is now `acceptanceDigest` of the same bytes, so its
+  declaration names no Rigger decision.
+  - The judges' guarded probe found no deterministic test that reds when CRLF splitting is
+    removed.
+  - Red at `774dc7b9`'s tests with the `a0ae09d8` launcher: label
+    `50932570c56d23fe88ab022775b9119675bd74231c0aee226e977c5c55632368` against
+    `c23a72be8b82c6e582d22edb2549c287b64a0bed8257c14f6757c511662444d6`.
+  - Receipt p1, which keeps gh's LF: killed at `774dc7b9`, on that assertion with those two values.
+- **A quoted pin.** `RIGGER_COMMIT` is read bare, single-quoted or double-quoted, with or without
+  a trailing comment. macOS `sed -E` matched no form when the pattern used a backreference, so the
+  read is three BRE expressions. A new test passes the pin in each quote.
+  - Red with the old launcher: both runs exited 1 with
+    `cannot read RIGGER_COMMIT in .github/workflows/rigger-gate.yml on origin/main`.
+  - Receipts p2a and p2b, each breaking one quote form: killed at `774dc7b9`. Each failed the
+    one run whose quote it broke, which exited 1 with that message.
+- **The differential normaliser.** `[^.]*` now names the two granted sentences exactly. The probe
+  copied `tools/coordinator/`, replaced ``carries in its `digest` field.`` in the copy's prompt
+  with the same words, no period, two LFs and `An unrelated paragraph was added.`, and ran the
+  differential test with `CODEX_TOOLS_DIR` at the copy. Each run found the anchor once and read
+  the edit back.
+  - At `a0ae09d8`: 1 test, 1 passed.
+  - With the fix: 1 test, 0 passed, 1 failed, on `deepEqual(moved, source, 'codex-judge.sh')`.
+    Its diff shows the added paragraph in the moved copy's stdin.
+  - A `mutation:receipt` of the same edit, at `a0ae09d8`, is no evidence: it was "killed" only by
+    the uncommitted-tooling check.
+- **The item-edit test.** It now requires both runs to exit 0 with one codex call each, and both
+  labels to be 64 hex digits, before comparing them.
+  - Receipt p4, `exit 17` before the digest when the body holds the edited item: survived at
+    `a0ae09d8` and was killed at `774dc7b9` on `[[0, 1], [17, 0]]` against `[[0, 1], [0, 1]]`.
+- **Duplicate coverage.** The plain-label test is removed. The pinned-label test keeps the
+  derived-digest assertion, and m1's body-hash mutation reds it.
+- **The no-items declaration** names `test/form-check.test.mjs`, "an acceptance section holding no
+  plain bullet is missing acceptance". The judge's probe reds that test when bare prose counts as
+  an item.
+- **The mini hook runs** are dropped from the evidence above. Their failing tests were never
+  quoted.
+
+### Real-host proof at `774dc7b9` (real `gh`, stub `codex`)
+
+- `codex-judge.sh 1546 1501 1` exited 0.
+  - The prompt's opening and its verdict heading both carry
+    `f7d778f1f867f0f43768e9b291e0e3aa4f4b4338b381478b8dfa693d2a14f3d8`.
+  - `acceptanceDigest` from pin `1f3175411699244b137582e266606992c2eed599`, run on the body taken
+    from `gh api repos/williacj/rigger/issues/1501`'s JSON, printed the same value.
+- `codex-judge.sh 1546 999999 1` exited 1 with standard error
+  `codex-judge.sh: cannot read card #999999's body`, and the stub codex recorded no call.
+
+### Runs at `774dc7b9` (laptop slot)
+
+- `npm test`, the commit hook: 6727 tests, 6725 passed, 0 failed.
+- `npm run test:host -- test/coordinator-launchers.test.mjs`: 41 tests, 41 passed, 0 failed,
+  0 skipped.
+- `npm run preflight -- 1570`: lands-in, matrix, spec-style, paths and added-timer passed. `clean`
+  failed only because this entry was uncommitted, and the run after this commit is quoted in the
+  pull request.
