@@ -80,9 +80,16 @@ test('the exit cleanup names each member of a group whose census reads all answe
  * omits it, and so does the read of states just before the kill, while signal 0 still reaches it.
  * Each read and signal is recorded in order; the reads are the world's own answers, with that
  * member's row taken out where the A0 cell takes it out.
+ *
+ * The read just before the kill answers `confirmAfter` milliseconds after it starts, on the world's
+ * clock, where L0 gave it that long; where it gave it less, the read takes what it was given and
+ * times out, as a read `spawnSync` kills at its `timeout` does. A table that has stopped answering
+ * then costs a millisecond each time L0 looks at the clock, as `budgetWorld`'s hung table does, so
+ * L0's waits on it run out.
  */
-function hiddenSighting() {
-  const world = trackerWorld(manualClock(0));
+function hiddenSighting({ confirmAfter = 0 } = {}) {
+  const clock = manualClock(0);
+  const world = trackerWorld(clock);
   const { group, table } = world;
   const hidden = group + 2;
   table.set(hidden, { ...table.get(group + 1), pid: hidden, cmd: `controlled ${hidden}` });
@@ -101,11 +108,24 @@ function hiddenSighting() {
     const rows = stdout.split('\n').filter((row) => row !== '' && Number(row.trim().split(/\s+/)[0]) !== hidden);
     return { status: rows.length === 0 ? 1 : 0, stdout: rows.map((row) => `${row}\n`).join(''), stderr: '' };
   });
+  let unanswering = false;
   const host = {
     ...world.host,
+    clock: { ...world.host.clock, now: () => (unanswering ? clock.advance(clock.now() + 1) && clock.now() : clock.now()) },
     spawnSync: (tool, args, options) => {
+      const read = args.join(' ');
+      const started = clock.now();
+      if (read === `-g ${group} -o pid=,stat=` && !order.some((each) => each.read === read)) {
+        if (options.timeout < confirmAfter) {
+          clock.advance(started + options.timeout);
+          unanswering = true;
+          order.push({ read, stdout: '', error: 'ETIMEDOUT', given: options.timeout });
+          return { status: null, signal: 'SIGKILL', stdout: '', stderr: '', error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
+        }
+        clock.advance(started + confirmAfter);
+      }
       const answer = world.host.spawnSync(tool, args, options);
-      order.push({ read: args.join(' '), stdout: answer.stdout });
+      order.push({ read, stdout: answer.stdout, given: options.timeout, after: clock.now() - started });
       return answer;
     },
     signal: (target, name) => {
@@ -122,25 +142,89 @@ function hiddenSighting() {
 // the kill answers in time, so the kill of the group is recorded in that member's place.
 // proves R-STATE-12, R-STATE-19
 test('the exit cleanup\'s containment confirms in time a member only its census\'s after-state read showed, and records the kill of its group in that member\'s place', () => {
-  const { group, hidden, order, kills, table } = hiddenSighting();
+  // At once, just past ten milliseconds, and three quarters into the bound: each inside it.
+  for (const confirmAfter of [0, 11, 750]) confirmsInTime(confirmAfter);
+});
+
+/** The A0 cell's assertions, where the confirming read answers `confirmAfter` ms after it starts. */
+function confirmsInTime(confirmAfter) {
+  const { group, hidden, order, kills, table } = hiddenSighting({ confirmAfter });
+  const at = `answering after ${confirmAfter} ms`;
 
   const states = order.filter(({ read }) => read === `-ww -g ${group} -o pid=,stat=`);
-  assert.ok(states.some(({ stdout }) => stdout.includes(`${hidden} S`)), 'the premise: no census read showed the hidden member');
-  assert.ok(order.every(({ read, stdout }) => read === undefined || !read.endsWith('pid=,command=') || !stdout.includes(`${hidden} `)), 'the premise: a read gave the hidden member\'s command line');
+  assert.ok(states.some(({ stdout }) => stdout.includes(`${hidden} S`)), `the premise, ${at}: no census read showed the hidden member`);
+  assert.ok(order.every(({ read, stdout }) => read === undefined || !read.endsWith('pid=,command=') || !stdout.includes(`${hidden} `)), `the premise, ${at}: a read gave the hidden member's command line`);
   const kill = order.findIndex(({ signal }) => signal?.[0] === -group && signal[1] === 'SIGKILL');
-  assert.ok(kill >= 0, 'the group was not killed');
+  assert.ok(kill >= 0, `${at}, the group was not killed`);
   const confirmed = order.findIndex(({ read }) => read === `-g ${group} -o pid=,stat=`);
-  assert.ok(confirmed >= 0 && confirmed < kill, `no read confirmed the census before the kill: ${JSON.stringify(order)}`);
-  assert.equal(order[confirmed].stdout, `${group} S\n${group + 1} S\n`, 'the confirming read did not answer with the named members alive');
-  assert.ok(order.slice(confirmed, kill).some(({ signal }) => signal?.[0] === hidden && signal[1] === 0), 'the confirmation did not ask whether the hidden member was still there');
-  assert.ok([group, group + 1, hidden].every((pid) => table.get(pid).state === 'Z'), 'the kill did not end the group');
+  assert.ok(confirmed >= 0 && confirmed < kill, `${at}, no read confirmed the census before the kill: ${JSON.stringify(order)}`);
+  assert.equal(order[confirmed].stdout, `${group} S\n${group + 1} S\n`, `${at}, the confirming read did not answer with the named members alive: ${JSON.stringify(order[confirmed])}`);
+  assert.ok(order.slice(confirmed, kill).some(({ signal }) => signal?.[0] === hidden && signal[1] === 0), `${at}, the confirmation did not ask whether the hidden member was still there`);
+  assert.ok([group, group + 1, hidden].every((pid) => table.get(pid).state === 'Z'), `${at}, the kill did not end the group`);
+  assert.deepEqual(kills.filter(([event]) => event === 'survivor.killed').map(([, fields]) => fields), [
+    { pid: group, name: 'controlled', cmd: `controlled ${group}` },
+    { pid: group + 1, name: 'controlled', cmd: `controlled ${group + 1}` },
+  ], `${at}, the named members were not recorded by name and command line`);
+  const recorded = kills.filter(([event]) => event === 'group.killed').map(([, fields]) => fields);
+  assert.deepEqual(recorded.map(({ group: killed }) => killed), [group], `${at}, the kill of the group was not recorded in the hidden member's place`);
+  assert.match(recorded[0].census, /complete name and command line were unavailable/, `${at}, the record does not say why the group stands in for a member`);
+}
+
+/**
+ * The containment the exit cleanup runs over `trackerWorld`'s group, given `BOUND`, where the read
+ * just before the kill first answers empty, exactly at its step's deadline: it exits 1 and prints
+ * nothing, as `ps` does where no process matched (`runOnce`), once the world's clock has reached the
+ * deadline. Any later such read answers as the world does. Each read and signal is recorded in order.
+ */
+function emptyAtDeadline() {
+  const clock = manualClock(0);
+  const world = trackerWorld(clock);
+  const { group, table } = world;
+  const confirming = `-g ${group} -o pid=,stat=`;
+  const order = [];
+  const host = {
+    ...world.host,
+    spawnSync: (tool, args, options) => {
+      const read = args.join(' ');
+      if (read === confirming && !order.some((each) => each.read === read)) {
+        clock.advance(clock.now() + BOUND);
+        order.push({ read, stdout: '', at: clock.now() });
+        return { status: 1, stdout: '', stderr: '' };
+      }
+      const answer = world.host.spawnSync(tool, args, options);
+      order.push({ read, stdout: answer.stdout, at: clock.now() });
+      return answer;
+    },
+    signal: (target, name) => {
+      order.push({ signal: [target, name] });
+      return world.host.signal(target, name);
+    },
+  };
+  const { kills } = containNow(group, { readTimeout: BOUND, host });
+  return { group, order, kills, table, confirming };
+}
+
+// N2's other cell, in the confirmation's decision, as N2's F1 cutoff: the read before the kill
+// answers with no process exactly at its step's deadline. The step decides then, though its reads
+// still have their spare, so no fresh confirming read replaces the cutoff, and the kill of the
+// group is recorded beside the members a read by pid still names.
+// proves R-STATE-12, R-STATE-19
+test('the exit cleanup records the kill of a group in place of its members where the read confirming its census answers empty at its step\'s deadline, and reads no fresh confirmation in the spare', () => {
+  const { group, order, kills, table, confirming } = emptyAtDeadline();
+
+  const confirmations = order.filter(({ read }) => read === confirming);
+  assert.deepEqual(confirmations.map(({ stdout, at }) => [stdout, at]), [['', BOUND]], `a fresh confirming read followed the empty one at the deadline: ${JSON.stringify(confirmations)}`);
+  const kill = order.findIndex(({ signal }) => signal?.[0] === -group && signal[1] === 'SIGKILL');
+  assert.ok(kill > order.indexOf(confirmations[0]), 'no kill reached the group after the empty confirmation');
+  assert.ok([group, group + 1].every((pid) => table.get(pid).state === 'Z'), 'the kill did not end the group');
+  // Past the decision the census's sightings are read by pid, and each found alive keeps its name.
   assert.deepEqual(kills.filter(([event]) => event === 'survivor.killed').map(([, fields]) => fields), [
     { pid: group, name: 'controlled', cmd: `controlled ${group}` },
     { pid: group + 1, name: 'controlled', cmd: `controlled ${group + 1}` },
   ]);
   const recorded = kills.filter(([event]) => event === 'group.killed').map(([, fields]) => fields);
-  assert.deepEqual(recorded.map(({ group: killed }) => killed), [group], 'the kill of the group was not recorded in the hidden member\'s place');
-  assert.match(recorded[0].census, /complete name and command line were unavailable/, 'the record does not say why the group stands in for a member');
+  assert.deepEqual(recorded.map(({ group: killed }) => killed), [group], 'the kill of the group was not recorded after the confirmation ran out of its decision bound');
+  assert.match(recorded[0].census, new RegExp(`listed no process for ${BOUND} ms while signal 0 still reached it`), 'the record does not say the confirmation ran out of its decision bound');
 });
 
 // N2's other cell, in the census: its reads have no answer before the bound.
@@ -179,17 +263,19 @@ test('the exit cleanup records the kill of a group in place of its members where
  * The exit cleanup of a group whose two directory survivors outlive their kill, as N3's: the first
  * listing of the dispatch's directory ends 900 ms after the exit began, so the reads before the kill
  * take most of the first bound, and the listing after the kill never answers, so it takes the rest.
+ * The read of the survivors' states that follows never answers either, so it takes what L0 gives it.
  * Answers when the census killed them, when the caller's cleanup ended, and the `survivor.unended`
  * events it recorded for them.
  */
 async function outlivedKill(t) {
   const group = groupOf(1);
-  const ran = await exited(t, { survivors: true, noScratch: true, outlives: ['survivors'], spent: 900, expires: ['listing'] }, { swept: true });
+  const ran = await exited(t, { survivors: true, noScratch: true, outlives: ['survivors'], spent: 900, expires: ['listing', 'state'] }, { swept: true });
   const survivors = [group + 2, group + 3];
   const kills = ran.signals.filter(({ target, name }) => survivors.includes(target) && name === 'SIGKILL');
   assert.deepEqual(kills.map(({ target }) => target), survivors, `the premise: the census killed both survivors: ${JSON.stringify(ran.signals)}`);
   assert.deepEqual(ran.events.filter(({ event }) => event === 'directory.unread').map(({ directory, census }) => ({ directory, census })),
     [{ directory: ran.work, census: `the process-table read timed out after ${BOUND} ms` }], 'the premise: the listing after the kill answered within the first bound');
+  assert.ok(ran.reads.some(({ expired }) => expired === 'state'), `the premise: no read of the survivors' states followed the expired listing: ${JSON.stringify(ran.reads)}`);
   const unended = ran.events.filter(({ event }) => event === 'survivor.unended');
   // The world's table names each directory survivor `left`, and gives its command line as `left --held`.
   assert.deepEqual(unended.map(({ pid, name, cmd, directory }) => ({ pid, name, cmd, directory })),

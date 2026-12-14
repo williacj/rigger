@@ -47,7 +47,8 @@ function taken(speed, timeout) {
  * - `expires`: reads of this group that never answer, each the first of its kind, taking its whole
  *   timeout as a `hung` read does: `confirm`, the read of the group's states just before its kill
  *   (`-g <group> -o pid=,stat=`); `listing`, the listing of its directories after the census of
- *   them has killed a survivor.
+ *   them has killed a survivor; `state`, the read of processes' states by pid
+ *   (`-p <pids> -o pid=,stat=`) after that listing has expired, as N3's host fixture holds both.
  * - `spent`: where the clock stands, from the cleanup's start, once the listing of this group's
  *   directories that ends the group’s exit sweep has answered. Time can pass between
  *   reads, so the jump is the host's and not a read's.
@@ -140,7 +141,8 @@ export function budgetWorld(directory, plan, sink) {
     const { speed, hung, spent, expires = [] } = groups.get(current) ?? {};
     const expiring = expires.find((kind) => !expired.has(kind) && (kind === 'confirm'
       ? plain === 'ps' && args.join(' ') === `-g ${current} -o pid=,stat=`
-      : plain === 'lsof' && signals.some(({ target, name }) => name === 'SIGKILL' && (target === current + 2 || target === current + 3))));
+      : kind === 'state' ? plain === 'ps' && expired.has('listing') && args[0] === '-p' && args.at(-1) === 'pid=,stat='
+        : plain === 'lsof' && signals.some(({ target, name }) => name === 'SIGKILL' && (target === current + 2 || target === current + 3))));
     if (expiring !== undefined) {
       expired.add(expiring);
       now += timeout;
