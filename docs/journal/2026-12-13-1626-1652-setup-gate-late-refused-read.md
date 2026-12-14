@@ -68,7 +68,7 @@ to show. Round 3 narrowed the claim instead of adding instances, and round 4 kee
     (architect finding B2).
   - `R-GATE-92` replaces `R-GATE-75`. Its outcome is unchanged, and its sentence beginning "It says
     it could not keep that fact" is carried word for word from `74c9337a`. The states row for that
-    case names its state by citing `R-GATE-96`, `R-GATE-97` and `R-GATE-98`, so the conditions have
+    case names its state as one that `R-GATE-92` reaches, so the conditions have
     one source. The dimensions table has no continuation-row form. Its conditions are continuation
     rows: the run sent a request creating the ruleset or policy (`R-GATE-96`), the forge confirmed
     it (`R-GATE-97`), and the run cannot keep the fact it created it (`R-GATE-98`). So a run never claims a creation that only an
@@ -165,7 +165,7 @@ writes, so it never stops unsure after a write as well.
 | `R-GATE-52`, `R-GATE-60`; the App-table row for `gate` holding both credentials | `gate`'s `GATE_APP_ID`, and whether it holds `GATE_APP_PRIVATE_KEY` | asking the owner to confirm, and so the App's creation |
 | `R-GATE-80`, `R-GATE-99`; the App-table rows for a run `R-GATE-76` covers, a refused input or conflict, and a state citing `R-GATE-71` | every read the rows above name | asking the owner to confirm, and so the App's creation |
 | `R-GATE-90` | the account GitHub's answer names as the created App's owner | the first setting the run writes |
-| `R-GATE-46` | GitHub's answer to the request to create the App, naming the App; then the run's output naming that App and where its owner deletes it | the run's first write of `gate` |
+| `R-GATE-46` | GitHub's answer to the request to create the App, naming the App; then the run's output naming that App and where its owner deletes it | the first write of any setting in a run that creates an App: `gate`, its variable and secret, a ruleset, and the repository's own Actions event policy (`R-GATE-15`); `ARCHITECTURE.md`, "What the owner provisions", fixes no such order |
 
 ## `ARCHITECTURE.md` lines citing a withdrawn id
 
@@ -251,7 +251,7 @@ by line.
 | App table: both credentials confirmed, a later write refused | with every read answered, the output names the refused setting, names the installation page, and says a later run keeps the App | a run that says a later run does not keep it |
 | App table: read refused after asking, before the creation request, no write sent | with the owner's confirmation not yet arrived and the first forge read the run makes after asking refused with 403, the request log holds no creation request and no write, the output names the refused read, and the exit is non-zero | a run that sends the creation request once the confirmation arrives |
 | the same, a write sent first | with the confirmation arrived, the run's write of `gate` confirmed, and the next read before the creation request refused with 403: the request log holds no request after the refused read, and the output lists `gate` as confirmed and names the read | a run that sends the creation request, or lists no write |
-| the same, every write refused | with the confirmation arrived, the run's write of `gate` refused with 422, and the next read before the creation request refused with 403: the request log holds no creation request and no request after the refused read, the output names the refused read and does not say it cannot tell the repository's state, and the exit is non-zero | a run that gives the stop-unsure outcome, saying it cannot tell the state |
+| the same, every write refused | with the confirmation arrived, the run's write of `gate` refused with 422, and the next read before the creation request refused with 403: the output names the refused read, the request log holds no request after the refused read and no request to create the App, and the exit is non-zero | a run that sends the creation request, or one whose output omits the refused read |
 | App table: creation unconfirmed | with the creation request left unanswered, the stop-unsure outcome by one hour from asking, and the output names the account's GitHub Apps | a run still waiting at one hour from asking |
 | App table: read refused after GitHub's answer names the App | with `GATE_APP_ID` confirmed and the next read refused: the request log holds no request after the refused read, the output names the App GitHub's answer gave and the page where its owner deletes it, and the exit is non-zero | a run that names the App without where its owner deletes it, or sends a request after the refused read |
 | App table: the App not installed | the exit is 0 and the output names the installation page | a run that names none |
