@@ -880,12 +880,13 @@ export async function judgeChecked({ adapter, path, repository, only, kept = [] 
   // A tree the judge's last dispatch replaced, which L1 kept and named, is still that one where
   // its device and inode are the ones that end recorded (`R-WORK-67`), and its real path, as that
   // end recorded it, is this one's, whichever spelling of the root either make was handed. Where the
-  // end recorded none and the path it named cannot be resolved, as for a symbolic link to itself,
-  // the matching device and inode alone keep it, since L1 cannot show it is another.
+  // end recorded none and the path it named is no longer there, as once the symbolic link that
+  // spelling went through is gone, or cannot be resolved, as for a symbolic link to itself, the
+  // matching device and inode alone keep it, since L1 cannot show it is another.
   const here = (entry, name) => {
     if (entry.real !== undefined) return entry.real === join(own, name);
     try {
-      return real(entry.path) === join(own, name);
+      return lstatOrAbsent(entry.path) === undefined || real(entry.path) === join(own, name);
     } catch {
       return true;
     }

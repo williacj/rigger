@@ -286,8 +286,9 @@ test('L1 refuses a judge\'s directory whose head the judge replaced and its swee
     ['S1, kept under the root itself and made under a symbolic link to it', 'itself', 'alias'],
     ['S2, kept under a symbolic link to the root, which is then gone, and made under the root itself', 'alias', 'itself'],
     ['S3, kept under the root itself and made under its path in another case, on a volume that folds case', 'itself', 'upper'],
+    ['S2, where the head\'s real path could not be read when it was kept', 'alias', 'itself', 'unread'],
   ];
-  for (const [row, first, next] of rows) {
+  for (const [row, first, next, lookup] of rows) {
     await t.test(row, async (each) => {
       const { root } = judgeDirectory(each);
       const spelled = rootSpellings(root);
@@ -303,8 +304,37 @@ test('L1 refuses a judge\'s directory whose head the judge replaced and its swee
       mkdirSync(join(root, 'reviewer', 'head'));
       writeFileSync(join(root, 'reviewer', 'head', '.git'), 'gitdir: /the-judge\'s\n');
       writeFileSync(join(root, 'reviewer', 'head', 'original-only'), 'the judge\'s\n');
-      const kept = await sweptAsking(listing);
+      // In row "unread", the symbolic link is away while the sweep reads the head's real path, which
+      // then fails as the file system answers it, and is back for the rest of the sweep.
+      const native = realpathSync.native;
+      const observed = [];
+      if (lookup === 'unread') {
+        realpathSync.native = (at, ...rest) => {
+          if (at !== join(through, 'head')) return native(at, ...rest);
+          renameSync(spelled.alias, `${root}-in-flight`);
+          try {
+            return native(at, ...rest);
+          } catch (error) {
+            observed.push(error.code);
+            throw error;
+          } finally {
+            renameSync(`${root}-in-flight`, spelled.alias);
+          }
+        };
+      }
+      let kept;
+      try {
+        kept = await sweptAsking(listing);
+      } finally {
+        realpathSync.native = native;
+      }
       assert.deepEqual(leftPaths(kept), [{ path: join(through, 'head'), ...NAMED }]);
+      if (lookup === 'unread') {
+        assert.deepEqual(observed, ['ENOENT']);
+        const head = kept.find((entry) => entry.path === join(through, 'head'));
+        assert.equal(typeof head.identity, 'string');
+        assert.equal('real' in head, false);
+      }
       if (first === 'alias') {
         renameSync(spelled.alias, `${root}-old-alias`);
         each.after(() => rmSync(`${root}-old-alias`));
