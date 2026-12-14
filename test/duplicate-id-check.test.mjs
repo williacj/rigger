@@ -13,6 +13,9 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 
 const repository = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** Each finding with the paths naming it sorted, so a comparison holds them as a multiset. */
+const unordered = (findings) => findings.map((found) => (found.rows ? { ...found, rows: [...found.rows].sort() } : found));
+
 test('an id is what sits in the first column of a table the register headed `id`', () => {
   const document = [
     '| id | decision | status |',
@@ -79,7 +82,8 @@ test('a requirement id counts across the live register and the retired one toget
     'requirements-retired.md': ['| R-CARD-1 | A card stated its acceptance. |'],
   });
 
-  assert.deepEqual(check(root).findings, [
+  // Compared as a multiset: the register prescribes no order between the two paths.
+  assert.deepEqual(unordered(check(root).findings), [
     { id: 'R-CARD-1', rows: ['docs/spec/requirements-retired.md', 'docs/spec/requirements/R-CARD-1.md'] },
   ]);
 });
@@ -177,7 +181,7 @@ const row = (id) => `| ${id} | A condition. | the engine | the test suite | D2 |
 test('a requirement id two requirement files hold fails, naming both files', () => {
   const read = check(requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')], 'R-CARD-2.md': [row('R-CARD-2'), row('R-CARD-1')] }));
   assert.equal(read.failing, true);
-  assert.deepEqual(read.findings, [
+  assert.deepEqual(unordered(read.findings), [
     { id: 'R-CARD-1', rows: ['docs/spec/requirements/R-CARD-1.md', 'docs/spec/requirements/R-CARD-2.md'] },
   ]);
 });
@@ -189,9 +193,15 @@ test('a requirement file whose first row names another id fails, naming the file
 });
 
 test('a requirement file holding no row table fails, naming the file', () => {
-  const read = check(requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')], 'R-CARD-2.md': null }));
-  assert.equal(read.failing, true);
-  assert.deepEqual(read.findings.map((found) => found.path), ['docs/spec/requirements/R-CARD-2.md']);
+  // A header and a row with no delimiter line between them render as text, not as a table.
+  const header = '| id | requirement | made true by | checked by | from |';
+  for (const lines of [[], [header, row('R-CARD-2')]]) {
+    const root = requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')] });
+    writeFileSync(join(root, 'docs', 'spec', 'requirements', 'R-CARD-2.md'), ['ABOUTME: A requirement.', '', ...lines, ''].join('\n'));
+    const read = check(root);
+    assert.equal(read.failing, true, `no finding for ${lines.length} table lines`);
+    assert.deepEqual(read.findings.map((found) => found.path), ['docs/spec/requirements/R-CARD-2.md']);
+  }
 });
 
 test('a file in docs/spec/requirements/ not named for a requirement id fails, naming the file', () => {

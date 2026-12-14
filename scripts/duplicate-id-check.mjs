@@ -82,12 +82,23 @@ function decisionFiles(root) {
   return readdirSync(join(root, DECISIONS)).filter((name) => /^D\d+\.md$/.test(name)).sort();
 }
 
+/**
+ * Whether a document holds a Markdown table headed `id`: a header row whose first cell is `id`,
+ * directly followed by the delimiter row that makes the two a table rather than lines of text.
+ */
+function hasRowTable(text) {
+  const lines = text.split('\n').map((line) => line.trim());
+  return lines.some((line, at) => line.startsWith('|') && cells(line)[0] === 'id'
+    && (lines[at + 1] ?? '').startsWith('|') && cells(lines[at + 1]).every((cell) => /^:?-+:?$/.test(cell)));
+}
+
 /** Every file under docs/spec/requirements/, in name order, with the ids its row tables hold. */
 function requirementFiles(root) {
   if (!existsSync(join(root, REQUIREMENTS))) return [];
   return readdirSync(join(root, REQUIREMENTS)).sort().map((name) => {
     const path = `${REQUIREMENTS}/${name}`;
-    return { name, path, ids: idRows(readFileSync(join(root, path), 'utf8')) };
+    const text = readFileSync(join(root, path), 'utf8');
+    return { name, path, ids: idRows(text), table: hasRowTable(text) };
   });
 }
 
@@ -96,12 +107,11 @@ function requirementFiles(root) {
  * name allocates the id its first row holds, so a first row naming any other id is misfiled.
  */
 function misfiledRequirements(files) {
-  return files.flatMap(({ name, path, ids }) => {
+  return files.flatMap(({ name, path, ids, table }) => {
     if (!/^R-[A-Z]+-\d+\.md$/.test(name)) return [{ path, problem: 'is not named R-GROUP-#.md' }];
     const id = name.slice(0, -'.md'.length);
-    if (ids[0] !== id) {
-      return [{ path, problem: ids.length === 0 ? 'holds no row table' : `opens with ${ids[0]}, not the id ${name} is named for` }];
-    }
+    if (!table) return [{ path, problem: 'holds no row table' }];
+    if (ids[0] !== id) return [{ path, problem: `opens with ${ids[0]}, not the id ${name} is named for` }];
     return [];
   });
 }
