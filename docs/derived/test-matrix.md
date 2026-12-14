@@ -349,7 +349,7 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-98 | **gap** |
 | R-GATE-78 | **gap** |
 | R-GATE-66 | **gap** |
-| R-GATE-67 | **gap** |
+| R-GATE-99 | **gap** |
 | R-GATE-68 | **gap** |
 | R-GATE-69 | **gap** |
 | R-GATE-65 | **gap** |
