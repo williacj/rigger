@@ -6,34 +6,36 @@
 The next make matched a kept `head` by the literal spelling of its path (`judgeChecked`,
 `src/execution/workspace.mjs`). A root reached through a symbolic link, or spelled in another
 case on a volume that folds case, gave another spelling, so the kept head was admitted and
-replaced. The check now takes a kept entry whose device and inode match first, then compares its
-path by real path, as the rest of `judgeChecked` already does.
+replaced. Each kept tree now records, when L1 keeps it, its device and inode and its real path
+(`keptIn`). The check takes a kept entry whose device and inode match, then compares the real path
+the entry recorded. Round 1 resolved the recorded spelling at the next make instead, and the
+reviewer showed that misses once the symbolic link the first make used is gone. An entry from an
+older record, with no real path, is resolved as before.
 
 On Rigger's exit, L1 named only the judge's directory, with no device and inode for a head the
-judge had replaced, so the next make replaced it. The exit writer, `printLeft` in
-`src/execution/run.mjs`, now adds each of `main` and `head` the judge changed since its dispatch
-began, with its device and inode, so the next make refuses it. It learns that by listing the
-directory again: `listJudgeDirectory` keeps, per path, what identified `main` and `head` at its
-last listing, and a second listing of the same path answers as `changed` each tree whose identity
-moved. No git call is made, since the exit cannot wait on one.
+judge had replaced, so the next make replaced it. Under the architect's round-1 placement ruling
+on PR #1734, both of `dispatch`'s exit steps now call `keptOnExit` (`src/execution/run.mjs`). It
+builds the kept entries from that dispatch's own listing: the directory, and each of `main` and
+`head` whose identity moved since the listing (`changedTreesKept`, which reads only those two
+trees and asks no git). It hands those same entries to the stderr writer, `printLeft`, which only
+renders them, and back to `dispatch` for `dispatch.end`. Round 1 had the writer list the whole
+directory again through a path-keyed map. Both judges showed an unrelated leftover disappearing
+during that listing dropped the head. The map and the second listing are gone, so the baseline
+lives as long as the dispatch does.
 
-Two tests outside this card's grants fixed the shape of that change. `test/network-boundary.test.mjs`
-pins `dispatch`'s whole text and its offset, and `test/worktrees.test.mjs` stands
-`src/execution/workspace.mjs` in with a fixed list of exports, which any new import from it into
-`run.mjs` breaks. The card bars changing either test's lines. So `dispatch` is byte-identical,
-and the change sits in the two functions it already calls on exit and the export it already
-imports. No new git call, process or network site is added, so the boundary those pins review is
-unchanged; whether keeping a behaviour change out of a pinned function is acceptable is the
-judges' to rule. Three earlier drafts were refused and reverted: a changed `dispatch` body, by
-the pin's text; a new import line above `dispatch`, and a longer `dispatch` docstring, by the
-pin's offset; and a new export imported below `dispatch`, by the export stub.
+Two grants the card's author added for round 2 carry the edits that placement needs:
 
-`docs/derived/test-matrix.md` is regenerated (`D8`), since the declared test titles changed. It
-is outside "Lands in"; no acceptance item bars it, and `npm run matrix:check` in the suite
-requires it.
+- G4 moves `test/network-boundary.test.mjs`'s `dispatch` pin (`text`, `start`) and the `line` of
+  each `src/execution/run.mjs` reviewed site to the head. A field-by-field comparison of the
+  diff shows 32 entries changed in `line` alone and the `dispatch` pin in `start` and `text`
+  alone.
+- G5 adds `export function changedTreesKept() {}` to `test/worktrees.test.mjs`'s export stub.
 
-The exit-time route reaches E3 of "Endings" by equivalence, as the card says:
-`src/substrate/process.mjs` installs one listener for every signal in `HANDLED`.
+The new import of `changedTreesKept` sits below `dispatch`, since the pin also holds `dispatch`'s
+statement position, which G4 does not move.
+
+The exit route reaches E3 of "Endings" by equivalence, as the card says: `src/substrate/process.mjs`
+installs one listener for every signal in `HANDLED`.
 
 ## Tests, and the defect each catches
 
@@ -41,125 +43,157 @@ Deterministic, in `test/judge-leftovers-sweep.test.mjs`:
 
 - "L1 refuses a judge's directory whose head is the one the judge's last dispatch replaced and L1
   kept, before any git call, where the root it was kept under and the root it is made under are
-  spelled differently": rows S1, S2 and S3 of "Root spellings", each a subtest. It catches a
-  kept path matched by its spelling. S3 skips, saying so, on a volume that does not fold case.
+  spelled differently": rows S1, S2 and S3 of "Root spellings". It catches a kept path matched by
+  its spelling. S3 skips, saying so, on a volume that does not fold case.
+- "L1 refuses a judge's directory whose head the judge replaced and L1 kept under a symbolic link
+  to the root, once that link is gone, ...": the head is kept through the sweep under the link,
+  the link is moved away, and the make through the root itself must refuse it. It catches a
+  kept entry matched by resolving its old spelling at the next make.
 - "on Rigger's exit L1 writes to standard error the judge's directory and the head the judge
-  replaced, one line to each, a newline and a tab in the name escaped, and the next make of that
-  directory refuses that head": it captures every write `printLeft` hands `fs.writeSync` for
-  descriptor 2, compares those bytes with a literal, then hands what it named to `judgeChecked`.
-  It catches an unescaped write, an exit that names no replaced head, and a head named without
-  the identity the next make needs.
-- "L1 keeps a directory whose .git is a symbolic link to an ordinary file, and names it, where git
-  answers that file is no gitfile, and the file the link points at is unchanged": the test at
-  `:107` at `e3d6744d`, rewritten under G2 to assert what `R-WORK-67` holds, with git's measured
-  answer supplied through the shared stand-in. It catches a sweep that removes such a directory
-  on any exit 128.
-- "L1 keeps a directory replaced while git is asked about it, ...": lines added under G3. Once git
-  has been asked about `later`, the next read of `swapped.txt` is the last listing's; just after
-  it, `swapped.txt` is replaced. Only the identity check just before removal can see that, and
-  the test asserts the replacement is kept and named. The sweep's listing is unchanged.
+  replaced, ...": it runs `keptOnExit` with an unrelated leftover that disappears as the exit first
+  reads a path in the judge's directory. It captures every write to descriptor 2 and compares
+  those bytes with a literal, then hands the entries to `judgeChecked`, which must refuse the
+  head. A second call with standard error refusing the write must answer the same entries. It
+  catches an unescaped write, an exit that names no replaced head, a head named without its
+  identity, an exit whose naming fails on an unrelated leftover, and an end lost to a failed write.
+- "L1 keeps a directory whose .git is a symbolic link to an ordinary file, ...": the test at `:107`
+  at `e3d6744d`, rewritten under G2, with git's measured answer supplied.
+- "L1 keeps a directory replaced while git is asked about it, ...": lines added under G3 replace
+  `swapped.txt` just after the last listing reads it. Round 2 adds an existence assertion ahead
+  of the byte read, so removing the identity check just before removal fails on an assertion.
+- "the shared escape ..." and "on Rigger's exit L1 names the judge's directory as kept, ...": no
+  longer declare `R-WORK-67` (G1). Their fixtures supply their own strings to `printable`,
+  `retained` and `leftLines`, and drive no leftover. They still check the escape and the line
+  form; the exit-writer test above now proves the exit's naming. The first stays the counterpart
+  of the newline host test through `rigger once`, whose route prints through `outsideText`,
+  which is `printable`.
 
 Host, in `test/judge-leftovers.test.mjs`, each with its `D29` rule 11 declaration:
 
-- "rigger once, run again under another spelling of its worktree root after a judge replaced its
-  head, ...": rows S1 to S3 through the real `rigger once`, the root set in the config's
-  `worktrees.root`. Counterpart: the root-spelling test above.
-- "rigger once, run after rigger run was ended by SIGTERM while a judge that replaced its head
-  ran, ...": row E1. Counterpart: the exit-writer test above, which runs `printLeft`, the
-  function the exit route calls.
-- The two existing SIGTERM tests now name the exit-writer test as their counterpart (G1), since
-  their route runs `printLeft`, and the test they named called `leftLines` alone. The newline test
-  through `rigger once` keeps the shared-escape test: its route prints through `outsideText`,
-  which is `printable`, not through the exit writer.
+- "rigger once, run again under another spelling of its worktree root ...": rows S1 to S3
+  through the real `rigger once`, the root set in `worktrees.root`. In each row a file is added to
+  the kept head after the first invocation, and in S2 the link the first invocation used is moved
+  away before the second. Counterpart: the root-spelling test above.
+- "rigger once, run after rigger run was ended by SIGTERM ...": row E1. A preloaded module in
+  `rigger run` alone, through `NODE_OPTIONS`, moves an unrelated leftover beside `head` aside as
+  L0's signal cleanup (`onSignal` on the stack) first reads a path in the judge's directory. The
+  test asserts the leftover is gone, the head named in the output, the next make refused, and the
+  sentinel and the whole directory unchanged. Counterpart: the exit-writer test above.
+- The two older SIGTERM tests name the exit-writer test as their counterpart (G1, round 1).
 
 ## Searches
 
-Fault class "a kept path matched by its spelling", over `src/`:
-`grep -rn "\.path === \|=== join(" src`. Hits: `src/cli/init.mjs:341`, `:348`, `:359` compare
-template file names, not paths on disk; `src/execution/groups.mjs:65` checks a field's type;
-`src/execution/workspace.mjs`'s `keep` dedupes paths inside one sweep, one spelling; and the
-fixed line in `judgeChecked`. The kept list is read only there (`judgeDirectoryHandle` hands it
-in). No other instance.
+The round-2 fault class, "the record of a replaced head lost when something unrelated goes wrong
+during Rigger's exit": `grep -n "atExit\|onExit\|keptOnExit\|printLeft\|retained(" src/execution/*.mjs`.
+Hits: `dispatch`'s `onExit` (`run.mjs:209`) and `exiting` (`run.mjs:280`), both now through
+`keptOnExit`, whose entries are built before the write and from no listing; `run.mjs:307`, the
+`atExit` that runs `exiting`; and `src/execution/groups.mjs:163`, an `atExit` for the record of
+process groups, which names no judge's tree. No other instance. Inside `keptOnExit`, a tree that
+cannot be read is still named, without its identity, and the next make refuses a tree it cannot
+read.
 
-Fault class "a removal helper called with no git answer, under a declaration whose requirement
-keeps the fixture": `grep -n "swept(" test/judge-leftovers-sweep.test.mjs`, nine calls besides the
-helper, at lines 67, 86, 103, 140, 157, 172, 188, 202 and 216 at the head. Each asserts an
-outcome `R-WORK-67` gives: plain leftovers removed, checkouts named by the caller kept, entries
-there before kept, a failed or unreadable removal named, a replaced directory left, and nothing
-inside `main` and `head`. None holds a `.git` that the helper removes. Only `:107` was an
-instance, and G2 rewrote it.
+The class "a kept path matched by a spelling that may not outlive the keep", over `src/`:
+`grep -rn "\.path === \|=== join(\|entry.real" src`. Hits: `src/cli/init.mjs:341`, `:348`, `:359`
+compare template file names; `src/execution/groups.mjs:65` checks a field's type; `keep` in
+`sweepJudgeDirectory` dedupes paths inside one sweep; and the line in `judgeChecked`. The kept
+list is read only there.
 
-Declarations: `grep -n "// proves" test/judge-leftovers.test.mjs test/judge-leftovers-sweep.test.mjs`
-returns 85 lines. Each names `R-WORK-20` where its fixture drives a make and asserts a refusal or a
-replacement, and `R-WORK-67` where it drives a judge's leftovers and asserts what is removed, kept
-or named. The exit-writer test names both, since it asserts both. The shared-escape test names
-`R-WORK-67` for the naming in output that rule requires.
+The class "an `R-WORK-67` declaration on a helper-only formatting fixture":
+`grep -n "leftLines(\|printable(" test/judge-leftovers.test.mjs test/judge-leftovers-sweep.test.mjs`.
+Hits: the two tests above, now undeclared. No other test calls either.
+
+The class "a removal helper called with no git answer, under a declaration whose requirement keeps
+the fixture": `grep -n "swept(" test/judge-leftovers-sweep.test.mjs`, nine calls besides the
+helper. Each asserts an outcome `R-WORK-67` gives. Only `:107` was an instance, rewritten in round 1.
+
+The class "a mutation-required preservation check whose removal throws before its assertion":
+the receipts' test bodies, `test/judge-leftovers-sweep.test.mjs`'s exit-writer, removed-link,
+root-spelling, git-read-replacement and malformed-gitfile tests. Only `swapped.txt`'s byte read
+came before an existence assertion; the receipts below name an assertion for every mutant.
 
 ## Runs
 
-All runs went through a host's suite slot. "The mini" is macOS arm64 27.2.1, Node v26.13.0, its
-volume APFS, which folds case; "the laptop" is macOS arm64 on APFS, Node v26.13.0. Commit
-`7692d221` holds the change; its tree is `c6f102912f49940990534be2309aa9b4e0c13a93`.
+Every run went through a host's suite slot. "The mini" is macOS arm64 27.2.1, Node v26.13.0, on
+APFS, which folds case; "the laptop" is macOS arm64, Node v26.13.0, on APFS. The code's final
+commit is `4d2367bd2729b409bf18755dc2fc6dab7357c978`. This entry's commit follows it, and
+`git diff 4d2367bd` to the head changes only `docs/journal/`.
 
-- Baseline, the mini, at `d7cce1d3` (this card's merge base): `npm test` exited 0; `ℹ tests 6813`,
-  `ℹ pass 6811`, `ℹ fail 0`, `ℹ todo 2`.
-- Red, the mini: the two new host tests from the head's `test/judge-leftovers.test.mjs`, run over
-  the source at `d7cce1d3` with `--test-name-pattern`, exited 1, `# tests 5`, `# fail 5`. S1, S2
-  and S3 failed on `refusedHead`'s check that the event record holds a refused make naming the
-  head (`error: '[]'`, no `workspace.failed` for the reviewer). The SIGTERM test failed where
-  `rigger run`'s output named only the judge's directory, not its replaced head.
-- Green, the mini, the same tests over the change: exited 0, `# tests 5`, `# pass 5`. S3 ran, not
-  skipped, so it was proved on a volume that folds case: macOS 27.2.1, APFS (case-insensitive).
-- `npm test`, the mini, at tree `c6f10291`, the tree of commit `7692d221`: the run's script printed
-  `npm-test-exit=0`; `ℹ tests 6818`, `ℹ pass 6816`, `ℹ fail 0`, `ℹ todo 2`. The laptop's commit hook
-  ran `npm test` on the same tree before making `7692d221`, and passed: `ℹ tests 6818`,
-  `ℹ pass 6816`, `ℹ fail 0`. `git diff 7692d221` to the head changes only `docs/journal/`.
-- `npm run test:host -- test/judge-leftovers.test.mjs`, the mini, at tree `c6f10291`, the tree of
-  commit `7692d221`: the run's script printed `test-host-exit=0`; `ℹ tests 51`, `ℹ pass 51`,
-  `ℹ fail 0`, `ℹ skipped 0`. `git diff 7692d221` to the head changes only `docs/journal/`.
-- An earlier laptop commit attempt of the same tree was refused by its hook: one test failed,
-  `test/loop.test.mjs` "the target guard reports a held second-world board read before its shared
-  bound", with `{"kind":"inner target timeout",...}`. The laptop was loaded that afternoon: `sysctl -n
-  vm.loadavg` read a one-minute load of 121.45 before the work began, a judgment of the cause, not
-  a measurement at the failure. It passed in every other run of this tree. It is not this card's; it is named here for its
-  own card.
+At the final commit, each run printed the commit checked out before and after it, with
+`git status --porcelain` empty:
+
+- `npm test`, the mini, `checked-out=4d2367bd2729b409bf18755dc2fc6dab7357c978 status=0`: the
+  script printed `npm-test-exit=0`; `ℹ tests 6819`, `ℹ pass 6817`, `ℹ fail 0`, `ℹ skipped 0`,
+  `ℹ todo 2`.
+- `npm run test:host -- test/judge-leftovers.test.mjs`, the mini, the same checked-out commit:
+  the script printed `test-host-exit=0`; `ℹ tests 51`, `ℹ pass 51`, `ℹ fail 0`, `ℹ skipped 0`.
+  S3 ran, not skipped.
+- The laptop's commit hook ran `npm test` on the tree it then committed as `4d2367bd`, and passed:
+  `ℹ tests 6819`, `ℹ pass 6817`, `ℹ fail 0`.
+
+Round 2's red and green, on the mini:
+
+- Red: the round-2 test files over the round-1 source, with `7692d22128a88073df9d5144ba2fc49b0393cc13`
+  checked out. The two host tests exited 1, `# tests 5`, `# fail 3`. S2 failed `refusedHead`'s
+  check for a refusal in the event record (`error: '[]'`) once its link was moved away. The
+  SIGTERM test failed with the unrelated leftover moved aside during the exit, where `rigger run`'s
+  output named the judge's directory and not its replaced head. The deterministic file did not
+  load at that commit, which has no `keptOnExit`; its red is below.
+- Deterministic red, on the laptop during the work, over the round-1 path-keyed design: the
+  removed-link test failed `The validation function is expected to return "true" ... Error: L1
+  asked git`, and the exit-writer test, with the disappearing leftover, failed its byte
+  comparison, holding the directory's line alone.
+- Green: the same tests over the round-2 change applied to `ef332161`: the host tests `# tests 5`,
+  `# pass 5`; the whole deterministic file `# tests 41`, `# pass 41`.
+
+An earlier round-1 laptop commit attempt was refused by its hook: one test failed,
+`test/loop.test.mjs` "the target guard reports a held second-world board read before its shared
+bound", with `{"kind":"inner target timeout",...}`. The laptop was loaded that afternoon (`sysctl
+-n vm.loadavg` read a one-minute load of 121.45 before the work began), a judgment of the cause,
+not a measurement at the failure. It passed in every other run. It is not this card's.
 
 ## Mutation receipts
 
-Each from `npm run mutation:receipt` on the mini, at head `7692d22128a88073df9d5144ba2fc49b0393cc13`,
-base `d7cce1d3aca2538805bb32819f1819db60971456`, `--count 1`, test file
-`test/judge-leftovers-sweep.test.mjs`. Each reports `"mutated": true`, the anchor found once, the
-unmutated and restored runs passing, and `"status": "killed"`.
+Each from `npm run mutation:receipt` on the mini, with `4d2367bd2729b409bf18755dc2fc6dab7357c978`
+checked out (the receipt's `head`), base `d7cce1d3aca2538805bb32819f1819db60971456`, `--count 1`,
+test file `test/judge-leftovers-sweep.test.mjs`. Each reports `"mutated": true`, the anchor found
+once, the unmutated and restored runs passing, `"status": "killed"`, and each mutant's failure is
+an assertion.
 
-- R1, the exit writer (card item on the raw write). `--source src/execution/run.mjs`, anchor
+- R1, the exit writer (the card's raw-write item). `--source src/execution/run.mjs`, anchor
   `writeSync(2, leftLines(left));`, replacement
   ``writeSync(2, left.map((each) => `rigger: card #${each.card}'s judge \`${each.role}\` left ${each.path} in its directory: ${each.reason}\n`).join(''));``,
-  pattern "on Rigger's exit L1 writes". The mutant failed the exit-writer test on its byte
-  comparison: `Expected values to be strictly equal`, the actual bytes holding
-  `.../re` then a raw newline and a raw tab before `viewer in its directory`.
-- R2, the identity check just before removal (card item under PV-U45). `--source
+  pattern "on Rigger's exit L1 writes". The mutant failed the byte comparison, `Expected values to
+  be strictly equal`, the bytes holding a raw newline and tab in the name.
+- R2, the identity check just before removal (the card's PV-U45 item). `--source
   src/execution/workspace.mjs`, anchor
   `answered.has(holding(relativePath)) && unchanged(relativePath) });`, replacement
   `answered.has(holding(relativePath)) });`, pattern "L1 keeps a directory replaced while git is
-  asked about it". The mutant failed that test: `ENOENT: no such file or directory, open
-  '.../reviewer/swapped.txt'`, the replacement removed. The sweep's listing is as at `e3d6744d`.
-- R3, the kept path by real path. Anchor `real(entry.path) === join(own, name)`, replacement
-  `entry.path === join(path, name)`, pattern "spelled differently". S1, S2 and S3 each failed:
+  asked about it". The mutant failed the assertion `L1 removed the replacement swapped.txt`. The
+  sweep's listing is as at `e3d6744d`.
+- R3, the kept path by real path. Anchor `(entry.real ?? real(entry.path)) === join(own, name)`,
+  replacement `entry.path === join(path, name)`, pattern
+  "spelled differently|once that link is gone". S1, S2, S3 and the removed-link test each failed
   `The validation function is expected to return "true". Received false ... Error: L1 asked git`.
-- R4, the exit naming a changed tree. `--source src/execution/run.mjs`, the anchor the whole
-  `left.push(...)` line in `printLeft`, replaced by nothing, pattern "on Rigger's exit L1 writes".
-  The test failed on its byte comparison: only the directory's line was written.
-- R5, the rewritten `:107` test. Anchor
+- R4, a kept tree without its real path. Anchor `, real: realpathSync.native(at) }`, replacement
+  ` }`, pattern "once that link is gone". The removed-link test failed the same refusal predicate.
+- R5, an exit that names no changed tree. `--source src/execution/run.mjs`, anchor
+  `  const left = [retained(workspace, card, role, why), ...changedTreesKept(listing, { card, role })];`,
+  replacement `  const left = [retained(workspace, card, role, why)];`, pattern "on Rigger's exit
+  L1 writes". The mutant failed the byte comparison: only the directory's line was written.
+- R6, a failed write losing the end. `--source src/execution/run.mjs`, the `try`/`catch` around
+  the write in `printLeft` replaced by the bare write. The mutant failed `assert.doesNotThrow`:
+  `Got unwanted exception. Actual message: "EPIPE: broken pipe, write"`.
+- R7, the rewritten `:107` test. Anchor
   `if (error.exit === 128 && error.stderr === NOT_A_REPOSITORY) answered.add(directory);`,
   replacement `if (error.exit === 128) answered.add(directory);`, pattern "symbolic link to an
-  ordinary file". The test failed: `ENOENT: no such file or directory, readlink
-  '.../reviewer/sub/.git'`, the directory removed.
+  ordinary file". The mutant failed the assertion `L1 removed sub, whose .git git answered is no
+  gitfile`.
 
-`npm run proof:diff`, the mini, head `7692d221`, base `d7cce1d3`:
-`test/judge-leftovers.test.mjs` reports `proves` (fail at the base, pass at the head) for S1, S2,
-S3 and the SIGTERM test, and 46 tests passing at both. `test/judge-leftovers-sweep.test.mjs`
-reports no verdict at the base for all 40, since the head's file imports `printLeft`, which the
-base does not export; the red of its new tests is the receipts above.
+`npm run proof:diff`, the mini, head `4d2367bd`, base `d7cce1d3`: `test/judge-leftovers.test.mjs`
+reports `proves` (fail at the base, pass at the head) for S1, S2, S3 and the SIGTERM test, and 46
+tests passing at both. `test/judge-leftovers-sweep.test.mjs` reports no verdict at the base for
+all 41, since the head's file imports `keptOnExit`, which the base does not export; its new
+tests' red is the receipts and the laptop red above.
 
 ## #1658's G1 entries in `test/network-boundary.test.mjs`
 
