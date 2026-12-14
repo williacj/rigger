@@ -83,6 +83,8 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-GATE-26 | Where a run of `rigger setup-gate` ends with a setting `R-GATE-70` names for the repository's visibility not holding, its output names that setting and why. Where the forge refused the write, the why is the forge's reason. |  | 2026-12-13 | R-GATE-81 |
 | R-GATE-73 | `rigger setup-gate` asks the owner once to confirm the gate App's creation in the browser, and creates the App only after that confirmation, in a run for which all of these hold. Its states are in `### R-GATE-73 — Creating the gate App`: |  | 2026-12-13 | R-GATE-78 |
 | R-GATE-72 | No run of `rigger setup-gate` opens a browser, asks the owner for a confirmation or creates an App in a state whose row in `### R-GATE-70 — The states setup-gate meets` has a run write no setting. |  | 2026-12-13 | R-GATE-80 |
+| R-GATE-47 | A run of `rigger setup-gate` that creates an App and exits non-zero says, in its output, that the App remains on GitHub, and whether a later run given no App id keeps it. |  | 2026-12-13 | R-GATE-86 |
+| R-GATE-48 | A run of `rigger setup-gate` that creates an App, and exits with `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` naming it, names in its output a page on GitHub where the owner can install that App. It tells the owner to install the App on the repository the config names alone. |  | 2026-12-13 | R-GATE-85 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 

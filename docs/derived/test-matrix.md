@@ -316,6 +316,8 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-35 | **gap** |
 | R-GATE-79 | **gap** |
 | R-GATE-82 | **gap** |
+| R-GATE-83 | **gap** |
+| R-GATE-84 | **gap** |
 | R-GATE-55 | **gap** |
 | R-GATE-56 | **gap** |
 | R-GATE-18 | **gap** |
@@ -353,8 +355,8 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-44 | **gap** |
 | R-GATE-45 | **gap** |
 | R-GATE-46 | **gap** |
-| R-GATE-47 | **gap** |
-| R-GATE-48 | **gap** |
+| R-GATE-86 | **gap** |
+| R-GATE-85 | **gap** |
 | R-GATE-49 | **gap** |
 | R-GATE-50 | **gap** |
 | R-GATE-80 | **gap** |
