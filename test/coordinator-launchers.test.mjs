@@ -27,6 +27,7 @@ import { acceptanceDigest } from '../src/workflow/marker.mjs';
 import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs';
 import { closeSync, constants, openSync, rmSync, writeSync } from 'node:fs';
 import { secondHost } from './coordinator-fixtures.mjs';
+import { tree } from './coordinator-fixtures.mjs';
 import { worktreeList } from './git-repository.mjs';
 import { until } from './process-fixtures.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
@@ -1145,6 +1146,7 @@ test('each accepted form reaches ssh exactly once, naming the second host, and i
     ['run', '12', '--', 'npm', 'test'],
     ['run', '12', '--', 'npm', 'run', 'test:host'],
     ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs', 'test/b/c.test.mjs'],
+    ['run', '12', '--', 'npm', 'run', 'test:host', '--', 'test/a.mjs', 'test/b/c.test.mjs'],
   ];
   let runs = 0;
   for (const form of forms) {
@@ -1157,7 +1159,7 @@ test('each accepted form reaches ssh exactly once, naming the second host, and i
     if (form[0] === 'run') await until(() => ends(s.host, '12-engineer') === runs + 1, t);
     if (form[0] === 'run') runs += 1;
   }
-  assert.deepEqual(s.host.npmCalls().map((call) => call.args), [['ci'], ['test'], ['run', 'test:host'], ['test', '--', 'test/a.mjs', 'test/b/c.test.mjs']]);
+  assert.deepEqual(s.host.npmCalls().map((call) => call.args), [['ci'], ['test'], ['run', 'test:host'], ['test', '--', 'test/a.mjs', 'test/b/c.test.mjs'], ['run', 'test:host', '--', 'test/a.mjs', 'test/b/c.test.mjs']]);
   s.mainUnchanged('the detached runs');
   const before = s.host.sshCalls().length;
   const removed = s.mini(['remove', '12']);
@@ -1200,13 +1202,18 @@ for (const hooksPath of [null, 'hooks']) {
 }
 
 // Host reason: wiring; real files on the fixture second host depend on no decision Rigger makes.
-test('worktree fails where the mini worktree directory already exists, leaving it unchanged', () => {
-  const s = miniSetup('coord-mini-exists-');
-  mkdirSync(s.worktree);
-  writeFileSync(join(s.worktree, 'marker'), 'mine\n');
-  const result = s.mini(['worktree', '12']);
-  assert.notEqual(result.status, 0);
-  assert.equal(readFileSync(join(s.worktree, 'marker'), 'utf8'), 'mine\n');
+test('worktree fails where the mini worktree directory already exists, empty or holding a marker, leaving it unchanged', () => {
+  for (const contents of [{}, { marker: 'mine\n' }]) {
+    const s = miniSetup('coord-mini-exists-');
+    mkdirSync(s.worktree);
+    for (const [name, text] of Object.entries(contents)) writeFileSync(join(s.worktree, name), text);
+    const label = Object.keys(contents).length === 0 ? 'an empty directory' : 'a directory holding a marker';
+    const result = s.mini(['worktree', '12']);
+    assert.notEqual(result.status, 0, label);
+    assert.deepEqual(tree(s.worktree), Object.keys(contents), `${label}: its contents are unchanged`);
+    for (const [name, text] of Object.entries(contents)) assert.equal(readFileSync(join(s.worktree, name), 'utf8'), text, label);
+    assert.doesNotMatch(worktreeList(s.host.repo), /12-engineer-mini/, `${label}: git lists no worktree there`);
+  }
 });
 
 // Host reason: wiring; real git and the npm stand-in's status depend on no decision Rigger makes.
@@ -1214,6 +1221,13 @@ test('worktree and a sync that changes package-lock.json fail where npm ci fails
   const s = miniSetup('coord-mini-ci-');
   writeFileSync(join(s.host.bin, 'npm-ci-fails'), '');
   assert.notEqual(s.mini(['worktree', '12']).status, 0, 'worktree');
+  assert.ok(existsSync(s.worktree), 'a failed install leaves the mini worktree in place');
+  assert.match(worktreeList(s.host.repo), /12-engineer-mini/, 'and git still lists it');
+  rmSync(join(s.host.bin, 'npm-ci-fails'));
+  const removed = s.mini(['remove', '12']);
+  assert.equal(removed.status, 0, `remove after the failed install: ${removed.stderr}`);
+  const again = s.mini(['worktree', '12']);
+  assert.equal(again.status, 0, `worktree again: ${again.stderr}`);
   const t = miniSetup('coord-mini-ci-sync-');
   made(t);
   t.host.advance('rigger-12', { 'package-lock.json': '{ "lock": 2 }\n' });
@@ -1329,6 +1343,15 @@ test('run starts the command detached through the second host slot, prints its p
   await until(() => ends(s.host, '12-engineer') === 1, t);
   s.mainUnchanged('the detached run');
   assert.match(readFileSync(`${s.worktree}.log`, 'utf8'), /npm stand-in ran: test -- test\/a\.mjs/);
+  // The same case through the host suite: the npm double records its test path too.
+  const host = s.mini(['run', '12', '--', 'npm', 'run', 'test:host', '--', 'test/a.mjs'], {}, { timeout: 30_000 });
+  assert.equal(host.status, 0, host.stderr);
+  await until(() => s.host.npmCalls().length === 3, t);
+  assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd }))[2], { args: ['run', 'test:host', '--', 'test/a.mjs'], cwd: s.worktree });
+  release(hold);
+  await until(() => ends(s.host, '12-engineer') === 2, t);
+  assert.match(readFileSync(`${s.worktree}.log`, 'utf8'), /npm stand-in ran: run test:host -- test\/a\.mjs/);
+  s.mainUnchanged('the detached host-suite run');
   const removed = s.mini(['remove', '12']);
   assert.equal(removed.status, 0, removed.stderr);
 });
