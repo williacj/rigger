@@ -105,9 +105,10 @@ export function factsCall({ config, reads, decide, answers }) {
     };
     const answered = new Map();
     for (const card of answers === undefined ? [] : offered) {
-      // A card's hand labels govern before its maker is selected, so its answers are read only
-      // where L2 would answer it as `answerReading` says with them (`R-SCHED-44`).
-      const reading = answerReading({ ...handed(card), forge: held.get(card.number) }, config);
+      // A Ready card carrying a hand label is refused or ignored before L2 selects anything for
+      // it, so L2 reads none of the owner's answers to it (`R-SCHED-44`).
+      if (held.get(card.number).stage === 'ready' && handed(card).hand !== undefined) continue;
+      const reading = answerReading({ ...card, forge: held.get(card.number) }, config);
       if (reading === undefined) continue;
       const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers }, reading);
       if (facts !== undefined) answered.set(card.number, facts);

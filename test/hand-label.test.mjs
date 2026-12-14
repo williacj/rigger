@@ -64,24 +64,44 @@ test('a config in which a clock trigger\'s card template carries a hand label, i
 
 // proves R-SCHED-44
 test('L2 refuses a Ready card carrying a hand label before it settles a kind, the acceptance form or a role', async () => {
+  // Each step of the card's "Selection steps" leaves a mark in `trace` wherever it runs, its result
+  // used or not, by what only it reads of what the test hands the facts call:
+  const trace = [];
   const config = handConfig();
-  const reads = [];
-  const watched = (name, value) => new Proxy(value, { get: (target, key) => { reads.push(`${name}.${String(key)}`); return target[key]; } });
-  // Card 10's acceptance passes, so only its hand label stands between it and its maker; card 11
-  // has none, so a form check run before the hand refusal names the acceptance instead.
-  const cards = [card(10, 'Ready', { labels: ['type:change', HAND] }), card(11, 'Ready', { labels: ['type:change', HAND], body: 'Why this matters, and nothing more.' })];
-  // The forge is the shared fake repository's (`createFakeRepository`), each read recorded by name.
+  const watched = (step, value) => new Proxy(value, { get: (target, key) => { trace.push(step); return target[key]; } });
+  // the acceptance form check reads each card's body as text, which only it does;
+  const observedBody = (text) => Object.assign(new String(text), { [Symbol.toPrimitive]: () => { trace.push('the acceptance form check'); return text; } });
+  // settling the one kind asks each kind's selection again, beside the one question whether any
+  // kind selects the card, which the hand refusal may ask first; and only a role's resolution reads a kind's maker;
+  const kinds = Object.fromEntries(Object.entries(config.kinds).map(([name, kind]) => [name, Object.defineProperties({ ...kind }, {
+    select: { enumerable: true, get: () => { trace.push('whether a kind selects the card'); return kind.select; } },
+    maker: { enumerable: true, get: () => { trace.push(`the kind's maker, ${kind.maker}`); return kind.maker; } },
+  })]));
+  // resolving the maker's tier or provider reads the role;
+  const roles = watched('the maker\'s tier or provider', config.roles);
+  // deciding whether to read the owner's answers reads the facts call's own kinds, roles or epic label;
+  const facts = new Proxy(config, { get: (target, key) => { if (['kinds', 'roles', 'epicLabel', 'provisioning'].includes(key)) trace.push('whether to read the owner\'s answers'); return target[key]; } });
+  // judging what the forge holds reads the pull requests from the card's line of work;
+  // and reading the owner's answers reads the card's issue timeline.
+  // The forge is the shared fake repository's (`createFakeRepository`).
+  const cards = [card(10, 'Ready', { labels: ['type:change', HAND], body: observedBody(ADMITTED) }), card(11, 'Ready', { labels: ['type:change', HAND], body: observedBody('Why this matters, and nothing more.') })];
   const repository = createFakeRepository({ issues: cards.map(({ number }) => ({ ...issueOf(number, []), labels: ['type:change', HAND] })) });
-  const forge = Object.fromEntries(Object.entries(repository.operations).map(([operation, read]) => [operation, (...args) => { reads.push(`forge.${operation}`); return read(...args); }]));
-  const decide = (given) => nextAction(given, config.kinds, undefined, { roles: watched('roles', config.roles), provisioning: watched('provisioning', config.provisioning), sink: QUIET });
+  const forge = { ...repository.operations,
+    readPullRequests: async (line) => Object.fromEntries(Object.entries(await repository.operations.readPullRequests(line)).map(([state, pulls]) => [state, watched('what the forge holds of its line of work', pulls)])),
+    readIssueTimeline: (number) => { trace.push('the owner\'s answers'); return repository.operations.readIssueTimeline(number); } };
+  const decide = (given) => {
+    const answer = nextAction(given, kinds, undefined, { roles, provisioning: config.provisioning, sink: QUIET });
+    trace.push(`answered #${given.number}`);
+    return answer;
+  };
 
   // The facts call the verbs use, handed the owner's answers to read as `once` and `run` hand them.
-  const atPull = await factsCall({ config, reads: forge, decide, answers: { reads: forge, record: () => [], sink: QUIET } })(cards);
+  const atPull = await factsCall({ config: facts, reads: forge, decide, answers: { reads: forge, record: () => [], sink: QUIET } })(cards);
   const answers = cards.map((each) => atPull(each));
 
   const refusal = (number) => ({ action: 'refuse', card: number, reason: `it carries the hand label \`${HAND}\`, which marks work a person does` });
   assert.deepEqual(answers, [refusal(10), refusal(11)], 'each card is refused for its hand label alone');
-  assert.deepEqual(reads.filter((read) => !['forge.readBranches', 'forge.readPullRequests'].includes(read)), [], 'no issue timeline, role or provisioning step was read to answer either');
+  assert.deepEqual(trace, ['whether a kind selects the card', 'answered #10', 'whether a kind selects the card', 'answered #11'], 'no selection step ran for either card, before or after its hand refusal, beside the one question whether a kind selects it');
 });
 
 /** An L5 sink that records nothing. */
@@ -215,7 +235,9 @@ async function setAsideThenLabelled(world) {
   labelled(world, withHand('type:change'));
   // From here the card is a hand-labelled Ready card, so the table test reads the records from here.
   world.handLabelled = recordsOf(world);
+  const labelledReads = reads.count();
   await nextPull(world, reads, () => claims() > 1);
+  assert.ok(reads.count() > labelledReads && world.clock.pending() > 0, `the same run completed a pull once the card carried its hand labels: ${reads.count() - labelledReads} board reads`);
   // The run reports the escalation write the forge refused, which set the card aside.
   await world.stop();
   assert.equal(claims(), 1, 'and never claimed it once it carried a hand label');
@@ -268,6 +290,7 @@ test('every in-scope row of a card in Ready carrying a hand label holds through 
 
       const reported = await world.start(plan);
       planned(reported.text, `${row}: plan`);
+      if (!GOVERNED_ELSEWHERE.has(row)) assert.deepEqual(reported.text.split('\n').filter((line) => /#10\b/.test(line)), [HAND_REFUSAL], `${row}: plan reports the card as refused for its hand labels and nothing else`);
       if (GOVERNED_ELSEWHERE.has(row)) {
         await world.start();
         await untouched(world, 'Ready', `${row}: once`, before);
@@ -277,9 +300,11 @@ test('every in-scope row of a card in Ready carrying a hand label holds through 
       await world.start();
       await untouched(world, 'Ready', `${row}: once`, before);
       unworked(world, from, `${row}: once`);
-      await onePull(world);
+      // The set-aside row's run is the clock-held run its arrangement drove past the labelling.
+      if (world.handLabelled !== undefined) return;
+      const pulled = await onePull(world);
       await untouched(world, 'Ready', `${row}: run`, before);
-      unworked(world, from, `${row}: run`);
+      unworked(world, pulled, `${row}: run`);
     });
   }
 });
@@ -307,14 +332,29 @@ function unworked(world, from, what) {
   assert.deepEqual(events.filter((event) => /escalat/.test(event.event)), [], `${what}: the event record holds no escalation of the card`);
 }
 
-/** Runs `rigger run` over `world` until one pull has read the board and the run waits on its clock, then stops it. */
+/** Whether `args`, a `gh` request, reads the pull requests from card 10's line of work, as L2's facts call does. */
+const readsLine = (args) => args.some((arg) => /pullRequests\(headRefName: "rigger-10"/.test(String(arg)));
+
+/** `rigger plan`'s whole line for card 10 carrying both hand labels, as `R-SCHED-46` words it: the card, each hand label, and why. */
+const HAND_REFUSAL = `  refuse  #10  it carries the hand labels \`${HAND}\`, \`${NEEDS}\`, which mark work a person does`;
+
+/**
+ * Runs `rigger run` over `world` until its first pull has read the board and the run waits on its
+ * clock again, then stops it, and answers where `world`'s records stood when it started. It asserts
+ * that this run, and not an earlier verb, completed that pull and reached L2's facts call for card 10.
+ */
 async function onePull(world) {
+  const from = recordsOf(world);
   const reads = completedReads(world);
-  world.start(optionalRun);
-  await optionalUntil(() => world.settled() || (reads.count() >= 1 && world.clock.pending() > 0));
-  const ended = await world.stop();
+  let ended = false;
+  world.start(optionalRun).finally(() => { ended = true; });
+  await optionalUntil(() => ended || (reads.count() >= 1 && world.clock.pending() > 0));
+  assert.equal(ended, false, 'the run was still up after its first pull');
+  await world.stop();
   assert.equal(world.failure(), undefined, 'the run failed nothing');
-  return ended;
+  assert.ok(reads.count() >= 1, `this run completed a board read before it stopped: ${reads.count()}`);
+  assert.ok(world.state().sent.slice(from.sent).some(readsLine), 'and its pull read the forge facts of the card\'s line of work');
+  return from;
 }
 
 // proves R-SCHED-50
