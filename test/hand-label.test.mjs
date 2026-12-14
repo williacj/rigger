@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import rigger from '../rigger.config.mjs';
 import { validate } from '../src/config/validate.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
-import { factsCall } from '../src/workflow/facts.mjs';
-import { createFakeRepository } from './fake-repository.mjs';
+import { Session } from 'node:inspector/promises';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { realHost } from '../src/substrate/host.mjs';
@@ -63,49 +62,74 @@ test('a config in which a clock trigger\'s card template carries a hand label, i
 });
 
 // proves R-SCHED-44
-test('L2 refuses a Ready card carrying a hand label before it settles a kind, the acceptance form or a role', async () => {
-  // Each step of the card's "Selection steps" leaves a mark in `trace` wherever it runs, its result
-  // used or not, by what only it reads of what the test hands the facts call:
-  const trace = [];
-  const config = handConfig();
-  const watched = (step, value) => new Proxy(value, { get: (target, key) => { trace.push(step); return target[key]; } });
-  // the acceptance form check reads each card's body as text, which only it does;
-  const observedBody = (text) => Object.assign(new String(text), { [Symbol.toPrimitive]: () => { trace.push('the acceptance form check'); return text; } });
-  // settling the one kind asks each kind's selection again, beside the one question whether any
-  // kind selects the card, which the hand refusal may ask first; and only a role's resolution reads a kind's maker;
-  const kinds = Object.fromEntries(Object.entries(config.kinds).map(([name, kind]) => [name, Object.defineProperties({ ...kind }, {
-    select: { enumerable: true, get: () => { trace.push('whether a kind selects the card'); return kind.select; } },
-    maker: { enumerable: true, get: () => { trace.push(`the kind's maker, ${kind.maker}`); return kind.maker; } },
-  })]));
-  // resolving the maker's tier or provider reads the role;
-  const roles = watched('the maker\'s tier or provider', config.roles);
-  // deciding whether to read the owner's answers reads the facts call's own kinds, roles or epic label;
-  const facts = new Proxy(config, { get: (target, key) => { if (['kinds', 'roles', 'epicLabel', 'provisioning'].includes(key)) trace.push('whether to read the owner\'s answers'); return target[key]; } });
-  // judging what the forge holds reads the pull requests from the card's line of work;
-  // and reading the owner's answers reads the card's issue timeline.
-  // The forge is the shared fake repository's (`createFakeRepository`).
-  const cards = [card(10, 'Ready', { labels: ['type:change', HAND], body: observedBody(ADMITTED) }), card(11, 'Ready', { labels: ['type:change', HAND], body: observedBody('Why this matters, and nothing more.') })];
-  const repository = createFakeRepository({ issues: cards.map(({ number }) => ({ ...issueOf(number, []), labels: ['type:change', HAND] })) });
-  const forge = { ...repository.operations,
-    readPullRequests: async (line) => Object.fromEntries(Object.entries(await repository.operations.readPullRequests(line)).map(([state, pulls]) => [state, watched('what the forge holds of its line of work', pulls)])),
-    readIssueTimeline: (number) => { trace.push('the owner\'s answers'); return repository.operations.readIssueTimeline(number); } };
-  const decide = (given) => {
-    const answer = nextAction(given, kinds, undefined, { roles, provisioning: config.provisioning, sink: QUIET });
-    trace.push(`answered #${given.number}`);
-    return answer;
-  };
-
-  // The facts call the verbs use, handed the owner's answers to read as `once` and `run` hand them.
-  const atPull = await factsCall({ config: facts, reads: forge, decide, answers: { reads: forge, record: () => [], sink: QUIET } })(cards);
-  const answers = cards.map((each) => atPull(each));
-
-  const refusal = (number) => ({ action: 'refuse', card: number, reason: `it carries the hand label \`${HAND}\`, which marks work a person does` });
-  assert.deepEqual(answers, [refusal(10), refusal(11)], 'each card is refused for its hand label alone');
-  assert.deepEqual(trace, ['whether a kind selects the card', 'answered #10', 'whether a kind selects the card', 'answered #11'], 'no selection step ran for either card, before or after its hand refusal, beside the one question whether a kind selects it');
+test('L2 refuses a Ready card carrying a hand label before it settles a kind, the acceptance form or a role', async (t) => {
+  // A matrix: each in-scope Ready row of `R-SCHED-44`'s table, by each verb's facts call and
+  // decision, by each of the card's selection steps. V8 counts every call of each step's function,
+  // whatever it reads or does with its result, so a cell holds the steps that ran at all.
+  const calls = await callCounts(t);
+  const matrix = {};
+  const expected = {};
+  for (const { row, labels, body, settings, arrange } of READY_ROWS.filter(({ row }) => !GOVERNED_ELSEWHERE.has(row))) {
+    const world = handWorld(t, { labels, body, settings: { ...(settings ?? handConfig()), clock: QUIET_CLOCK } });
+    // The set-aside row's run pulls again once the card carries its labels: count from there.
+    world.onHandLabelled = calls;
+    await arrange?.(world);
+    const setAside = world.handLabelled === undefined ? undefined : cell(await calls());
+    await calls();
+    await world.start(plan);
+    const planned = cell(await calls());
+    await world.start();
+    const claimed = cell(await calls());
+    if (setAside === undefined) await onePull(world);
+    const ran = setAside ?? cell(await calls());
+    matrix[row] = { plan: planned, once: claimed, run: ran };
+    // Each verb's facts call read the card and L2 refused it, but for the set-aside row's run, which never offers the card.
+    const decided = { facts: true, steps: [], refused: true };
+    expected[row] = { plan: decided, once: decided, run: setAside === undefined ? decided : { facts: false, steps: [], refused: false } };
+  }
+  assert.deepEqual(matrix, expected, 'no selection step ran for a hand-labelled Ready card, in any row, on any verb\'s path');
 });
 
-/** An L5 sink that records nothing. */
-const QUIET = { emitter: () => ({ emit: () => {} }) };
+/** Each selection step of the card's "Selection steps", by the file defining it, beside the hand refusal itself, `handRefused`. */
+const STEPS = {
+  'src/workflow/next-action.mjs': ['kindOf', 'fromTheForge', 'tierOf', 'providerOf'],
+  'src/workflow/form-check.mjs': ['checkAcceptanceForm'],
+  'src/workflow/facts.mjs': ['answerReading', 'answerOf'],
+};
+
+/**
+ * A matrix cell from `counts`, a call count by function name: whether L2's facts call read the
+ * card's line of work, the selection steps called, and whether the hand refusal was.
+ */
+const cell = (counts) => ({ facts: counts.pullRequestsFrom > 0, steps: Object.values(STEPS).flat().filter((name) => counts[name] > 0), refused: counts.handRefused > 0 });
+
+/**
+ * Starts V8's precise coverage through an inspector session on this thread, ended after `t`, and
+ * answers a function answering the calls of each step's function, of `handRefused` and of
+ * `pullRequestsFrom`, which the facts call reads a card's line of work through, since it was last
+ * called, by name. Taking precise coverage resets its counts.
+ */
+async function callCounts(t) {
+  const session = new Session();
+  session.connect();
+  await session.post('Profiler.enable');
+  await session.post('Profiler.startPreciseCoverage', { callCount: true, detailed: false });
+  t.after(async () => {
+    await session.post('Profiler.stopPreciseCoverage');
+    session.disconnect();
+  });
+  const watched = { ...STEPS, 'src/workflow/next-action.mjs': [...STEPS['src/workflow/next-action.mjs'], 'handRefused'], 'src/workflow/facts.mjs': [...STEPS['src/workflow/facts.mjs'], 'pullRequestsFrom'] };
+  return async () => {
+    const counts = {};
+    for (const script of (await session.post('Profiler.takePreciseCoverage')).result) {
+      const file = Object.keys(watched).find((each) => script.url.endsWith(`/${each}`));
+      for (const { functionName, ranges } of file === undefined ? [] : script.functions) {
+        if (watched[file].includes(functionName)) counts[functionName] = (counts[functionName] ?? 0) + ranges[0].count;
+      }
+    }
+    return counts;
+  };
+}
 
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -235,6 +259,7 @@ async function setAsideThenLabelled(world) {
   labelled(world, withHand('type:change'));
   // From here the card is a hand-labelled Ready card, so the table test reads the records from here.
   world.handLabelled = recordsOf(world);
+  await world.onHandLabelled?.();
   const labelledReads = reads.count();
   await nextPull(world, reads, () => claims() > 1);
   assert.ok(reads.count() > labelledReads && world.clock.pending() > 0, `the same run completed a pull once the card carried its hand labels: ${reads.count() - labelledReads} board reads`);
@@ -315,8 +340,11 @@ const GOVERNED_ELSEWHERE = new Set(['carries the status label', 'carries the esc
 /** Where `world`'s records stand: how many `gh` requests its fake forge has received, and how many events its runs have recorded. */
 const recordsOf = (world) => ({ sent: world.state().sent.length, events: world.events().length });
 
+/** `arg`, one argument of a `gh` request, with no whitespace, so a request is recognised however its query is laid out. */
+const unspaced = (arg) => String(arg).replace(/\s+/g, '');
+
 /** Whether `args`, a `gh` request, reads card 10's issue timeline. */
-const readsTimeline = (args) => args.some((arg) => /issue\(number: 10\) \{ timelineItems\(/.test(String(arg)));
+const readsTimeline = (args) => args.some((arg) => unspaced(arg).includes('issue(number:10){timelineItems('));
 
 /**
  * Asserts that since `from`, as `recordsOf` answered it, `world`'s fake forge received no read of
@@ -333,7 +361,7 @@ function unworked(world, from, what) {
 }
 
 /** Whether `args`, a `gh` request, reads the pull requests from card 10's line of work, as L2's facts call does. */
-const readsLine = (args) => args.some((arg) => /pullRequests\(headRefName: "rigger-10"/.test(String(arg)));
+const readsLine = (args) => args.some((arg) => unspaced(arg).includes('pullRequests(headRefName:"rigger-10"'));
 
 /** `rigger plan`'s whole line for card 10 carrying both hand labels, as `R-SCHED-46` words it: the card, each hand label, and why. */
 const HAND_REFUSAL = `  refuse  #10  it carries the hand labels \`${HAND}\`, \`${NEEDS}\`, which mark work a person does`;
@@ -345,6 +373,7 @@ const HAND_REFUSAL = `  refuse  #10  it carries the hand labels \`${HAND}\`, \`$
  */
 async function onePull(world) {
   const from = recordsOf(world);
+  const wrote = world.written.length;
   const reads = completedReads(world);
   let ended = false;
   world.start(optionalRun).finally(() => { ended = true; });
@@ -352,6 +381,8 @@ async function onePull(world) {
   assert.equal(ended, false, 'the run was still up after its first pull');
   await world.stop();
   assert.equal(world.failure(), undefined, 'the run failed nothing');
+  const said = world.written.slice(wrote).join('\n').split('\n');
+  assert.ok(said.includes(HAND_REFUSAL), `this run decided the card, and reported it refused for its hand labels: ${said.join(' | ')}`);
   assert.ok(reads.count() >= 1, `this run completed a board read before it stopped: ${reads.count()}`);
   assert.ok(world.state().sent.slice(from.sent).some(readsLine), 'and its pull read the forge facts of the card\'s line of work');
   return from;
