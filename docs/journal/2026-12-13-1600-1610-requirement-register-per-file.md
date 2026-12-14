@@ -444,3 +444,38 @@ anchor found once and the file's hash back at its preimage after the run.
 | R2 | reports only a duplicate's first path, `rows: paths.slice(0, 1)` | `killed`: both duplicate diagnostics fail their deep equality |
 | R3 | reports a duplicate's paths in reverse order, `rows: paths.toReversed()` | `survived`: both duplicate diagnostics pass, as a comparison free of order should |
 
+## Round 3: a delimiter of the wrong width
+
+The code head is `4a296362`. Under PV-K62 it changes `scripts/duplicate-id-check.mjs` and
+`test/duplicate-id-check.test.mjs` only, so every other item's evidence above stands.
+
+A header row headed `id` above a delimiter row of a different width renders as text, yet the check
+passed it. The check now treats the class "the table is not a well-formed header plus delimiter":
+the delimiter row must have as many cells as the header, and each cell must be a run of dashes with
+an optional colon at either end. The existing no-table diagnostic gained a five-cell header above
+a four-cell delimiter, and failed first with `no finding for 3 table lines` before the fix.
+
+The seeded run, on the mini's worktree at `4a296362`, replaces only the five-cell delimiter of
+`docs/spec/requirements/R-CARD-2.md` with a four-cell one:
+
+```text
+$ grep -c '^|---|---|---|---|---|$' docs/spec/requirements/R-CARD-2.md
+1
+$ git diff -- docs/spec/requirements/R-CARD-2.md | grep '^[-+]|'
+-|---|---|---|---|---|
++|---|---|---|---|
+$ npm run -s check:ids
+docs/spec/requirements/R-CARD-2.md holds no row table: each file in docs/spec/requirements/ is named R-GROUP-#.md for its first row's id, and holds a table headed `id`
+     1  findings, across the ids docs/spec allocates
+check:ids exit=1
+```
+
+The file was restored with `git checkout`, and `git status --short` was empty afterwards.
+
+The commit hook ran `npm test` for `4a296362` through the mini's slot, on macOS arm64 27.2.1 with
+Node v26.13.0: `tests 6820`, `pass 6818`, `fail 0`, `cancelled 0`, `todo 2`, exit 0.
+
+| Mutation | What it changes | Outcome |
+|---|---|---|
+| W1 | drops the width comparison, `widths[0] === widths[1] && ` | `killed` at `4a296362`, anchor found once, file restored to its preimage: `a requirement file holding no row table fails, naming the file` fails with `no finding for 3 table lines` |
+
