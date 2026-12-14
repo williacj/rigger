@@ -13,10 +13,17 @@
 # ssh call; 3 the second host could not be reached (ssh exited 255).
 
 VARIABLE=RIGGER_SECOND_HOST
-refuse() { printf 'mini.sh: refused %s: %s\n' "$1" "$2" >&2; exit 2; }
+# refuse <what> <reason>: one stderr line, with what was refused shown printable and at most 120
+# characters, so no caller-supplied byte can start a second line.
+refuse() {
+  local what=${1//[^[:print:]]/?}
+  [ ${#what} -le 120 ] || what="${what:0:120}..."
+  printf 'mini.sh: refused %s: %s\n' "$what" "$2" >&2; exit 2
+}
 
 HOST=${RIGGER_SECOND_HOST-}
-HOST_FORM='^([A-Za-z0-9._-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*$'
+# No accepted value starts with '-', in the user part either, so ssh reads it as the destination.
+HOST_FORM='^([A-Za-z0-9._][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$'
 [ -n "$HOST" ] || refuse "$VARIABLE" "it is unset or empty; it names the second host"
 [[ $HOST =~ $HOST_FORM ]] || refuse "$VARIABLE=$HOST" "not a host name, or user@host"
 
@@ -62,11 +69,20 @@ shown="~/GitHub/rigger-worktrees/$card-engineer-mini"
 fail() { printf 'mini.sh: %s\n' "$*" >&2; exit 1; }
 present() { [ -d "$wt" ] || fail "no mini worktree for card $card at $shown"; }
 clean() {
-  changes=$(git -C "$wt" status --porcelain) || fail "cannot read the status of $shown"
+  # Every untracked file counts, whatever status.showUntrackedFiles says.
+  changes=$(git -C "$wt" status --porcelain --untracked-files=all) || fail "cannot read the status of $shown"
   [ -z "$changes" ] || fail "$shown has uncommitted or untracked changes:
 $changes"
 }
 fetch() { git -C "$repo" fetch --quiet origin || fail "cannot fetch origin in ~/GitHub/rigger"; }
+# A failed npm ci leaves this marker beside the worktree, so the next sync installs again even
+# where it does not move HEAD.
+pending=$wt.ci-pending
+install() {
+  ( : > "$pending" ) 2>/dev/null || fail "cannot write $shown.ci-pending"
+  (cd "$wt" && npm ci) || fail "$1"
+  rm -f "$pending"
+}
 case $action in
 worktree)
   hooks=$(git -C "$repo" config --get core.hooksPath)
@@ -75,18 +91,20 @@ worktree)
   fetch
   head=$(git -C "$repo" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}') || fail "origin has no main"
   git -C "$repo" worktree add --quiet --detach "$wt" "$head" || fail "cannot add $shown"
-  cd "$wt" && npm ci || fail "npm ci failed in $shown; remove it, then worktree again"
+  install "npm ci failed in $shown; remove it, then worktree again"
   ;;
 sync)
   present
   clean
-  fetch
+  # Fetching the one branch fails where origin no longer has it, so a stale tracking ref is never used.
+  git -C "$repo" fetch --quiet origin "+refs/heads/rigger-$card:refs/remotes/origin/rigger-$card" ||
+    fail "origin has no branch rigger-$card, or could not be fetched"
   new=$(git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/rigger-$card^{commit}") ||
     fail "origin has no branch rigger-$card"
   old=$(git -C "$wt" rev-parse HEAD) || fail "cannot read HEAD in $shown"
   git -C "$wt" reset --quiet --hard "$new" || fail "cannot move $shown to origin/rigger-$card"
-  if ! git -C "$wt" diff --quiet "$old" "$new" -- package-lock.json; then
-    cd "$wt" && npm ci || fail "npm ci failed in $shown"
+  if [ -e "$pending" ] || ! git -C "$wt" diff --quiet "$old" "$new" -- package-lock.json; then
+    install "npm ci failed in $shown; sync again to retry it"
   fi
   ;;
 run)
@@ -95,6 +113,7 @@ run)
   [ $# -gt 0 ] && set -- -- "$@"
   if [ "$mode" = test ]; then set -- npm test "$@"; else set -- npm run test:host "$@"; fi
   cd "$wt" || fail "cannot enter $shown"
+  ( : > "$wt.log" ) 2>/dev/null || fail "cannot open the run log $shown.log"
   nohup "$repo/tools/coordinator/suite-slot.sh" "$card-engineer" -- "$@" > "$wt.log" 2>&1 < /dev/null &
   printf 'pid=%s\nlog=%s.log\n' "$!" "$shown"
   ;;
@@ -102,6 +121,7 @@ remove)
   present
   clean
   git -C "$repo" worktree remove "$wt" || fail "cannot remove $shown"
+  rm -f "$pending"
   ;;
 esac
 REMOTE

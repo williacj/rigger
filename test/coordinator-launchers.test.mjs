@@ -25,7 +25,7 @@ import { SOURCE, sourceText } from './coordinator-source.mjs';
 import { parseMarker } from '../src/workflow/marker.mjs';
 import { acceptanceDigest } from '../src/workflow/marker.mjs';
 import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs';
-import { closeSync, constants, openSync, writeSync } from 'node:fs';
+import { closeSync, constants, openSync, rmSync, writeSync } from 'node:fs';
 import { secondHost } from './coordinator-fixtures.mjs';
 import { worktreeList } from './git-repository.mjs';
 import { until } from './process-fixtures.mjs';
@@ -1003,20 +1003,24 @@ function miniSetup(prefix, options) {
   const w = world(prefix);
   const host = secondHost(w, options);
   let unreached = 0;
-  const mini = (args, env = {}) => {
+  const initial = mainState(host);
+  /** Asserts the main checkout's HEAD and status are those it had before the case began. */
+  const mainUnchanged = (label) => assert.deepEqual(mainState(host), initial, `${label} changed the main checkout`);
+  const mini = (args, env = {}, options = {}) => {
+    const destination = Object.hasOwn(options, 'destination') ? options.destination : DESTINATION;
+    const { timeout } = options;
     const sent = host.sshCalls().length;
-    const before = mainState(host);
-    const result = run(w, MINI, args, { env: { [VARIABLE]: DESTINATION, ...env } });
+    const result = run(w, MINI, args, { env: { [VARIABLE]: destination, ...env }, timeout });
     if (host.unreached) unreached += host.sshCalls().length - sent;
-    assert.deepEqual(mainState(host), before, `mini.sh ${args.join(' ')} changed the main checkout`);
-    for (const call of host.sshCalls()) assert.equal(call[0], DESTINATION, `an ssh call's destination: ${JSON.stringify(call)}`);
+    mainUnchanged(`mini.sh ${args.join(' ')}`);
+    for (const call of host.sshCalls().slice(sent)) assert.equal(call[0], destination, `an ssh call's destination: ${JSON.stringify(call)}`);
     for (const call of host.gitCalls()) assertAllowedGit(call);
     for (const call of host.shellCalls()) assert.match(call, /^-l -c /, `a remote step started without the login option: ${call}`);
     assert.equal(host.shellCalls().length, host.sshCalls().length - unreached, 'each ssh call that reached the second host ran under its login shell');
     return result;
   };
   const worktree = join(host.home, 'GitHub', 'rigger-worktrees', '12-engineer-mini');
-  return { w, host, mini, worktree };
+  return { w, host, mini, worktree, mainUnchanged };
 }
 
 /** The git subcommands mini.sh may send the second host, each with what it must carry. */
@@ -1025,18 +1029,22 @@ const ALLOWED_GIT = {
   config: ['--get'], status: [], 'rev-parse': [], diff: [], log: [], show: [], 'ls-remote': [],
 };
 
-/** Asserts one recorded git call is one the card allows: `-C <path>` only before the subcommand. */
-function assertAllowedGit(call) {
-  const words = call.split(' ');
+/**
+ * Asserts one recorded git call, as its argument vector, is one the card allows: no `-c` before
+ * the subcommand, whose operand `-C` takes is skipped, an allowed subcommand, and none of the
+ * barred arguments anywhere.
+ */
+function assertAllowedGit(argv) {
+  const call = JSON.stringify(argv);
   let at = 0;
-  while (words[at]?.startsWith('-')) {
-    assert.equal(words[at], '-C', `git call ${call}: no option but -C before the subcommand`);
-    at += 2;
+  while (argv[at]?.startsWith('-')) {
+    assert.ok(argv[at] !== '-c' && !argv[at].startsWith('-c'), `git call ${call}: -c before the subcommand`);
+    at += argv[at] === '-C' ? 2 : 1;
   }
-  const subcommand = words[at] === 'worktree' ? `worktree ${words[at + 1]}` : words[at];
+  const subcommand = argv[at] === 'worktree' ? `worktree ${argv[at + 1]}` : argv[at];
   assert.ok(Object.hasOwn(ALLOWED_GIT, subcommand), `git call ${call}: subcommand ${subcommand} is not allowed`);
-  for (const needed of ALLOWED_GIT[subcommand]) assert.ok(words.includes(needed), `git call ${call} carries ${needed}`);
-  for (const barred of ['--no-verify', '--force', '-f', '-D']) assert.ok(!words.includes(barred), `git call ${call} carries ${barred}`);
+  for (const needed of ALLOWED_GIT[subcommand]) assert.ok(argv.slice(at).includes(needed), `git call ${call} carries ${needed}`);
+  for (const barred of ['--no-verify', '--force', '-f', '-D']) assert.ok(!argv.includes(barred), `git call ${call} carries ${barred}`);
 }
 
 /** The mini worktree's HEAD, and whether it is detached. */
@@ -1062,53 +1070,69 @@ const mainState = (host) => ({
   status: gitIn(host.repo, 'status', '--porcelain'),
 });
 
-/** Asserts `result` is refused as the card's "Terms" defines it, its message matching `names`. */
-function assertRefused(host, result, names, label) {
+/**
+ * Asserts `result` is refused as the card's "Terms" defines it: exit 2, stderr exactly one line,
+ * that line naming what was refused (`names`) and then, after it, the reason (`reason`), and no
+ * ssh call.
+ */
+function assertRefused(host, result, names, reason, label) {
   assert.equal(result.status, 2, `${label}: exit status\n${result.stderr}`);
-  const lines = result.stderr.split('\n').filter(Boolean);
-  assert.equal(lines.length, 1, `${label}: one line on stderr, got ${JSON.stringify(result.stderr)}`);
-  assert.match(lines[0], names, `${label}: the message names what was refused`);
+  assert.match(result.stderr, /^[^\n]*\n$/, `${label}: one line on stderr, got ${JSON.stringify(result.stderr)}`);
+  const line = result.stderr.slice(0, -1);
+  assert.match(line, names, `${label}: the message names what was refused`);
+  assert.match(line.slice(names.exec(line).index + names.exec(line)[0].length), reason, `${label}: the message gives the reason after what was refused`);
   assert.deepEqual(host.sshCalls(), [], `${label}: no ssh call`);
 }
 
 // Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
 test('mini.sh refuses worktree 12 when the variable naming the second host is unset, empty or not a host', () => {
   const { host, mini } = miniSetup('coord-mini-host-');
-  for (const value of [undefined, '', '-oProxyCommand=id', 'a b', 'host;id']) {
-    const result = mini(['worktree', '12'], { [VARIABLE]: value });
-    assertRefused(host, result, new RegExp(VARIABLE), `value ${JSON.stringify(value)}`);
+  for (const value of [undefined, '', '-oProxyCommand=id', 'a b', 'host;id', '-z@mini.fixture.invalid', 'host\nid']) {
+    const result = mini(['worktree', '12'], {}, { destination: value });
+    assertRefused(host, result, new RegExp(VARIABLE), /unset or empty|not a host name/, `value ${JSON.stringify(value)}`);
   }
 });
 
+// Host reason: wiring; the ssh stand-in's argument order depends on no decision Rigger makes.
+test('mini.sh hands ssh a user@host value of the variable as the destination', () => {
+  const { host, mini } = miniSetup('coord-mini-user-');
+  const destination = 'fixture-user@mini.fixture.invalid';
+  const result = mini(['remove', '12'], {}, { destination });
+  assert.notEqual(result.status, 2, result.stderr);
+  assert.deepEqual(host.sshCalls().map((call) => call[0]), [destination]);
+});
+
+/** Each refused invocation, what its message must name, and the reason that must follow. */
 const REFUSALS = [
-  [[], /no action/],
-  [['exec'], /exec/],
-  [['push'], /push/],
-  [['worktree'], /no card/],
-  [['worktree', '012'], /012/],
-  [['worktree', '12a'], /12a/],
-  [['worktree', '1;id'], /1;id/],
-  [['worktree', '12', 'extra'], /extra/],
-  [['sync', '12', 'extra'], /extra/],
-  [['remove', '12', 'extra'], /extra/],
-  [['run', '12'], /run 12/],
-  [['run', '12', '--', 'npm', 'ci'], /npm ci/],
-  [['run', '12', '--', 'npm', 'run', 'lint'], /npm run lint/],
-  [['run', '12', '--', 'sh', '-c', 'id'], /sh -c id/],
-  [['run', '12', '--', 'npm', 'test', 'extra'], /extra/],
-  [['run', '12', '--', 'npm', 'test', '--', '../x'], /\.\.\/x/],
-  [['run', '12', '--', 'npm', 'test', '--', 'test/../src/a.mjs'], /test\/\.\.\/src\/a\.mjs/],
-  [['run', '12', '--', 'npm', 'test', '--'], /-- with no test path/],
-  [['run', '12', '--', 'npm', 'test', '--', 'src/a.mjs'], /src\/a\.mjs/],
-  [['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs;id'], /test\/a\.mjs;id/],
-  [['run', '12', '--', 'npm', 'test', '--', 'test/a b.mjs'], /test\/a b\.mjs/],
-  [['run', '12', '--', 'npm', 'test', '--', 'test/$x'], /test\/\$x/],
+  [[], /no action/, /the action is one of/],
+  [['exec'], /exec/, /the action is one of/],
+  [['push'], /push/, /the action is one of/],
+  [['worktree'], /no card/, /a card is/],
+  [['worktree', '012'], /012/, /a card is/],
+  [['worktree', '12a'], /12a/, /a card is/],
+  [['worktree', '1;id'], /1;id/, /a card is/],
+  [['worktree', '1\nid'], /1\?id/, /a card is/],
+  [['worktree', '12', 'extra'], /extra/, /takes only a card/],
+  [['sync', '12', 'extra'], /extra/, /takes only a card/],
+  [['remove', '12', 'extra'], /extra/, /takes only a card/],
+  [['run', '12'], /run 12/, /run takes -- npm test/],
+  [['run', '12', '--', 'npm', 'ci'], /npm ci/, /run takes -- npm test/],
+  [['run', '12', '--', 'npm', 'run', 'lint'], /npm run lint/, /run takes -- npm test/],
+  [['run', '12', '--', 'sh', '-c', 'id'], /sh -c id/, /run takes -- npm test/],
+  [['run', '12', '--', 'npm', 'test', 'extra'], /extra/, /test paths follow a second --/],
+  [['run', '12', '--', 'npm', 'test', '--', '../x'], /\.\.\/x/, /a test path is test\//],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/../src/a.mjs'], /test\/\.\.\/src\/a\.mjs/, /holds no \.\. segment/],
+  [['run', '12', '--', 'npm', 'test', '--'], /-- with no test path/, /followed by at least one test path/],
+  [['run', '12', '--', 'npm', 'test', '--', 'src/a.mjs'], /src\/a\.mjs/, /a test path is test\//],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs;id'], /test\/a\.mjs;id/, /a test path is test\//],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/a b.mjs'], /test\/a b\.mjs/, /a test path is test\//],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/$x'], /test\/\$x/, /a test path is test\//],
 ];
 
 // Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
 test('mini.sh refuses every action or argument outside its set, before any ssh call', () => {
   const { host, mini } = miniSetup('coord-mini-refuse-');
-  for (const [args, names] of REFUSALS) assertRefused(host, mini(args), names, `mini.sh ${JSON.stringify(args)}`);
+  for (const [args, names, reason] of REFUSALS) assertRefused(host, mini(args), names, reason, `mini.sh ${JSON.stringify(args)}`);
 });
 
 // Host reason: wiring; the real git and suite slot under the ssh stand-in depend on no decision Rigger makes.
@@ -1122,15 +1146,19 @@ test('each accepted form reaches ssh exactly once, naming the second host, and i
     ['run', '12', '--', 'npm', 'run', 'test:host'],
     ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs', 'test/b/c.test.mjs'],
   ];
+  let runs = 0;
   for (const form of forms) {
     const before = s.host.sshCalls().length;
     const result = s.mini(form);
     assert.equal(result.status, 0, `${form.join(' ')}: ${result.stderr}`);
     assert.doesNotMatch(result.stderr, /refused/);
     assert.deepEqual(s.host.sshCalls().slice(before).map((call) => call[0]), [DESTINATION], `${form.join(' ')}: one ssh call`);
+    // Each detached run ends before the next form starts, so the npm records arrive in form order.
+    if (form[0] === 'run') await until(() => ends(s.host, '12-engineer') === runs + 1, t);
+    if (form[0] === 'run') runs += 1;
   }
-  await until(() => ends(s.host, '12-engineer') === 3, t);
-  assert.deepEqual(s.host.npmCalls().map((call) => call.args), ['ci', 'test', 'run test:host', 'test -- test/a.mjs test/b/c.test.mjs']);
+  assert.deepEqual(s.host.npmCalls().map((call) => call.args), [['ci'], ['test'], ['run', 'test:host'], ['test', '--', 'test/a.mjs', 'test/b/c.test.mjs']]);
+  s.mainUnchanged('the detached runs');
   const before = s.host.sshCalls().length;
   const removed = s.mini(['remove', '12']);
   assert.equal(removed.status, 0, removed.stderr);
@@ -1156,7 +1184,7 @@ test('worktree makes the mini worktree detached at the fetched origin/main and r
   assert.equal(result.status, 0, result.stderr);
   assert.equal(headOf(s.worktree), fetched);
   assert.ok(detached(s.worktree), 'HEAD is detached');
-  assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd })), [{ args: 'ci', cwd: s.worktree }]);
+  assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd })), [{ args: ['ci'], cwd: s.worktree }]);
 });
 
 for (const hooksPath of [null, 'hooks']) {
@@ -1191,6 +1219,13 @@ test('worktree and a sync that changes package-lock.json fail where npm ci fails
   t.host.advance('rigger-12', { 'package-lock.json': '{ "lock": 2 }\n' });
   writeFileSync(join(t.host.bin, 'npm-ci-fails'), '');
   assert.notEqual(t.mini(['sync', '12']).status, 0, 'sync');
+  const failed = t.host.npmCalls().length;
+  assert.notEqual(t.mini(['sync', '12']).status, 0, 'a retried sync while npm ci still fails');
+  assert.equal(t.host.npmCalls().length, failed + 1, 'the retried sync ran npm ci again');
+  rmSync(join(t.host.bin, 'npm-ci-fails'));
+  const retried = t.mini(['sync', '12']);
+  assert.equal(retried.status, 0, retried.stderr);
+  assert.deepEqual(t.host.npmCalls().at(-1).args, ['ci'], 'the sync that succeeds ran npm ci');
 });
 
 // Host reason: wiring; real git fetch and reset depend on no decision Rigger makes.
@@ -1201,7 +1236,7 @@ test('sync moves a clean mini worktree to the advanced origin/rigger-<card>', ()
   const result = s.mini(['sync', '12']);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(headOf(s.worktree), advanced);
-  assert.deepEqual(s.host.npmCalls().map((call) => call.args), ['ci'], 'no npm ci where package-lock.json is unchanged');
+  assert.deepEqual(s.host.npmCalls().map((call) => call.args), [['ci']], 'no npm ci where package-lock.json is unchanged');
 });
 
 // Host reason: wiring; real git diff over the move depends on no decision Rigger makes.
@@ -1213,7 +1248,7 @@ test('sync runs npm ci in the mini worktree after a move that changes package-lo
   assert.equal(result.status, 0, result.stderr);
   const calls = s.host.npmCalls();
   assert.equal(calls.length, 2);
-  assert.deepEqual({ args: calls[1].args, cwd: calls[1].cwd, lock: calls[1].lock }, { args: 'ci', cwd: s.worktree, lock: '{ "lock": 2 }\n' });
+  assert.deepEqual({ args: calls[1].args, cwd: calls[1].cwd, lock: calls[1].lock }, { args: ['ci'], cwd: s.worktree, lock: '{ "lock": 2 }\n' });
 });
 
 // Host reason: wiring; real git status in the mini worktree depends on no decision Rigger makes.
@@ -1233,10 +1268,13 @@ test('sync fails over an untracked file .gitignore does not cover, leaving HEAD 
   const s = miniSetup('coord-mini-sync-untracked-');
   made(s);
   const head = headOf(s.worktree);
-  s.host.advance('rigger-12', { 'card.txt': '12\n' });
-  writeFileSync(join(s.worktree, 'stray.txt'), 'stray\n');
+  // The branch tracks the same path, and git's status display hides untracked files.
+  s.host.advance('rigger-12', { 'stray.txt': 'branch copy\n' });
+  gitIn(s.host.repo, 'config', 'status.showUntrackedFiles', 'no');
+  writeFileSync(join(s.worktree, 'stray.txt'), 'local copy\n');
   assert.notEqual(s.mini(['sync', '12']).status, 0);
   assert.equal(headOf(s.worktree), head);
+  assert.equal(readFileSync(join(s.worktree, 'stray.txt'), 'utf8'), 'local copy\n');
 });
 
 // Host reason: wiring; real git fetch of a missing branch depends on no decision Rigger makes.
@@ -1244,7 +1282,13 @@ test('sync fails where origin has no branch rigger-<card>, leaving HEAD unchange
   const s = miniSetup('coord-mini-sync-absent-');
   made(s);
   const head = headOf(s.worktree);
-  assert.notEqual(s.mini(['sync', '12']).status, 0);
+  assert.notEqual(s.mini(['sync', '12']).status, 0, 'a branch origin never had');
+  assert.equal(headOf(s.worktree), head);
+  // A branch the main repository fetched, then deleted on origin, leaves a stale tracking ref.
+  s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  gitIn(s.host.repo, 'fetch', '-q', 'origin');
+  gitIn(s.host.origin, 'update-ref', '-d', 'refs/heads/rigger-12');
+  assert.notEqual(s.mini(['sync', '12']).status, 0, 'a branch deleted on origin');
   assert.equal(headOf(s.worktree), head);
 });
 
@@ -1262,7 +1306,14 @@ test('run starts the command detached through the second host slot, prints its p
   const hold = join(s.host.bin, 'npm-hold');
   assert.equal(spawnSync('/usr/bin/mkfifo', [hold]).status, 0);
   t.after(() => release(hold));
-  const result = s.mini(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs']);
+  mkdirSync(`${s.worktree}.log`);
+  const blocked = s.mini(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs']);
+  assert.notEqual(blocked.status, 0, 'a run whose log cannot be opened fails');
+  assert.doesNotMatch(blocked.stdout, /^(pid|log)=/m, 'and prints no launch receipt');
+  assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, 'and starts no slot run');
+  rmSync(`${s.worktree}.log`, { recursive: true });
+  // Bounded well below a held command's lifetime, so a run that waits for its command fails here.
+  const result = s.mini(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], {}, { timeout: 30_000 });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(ends(s.host, '12-engineer'), 0, 'mini.sh returned while the command was still running');
   const pid = /^pid=([0-9]+)$/m.exec(result.stdout)?.[1];
@@ -1273,9 +1324,10 @@ test('run starts the command detached through the second host slot, prints its p
   assert.match(lock, /^label=12-engineer$/m);
   assert.match(lock, new RegExp(`^pid=${pid}$`, 'm'));
   assert.equal(ends(s.host, '12-engineer'), 0, 'the command is still held');
-  assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd }))[1], { args: 'test -- test/a.mjs', cwd: s.worktree });
+  assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd }))[1], { args: ['test', '--', 'test/a.mjs'], cwd: s.worktree });
   release(hold);
   await until(() => ends(s.host, '12-engineer') === 1, t);
+  s.mainUnchanged('the detached run');
   assert.match(readFileSync(`${s.worktree}.log`, 'utf8'), /npm stand-in ran: test -- test\/a\.mjs/);
   const removed = s.mini(['remove', '12']);
   assert.equal(removed.status, 0, removed.stderr);

@@ -1,6 +1,6 @@
 // ABOUTME: Fixtures for the tests of the coordinator's tooling in tools/coordinator/: stub `codex`,
-// `gh` and `sleep`, a scratch environment that reaches no real forge or agent, local git remotes,
-// and a second host reached through an `ssh` stand-in.
+// `gh` and `sleep`, a scratch environment that reaches no real forge or agent, and local git remotes.
+// It also builds a second host for mini.sh, reached through an `ssh` stand-in.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { cloneInto } from './git-repository.mjs';
-import { fixture, gitCalls, gitRecording } from './process-fixtures.mjs';
+import { GIT, fixture } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The checkout these tests run in, and the tooling directory in it. */
@@ -320,7 +320,7 @@ shell.on('close', (code) => process.exit(code ?? 255));
 /**
  * An `npm` stand-in on the second host. Call n records, under `npm-calls/<n>/` beside it, its
  * working directory, its environment and the `package-lock.json` it finds there, then its
- * arguments, last, so a record holding `args` is whole. It prints one line naming its arguments.
+ * arguments, one per line and last, so a record holding `args` is whole and keeps each boundary. It prints one line naming its arguments.
  * `ci` fails while `npm-ci-fails` exists beside it; any other call, while the named pipe
  * `npm-hold` exists beside it, waits for a line on that pipe before it exits 0.
  */
@@ -329,7 +329,7 @@ const NPM = [
   'n=1; until mkdir "$here/npm-calls/$n" 2>/dev/null; do n=$((n + 1)); done',
   'd="$here/npm-calls/$n"',
   'pwd -P > "$d/cwd"; env > "$d/env"; cat package-lock.json > "$d/lock" 2>/dev/null',
-  'printf \'%s\\n\' "$*" > "$d/args"',
+  'for a do printf \'%s\\n\' "$a"; done > "$d/args.part" && mv "$d/args.part" "$d/args"',
   'echo "npm stand-in ran: $*"',
   'if [ "$1" = ci ]; then',
   '  [ -e "$here/npm-ci-fails" ] && { echo "npm stand-in: ci failed" >&2; exit 1; }',
@@ -337,6 +337,18 @@ const NPM = [
   '  read line < "$here/npm-hold"',
   'fi',
   'exit 0',
+].join('\n');
+
+/**
+ * A `git` stand-in on the second host that records each call's arguments, one per line, under
+ * `git-calls/<n>/args` beside it, then hands the call to the real git. It keeps each argument's
+ * boundaries, which `gitRecording` in process-fixtures.mjs, recording `$*` on one line, loses.
+ */
+const GIT_ARGV = [
+  'mkdir -p "$here/git-calls"',
+  'n=1; until mkdir "$here/git-calls/$n" 2>/dev/null; do n=$((n + 1)); done',
+  'for a do printf \'%s\\n\' "$a"; done > "$here/git-calls/$n/args"',
+  `exec '${GIT}' "$@"`,
 ].join('\n');
 
 /**
@@ -354,7 +366,7 @@ const LOGIN_SHELL = [
  * A second host for `tools/coordinator/mini.sh`, in the world `w`: a home holding the main
  * repository `~/GitHub/rigger`, a clone of a local bare `origin` whose `main` carries the checkout's
  * `tools/coordinator/suite-slot.sh`, a `package-lock.json` and a `.gitignore` ignoring `ignored/`;
- * an empty `~/GitHub/rigger-worktrees`; and a `bin` holding a recording `git` (`gitRecording`),
+ * an empty `~/GitHub/rigger-worktrees`; and a `bin` holding the recording `git` (`GIT_ARGV`),
  * the `npm` stand-in and the recording login shell. The `ssh` stand-in goes first on the world's
  * PATH, and runs every command with `HOME` that home, `PATH` that `bin` before the system's,
  * `SHELL` that login shell, and a load command reading 1.
@@ -377,7 +389,7 @@ export function secondHost(w, { hooksPath = '.githooks' } = {}) {
   const origin = bareCloneInto(seed, join(w.base, 'second-origin.git'));
   const repo = cloneInto(origin, join(home, 'GitHub', 'rigger'));
   if (hooksPath !== null) gitIn(repo, 'config', 'core.hooksPath', hooksPath);
-  gitRecording(bin);
+  fixture(bin, 'git', GIT_ARGV);
   fixture(bin, 'npm', NPM);
   fixture(bin, 'login-shell', LOGIN_SHELL);
   executable(join(w.bin, 'ssh'), SSH(process.execPath));
@@ -403,10 +415,17 @@ export function secondHost(w, { hooksPath = '.githooks' } = {}) {
     const calls = [];
     for (let n = 1; existsSync(join(dir, String(n), 'args')); n += 1) {
       const at = (name) => readFileSync(join(dir, String(n), name), 'utf8');
-      calls.push({ args: at('args').trim(), cwd: at('cwd').trim(), env: at('env'), lock: at('lock') });
+      calls.push({ args: at('args').split('\n').slice(0, -1), cwd: at('cwd').trim(), env: at('env'), lock: at('lock') });
     }
     return calls;
   };
   const shellCalls = () => (existsSync(join(bin, 'shell-calls')) ? readFileSync(join(bin, 'shell-calls'), 'utf8').split('\n').filter(Boolean) : []);
-  return { home, bin, repo, origin, advance, unreachable, sshCalls, npmCalls, shellCalls, gitCalls: () => gitCalls(bin) };
+  const gitCalls = () => {
+    const calls = [];
+    for (let n = 1; existsSync(join(bin, 'git-calls', String(n), 'args')); n += 1) {
+      calls.push(readFileSync(join(bin, 'git-calls', String(n), 'args'), 'utf8').split('\n').slice(0, -1));
+    }
+    return calls;
+  };
+  return { home, bin, repo, origin, advance, unreachable, sshCalls, npmCalls, shellCalls, gitCalls };
 }
