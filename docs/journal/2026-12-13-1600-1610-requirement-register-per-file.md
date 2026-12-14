@@ -400,3 +400,47 @@ it, with the file's hash back at its preimage. Every receipt's status is `killed
 | X1 | the matrix's sort, `.sort(compare);` to `;` | existing `this repository holds a matrix that is current, and nothing else under docs/derived`: the committed matrix is not what the tests say |
 | X2 | each requirement file's rows but its first, in the matrix generator | existing `every run prints how many requirements no test claims`: no `/1 of 2 requirements have no test/` |
 | X3 | every row whose `requirement` cell opens with `—`, inserted after the separator check in `register` | existing `this repository holds a matrix that is current, and nothing else under docs/derived`: `test/answered-escalation.test.mjs` declares `R-WORK-63`, which is in neither register |
+
+## Round 2: the delimiter and the order of a finding's paths
+
+The code head is `a8909a5d`. It changes `scripts/duplicate-id-check.mjs` and
+`test/duplicate-id-check.test.mjs` only, so every other item's evidence above stands.
+
+- **A table without its delimiter (item 7).** The check read the ids of a header row headed `id`
+  whatever followed it, so a header and rows with no delimiter row, which render as text, passed.
+  Each requirement file must now hold a header row headed `id` directly followed by a delimiter
+  row. The existing no-table diagnostic gained that case, and failed first with
+  `no finding for 2 table lines` before the fix.
+- **Both paths, in either order (item 15).** The two duplicate diagnostics compare each finding's
+  paths as a multiset, so they require both paths and their multiplicity, but no order. One is the
+  existing `a requirement id counts across the live register and the retired one together`, a
+  test fault a judge's blocking finding names, which `R-CARD-42` makes this card's own.
+
+The seeded run, on the mini's worktree at `a8909a5d`, removes only the delimiter row of
+`docs/spec/requirements/R-CARD-2.md`:
+
+```text
+$ grep -c '^|---|---|---|---|---|$' docs/spec/requirements/R-CARD-2.md
+1
+$ git diff --stat -- docs/spec/requirements/R-CARD-2.md     # after deleting that line
+ docs/spec/requirements/R-CARD-2.md | 1 -
+$ npm run -s check:ids
+docs/spec/requirements/R-CARD-2.md holds no row table: each file in docs/spec/requirements/ is named R-GROUP-#.md for its first row's id, and holds a table headed `id`
+     1  findings, across the ids docs/spec allocates
+check:ids exit=1
+```
+
+The file was restored with `git checkout`, and `git status --short` was empty afterwards.
+
+The commit hook ran `npm test` for `a8909a5d` through the mini's slot, on macOS arm64 27.2.1 with
+Node v26.13.0: `tests 6820`, `pass 6818`, `fail 0`, `cancelled 0`, `todo 2`, exit 0.
+
+Each receipt is `npm run mutation:receipt` at `a8909a5d`, through the mini's slot, with its
+anchor found once and the file's hash back at its preimage after the run.
+
+| Mutation | What it changes | Outcome |
+|---|---|---|
+| R1 | removes `if (!table) return [{ path, problem: 'holds no row table' }];` | `killed`: `a requirement file holding no row table fails, naming the file` fails with `no finding for 2 table lines` |
+| R2 | reports only a duplicate's first path, `rows: paths.slice(0, 1)` | `killed`: both duplicate diagnostics fail their deep equality |
+| R3 | reports a duplicate's paths in reverse order, `rows: paths.toReversed()` | `survived`: both duplicate diagnostics pass, as a comparison free of order should |
+
