@@ -12,6 +12,12 @@ the entry recorded. Round 1 resolved the recorded spelling at the next make inst
 reviewer showed that misses once the symbolic link the first make used is gone. An entry from an
 older record, with no real path, is resolved as before.
 
+A tree whose real path cannot be read, such as a `head` the judge replaced with a symbolic link to
+nothing or to itself, is named without a real path. Round 2 let that read throw out of the naming,
+which, both round-2 judges showed, aborted the sweep and so the dispatch's end. At the next make, a
+kept entry with no real path whose named path cannot be resolved either is matched by its device
+and inode alone, since L1 cannot show it is another tree.
+
 On Rigger's exit, L1 named only the judge's directory, with no device and inode for a head the
 judge had replaced, so the next make replaced it. Under the architect's round-1 placement ruling
 on PR #1734, both of `dispatch`'s exit steps now call `keptOnExit` (`src/execution/run.mjs`). It
@@ -22,6 +28,14 @@ renders them, and back to `dispatch` for `dispatch.end`. Round 1 had the writer 
 directory again through a path-keyed map. Both judges showed an unrelated leftover disappearing
 during that listing dropped the head. The map and the second listing are gone, so the baseline
 lives as long as the dispatch does.
+
+The architect's round-2 finding was that the baseline itself could be missing: an unrelated leftover
+disappearing while L1 listed the directory before the dispatch failed that listing, which then held
+no tree identities. `listJudgeDirectory` now reads what identifies `main` and `head` first and keeps
+it when the rest of the listing fails. The same class reaches the sweep: wherever it removes nothing
+and names only the directory, because the listing failed, the directory was no longer the one
+listed, or it changed while git was asked, it now also names each of `main` and `head` the judge
+changed (`changedTreesKept`). A tree no longer there is not named.
 
 Two grants the card's author added for round 2 carry the edits that placement needs:
 
@@ -41,159 +55,291 @@ installs one listener for every signal in `HANDLED`.
 
 Deterministic, in `test/judge-leftovers-sweep.test.mjs`:
 
-- "L1 refuses a judge's directory whose head is the one the judge's last dispatch replaced and L1
-  kept, before any git call, where the root it was kept under and the root it is made under are
-  spelled differently": rows S1, S2 and S3 of "Root spellings". It catches a kept path matched by
-  its spelling. S3 skips, saying so, on a volume that does not fold case.
-- "L1 refuses a judge's directory whose head the judge replaced and L1 kept under a symbolic link
-  to the root, once that link is gone, ...": the head is kept through the sweep under the link,
-  the link is moved away, and the make through the root itself must refuse it. It catches a
-  kept entry matched by resolving its old spelling at the next make.
+- "L1 refuses a judge's directory whose head the judge replaced and its sweep kept, before any git
+  call, where the root it was kept under and the root it is made under are spelled differently,
+  and where the spelling it was kept under is gone": rows S1, S2 and S3. Each row lists the
+  directory and has `judgeSwept` keep the replaced head through the first spelling, as the
+  product does. S2 then moves its symbolic link away before the make under the root itself. It
+  catches a kept path matched by its spelling (R3), and a kept tree that records no real path
+  (R4). Round 2's separate removed-link test is folded into S2. S3 skips, saying so, on a volume
+  that does not fold case.
 - "on Rigger's exit L1 writes to standard error the judge's directory and the head the judge
-  replaced, ...": it runs `keptOnExit` with an unrelated leftover that disappears as the exit first
-  reads a path in the judge's directory. It captures every write to descriptor 2 and compares
-  those bytes with a literal, then hands the entries to `judgeChecked`, which must refuse the
-  head. A second call with standard error refusing the write must answer the same entries. It
-  catches an unescaped write, an exit that names no replaced head, a head named without its
-  identity, an exit whose naming fails on an unrelated leftover, and an end lost to a failed write.
+  replaced, ...": it runs `keptOnExit`. An unrelated leftover disappears as the exit first reads a
+  path in the judge's directory. The test captures every write to descriptor 2, compares those
+  bytes with a literal, and hands the entries to `judgeChecked`, which must refuse the head. A
+  second call with standard error refusing the write must answer the same entries.
+  - Round 3 adds a directory whose pre-dispatch listing fails because an unrelated leftover
+    disappears as the listing reads its entries. On that directory, `keptOnExit` and `judgeSwept`
+    must each still name the replaced head so that the next make refuses it.
+  - It catches an unescaped write (R1), an exit that names no replaced head (R5), an end lost to
+    a failed write (R6), a failed listing that drops the tree identities (R10), and a sweep that
+    removes nothing and names no changed tree (R11).
+- "where the judge's directory is replaced while git is asked by one holding a head of its own,
+  ...": the sweep must name that head with the directory, and the next make must refuse it (R12).
+- "L1 names main or head where the judge changed it, reads nothing inside it, ...": round 3 adds a
+  head replaced by a symbolic link to nothing, which the sweep must name without rejecting. It also
+  adds a head replaced by a symbolic link to itself, which the next make must refuse. It catches
+  naming that throws on an unresolvable real path (R8), and a make that admits a kept tree whose
+  recorded path cannot be resolved (R9).
 - "L1 keeps a directory whose .git is a symbolic link to an ordinary file, ...": the test at `:107`
-  at `e3d6744d`, rewritten under G2, with git's measured answer supplied.
+  at `e3d6744d`, rewritten under G2, with git's measured answer supplied (R7).
 - "L1 keeps a directory replaced while git is asked about it, ...": lines added under G3 replace
-  `swapped.txt` just after the last listing reads it. Round 2 adds an existence assertion ahead
-  of the byte read, so removing the identity check just before removal fails on an assertion.
-- "the shared escape ..." and "on Rigger's exit L1 names the judge's directory as kept, ...": no
-  longer declare `R-WORK-67` (G1). Their fixtures supply their own strings to `printable`,
-  `retained` and `leftLines`, and drive no leftover. They still check the escape and the line
-  form; the exit-writer test above now proves the exit's naming. The first stays the counterpart
-  of the newline host test through `rigger once`, whose route prints through `outsideText`,
-  which is `printable`.
+  `swapped.txt` just after the last listing reads it, and assert it is there before reading its
+  bytes (R2).
+- "the shared escape ..." and "on Rigger's exit L1 names the judge's directory as kept, ...":
+  declare no requirement (G1, round 2). The first stays the counterpart of the newline host test
+  through `rigger once`, whose route prints through `outsideText`, which is `printable`.
 
 Host, in `test/judge-leftovers.test.mjs`, each with its `D29` rule 11 declaration:
 
 - "rigger once, run again under another spelling of its worktree root ...": rows S1 to S3
-  through the real `rigger once`, the root set in `worktrees.root`. In each row a file is added to
-  the kept head after the first invocation, and in S2 the link the first invocation used is moved
-  away before the second. Counterpart: the root-spelling test above.
-- "rigger once, run after rigger run was ended by SIGTERM ...": row E1. A preloaded module in
-  `rigger run` alone, through `NODE_OPTIONS`, moves an unrelated leftover beside `head` aside as
-  L0's signal cleanup (`onSignal` on the stack) first reads a path in the judge's directory. The
-  test asserts the leftover is gone, the head named in the output, the next make refused, and the
-  sentinel and the whole directory unchanged. Counterpart: the exit-writer test above.
+  through the real `rigger once`, the root set in `worktrees.root`. In S2 the link is moved away
+  before the second invocation. Its counterpart is now the spelling test above, which fails
+  without the recorded real path.
+- "rigger once, run after rigger run was ended by SIGTERM ...": row E1, as two subtests.
+  - A module preloaded into `rigger run` alone moves an unrelated leftover beside `head` aside. In
+    "listing", the seed step writes the leftover, and the module moves it as the pre-dispatch
+    listing reads the directory's entries. In "exit", the test writes it, checks it has not moved,
+    and sends SIGTERM; the module moves it at the first read in the judge's directory while it is
+    there.
+  - The module watches the file system alone. It adds no listener, wraps nothing on the process,
+    and reads no stack, so it holds whatever L0 names its listener and whatever other listeners the
+    process holds.
+  - Each subtest asserts the head named in the output, the leftover moved, the next make refused,
+    and the sentinel and the whole directory unchanged.
+  - Counterpart: the exit-writer test above.
 - The two older SIGTERM tests name the exit-writer test as their counterpart (G1, round 1).
 
 ## Searches
 
-The round-2 fault class, "the record of a replaced head lost when something unrelated goes wrong
-during Rigger's exit": `grep -n "atExit\|onExit\|keptOnExit\|printLeft\|retained(" src/execution/*.mjs`.
-Hits: `dispatch`'s `onExit` (`run.mjs:209`) and `exiting` (`run.mjs:280`), both now through
-`keptOnExit`, whose entries are built before the write and from no listing; `run.mjs:307`, the
-`atExit` that runs `exiting`; and `src/execution/groups.mjs:163`, an `atExit` for the record of
-process groups, which names no judge's tree. No other instance. Inside `keptOnExit`, a tree that
-cannot be read is still named, without its identity, and the next make refuses a tree it cannot
-read.
+The round-3 class "the replaced head's record lost when L1 removes nothing, or before the
+dispatch began": every return of `judgeSwept` that names the directory alone, and every failure path
+of `listJudgeDirectory`, found with
+`grep -n "return moved\|found.reason !== undefined\|reason: \`the judge's directory could not be listed" src/execution/workspace.mjs`.
+Hits:
 
-The class "a kept path matched by a spelling that may not outlive the keep", over `src/`:
-`grep -rn "\.path === \|=== join(\|entry.real" src`. Hits: `src/cli/init.mjs:341`, `:348`, `:359`
-compare template file names; `src/execution/groups.mjs:65` checks a field's type; `keep` in
-`sweepJudgeDirectory` dedupes paths inside one sweep; and the line in `judgeChecked`. The kept
-list is read only there.
+- `listJudgeDirectory`'s catch, which now keeps `trees`.
+- `judgeSwept`'s `found.reason` return, which covers a failed listing and a directory that is no
+  longer the one listed. (`sweepJudgeDirectory`'s own `found.reason` branch, `:637`, is reached
+  only through it.)
+- The four `return moved()` in `judgeSwept`, for a directory that changed while git was asked.
 
-The class "an `R-WORK-67` declaration on a helper-only formatting fixture":
-`grep -n "leftLines(\|printable(" test/judge-leftovers.test.mjs test/judge-leftovers-sweep.test.mjs`.
-Hits: the two tests above, now undeclared. No other test calls either.
+Each now adds `changedTreesKept`. The exit's two callers go through `keptOnExit`, as in round 2.
 
-The class "a removal helper called with no git answer, under a declaration whose requirement keeps
-the fixture": `grep -n "swept(" test/judge-leftovers-sweep.test.mjs`, nine calls besides the
-helper. Each asserts an outcome `R-WORK-67` gives. Only `:107` was an instance, rewritten in round 1.
+The round-3 class "a kept tree's real path resolved where it can fail", every resolution of a kept
+entry's path: `grep -n "realpathSync\|real(" src/execution/workspace.mjs`, read for kept entries.
+Hits:
 
-The class "a mutation-required preservation check whose removal throws before its assertion":
-the receipts' test bodies, `test/judge-leftovers-sweep.test.mjs`'s exit-writer, removed-link,
-root-spelling, git-read-replacement and malformed-gitfile tests. Only `swapped.txt`'s byte read
-came before an existence assertion; the receipts below name an assertion for every mutant.
+- `keptIn`'s `realpathSync.native`, now caught.
+- `judgeChecked`'s `real(entry.path)` for an entry with no real path, now caught and decided by
+  device and inode.
+
+Every other hit there resolves the root, the repository, the judge's directory itself, or git's
+listed worktrees, not a kept entry.
+
+The round-3 class "a host fixture that depends on how L0 names or registers its listener":
+`grep -n "stack\|onSignal\|process.emit\|process.on(\|prependListener" test/judge-leftovers.test.mjs test/judge-leftovers-sweep.test.mjs`.
+The one hit is the fixture's own comment, at `test/judge-leftovers.test.mjs:977`, saying it reads no stack. The proofs that the fixture holds are the probe runs below.
+
+The class "a host declaration whose named counterpart survives deleting a decision its host test
+asserts": each `Ordinary decision counterpart:` line in `test/judge-leftovers.test.mjs`, traced to
+its route. The spelling counterpart is now the S1–S3 test above (R3, R4). The SIGTERM counterparts
+are the exit-writer test (R1, R5, R6, R10). The newline `once` counterpart is the shared escape.
+The rest are #1658's, unchanged.
+
+Rounds 1 and 2's searches stand: the helper-only declarations are gone, the nine `swept(` calls
+assert outcomes `R-WORK-67` gives, and every receipt below fails on an assertion.
 
 ## Runs
 
-Every run went through a host's suite slot. "The mini" is macOS arm64 27.2.1, Node v26.13.0, on
-APFS, which folds case; "the laptop" is macOS arm64, Node v26.13.0, on APFS. The code's final
-commit is `4d2367bd2729b409bf18755dc2fc6dab7357c978`. This entry's commit follows it, and
-`git diff 4d2367bd` to the head changes only `docs/journal/`.
+Every run went through a host's suite slot. "The mini" is macOS arm64 27.2.1, Node v26.13.0, on APFS,
+which folds case. "The laptop" is macOS arm64, Node v26.13.0, on APFS. The code's final commit is
+`a48ceaa854fadb02e4a2c486f4516d4ca5128b95`, made in the mini's worktree with its hooks; its commit
+hook ran `npm test` and passed: `ℹ tests 6819`, `ℹ pass 6817`, `ℹ fail 0`, `ℹ todo 2`. This entry's
+commit follows it, and `git diff a48ceaa8` to the head changes only `docs/journal/`.
 
-At the final commit, each run printed the commit checked out before and after it, with
-`git status --porcelain` empty:
+At the final commit, on the mini, each run printed the commit checked out before and after it, and
+an empty `git status --porcelain`:
 
-- `npm test`, the mini, `checked-out=4d2367bd2729b409bf18755dc2fc6dab7357c978 status=0`: the
-  script printed `npm-test-exit=0`; `ℹ tests 6819`, `ℹ pass 6817`, `ℹ fail 0`, `ℹ skipped 0`,
-  `ℹ todo 2`.
-- `npm run test:host -- test/judge-leftovers.test.mjs`, the mini, the same checked-out commit:
-  the script printed `test-host-exit=0`; `ℹ tests 51`, `ℹ pass 51`, `ℹ fail 0`, `ℹ skipped 0`.
-  S3 ran, not skipped.
-- The laptop's commit hook ran `npm test` on the tree it then committed as `4d2367bd`, and passed:
-  `ℹ tests 6819`, `ℹ pass 6817`, `ℹ fail 0`.
+- `npm test`, `checked-out=a48ceaa854fadb02e4a2c486f4516d4ca5128b95 status=0`: the script printed
+  `npm-test-exit=0`; `ℹ tests 6819`, `ℹ pass 6817`, `ℹ fail 0`, `ℹ skipped 0`, `ℹ todo 2`.
+- `npm run test:host -- test/judge-leftovers.test.mjs`, the same checked-out commit: the script
+  printed `test-host-exit=0`; `ℹ tests 53`, `ℹ pass 53`, `ℹ fail 0`, `ℹ skipped 0`. S3 ran, not
+  skipped.
 
-Round 2's red and green, on the mini:
+Round 3's red, green and listener probes, on the mini:
 
-- Red: the round-2 test files over the round-1 source, with `7692d22128a88073df9d5144ba2fc49b0393cc13`
-  checked out. The two host tests exited 1, `# tests 5`, `# fail 3`. S2 failed `refusedHead`'s
-  check for a refusal in the event record (`error: '[]'`) once its link was moved away. The
-  SIGTERM test failed with the unrelated leftover moved aside during the exit, where `rigger run`'s
-  output named the judge's directory and not its replaced head. The deterministic file did not
-  load at that commit, which has no `keptOnExit`; its red is below.
-- Deterministic red, on the laptop during the work, over the round-1 path-keyed design: the
-  removed-link test failed `The validation function is expected to return "true" ... Error: L1
-  asked git`, and the exit-writer test, with the disappearing leftover, failed its byte
-  comparison, holding the directory's line alone.
-- Green: the same tests over the round-2 change applied to `ef332161`: the host tests `# tests 5`,
-  `# pass 5`; the whole deterministic file `# tests 41`, `# pass 41`.
+- Red: the round-3 host file over the round-2 source, with `3bec429cad0cf3cee07c825bd001b873b736aa31`
+  checked out, pattern "ended by SIGTERM while a judge that replaced". It exited 1, `# tests 3`,
+  `# fail 2`. The "listing" row failed where `rigger run`'s output named the judge's directory and
+  not its replaced head; the "exit" row passed, as round 2 had fixed it.
+- Deterministic red, on the laptop during the work, over the round-2 source:
+  - the dangling-head case failed `Got unwanted rejection` with `ENOENT ... realpath`;
+  - the looped-head case failed the refusal predicate with `... cannot be read at .../reviewer/head`;
+  - the listing-failure case in the exit-writer test failed its head assertion with the
+    directory's entry alone;
+  - the moved-directory test failed its `deepEqual` with the directory's entry alone.
+- Green: the round-3 change over `3bec429c`, the spelling and SIGTERM host tests: `# tests 7`,
+  `# pass 7`. The mini's `npm test` over the same tree, `193c5556340c2180522c9f45d062b7c3f46aea7c`,
+  exited 0.
+- Listener probes, each the SIGTERM host test, both rows, over that tree:
+  - `NODE_OPTIONS=--import=<probe>` with a probe that, in `rigger run` alone, registers an unrelated
+    `process.on('SIGTERM', () => process.exit(143))` before Rigger loads: `# pass 3`, exit 0;
+  - the same registered once Rigger's own listener is there: `# pass 3`, exit 0;
+  - the same registered from inside a `newListener` callback for SIGTERM: `# pass 3`, exit 0;
+  - `src/substrate/process.mjs` with every `onSignal` renamed `atSignal` (8 renamed, 0 left): `# pass 3`,
+    exit 0, the file restored after.
+- A first version of the fixture marked the signal by wrapping `process.emit`. Its before-load
+  probe failed the "exit" row with `the unrelated leftover did not disappear during the exit`:
+  Node binds the emit when the first SIGTERM listener is added. The committed fixture wraps nothing
+  on the process.
 
-An earlier round-1 laptop commit attempt was refused by its hook: one test failed,
-`test/loop.test.mjs` "the target guard reports a held second-world board read before its shared
-bound", with `{"kind":"inner target timeout",...}`. The laptop was loaded that afternoon (`sysctl
--n vm.loadavg` read a one-minute load of 121.45 before the work began), a judgment of the cause,
-not a measurement at the failure. It passed in every other run. It is not this card's.
+The laptop's commit hook refused the round-3 commit four times. Each time only loop-timing tests
+failed, a different set each time. The mini passed the same tree, and the coordinator moved the
+commit to the mini. The slot's one-minute load at each start was between 5.19 and 10.41. The failing
+tests, from each kept log, with paths removed. Each run's `test at` list also holds the two
+`loop-world.mjs:108` teardown backstops, which the suite counts as TODO, and subtests of failed
+parents:
+
+Refusal 1: `ℹ tests 6819`, `ℹ pass 6800`, `ℹ fail 15`.
+
+- `test/loop-world.mjs:108:21` a world holding an accepted L1 dispatch.start with no end # its teardown gives up at the backstop, as the enclosing test asserts: `Error: the condition () => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length did not hold with`
+- `test/loop-world.test.mjs:238:1` given a held stand-in released while its group is still being contained, drive does not release the next round until that card's slot.release is recorded: `'test timed out after 20000ms'`
+- `test/loop-world.mjs:108:21` a world holding an accepted L1 dispatch.start with no end # its teardown gives up at the backstop, as the enclosing test asserts: `Error: the condition () => inFlight() === 0 did not hold within 406000 ms`
+- `test/loop.test.mjs:519:1` a continuing maker is judged only after the forge shows the workspace tip on its second read: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:537:1` a continuing maker stays in coding after the forge shows the old head through the read at 60 seconds: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:555:1` a continuing maker records the last forge head and wait when its pull closes after a stale read: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:569:1` a failed second forge read keeps a continuing card in coding and records the last head and wait: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:588:1` a continuing maker stays in coding when L1 cannot read a tip from its workspace: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:600:1` a refused event while reading a continuing workspace tip halts rather than withholding review: `AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false`
+- `test/loop.test.mjs:2518:1` `loop`'s single pull hands the maker stand-in exactly the cards it claimed: `'test timed out after 10000ms'`
+- `test/loop.test.mjs:6532:1` Table C C7: an unreadable tip is withheld, however the given head stands, and escalates nothing: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:75:1` given a card in review that L3 pulls as a redo and whose dispatch exits zero, the write record reaches Owner after coding and review: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:83:1` given a card in review that L3 pulls as a redo and whose dispatch exits zero, the event stream records its moves through coding and review to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:91:1` given a card in review that L3 pulls as a redo and whose dispatch exits zero, a read after the run shows it in Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:100:1` given a card in coding that L3 pulls as a redo and whose dispatch exits zero, the write record moves it through Review to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:108:1` given a card in coding that L3 pulls as a redo and whose dispatch exits zero, the event stream records its return to Review and move to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:116:1` given a card in ready that L3 claims and whose dispatch exits zero, the write record moves it through Coding and Review to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:124:1` given a card in ready that L3 claims and whose dispatch exits zero, the event stream records moves through Coding and Review to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:132:1` in one run over a redo in review, a redo in coding and a claimed ready card, every L2 transition event matches a move in the write record for the same card and columns: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+
+Refusal 2: `ℹ tests 6819`, `ℹ pass 6808`, `ℹ fail 6`.
+
+- `test/loop-world.mjs:108:21` a world holding an accepted L1 dispatch.start with no end # its teardown gives up at the backstop, as the enclosing test asserts: `Error: the condition () => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length did not hold with`
+- `test/loop-world.mjs:108:21` a world holding an accepted L1 dispatch.start with no end # its teardown gives up at the backstop, as the enclosing test asserts: `Error: the condition () => inFlight() === 0 did not hold within 406000 ms`
+- `test/loop.test.mjs:903:1` every pull writes one event naming the card, its kind, the queue depth and the number in flight: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/loop.test.mjs:1739:13` failed continuation: `'test did not finish before its parent and was cancelled'`
+- `test/loop.test.mjs:1737:1` a no-clock continuing maker runs once per governing comment while failure set-aside precedes a new identity: `'test timed out after 10000ms'`
+- `test/loop.test.mjs:5226:1` J16: the default clock fires a report while a claim holds run open: `Error: the condition () => built.l3Events().some(({ event, outcome }) => event === 'trigger.outcome' && outcome === 'job') did not hold within 5000 ms`
+- `test/loop.test.mjs:6418:1` Table C C2: with rounds remaining the unchanged head escalates at once and spends no round: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:6432:1` Table C C3: in a kept-up run later pulls dispatch nothing for the escalated card: `Error: the condition () => { built.dispatches.releaseAll(); return ended(); } did not hold within 5000 ms`
+- `test/loop.test.mjs:6457:1` Table C C4: after a no-clock run the escalation label holds the next invocation back: `'test timed out after 10000ms'`
+- `test/loop.test.mjs:6473:1` Table C C1: an unchanged head the forge shows only on a later read records that head, the reads and the wait: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:6490:1` Table C C5: a continuing maker that exits 0 at a new head moves to review at it and escalates nothing: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+
+Refusal 3: `ℹ tests 6819`, `ℹ pass 6811`, `ℹ fail 5`.
+
+- `test/judge-dispatch.test.mjs:382:1` given N of 1, two pullable cards and loop().run(), card B is not claimed until every one of card A's judge dispatches has handed back its outcome: `Error: the condition () => judgeDispatch(built, 7, 'reviewer').l1.some((each) => each.event === 'dispatch.end') did not hold within 20000 ms`
+- `test/loop-world.mjs:108:21` a world holding an accepted L1 dispatch.start with no end # its teardown gives up at the backstop, as the enclosing test asserts: `Error: the condition () => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length did not hold with`
+- `test/loop-world.test.mjs:238:1` given a held stand-in released while its group is still being contained, drive does not release the next round until that card's slot.release is recorded: `'test timed out after 20000ms'`
+- `test/loop-world.mjs:108:21` a world holding an accepted L1 dispatch.start with no end # its teardown gives up at the backstop, as the enclosing test asserts: `Error: the condition () => inFlight() === 0 did not hold within 406000 ms`
+- `test/loop.test.mjs:555:1` a continuing maker records the last forge head and wait when its pull closes after a stale read: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:569:1` a failed second forge read keeps a continuing card in coding and records the last head and wait: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:4087:1` a closer linked after a run claims a card lets it finish and stops its freed-slot trigger: `Error: the condition () => done() || built.dispatches.heldNow(83) did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:132:1` in one run over a redo in review, a redo in coding and a claimed ready card, every L2 transition event matches a move in the write record for the same card and columns: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+
+Refusal 4: `ℹ tests 6819`, `ℹ pass 6794`, `ℹ fail 17`.
+
+- `test/judge-dispatch.test.mjs:272:1` each judge's dispatch.start and its record entry name its judge directory, <root>/judges/<topic>/<role>, as the dispatch's directory: `'test timed out after 60000ms'`
+- `test/judge-dispatch.test.mjs:382:1` given N of 1, two pullable cards and loop().run(), card B is not claimed until every one of card A's judge dispatches has handed back its outcome: `Error: the condition () => judgeDispatch(built, 7, 'reviewer').l1.some((each) => each.event === 'dispatch.end') did not hold within 20000 ms`
+- `test/judge-dispatch.test.mjs:402:1` a judge still running when its pull request merges is removed only after the judge ends: `'test timed out after 60000ms'`
+- `test/loop-world.mjs:108:21` a world holding an accepted L1 dispatch.start with no end # its teardown gives up at the backstop, as the enclosing test asserts: `Error: the condition () => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length did not hold with`
+- `test/loop-world.test.mjs:173:1` given a world in which L3 makes a dispatch the test says it should not, a settling wait lets that dispatch start before the assertion that nothing happened reads, and the assertion fails: `'test timed out after 20000ms'`
+- `test/loop-world.test.mjs:192:1` the world's held maker is a stand-in process run through L1: every card the world dispatched has its L1 dispatch.start and dispatch.end under its maker's dispatch id, and its stand-in ran in its workspace: `'test timed out after 20000ms'`
+- `test/loop-world.test.mjs:238:1` given a held stand-in released while its group is still being contained, drive does not release the next round until that card's slot.release is recorded: `'test timed out after 20000ms'`
+- `test/loop-world.test.mjs:325:1` a world records what each maker was handed as the board item L3 read at the pull that claimed it: `'test timed out after 20000ms'`
+- `test/loop-world.mjs:108:21` a world holding an accepted L1 dispatch.start with no end # its teardown gives up at the backstop, as the enclosing test asserts: `Error: the condition () => inFlight() === 0 did not hold within 406000 ms`
+- `test/loop.test.mjs:151:1` given concurrency 2 and cards A, B and C, where A's dispatch returns before B's, C's dispatch starts before B's returns: `Error: the condition () => built.dispatches.holding().includes(3) did not hold within 5000 ms`
+- `test/loop.test.mjs:168:1` given a board whose column read answers one turn later than the fake's, concurrency 2 and cards A, B and C, where A's dispatch returns before B's, C's dispatch starts before B's returns: `Error: the condition () => built.dispatches.holding().includes(3) did not hold within 5000 ms`
+- `test/loop.test.mjs:243:3` a card whose dispatch exits non-zero frees its slot, and the next pullable card is dispatched: `Error: the condition () => built.dispatches.holding().includes(2) did not hold within 5000 ms`
+- `test/loop.test.mjs:519:1` a continuing maker is judged only after the forge shows the workspace tip on its second read: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:569:1` a failed second forge read keeps a continuing card in coding and records the last head and wait: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:588:1` a continuing maker stays in coding when L1 cannot read a tip from its workspace: `Error: the condition () => done() || built.dispatches.holding().length > 0 did not hold within 5000 ms`
+- `test/loop.test.mjs:600:1` a refused event while reading a continuing workspace tip halts rather than withholding review: `AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false`
+- `test/loop.test.mjs:3059:1` the target guard reports a held second-world board read before its shared bound: `AssertionError [ERR_ASSERTION]: {"kind":"inner target timeout","status":1,"errorCode":null,"signal":null,"phase":"P","guardBeforeInnerBound":"before","incompleteEvidence":"none"}`
+- `test/redo-settle.test.mjs:75:1` given a card in review that L3 pulls as a redo and whose dispatch exits zero, the write record reaches Owner after coding and review: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:83:1` given a card in review that L3 pulls as a redo and whose dispatch exits zero, the event stream records its moves through coding and review to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:91:1` given a card in review that L3 pulls as a redo and whose dispatch exits zero, a read after the run shows it in Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:100:1` given a card in coding that L3 pulls as a redo and whose dispatch exits zero, the write record moves it through Review to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:108:1` given a card in coding that L3 pulls as a redo and whose dispatch exits zero, the event stream records its return to Review and move to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:116:1` given a card in ready that L3 claims and whose dispatch exits zero, the write record moves it through Coding and Review to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:124:1` given a card in ready that L3 claims and whose dispatch exits zero, the event stream records moves through Coding and Review to Owner: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+- `test/redo-settle.test.mjs:132:1` in one run over a redo in review, a redo in coding and a claimed ready card, every L2 transition event matches a move in the write record for the same card and columns: `Error: the condition () => done() || built.settles() did not hold within 5000 ms`
+
+I started a fifth laptop attempt before the coordinator's instruction arrived, then ended it myself
+(its recorded process) while its suite ran. Its log holds no summary or failure list, so no outcome
+was lost because none was reached.
+
+An earlier round-1 laptop commit was refused once by `test/loop.test.mjs` "the target guard
+reports a held second-world board read before its shared bound" with `{"kind":"inner target
+timeout",...}`. It passed in every other run.
 
 ## Mutation receipts
 
-Each from `npm run mutation:receipt` on the mini, with `4d2367bd2729b409bf18755dc2fc6dab7357c978`
+Each from `npm run mutation:receipt` on the mini, with `a48ceaa854fadb02e4a2c486f4516d4ca5128b95`
 checked out (the receipt's `head`), base `d7cce1d3aca2538805bb32819f1819db60971456`, `--count 1`,
 test file `test/judge-leftovers-sweep.test.mjs`. Each reports `"mutated": true`, the anchor found
-once, the unmutated and restored runs passing, `"status": "killed"`, and each mutant's failure is
-an assertion.
+once, the unmutated and restored runs passing, and `"status": "killed"`. Every failing test or
+subtest failed on an assertion (`"assertion": true`); the spelling table's parent reports only that
+its subtests failed. `W` is `src/execution/workspace.mjs`, `R` is `src/execution/run.mjs`.
 
-- R1, the exit writer (the card's raw-write item). `--source src/execution/run.mjs`, anchor
-  `writeSync(2, leftLines(left));`, replacement
+- R1, the exit writer (the card's raw-write item). `--source R`, anchor `writeSync(2, leftLines(left));`,
+  replacement
   ``writeSync(2, left.map((each) => `rigger: card #${each.card}'s judge \`${each.role}\` left ${each.path} in its directory: ${each.reason}\n`).join(''));``,
-  pattern "on Rigger's exit L1 writes". The mutant failed the byte comparison, `Expected values to
-  be strictly equal`, the bytes holding a raw newline and tab in the name.
-- R2, the identity check just before removal (the card's PV-U45 item). `--source
-  src/execution/workspace.mjs`, anchor
+  pattern "on Rigger's exit L1 writes". Failed the byte comparison, a raw newline and tab in the name.
+- R2, the identity check just before removal (the card's PV-U45 item). `--source W`, anchor
   `answered.has(holding(relativePath)) && unchanged(relativePath) });`, replacement
   `answered.has(holding(relativePath)) });`, pattern "L1 keeps a directory replaced while git is
-  asked about it". The mutant failed the assertion `L1 removed the replacement swapped.txt`. The
-  sweep's listing is as at `e3d6744d`.
-- R3, the kept path by real path. Anchor `(entry.real ?? real(entry.path)) === join(own, name)`,
-  replacement `entry.path === join(path, name)`, pattern
-  "spelled differently|once that link is gone". S1, S2, S3 and the removed-link test each failed
-  `The validation function is expected to return "true". Received false ... Error: L1 asked git`.
-- R4, a kept tree without its real path. Anchor `, real: realpathSync.native(at) }`, replacement
-  ` }`, pattern "once that link is gone". The removed-link test failed the same refusal predicate.
-- R5, an exit that names no changed tree. `--source src/execution/run.mjs`, anchor
-  `  const left = [retained(workspace, card, role, why), ...changedTreesKept(listing, { card, role })];`,
-  replacement `  const left = [retained(workspace, card, role, why)];`, pattern "on Rigger's exit
-  L1 writes". The mutant failed the byte comparison: only the directory's line was written.
-- R6, a failed write losing the end. `--source src/execution/run.mjs`, the `try`/`catch` around
-  the write in `printLeft` replaced by the bare write. The mutant failed `assert.doesNotThrow`:
-  `Got unwanted exception. Actual message: "EPIPE: broken pipe, write"`.
-- R7, the rewritten `:107` test. Anchor
+  asked about it". Failed `L1 removed the replacement swapped.txt`. The sweep's listing is as at
+  `e3d6744d`.
+- R3, the kept path matched by spelling. `W`, anchor `&& here(entry, name));`, replacement
+  `&& entry.path === join(path, name));`, pattern "spelled differently". S1, S2 and S3 each failed
+  `The validation function is expected to return "true" ... Error: L1 asked git`.
+- R4, a kept tree without its real path. `W`, anchor `return { ...kept, real: realpathSync.native(at) };`,
+  replacement `return kept;`, pattern "spelled differently". S2 failed the same refusal predicate.
+- R5, an exit that names no changed tree. `R`, the `const left = [...]` line in `keptOnExit` without
+  `changedTreesKept`, pattern "on Rigger's exit L1 writes". Failed the byte comparison: the
+  directory's line alone.
+- R6, a failed write losing the end. `R`, the `try`/`catch` around the write in `printLeft` replaced
+  by the bare write. Failed `assert.doesNotThrow`: `Got unwanted exception. Actual message: "EPIPE:
+  broken pipe, write"`.
+- R7, the rewritten `:107` test. `W`, anchor
   `if (error.exit === 128 && error.stderr === NOT_A_REPOSITORY) answered.add(directory);`,
-  replacement `if (error.exit === 128) answered.add(directory);`, pattern "symbolic link to an
-  ordinary file". The mutant failed the assertion `L1 removed sub, whose .git git answered is no
-  gitfile`.
+  replacement `if (error.exit === 128) answered.add(directory);`. Failed `L1 removed sub, whose .git
+  git answered is no gitfile`.
+- R8, naming that throws on an unresolvable real path. `W`, the `try`/`catch` around
+  `realpathSync.native` in `keptIn` replaced by the bare read, pattern "L1 names main or head where
+  the judge changed it". Failed `assert.doesNotReject`: `Got unwanted rejection. Actual message:
+  "ENOENT: no such file or directory, realpath '<path>'"`.
+- R9, a make that admits a kept tree whose recorded path cannot be resolved. `W`, the `catch` in
+  `judgeChecked`'s `here` returning `false` instead of `true`, same pattern. Failed the refusal
+  predicate with `Error: L1 asked git`.
+- R10, a failed listing that drops the tree identities. `W`, anchor
+  ``so L1 removes nothing there: ${error.message}`, trees };``, replacement without `trees`, pattern
+  "on Rigger's exit L1 writes". Failed the head assertion: the exit named the directory alone.
+- R11, a sweep that removes nothing and names no changed tree. `W`, the `found.reason` return in
+  `judgeSwept` without `changedTreesKept`, same pattern. Failed the head assertion: the sweep named
+  the directory alone, "could not be listed before its command started".
+- R12, a moved directory naming no changed tree. `W`, anchor
+  `as it is' }, ...changedTreesKept(listing, named)];`, replacement `as it is' }];`, pattern
+  "replaced while git is asked by one holding a head". Failed its `deepEqual`, the head entry
+  missing.
 
-`npm run proof:diff`, the mini, head `4d2367bd`, base `d7cce1d3`: `test/judge-leftovers.test.mjs`
-reports `proves` (fail at the base, pass at the head) for S1, S2, S3 and the SIGTERM test, and 46
-tests passing at both. `test/judge-leftovers-sweep.test.mjs` reports no verdict at the base for
-all 41, since the head's file imports `keptOnExit`, which the base does not export; its new
-tests' red is the receipts and the laptop red above.
+`npm run proof:diff`, the mini, head `a48ceaa8`, base `d7cce1d3`: `test/judge-leftovers.test.mjs`
+reports `proves` (fail at the base, pass at the head) for S1, S2, S3 and the SIGTERM rows "listing"
+and "exit", and 46 tests passing at both. `test/judge-leftovers-sweep.test.mjs` reports no verdict
+at the base for all 41, since the head's file imports `keptOnExit`, which the base does not export.
+Its tests' red is the receipts and the laptop red above.
 
 ## #1658's G1 entries in `test/network-boundary.test.mjs`
 
