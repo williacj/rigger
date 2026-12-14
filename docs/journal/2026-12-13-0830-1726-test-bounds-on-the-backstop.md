@@ -2,7 +2,7 @@
 # Test bounds on the backstop
 
 #1726 gives the test-set real-clock bounds that #1721's loaded runs found the backstop, under
-PV-U31. The merge base is `ec009e55`. Line numbers are at the merge base unless they say "head", which means `bcc3719e`, the last commit that changes code.
+PV-U31. The merge base is `ec009e55`. Line numbers are at the merge base unless they say "head", which means `1b6e54b7`, the last commit that changes code.
 The backstop is `BACKSTOP`, 406 000 ms, which `test/loop.test.mjs` and `test/never-stop.test.mjs`
 already import from `test/process-fixtures.mjs`. `test/census-sightings.mjs` gains its own import
 line for it; no existing import line changes.
@@ -40,19 +40,21 @@ bound of the backstop and a total of twice the backstop. The second pass below f
 | G3, `assertPreparedCache` | head `:2278`, `:2292`–`:2293` | each read's timeout is at most `BACKSTOP`, and the message names it; the measured preparation is at most `2 * BACKSTOP` ms, and the message names it |
 | R5 | `test/never-stop.test.mjs` head `:4654`, added `:4675`–`:4676` | `{ timeout: BACKSTOP }`; two added lines read `processState(unread.group)` once per turn until it matches `/^(?:Z|$)/` or `BACKSTOP` ms have passed. `:4674`'s assertion is byte-identical (head `:4677`) |
 | R6 | head `:6810`, `:6833` | `{ timeout: BACKSTOP }`; the upper tolerance is `ended - killed < BACKSTOP`, its message unchanged. `:6829`'s lower bound is byte-identical (head `:6832`) |
+| G7 | `test/never-stop.test.mjs` `:4839` and `:4859`, head `:4842` and `:4862` | each upper tolerance `CLEANUP_BOUND + UNREAPED_BOUND / 2` is now `BACKSTOP`; the rest of each line, its lower check and the tests' declarations are unchanged |
 | R7 | `test/loop.test.mjs` head `:2874`, `:2882`, `:2894` | `{ timeout: BACKSTOP }`, the child capture's `timeout: BACKSTOP`, and `result.elapsedMs < BACKSTOP` (G6) |
 
 **Assert lines.** `git diff ec009e55 HEAD -- test/ | grep -E '^[-+]' | grep -v '^[-+]{3}' | grep assert`
-at `bcc3719e` gives 14 changed lines on each side:
+at `1b6e54b7` gives 16 changed lines on each side:
 - G2's three `elapsedMs` expectations, R7's `:2894` (G6), L2's `:3110` and R6's `:6830` (G5);
-- G3's `:2278`, `:2292`, `:2403`, `:2406`, `:2644`, `:9521`, `:9525` and `:9531`.
+- G3's `:2278`, `:2292`, `:2403`, `:2406`, `:2644`, `:9521`, `:9525` and `:9531`;
+- G7's `:4839` and `:4859`.
 
 None is outside those grants. (`:2293`, the message line of `:2292`, holds no `assert`.)
 
 **Existing lines changed** are only those in the table: R1, R2, R5, R6 and R7's declarations, R1's
 deadline, R3's two waits, R7's capture, G1's two sites, G2's six lines, L2's line, G5's line, G6's
 line, R4's bounds and messages, G3's readings, expected values and messages, and round 1's three
-lines under `D33` rule 3 (below): `:2479`, `:2981` and `:3323`. Added lines are R5's
+lines under `D33` rule 3 (below): `:2479`, `:2981` and `:3323`, and G7's two lines. Added lines are R5's
 two, `test/census-sightings.mjs`'s import, and the `past` reading in `:2632`'s test. No test is added or removed, so no test needs a `// proves` note.
 
 ## Red first, and the receipts
@@ -116,13 +118,13 @@ Both judges ruled needs revision at `08b45f1d`. What each finding asked, and wha
   `test timed out after ${BACKSTOP}ms`; `:3324`'s assertion is unchanged. The test is the card's own
   under `D33` rule 1, since a judge's blocking finding names its class.
 - **Two exit-cleanup tolerances in R6's class** (`test/never-stop.test.mjs:4839` and `:4859`, head
-  `:4842` and `:4862`; architect). Completing that class changes two `assert` lines the freeze item
-  holds byte-identical and no grant covers. The head leaves them unchanged, and they go to the card's
-  author.
+  `:4842` and `:4862`; architect). Completing the class changed two `assert` lines the freeze held, so
+  it went to the card's author, who added G7. "G7" below records the change.
 - **Item 8's witnesses** (reviewer). The `:2358` test checks `assertPreparedCache`'s audit of a forged
-  receipt, not `prepareSighting`'s refusal, so it cannot show the refusal item 8 asks for. That is the
-  acceptance's wording, and it goes to the card's author. The head is unchanged for it.
-- **Evidence for the submitted tree** (both judges). The runs below are at `bcc3719e`, and every later
+  receipt, not `prepareSighting`'s refusal. The author split the item: `:2632` and `:9511` are the
+  refusal witnesses, and `:2358` is the cache-audit witness. No code changed for it; the G3 table rows
+  above already show each witness.
+- **Evidence for the submitted tree** (both judges). The runs below are at `1b6e54b7`, and every later
   commit changes only this journal. The pid files are named.
 
 **Red first, and the receipts**, at macOS arm64 27.2.1 with Node v26.13.0, through the second host's
@@ -140,6 +142,23 @@ slot:
   `'test timed out after 10000ms'` (anchor found once), was **killed** at `:3324`, actual
   `'nonzero exit'`; hash unchanged.
 
+## G7
+
+- **Red:** a receipt at `bcc3719e` (on the tree of `e05b0732`) that delays `cleanedUp`'s observation of
+  the caller's exit, `const ended = Date.now();` → `const ended = Date.now() + 1_501;` (anchor found
+  once), was **killed**: both tests whose titles start `given a process table that stops answering
+  once the exit cleanup` failed, `the caller ended 2516 ms after its first kill` at head `:4842` and
+  `the caller ended 2513 ms after the census's kill` at `:4862`. That is the give-up G7 removes.
+- **Green:** the same receipt at `1b6e54b7` **survived**: unmutated and mutant each exit 0 with
+  2 tests passing, file restored with the same hash.
+- **The upper bound still bounds:** at `1b6e54b7`, `Date.now() + BACKSTOP` in the same place was
+  **killed**, both tests failing at `:4842` and `:4862` on `the caller ended 407007 ms after …`.
+- **The class search:** `rg -n 'CLEANUP_BOUND \+ UNREAPED_BOUND / 2' test` gives no hit at
+  `1b6e54b7`. The wider `rg -n "ended - [a-zA-Z.]+ <[^=]" test` also finds four upper checks against
+  `KILL_BOUND`, 10 000 ms (`src/substrate/process.mjs:103`), at head `:4171`, `:4223`, `:4537` and
+  `:4624`. They bound the caller's exit by L0's kill bound, not by the cleanup's 1 500 ms tolerance G7
+  names, so they are outside its class. They are named here for their own card (`R-CARD-42`).
+
 **Found outside the card:**
 
 - CI's fast job on the merge of `08b45f1d` failed L14 ("L14: a drain that reads admission closed …")
@@ -156,7 +175,51 @@ The loaded runs went through the laptop's suite slot, on macOS arm64 27.2.1 with
 12 CPUs. A local script records each run's spinner pids in `<run>.pids` beside it, which this entry
 names and does not quote. Times are local. Loads are the one-minute average.
 
-- **`npm test -- test/loop.test.mjs` under the load**, for item 14, at `bcc3719e`, pids in
+Every run at `1b6e54b7` is quoted here, the two red ones included.
+
+- **`npm test -- test/loop.test.mjs` under the load**, for item 14:
+  - **at `1b6e54b7`, pids in `head-loop-4.pids`: exit 0.** 24 spinners started at 20:45:19; load 84.84
+    at the start and 191.00 at the end; run 20:46:24 to 20:54:50; 0 spinners alive afterwards;
+    345 tests, 345 pass, 0 fail, 0 cancelled, 0 skipped. Nothing was left out. The rows passed: R2 in
+    6 373 ms, R1 in 4 575 ms, G2's test in 0.2 ms, R7 in 7 402 ms, L2 in 10 357 ms, R3 (J16) in
+    1 414 ms and the child-outcome test in 0.1 ms. This run set `RIGGER1099_PRIVATE_EVIDENCE_PREFIX`
+    so that L2 kept its child's streams locally; L2 removes that variable from its child's
+    environment, and nothing else reads it.
+  - **at `1b6e54b7`, pids in `head-loop-3.pids`: exit 1.** 24 spinners started at 18:10:12; load
+    78.50 at the start and 402.86 at the end; run 18:11:17 to 18:20:14; 0 spinners alive afterwards;
+    345 tests, 344 pass, 1 fail. L2 failed at head `:3130`, `assert.equal(target.status, 0, …)`, with
+    `{"kind":"nonzero exit","status":1,…,"phase":"Q","guardBeforeInnerBound":"before",…}`: R1's child
+    exited 1, not on a timeout, in a test that took 14 817 ms. That run kept no child output, so I do
+    not know what failed in the child.
+  - **A diagnostic, pids in `l2diag.pids`:** under the same load, 24 spinners from 20:13:39, load 132.68
+    at the start and 185.15 at the end, L2 ran alone ten times with its child's streams kept. All ten
+    exited 0. The failure did not reproduce.
+- **`npm run test:host -- '--test-skip-pattern=^A0 exit answered control: the after-state sighting is
+  confirmed live before the kill$' test/never-stop.test.mjs` under the load**, for item 15. The pattern
+  leaves out exactly N2, the test at `:3502`; its title occurs once in the file, and each run's log
+  names it only in the command line.
+  - **at `1b6e54b7`, pids in `head-host-4.pids`: exit 0.** 24 spinners started at 19:11:41; load
+    105.32 at the start and 308.48 at the end; run 19:12:46 to 19:27:13; 0 spinners alive afterwards;
+    667 tests, 666 pass, 0 fail, 0 cancelled, 1 skipped. The skip is the test's own: `A0 zombie exit
+    E4` skipped itself with `forcing not reached before the real bound`. R5, R6, G7's two tests,
+    B0 exit F6z (#1721's N1), the G3 tests and the `:2348` test passed.
+  - **at `1b6e54b7`, pids in `head-host-3.pids`: exit 1.** 24 spinners started at 17:28:24; load
+    145.07 at the start and 462.91 at the end; run 17:29:29 to 17:44:06; 0 spinners alive afterwards;
+    667 tests, 663 pass, 1 fail, 3 skipped (each the test's own). `U2 exit F4e: an empty confirming
+    answer then a failed read` failed in `forcedExit` (head `:3240`) on `'B5' !== 'B1'`: the exit took
+    the branch "the read of the group just before its kill failed while signal 0 still reached"
+    instead of the one the forcing asks for. That branch turns on L0's own read deadline, not on a
+    bound this card sets, and the cell is none of R1 to R7. It passed in the other four loaded host runs
+    here and in all twenty of #1721's. It is named here for its own card (`R-CARD-42`).
+- **`npm test`**, for item 17, ran in the pre-commit hook of `1b6e54b7` on the second macOS arm64
+  host: 6727 tests, 6725 pass, 0 fail, 0 cancelled, 2 todo. Every later commit changes only this
+  journal, so `git diff 1b6e54b7 HEAD -- test src package.json` is empty at the head.
+
+### Earlier runs
+
+These ran before G7. The runs above supersede them.
+
+- **`npm test -- test/loop.test.mjs` under the load** at `bcc3719e`, pids in
   `head-loop-2.pids`:
   - spinners: 24, started at 14:06:05;
   - load: 49.12 at the start and 95.54 at the end;
@@ -166,7 +229,7 @@ names and does not quote. Times are local. Loads are the one-minute average.
   - The rows passed: R2 in 5 612 ms, R1 in 4 835 ms, G2's test in 0.7 ms, R7 in 3 148 ms, L2 in
     9 942 ms, R3 (J16) in 1 960 ms, and the child-outcome test in 0.1 ms.
 - **`npm run test:host -- '--test-skip-pattern=^A0 exit answered control: the after-state sighting is
-  confirmed live before the kill$' test/never-stop.test.mjs` under the load**, for item 15, at
+  confirmed live before the kill$' test/never-stop.test.mjs` under the load** at
   `bcc3719e`, pids in `head-host-2.pids`. The pattern leaves out exactly N2, the test at `:3502`; its
   title occurs once in the file, and the run's log names it only in the command line.
   - spinners: 24, started at 14:55:42;
@@ -175,13 +238,10 @@ names and does not quote. Times are local. Loads are the one-minute average.
   - spinners alive afterwards, by `ps -p` over the recorded pids: 0;
   - result: 667 tests, 667 pass, 0 fail, 0 cancelled, 0 skipped.
   - R5, R6, B0 exit F6z (#1721's N1), the G3 tests and the `:2348` test passed.
-- **`npm test`**, for item 17, ran in the pre-commit hook of `bcc3719e` on the second macOS arm64
-  host: 6727 tests, 6725 pass, 0 fail, 0 cancelled, 2 todo. Every later commit changes only this
-  journal, so `git diff bcc3719e HEAD -- test src package.json` is empty at the head.
+- **`npm test`** ran in the pre-commit hook of `bcc3719e` on the second macOS arm64
+  host: 6727 tests, 6725 pass, 0 fail, 0 cancelled, 2 todo.
 
-### Earlier runs
-
-These ran before round 1. The runs above supersede them.
+These ran before round 1:
 
 
 - **`npm test -- test/loop.test.mjs` under the load**, at `f4ee5c3c`, pids in `head-loop-1.pids`:
