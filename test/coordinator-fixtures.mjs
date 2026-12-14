@@ -1,5 +1,6 @@
 // ABOUTME: Fixtures for the tests of the coordinator's tooling in tools/coordinator/: stub `codex`,
-// `gh` and `sleep`, a scratch environment that reaches no real forge or agent, and local git remotes.
+// `gh` and `sleep`, a scratch environment that reaches no real forge or agent, local git remotes,
+// and a second host reached through an `ssh` stand-in.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { cloneInto } from './git-repository.mjs';
+import { fixture, gitCalls, gitRecording } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The checkout these tests run in, and the tooling directory in it. */
@@ -275,4 +277,136 @@ export function referenceHeadings(reference) {
     found.push({ command: words.join(' '), line });
   }
   return found;
+}
+
+/**
+ * An `ssh` stand-in for the second host. Its source is ssh's documented contract, read from
+ * ssh(1) and sshd(8) of OpenSSH_10.5p1 on macOS on 2026-12-13: the first argument is the
+ * destination; "if supplied, the arguments will be appended to the command, separated by spaces,
+ * before it is sent to the server to be executed"; sshd "changes to user's home directory" and runs
+ * the command under the user's login shell, here `/bin/sh -c`; the server sends the exit status
+ * once "the user program terminates and all forwarded ... connections have been closed", so the
+ * stand-in returns only once that shell has exited and its standard output and error have closed;
+ * and "ssh exits with the exit status of the remote command or with 255 if an error occurred".
+ * The command runs under the fixed environment in `ssh-world.json` beside it, never the caller's;
+ * that environment names the user's shell in `SHELL`, as sshd's "basic environment" does.
+ * Each call's arguments are appended as one JSON line to `ssh-calls` beside it. With `unreachable`
+ * set in that world it runs nothing and exits 255, as a refused connection does. It takes no
+ * option, and exits 255 on an argument that would be one.
+ */
+const SSH = (node) => `#!${node}
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const here = path.dirname(process.argv[1]);
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(here, 'ssh-calls'), JSON.stringify(args) + '\\n');
+const world = JSON.parse(fs.readFileSync(path.join(here, 'ssh-world.json'), 'utf8'));
+const [destination, ...command] = args;
+if (world.unreachable) {
+  process.stderr.write('ssh: connect to host ' + destination + ' port 22: Connection refused\\n');
+  process.exit(255);
+}
+if (destination === undefined || destination.startsWith('-') || command.length === 0) {
+  process.stderr.write('ssh stand-in: takes a destination and a command, and no option\\n');
+  process.exit(255);
+}
+const shell = spawn('/bin/sh', ['-c', command.join(' ')], { cwd: world.home, env: world.env, stdio: ['inherit', 'pipe', 'pipe'] });
+shell.stdout.pipe(process.stdout);
+shell.stderr.pipe(process.stderr);
+shell.on('close', (code) => process.exit(code ?? 255));
+`;
+
+/**
+ * An `npm` stand-in on the second host. Call n records, under `npm-calls/<n>/` beside it, its
+ * working directory, its environment and the `package-lock.json` it finds there, then its
+ * arguments, last, so a record holding `args` is whole. It prints one line naming its arguments.
+ * `ci` fails while `npm-ci-fails` exists beside it; any other call, while the named pipe
+ * `npm-hold` exists beside it, waits for a line on that pipe before it exits 0.
+ */
+const NPM = [
+  'mkdir -p "$here/npm-calls"',
+  'n=1; until mkdir "$here/npm-calls/$n" 2>/dev/null; do n=$((n + 1)); done',
+  'd="$here/npm-calls/$n"',
+  'pwd -P > "$d/cwd"; env > "$d/env"; cat package-lock.json > "$d/lock" 2>/dev/null',
+  'printf \'%s\\n\' "$*" > "$d/args"',
+  'echo "npm stand-in ran: $*"',
+  'if [ "$1" = ci ]; then',
+  '  [ -e "$here/npm-ci-fails" ] && { echo "npm stand-in: ci failed" >&2; exit 1; }',
+  'elif [ -p "$here/npm-hold" ]; then',
+  '  read line < "$here/npm-hold"',
+  'fi',
+  'exit 0',
+].join('\n');
+
+/**
+ * The second host user's shell: it appends its arguments, one call per line, to `shell-calls`
+ * beside it, then runs them as `/bin/sh` would, its login option `-l` dropped, since `/bin/sh` here
+ * reads no profile a login would.
+ */
+const LOGIN_SHELL = [
+  'printf \'%s\\n\' "$*" >> "$here/shell-calls"',
+  '[ "$1" = -l ] && shift',
+  'exec /bin/sh "$@"',
+].join('\n');
+
+/**
+ * A second host for `tools/coordinator/mini.sh`, in the world `w`: a home holding the main
+ * repository `~/GitHub/rigger`, a clone of a local bare `origin` whose `main` carries the checkout's
+ * `tools/coordinator/suite-slot.sh`, a `package-lock.json` and a `.gitignore` ignoring `ignored/`;
+ * an empty `~/GitHub/rigger-worktrees`; and a `bin` holding a recording `git` (`gitRecording`),
+ * the `npm` stand-in and the recording login shell. The `ssh` stand-in goes first on the world's
+ * PATH, and runs every command with `HOME` that home, `PATH` that `bin` before the system's,
+ * `SHELL` that login shell, and a load command reading 1.
+ * `hooksPath` is the repository's `core.hooksPath`, or none where it is null.
+ */
+export function secondHost(w, { hooksPath = '.githooks' } = {}) {
+  const home = join(w.base, 'second-home');
+  const bin = join(w.base, 'second-bin');
+  mkdirSync(join(home, 'GitHub', 'rigger-worktrees'), { recursive: true });
+  mkdirSync(bin);
+  const seed = repositoryAt(join(w.base, 'second-seed'), {
+    README: 'seed\n', 'package-lock.json': '{ "lock": 1 }\n', '.gitignore': 'ignored/\n',
+  });
+  mkdirSync(join(seed, 'tools', 'coordinator'), { recursive: true });
+  copyFileSync(join(TOOLS, 'suite-slot.sh'), join(seed, 'tools', 'coordinator', 'suite-slot.sh'));
+  chmodSync(join(seed, 'tools', 'coordinator', 'suite-slot.sh'), 0o755);
+  gitIn(seed, 'add', '-A');
+  gitIn(seed, 'commit', '-qm', 'the slot');
+  gitIn(seed, 'branch', '-M', 'main');
+  const origin = bareCloneInto(seed, join(w.base, 'second-origin.git'));
+  const repo = cloneInto(origin, join(home, 'GitHub', 'rigger'));
+  if (hooksPath !== null) gitIn(repo, 'config', 'core.hooksPath', hooksPath);
+  gitRecording(bin);
+  fixture(bin, 'npm', NPM);
+  fixture(bin, 'login-shell', LOGIN_SHELL);
+  executable(join(w.bin, 'ssh'), SSH(process.execPath));
+  const sshWorld = { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: join(bin, 'login-shell'), SUITE_SLOT_LOAD_CMD: 'echo 1' } };
+  writeFileSync(join(w.bin, 'ssh-world.json'), JSON.stringify(sshWorld));
+
+  /** Commits `files` on `branch` of the seed, starting from `from`, and pushes it to `origin`; returns the commit. */
+  const advance = (branch, files, from = 'main') => {
+    gitIn(seed, 'checkout', '-q', '-B', branch, `${from}`);
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(seed, name), text);
+    gitIn(seed, 'add', '-A');
+    gitIn(seed, 'commit', '-qm', `advance ${branch}`);
+    gitIn(seed, 'push', '-q', origin, `HEAD:refs/heads/${branch}`);
+    return gitIn(seed, 'rev-parse', 'HEAD').trim();
+  };
+  const unreachable = () => writeFileSync(join(w.bin, 'ssh-world.json'), JSON.stringify({ ...sshWorld, unreachable: true }));
+  const sshCalls = () => {
+    const file = join(w.bin, 'ssh-calls');
+    return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+  };
+  const npmCalls = () => {
+    const dir = join(bin, 'npm-calls');
+    const calls = [];
+    for (let n = 1; existsSync(join(dir, String(n), 'args')); n += 1) {
+      const at = (name) => readFileSync(join(dir, String(n), name), 'utf8');
+      calls.push({ args: at('args').trim(), cwd: at('cwd').trim(), env: at('env'), lock: at('lock') });
+    }
+    return calls;
+  };
+  const shellCalls = () => (existsSync(join(bin, 'shell-calls')) ? readFileSync(join(bin, 'shell-calls'), 'utf8').split('\n').filter(Boolean) : []);
+  return { home, bin, repo, origin, advance, unreachable, sshCalls, npmCalls, shellCalls, gitCalls: () => gitCalls(bin) };
 }

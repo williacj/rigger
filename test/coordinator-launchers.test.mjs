@@ -1,6 +1,7 @@
 // ABOUTME: Tests the coordinator's Codex launchers in tools/coordinator/ against stub `codex` and
 // `gh`: where each clones, logs and writes, and that each hands Codex what the source copy did.
-// It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`.
+// It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`,
+// and runs mini.sh's four actions against a fixture second host reached through a stand-in `ssh`.
 
 // The launchers are read from `CODEX_TOOLS_DIR` where it is set, and from tools/coordinator/
 // otherwise, so a judge can point these tests at the rebuilt source copy. That directory holds the
@@ -24,6 +25,11 @@ import { SOURCE, sourceText } from './coordinator-source.mjs';
 import { parseMarker } from '../src/workflow/marker.mjs';
 import { acceptanceDigest } from '../src/workflow/marker.mjs';
 import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs';
+import { closeSync, constants, openSync, writeSync } from 'node:fs';
+import { secondHost } from './coordinator-fixtures.mjs';
+import { worktreeList } from './git-repository.mjs';
+import { until } from './process-fixtures.mjs';
+import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const launcher = (name) => join(LAUNCHERS, name);
@@ -986,4 +992,336 @@ test('a gh api post whose field holds {branch}, in a repository whose branch nam
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /refused: G6/);
   assert.deepEqual(p.posted(), []);
+});
+
+const MINI = launcher('mini.sh');
+const VARIABLE = 'RIGGER_SECOND_HOST';
+const DESTINATION = 'mini.fixture.invalid';
+
+/** A world with a fixture second host, and a `mini` that runs mini.sh against it. */
+function miniSetup(prefix, options) {
+  const w = world(prefix);
+  const host = secondHost(w, options);
+  let unreached = 0;
+  const mini = (args, env = {}) => {
+    const sent = host.sshCalls().length;
+    const before = mainState(host);
+    const result = run(w, MINI, args, { env: { [VARIABLE]: DESTINATION, ...env } });
+    if (host.unreached) unreached += host.sshCalls().length - sent;
+    assert.deepEqual(mainState(host), before, `mini.sh ${args.join(' ')} changed the main checkout`);
+    for (const call of host.sshCalls()) assert.equal(call[0], DESTINATION, `an ssh call's destination: ${JSON.stringify(call)}`);
+    for (const call of host.gitCalls()) assertAllowedGit(call);
+    for (const call of host.shellCalls()) assert.match(call, /^-l -c /, `a remote step started without the login option: ${call}`);
+    assert.equal(host.shellCalls().length, host.sshCalls().length - unreached, 'each ssh call that reached the second host ran under its login shell');
+    return result;
+  };
+  const worktree = join(host.home, 'GitHub', 'rigger-worktrees', '12-engineer-mini');
+  return { w, host, mini, worktree };
+}
+
+/** The git subcommands mini.sh may send the second host, each with what it must carry. */
+const ALLOWED_GIT = {
+  fetch: [], 'worktree add': [], 'worktree remove': [], 'worktree list': [], reset: ['--hard'],
+  config: ['--get'], status: [], 'rev-parse': [], diff: [], log: [], show: [], 'ls-remote': [],
+};
+
+/** Asserts one recorded git call is one the card allows: `-C <path>` only before the subcommand. */
+function assertAllowedGit(call) {
+  const words = call.split(' ');
+  let at = 0;
+  while (words[at]?.startsWith('-')) {
+    assert.equal(words[at], '-C', `git call ${call}: no option but -C before the subcommand`);
+    at += 2;
+  }
+  const subcommand = words[at] === 'worktree' ? `worktree ${words[at + 1]}` : words[at];
+  assert.ok(Object.hasOwn(ALLOWED_GIT, subcommand), `git call ${call}: subcommand ${subcommand} is not allowed`);
+  for (const needed of ALLOWED_GIT[subcommand]) assert.ok(words.includes(needed), `git call ${call} carries ${needed}`);
+  for (const barred of ['--no-verify', '--force', '-f', '-D']) assert.ok(!words.includes(barred), `git call ${call} carries ${barred}`);
+}
+
+/** The mini worktree's HEAD, and whether it is detached. */
+const headOf = (worktree) => gitIn(worktree, 'rev-parse', 'HEAD').trim();
+const detached = (worktree) => spawnSync('git', ['-C', worktree, 'symbolic-ref', '-q', 'HEAD'], { env: gitEnvironment() }).status === 1;
+
+/** The second host's suite-slot directory. */
+const slotDir = (host) => join(host.home, 'GitHub', 'rigger-worktrees', 'suite-slot');
+const slotLog = (host) => (existsSync(join(slotDir(host), 'suite-slot.log')) ? readFileSync(join(slotDir(host), 'suite-slot.log'), 'utf8') : '');
+const ends = (host, label) => slotLog(host).split('\n').filter((line) => line.includes(` event=end label=${label} `)).length;
+
+/** Makes the mini worktree for card 12, asserting it was made. */
+function made({ mini, worktree }) {
+  const result = mini(['worktree', '12']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(worktree));
+  return worktree;
+}
+
+/** The main checkout's HEAD and porcelain status. */
+const mainState = (host) => ({
+  head: gitIn(host.repo, 'rev-parse', 'HEAD'),
+  status: gitIn(host.repo, 'status', '--porcelain'),
+});
+
+/** Asserts `result` is refused as the card's "Terms" defines it, its message matching `names`. */
+function assertRefused(host, result, names, label) {
+  assert.equal(result.status, 2, `${label}: exit status\n${result.stderr}`);
+  const lines = result.stderr.split('\n').filter(Boolean);
+  assert.equal(lines.length, 1, `${label}: one line on stderr, got ${JSON.stringify(result.stderr)}`);
+  assert.match(lines[0], names, `${label}: the message names what was refused`);
+  assert.deepEqual(host.sshCalls(), [], `${label}: no ssh call`);
+}
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh refuses worktree 12 when the variable naming the second host is unset, empty or not a host', () => {
+  const { host, mini } = miniSetup('coord-mini-host-');
+  for (const value of [undefined, '', '-oProxyCommand=id', 'a b', 'host;id']) {
+    const result = mini(['worktree', '12'], { [VARIABLE]: value });
+    assertRefused(host, result, new RegExp(VARIABLE), `value ${JSON.stringify(value)}`);
+  }
+});
+
+const REFUSALS = [
+  [[], /no action/],
+  [['exec'], /exec/],
+  [['push'], /push/],
+  [['worktree'], /no card/],
+  [['worktree', '012'], /012/],
+  [['worktree', '12a'], /12a/],
+  [['worktree', '1;id'], /1;id/],
+  [['worktree', '12', 'extra'], /extra/],
+  [['sync', '12', 'extra'], /extra/],
+  [['remove', '12', 'extra'], /extra/],
+  [['run', '12'], /run 12/],
+  [['run', '12', '--', 'npm', 'ci'], /npm ci/],
+  [['run', '12', '--', 'npm', 'run', 'lint'], /npm run lint/],
+  [['run', '12', '--', 'sh', '-c', 'id'], /sh -c id/],
+  [['run', '12', '--', 'npm', 'test', 'extra'], /extra/],
+  [['run', '12', '--', 'npm', 'test', '--', '../x'], /\.\.\/x/],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/../src/a.mjs'], /test\/\.\.\/src\/a\.mjs/],
+  [['run', '12', '--', 'npm', 'test', '--'], /-- with no test path/],
+  [['run', '12', '--', 'npm', 'test', '--', 'src/a.mjs'], /src\/a\.mjs/],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs;id'], /test\/a\.mjs;id/],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/a b.mjs'], /test\/a b\.mjs/],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/$x'], /test\/\$x/],
+];
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh refuses every action or argument outside its set, before any ssh call', () => {
+  const { host, mini } = miniSetup('coord-mini-refuse-');
+  for (const [args, names] of REFUSALS) assertRefused(host, mini(args), names, `mini.sh ${JSON.stringify(args)}`);
+});
+
+// Host reason: wiring; the real git and suite slot under the ssh stand-in depend on no decision Rigger makes.
+test('each accepted form reaches ssh exactly once, naming the second host, and is not refused', async (t) => {
+  const s = miniSetup('coord-mini-accept-');
+  s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  const forms = [
+    ['worktree', '12'],
+    ['sync', '12'],
+    ['run', '12', '--', 'npm', 'test'],
+    ['run', '12', '--', 'npm', 'run', 'test:host'],
+    ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs', 'test/b/c.test.mjs'],
+  ];
+  for (const form of forms) {
+    const before = s.host.sshCalls().length;
+    const result = s.mini(form);
+    assert.equal(result.status, 0, `${form.join(' ')}: ${result.stderr}`);
+    assert.doesNotMatch(result.stderr, /refused/);
+    assert.deepEqual(s.host.sshCalls().slice(before).map((call) => call[0]), [DESTINATION], `${form.join(' ')}: one ssh call`);
+  }
+  await until(() => ends(s.host, '12-engineer') === 3, t);
+  assert.deepEqual(s.host.npmCalls().map((call) => call.args), ['ci', 'test', 'run test:host', 'test -- test/a.mjs test/b/c.test.mjs']);
+  const before = s.host.sshCalls().length;
+  const removed = s.mini(['remove', '12']);
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.equal(s.host.sshCalls().length, before + 1, 'remove: one ssh call');
+});
+
+// Host reason: wiring; the ssh stand-in's fixed environment depends on no decision Rigger makes.
+test('a variable in the caller environment of mini.sh is absent from the remote command environment', () => {
+  const s = miniSetup('coord-mini-env-');
+  const result = s.mini(['worktree', '12'], { MINI_CALLER_ONLY: 'from-the-caller' });
+  assert.equal(result.status, 0, result.stderr);
+  const [ci] = s.host.npmCalls();
+  assert.doesNotMatch(ci.env, /MINI_CALLER_ONLY/);
+  assert.match(ci.env, new RegExp(`^HOME=${s.host.home}$`, 'm'), 'the remote command ran under the fixture home');
+});
+
+// Host reason: wiring; real git fetch and worktree on the fixture second host depend on no decision Rigger makes.
+test('worktree makes the mini worktree detached at the fetched origin/main and runs npm ci in it', () => {
+  const s = miniSetup('coord-mini-worktree-');
+  const fetched = s.host.advance('main', { 'later.txt': 'later\n' });
+  assert.notEqual(gitIn(s.host.repo, 'rev-parse', 'origin/main').trim(), fetched, 'origin/main moved past the last fetch');
+  const result = s.mini(['worktree', '12']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(headOf(s.worktree), fetched);
+  assert.ok(detached(s.worktree), 'HEAD is detached');
+  assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd })), [{ args: 'ci', cwd: s.worktree }]);
+});
+
+for (const hooksPath of [null, 'hooks']) {
+  // Host reason: wiring; the real git configuration read depends on no decision Rigger makes.
+  test(`worktree refuses where core.hooksPath is ${hooksPath ?? 'unset'}, making nothing and running no npm`, () => {
+    const s = miniSetup('coord-mini-hooks-', { hooksPath });
+    const result = s.mini(['worktree', '12']);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /core\.hooksPath/);
+    assert.equal(existsSync(s.worktree), false);
+    assert.deepEqual(s.host.npmCalls(), []);
+  });
+}
+
+// Host reason: wiring; real files on the fixture second host depend on no decision Rigger makes.
+test('worktree fails where the mini worktree directory already exists, leaving it unchanged', () => {
+  const s = miniSetup('coord-mini-exists-');
+  mkdirSync(s.worktree);
+  writeFileSync(join(s.worktree, 'marker'), 'mine\n');
+  const result = s.mini(['worktree', '12']);
+  assert.notEqual(result.status, 0);
+  assert.equal(readFileSync(join(s.worktree, 'marker'), 'utf8'), 'mine\n');
+});
+
+// Host reason: wiring; real git and the npm stand-in's status depend on no decision Rigger makes.
+test('worktree and a sync that changes package-lock.json fail where npm ci fails', () => {
+  const s = miniSetup('coord-mini-ci-');
+  writeFileSync(join(s.host.bin, 'npm-ci-fails'), '');
+  assert.notEqual(s.mini(['worktree', '12']).status, 0, 'worktree');
+  const t = miniSetup('coord-mini-ci-sync-');
+  made(t);
+  t.host.advance('rigger-12', { 'package-lock.json': '{ "lock": 2 }\n' });
+  writeFileSync(join(t.host.bin, 'npm-ci-fails'), '');
+  assert.notEqual(t.mini(['sync', '12']).status, 0, 'sync');
+});
+
+// Host reason: wiring; real git fetch and reset depend on no decision Rigger makes.
+test('sync moves a clean mini worktree to the advanced origin/rigger-<card>', () => {
+  const s = miniSetup('coord-mini-sync-');
+  made(s);
+  const advanced = s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  const result = s.mini(['sync', '12']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(headOf(s.worktree), advanced);
+  assert.deepEqual(s.host.npmCalls().map((call) => call.args), ['ci'], 'no npm ci where package-lock.json is unchanged');
+});
+
+// Host reason: wiring; real git diff over the move depends on no decision Rigger makes.
+test('sync runs npm ci in the mini worktree after a move that changes package-lock.json', () => {
+  const s = miniSetup('coord-mini-sync-lock-');
+  made(s);
+  s.host.advance('rigger-12', { 'package-lock.json': '{ "lock": 2 }\n' });
+  const result = s.mini(['sync', '12']);
+  assert.equal(result.status, 0, result.stderr);
+  const calls = s.host.npmCalls();
+  assert.equal(calls.length, 2);
+  assert.deepEqual({ args: calls[1].args, cwd: calls[1].cwd, lock: calls[1].lock }, { args: 'ci', cwd: s.worktree, lock: '{ "lock": 2 }\n' });
+});
+
+// Host reason: wiring; real git status in the mini worktree depends on no decision Rigger makes.
+test('sync fails over a modified tracked file, leaving HEAD and the file unchanged', () => {
+  const s = miniSetup('coord-mini-sync-dirty-');
+  made(s);
+  const head = headOf(s.worktree);
+  s.host.advance('rigger-12', { README: 'theirs\n' });
+  writeFileSync(join(s.worktree, 'README'), 'mine\n');
+  assert.notEqual(s.mini(['sync', '12']).status, 0);
+  assert.equal(headOf(s.worktree), head);
+  assert.equal(readFileSync(join(s.worktree, 'README'), 'utf8'), 'mine\n');
+});
+
+// Host reason: wiring; real git status in the mini worktree depends on no decision Rigger makes.
+test('sync fails over an untracked file .gitignore does not cover, leaving HEAD unchanged', () => {
+  const s = miniSetup('coord-mini-sync-untracked-');
+  made(s);
+  const head = headOf(s.worktree);
+  s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  writeFileSync(join(s.worktree, 'stray.txt'), 'stray\n');
+  assert.notEqual(s.mini(['sync', '12']).status, 0);
+  assert.equal(headOf(s.worktree), head);
+});
+
+// Host reason: wiring; real git fetch of a missing branch depends on no decision Rigger makes.
+test('sync fails where origin has no branch rigger-<card>, leaving HEAD unchanged', () => {
+  const s = miniSetup('coord-mini-sync-absent-');
+  made(s);
+  const head = headOf(s.worktree);
+  assert.notEqual(s.mini(['sync', '12']).status, 0);
+  assert.equal(headOf(s.worktree), head);
+});
+
+/** Releases a held npm stand-in, if one is waiting on the pipe. */
+function release(hold) {
+  let fd;
+  try { fd = openSync(hold, constants.O_WRONLY | constants.O_NONBLOCK); } catch { return; }
+  try { writeSync(fd, 'go\n'); } finally { closeSync(fd); }
+}
+
+// Host reason: OS behaviour; a detached run through the real suite slot depends on no decision Rigger makes.
+test('run starts the command detached through the second host slot, prints its pid and log, and remove follows', async (t) => {
+  const s = miniSetup('coord-mini-run-');
+  made(s);
+  const hold = join(s.host.bin, 'npm-hold');
+  assert.equal(spawnSync('/usr/bin/mkfifo', [hold]).status, 0);
+  t.after(() => release(hold));
+  const result = s.mini(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(ends(s.host, '12-engineer'), 0, 'mini.sh returned while the command was still running');
+  const pid = /^pid=([0-9]+)$/m.exec(result.stdout)?.[1];
+  assert.ok(pid, `a pid= line: ${result.stdout}`);
+  assert.match(result.stdout, /^log=~\/GitHub\/rigger-worktrees\/12-engineer-mini\.log$/m);
+  await until(() => s.host.npmCalls().length === 2, t);
+  const lock = readFileSync(join(slotDir(s.host), 'lock'), 'utf8');
+  assert.match(lock, /^label=12-engineer$/m);
+  assert.match(lock, new RegExp(`^pid=${pid}$`, 'm'));
+  assert.equal(ends(s.host, '12-engineer'), 0, 'the command is still held');
+  assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd }))[1], { args: 'test -- test/a.mjs', cwd: s.worktree });
+  release(hold);
+  await until(() => ends(s.host, '12-engineer') === 1, t);
+  assert.match(readFileSync(`${s.worktree}.log`, 'utf8'), /npm stand-in ran: test -- test\/a\.mjs/);
+  const removed = s.mini(['remove', '12']);
+  assert.equal(removed.status, 0, removed.stderr);
+});
+
+// Host reason: wiring; the real suite slot's log depends on no decision Rigger makes.
+test('sync, run and remove fail where there is no mini worktree, starting no slot run', () => {
+  const s = miniSetup('coord-mini-absent-');
+  s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  for (const args of [['sync', '12'], ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], ['remove', '12']]) {
+    const result = s.mini(args);
+    assert.notEqual(result.status, 0, args.join(' '));
+    assert.equal(s.host.sshCalls().length > 0, true, `${args.join(' ')} reached the second host`);
+  }
+  assert.doesNotMatch(slotLog(s.host), /label=12-engineer /);
+});
+
+// Host reason: wiring; real git worktree removal depends on no decision Rigger makes.
+test('remove deletes a clean mini worktree and git no longer lists it', () => {
+  const s = miniSetup('coord-mini-remove-');
+  made(s);
+  const result = s.mini(['remove', '12']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(s.worktree), false);
+  assert.doesNotMatch(worktreeList(s.host.repo), /12-engineer-mini/);
+});
+
+for (const [kind, name, text] of [['a modified tracked', 'README', 'mine\n'], ['an untracked', 'stray.txt', 'stray\n']]) {
+  // Host reason: wiring; real git status in the mini worktree depends on no decision Rigger makes.
+  test(`remove fails over ${kind} file, leaving the directory and the file unchanged`, () => {
+    const s = miniSetup('coord-mini-remove-dirty-');
+    made(s);
+    writeFileSync(join(s.worktree, name), text);
+    assert.notEqual(s.mini(['remove', '12']).status, 0);
+    assert.equal(readFileSync(join(s.worktree, name), 'utf8'), text);
+  });
+}
+
+// Host reason: wiring; ssh's exit 255 depends on no decision Rigger makes.
+test('each action fails, saying the second host could not be reached, where ssh exits 255', () => {
+  const s = miniSetup('coord-mini-unreachable-');
+  s.host.unreachable();
+  s.host.unreached = true;
+  for (const args of [['worktree', '12'], ['sync', '12'], ['run', '12', '--', 'npm', 'test'], ['remove', '12']]) {
+    const result = s.mini(args);
+    assert.notEqual(result.status, 0, args.join(' '));
+    assert.match(result.stderr, /second host could not be reached/, args.join(' '));
+  }
 });
