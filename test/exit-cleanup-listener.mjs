@@ -1,13 +1,10 @@
-// ABOUTME: Runs L0's exit cleanup as the process's `exit` would run it for L0: every `exit` listener
-// L0's process adapter registered, whatever their names or order and whatever else listens there.
+// ABOUTME: Runs L0's exit cleanup as the process's `exit` would run it for L0: each `exit` registration
+// L0's process adapter made itself and still holds, whatever its function, name or order and whatever else listens there.
 
 import assert from 'node:assert/strict';
 
 /** L0's process adapter, where `ARCHITECTURE.md`'s "Failure model" puts the exit cleanup. */
 const ADAPTER = new URL('../src/substrate/process.mjs', import.meta.url).href;
-
-/** Each listener the adapter's own code registered on `exit` since this module loaded. */
-const registered = [];
 
 /**
  * The frame that called a registration, below this module's observer on the stack: the code that
@@ -17,32 +14,52 @@ const registered = [];
  */
 const caller = () => (new Error().stack ?? '').split('\n')[3] ?? '';
 
-// Each way to register an `exit` listener is observed and passed on unchanged. A listener is L0's
-// where the adapter's module called the registration itself. This module loads before any L0 call
-// in the importing test file, and L0 installs its cleanup only at its first call.
-for (const method of ['on', 'addListener', 'once', 'prependListener', 'prependOnceListener']) {
-  const register = process[method];
-  process[method] = function observedRegistration(event, listener) {
-    if (event === 'exit' && caller().includes(ADAPTER)) registered.push(listener);
-    return register.apply(this, arguments);
+/** Each way to register a listener, and the way that registers it to run every time. */
+const METHODS = { on: 'on', addListener: 'addListener', prependListener: 'prependListener', once: 'on', prependOnceListener: 'prependListener' };
+
+/**
+ * Observes every registration on `emitter`'s `event` from here on, and returns what runs, in the
+ * order `event` would and once each, every one of them whose caller's frame `direct` accepts that
+ * `emitter` still holds. It returns how many ran.
+ *
+ * A registration it accepts is made of a function of its own that calls the listener, and carries
+ * it as `listener`, the way Node's own `once` registrations do. So `emitter` holds each one apart
+ * from every other registration of the same function, and Node's `listeners`, `removeListener` and
+ * `newListener` see the listener itself. A registration whose method runs it once takes itself off
+ * `event` before it calls the listener, as Node's `once` does.
+ */
+export function directRegistrations(emitter, event, direct) {
+  const made = new WeakSet();
+  const register = Object.fromEntries(Object.keys(METHODS).map((method) => [method, emitter[method]]));
+  for (const [method, through] of Object.entries(METHODS)) {
+    emitter[method] = function observedRegistration(name, listener) {
+      if (name !== event || !direct(caller())) return register[method].apply(this, arguments);
+      const once = method !== through;
+      const registration = function directRegistration(...args) {
+        if (once) this.removeListener(event, registration);
+        return listener.apply(this, args);
+      };
+      registration.listener = listener;
+      made.add(registration);
+      return register[through].call(this, name, registration);
+    };
+  }
+  return () => {
+    const held = emitter.rawListeners(event).filter((registration) => made.has(registration));
+    for (const registration of held) registration.call(emitter);
+    return held.length;
   };
 }
 
+// This module loads before any L0 call in the importing test file, and L0 installs its cleanup only
+// at its first call.
+const l0Registrations = directRegistrations(process, 'exit', (frame) => frame.includes(ADAPTER));
+
 /**
- * Runs, in the order `exit` would, each `exit` registration L0's adapter made that is still
- * registered, once. Where other code registered the same function too, that registration is not
- * L0's, so a function runs no more often than the adapter registered it. A test emits no `exit`,
- * because the test runner listens to that event too.
+ * Runs, in the order `exit` would, each `exit` registration L0's adapter made itself that is still
+ * registered, once. A registration other code made is not L0's, even of L0's own function. A test
+ * emits no `exit`, because the test runner listens to that event too.
  */
 export function exitCleanup() {
-  const owed = new Map();
-  for (const listener of registered) owed.set(listener, (owed.get(listener) ?? 0) + 1);
-  const installed = [];
-  for (const listener of process.listeners('exit')) {
-    if (!owed.get(listener)) continue;
-    owed.set(listener, owed.get(listener) - 1);
-    installed.push(listener);
-  }
-  assert.ok(installed.length > 0, 'L0 has not installed its exit cleanup');
-  for (const listener of installed) listener();
+  assert.ok(l0Registrations() > 0, 'L0 has not installed its exit cleanup');
 }

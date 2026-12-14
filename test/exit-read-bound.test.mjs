@@ -2,6 +2,7 @@
 // process, from the exit-budget stand-in host's answers and clock: whether its census names a group
 // or records the group's kill in their place, and how long its directory census waits on what it killed.
 
+import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
@@ -11,6 +12,7 @@ import { UNREAPED_BOUND, atExit, containNow, runCommand } from '../src/substrate
 import { manualClock } from './clock-report-world.mjs';
 import { budgetWorld, groupOf } from './exit-budget-world.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
+import { directRegistrations } from './exit-cleanup-listener.mjs';
 import { trackerWorld } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -23,15 +25,16 @@ const BOUND = 1_000;
 /**
  * Registrations of L0's exit cleanup made indirectly, for the two tests of `exitCleanup` below. When
  * L0's adapter registers its cleanup on `exit`, which it does once in this process, at its first
- * call, a `newListener` listener here prepends that same function, and then a distinct one, as code
- * other than L0 may. Neither is a registration L0 made, so `exitCleanup` must run L0's cleanup once
- * and the distinct function never. A step handed to `atExit` counts the cleanup's runs.
+ * call, a `newListener` listener here prepends that same function, kept as `sameFunction`, and then
+ * a distinct one, as code other than L0 may. Neither is a registration L0 made, so `exitCleanup`
+ * must run L0's cleanup once and the distinct function never. A step handed to `atExit` counts the
+ * cleanup's runs.
  */
-const indirect = { sameFunction: false, distinctRan: 0, cleanups: 0 };
+const indirect = { sameFunction: undefined, distinctRan: 0, cleanups: 0 };
 atExit(() => { indirect.cleanups += 1; });
 process.on('newListener', function prependAlongsideL0(event, listener) {
   if (event !== 'exit' || indirect.sameFunction || !(new Error().stack ?? '').includes('/src/substrate/process.mjs:')) return;
-  indirect.sameFunction = true;
+  indirect.sameFunction = listener;
   process.prependListener('exit', listener);
   process.prependListener('exit', function distinctFromL0() { indirect.distinctRan += 1; });
 });
@@ -325,6 +328,23 @@ test('exitCleanup runs the cleanup L0 registered once, though another listener p
 
   assert.ok(indirect.sameFunction, 'the premise: no listener prepended L0\'s cleanup during its registration');
   assert.equal(indirect.cleanups - before, 1, 'the exit cleanup ran more or less than once for one exitCleanup');
+
+  // With L0's registration taken off `exit`, only the prepended one of its function is left, and
+  // that one is not L0's. The listeners `exit` had are put back as they were, whatever happens.
+  const cleanup = indirect.sameFunction;
+  const held = process.rawListeners('exit');
+  try {
+    process.removeListener('exit', cleanup);
+    const left = process.rawListeners('exit');
+    assert.equal(held.length - left.length, 1, 'the premise: removing L0\'s function took off other than one registration');
+    assert.deepEqual(left.filter((listener) => (listener.listener ?? listener) === cleanup), [cleanup], 'the premise: the prepended registration of L0\'s function is not the only one left');
+    const removed = indirect.cleanups;
+    assert.throws(() => exitCleanup(), /L0 has not installed its exit cleanup/, 'exitCleanup found a registration of L0\'s with L0\'s own removed');
+    assert.equal(indirect.cleanups - removed, 0, 'exitCleanup ran the prepended registration of L0\'s function after L0\'s own was removed');
+  } finally {
+    process.removeAllListeners('exit');
+    for (const listener of held) EventEmitter.prototype.on.call(process, 'exit', listener);
+  }
 });
 
 // The exit-cleanup helper runs no function L0 did not register itself.
@@ -333,4 +353,42 @@ test('exitCleanup does not run a distinct listener another listener prepended du
 
   assert.ok(indirect.sameFunction, 'the premise: no listener prepended a function during L0\'s registration');
   assert.equal(indirect.distinctRan, 0, 'exitCleanup ran a function L0 did not register');
+});
+
+// The exit-cleanup helper's selection, on an emitter of its own: it runs exactly the registrations a
+// stand-in for L0's adapter made itself that are still held, whether that registration was kept,
+// removed, or removed and made again, and whatever other code registered alongside it.
+test('exitCleanup\'s selection runs exactly the live registrations the adapter made itself, beside an indirect one of the same function, of another or none', () => {
+  const rows = { live: 1, removed: 0, 'removed and re-added': 1 };
+  const columns = ['same function', 'another function', 'none'];
+  const cells = [];
+  for (const [row, expected] of Object.entries(rows)) {
+    for (const column of columns) {
+      const emitter = new EventEmitter();
+      const run = directRegistrations(emitter, 'exit', (frame) => frame.includes('at standInAdapter '));
+      const ran = { cleanup: 0, other: 0 };
+      const cleanup = () => { ran.cleanup += 1; };
+      const other = () => { ran.other += 1; };
+      // Prepends, while the adapter's first registration runs, a registration of its own.
+      let prepended = column === 'none';
+      emitter.on('newListener', function prependAlongside(event, listener) {
+        if (event !== 'exit' || prepended) return;
+        prepended = true;
+        emitter.prependListener('exit', column === 'same function' ? listener : other);
+      });
+      function standInAdapter() { emitter.on('exit', cleanup); }
+      standInAdapter();
+      const indirect = column === 'none' ? 0 : 1;
+      assert.equal(emitter.listenerCount('exit'), 1 + indirect, `${row}, ${column}: the premise: the adapter's registration and the indirect one are not both held`);
+      if (row !== 'live') {
+        emitter.removeListener('exit', cleanup);
+        assert.equal(emitter.listenerCount('exit'), indirect, `${row}, ${column}: the premise: removing the adapter's function did not leave only the indirect registration`);
+      }
+      if (row === 'removed and re-added') standInAdapter();
+      cells.push({ row, column, ran: run(), ...ran });
+      assert.equal(emitter.listenerCount('exit'), (row === 'removed' ? 0 : 1) + indirect, `${row}, ${column}: the premise: running the selection changed what the emitter holds`);
+    }
+  }
+
+  assert.deepEqual(cells, Object.entries(rows).flatMap(([row, expected]) => columns.map((column) => ({ row, column, ran: expected, cleanup: expected, other: 0 }))));
 });
