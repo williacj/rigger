@@ -29,11 +29,20 @@ for (const method of ['on', 'addListener', 'once', 'prependListener', 'prependOn
 }
 
 /**
- * Runs, in the order `exit` would, each `exit` listener L0's adapter registered that is still
- * registered. A test emits no `exit`, because the test runner listens to that event too.
+ * Runs, in the order `exit` would, each `exit` registration L0's adapter made that is still
+ * registered, once. Where other code registered the same function too, that registration is not
+ * L0's, so a function runs no more often than the adapter registered it. A test emits no `exit`,
+ * because the test runner listens to that event too.
  */
 export function exitCleanup() {
-  const installed = process.listeners('exit').filter((listener) => registered.includes(listener));
+  const owed = new Map();
+  for (const listener of registered) owed.set(listener, (owed.get(listener) ?? 0) + 1);
+  const installed = [];
+  for (const listener of process.listeners('exit')) {
+    if (!owed.get(listener)) continue;
+    owed.set(listener, owed.get(listener) - 1);
+    installed.push(listener);
+  }
   assert.ok(installed.length > 0, 'L0 has not installed its exit cleanup');
   for (const listener of installed) listener();
 }

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { UNREAPED_BOUND, containNow, runCommand } from '../src/substrate/process.mjs';
+import { UNREAPED_BOUND, atExit, containNow, runCommand } from '../src/substrate/process.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { budgetWorld, groupOf } from './exit-budget-world.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
@@ -19,6 +19,22 @@ import { temporaryDirectory } from './temporary-directory.mjs';
  * exit cleanup's own bound in the host tests whose decisions these prove.
  */
 const BOUND = 1_000;
+
+/**
+ * Registrations of L0's exit cleanup made indirectly, for the two tests of `exitCleanup` below. When
+ * L0's adapter registers its cleanup on `exit`, which it does once in this process, at its first
+ * call, a `newListener` listener here prepends that same function, and then a distinct one, as code
+ * other than L0 may. Neither is a registration L0 made, so `exitCleanup` must run L0's cleanup once
+ * and the distinct function never. A step handed to `atExit` counts the cleanup's runs.
+ */
+const indirect = { sameFunction: false, distinctRan: 0, cleanups: 0 };
+atExit(() => { indirect.cleanups += 1; });
+process.on('newListener', function prependAlongsideL0(event, listener) {
+  if (event !== 'exit' || indirect.sameFunction || !(new Error().stack ?? '').includes('/src/substrate/process.mjs:')) return;
+  indirect.sameFunction = true;
+  process.prependListener('exit', listener);
+  process.prependListener('exit', function distinctFromL0() { indirect.distinctRan += 1; });
+});
 
 /**
  * The world of one group under `plan`, `budgetWorld`'s, held by one call given `BOUND` as its read
@@ -142,8 +158,8 @@ function hiddenSighting({ confirmAfter = 0 } = {}) {
 // the kill answers in time, so the kill of the group is recorded in that member's place.
 // proves R-STATE-12, R-STATE-19
 test('the exit cleanup\'s containment confirms in time a member only its census\'s after-state read showed, and records the kill of its group in that member\'s place', () => {
-  // At once, just past ten milliseconds, and three quarters into the bound: each inside it.
-  for (const confirmAfter of [0, 11, 750]) confirmsInTime(confirmAfter);
+  // At once, just past ten milliseconds, three quarters into the bound, and its last millisecond.
+  for (const confirmAfter of [0, 11, 750, BOUND - 1]) confirmsInTime(confirmAfter);
 });
 
 /** The A0 cell's assertions, where the confirming read answers `confirmAfter` ms after it starts. */
@@ -299,4 +315,22 @@ test('the exit cleanup\'s census of a dispatch\'s directory does not end its cal
   const { killed, ended } = await outlivedKill(t);
 
   assert.ok(ended - killed >= BOUND, `the caller's cleanup ended ${ended - killed} ms after the census's kill, before its read bound of ${BOUND} ms`);
+});
+
+// The exit-cleanup helper runs each registration L0 made directly once, however often the same
+// function is registered by other code.
+test('exitCleanup runs the cleanup L0 registered once, though another listener prepended the same function', async (t) => {
+  const before = indirect.cleanups;
+  await exited(t, { speed: 5 });
+
+  assert.ok(indirect.sameFunction, 'the premise: no listener prepended L0\'s cleanup during its registration');
+  assert.equal(indirect.cleanups - before, 1, 'the exit cleanup ran more or less than once for one exitCleanup');
+});
+
+// The exit-cleanup helper runs no function L0 did not register itself.
+test('exitCleanup does not run a distinct listener another listener prepended during L0\'s registration', async (t) => {
+  await exited(t, { speed: 5 });
+
+  assert.ok(indirect.sameFunction, 'the premise: no listener prepended a function during L0\'s registration');
+  assert.equal(indirect.distinctRan, 0, 'exitCleanup ran a function L0 did not register');
 });
