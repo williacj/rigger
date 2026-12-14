@@ -77,17 +77,18 @@ The empty-directory case now tells it apart, because git accepts an empty direct
 
 ## Runs
 
-The runs below were at commit `3130e73bafe58259f73e6278d6ebc537659ff0da`, on macOS arm64 27.2.1
-with Node v26.13.0. The head that adds this entry changes nothing else, so its files are those
-same blobs:
+Every run below is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+`22d42dfa42ad74e05b6150006304c48f9d11e59f`. The commit that adds this section changes only this
+journal entry, so `git diff --name-only 22d42dfa HEAD` lists only this file, and the three code
+files are these blobs at both:
 
 | Blob | Path |
 |---|---|
-| `cc31d651f3087b26ad98523126a2becb5f9f6944` | `tools/coordinator/mini.sh` (unchanged since round 1, and the same as at `4a94c128`) |
-| `f0def7342026e3ee684c78edeaecbe421ccd547c` | `test/coordinator-launchers.test.mjs` |
+| `1893955c58bcc786f196890d587486aff0147d96` | `tools/coordinator/mini.sh` |
+| `dcca1256fcbc1ad281caec883d2046c7f82bee3f` | `test/coordinator-launchers.test.mjs` |
 | `a4f071e61676fd51125b1672512a7093dae558d3` | `test/coordinator-fixtures.mjs` |
 
-The commit hook's `npm test`:
+The commit hook's `npm test` at `22d42dfa`:
 
 ```
 ℹ tests 6813
@@ -97,82 +98,95 @@ The commit hook's `npm test`:
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 2
-ℹ duration_ms 595829.04275
+ℹ duration_ms 627139.979209
 ```
 
-`npm run test:host -- test/coordinator-launchers.test.mjs`. The one skip is an existing test that
-pins gh 2.105.0, where that host has gh 2.106.1:
+`npm run test:host -- test/coordinator-launchers.test.mjs` at `22d42dfa`. The one skip is an
+existing test that pins gh 2.105.0, where that host has gh 2.106.1:
 
 ```
-ℹ tests 61
+ℹ tests 62
 ℹ suites 0
-ℹ pass 60
+ℹ pass 61
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 1
 ℹ todo 0
-ℹ duration_ms 73193.989583
+ℹ duration_ms 79306.813667
 ```
 
-Before that commit, the same host-file command passed on the laptop slot: 61 tests, 61 pass. That
-host's gh matches the pin, so nothing is skipped.
+### Red before the fix
 
-In round 1, before the code change, the round's tests ran red against the previous `mini.sh`, with the same
-command through the laptop slot: 61 tests, 6 failing.
+Round 3's tests ran against the reviewed `mini.sh` (blob `cc31d651`, from `f692f61e`), through
+`CODEX_TOOLS_DIR`, with
+`sh test/suite.sh --host '--test-name-pattern=mini|mini worktree|sync|worktree|run starts|ssh exits|accepted form' test/coordinator-launchers.test.mjs`:
+20 tests, 17 pass, 3 fail. The fixture paths below are shortened to `…`.
 
-- host refusal: an ssh call was made for `-z@…`;
-- refusal table: `worktree 1\nid` gave two stderr lines;
-- npm failure: the retried sync exited 0;
-- untracked sync: exit status 0;
-- absent branch: a branch deleted on origin was synced;
-- run: the blocked log did not fail.
+```
+✖ a sync that cannot record its pending install fails, and the next sync installs
+  AssertionError [ERR_ASSERTION]: the next sync installed the advanced lock
+  + []
+  - [ { args: [ 'ci' ], cwd: '…/second-home/GitHub/rigger-worktrees/12-engineer-mini', lock: '{ "lock": 2 }\n' } ]
+✖ run starts the command detached through the second host slot, prints its pid and log, and remove follows
+  AssertionError [ERR_ASSERTION]: a run whose slot cannot start fails
+    actual: 0, expected: 0, operator: 'notStrictEqual'
+✖ sync, run and remove fail where there is no mini worktree, starting no slot run
+  AssertionError [ERR_ASSERTION]: an empty directory git does not list: run 12 -- npm test -- test/a.mjs
+```
 
-That run's output was not retained beyond these assertion names.
+The same command against `22d42dfa`'s `mini.sh` passed: 20 tests, 20 pass.
 
-Round 0's commit was made on the second slot host because the laptop's commit hook went red six
-times on timing tests in `test/loop.test.mjs` under heavy load. Those outputs were not retained and
-are not evidence here.
+The two test faults do not red against the reviewed `mini.sh`, because it has neither defect they
+miss. Receipts `m27` and `m11` below show each test now reds on that defect.
 
 ## Mutation receipts
 
-`npm run mutation:receipt` ran one mutation per run against `tools/coordinator/mini.sh` and
-`test/coordinator-launchers.test.mjs`. The first 21 ran at `40e0fc30` in round 1, where `mini.sh`
-was this same blob and the test file was `1b4a0cabb04c858f4f0ef0d7ca92ef31b6c0cab1`. The last 3 ran
-at `3130e73b` in round 2.
+`npm run mutation:receipt` ran each of the 28 mutations below, one per run, at `22d42dfa` on the
+same host, against `tools/coordinator/mini.sh` and `test/coordinator-launchers.test.mjs`. They
+replace the receipts of rounds 1 and 2, which ran at earlier commits.
 
 Every receipt shows the same guards:
 
 - the anchor was found once, as expected;
 - the unmutated, mutated and restored runs reported the same test count, with no timeout;
-- the unmutated and restored runs exit 0;
-- the restored file's hash equals the original's;
+- the unmutated and restored runs exit 0, and the mutant exits 1;
+- the preimage, before-run and after-run hashes of the file are equal;
 - the status is `killed`.
 
-Each row below names the failing test and its assertion.
+Each row names the failing test and its assertion, as the receipt records them.
 
-| Mutation | Test that failed : assertion |
-|---|---|
-| host pattern check → `true` | host refusal : each ssh call that reached the second host ran under its login shell (ssh was called) |
-| card pattern → `true` | refusal table : `worktree 012` exit status |
-| test-path pattern → `true` | refusal table : `../x` the message gives the reason after what was refused |
-| `..` segment case → never matches | refusal table : `test/../src/a.mjs` exit status |
-| extra-argument refusal → `elif false` | refusal table : `worktree 12 extra` exit status |
-| `core.hooksPath` check → `true` | both hooksPath cases : exit status unexpectedly 0 |
-| login option `-l` removed | worktree : a remote step started without the login option |
-| fetch before `worktree add` removed | worktree : HEAD not the fetched `origin/main` |
-| clean check in `sync` removed | both sync-dirty cases : exit status unexpectedly 0 |
-| `package-lock.json` diff → `false` | npm failure : `sync`; sync-lock : npm call count |
-| `&` that detaches `run` removed | run : `mini.sh could not run: … ETIMEDOUT` at the 30 s bound (30.8 s) |
-| slot label → `<card>-other` | run : lock lacks `label=12-engineer` |
-| exit-255 mapping → `if false` | unreachable : `worktree 12` |
-| refusal reason dropped from the message | refusal table : `[]` the message gives the reason after what was refused |
-| non-printable replacement removed | refusal table : `worktree 1\nid` one line on stderr |
-| user part may start with `-` again | host refusal : ssh was called for `-z@…` |
-| `--untracked-files=all` removed | untracked sync : exit status unexpectedly 0 |
-| one-branch fetch → fetch all | absent branch : a branch deleted on origin |
-| pending-install check removed | npm failure : a retried sync while npm ci still fails |
-| log open check → `true` | run : a run whose log cannot be opened fails |
-| `"$@"` → `"$*"` for test paths | accepted forms : npm argument vectors differ |
-| host-suite paths dropped (`npm run test:host` without `"$@"`) | accepted forms and run : npm argument vectors differ |
-| "already exists" check → `true` | existing directory : an empty directory (exit status unexpectedly 0) |
-| failed `worktree` install removes the worktree | npm failure : a failed install leaves the mini worktree in place |
+| # | Mutation | Test that failed : assertion |
+|---|---|---|
+| m01 | host pattern check → `true` | host refusal : each ssh call that reached the second host ran under its login shell |
+| m02 | card pattern → `true` | refusal table : `["worktree","012"]` exit status |
+| m03 | test-path pattern → `true` | refusal table : `../x` the message gives the reason after what was refused |
+| m04 | `..` segment case → never matches | refusal table : `test/../src/a.mjs` exit status |
+| m05 | extra-argument refusal → `elif false` | refusal table : `worktree 12 extra` exit status |
+| m06 | `core.hooksPath` check → `true` | both hooksPath cases : exit status unexpectedly 0 |
+| m07 | login option `-l` removed | worktree : a remote step started without the login option |
+| m08 | fetch before `worktree add` removed | worktree : HEAD not the fetched `origin/main` |
+| m09 | clean check in `sync` removed | both sync-dirty cases : exit status unexpectedly 0 |
+| m10 | `package-lock.json` diff → `true` | npm failure : `sync`; sync-lock : npm call count |
+| m11 | `&` that detaches `run` removed | run : mini.sh returned while the command was still held |
+| m12 | slot label → `<card>-other` | run : lock lacks `label=12-engineer` |
+| m13 | exit-255 mapping → `if false` | unreachable : `worktree 12` |
+| m14 | refusal reason dropped from the message | refusal table : `[]` the message gives the reason after what was refused |
+| m15 | non-printable replacement removed | refusal table : `worktree 1\nid` one line on stderr |
+| m16 | user part may start with `-` again | host refusal : each ssh call that reached the second host ran under its login shell |
+| m17 | `--untracked-files=all` removed | untracked sync : exit status unexpectedly 0 |
+| m18 | one-branch fetch → fetch all | absent branch : a branch deleted on origin |
+| m19 | install only on a lock change, ignoring the pending record | npm failure : a retried sync while npm ci still fails |
+| m20 | log open check → `true` | run : a run whose log cannot be opened fails |
+| m21 | `"$@"` → `"$*"` for test paths | accepted forms : npm argument vectors differ |
+| m22 | host-suite paths dropped | accepted forms and run : npm argument vectors differ |
+| m23 | "already exists" check → `true` | existing directory : an empty directory |
+| m24 | failed `worktree` install removes the worktree | npm failure : a failed install leaves the mini worktree in place |
+| m25 | worktree-list check in `present()` → `true` | absent worktree : an empty directory git does not list: `run 12 -- npm test -- test/a.mjs` |
+| m26 | pending record written after the move | unrecordable install : the next sync installed the advanced lock |
+| m27 | a failing retry deletes the pending record | npm failure : the sync that succeeds ran npm ci itself |
+| m28 | slot check → `true` | run : a run whose slot cannot start fails |
+
+`m11` was the round-2 `ETIMEDOUT`; it now fails on a named assertion, and its teardown ends the held
+command, so the mutant run ends without a timeout. `m27` is the round-2 reviewer's surviving
+mutation, in this code's shape; that reviewer's receipt recorded its form surviving the earlier
+`.at(-1)` assertion.
