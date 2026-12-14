@@ -344,6 +344,9 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-74 | **gap** |
 | R-GATE-71 | **gap** |
 | R-GATE-92 | **gap** |
+| R-GATE-96 | **gap** |
+| R-GATE-97 | **gap** |
+| R-GATE-98 | **gap** |
 | R-GATE-78 | **gap** |
 | R-GATE-66 | **gap** |
 | R-GATE-67 | **gap** |
