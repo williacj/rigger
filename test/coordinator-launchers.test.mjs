@@ -29,7 +29,9 @@ import { closeSync, constants, openSync, rmSync, writeSync } from 'node:fs';
 import { secondHost } from './coordinator-fixtures.mjs';
 import { tree } from './coordinator-fixtures.mjs';
 import { worktreeList } from './git-repository.mjs';
-import { until } from './process-fixtures.mjs';
+import { gone, until } from './process-fixtures.mjs';
+import { spawn } from 'node:child_process';
+import { dirname } from 'node:path';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
@@ -1012,6 +1014,28 @@ function miniSetup(prefix, options) {
     const { timeout } = options;
     const sent = host.sshCalls().length;
     const result = run(w, MINI, args, { env: { [VARIABLE]: destination, ...env }, timeout });
+    return checked(args, destination, sent, result);
+  };
+  /**
+   * Starts mini.sh with `args` and returns at once: its pid, and its result, checked as `mini`
+   * checks it, once it has exited and its output has closed.
+   */
+  const start = (args) => {
+    const sent = host.sshCalls().length;
+    const child = spawn(MINI, args, { env: { ...w.env, [VARIABLE]: DESTINATION }, cwd: w.base, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = { stdout: '', stderr: '' };
+    child.stdout.setEncoding('utf8').on('data', (text) => { out.stdout += text; });
+    child.stderr.setEncoding('utf8').on('data', (text) => { out.stderr += text; });
+    const result = new Promise((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', (status) => {
+        try { resolve(checked(args, DESTINATION, sent, { status, ...out })); } catch (error) { reject(error); }
+      });
+    });
+    return { pid: child.pid, result };
+  };
+  /** Asserts what every call of mini.sh must leave on the second host, and returns its `result`. */
+  const checked = (args, destination, sent, result) => {
     if (host.unreached) unreached += host.sshCalls().length - sent;
     mainUnchanged(`mini.sh ${args.join(' ')}`);
     for (const call of host.sshCalls().slice(sent)) assert.equal(call[0], destination, `an ssh call's destination: ${JSON.stringify(call)}`);
@@ -1021,7 +1045,7 @@ function miniSetup(prefix, options) {
     return result;
   };
   const worktree = join(host.home, 'GitHub', 'rigger-worktrees', '12-engineer-mini');
-  return { w, host, mini, worktree, mainUnchanged };
+  return { w, host, mini, start, worktree, mainUnchanged };
 }
 
 /** The git subcommands mini.sh may send the second host, each with what it must carry. */
@@ -1237,9 +1261,28 @@ test('worktree and a sync that changes package-lock.json fail where npm ci fails
   assert.notEqual(t.mini(['sync', '12']).status, 0, 'a retried sync while npm ci still fails');
   assert.equal(t.host.npmCalls().length, failed + 1, 'the retried sync ran npm ci again');
   rmSync(join(t.host.bin, 'npm-ci-fails'));
+  const recovering = t.host.npmCalls().length;
   const retried = t.mini(['sync', '12']);
   assert.equal(retried.status, 0, retried.stderr);
-  assert.deepEqual(t.host.npmCalls().at(-1).args, ['ci'], 'the sync that succeeds ran npm ci');
+  assert.deepEqual(t.host.npmCalls().slice(recovering).map((call) => call.args), [['ci']], 'the sync that succeeds ran npm ci itself');
+});
+
+// Host reason: OS behaviour; a directory the fixture second host's user cannot write depends on no decision Rigger makes.
+test('a sync that cannot record its pending install fails, and the next sync installs', () => {
+  const s = miniSetup('coord-mini-ci-record-');
+  made(s);
+  s.host.advance('rigger-12', { 'package-lock.json': '{ "lock": 2 }\n' });
+  // The worktree stays writable; only the directory beside it, where the record goes, does not.
+  const parent = dirname(s.worktree);
+  chmodSync(parent, 0o555);
+  let failed;
+  try { failed = s.mini(['sync', '12']); } finally { chmodSync(parent, 0o755); }
+  assert.notEqual(failed.status, 0, 'a sync that cannot record its pending install');
+  const before = s.host.npmCalls().length;
+  const next = s.mini(['sync', '12']);
+  assert.equal(next.status, 0, next.stderr);
+  assert.deepEqual(s.host.npmCalls().slice(before).map(({ args, cwd, lock }) => ({ args, cwd, lock })),
+    [{ args: ['ci'], cwd: s.worktree, lock: '{ "lock": 2 }\n' }], 'the next sync installed the advanced lock');
 });
 
 // Host reason: wiring; real git fetch and reset depend on no decision Rigger makes.
@@ -1306,49 +1349,78 @@ test('sync fails where origin has no branch rigger-<card>, leaving HEAD unchange
   assert.equal(headOf(s.worktree), head);
 });
 
-/** Releases a held npm stand-in, if one is waiting on the pipe. */
-function release(hold) {
-  let fd;
-  try { fd = openSync(hold, constants.O_WRONLY | constants.O_NONBLOCK); } catch { return; }
-  try { writeSync(fd, 'go\n'); } finally { closeSync(fd); }
+/**
+ * The pipe the npm stand-in waits on, made in `bin` and held open by the test for reading and
+ * writing, so a line written before a held call opens it is kept until that call reads it, and
+ * that call's open does not wait for a writer. fifo(7) of Linux documents such an open of a FIFO
+ * succeeding; POSIX leaves it undefined, and macOS 27.2 arm64 was observed doing the same. `release`
+ * lets one held call go; `close` removes the pipe, then closes it, so a held call reads end of file
+ * and a later call holds nothing.
+ */
+function holdPipe(bin) {
+  const hold = join(bin, 'npm-hold');
+  assert.equal(spawnSync('/usr/bin/mkfifo', [hold]).status, 0);
+  const fd = openSync(hold, constants.O_RDWR);
+  let open = true;
+  return {
+    release: () => writeSync(fd, 'go\n'),
+    close: () => { if (open) { open = false; rmSync(hold, { force: true }); closeSync(fd); } },
+  };
 }
+
+/**
+ * How long mini.sh may take to return once its held command has started: a real deadline on its
+ * return, set far below the held command's lifetime, which lasts until the test releases it.
+ */
+const RETURN_BOUND = 30_000;
 
 // Host reason: OS behaviour; a detached run through the real suite slot depends on no decision Rigger makes.
 test('run starts the command detached through the second host slot, prints its pid and log, and remove follows', async (t) => {
   const s = miniSetup('coord-mini-run-');
   made(s);
-  const hold = join(s.host.bin, 'npm-hold');
-  assert.equal(spawnSync('/usr/bin/mkfifo', [hold]).status, 0);
-  t.after(() => release(hold));
+  const hold = holdPipe(s.host.bin);
+  let started;
+  t.after(async () => { hold.close(); await started?.result.catch(() => {}); });
   mkdirSync(`${s.worktree}.log`);
   const blocked = s.mini(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs']);
   assert.notEqual(blocked.status, 0, 'a run whose log cannot be opened fails');
   assert.doesNotMatch(blocked.stdout, /^(pid|log)=/m, 'and prints no launch receipt');
   assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, 'and starts no slot run');
   rmSync(`${s.worktree}.log`, { recursive: true });
-  // Bounded well below a held command's lifetime, so a run that waits for its command fails here.
-  const result = s.mini(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], {}, { timeout: 30_000 });
+  // git ignores file modes here, so the main checkout's status stays what it was.
+  const slot = join(s.host.repo, 'tools', 'coordinator', 'suite-slot.sh');
+  gitIn(s.host.repo, 'config', 'core.fileMode', 'false');
+  chmodSync(slot, 0o644);
+  const unstartable = s.mini(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs']);
+  chmodSync(slot, 0o755);
+  assert.notEqual(unstartable.status, 0, 'a run whose slot cannot start fails');
+  assert.doesNotMatch(unstartable.stdout, /^(pid|log)=/m, 'and prints no launch receipt for it');
+  assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, 'and starts no slot run for it');
+  started = s.start(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs']);
+  // npm has recorded its call, so the command is running, and it cannot end before a release.
+  await until(() => s.host.npmCalls().length === 2, t);
+  assert.ok(await gone(started.pid, RETURN_BOUND), 'mini.sh returned while the command was still held');
+  const result = await started.result;
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(ends(s.host, '12-engineer'), 0, 'mini.sh returned while the command was still running');
+  assert.equal(ends(s.host, '12-engineer'), 0, 'the command was still running when mini.sh returned');
   const pid = /^pid=([0-9]+)$/m.exec(result.stdout)?.[1];
   assert.ok(pid, `a pid= line: ${result.stdout}`);
   assert.match(result.stdout, /^log=~\/GitHub\/rigger-worktrees\/12-engineer-mini\.log$/m);
-  await until(() => s.host.npmCalls().length === 2, t);
   const lock = readFileSync(join(slotDir(s.host), 'lock'), 'utf8');
   assert.match(lock, /^label=12-engineer$/m);
   assert.match(lock, new RegExp(`^pid=${pid}$`, 'm'));
   assert.equal(ends(s.host, '12-engineer'), 0, 'the command is still held');
   assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd }))[1], { args: ['test', '--', 'test/a.mjs'], cwd: s.worktree });
-  release(hold);
+  hold.release();
   await until(() => ends(s.host, '12-engineer') === 1, t);
   s.mainUnchanged('the detached run');
   assert.match(readFileSync(`${s.worktree}.log`, 'utf8'), /npm stand-in ran: test -- test\/a\.mjs/);
   // The same case through the host suite: the npm double records its test path too.
-  const host = s.mini(['run', '12', '--', 'npm', 'run', 'test:host', '--', 'test/a.mjs'], {}, { timeout: 30_000 });
+  const host = s.mini(['run', '12', '--', 'npm', 'run', 'test:host', '--', 'test/a.mjs'], {}, { timeout: RETURN_BOUND });
   assert.equal(host.status, 0, host.stderr);
   await until(() => s.host.npmCalls().length === 3, t);
   assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd }))[2], { args: ['run', 'test:host', '--', 'test/a.mjs'], cwd: s.worktree });
-  release(hold);
+  hold.release();
   await until(() => ends(s.host, '12-engineer') === 2, t);
   assert.match(readFileSync(`${s.worktree}.log`, 'utf8'), /npm stand-in ran: run test:host -- test\/a\.mjs/);
   s.mainUnchanged('the detached host-suite run');
@@ -1356,16 +1428,22 @@ test('run starts the command detached through the second host slot, prints its p
   assert.equal(removed.status, 0, removed.stderr);
 });
 
-// Host reason: wiring; the real suite slot's log depends on no decision Rigger makes.
+// Host reason: wiring; the real suite slot's log and git's worktree list depend on no decision Rigger makes.
 test('sync, run and remove fail where there is no mini worktree, starting no slot run', () => {
-  const s = miniSetup('coord-mini-absent-');
-  s.host.advance('rigger-12', { 'card.txt': '12\n' });
-  for (const args of [['sync', '12'], ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], ['remove', '12']]) {
-    const result = s.mini(args);
-    assert.notEqual(result.status, 0, args.join(' '));
-    assert.equal(s.host.sshCalls().length > 0, true, `${args.join(' ')} reached the second host`);
+  // A directory at the mini worktree's path that git does not list as a worktree is no mini worktree.
+  for (const label of ['no directory', 'an empty directory git does not list']) {
+    const s = miniSetup('coord-mini-absent-');
+    s.host.advance('rigger-12', { 'card.txt': '12\n' });
+    if (label !== 'no directory') mkdirSync(s.worktree);
+    for (const args of [['sync', '12'], ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], ['remove', '12']]) {
+      const result = s.mini(args);
+      assert.notEqual(result.status, 0, `${label}: ${args.join(' ')}`);
+      assert.equal(s.host.sshCalls().length > 0, true, `${label}: ${args.join(' ')} reached the second host`);
+    }
+    assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, `${label}: no slot run`);
+    assert.deepEqual(s.host.npmCalls(), [], `${label}: no npm call`);
+    if (label !== 'no directory') assert.deepEqual(tree(s.worktree), [], `${label}: left as it was`);
   }
-  assert.doesNotMatch(slotLog(s.host), /label=12-engineer /);
 });
 
 // Host reason: wiring; real git worktree removal depends on no decision Rigger makes.

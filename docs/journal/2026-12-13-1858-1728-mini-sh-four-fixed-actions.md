@@ -1,5 +1,5 @@
 ABOUTME: Card #1728: tools/coordinator/mini.sh, four fixed actions on the second host behind one
-allow rule; how its tests are built, what rounds 1 and 2 of #1737 changed, and the runs that prove it.
+allow rule; how its tests are built, what rounds 1 to 3 of #1737 changed, and the runs that prove it.
 
 # mini.sh: four fixed actions on the second host
 
@@ -53,10 +53,23 @@ coordinator's live proof ran at `4a94c128`.
 - **Failed install (item 13).** After `worktree` fails on `npm ci`, the worktree is still there and
   listed. Once npm succeeds, `remove` and then `worktree` each exit 0.
 
+## Round 3: the round-2 reviewer's findings
+
+Round 3 changes `mini.sh`, so the coordinator's live proof at `4a94c128` no longer covers its blob.
+
+| Finding | Change |
+|---|---|
+| `run` started in a directory git does not list as a worktree | `present()` requires the directory's real path in `git worktree list --porcelain`. The absent-worktree case now also runs over an empty, unregistered directory: `sync`, `run` and `remove` each fail, no slot run starts, npm records nothing, and the directory is left empty. |
+| A sync that could not write its pending-install record moved `HEAD` first, and the next sync skipped `npm ci` | The record is written before the change that owes the install: before `worktree add`, and before the `reset` when `package-lock.json` differs. It is cleared only after `npm ci` succeeds. A new case makes the directory beside the worktree read-only for one sync, then checks the next sync installs the advanced lock and exits 0. |
+| The successful retry was credited with the failing retry's `npm ci` | The case counts the npm records before the succeeding sync, and requires exactly one new `ci` record from it. |
+| The held run's release could be lost before npm opened the pipe | The test holds the pipe open for reading and writing from its creation (`holdPipe`), so a release written early is kept, and teardown removes then closes it, so a held call ends. The run is started without waiting, and the test asserts mini.sh's process has gone within `RETURN_BOUND` while the command is held. A run that waits for its command now fails on that named assertion. |
+| `run` printed a receipt when the slot could not start | `run` fails, with no receipt, unless the main checkout's `suite-slot.sh` is an executable file. The run case makes it mode `0644` first, with `core.fileMode=false` so the main checkout's status is unchanged, and expects a failure, no receipt and no slot entry. |
+| The suite summaries named the head's parent, and round 1's red output was not kept | "Runs" and "Mutation receipts" below are all from round 3's code commit, and quote each red run's failing assertions. |
+
 ## Decisions no test can tell apart
 
-- **`present()` in `sync`, `run` and `remove`.** The commands after it fail on a missing directory
-  anyway.
+- **`present()` in `sync` and `remove`.** The commands after it fail on a missing or unregistered
+  directory anyway. In `run` it is told apart by the unregistered-directory case.
 - **`worktree add --detach`.** Adding at a commit id detaches without the flag.
 
 Neither has a mutation claim. The "directory already exists" check was in this list until round 2.

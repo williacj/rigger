@@ -67,7 +67,13 @@ repo=$HOME/GitHub/rigger
 wt=$HOME/GitHub/rigger-worktrees/$card-engineer-mini
 shown="~/GitHub/rigger-worktrees/$card-engineer-mini"
 fail() { printf 'mini.sh: %s\n' "$*" >&2; exit 1; }
-present() { [ -d "$wt" ] || fail "no mini worktree for card $card at $shown"; }
+# The mini worktree is the directory at its path that git lists as one of the repository's
+# worktrees, by the real path git records; any other directory there is not it.
+present() {
+  real=$(cd "$wt" 2>/dev/null && pwd -P) &&
+    git -C "$repo" worktree list --porcelain | grep -qxF "worktree $real" ||
+    fail "no mini worktree for card $card at $shown"
+}
 clean() {
   # Every untracked file counts, whatever status.showUntrackedFiles says.
   changes=$(git -C "$wt" status --porcelain --untracked-files=all) || fail "cannot read the status of $shown"
@@ -75,11 +81,11 @@ clean() {
 $changes"
 }
 fetch() { git -C "$repo" fetch --quiet origin || fail "cannot fetch origin in ~/GitHub/rigger"; }
-# A failed npm ci leaves this marker beside the worktree, so the next sync installs again even
-# where it does not move HEAD.
+# An install owed is recorded beside the worktree before the change that owes it, and cleared only
+# once npm ci succeeds, so a sync after any failure installs again even where it does not move HEAD.
 pending=$wt.ci-pending
+owe() { ( : > "$pending" ) 2>/dev/null || fail "cannot write $shown.ci-pending"; }
 install() {
-  ( : > "$pending" ) 2>/dev/null || fail "cannot write $shown.ci-pending"
   (cd "$wt" && npm ci) || fail "$1"
   rm -f "$pending"
 }
@@ -90,6 +96,7 @@ worktree)
   [ ! -e "$wt" ] || fail "$shown already exists"
   fetch
   head=$(git -C "$repo" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}') || fail "origin has no main"
+  owe
   git -C "$repo" worktree add --quiet --detach "$wt" "$head" || fail "cannot add $shown"
   install "npm ci failed in $shown; remove it, then worktree again"
   ;;
@@ -102,19 +109,20 @@ sync)
   new=$(git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/rigger-$card^{commit}") ||
     fail "origin has no branch rigger-$card"
   old=$(git -C "$wt" rev-parse HEAD) || fail "cannot read HEAD in $shown"
+  git -C "$wt" diff --quiet "$old" "$new" -- package-lock.json || owe
   git -C "$wt" reset --quiet --hard "$new" || fail "cannot move $shown to origin/rigger-$card"
-  if [ -e "$pending" ] || ! git -C "$wt" diff --quiet "$old" "$new" -- package-lock.json; then
-    install "npm ci failed in $shown; sync again to retry it"
-  fi
+  [ ! -e "$pending" ] || install "npm ci failed in $shown; sync again to retry it"
   ;;
 run)
   present
   mode=$1; shift
   [ $# -gt 0 ] && set -- -- "$@"
   if [ "$mode" = test ]; then set -- npm test "$@"; else set -- npm run test:host "$@"; fi
+  slot=$repo/tools/coordinator/suite-slot.sh
+  [ -f "$slot" ] && [ -x "$slot" ] || fail "cannot start ~/GitHub/rigger/tools/coordinator/suite-slot.sh: not an executable file"
   cd "$wt" || fail "cannot enter $shown"
   ( : > "$wt.log" ) 2>/dev/null || fail "cannot open the run log $shown.log"
-  nohup "$repo/tools/coordinator/suite-slot.sh" "$card-engineer" -- "$@" > "$wt.log" 2>&1 < /dev/null &
+  nohup "$slot" "$card-engineer" -- "$@" > "$wt.log" 2>&1 < /dev/null &
   printf 'pid=%s\nlog=%s.log\n' "$!" "$shown"
   ;;
 remove)
