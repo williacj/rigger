@@ -3069,7 +3069,8 @@ test('the target guard reports a held second-world board read before its shared 
   ], {
     env,
     encoding: 'buffer',
-    timeout: BACKSTOP,
+    // Past R1's own bound, so the child's timer reports an inner timeout before this capture ends it.
+    timeout: BACKSTOP + 60_000,
   });
   const finishCustody = heldChildCustody(custodyPrefix, target);
   const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
