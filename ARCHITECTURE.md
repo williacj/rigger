@@ -384,6 +384,7 @@ export default {
                  provisioning: ['npm-ci', 'vhs'] },
   },
   epicLabel: 'type:epic',
+  handLabels: ['hand-work'],
   provisioning: {
     'npm-ci': { run: 'npm ci', cwd: '.', required: true, timeout: 1800000 },
     // Only cards that touch the demo tape pay for this.
@@ -1549,7 +1550,7 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   that names a fault holds only where `doctor` establishes that `rigger.service` is loaded, and
   fails the line. "The candidate" is the directory `### R-SCHED-98` names so.
   An installed Rigger package is one as `R-SCHED-105` defines it. A row cites a row of
-  `### R-SCHED-122` by its number in that table's first-match order.
+  `### R-SCHED-141` by its number in that table's first-match order.
 
   | Host state | What `doctor` prints |
   |---|---|
@@ -1567,8 +1568,8 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   | the program's real path unresolved (`R-SCHED-99`) | one line, which fails, naming the program as the unit gives it, and why its real path could not be resolved |
   | the candidate's `package.json` unreadable or unparsable (`R-SCHED-109`) | one line, which fails, naming why the `package.json` could not be read or parsed |
   | the candidate's `package.json` parsing to `null` (`R-SCHED-110`) | one line, which fails, naming why the package's name could not be read |
-  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-122`, whatever the target (`R-SCHED-122`) | one line, which fails, naming that the unit's program lies in no installed Rigger package |
-  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-122`, and lying inside the target | one line, which fails, naming `R-SCHED-97`'s fault and `R-SCHED-122`'s fault, each once |
+  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-141`, whatever the target (`R-SCHED-141`) | one line, which fails, naming that the unit's program lies in no installed Rigger package |
+  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-141`, and lying inside the target | one line, which fails, naming `R-SCHED-97`'s fault and `R-SCHED-141`'s fault, each once |
   | the unit's stop timeout below `EXIT_BOUND` (`R-SCHED-79`) | one line, which fails, naming both |
   | the unit failed at the start limit (`R-SCHED-80`) | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
   | two or more distinct faults, as `R-SCHED-130` counts them, whatever rows of this table name them | one line, which fails, naming each distinct fault once, the shared-tree fault included |
