@@ -44,8 +44,14 @@ to show. Round 3 narrowed the claim instead of adding instances, and round 4 kee
     names; or no answer before the run stopped waiting.
   - It says it cannot tell what state the repository and any App the run may have created are in.
   - It exits non-zero.
-  - It says nothing else of whether a setting holds, and nothing of what the forge or GitHub
-    carried out.
+  - Of whether a setting holds, and of what the forge or GitHub carried out, it says only what
+    `R-GATE-84` and `R-GATE-92` have it say.
+
+  A run that stops unsure after the forge confirmed its creation of a ruleset or policy, and that
+  could not keep the fact it created it, also does what `R-GATE-92` gives. The forge's confirmation
+  is an answer the run observed, so naming that object claims nothing the answers do not show. The
+  states precedence's rule 2, the states row for that case and the second table's preamble say the
+  same.
 
   A 403 and an expired read reach the same outcome, apart from which refused read the run names.
 - **Nothing else is in flight while a write awaits its answer (`R-GATE-83`).** So the late
@@ -54,7 +60,8 @@ to show. Round 3 narrowed the claim instead of adding instances, and round 4 kee
   - `R-GATE-81` names a setting that does not hold, and why.
   - `R-GATE-86` replaces `R-GATE-47`. Its text is unchanged, plus that exclusion.
   - `R-GATE-85` replaces `R-GATE-48`. Its trigger is the ratified one, a run that creates an App
-    and exits with both credentials naming it, plus that exclusion. A run whose two credential
+    and exits with both credentials naming it, plus that exclusion. Its conditions are continuation
+    rows `R-GATE-89`, `R-GATE-93`, `R-GATE-94` and `R-GATE-95`, as spec-style rule 4 has it. A run whose two credential
     writes are confirmed and whose read-back then shows `GATE_APP_ID` absent keeps the ratified
     outcome: it does not exit with both naming the App, so it gives no installation page
     (architect finding B2).
@@ -107,8 +114,8 @@ with its row.
 | `R-GATE-26` | `R-GATE-81` | it reaches no run that stops unsure |
 | `R-GATE-39` | `R-GATE-90` | the account test reads GitHub's answer naming the App, not an App the run never learned of |
 | `R-GATE-47` | `R-GATE-86` | it reaches no run that stops unsure; its text is otherwise unchanged |
-| `R-GATE-48` | `R-GATE-85` | it reaches no run that stops unsure; its text is otherwise unchanged |
-| `R-GATE-75` | `R-GATE-92` | it reaches no ruleset or policy whose creation the forge left unconfirmed; its text is otherwise unchanged |
+| `R-GATE-48` | `R-GATE-85` with `R-GATE-89`, `R-GATE-93`, `R-GATE-94`, `R-GATE-95` | it reaches no run that stops unsure, and its conditions are continuation rows; its outcome is otherwise unchanged |
+| `R-GATE-75` | `R-GATE-92` | it reaches no ruleset or policy whose creation the forge left unconfirmed, and says it reaches a run that stops unsure after the forge confirmed the creation; its text is otherwise unchanged |
 | `R-GATE-72` | `R-GATE-80` | it reaches no run whose read the forge refuses after the run asks the owner to confirm |
 | `R-GATE-73`, and `### R-GATE-73 — Creating the gate App` | `R-GATE-78`, `### R-GATE-78 — Creating the gate App` | the row's text is unchanged but its heading. The section takes the definitions from `R-GATE-77` and states that no read is sent while the creation request is outstanding. Its precedence becomes an ordered list. It gains rows for a read refused before the creation request, an unconfirmed creation request, and a read refused after GitHub's answer names the App. The refused-creation row sends no further request, and the account row reads GitHub's answer. The refusal row's refused-read clause holds only before the run asks the owner to confirm |
 
@@ -133,7 +140,7 @@ writes, so it never stops unsure after a write as well.
 | `R-GATE-19` | the gate's workflow on the default branch | any write of a ruleset requiring "rigger/gate" |
 | `R-GATE-37`; `R-GATE-14` | the default branch's name | the write of `gate`'s deployment-branch policy, and of the ruleset requiring "rigger/gate" on the default branch |
 | `R-GATE-15`; the states rows for a private repository and for a public one under an organization's policy | the repository's visibility | the write, or the skip, of the repository's own Actions event policy |
-| `R-GATE-35`; the states row for an event policy holding a conflict | the repository's visibility, then its Actions event policies | the run's first write |
+| `R-GATE-35`; the states row for an event policy holding a conflict | the repository's visibility, the events the gate's workflow on the default branch declares, then its Actions event policies | the run's first write, the write of the repository's own Actions event policy among them, and the run naming a conflict on an event policy |
 | `R-GATE-29`, `R-GATE-34`; the states row for a ruleset or branch protection holding a conflict | the repository's rulesets, inherited rulesets, and classic branch protection on the default branch | the run's first write |
 | `R-GATE-71`; the second states table, whose preamble reads each object as the run finds it before its first write, and its rows citing `R-GATE-71` | the repository's rulesets and Actions event policies, and what earlier runs kept of what they wrote | the run's first write |
 | `R-GATE-28`, `R-GATE-14`, `R-GATE-74`; the second states table's row for its own ruleset the run can show it wrote, not holding what the run makes hold | what earlier runs kept of what they wrote, naming that ruleset | the write that makes that ruleset active and pins it to the App id |
@@ -186,15 +193,16 @@ by line.
 | `R-GATE-82`, `R-GATE-88`, `R-GATE-84`, `R-GATE-91`: no answer | with `gate` confirmed and the variable's write left unanswered, the stop-unsure outcome, listing `gate` as confirmed and the variable as given no answer before the run stopped waiting | a run that goes on to write the secret |
 | the same: an unconfirming status | with `gate` confirmed and the variable's write answered 502, the stop-unsure outcome, listing the variable as answered with 502 | a run that lists the variable as given no answer, or as refused |
 | `R-GATE-83` | in the request log, no request is sent between a write's sending and its answer, and none awaits an answer when a write is sent | a run that reads `gate` while its write of `gate` awaits an answer |
-| `R-GATE-85` | in a run whose App GitHub's answer names, whose two credential writes the forge confirms, and whose every read is answered, the output names an installation page for the App | a run that names none |
-| `R-GATE-85`, `GATE_APP_ID` refused | as that, with the `GATE_APP_ID` write refused with 422: the output names no installation page | a run that names one |
-| `R-GATE-85`, `GATE_APP_PRIVATE_KEY` refused | as that, with the `GATE_APP_PRIVATE_KEY` write refused with 422: the output names no installation page | a run that names one |
-| `R-GATE-85`, read-back absent | as that, with both writes confirmed and a read of `GATE_APP_ID` answering 404: the output names no installation page | a run that names one |
-| `R-GATE-85`, stopping unsure | as that, with a ruleset read refused with 503 after both credentials are confirmed: the output names no installation page | a run that names one |
+| `R-GATE-85` with `R-GATE-89`, `R-GATE-93`, `R-GATE-94`, `R-GATE-95` | in a run whose App GitHub's answer names, whose two credential writes the forge confirms, whose every read is answered, and whose read-back finds `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` both naming the App, the run exits 0 and its output names an installation page for the App | a run that creates the App, exits with both credentials naming it, and names no page |
+| `R-GATE-93`, `GATE_APP_ID` refused | as `R-GATE-85`'s run, with the `GATE_APP_ID` write refused with 422: the output names no installation page | a run that names one |
+| `R-GATE-94`, `GATE_APP_PRIVATE_KEY` refused | as `R-GATE-85`'s run, with the `GATE_APP_PRIVATE_KEY` write refused with 422: the output names no installation page | a run that names one |
+| `R-GATE-93`, read-back absent | as `R-GATE-85`'s run, with both writes confirmed and the read-back of `GATE_APP_ID` answering 404: the output names no installation page | a run that names one |
+| `R-GATE-95` | as `R-GATE-85`'s run, with a ruleset read refused with 503 after both credentials are confirmed: the output names no installation page | a run that names one |
 | `R-GATE-86` | with every read answered and `GATE_APP_PRIVATE_KEY`'s write refused with 422, the output says the App remains and that a later run does not keep it | a run that says only that it exits non-zero |
 | `R-GATE-86`, stopping unsure | with `GATE_APP_ID` confirmed and the next read refused with 503, the output says nothing of whether a later run keeps the App | a run that says a later run does not keep it |
 | `R-GATE-92` | with the forge confirming a ruleset's creation and keeping its fact made to fail, the output names the ruleset and says the run could not keep that fact | a run that names nothing |
 | `R-GATE-92`, unconfirmed | with a ruleset's creation left unanswered and keeping made to fail, the output lists the creation as given no answer and does not say the run created a ruleset | a run that names a created ruleset and says it could not keep the fact |
+| `R-GATE-92` with `R-GATE-87` | on a public repository given an App id, with the forge confirming the event policy's creation with 201, keeping its fact made to fail, and the next read refused with 403: the stop-unsure outcome, listing the creation as confirmed, and the output names the policy and says the run could not keep that fact | a run that names only the refused read and lists its requests |
 | `R-GATE-90` | with GitHub's answer naming an App owned by another account, the request log holds no setting write, and the output names both accounts | a run that writes `GATE_APP_ID` |
 | states: precedence rule 2 | a run given an App id, with a drifted `GATE_APP_ID` and a read refused late before it reaches that variable, writes nothing after the refusal | a run that rewrites `GATE_APP_ID` after the refusal |
 | states: the definitions | a 404 on the `gate` environment in a repository without one is read as absence, and the run exits 0. A 5xx on that read refuses it. A 422 on a write is refused and the run goes on. A 502 on a write leaves it unconfirmed | a run that refuses on the 404, or goes on after the 502 |
@@ -213,12 +221,12 @@ by line.
 | states: a checkout holding nothing kept | as #1646's journal, line 145 | as there |
 | second table: the two inherited-ruleset rows | as #1646's journal, lines 155 and 156 | as there |
 | second table: classic branch protection | as #1646's journal, line 157 | as there |
-| App table: precedence | a no-App-id run whose ruleset read is refused after it asks to confirm and before it sends its creation request, in a repository holding a conflicting ruleset, sends no creation request, names the refused read, and exits non-zero | a run that sends the creation request after the refusal |
+| App table: precedence | with `gate` holding `GATE_APP_PRIVATE_KEY` alone, every read before asking answered and finding no conflict, and the stand-in refusing with 403 the first forge read the run sends after asking and before its creation request: the request log holds no creation request and no write, the output names the refused read, and the exit is non-zero. The half-held row alone would create an App | a run that sends the creation request after the refusal, as the half-held row has it |
 | App table: the user's and the organization's repository | as `R-GATE-85`, with the App owned by the repository's owner | a run that names no installation page |
 | App table: the App under another account | as `R-GATE-90`, and the output says the App remains and a later run does not keep it, and gives no installation page | a run that gives an installation page |
 | App table: `gate` holding one credential alone | a confirmation request is printed and an App created | a run that keeps the half-held App |
-| App table: an App id given | no confirmation request is printed | a run that prints one |
-| App table: ending after confirmation, before the creation request | with the run stopped by a signal after the owner confirms and before it sends its creation request, GitHub holds no new App and `gate` reads back as the run found it | a run that sends the creation request before it stops |
+| App table: an App id given | the browser stand-in records no launch, and the request log holds no request to create an App | a run that opens GitHub's page in a browser, or sends a request to create an App |
+| App table: ending after confirmation, before the creation request | with the run stopped by a signal after the owner's confirmation arrives and before it sends its creation request: the request log holds no creation request, GitHub lists no new App, and `gate` reads back as the run found it | a run that writes `GATE_APP_ID` after the confirmation arrives, then stops before its creation request |
 | App table: GitHub refusing the creation | with the creation request answered 422, the request log holds no request after that answer, the output names GitHub's reason, and the exit is non-zero | a run that reads the repository's visibility after the 422 |
 | App table: a credential write refused | as `R-GATE-86`, and as `R-GATE-85` with that write refused | as there |
 | App table: both credentials confirmed, a later write refused | with every read answered, the output names the refused setting, names the installation page, and says a later run keeps the App | a run that says a later run does not keep it |

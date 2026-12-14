@@ -360,6 +360,10 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-46 | **gap** |
 | R-GATE-86 | **gap** |
 | R-GATE-85 | **gap** |
+| R-GATE-89 | **gap** |
+| R-GATE-93 | **gap** |
+| R-GATE-94 | **gap** |
+| R-GATE-95 | **gap** |
 | R-GATE-49 | **gap** |
 | R-GATE-50 | **gap** |
 | R-GATE-80 | **gap** |
