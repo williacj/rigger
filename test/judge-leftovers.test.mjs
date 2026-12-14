@@ -925,7 +925,7 @@ function refusedHead(here, said, shown, before) {
 }
 
 // Host reason: wiring; the real `rigger once` makes a judge's directory through L1 under the root its config names, reading what the event record says L1 kept there.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head is the one the judge's last dispatch replaced and L1 kept, before any git call, where the root it was kept under and the root it is made under are spelled differently
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head the judge replaced and its sweep kept, before any git call, where the root it was kept under and the root it is made under are spelled differently, and where the spelling it was kept under is gone
 // proves R-WORK-20
 test('rigger once, run again under another spelling of its worktree root after a judge replaced its head, does not make that judge\'s directory, names the head, leaves every file in it as it was, and git still lists it', async (t) => {
   const rows = [
@@ -969,60 +969,79 @@ test('rigger once, run again under another spelling of its worktree root after a
 // Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: on Rigger's exit L1 writes to standard error the judge's directory and the head the judge replaced, one line to each, a newline and a tab in the name escaped, and the next make of that directory refuses that head
 // proves R-WORK-20
 test('rigger once, run after rigger run was ended by SIGTERM while a judge that replaced its head ran, does not make that judge\'s directory, names the head, leaves the sentinel the judge wrote there as it was, and git still lists it', async (t) => {
-  // In `rigger run` alone, within the exit cleanup SIGTERM starts (L0's `onSignal` on the stack), an
-  // unrelated leftover beside head disappears as the cleanup first reads a path inside the judge's
-  // directory, before that read.
+  // A module preloaded into `rigger run` alone moves an unrelated leftover beside head out of the
+  // judge's directory: in row "listing", as the listing before the dispatch reads the directory's
+  // entries and finds it there, which fails that listing; in row "exit", which the test starts by
+  // writing the leftover just before it sends SIGTERM, at the first read of a path in the judge's
+  // directory while the leftover is there. It watches the file system alone: it adds no listener,
+  // wraps nothing on the process and reads no stack, so it holds whatever L0 names its listener and
+  // whatever other listeners the process holds, whenever they were added.
   const preload = join(temporaryDirectory('rigger-disappearing-', { context: t }), 'disappearing.mjs');
   writeFileSync(preload, [
     "import fs from 'node:fs';",
     "import { syncBuiltinESMExports } from 'node:module';",
-    "if (process.argv[2] === 'run') {",
+    'const mode = process.env.RIGGER_TEST_DISAPPEAR;',
+    "if (process.argv[2] === 'run' && (mode === 'listing' || mode === 'exit')) {",
+    "  const judge = '/judges/rigger-40/reviewer';",
+    '  const real = { exists: fs.existsSync, rename: fs.renameSync };',
     '  let fired = false;',
-    '  const lstat = fs.lstatSync;',
-    '  const within = () => {',
-    '    const limit = Error.stackTraceLimit;',
-    '    Error.stackTraceLimit = Infinity;',
-    "    const stack = new Error().stack;",
-    '    Error.stackTraceLimit = limit;',
-    "    return stack.includes('onSignal');",
-    '  };',
-    '  fs.lstatSync = (at, ...rest) => {',
-    "    const inside = typeof at === 'string' ? at.indexOf('/judges/rigger-40/reviewer/') : -1;",
-    '    if (!fired && inside !== -1 && within()) {',
-    '      fired = true;',
-    "      const judge = at.slice(0, inside + '/judges/rigger-40/reviewer'.length);",
-    "      fs.renameSync(`${judge}/disappearing-leftover`, `${judge}/../moved-leftover`);",
-    '    }',
-    '    return lstat(at, ...rest);',
+    "  const directoryOf = (at) => { const path = String(at); const index = path.indexOf(judge); return index === -1 ? undefined : path.slice(0, index + judge.length); };",
+    "  const move = (directory) => { fired = true; real.rename(`${directory}/disappearing-leftover`, `${directory}/../moved-leftover`); };",
+    "  const reading = (at) => { const directory = directoryOf(at); if (mode === 'exit' && !fired && directory !== undefined && String(at) !== directory && real.exists(`${directory}/disappearing-leftover`)) move(directory); };",
+    "  for (const name of ['lstatSync', 'statSync', 'readFileSync', 'existsSync', 'accessSync', 'opendirSync']) {",
+    '    const original = fs[name];',
+    '    fs[name] = function (at, ...rest) { reading(at); return original.call(this, at, ...rest); };',
+    '  }',
+    '  const realpath = fs.realpathSync;',
+    '  const native = realpath.native;',
+    '  fs.realpathSync = Object.assign(function (at, ...rest) { reading(at); return realpath.call(this, at, ...rest); }, { native: (at, ...rest) => { reading(at); return native(at, ...rest); } });',
+    '  const readdir = fs.readdirSync;',
+    '  fs.readdirSync = function (at, ...rest) {',
+    '    reading(at);',
+    '    const names = readdir.call(this, at, ...rest);',
+    "    const listed = names.some((entry) => (typeof entry === 'string' ? entry : entry.name) === 'disappearing-leftover');",
+    "    if (mode === 'listing' && !fired && listed && directoryOf(at) === String(at)) move(String(at));",
+    '    return names;',
     '  };',
     '  syncBuiltinESMExports();',
     '}',
   ].join('\n'));
-  const options = process.env.NODE_OPTIONS;
-  process.env.NODE_OPTIONS = `--import=${preload}`;
-  let here;
-  try {
-    here = consumer(t, `${REPLACES_HEAD}; exec /usr/bin/tail -f /dev/null`);
-  } finally {
-    if (options === undefined) delete process.env.NODE_OPTIONS;
-    else process.env.NODE_OPTIONS = options;
+  for (const row of ['listing', 'exit']) {
+    await t.test(row, async (each) => {
+      const saved = { NODE_OPTIONS: process.env.NODE_OPTIONS, RIGGER_TEST_DISAPPEAR: process.env.RIGGER_TEST_DISAPPEAR };
+      process.env.NODE_OPTIONS = [saved.NODE_OPTIONS, `--import=${preload}`].filter(Boolean).join(' ');
+      process.env.RIGGER_TEST_DISAPPEAR = row;
+      let here;
+      try {
+        // In row "listing", the leftover is there before the judge's dispatch is listed.
+        here = consumer(each, `${REPLACES_HEAD}; exec /usr/bin/tail -f /dev/null`, row === 'listing' ? "echo unrelated > ../disappearing-leftover" : undefined);
+      } finally {
+        for (const [name, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+      }
+      const sentinel = join(here.judge, 'head', 'sentinel');
+      const run = here.running();
+      const written = () => existsSync(sentinel) && readFileSync(sentinel, 'utf8') === 'the judge\'s\n';
+      await until(() => written() || run.child.exitCode !== null || run.child.signalCode !== null, { signal: each.signal });
+      assert.ok(written(), `rigger run ended before its judge wrote the sentinel: ${run.output.text}`);
+      if (row === 'exit') {
+        writeFileSync(join(here.judge, 'disappearing-leftover'), 'unrelated\n');
+        assert.equal(existsSync(join(dirname(here.judge), 'moved-leftover')), false, 'the leftover moved before SIGTERM was sent');
+      }
+
+      run.child.kill('SIGTERM');
+      const { signal, code } = await run.closed;
+      assert.ok(signal === 'SIGTERM' || code !== 0, `rigger run ended with ${code} ${signal}`);
+      assert.ok(printed(run.output.text, join(here.judge, 'head'), 'run'), run.output.text);
+      assert.equal(existsSync(join(here.judge, 'disappearing-leftover')), false, `the unrelated leftover did not disappear during the ${row}`);
+      assert.equal(readFileSync(join(dirname(here.judge), 'moved-leftover'), 'utf8'), 'unrelated\n');
+      const before = snapshot(here.judge);
+
+      const again = here.verb();
+
+      refusedHead(here, again, join(here.judge, 'head'), before);
+    });
   }
-  const sentinel = join(here.judge, 'head', 'sentinel');
-  const run = here.running();
-  const written = () => existsSync(sentinel) && readFileSync(sentinel, 'utf8') === 'the judge\'s\n';
-  await until(() => written() || run.child.exitCode !== null || run.child.signalCode !== null, { signal: t.signal });
-  assert.ok(written(), `rigger run ended before its judge wrote the sentinel: ${run.output.text}`);
-  writeFileSync(join(here.judge, 'disappearing-leftover'), 'unrelated\n');
-
-  run.child.kill('SIGTERM');
-  const { signal, code } = await run.closed;
-  assert.ok(signal === 'SIGTERM' || code !== 0, `rigger run ended with ${code} ${signal}`);
-  assert.ok(printed(run.output.text, join(here.judge, 'head'), 'run'), run.output.text);
-  assert.equal(existsSync(join(here.judge, 'disappearing-leftover')), false, 'the unrelated leftover did not disappear during the exit');
-  assert.equal(readFileSync(join(dirname(here.judge), 'moved-leftover'), 'utf8'), 'unrelated\n');
-  const before = snapshot(here.judge);
-
-  const again = here.verb();
-
-  refusedHead(here, again, join(here.judge, 'head'), before);
 });

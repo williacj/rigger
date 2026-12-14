@@ -281,23 +281,35 @@ function rootSpellings(root) {
 }
 
 // proves R-WORK-20
-test('L1 refuses a judge\'s directory whose head is the one the judge\'s last dispatch replaced and L1 kept, before any git call, where the root it was kept under and the root it is made under are spelled differently', async (t) => {
+test('L1 refuses a judge\'s directory whose head the judge replaced and its sweep kept, before any git call, where the root it was kept under and the root it is made under are spelled differently, and where the spelling it was kept under is gone', async (t) => {
   const rows = [
     ['S1, kept under the root itself and made under a symbolic link to it', 'itself', 'alias'],
-    ['S2, kept under a symbolic link to the root and made under the root itself', 'alias', 'itself'],
+    ['S2, kept under a symbolic link to the root, which is then gone, and made under the root itself', 'alias', 'itself'],
     ['S3, kept under the root itself and made under its path in another case, on a volume that folds case', 'itself', 'upper'],
   ];
   for (const [row, first, next] of rows) {
     await t.test(row, async (each) => {
       const { root } = judgeDirectory(each);
       const spelled = rootSpellings(root);
-      each.after(() => rmSync(spelled.alias));
+      each.after(() => rmSync(spelled.alias, { force: true }));
       if (spelled[next] === undefined) {
         each.skip('this volume does not fold case, so no spelling in another case names the root');
         return;
       }
-      const held = lstatSync(join(root, 'reviewer', 'head'), { bigint: true });
-      const kept = [{ path: join(spelled[first], 'reviewer', 'head'), card: 42, role: 'reviewer', reason: 'head was changed by the judge', identity: `${held.dev}:${held.ino}` }];
+      // The judge replaces head; its sweep, through the first spelling, keeps and names it.
+      const through = join(spelled[first], 'reviewer');
+      const listing = listJudgeDirectory(through);
+      renameSync(join(root, 'reviewer', 'head'), join(root, 'made'));
+      mkdirSync(join(root, 'reviewer', 'head'));
+      writeFileSync(join(root, 'reviewer', 'head', '.git'), 'gitdir: /the-judge\'s\n');
+      writeFileSync(join(root, 'reviewer', 'head', 'original-only'), 'the judge\'s\n');
+      const kept = await sweptAsking(listing);
+      assert.deepEqual(leftPaths(kept), [{ path: join(through, 'head'), ...NAMED }]);
+      if (first === 'alias') {
+        renameSync(spelled.alias, `${root}-old-alias`);
+        each.after(() => rmSync(`${root}-old-alias`));
+        assert.equal(existsSync(spelled.alias), false);
+      }
       const path = join(spelled[next], 'reviewer');
       const before = snapshot(join(root, 'reviewer'));
       const adapter = { topLevel: async () => { throw new Error('L1 asked git'); }, listing: async () => { throw new Error('L1 asked git'); }, isWorktree: async () => { throw new Error('L1 asked git'); } };
@@ -308,31 +320,6 @@ test('L1 refuses a judge\'s directory whose head is the one the judge\'s last di
       assert.deepEqual(snapshot(join(root, 'reviewer')), before);
     });
   }
-});
-
-// proves R-WORK-20
-test('L1 refuses a judge\'s directory whose head the judge replaced and L1 kept under a symbolic link to the root, once that link is gone, before any git call, and changes nothing there', async (t) => {
-  const { root } = judgeDirectory(t);
-  const spelled = rootSpellings(root);
-  const through = join(spelled.alias, 'reviewer');
-  const listing = listJudgeDirectory(through);
-  renameSync(join(root, 'reviewer', 'head'), join(root, 'made'));
-  mkdirSync(join(root, 'reviewer', 'head'));
-  writeFileSync(join(root, 'reviewer', 'head', '.git'), 'gitdir: /the-judge\'s\n');
-  writeFileSync(join(root, 'reviewer', 'head', 'original-only'), 'the judge\'s\n');
-  const kept = await sweptAsking(listing);
-  assert.deepEqual(leftPaths(kept), [{ path: join(through, 'head'), ...NAMED }]);
-  renameSync(spelled.alias, `${root}-old-alias`);
-  t.after(() => rmSync(`${root}-old-alias`));
-  assert.equal(existsSync(spelled.alias), false);
-  const path = join(root, 'reviewer');
-  const before = snapshot(path);
-  const adapter = { topLevel: async () => { throw new Error('L1 asked git'); }, listing: async () => { throw new Error('L1 asked git'); }, isWorktree: async () => { throw new Error('L1 asked git'); } };
-
-  await assert.rejects(judgeChecked({ adapter, path, repository: root, only: ['main', 'head'], kept }),
-    (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${join(path, 'head')}, which the judge's last dispatch replaced`));
-
-  assert.deepEqual(snapshot(path), before);
 });
 
 // proves R-WORK-20
@@ -628,6 +615,29 @@ test('L1 removes nothing, and names the judge\'s directory, where that directory
   assert.deepEqual(leftPaths(left), [{ path, ...NAMED }]);
 });
 
+// proves R-WORK-20, R-WORK-67
+test('where the judge\'s directory is replaced while git is asked by one holding a head of its own, L1 removes nothing, names that head with the directory, and the next make refuses it', async (t) => {
+  const { root, path } = judgeDirectory(t);
+  const listing = listJudgeDirectory(path);
+
+  const left = await sweptAsking(listing, {
+    registered: () => {
+      renameSync(path, join(root, 'moved'));
+      mkdirSync(join(path, 'head'), { recursive: true });
+      writeFileSync(join(path, 'head', '.git'), 'gitdir: /the-judge\'s\n');
+      writeFileSync(join(path, 'head', 'sentinel'), 'the judge\'s\n');
+      return [];
+    },
+  });
+
+  assert.deepEqual(leftPaths(left), [{ path, ...NAMED }, { path: join(path, 'head'), ...NAMED }]);
+  const before = snapshot(path);
+  const adapter = { topLevel: async () => { throw new Error('L1 asked git'); }, listing: async () => { throw new Error('L1 asked git'); }, isWorktree: async () => { throw new Error('L1 asked git'); } };
+  await assert.rejects(judgeChecked({ adapter, path, repository: root, only: ['main', 'head'], kept: left }),
+    (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${join(path, 'head')}, which the judge's last dispatch replaced`));
+  assert.deepEqual(snapshot(path), before);
+});
+
 // proves R-WORK-67
 test('L1 keeps a leftover whose device or inode changes while git is asked, and names it, while it removes the plain file beside it', async (t) => {
   const { path } = judgeDirectory(t);
@@ -843,6 +853,33 @@ test('L1 names main or head where the judge changed it, reads nothing inside it,
   assert.equal(readFileSync(join(path, 'head', 'judge-only.txt'), 'utf8'), 'the judge\'s\n');
   assert.equal(existsSync(join(path, 'plain.txt')), false);
   assert.deepEqual(leftPaths(left), [{ path: join(path, 'head'), ...NAMED }]);
+  // A head the judge replaced with a symbolic link to nothing, whose real path cannot be read, is
+  // still named, and the sweep still answers; the next make refuses it.
+  const dangling = judgeDirectory(t);
+  const before = listJudgeDirectory(dangling.path);
+  const at = join(dangling.path, 'head');
+  renameSync(at, join(dangling.root, 'saved-head'));
+  symlinkSync(join(dangling.root, 'missing'), at);
+  assert.equal(existsSync(join(dangling.root, 'missing')), false);
+  let kept;
+  await assert.doesNotReject(async () => { kept = await sweptAsking(before); });
+  assert.deepEqual(leftPaths(kept), [{ path: at, ...NAMED }]);
+  assert.equal(readlinkSync(at), join(dangling.root, 'missing'));
+  const adapter = { topLevel: async () => { throw new Error('L1 asked git'); }, listing: async () => { throw new Error('L1 asked git'); }, isWorktree: async () => { throw new Error('L1 asked git'); } };
+  await assert.rejects(judgeChecked({ adapter, path: dangling.path, repository: dangling.root, only: ['main', 'head'], kept }),
+    (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${at}, which the judge's last dispatch replaced`));
+  // So is a head the judge replaced with a symbolic link to itself, whose real path no read finds.
+  const looped = judgeDirectory(t);
+  const listed = listJudgeDirectory(looped.path);
+  const loop = join(looped.path, 'head');
+  renameSync(loop, join(looped.root, 'saved-head'));
+  symlinkSync(loop, loop);
+  assert.throws(() => realpathSync.native(loop), { code: 'ELOOP' });
+  let held;
+  await assert.doesNotReject(async () => { held = await sweptAsking(listed); });
+  assert.deepEqual(leftPaths(held), [{ path: loop, ...NAMED }]);
+  await assert.rejects(judgeChecked({ adapter, path: looped.path, repository: looped.root, only: ['main', 'head'], kept: held }),
+    (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${loop}, which the judge's last dispatch replaced`));
 });
 
 test('the shared escape writes each control character, and the line and paragraph separators, as an escape, and leaves other text as it is', () => {
@@ -933,4 +970,43 @@ test('on Rigger\'s exit L1 writes to standard error the judge\'s directory and t
     syncBuiltinESMExports();
   }
   assert.deepEqual(unwritten, left);
+
+  // An unrelated leftover that disappears while L1 lists the directory before the dispatch leaves
+  // that listing failed, and a head the judge then replaced is still named, on Rigger's exit and
+  // by the sweep, and refused by the next make.
+  const failed = judgeDirectory(t);
+  writeFileSync(join(failed.path, 'disappearing-leftover'), 'unrelated\n');
+  const readdir = fs.readdirSync;
+  t.mock.method(fs, 'readdirSync', (at, ...rest) => {
+    const names = readdir(at, ...rest);
+    if (at === failed.path && names.includes('disappearing-leftover')) renameSync(join(failed.path, 'disappearing-leftover'), join(failed.root, 'moved-leftover'));
+    return names;
+  });
+  syncBuiltinESMExports();
+  let troubled;
+  try {
+    troubled = listJudgeDirectory(failed.path);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.notEqual(troubled.reason, undefined, 'the listing did not fail');
+  renameSync(join(failed.path, 'head'), join(failed.root, 'made'));
+  mkdirSync(join(failed.path, 'head'));
+  writeFileSync(join(failed.path, 'head', '.git'), 'gitdir: /the-judge\'s\n');
+  t.mock.method(fs, 'writeSync', (fd, data, ...rest) => (fd === 2 ? Buffer.byteLength(data) : write(fd, data, ...rest)));
+  syncBuiltinESMExports();
+  let exited;
+  try {
+    exited = keptOnExit(failed.path, 42, 'reviewer', troubled, 'Rigger exited while the judge ran');
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  const swept = await sweptAsking(troubled);
+  for (const kept of [exited, swept]) {
+    assert.ok(leftPaths(kept).some(({ path: at }) => at === join(failed.path, 'head')), JSON.stringify(kept));
+    await assert.rejects(judgeChecked({ adapter, path: failed.path, repository: failed.root, only: ['main', 'head'], kept }),
+      (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${join(failed.path, 'head')}, which the judge's last dispatch replaced`));
+  }
 });
