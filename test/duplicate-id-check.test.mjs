@@ -193,9 +193,10 @@ test('a requirement file whose first row names another id fails, naming the file
 });
 
 test('a requirement file holding no row table fails, naming the file', () => {
-  // A header and a row with no delimiter line between them render as text, not as a table.
+  // A header and a row with no delimiter line between them render as text, not as a table, and
+  // so do a header and a delimiter of a different width.
   const header = '| id | requirement | made true by | checked by | from |';
-  for (const lines of [[], [header, row('R-CARD-2')]]) {
+  for (const lines of [[], [header, row('R-CARD-2')], [header, '|---|---|---|---|', row('R-CARD-2')]]) {
     const root = requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')] });
     writeFileSync(join(root, 'docs', 'spec', 'requirements', 'R-CARD-2.md'), ['ABOUTME: A requirement.', '', ...lines, ''].join('\n'));
     const read = check(root);

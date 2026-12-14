@@ -84,12 +84,17 @@ function decisionFiles(root) {
 
 /**
  * Whether a document holds a Markdown table headed `id`: a header row whose first cell is `id`,
- * directly followed by the delimiter row that makes the two a table rather than lines of text.
+ * directly followed by a delimiter row of as many cells, each a run of dashes with an optional
+ * colon at either end. Anything else renders as lines of text rather than a table.
  */
 function hasRowTable(text) {
   const lines = text.split('\n').map((line) => line.trim());
-  return lines.some((line, at) => line.startsWith('|') && cells(line)[0] === 'id'
-    && (lines[at + 1] ?? '').startsWith('|') && cells(lines[at + 1]).every((cell) => /^:?-+:?$/.test(cell)));
+  return lines.some((line, at) => {
+    const delimiter = lines[at + 1] ?? '';
+    if (!line.startsWith('|') || cells(line)[0] !== 'id' || !delimiter.startsWith('|')) return false;
+    const widths = [cells(line).length, cells(delimiter).length];
+    return widths[0] === widths[1] && cells(delimiter).every((cell) => /^:?-+:?$/.test(cell));
+  });
 }
 
 /** Every file under docs/spec/requirements/, in name order, with the ids its row tables hold. */
