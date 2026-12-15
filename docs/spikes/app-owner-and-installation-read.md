@@ -82,15 +82,15 @@ listener generated (E6, which shows the manifest from the dry run of the same so
  "default_permissions": {"statuses": "write", "metadata": "read"}}
 ```
 
-The callback arrived at 2026-12-14T20:57:30.402Z on 127.0.0.1:47641, carrying `code` and a `state` that matched the one
-sent (E19). The arrival page read "Spike 1642: U1 arrived" / "Arrived 2026-12-14T20:57:30.385Z. Wait for the next step."
-(owner-reported, recorded 20:57:56Z). No macOS prompt was reported.
+The callback arrived at 2026-12-14T20:57:30.385Z (E13) on 127.0.0.1:47641, carrying `code` and a `state` that matched
+the one sent (E19). The arrival page read "Spike 1642: U1 arrived" / "Arrived 2026-12-14T20:57:30.385Z. Wait for the
+next step." (owner-reported, recorded 20:57:56Z). No macOS prompt was reported.
 
 ### U1 (E13)
 
-The exchange `POST https://api.github.com/app-manifests/<code>/conversions` started 2026-12-14T20:57:56.292Z, with the
-code 27 s old. It returned **201**. The listener reported `owner_present` true and `owner_kind` `object`. The body, with
-the secret fields and the `owner` object filtered inside the listener:
+The exchange `POST https://api.github.com/app-manifests/<code>/conversions` started 2026-12-14T20:57:56.292Z. The
+code had reached the listener at 20:57:30.385Z, 25.907 s earlier. The exchange returned **201**.
+The listener reported `owner_present` true and `owner_kind` `object`. The body, with the secret fields and the `owner` object filtered inside the listener:
 
 ```json
 {"id": 6220611, "client_id": "<removed>", "slug": "rigger-1642-spike-1", "node_id": "A_kwDOBzomGc4AXutD",
@@ -181,7 +181,7 @@ iat is 21:01:17Z and exp 21:11:17Z. It returned **200**:
 - **U3 against U4.** Both entries use method `GET` and path `/repos/williacj/rigger-1642-scratch/installation`, and both
   run the same command. The two requests differ in three values only (E15, E16):
   - their UTC time, 20:58:00.482Z against 21:02:17.049Z;
-  - their JWT's issue time, iat 20:57:00Z against 21:01:17Z;
+  - their JWT's issue time, iat 20:57:00Z against 21:01:17Z, which the listener sets a minute before it signs (E4);
   - their JWT's expiry, exp 21:07:00Z against 21:11:17Z. The listener derives it from the issue time, always ten minutes
     later (E4).
 
@@ -241,7 +241,7 @@ The list was not revised. The listener started at 19:56:27.853Z (E12), before st
 | Write | Record, with its UTC time | Stated intent before it, and its `created_at` |
 |---|---|---|
 | W1: create williacj/rigger-1642-scratch | E9, started 2026-12-13T22:21:54Z; repository `created_at` 22:21:55Z | [1642#7681566866](https://github.com/williacj/rigger/issues/1642#issuecomment-7681566866), 2026-12-13T22:21:50Z |
-| W2: the owner confirms the manifest for `rigger-1642-spike-1` | the callback it caused at 2026-12-14T20:57:30.402Z (E19); owner-reported, recorded 20:57:56Z | [1642#7681572943](https://github.com/williacj/rigger/issues/1642#issuecomment-7681572943), 2026-12-13T22:22:13Z |
+| W2: the owner confirms the manifest for `rigger-1642-spike-1` | the callback it caused, at 2026-12-14T20:57:30.385Z (E13, E19); owner-reported, recorded 20:57:56Z | [1642#7681572943](https://github.com/williacj/rigger/issues/1642#issuecomment-7681572943), 2026-12-13T22:22:13Z |
 | W3: exchange that App's code (U1) | E13, the exchange started 2026-12-14T20:57:56.292Z | [1642#7681572943](https://github.com/williacj/rigger/issues/1642#issuecomment-7681572943), 2026-12-13T22:22:13Z |
 | W4: the owner installs the App on the scratch repository alone | installation `created_at` 2026-12-14T21:00:46Z (E16); owner-reported, recorded 21:02:16Z | [1642#7681572943](https://github.com/williacj/rigger/issues/1642#issuecomment-7681572943), 2026-12-13T22:22:13Z |
 | W5: the owner deletes the App | after E16 (21:02:17Z) and before E17 (21:03:30.660Z); owner-reported, recorded 21:03:30Z | [1642#7681572943](https://github.com/williacj/rigger/issues/1642#issuecomment-7681572943), 2026-12-13T22:22:13Z |
@@ -276,7 +276,7 @@ holds the following:
   in the memory of the recorded listener, pid 98331. That process exchanged the code and made the App's own reads
   itself.
 - **What the agent saw.** Its context received only the filtered answers.
-- **What remains.** The listener ended at 21:03:38Z (E18), and no file holds any of them.
+- **What remains.** The listener ended at 21:03:38Z (E18). It wrote none of them to a file.
 - **The browser's history.** It holds the redirect URL, with the code included. E13 exchanged that code.
 
 ## Leftover check (rule 3, E18)
@@ -288,30 +288,38 @@ Run 2026-12-14T21:03:38Z, after the listener ended. Running spike listeners: **0
 | 30646 (dry run, E6) | 2026-12-13T22:21:41.970Z | 2026-12-13T22:21:42.484Z, SIGTERM by recorded pid |
 | 98331 (session 1) | 2026-12-14T19:56:27.853Z | 2026-12-14T21:03:38.717Z, SIGTERM by recorded pid (E18) |
 
-## Secrets search (E22)
+## Secrets search
 
-E22 ran at 2026-12-15T03:19:19Z, after cleanup and after every other edit to the pull request's files. It left out only
-its own record entry and this section. It prints the SHA-256 of each text it read. A field counts as clean only where its
-value is exactly `<removed>`.
+E23 ran at 2026-12-15T15:12:13Z, after every edit to the pull request's files but two: its own record entry, and this
+section. It prints the SHA-256 of each of those files as it read them, so a reader can repeat its two cuts and compare.
 
-| Set | Private-key headers | Secret or code fields holding anything but `<removed>` |
-|---|---|---|
-| spike directory | 0 | 4 |
-| archive, apart from the two failed suite runs | 0 | 4 |
-| archive, the two failed suite runs, P3 and P4 | 0 | 463 |
-| this pull request's files | 0 | 4 |
-| the 9 comments on #1642 | 0 | 0 |
-| the 1 comment on #1742 | 0 | 1 |
+It looks for two things. One is a secret or code field in any key-and-value form, where only the exact value `<removed>`
+counts as clean. The other is the shape of a private key, a JWT, a GitHub token, an App client id, and the 40-character
+hexadecimal strings that are not a git object of this repository.
 
-**The field count is not zero.** None of the matches is a value GitHub issued to this spike:
-- **The 4 in each of three sets** are the fake values the spike wrote in filtercheck.mjs. They are in that file, and in
-  its text in E4.
-- **The 463** are in the output of this repository's test suite, where `code` is a test's exit status, error
-  name, empty value or object.
-- **The 1 on #1742** is the example the round 1 verdict gives of a value the earlier pattern missed.
+| Set | Fields holding anything but `<removed>` | Key, JWT, token and client id shapes | 40-character hexadecimal strings that are not git objects |
+|---|---|---|---|
+| this pull request's files | 5 | 0 | 0 |
+| the 12 comments on #1642 | 0 | 0 | 0 |
+| the 2 comments on #1742, with its title and body | 3 | 0 | 0 |
+| the spike directory | 5 | 0 | 0 |
+| the archive, without the output of two failed test-suite runs | 5 | 0 | 0 |
+| the output of those two runs | 463 | 0 | 594 |
 
-E22 also counts `code=` query values. It found one in the archive and one in the pull request's files, each the fake code
-of the dry run (E6).
+E23 prints every field it matched:
+- **The 5 in each of three sets** are the spike's own source text. Four are the fake values in filtercheck.mjs, and one
+  is the listener's line that returns a variable named `t`.
+- **The 3 on #1742** are example values in the two verdicts.
+- **The 463** are the test suite's `code` fields: numbers, error names, the word LATE, null, and a placeholder object.
+
+The 594 strings, and 5779 long base64 runs in the same output, were counted and not identified one by one. That output is
+not published. The listener that held the secrets had ended before either run (E18).
+
+E23 also found the dry run's fake code (E6) once as a `code=` query value in this pull request's files, and once in the
+archive.
+
+E23 replaces E22. E22's pattern missed plain-text fields. Its digest of the report also stopped matching when this
+section's heading changed after it ran.
 
 ## Private items
 
@@ -319,9 +327,9 @@ The archive is `~/rigger-spike-archive/1642` on the laptop, owner-only.
 
 | Id | Supports acceptance items |
 |---|---|
-| P1 | 19, 21 |
-| P2 | 21 |
-| P3 | 21 |
-| P4 | 21 |
+| P1 | none |
+| P2 | none |
+| P3 | none |
+| P4 | none |
 
 No file was set aside under rule 7.
