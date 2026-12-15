@@ -28,7 +28,7 @@ const SHORT = 4_000;
 
 /**
  * How late the Service may record a timer that is due, in milliseconds. A judgment: of the
- * dev server's timers measured here, the latest was under a millisecond late.
+ * dev server's timers measured here, the latest was under 2 ms late.
  */
 const TIMER_LAG = 1_000;
 
