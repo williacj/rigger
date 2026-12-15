@@ -368,6 +368,8 @@ if [ "${RIGGER_LIVE_GH-}" = 1 ]; then
   RIGGER_LIVE_GH_DIR=$(cd "${live_gh%/*}" && pwd -P) || exit 1
   export RIGGER_LIVE_GH_DIR
 fi
+# The opt-in is this run's alone: a suite a test starts does not opt in by inheriting it.
+unset RIGGER_LIVE_GH
 
 # The directory holding the refusing `claude` and `codex`, for the tests that ask the installed
 # `claude` whether it is signed in, which starts no session, and for the gated live runs.
