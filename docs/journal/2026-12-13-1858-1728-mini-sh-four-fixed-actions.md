@@ -1,5 +1,6 @@
 ABOUTME: Card #1728: tools/coordinator/mini.sh, four fixed actions on the second host behind one
-allow rule; how its tests are built, what rounds 1 to 3 of #1737 changed, and the runs that prove it.
+allow rule; how its tests are built, what rounds 1 to 3 of #1737
+and its restricted fix changed, and the runs that prove it.
 
 # mini.sh: four fixed actions on the second host
 
@@ -64,22 +65,23 @@ Round 3 changes `mini.sh`, so the coordinator's live proof at `4a94c128` no long
 | The successful retry was credited with the failing retry's `npm ci` | The case counts the npm records before the succeeding sync, and requires exactly one new `ci` record from it. |
 | The held run's release could be lost before npm opened the pipe | The test holds the pipe open for reading and writing from its creation (`holdPipe`), so a release written early is kept, and teardown removes then closes it, so a held call ends. The run is started without waiting, and the test asserts mini.sh's process has gone within `RETURN_BOUND` while the command is held. A run that waits for its command now fails on that named assertion. |
 | `run` printed a receipt when the slot could not start | `run` fails, with no receipt, unless the main checkout's `suite-slot.sh` is an executable file. The run case makes it mode `0644` first, with `core.fileMode=false` so the main checkout's status is unchanged, and expects a failure, no receipt and no slot entry. |
-| The suite summaries named the head's parent, and round 1's red output was not kept | "Runs" and "Mutation receipts" below are all from round 3's code commit, and quote each red run's failing assertions. |
+| The suite summaries named the head's parent, and round 1's red output was not kept | "Round 3's runs" and "Round 3's mutation receipts" below are all from round 3's code commit, and quote each red run's failing assertions. |
 
 ## Decisions no test can tell apart
 
-- **`present()` in `sync` and `remove`.** The commands after it fail on a missing or unregistered
-  directory anyway. In `run` it is told apart by the unregistered-directory case.
 - **`worktree add --detach`.** Adding at a commit id detaches without the flag.
+- **`owe` before `worktree add`.** The card's retry for a failed `worktree` install is `remove` then
+  `worktree`, which installs anyway, and no test sends that failure through `sync`.
 
-Neither has a mutation claim. The "directory already exists" check was in this list until round 2.
+Neither has a mutation claim. `present()` left this list in the restricted fix, whose absent-worktree
+case requires its message from `sync`, `run` and `remove`. The "directory already exists" check was in this list until round 2.
 The empty-directory case now tells it apart, because git accepts an empty directory.
 
-## Runs
+## Round 3's runs
 
-Every run below is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
-`22d42dfa42ad74e05b6150006304c48f9d11e59f`. The commit that adds this section changes only this
-journal entry, so `git diff --name-only 22d42dfa HEAD` lists only this file, and the three code
+"Restricted fix (PV-K65)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+`22d42dfa42ad74e05b6150006304c48f9d11e59f`. The commit that added this section, `82f9a97f`, changed only this
+journal entry, so `git diff --name-only 22d42dfa 82f9a97f` lists only this file, and the three code
 files are these blobs at both:
 
 | Blob | Path |
@@ -139,7 +141,7 @@ The same command against `22d42dfa`'s `mini.sh` passed: 20 tests, 20 pass.
 The two test faults do not red against the reviewed `mini.sh`, because it has neither defect they
 miss. Receipts `m27` and `m11` below show each test now reds on that defect.
 
-## Mutation receipts
+## Round 3's mutation receipts
 
 `npm run mutation:receipt` ran each of the 28 mutations below, one per run, at `22d42dfa` on the
 same host, against `tools/coordinator/mini.sh` and `test/coordinator-launchers.test.mjs`. They
@@ -190,3 +192,94 @@ Each row names the failing test and its assertion, as the receipt records them.
 command, so the mutant run ends without a timeout. `m27` is the round-2 reviewer's surviving
 mutation, in this code's shape; that reviewer's receipt recorded its form surviving the earlier
 `.at(-1)` assertion.
+
+## Restricted fix (PV-K65)
+
+The round-3 reviewer found three blocking points at `82f9a97f`. This fix is limited to them. It
+changes `mini.sh` again, so item 28's real-host proof is owed at the new head.
+
+| Finding | Change |
+|---|---|
+| `worktree` failed on first use, because the pending-install record goes in `~/GitHub/rigger-worktrees`, which git had not made yet (items 9 and 10) | `worktree` makes that directory before it writes the record. The fetched-main case runs with the directory there and with it absent. |
+| `run` started in an empty directory whose path git still listed as prunable (item 22) | `present()` asks git, at the path, which repository it belongs to, and requires `~/GitHub/rigger`. The case runs `run`, `sync` and `remove` over four states: absent, an unregistered empty directory, a prunable registration with an empty directory, and a stale registration with another repository at the path. Each action must say there is no mini worktree, start no slot run, call no npm and leave the path as it was. |
+| The held-run test gave mini.sh 30 seconds to return, which the card does not (item 19, PV-U31) | `RETURN_BOUND` is gone. In both npm modes the test asserts that mini.sh returned before the release, and waits with only the shared hang backstop, `BACKSTOP`. |
+
+`present()` compares the two repository paths as files (`-ef`), not as text. On the second host git
+spells one path component with other letter case than `$HOME/GitHub` does, and the file system
+ignores case, so a text comparison would refuse a live worktree there.
+
+### Red before the fix
+
+The first two cases ran against `82f9a97f`'s `mini.sh` (blob `1893955c`) through `CODEX_TOOLS_DIR`,
+with `sh test/suite.sh --host '--test-name-pattern=worktree makes the mini worktree|where there is no mini worktree' test/coordinator-launchers.test.mjs`:
+2 tests, 0 pass, 2 fail, exit 1.
+
+```
+✖ worktree makes the mini worktree detached at the fetched origin/main and runs npm ci in it
+  AssertionError [ERR_ASSERTION]: first use, with no ~/GitHub/rigger-worktrees: mini.sh: cannot write ~/GitHub/rigger-worktrees/12-engineer-mini.ci-pending
+✖ sync, run and remove fail where there is no mini worktree, starting no slot run
+  AssertionError [ERR_ASSERTION]: a prunable registration with an empty directory: run 12 -- npm test -- test/a.mjs
+```
+
+The third is a fault in the test, so its red is a receipt at `82f9a97f` (`d01` below). The `ssh`
+stand-in delivers a successful run's exit 32 seconds late, and the detached launch is otherwise
+unchanged. The old test failed on `mini.sh returned while the command was still held`.
+
+An earlier attempt at this red run failed first on the wording of `sync`'s refusal, before it
+reached `run`, so the case now tries `run` first. That attempt's green run, over the whole file, had
+18 failures, each `the run changed tools/coordinator/`. Those Codex launcher tests require a clean
+`tools/coordinator/`, and `mini.sh` was not committed yet. No `mini.sh` test failed in it.
+
+### Runs
+
+These ran at code commit `c8b081174a9d9f5af724b8a7a5369a78477ceede`, on macOS arm64 27.2.1 with Node
+v26.13.0. The commit that adds this section changes only this journal entry, so the head has the
+same three blobs:
+
+| Blob | Path |
+|---|---|
+| `0dae94bcc6d91fc57521bc2b317143d28b705c46` | `tools/coordinator/mini.sh` |
+| `cc757b6537cd275ba92f3e5862ce8b070ee5024a` | `test/coordinator-launchers.test.mjs` |
+| `a4f071e61676fd51125b1672512a7093dae558d3` | `test/coordinator-fixtures.mjs` |
+
+The commit hook's `npm test`:
+
+```
+ℹ tests 6813
+ℹ suites 0
+ℹ pass 6811
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 624332.181167
+```
+
+`npm run test:host -- test/coordinator-launchers.test.mjs`, where the one skip is the same gh pin:
+
+```
+ℹ tests 62
+ℹ suites 0
+ℹ pass 61
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 85276.826292
+```
+
+### Mutation receipts
+
+All 32 receipts ran at `c8b08117`. Each shows the guards listed under "Round 3's mutation receipts",
+except that `d01`'s mutant is meant to survive and exits 0. `m01` to `m24` and `m26` to `m28` are
+round 3's mutations, each killed again in the same tests; `m08` and `m11` now fail on the messages
+`HEAD is the fetched origin/main` and `mini.sh run 12 -- npm test -- test/a.mjs returned while the
+command was still held`. `m25` is replaced by `m30` and `m31`, because the line it changed is gone.
+
+| # | Mutation | Result |
+|---|---|---|
+| m30 | `present()` back to `82f9a97f`'s `git worktree list` check | killed, absent worktree : a prunable registration with an empty directory: `run 12 -- npm test -- test/a.mjs` |
+| m31 | `present()` accepts any repository | killed, absent worktree : a stale registration with another repository: `run 12 -- npm test -- test/a.mjs` |
+| m32 | the directory is not made before the record | killed, worktree : first use, with no `~/GitHub/rigger-worktrees` |
+| m33 | `run` waits for its command in `test:host` mode only | killed, run : `mini.sh run 12 -- npm run test:host -- test/a.mjs` returned while the command was still held |
+| d01 | the `ssh` stand-in delivers a successful run's exit 32 seconds late | survived, as it must: a late, detached return passes. At `82f9a97f` the same mutation was killed. |
