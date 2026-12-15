@@ -303,7 +303,7 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-7 | `test/gate.test.mjs` a marker at an older head refuses and names the current and latest older head<br>`test/gate.test.mjs` a marker at an older acceptance digest refuses and names the latest older digest<br>`test/gate.test.mjs` each missing, unreadable, stale, unmet, insufficient, revision, critical and edited state refuses at every judge position<br>`test/gate.test.mjs` a current sound marker admits beside an older head marker or an older digest revision<br>`test/gate.test.mjs` a later marker at the current head and digest governs over an earlier sound or revision marker<br>`test/gate.test.mjs` the latest readable older marker is named, while an unreadable stale marker counts as none<br>`test/gate.test.mjs` the latest readable older digest is named in marker order |
 | R-GATE-8 | `test/gate.test.mjs` passed and empty check maps admit; failed, pending, absent and unknown states refuse by check<br>`test/gate.test.mjs` one failed check and one critical judge both appear in the refusal |
 | R-GATE-9 | `test/gate.test.mjs` an agent judge's marker naming no provider refuses, naming the provider the config requires; the owner's naming none admits<br>`test/gate.test.mjs` a marker whose provider is empty, holds whitespace or is given twice refuses as unreadable, for an agent judge and for the owner<br>`test/gate.test.mjs` an agent judge's marker on the provider the config requires admits, and one on another provider, a case difference included, refuses naming both<br>`test/gate.test.mjs` an owner's marker naming any well-formed provider refuses, naming it<br>`test/gate.test.mjs` an agent entry handed no provider, or one that is not a well-formed name, refuses naming the judge, as a malformed panel<br>`test/gate.test.mjs` a later marker on another provider displaces an earlier sound one on the required provider, and the gate refuses naming the provider<br>`test/gate.test.mjs` a marker on the wrong provider with verdict critical refuses naming the provider, not the verdict, and an unreadable one refuses as unreadable first<br>`test/judge-answer.test.mjs` the provider in a judge's role answer, in its marker instruction and handed the gate rule is one value from the panel function<br>`test/judge-answer.test.mjs` a judge whose governing marker names no provider or another one is owed, so a wrong-provider critical marker is answered by a re-dispatch on the required provider, not an escalation<br>`test/judge-answer.test.mjs` a later marker on another provider displaces an earlier sound one on the required provider, and L2 dispatches that judge again on the required provider<br>`test/judge-answer.test.mjs` under a bound of two rounds, an earlier pair holding only a marker on the wrong provider counts no round<br>`test/judge-answer.test.mjs` an owner marker naming a provider with verdict critical is left for the owner: L2 answers ignore, naming the marker<br>`test/judge-answer.test.mjs` an owner marker naming a provider with coverage insufficient is left for the owner: L2 answers ignore, naming the marker<br>`test/judge-answer.test.mjs` an owner marker naming a provider with verdict needs revision is left for the owner: L2 answers ignore, naming the marker<br>`test/judge-answer.test.mjs` given an Owner card with one agent marker on the wrong provider, L2 answers a move to Review, and in Review a re-dispatch of that judge, never an escalation or a return<br>`test/judge-answer.test.mjs` a Coding card whose agent marker is on the wrong provider is refused as at the base, where on the right provider it continues<br>`test/judge-answer.test.mjs` under a kind whose judges are objects, L2 reads each judge's role through judgeRole and hands the owner's answer, the merge decision and the gate rule the panel function's entries<br>`test/next-action.test.mjs` handed this repository's config, the panel function requires codex of every agent judge without maker:codex and answers the owner by its role |
-| R-GATE-70 | **gap** |
+| R-GATE-77 | **gap** |
 | R-GATE-11 | **gap** |
 | R-GATE-37 | **gap** |
 | R-GATE-12 | **gap** |
@@ -314,7 +314,13 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-29 | **gap** |
 | R-GATE-34 | **gap** |
 | R-GATE-35 | **gap** |
-| R-GATE-36 | **gap** |
+| R-GATE-79 | **gap** |
+| R-GATE-82 | **gap** |
+| R-GATE-87 | **gap** |
+| R-GATE-88 | **gap** |
+| R-GATE-83 | **gap** |
+| R-GATE-84 | **gap** |
+| R-GATE-91 | **gap** |
 | R-GATE-55 | **gap** |
 | R-GATE-56 | **gap** |
 | R-GATE-18 | **gap** |
@@ -334,17 +340,20 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-23 | **gap** |
 | R-GATE-24 | **gap** |
 | R-GATE-25 | **gap** |
-| R-GATE-26 | **gap** |
+| R-GATE-81 | **gap** |
 | R-GATE-74 | **gap** |
 | R-GATE-71 | **gap** |
-| R-GATE-75 | **gap** |
-| R-GATE-73 | **gap** |
+| R-GATE-92 | **gap** |
+| R-GATE-96 | **gap** |
+| R-GATE-97 | **gap** |
+| R-GATE-98 | **gap** |
+| R-GATE-78 | **gap** |
 | R-GATE-66 | **gap** |
-| R-GATE-67 | **gap** |
+| R-GATE-99 | **gap** |
 | R-GATE-68 | **gap** |
 | R-GATE-69 | **gap** |
 | R-GATE-65 | **gap** |
-| R-GATE-39 | **gap** |
+| R-GATE-90 | **gap** |
 | R-GATE-40 | **gap** |
 | R-GATE-41 | **gap** |
 | R-GATE-42 | **gap** |
@@ -352,11 +361,15 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-44 | **gap** |
 | R-GATE-45 | **gap** |
 | R-GATE-46 | **gap** |
-| R-GATE-47 | **gap** |
-| R-GATE-48 | **gap** |
+| R-GATE-86 | **gap** |
+| R-GATE-85 | **gap** |
+| R-GATE-89 | **gap** |
+| R-GATE-93 | **gap** |
+| R-GATE-94 | **gap** |
+| R-GATE-95 | **gap** |
 | R-GATE-49 | **gap** |
 | R-GATE-50 | **gap** |
-| R-GATE-72 | **gap** |
+| R-GATE-80 | **gap** |
 | R-GATE-52 | **gap** |
 | R-GATE-58 | **gap** |
 | R-GATE-59 | **gap** |
