@@ -642,7 +642,7 @@ async function fullRead() {
 }
 
 test('every command a full read runs is gh', async () => {
-  // The read side's share of `R-SAFE-2`. It declares no proof of the requirement, whose other
+  // The read side's share of `R-SAFE-11`. It declares no proof of the requirement, whose other
   // network paths, git and the agent CLIs, this never reaches.
   const { sent } = await fullRead();
 
