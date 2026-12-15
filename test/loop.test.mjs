@@ -5616,7 +5616,7 @@ test('L7: through the run verb, a clock-held run fires a pull at its slot releas
   const { agent, consumer, running, stop, ended } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, pr: true } } }, clock });
   const pulls = () => (fs.existsSync(streamPath(`${consumer}/.rigger`)) ? readEventsAt(`${consumer}/.rigger`) : []).filter(({ event, trigger }) => event === 'trigger' && trigger === 'pull').length;
   try {
-    await trace('positive: agent.held(10)', positive(() => agent.held(10)));
+    await trace('positive: agent.held(10)', positive(() => agent.held(10), BACKSTOP));
     assert.equal(pulls(), 1);
     l7Trace.released();
     agent.release(10);
@@ -5716,7 +5716,7 @@ test('L14: a drain that reads admission closed writes each card that settled bes
   const triggers = { hourly: { interval: 1000, anchor: new Date(CLOCK_START).toISOString(), catchUp: 'skip', job: 'report' } };
   const { agent, consumer, written, running, stop, ended } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, exit: 1 } } }, clock, triggers });
   try {
-    await trace('positive: agent.held(10)', positive(() => agent.held(10)));
+    await trace('positive: agent.held(10)', positive(() => agent.held(10), BACKSTOP));
     seed(`${consumer}/.rigger`, 'owner-a1.json', closerText({ reason: 'owner paused claims' }));
     agent.release(10);
     await trace('positive: written.length === 1', positive(() => written.length === 1));
