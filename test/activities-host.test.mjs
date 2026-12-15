@@ -52,10 +52,13 @@ after(async () => {
   await worked?.close();
 });
 
-/** A worker on `taskQueue` running `acts` for as long as `use` runs. */
-async function working(taskQueue, acts, use) {
+/** A worker on `taskQueue` running `acts` for as long as `use` runs, which then has `release` end what it holds, so a failure cannot hang it. */
+async function working(taskQueue, acts, use, release = () => {}) {
   const worker = await temporalWorker(worked, { namespace, taskQueue, bundle, activities: acts });
-  return worker.runUntil(use);
+  return worker.runUntil(async () => {
+    try { await use(); }
+    finally { release(); }
+  });
 }
 
 /** One step of the test-only workflow: activity `name` under the limits the source exports for it, with `set` in their place. */
@@ -123,7 +126,7 @@ test('a run cancelled while its column change holds a forge write closes only on
     assert.equal(writes.length, 1, 'the held write is the only one');
     for (const call of here.calls) assert.ok(call.ended <= closed.at, `a forge call ended ${call.ended - closed.at} ms after the run closed`);
     assert.deepEqual(here.moves(), [here.config.board.columns.coding], 'and the write it waited for was made');
-  });
+  }, gate.release);
 });
 
 // Host reason: wiring; the guard asks the real Service of a run it timed out or a person terminated.
@@ -143,7 +146,7 @@ test('a column change held at a read makes no forge write once its run has close
       await settled;
       assert.deepEqual(here.writes(), [], `${ending}: no forge write`);
       assert.deepEqual(here.moves(), [], `${ending}: the card stays where it was`);
-    });
+    }, gate.release);
   }
 });
 
