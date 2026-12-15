@@ -24,9 +24,12 @@ const METHODS = { on: 'on', addListener: 'addListener', prependListener: 'prepen
  *
  * A registration it accepts is made of a function of its own that calls the listener, and carries
  * it as `listener`, the way Node's own `once` registrations do. So `emitter` holds each one apart
- * from every other registration of the same function, and Node's `listeners`, `removeListener` and
+ * from another registration of the same listener, and Node's `listeners`, `removeListener` and
  * `newListener` see the listener itself. A registration whose method runs it once takes itself off
  * `event` before it calls the listener, as Node's `once` does.
+ *
+ * Code that takes such a function from `rawListeners` and registers it again makes a second entry
+ * this does not tell from the first, and both run.
  */
 export function directRegistrations(emitter, event, direct) {
   const made = new WeakSet();
@@ -57,8 +60,10 @@ const l0Registrations = directRegistrations(process, 'exit', (frame) => frame.in
 
 /**
  * Runs, in the order `exit` would, each `exit` registration L0's adapter made itself that is still
- * registered, once. A registration other code made is not L0's, even of L0's own function. A test
- * emits no `exit`, because the test runner listens to that event too.
+ * registered, once. A registration other code made is not L0's, even of the function L0 registered.
+ * The exception is a second entry made from what `process.rawListeners('exit')` returns for L0's,
+ * which runs too (`directRegistrations`). A test emits no `exit`, because the test runner listens to
+ * that event too.
  */
 export function exitCleanup() {
   assert.ok(l0Registrations() > 0, 'L0 has not installed its exit cleanup');

@@ -12,7 +12,6 @@ import { UNREAPED_BOUND, atExit, containNow, runCommand } from '../src/substrate
 import { manualClock } from './clock-report-world.mjs';
 import { budgetWorld, groupOf } from './exit-budget-world.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
-import { directRegistrations } from './exit-cleanup-listener.mjs';
 import { trackerWorld } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -330,14 +329,15 @@ test('exitCleanup runs the cleanup L0 registered once, though another listener p
   assert.equal(indirect.cleanups - before, 1, 'the exit cleanup ran more or less than once for one exitCleanup');
 
   // With L0's registration taken off `exit`, only the prepended one of its function is left, and
-  // that one is not L0's. The listeners `exit` had are put back as they were, whatever happens.
+  // that one is not L0's. L0's is the later of the two, because the other was put ahead of it. The
+  // listeners `exit` had are put back as they were, whatever happens.
   const cleanup = indirect.sameFunction;
   const held = process.rawListeners('exit');
+  const places = process.listeners('exit').flatMap((listener, place) => (listener === cleanup ? [place] : []));
+  assert.equal(places.length, 2, 'the premise: `exit` does not hold L0\'s registration of its function and the prepended one');
   try {
     process.removeListener('exit', cleanup);
-    const left = process.rawListeners('exit');
-    assert.equal(held.length - left.length, 1, 'the premise: removing L0\'s function took off other than one registration');
-    assert.deepEqual(left.filter((listener) => (listener.listener ?? listener) === cleanup), [cleanup], 'the premise: the prepended registration of L0\'s function is not the only one left');
+    assert.deepEqual(process.rawListeners('exit'), held.toSpliced(places[1], 1), 'the premise: removing L0\'s function did not take off L0\'s registration alone and leave the prepended one');
     const removed = indirect.cleanups;
     assert.throws(() => exitCleanup(), /L0 has not installed its exit cleanup/, 'exitCleanup found a registration of L0\'s with L0\'s own removed');
     assert.equal(indirect.cleanups - removed, 0, 'exitCleanup ran the prepended registration of L0\'s function after L0\'s own was removed');
@@ -357,12 +357,15 @@ test('exitCleanup does not run a distinct listener another listener prepended du
 
 // The exit-cleanup helper's selection, on an emitter of its own: it runs exactly the registrations a
 // stand-in for L0's adapter made itself that are still held, whether that registration was kept,
-// removed, or removed and made again, and whatever other code registered alongside it.
-test('exitCleanup\'s selection runs exactly the live registrations the adapter made itself, beside an indirect one of the same function, of another or none', () => {
+// removed, or removed and made again, beside another registration of the function it passed, one of
+// another function, or none. The selection is imported here, so that the two tests above, which need
+// only `exitCleanup`, still run against a helper without it.
+test('exitCleanup\'s selection runs exactly the live registrations the adapter made itself, beside an indirect one of the same function, of another or none', async () => {
+  const { directRegistrations } = await import('./exit-cleanup-listener.mjs');
   const rows = { live: 1, removed: 0, 'removed and re-added': 1 };
   const columns = ['same function', 'another function', 'none'];
   const cells = [];
-  for (const [row, expected] of Object.entries(rows)) {
+  for (const row of Object.keys(rows)) {
     for (const column of columns) {
       const emitter = new EventEmitter();
       const run = directRegistrations(emitter, 'exit', (frame) => frame.includes('at standInAdapter '));
