@@ -1,5 +1,5 @@
-ABOUTME: Card #1718: the Codex judge prompt chooses the gate run whose printed marker block carries
-the judged head and the current acceptance digest; what was measured and what proves it.
+ABOUTME: Card #1718: the Codex judge prompt gives a script that finds the gate run whose printed
+marker block names the judge's card, pull request, role, head and current digest; what proves it.
 
 # The Codex judge takes its marker block from the run that prints the current digest
 
@@ -7,91 +7,121 @@ the judged head and the current acceptance digest; what was measured and what pr
 
 `tools/coordinator/codex-judge-prompt.md:53` sent the judge to "the latest `rigger/gate` run's log
 on this pull request". `.github/workflows/rigger-gate.yml` also runs on `issues` and
-`issue_comment` events, and the forge lists such a run under the default branch's commit, not
-the pull request's head. A judge that read "on this pull request" as the run's own head commit
-skipped those runs and copied a block holding the digest from before the card's last edit.
+`issue_comment` events, and the forge lists such a run under the default branch's commit, not the
+pull request's head. A judge that read "on this pull request" as the run's own head commit skipped
+those runs and copied a block holding the digest from before the card's last edit.
 
 ## What changed
 
-The paragraph now tells the judge to take the block from the newest `rigger/gate` run whose
-printed marker block for its role carries `digest:` equal to the filled `@ACCREV@` and `head:`
-equal to the filled `@SHA@`; to list runs with
-`gh run list -R williacj/rigger --workflow rigger-gate.yml --limit 200 --json databaseId,createdAt`
-and read each log newest first with `gh run view <id> -R williacj/rigger --log`; never to choose
-by the commit, branch or event a run is listed under; and, where no run prints such a block, to
-post no verdict comment, skip the post step and say so in its report. The edit stays inside the
-span the source-copy comparison's `placed` already sets aside, so no existing test line changed.
+The prompt tells the judge to take the block from the newest `rigger/gate` run whose printed
+marker block for its role carries its `card:`, `pull:`, `digest:` and `head:`, and gives
+`gate-marker.sh`, which finds it:
 
-## Tests added (`test/coordinator-launchers.test.mjs`)
+- It lists the runs newest first, 200 at a time at the start, and doubles the listing while a full
+  one holds no match. It stops at runs created more than an hour before the head commit.
+- It exits 0 with the block's lines, or 3 where every run was read and none prints the block. The
+  judge then posts no verdict comment and says so in its report.
+- It exits 2 where nothing matched and some run's log could not be read, because absence is then
+  not established. The judge runs it once more, then reports that and posts nothing.
 
-Each runs the real `codex-judge.sh` against the stub `gh` and stub `codex` for a card holding two
-counted items, and reads the prompt handed to the stub `codex`.
+## The first round's findings
 
-| Test | Acceptance items | Defect it catches |
+Both judges ruled `4cc4479b` needs revision. The answer to each blocking finding:
+
+| Finding | Answer |
+|---|---|
+| A match past the first 200 runs is missed (both judges, item 4) | The listing is paged. The choice test puts the match at the 206th run; `no-paging` is killed. The real-host proof below found its match at the 419th log, on the third listing. |
+| A block for another card or pull request can be chosen (architect) | The script matches `card:` and `pull:`. The choice test holds a newer block wrong in each alone; `drop-card` and `drop-pull` are killed. |
+| The tests follow wording and miss forbidden filters (both) | The choice, absence and option tests run the prompt's script against the stub `gh`. Each judge counterexample is a receipt below: the filters are killed, and the equivalent wordings survive. |
+| The journal lacks failure output and head-bound summaries (both, items 9 and 10) | "Runs at the final code commit" and "Refused commits". |
+
+Fault classes searched over the whole head:
+
+- `git grep -nE 'latest \`?rigger/gate|gh run list|run.s log|gate.s log|must post' -- tools .claude
+  AGENTS.md` hits only `tools/coordinator/codex-judge-prompt.md:53` and `:63`, which this card wrote.
+- `git grep -nE "sentencesOf|prompt.*includes" -- 'test/*coordinator*'`, for prompt tests that
+  follow wording, hits this card's tests and three older assertions in
+  `test/coordinator-launchers.test.mjs`. Lines 81 and 120 compare a command's path. Line 197 pins
+  #1570's sentence introducing the label. None chooses a gate run, so none is an instance.
+
+## Tests added
+
+In `test/coordinator-launchers.test.mjs`. The shared stub `gh` in `test/coordinator-fixtures.mjs`
+gained `run list` and `run view --log`, with its sources named where it is defined.
+
+| Test | Items | Defect it catches |
 |---|---|---|
-| "…choosing the newest gate run whose block for its role carries the filled digest and head" | 1, 2, 4 | a choice rule missing the digest match, the head match, the role, or "newest" |
-| "…where no gate run prints such a block, the judge posts no verdict comment and says so in its report" | 5 | a judge told only to report, and so still posting |
-| "…whose every gh run list command carries no option but -R, --workflow, --limit and --json" | 3 | a `gh run list` narrowed by `--commit`, `--branch`, `--event` or any other option |
-| "…with no sentence naming a run's own head SHA" | 6 | a sentence filtering runs by `headSha`, head SHA or `--commit` |
+| "the prompt's gate-marker script prints the newest block … past the first 200 runs" | 1, 2, 4 | a field not matched, an older match preferred, or a search that ends at the first listing |
+| "where no gate run prints a matching block, the prompt's script exits 3 printing none, …" | 5 | absence reported as success, or a judge not told to withhold its comment |
+| "where a gate run's log cannot be read …, the prompt's script does not report absence" | 5 | absence declared over a run nobody read |
+| "every gh run list command the prompt gives or its script runs carries no option but …" | 3 | a filter in the script or in any command in the prose, prefixed or not |
+| "no sentence of the prompt chooses or filters runs by the commit a run is listed under" | 6 | a prose instruction to filter by a run's own commit |
 
-## Red, then green
+Red before the code:
 
-Red, at the base prompt with the tests added (host tier, `npm run test:host --
-test/coordinator-launchers.test.mjs`): `tests 44`, `pass 42`, `fail 2`. The two failures were the
-choice test ("no one sentence chooses the newest run by its block's digest … and head …", the
-quoted sentence being the old "Take the block from the latest `rigger/gate` run's log on this
-pull request…") and the no-block test (assertion message: "If no run prints a block for your
-role, say so in your report."). Items 3 and 6 the base prompt already met; their tests were shown
-to discriminate by the receipts M6 and M7 below.
+- The first four written ran against the first round's prompt: `tests 44`, `pass 40`, `fail 4`, each
+  on "the Post section gives one sh block", `0 !== 1`. The sentence test needed no script, so it was
+  changed to read only the prompt. The first round's prompt already met it, and its evidence is the
+  three filter receipts.
+- The unreadable-log test ran against the script before exit 2: `[3, '']` where `[2, '']` was
+  expected.
+
+The sentence test reads prose, so a filter worded unlike those below can still pass it. What the
+script does is checked by running it.
 
 ## Mutation receipts
 
-Each was `npm run mutation:receipt -- --source tools/coordinator/codex-judge-prompt.md --test
-test/coordinator-launchers.test.mjs --timeout 900 --anchor <a> --count 1 --replacement <r>` at head
-`5b3a9980e80d66a24f5ba5929b552c438f5bfcc9`, base `ec009e5536f883df37cccf1f49e16774d16b6175`, run
-through the laptop's suite slot. Every receipt reported `mutated: true`, `status: killed`, the
-anchor found once, the unmutated and restored runs at 44 of 44 passing, the mutant run reaching a
-verdict on all 44 tests, and the file restored to sha256
-`6ed04ecc0efb2b6667dfa9ff1540453eb6398c6e4baac6f38c436df63b135fc8` with a clean status.
+Each is `npm run mutation:receipt -- --source tools/coordinator/codex-judge-prompt.md --test
+test/coordinator-launchers.test.mjs --timeout 600 --test-name-pattern <p> --anchor <a> --count 1
+--replacement <r>` at `1e216fb7cc8d7f87eeb770ad7a1ff37fbc67f7ea`. In each, the anchor was found once,
+the control and restored runs passed, every aimed test reached a verdict, and the file was restored
+to its first bytes with a clean status.
 
-Mutating any file under `tools/coordinator/` also fails the 18 tests that call
-`assertToolingClean` ("the run changed tools/coordinator/"), in every receipt alike. The failures
-below are the ones that are not that.
-
-| Receipt | Anchor → replacement | What the mutant prompt now says | Target test failed, on |
-|---|---|---|---|
-| M1 | `` `digest:` equal to `@ACCREV@` `` → `` `digest:` as printed `` | chooses with no digest match | choice test: "no one sentence chooses the newest run by its block's digest …" |
-| M2 | `` and `head:` equal to `@SHA@` `` → nothing | chooses with no head match | choice test, same assertion |
-| M3 | `marker block for your role carries` → `marker block carries` | any role's block | choice test, same assertion |
-| M4 | ``the newest `rigger/gate` run whose`` → ``a `rigger/gate` run whose`` | any matching run, not the newest | choice test, same assertion |
-| M5 | `post no verdict comment: skip the post step below and ` → nothing | "Where no `rigger/gate` run prints such a block, say so in your report." | no-block test; its message is that sentence |
-| M6 | `rigger-gate.yml --limit 200` → `rigger-gate.yml --commit @SHA@ --limit 200` | lists runs narrowed to the head commit | option test: actual holds the `--commit` command, expected `[]`; the head-SHA test also fails on that sentence's `--commit` |
-| M7 | `Never compose a block yourself.` → ``Keep only runs whose headSha is `@SHA@`. Never compose a block yourself.`` | filters runs by their own `headSha` | head-SHA test: actual holds "Keep only runs whose headSha is `…`.", expected `[]` |
+| Receipt | What the mutant does | Result, and the assertion that failed |
+|---|---|---|
+| `drop-digest` | accepts any digest | killed: printed `digest: ffff…`, expected the label |
+| `drop-head` | accepts any head | killed: printed `head: eeee…`, expected the head |
+| `drop-role` | accepts any role | killed: printed `role: architect`, expected `role: reviewer` |
+| `drop-card` | accepts any card | killed: printed `card: 9998`, expected `card: 7` |
+| `drop-pull` | accepts any pull request | killed: printed `pull: 9999`, expected `pull: 12` |
+| `oldest-first` | reads each listing oldest first | killed: printed the older match, `provider: claude` |
+| `no-paging` | stops after the first listing | killed: "no rigger/gate run prints a marker block", `3 !== 0` |
+| `absence-exit-0` | exits 0 on absence | killed: actual 0, expected 3 |
+| `post-anyway` | drops "post no verdict comment: skip the post step below" | killed: "no one sentence ties the script's exit 3 to posting no verdict", `0 !== 1` |
+| `ignore-unread` | never takes exit 2 | killed: the unreadable-log test, actual 3, expected 2 |
+| `event-option` | adds `--event issue_comment` to the script's listing | killed: actual holds that command, expected `[]` |
+| `prefixed-event` | adds an optional `GH_PAGER=cat gh run list … --event pull_request_target` to the prose | killed: actual holds that command, expected `[]` |
+| `prose-listed-under` | "only inspect runs that GitHub lists under the commit you are judging" | killed: actual holds that sentence, expected `[]` |
+| `prose-recorded-at` | "first restrict the candidate runs to those recorded at the commit being judged" | killed: actual holds that sentence, expected `[]` |
+| `literal-headsha` | "Keep only runs whose headSha is …" | killed: actual holds that sentence, expected `[]` |
+| `same-most-recent` | "newest" becomes "most recent" | survived, 5 of 5 pass, as an equivalent should |
+| `same-matching` | "equal to" the digest becomes "matching" | survived, 5 of 5 |
+| `same-when-no` | "Where no" becomes "When no" | survived, 5 of 5 |
+| `same-leave-without` | "skip the post step below, leave the PR without a verdict comment" | survived, 5 of 5 |
+| `same-ban-headsha` | the ban names "the run's headSha, branch or event" | survived, 5 of 5 |
 
 ## Real-host proof, read-only
 
-Pull request #1715 closes card #1655. Its head is `95e2ca51161150d55c622030cb1d9f4ab8b8cdb6`,
-committed 2026-12-12T12:17:55Z, its last commit. Card #1655's body was last edited at
-2026-12-12T14:28:20Z (GraphQL `userContentEdits`). `acceptanceDigest` at the pinned
-`1f3175411699244b137582e266606992c2eed599` gives, for the body before that edit,
-`c64fbfd928b4babe67360bf1576b7d7edb229f80a915f30ddcce75634e0205b4`, and for the body after it and
-for the body `gh issue view 1655 --json body -q .body` returned on 2026-12-13 (one trailing LF
-removed, as the launcher does), `d0d901546d365a7583e58eec0814d761363198e3a32791535a5c28e9aad3854c`.
-So the acceptance changed after the pull request's last push.
+Pull request #1715 closes card #1655. Its head is `95e2ca51161150d55c622030cb1d9f4ab8b8cdb6`, its last
+commit, made 2026-12-12T12:17:55Z. Gate run 48979280781 had already read that head at 13:22:15Z. The
+card's body was last edited at 14:28:20Z (GraphQL `userContentEdits`). `acceptanceDigest` at the
+pinned `1f3175411699244b137582e266606992c2eed599` gives
+`c64fbfd928b4babe67360bf1576b7d7edb229f80a915f30ddcce75634e0205b4` for the body before that edit and
+`d0d901546d365a7583e58eec0814d761363198e3a32791535a5c28e9aad3854c` for the body after it, which is
+still the body on 2026-12-15. So the acceptance changed after the last push.
 
-The choice rule, applied for the reviewer role with `@ACCREV@` = `d0d90154…3854c` and `@SHA@` =
-`95e2ca51…cdb6`, on 2026-12-13, read-only:
+The final prompt's script, filled for that pull request and the reviewer role, ran on 2026-12-15
+from 21:59:28Z to 22:10:16Z behind a `gh` that logged each call. It exited 0. Its calls were:
 
 ```
-$ gh run list -R williacj/rigger --workflow rigger-gate.yml --limit 200 --json databaseId,createdAt
-listed 200 runs, newest 2026-12-13T13:46:17Z, oldest 2026-12-11T18:06:44Z
-$ gh run view <id> -R williacj/rigger --log      (each, newest first, until a block carries both lines)
-$ gh run view 48989722771 -R williacj/rigger --log
-chosen: run 48989722771, the 70th read newest first
-## The marker reviewer must post, on provider codex
+gh run list -R williacj/rigger --workflow rigger-gate.yml --limit 200 --json databaseId,createdAt
+gh run list -R williacj/rigger --workflow rigger-gate.yml --limit 400 --json databaseId,createdAt
+gh run list -R williacj/rigger --workflow rigger-gate.yml --limit 800 --json databaseId,createdAt
+gh run view <id> -R williacj/rigger --log        (419 runs, each once, the last being:)
+gh run view 48989722771 -R williacj/rigger --log
 ```
 
-The block it selected, with the log's job, step and timestamp prefix removed:
+It printed this block, items 2 to 28 cut here:
 
 ```
 card: 1655
@@ -109,79 +139,85 @@ coverageReason: <one line: why the acceptance does not cover what the card asked
 toSound: <one line: what would make the work sound, written only where the verdict is not sound>
 ```
 
-Its `digest:` equals `acceptanceDigest` of the card's body at that time, and its `head:` equals
-the pull request's head. `gh run view 48989722771 --json event,headSha` gives `issue_comment` and
-`fcfd99759990610e9a1c063c8ead3f9bf0159c4d`: the forge lists the chosen run under main's commit,
-so a filter on the run's own head commit would have dropped it. That filter's newest run,
-48979280781 (`pull_request_target`, listed under `95e2ca51…`, 2026-12-12T13:22:15Z), prints
-`digest: c64fbfd9…05b4`, the stale one. The proof posted nothing.
+Its `digest:` is the card's current `acceptanceDigest` and its `head:` is the pull request's head. Run
+48989722771 is an `issue_comment` run the forge lists under `fcfd99759990610e9a1c063c8ead3f9bf0159c4d`,
+so a filter on the head commit drops it. Run 48979280781, listed under the head, prints the stale
+`c64fbfd9…`. The proof posted nothing.
 
-## Search for the fault class
+Three newer runs could not be read: 49587986636, 49171618467 and 49168522954 each answer `log not
+found: <job>`, exit 1. Two were cancelled before their ruling job started; the third succeeded and
+its log is gone. Such a run stays unreadable, so a search that spans one and finds no match ends at
+exit 2 rather than 3. The judge posts nothing either way.
 
-`git grep -nE 'latest \`?rigger/gate|gh run list|headSha|--commit ' -- tools .claude 'docs/*.md'
-AGENTS.md README.md` hit `tools/coordinator/codex-judge-prompt.md:53` (this card), and four
-historical measurements of CI runs in `docs/journal/2026-12-10-1440-1676-main-run.md:137`,
-`docs/spec/decisions/D29.md:60`, `docs/spec/decisions/D42.md:51` and
-`docs/spikes/telemetry-push.md:360,364`, none of which chooses a gate run for a marker.
-`git grep -nE "must post|run's log|gate's log|gh run view" -- tools .claude AGENTS.md` hit only
-line 53 and two CI-flake lines of `tools/coordinator/codex-maker-prompt.md` (40, 49), which read
-CI job logs, not marker blocks. No other instance.
+## Runs at the final code commit
 
-## Runs
+Both ran at `1e216fb7cc8d7f87eeb770ad7a1ff37fbc67f7ea`, which holds main at `40446d5a`, on macOS arm64
+(`Darwin arm64`) 27.2.1 with Node v26.13.0. The commit that adds this entry changes only this file.
 
-All on macOS arm64 27.2.1, Node v26.13.0, through the laptop's suite slot.
+`npm test`, as that commit's hook, one-minute load 2.88 at the start and 3.14 at the end, exit 0:
 
-- `npm test` (the commit hook of `5b3a9980`, inside `suite-slot.sh 1718-engineer -- caffeinate
-  -dims git commit`), one-minute load 32.45 at queueing, exit 0:
-  ```
-  ℹ tests 6727
-  ℹ suites 0
-  ℹ pass 6725
-  ℹ fail 0
-  ℹ cancelled 0
-  ℹ skipped 0
-  ℹ todo 2
-  ℹ duration_ms 596682.575792
-  ```
-- `npm run test:host -- test/coordinator-launchers.test.mjs` at `5b3a9980`, one-minute load 7.62
-  at start and 11.83 at the end of the receipts that followed it, exit 0:
-  ```
-  ℹ tests 44
-  ℹ pass 44
-  ℹ fail 0
-  ℹ cancelled 0
-  ℹ skipped 0
-  ℹ todo 0
-  ℹ duration_ms 79705.566166
-  ```
+```
+ℹ tests 6868
+ℹ suites 0
+ℹ pass 6866
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 527098.26675
+```
 
-The commit adding this entry changes only `docs/journal/`; its own commit hook runs `npm test`
-again, and the commit exists only because that run exited 0.
+`npm run test:host -- test/coordinator-launchers.test.mjs`, load 3.35 to 3.25, exit 0:
 
-Its first attempt was refused. The hook's `npm test` started once the slot saw a one-minute load
-of 24 or less, but the load rose to 65.49 during the run. Two tests failed, neither of them in a
-file this card touches:
-- `test/loop.test.mjs`, "the target guard reports a held second-world board read before its
-  shared bound": `{"kind":"inner target timeout",…}`, 1 !== 0.
-- `test/redo-settle.test.mjs`, "in one run over a redo in review, …": "the condition () => done()
-  || built.settles() did not hold within 5000 ms".
+```
+ℹ tests 45
+ℹ suites 0
+ℹ pass 45
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 89583.556833
+```
 
-Counts were `tests 6727`, `pass 6723`, `fail 2`, `todo 2`.
+The hooks of the two commits before it also passed: `d87865d5`, `tests 6727`, `pass 6725`, `fail 0`,
+`todo 2`; and the merge `f259bcb9`, `tests 6868`, `pass 6866`, `fail 0`, `todo 2`.
 
-The second attempt, with the same code, was refused too, at a one-minute load of 135.96 at start
-and 131.43 at the end. Again two tests failed, both in `test/loop.test.mjs`:
-- "a no-clock continuing maker runs once per governing comment while failure set-aside precedes a
-  new identity", in its subtests "new comment" and "failed continuation".
-- "J16: the default clock fires a report while a claim holds run open": "the condition … outcome
-  === 'job') did not hold within 5000 ms".
+## Refused commits
 
-Counts were `tests 6727`, `pass 6721`, `fail 2`, `todo 2`.
+The hook refused eight commits while the host was loaded, all before #1729's time limits were
+merged here. No failing test is in a file this card touches.
 
-Every failure in both attempts is a loop-settling deadline under load, the family #1317 holds,
-so no new card was filed. The commit was attempted again with the same code and these paragraphs
-added.
+The first round's journal commit was refused twice, then landed as `4cc4479b`.
 
-## Not done here
+1. Load 65.49 to 53.70. `tests 6727`, `pass 6723`, `fail 2`, `todo 2`.
+   - "the target guard reports a held second-world board read before its shared bound":
+     `{"kind":"inner target timeout","status":1,"errorCode":null,"signal":null,"phase":"P","guardBeforeInnerBound":"before","incompleteEvidence":"none"}`,
+     `1 !== 0`.
+   - "in one run over a redo in review, a redo in coding and a claimed ready card, every L2 transition
+     event matches a move …": `Error: the condition () => done() || built.settles() did not hold
+     within 5000 ms`.
+2. Load 135.96 to 131.43. `tests 6727`, `pass 6721`, `fail 2`, `todo 2`.
+   - "a no-clock continuing maker runs once per governing comment while failure set-aside precedes a
+     new identity": `'test timed out after 10000ms'`. Its subtest "new comment": `'test did not finish
+     before its parent and was cancelled'`. Its subtest "failed continuation": `'test could not be
+     started because its parent finished'`.
+   - "J16: the default clock fires a report while a claim holds run open": `Error: the condition () =>
+     built.l3Events().some(({ event, outcome }) => event === 'trigger.outcome' && outcome === 'job')
+     did not hold within 5000 ms`.
 
-The Mac mini's slot was not used: an ssh command to set up a worktree there was refused by a
-permission classifier, so every run above is on the laptop.
+The second round's code commit was refused six times. **The outputs of these six are lost**: they were
+kept under a temporary directory that a host restart cleared. The counts, loads and names below were
+read from them before that. Their assertion output is missing, and they are credited with nothing.
+
+| Attempt | Load | Pass / fail / cancelled | Failing tests |
+|---|---|---|---|
+| 1 | 37.63 to 36.06 | 6717 / 8 / 0 | three continuing-workspace tests, the late board read, the target guard, the redo and ready move records, the L2 transition match |
+| 2 | 37.86 to 36.43 | 6722 / 1 / 2 | J16; the unrecorded no-clock start and its subtest "reviewer" |
+| 3 | 73.09 to 68.36 | 6724 / 1 / 0 | "every pull writes one event …" |
+| 4 | 35.51 to 33.31 | 6721 / 2 / 2 | "every pull writes one event …", J16, the no-clock continuing maker |
+| 5 | 53.05 to 49.92 | 6717 / 3 / 5 | those three, the direct merge stop, "each card `loop`'s single pull claims …" |
+| 6 | 26.57 to 25.33 | 6721 / 2 / 2 | J16, the no-clock continuing maker, the target guard |
+
+The seventh attempt, with the unreadable-log test and its fix added, landed as `d87865d5` at a load of
+6.11 to 5.15.
