@@ -14,6 +14,7 @@ import { parse } from 'acorn';
 
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { TEMPORAL_SDK } from './layer-boundaries.mjs';
+import { TEMPORAL_ACTIVITIES } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { PULL, assertRefused, run, world } from './verdict-world.mjs';
 
@@ -230,6 +231,7 @@ function imports(file, tree, target) {
       // An installed Temporal SDK package names no module under src/, and neither do the runtime's
       // certificate authorities; only the Temporal adapter imports them.
       if (file === TEMPORAL_SDK.adapter && (TEMPORAL_SDK.packages.includes(specifier) || specifier === 'node:tls')) return false;
+      if (file === TEMPORAL_ACTIVITIES.file && TEMPORAL_ACTIVITIES.packages.includes(specifier)) return false;
       if ((found === undefined || found.protocol === 'node:') && isBuiltin(specifier)) return !INERT_BUILTINS.includes(specifier.replace(/^node:/, ''));
       return true;
     });

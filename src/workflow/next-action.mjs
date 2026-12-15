@@ -18,8 +18,61 @@ const carries = (card, label) => card.labels.some((held) => sameLabel(held, labe
 
 /** A loop-raised escalate answer with the destination L2's one function answers, reading no comment. */
 const routed = (answer) => answer.action === 'escalate'
-  ? { ...answer, destination: escalationDestination({ category: answer.category, raiser: answer.raiser }) }
+  ? coded(answer.code, { ...answer, destination: escalationDestination({ category: answer.category, raiser: answer.raiser }) })
   : answer;
+
+/**
+ * Why L2 answered as it did, as a closed set: each reason code an answer carries, with what it says
+ * where the answer gives no text of its own. A code holds nothing of the card, so it may leave the
+ * host, where the answer's `reason` may not (`ARCHITECTURE.md`, boundary rule 2).
+ */
+export const REASONS = Object.freeze({
+  'status-issue': 'the item is Rigger\'s own status issue',
+  escalated: 'the card carries the escalation label',
+  'hand-label': 'the card carries a hand label',
+  'answer-unread': 'the owner\'s answer to the card\'s escalation could not be read',
+  'no-kind': 'no kind selects the card',
+  'several-kinds': 'more than one kind selects the card',
+  'role-conflict': 'the card\'s labels select two tiers or two providers for one role',
+  'acceptance-form': 'the form check refuses the card\'s acceptance',
+  'line-held': 'the forge holds the card\'s line of work',
+  'line-merged': 'a pull request from the card\'s line of work is merged',
+  'several-pull-requests': 'more than one pull request from the card\'s line of work is open',
+  'no-pull-request': 'no pull request stands from the card\'s line of work',
+  'work-owed': 'the card is owed its maker\'s work',
+  'maker-ended': 'the attempt\'s maker ran',
+  'attempt-again': 'the attempt failed for the host, and one more is made',
+  'attempts-alike': 'both attempts failed the same way',
+  'attempts-spent': 'the attempt failed, and no other is made',
+  'attempt-refused': 'the attempt was refused for the card',
+  'judges-owed': 'agent judges owe a marker at the head and acceptance',
+  'judges-settled': 'no agent judge owes a marker',
+  'judge-ended': 'the judge\'s dispatch was settled',
+  'judge-failed-twice': 'one judge failed twice at the head and acceptance',
+  'judge-refused': 'a judge\'s directory was refused for the card',
+  'panel-ended': 'every judge dispatched has ended',
+  'prompt-too-long': 'a judge\'s prompt exceeds its provider\'s limit',
+  'diff-refused': 'the forge would not serve the pull request\'s diff',
+  critical: 'a judge ruled a fault that must not merge',
+  'coverage-insufficient': 'a judge ruled the acceptance\'s coverage insufficient',
+  'coverage-returned': 'the acceptance was already returned to its author',
+  'needs-revision': 'a judge ruled that the work needs revision',
+  'rounds-spent': 'the kind\'s rounds are spent',
+  'agents-sound': 'every agent judge is sound, and the owner is owed a ruling',
+  'agents-unsound': 'an agent judge\'s sound marker no longer stands',
+  'owner-owed': 'the owner has written no usable marker at the head and acceptance',
+  conflicting: 'the forge reads the pull request as conflicting',
+  'mergeability-unknown': 'the forge cannot yet say whether the pull request conflicts',
+  'rules-unavailable': 'the forge offers no effective rules for the base branch',
+  'gate-admits': 'the gate admits the merge',
+  'gate-refuses': 'the gate refuses the merge',
+});
+
+/**
+ * `answer` carrying `code`, one of `REASONS`. The code is not enumerable: an answer compared,
+ * written as JSON or kept as an action's identity is the same answer whatever its code.
+ */
+export const coded = (code, answer) => Object.defineProperty({ ...answer }, 'code', { value: code });
 
 /** The escalation status of an already-read board item, without reading its workflow facts. */
 export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) ? { escalated: true } : undefined;
@@ -109,19 +162,19 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
   if (judgeSettled !== undefined) return routed(settledJudge(given, judgeSettled, sink));
   // The facts L2's settle answered are of a card it moved to review.
   const card = forge === undefined ? given : { ...given, forge: { stage: 'review', ...forge } };
-  if (carries(card, FIXED_LABELS.status)) return { action: 'ignore' };
+  if (carries(card, FIXED_LABELS.status)) return coded('status-issue', { action: 'ignore' });
   const escalation = escalationStatus(card);
-  if (escalation !== undefined && !(card.forge?.merged?.length > 0)) return { action: 'ignore', ...escalation };
+  if (escalation !== undefined && !(card.forge?.merged?.length > 0)) return coded('escalated', { action: 'ignore', ...escalation });
   // In Ready, a hand label refuses the card once Rigger's fixed labels and the kinds' selection
   // leave it, before L2 settles which one kind selects it (`R-SCHED-44`; `ARCHITECTURE.md`, "Kinds of work").
   if (given.hand?.length > 0 && escalation === undefined && forge === undefined && (card.forge?.stage ?? 'ready') === 'ready') {
-    return carries(card, epicLabel) || selecting(card, kinds).length === 0 ? { action: 'ignore' } : handRefused(given);
+    return carries(card, epicLabel) || selecting(card, kinds).length === 0 ? coded('no-kind', { action: 'ignore' }) : handRefused(given);
   }
   // Elsewhere, and for an escalated card, it refuses what L2 would answer but for it, as `handRefusal` says.
   if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
   // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`).
-  if (card.answered?.failed !== undefined) return { action: 'refuse', card: card.number, reason: card.answered.failed };
+  if (card.answered?.failed !== undefined) return coded('answer-unread', { action: 'refuse', card: card.number, reason: card.answered.failed });
   const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
     && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
   /** Carries the ordinary answer through an eligible closed-card removal, preserving its origin. */
@@ -129,28 +182,28 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
     // An answered card's dispatch names the answers it carries, so a new answer makes a new action
     // (`R-WORK-60`), and the head its maker continues from where L2's facts call read one (`R-WORK-66`).
     const ordinary = given.action === 'dispatch' && card.answered?.escalations !== undefined
-      ? { ...given, answered: card.answered.escalations.map(({ ordinal }) => ordinal), ...(card.answered.head === undefined ? {} : { head: card.answered.head }), ...(card.answered.from === undefined ? {} : { from: card.answered.from }) } : given;
+      ? coded(given.code, { ...given, answered: card.answered.escalations.map(({ ordinal }) => ordinal), ...(card.answered.head === undefined ? {} : { head: card.answered.head }), ...(card.answered.from === undefined ? {} : { from: card.answered.from }) }) : given;
     const facts = card.forge;
     const following = forgeRefusal && escalation === undefined
-      ? routed({ action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: ordinary.reason, line: facts.line })
+      ? routed(coded(ordinary.code, { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: ordinary.reason, line: facts.line }))
       : ordinary;
     if (!betweenAttempts || ordinary.action === 'ignore' || escalation !== undefined
         || !['review', 'owner'].includes(facts?.stage) || facts.closed.length === 0
         || facts.open.length > 0 || facts.merged.length > 0) return following;
     if (makerAction(following)) {
       const closed = facts.closed.map(({ number, head }) => ({ number, head })).sort((one, other) => one.number - other.number || one.head.localeCompare(other.head));
-      return { action: 'remove', closed, following };
+      return coded(following.code, { action: 'remove', closed, following });
     }
-    return { action: 'remove', following };
+    return coded(following.code, { action: 'remove', following });
   };
   const { kind, answer } = kindOf(card, kinds, epicLabel);
-  if (answer !== undefined) return removing(escalation === undefined ? answer : { ...answer, ...escalation });
+  if (answer !== undefined) return removing(escalation === undefined ? answer : coded(answer.code, { ...answer, ...escalation }));
   if (continuing !== undefined) {
     const tier = roles === undefined ? undefined : tierOf(card, kinds[kind].maker, roles[kinds[kind].maker]);
     return within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker, continuing });
   }
   const held = card.forge === undefined ? undefined : fromTheForge(card);
-  if (held?.action === 'ignore' || held?.action === 'move') return escalation === undefined ? held : { ...held, ...escalation };
+  if (held?.action === 'ignore' || held?.action === 'move') return escalation === undefined ? held : coded(held.code, { ...held, ...escalation });
   if (held?.action === 'judge') return routed(reviewAnswer(card, kinds, epicLabel, { roles, provisioning, sink, outcomes: judged, directories }));
   const form = checkAcceptanceForm(card);
   const makerRole = kinds[kind].maker;
@@ -164,8 +217,8 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
     ? [held?.reason ?? (form.admitted ? undefined : form.reason)]
     : [...conflicts, held?.reason, form.admitted ? undefined : form.reason];
   const named = reasons.filter((reason) => reason !== undefined);
-  if (named.length > 0) return removing({ action: 'refuse', card: card.number, reason: named.join('; and '), ...escalation }, conflicts.length === 0 && held?.action === 'refuse');
-  if (provisioning === undefined && maker === undefined) return removing({ action: 'dispatch', kind });
+  if (named.length > 0) return removing(coded(conflicts.length > 0 ? 'role-conflict' : held?.code ?? 'acceptance-form', { action: 'refuse', card: card.number, reason: named.join('; and '), ...escalation }), conflicts.length === 0 && held?.action === 'refuse');
+  if (provisioning === undefined && maker === undefined) return removing(coded('work-owed', { action: 'dispatch', kind }));
   return removing(within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker }));
 }
 
@@ -185,7 +238,7 @@ function handRefusal(card, answer, settled) {
 /** L2's refusal of `card` for `card.hand`, the hand labels it carries, naming each (`R-SCHED-46`). */
 function handRefused(card) {
   const names = card.hand.map((label) => `\`${label}\``).join(', ');
-  return { action: 'refuse', card: card.number, reason: card.hand.length === 1 ? `it carries the hand label ${names}, which marks work a person does` : `it carries the hand labels ${names}, which mark work a person does` };
+  return coded('hand-label', { action: 'refuse', card: card.number, reason: card.hand.length === 1 ? `it carries the hand label ${names}, which marks work a person does` : `it carries the hand labels ${names}, which mark work a person does` });
 }
 
 /**
@@ -195,8 +248,8 @@ function handRefused(card) {
  */
 export function kindOf(card, kinds, epicLabel) {
   const names = carries(card, epicLabel) ? [] : selecting(card, kinds);
-  if (names.length === 0) return { answer: { action: 'ignore' } };
-  if (names.length > 1) return { answer: { action: 'refuse', card: card.number, reason: `selected by more than one kind: ${names.join(', ')}` } };
+  if (names.length === 0) return { answer: coded('no-kind', { action: 'ignore' }) };
+  if (names.length > 1) return { answer: coded('several-kinds', { action: 'refuse', card: card.number, reason: `selected by more than one kind: ${names.join(', ')}` }) };
   return { kind: names[0] };
 }
 
@@ -220,20 +273,20 @@ const numbered = (pulls) => pulls.map((pull) => `#${pull.number}`).join(', ');
  */
 function fromTheForge(card) {
   const { stage, line, branch, open, merged } = card.forge;
-  const refuse = (reason) => ({ action: 'refuse', card: card.number, reason });
+  const refuse = (code, reason) => coded(code, { action: 'refuse', card: card.number, reason });
   // An answered card no maker has exited for since the answer is started again, or refused naming
   // each open pull request where it has more than one (`R-WORK-57`).
   if (card.answered?.binds && merged.length === 0 && open.length !== 1) {
-    return open.length === 0 ? undefined : refuse(`the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
+    return open.length === 0 ? undefined : refuse('several-pull-requests', `the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
   }
-  if (merged.length > 0 && ['review', 'owner'].includes(stage)) return { action: 'move', to: 'done' };
-  if (merged.length > 0) return refuse(`the forge holds pull request ${numbered(merged)}, merged from its line of work ${line}`);
+  if (merged.length > 0 && ['review', 'owner'].includes(stage)) return coded('line-merged', { action: 'move', to: 'done' });
+  if (merged.length > 0) return refuse('line-merged', `the forge holds pull request ${numbered(merged)}, merged from its line of work ${line}`);
   if (['review', 'owner'].includes(stage) || (stage === 'coding' && open.length === 1)) {
-    if (open.length === 1) return { action: 'judge' };
-    if (open.length > 1) return refuse(`the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
+    if (open.length === 1) return coded('judges-owed', { action: 'judge' });
+    if (open.length > 1) return refuse('several-pull-requests', `the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
   }
-  if (stage === 'owner') return refuse(branch ? `the forge holds its line of work ${line} with no pull request from it` : `the forge holds no pull request from its line of work ${line}, open or merged`);
-  if (branch || open.length > 0) return refuse(LINE_HELD(line));
+  if (stage === 'owner') return refuse('no-pull-request', branch ? `the forge holds its line of work ${line} with no pull request from it` : `the forge holds no pull request from its line of work ${line}, open or merged`);
+  if (branch || open.length > 0) return refuse('line-held', LINE_HELD(line));
   return undefined;
 }
 
@@ -256,7 +309,7 @@ function within(card, kind, declared, { roles, tier, topic, provisioning, outcom
     if (maker?.status === 'rejected' && [NOT_STARTED, SCRATCH_REFUSED].includes(maker.reason?.code)) {
       return failedAttempt(card, attempt, firstFailure, { maker: declared.maker, status: maker.status, code: maker.reason.code, reason: maker.reason.message, ...dispatchOf(maker) }, sink);
     }
-    return { action: 'settled' };
+    return coded('maker-ended', { action: 'settled' });
   }
   const steps = selectedSteps(card, declared, provisioning);
   if (outcomes.length > steps.length) {
@@ -275,8 +328,8 @@ function within(card, kind, declared, { roles, tier, topic, provisioning, outcom
       }
     }
   }
-  if (outcomes.length === steps.length) return { action: 'dispatch', kind, maker: makerAnswer(card, declared.maker, roles?.[declared.maker] ?? {}, tier, topicFor(topic, card.number), continuing) };
-  return { action: 'dispatch', kind, step: stepAnswer(steps[outcomes.length], provisioning) };
+  if (outcomes.length === steps.length) return coded('work-owed', { action: 'dispatch', kind, maker: makerAnswer(card, declared.maker, roles?.[declared.maker] ?? {}, tier, topicFor(topic, card.number), continuing) });
+  return coded('work-owed', { action: 'dispatch', kind, step: stepAnswer(steps[outcomes.length], provisioning) });
 }
 
 /** The dispatch id L3 tagged `outcome` with, as a failure carries it, so a hold's notice names it; none where it carries none. */
@@ -333,9 +386,9 @@ export function failedAttempt(card, attempt, firstFailure, what, sink) {
   } catch (refusal) {
     throw recordingHalt(`card #${card.number}'s attempt ${attempt} failed, and the event sink refused to record it, so L2 answers no action: ${refusal.message}`, refusal);
   }
-  if (refusals.length > 0) return routed({ action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: refusals.map((each) => each.reason).join('\n'), card: card.number, failure, from: 'coding' });
-  return again ? { action: 'again', card: card.number, attempt: attempt + 1, failure }
-    : hold ? { action: 'hold', card: card.number, firstFailure, failure } : { action: 'stop', card: card.number, failure };
+  if (refusals.length > 0) return routed(coded('attempt-refused', { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: refusals.map((each) => each.reason).join('\n'), card: card.number, failure, from: 'coding' }));
+  return again ? coded('attempt-again', { action: 'again', card: card.number, attempt: attempt + 1, failure })
+    : hold ? coded('attempts-alike', { action: 'hold', card: card.number, firstFailure, failure }) : coded('attempts-spent', { action: 'stop', card: card.number, failure });
 }
 
 /**

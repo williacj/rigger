@@ -17,6 +17,9 @@ import { parse } from 'acorn';
  */
 export const TEMPORAL_SDK = Object.freeze({ adapter: 'src/substrate/temporal.mjs', packages: Object.freeze(['@temporalio/client', '@temporalio/worker']) });
 
+/** L3's activity boundary, the one module that names the SDK package an activity runs under. */
+export const TEMPORAL_ACTIVITIES = Object.freeze({ file: 'src/scheduling/activities.mjs', packages: Object.freeze(['@temporalio/activity']) });
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
@@ -1315,6 +1318,7 @@ export function boundaryReport(tree) {
     if (builtinModules.includes(specifier.replace(/^node:/, ''))) return null;
     // Boundary rule 2: L0's Temporal adapter alone names the Temporal SDK, which is no module under src/.
     if (file === TEMPORAL_SDK.adapter && TEMPORAL_SDK.packages.includes(specifier)) return null;
+    if (file === TEMPORAL_ACTIVITIES.file && TEMPORAL_ACTIVITIES.packages.includes(specifier)) return null;
     throw new Error(`\`${specifier}\` is neither a module under src/ nor a Node built-in`);
   };
 

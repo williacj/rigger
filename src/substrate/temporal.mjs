@@ -1,12 +1,15 @@
 // ABOUTME: L0's Temporal adapter, the one module that reaches the Temporal Service: what the
-// `temporal` key's API key and TLS files hold at a start, and the client's and the worker's connection.
+// `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection,
+// a worker with the identity it polls under, and whether the Service still awaits an activity.
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { rootCertificates } from 'node:tls';
 
 import { Connection } from '@temporalio/client';
 import { NativeConnection } from '@temporalio/worker';
+import { bundleWorkflowCode, Worker } from '@temporalio/worker';
 
 /** The files a `temporal.tls` object may name, each by the key naming it and what it holds. */
 const FILES = [['caFile', 'ca'], ['certFile', 'cert'], ['keyFile', 'key']];
@@ -81,4 +84,47 @@ export async function namespaceDescription(connection, namespace) {
   const { name, id } = answer?.namespaceInfo ?? {};
   if (typeof name !== 'string' || typeof id !== 'string') throw new Error(`the Temporal Service described the Namespace ${namespace} with no name or id`);
   return { name, id };
+}
+
+/** Rigger's package version, as its manifest states it. */
+const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../package.json'), 'utf8'));
+
+/** The bundle of the workflow code at `workflowsPath`, an absolute path, as a worker loads it. */
+export const workflowBundle = (workflowsPath) => bundleWorkflowCode({ workflowsPath });
+
+/** The identity of a worker that loads `bundle`: `rigger-<version>-<code hash>`, the hash the bundle's own. */
+export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`;
+
+/**
+ * A worker polling `taskQueue` in `namespace` through `connection`, the worker's, that runs the
+ * workflows `bundle` holds and `activities`, under the bundle's identity.
+ */
+export const temporalWorker = (connection, { namespace, taskQueue, bundle, activities }) => Worker.create({
+  connection, namespace, taskQueue, activities, workflowBundle: bundle, identity: workerIdentity(bundle),
+});
+
+/** How long a read of an activity's standing waits for the Service, in milliseconds. A judgment: a reachable Service answers in far less. */
+const DESCRIBE_TIMEOUT = 5_000;
+
+/** The gRPC statuses of a call the Service never answered (DEADLINE_EXCEEDED, UNAVAILABLE), and of a run it holds no more (NOT_FOUND). */
+const UNANSWERED = [4, 14];
+const NOT_FOUND = 5;
+
+/** The Service's status of a run that has not closed, WORKFLOW_EXECUTION_STATUS_RUNNING. */
+const RUNNING = 1;
+
+/**
+ * Whether the Service still awaits activity `activityId` of run `runId` of `workflowId`, read
+ * through `connection`, the client's: false once the run has closed, however it closed, or the
+ * Service has ended the activity, and undefined where the Service did not answer.
+ */
+export async function activityAwaited(connection, { namespace, workflowId, runId, activityId }) {
+  try {
+    const described = await connection.withDeadline(Date.now() + DESCRIBE_TIMEOUT, () => connection.workflowService.describeWorkflowExecution({ namespace, execution: { workflowId, runId } }));
+    return described.workflowExecutionInfo?.status === RUNNING && (described.pendingActivities ?? []).some((pending) => pending.activityId === activityId);
+  } catch (failure) {
+    if (UNANSWERED.includes(failure.code)) return undefined;
+    if (failure.code === NOT_FOUND) return false;
+    throw failure;
+  }
 }

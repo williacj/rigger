@@ -1,0 +1,248 @@
+// ABOUTME: L3's Temporal activities: `decide`, which reads a card and answers L2's next action, and
+// the Writes activities; each class's limits; and the wrapper at every activity's boundary, which
+// keeps what an activity threw on the host.
+
+import { randomUUID } from 'node:crypto';
+import { inspect } from 'node:util';
+
+import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, log } from '@temporalio/activity';
+
+import { CATEGORIES } from '../config/validate.mjs';
+import { EVENT_REFUSED, whenElapsed } from '../substrate/process.mjs';
+import { REASONS } from '../workflow/next-action.mjs';
+import { REVIEW_WITHHELD } from '../workflow/transitions.mjs';
+
+/**
+ * What every class shares: one attempt (`D40` rule 2), and a cancelled run that closes only once its
+ * activity has settled, so no write is in flight when the claim's run closes. Neither class
+ * heartbeats, so a dead worker's activity is ended by its start-to-close timeout alone.
+ */
+const SETTLES = { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: Object.freeze({ maximumAttempts: 1 }) };
+
+/**
+ * Each class's limits, as a workflow schedules its activities, in milliseconds. `decide` reads the
+ * forge, a minute at most a call (`FORGE_TIMEOUT`), and about ten calls one after another. The
+ * longest Writes activity is the maker's settle, whose last re-read starts up to a minute and one
+ * slow read after its first; with every forge call at its own bound, one whose head stays stale
+ * ends 725 seconds in, which a quarter of an hour holds. A longer limit would hold a dead worker's claim longer.
+ * An activity that outlasts its limit makes no further write (`guarded`), and the claim is redone.
+ */
+const DECIDE = Object.freeze({ ...SETTLES, startToCloseTimeout: 600_000 });
+const WRITES = Object.freeze({ ...SETTLES, startToCloseTimeout: 900_000 });
+
+/** The limits each activity is scheduled under, by its type name: the closed set of those names. */
+export const LIMITS = Object.freeze({
+  decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES,
+});
+
+/** The closed set of types a failure leaves an activity with: the sink refused an event, the Service no longer awaited the activity, or anything else. */
+export const FAILURE_TYPES = Object.freeze({ unrecorded: 'event-refused', ended: 'activity-ended', failed: 'activity-failed' });
+
+/** The code of a write refused because the Service no longer awaits its activity. */
+const ENDED = 'ACTIVITY_ENDED';
+
+/** The closed sets of the actions `decide` answers, and of what a write's result says came of it. */
+const ACTIONS = ['dispatch', 'judge', 'continue', 'remove', 'move', 'return', 'merge', 'escalate', 'refuse', 'ignore'];
+const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left'];
+
+/** How long before its start-to-close timeout an activity's last write must end, room for the Service's own start of that timeout. */
+const MARGIN = 1_000;
+
+/** The type `original` leaves its activity with, from it or any cause of it, however its thrower made it. */
+function typeOf(original) {
+  let failure = original;
+  for (let depth = 0; depth < 20 && failure instanceof Error; depth += 1, failure = failure.cause) {
+    if (failure.code === ENDED) return FAILURE_TYPES.ended;
+    if (failure.code === EVENT_REFUSED || failure.halt === true) return FAILURE_TYPES.unrecorded;
+  }
+  return FAILURE_TYPES.failed;
+}
+
+/** What `read` answers, or `otherwise` where it throws: reading a thrown value runs code its thrower supplied. */
+const reading = (read, otherwise) => {
+  try {
+    return read();
+  } catch {
+    return otherwise;
+  }
+};
+
+/**
+ * What leaves activity `name` where it threw `original`: the activity's cancellation, or a failure
+ * Temporal does not retry. Neither holds anything of `original`, which goes to the worker's log on
+ * the host under the log id the failure names, nor a stack trace, which would name paths on the host.
+ */
+function leaving(name, original) {
+  let failure;
+  if (cancellationSignal().aborted && reading(() => original instanceof CancelledFailure, false)) {
+    failure = new CancelledFailure(`activity ${name} was cancelled`);
+  } else {
+    const id = `log-${randomUUID()}`;
+    const type = reading(() => typeOf(original), FAILURE_TYPES.failed);
+    reading(() => log.error(`activity ${name} failed`, { logId: id, original: reading(() => inspect(original), `a thrown ${typeof original}`) }));
+    failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}`, type, nonRetryable: true });
+  }
+  failure.stack = undefined;
+  return failure;
+}
+
+/** The wrapper at every activity's boundary: `act`, as activity `name`, whose every throw leaves as `leaving` says. */
+export const bounded = (name, act) => async (input) => {
+  try {
+    return await act(input);
+  } catch (original) {
+    throw leaving(name, original);
+  }
+};
+
+/** The fields of `fields` that hold a value, each checked to be a value the Service may store (`ARCHITECTURE.md`, boundary rule 2). */
+function storable(fields, columns) {
+  const admits = {
+    action: (value) => ACTIONS.includes(value), following: (value) => ACTIONS.includes(value),
+    code: (value) => Object.hasOwn(REASONS, value), to: (value) => Object.hasOwn(columns, value),
+    category: (value) => CATEGORIES.includes(value),
+    pull: (value) => Number.isSafeInteger(value) && value > 0, issue: (value) => Number.isSafeInteger(value) && value > 0,
+    head: (value) => /^[0-9a-f]{40}$/.test(value),
+    outcome: (value) => OUTCOMES.includes(value),
+  };
+  const held = Object.entries(fields).filter(([, value]) => value !== undefined);
+  for (const [field, value] of held) {
+    if (!admits[field](value)) throw new Error(`an activity's result holds ${JSON.stringify(value)} as ${field}, which the Service may not store`);
+  }
+  return Object.fromEntries(held);
+}
+
+/**
+ * The activities `LIMITS` names, for the engine's process. A workflow hands each a card's number, or
+ * ids and enums beside it, and is answered with the like. L2's whole answer stays here, for the
+ * write that carries it out in the same run; a write that finds none fails, and the claim is redone.
+ *
+ * - `board`, L0's board reads, `columns`, the config's columns by key, and `facts`, L2's facts call;
+ * - `changes(send)`, L2's column changes sending every forge call through the `send` it is handed,
+ *   and `send`, the forge runners' spawn;
+ * - `awaited({ workflowId, runId, activityId })`, whether the Service still awaits that activity, as
+ *   L0's `activityAwaited` answers it;
+ * - `maker(card)`, what the card's maker left: L1's `outcome`, its `dispatch` id, the `tip` L1 read
+ *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
+ * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
+ *   with: `hold({ card, answer, notice })` and `follow({ issue, notice })`, answering what L2 did;
+ * - `sink`, and `now` and `pause`, the clock.
+ */
+export function activities({ board, columns, facts, changes, send, awaited, maker, notices, sink, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }) }) {
+  if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
+  /** L2's newest answer for each card, with the board item it was made from and the run that asked. */
+  const answers = new Map();
+  const keep = (card, item, answer) => answers.set(card, { run: activityInfo().workflowExecution.runId, item, answer: answer.action === 'remove' ? answer.following : answer });
+  const kept = (card) => {
+    const held = answers.get(card);
+    if (held?.run !== activityInfo().workflowExecution.runId) throw new Error(`card #${card} has no answer of L2's from this run, so there is nothing to carry out`);
+    return held;
+  };
+  const itemOf = async (card) => {
+    const item = (await board.readItems()).find((each) => each.number === card);
+    if (item === undefined) throw new Error(`card #${card} is not on the board`);
+    return item;
+  };
+  const keyOf = (column) => Object.keys(columns).find((key) => columns[key] === column);
+
+  /**
+   * L2's column changes for the activity running now, whose every forge write first asks whether the
+   * Service still awaits the activity. Once it does not, or the activity's time is up, no write
+   * starts, whatever ended the run, and one already started is ended with that time. Where the Service does not answer, the activity carries on
+   * within its time ("The Service unreachable").
+   */
+  const guarded = () => {
+    const { workflowExecution, activityId, startToCloseTimeoutMs } = activityInfo();
+    const last = now() + startToCloseTimeoutMs - MARGIN;
+    return changes(async (command, args, via) => {
+      if (via.side === 'read') return send(command, args, via);
+      const standing = await awaited({ ...workflowExecution, activityId });
+      const left = last - now();
+      if (standing === false || left <= 0) throw Object.assign(new Error('the Temporal Service no longer awaits this activity, so its write was not made'), { code: ENDED });
+      return send(command, args, { ...via, timeout: Math.min(via.timeout, left) });
+    });
+  };
+
+  const noticed = (answer) => {
+    if (answer?.failed !== undefined || answer?.unrecorded?.length > 0) throw Object.assign(new Error('L2\'s notice was not made whole'), { answer });
+    return { outcome: answer?.closed ? 'closed' : answer?.issue === undefined ? 'gone' : 'placed', issue: answer?.issue };
+  };
+
+  const acts = {
+    /** Reads `card` and its facts, answers L2's next action for it, and records why in full. */
+    decide: async ({ card }) => {
+      const item = await itemOf(card);
+      const answer = (await facts([item]))(item);
+      const next = answer.action === 'remove' ? answer.following : answer;
+      const result = storable({ action: answer.action, code: answer.code ?? null, following: answer === next ? undefined : next.action, pull: next.pull, head: next.head, to: next.to, category: next.category }, columns);
+      const reason = next.reason ?? next.comment ?? (next.markers?.length > 0 ? JSON.stringify(next.markers) : REASONS[answer.code]);
+      sink.emitter({ layer: 'L3', card }).emit('decide.answered', { ...result, reason });
+      keep(card, item, answer);
+      return result;
+    },
+
+    /** Makes the column change the card's answer asks: its claim's, or, for a `move`, the one it names. */
+    changeColumn: async ({ card }) => {
+      const { item, answer } = kept(card);
+      const column = answer.action === 'move' ? await guarded().moved(item, answer) : await guarded().claimed(item, answer);
+      return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
+    },
+
+    /** Follows the notice on status issue `issue`. */
+    statusNotice: async ({ issue }) => noticed(await notices.follow({ issue, notice: guarded().notice })),
+
+    /** Makes the notice of the hold the card was answered. */
+    holdNotice: async ({ card }) => noticed(await notices.hold({ card, answer: kept(card).answer, notice: guarded().notice })),
+
+    /** Writes the card's escalation: its route to the role it goes to, or the owner's. */
+    escalate: async ({ card }) => {
+      const { item, answer } = kept(card);
+      const l2 = guarded();
+      const routed = (answer.destination ?? 'owner') === 'owner' ? answer : await l2.routed(item, answer);
+      keep(card, item, routed);
+      if (routed.action === 'dispatch') return { outcome: 'routed' };
+      return { outcome: 'moved', to: keyOf(await l2.escalated(item, routed)) };
+    },
+
+    /**
+     * Has L2 settle the card's maker. After a maker that continued the card's work and exited 0, a
+     * stale head is read again every 5 seconds until a read that starts a minute after the first.
+     */
+    settleMaker: async ({ card }) => {
+      const { item, answer } = kept(card);
+      const { outcome, dispatch, tip, tipFailure, workspace, noClock } = maker(card);
+      const l2 = guarded();
+      const continuing = answer.action === 'continue' || answer.from !== undefined;
+      const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
+      const started = now();
+      let settled;
+      try {
+        for (let reads = 1; ; reads += 1) {
+          const elapsedMs = now() - started;
+          settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace } : {
+            startHead: answer.action === 'continue' ? answer.head : undefined, rulings: answer.markers ?? [],
+            expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, last: elapsedMs >= 60_000, reads, elapsedMs }) });
+          if (!settled?.waiting) break;
+          await pause(5_000);
+        }
+      } catch (failure) {
+        if (failure?.code === REVIEW_WITHHELD) return { outcome: 'withheld' };
+        throw failure;
+      }
+      if (settled?.action === 'escalate') keep(card, item, settled);
+      if (settled?.action !== undefined) return { outcome: settled.action, category: settled.category };
+      if (settled?.open === undefined) return { outcome: 'left' };
+      return { outcome: 'review', pull: settled.open[0].number, head: settled.open[0].head };
+    },
+
+    /** Has L2 settle the merge of pull request `pull`, which ended `outcome`, `unknown` where the forge could not say whether it conflicts. */
+    settleMerge: async ({ card, pull, outcome, unknown = false }) => {
+      const l2 = guarded();
+      const item = await itemOf(card);
+      if (item.column === columns.done) return { outcome: 'kept' };
+      const column = await l2.mergeEnded(item, { pull }, { outcome, unknownMergeability: unknown });
+      return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
+    },
+  };
+  return Object.fromEntries(Object.keys(LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns))]));
+}
