@@ -69,7 +69,7 @@ test('L2 refuses a Ready card carrying a hand label before it settles a kind, th
   const calls = await callCounts(t);
   const matrix = {};
   const expected = {};
-  for (const { row, labels, body, settings, arrange } of READY_ROWS.filter(({ row }) => !GOVERNED_ELSEWHERE.has(row))) {
+  for (const { row, labels, body, settings, arrange, line } of [ONE_HAND_LABEL, ...READY_ROWS.filter(({ row }) => !GOVERNED_ELSEWHERE.has(row))]) {
     const world = handWorld(t, { labels, body, settings: { ...(settings ?? handConfig()), clock: QUIET_CLOCK } });
     // The set-aside row's run pulls again once the card carries its labels: count from there.
     world.onHandLabelled = calls;
@@ -80,7 +80,7 @@ test('L2 refuses a Ready card carrying a hand label before it settles a kind, th
     const planned = cell(await calls());
     await world.start();
     const claimed = cell(await calls());
-    if (setAside === undefined) await onePull(world);
+    if (setAside === undefined) await onePull(world, line);
     const ran = setAside ?? cell(await calls());
     matrix[row] = { plan: planned, once: claimed, run: ran };
     // Each verb's facts call read the card and L2 refused it, but for the set-aside row's run, which never offers the card.
@@ -366,12 +366,16 @@ const readsLine = (args) => args.some((arg) => unspaced(arg).includes('pullReque
 /** `rigger plan`'s whole line for card 10 carrying both hand labels, as `R-SCHED-46` words it: the card, each hand label, and why. */
 const HAND_REFUSAL = `  refuse  #10  it carries the hand labels \`${HAND}\`, \`${NEEDS}\`, which mark work a person does`;
 
+/** The order matrix's ordinary card carrying one hand label, beside the rows of `READY_ROWS`, whose cards carry both, and `rigger plan`'s whole line for it. */
+const ONE_HAND_LABEL = { row: 'is reached by no other row, and carries one hand label', labels: ['type:change', HAND], line: `  refuse  #10  it carries the hand label \`${HAND}\`, which marks work a person does` };
+
 /**
  * Runs `rigger run` over `world` until its first pull has read the board and the run waits on its
  * clock again, then stops it, and answers where `world`'s records stood when it started. It asserts
- * that this run, and not an earlier verb, completed that pull and reached L2's facts call for card 10.
+ * that this run, and not an earlier verb, completed that pull, reached L2's facts call for card 10
+ * and reported it refused as `line` says.
  */
-async function onePull(world) {
+async function onePull(world, line = HAND_REFUSAL) {
   const from = recordsOf(world);
   const wrote = world.written.length;
   const reads = completedReads(world);
@@ -382,7 +386,7 @@ async function onePull(world) {
   await world.stop();
   assert.equal(world.failure(), undefined, 'the run failed nothing');
   const said = world.written.slice(wrote).join('\n').split('\n');
-  assert.ok(said.includes(HAND_REFUSAL), `this run decided the card, and reported it refused for its hand labels: ${said.join(' | ')}`);
+  assert.ok(said.includes(line), `this run decided the card, and reported it refused for its hand labels: ${said.join(' | ')}`);
   assert.ok(reads.count() >= 1, `this run completed a board read before it stopped: ${reads.count()}`);
   assert.ok(world.state().sent.slice(from.sent).some(readsLine), 'and its pull read the forge facts of the card\'s line of work');
   return from;
