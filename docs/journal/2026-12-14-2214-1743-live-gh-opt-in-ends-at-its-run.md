@@ -50,12 +50,19 @@ test/gh-contract-host.test.mjs` at `e491448a`, with a `gh` login that can read t
 ```
 
 **What a test finds.** A throwaway probe outside the checkout, run as `RIGGER_LIVE_GH=1 sh
-test/suite.sh <scratch>/probe-1743.test.mjs` on the tree of `e491448a`, exit 0:
+test/suite.sh <scratch>/probe-1743.test.mjs` on the tree of `e491448a`, exit 0. The whole file:
+
+```js
+// ABOUTME: Throwaway probe: whether a test finds the live gh opt-in in its environment.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+test('the opt-in is unset in a test', () => { assert.equal(process.env.RIGGER_LIVE_GH, undefined); assert.ok(process.env.RIGGER_LIVE_GH_DIR); });
+```
+
+Its output:
 
 ```
-test('the opt-in is unset in a test', () => { assert.equal(process.env.RIGGER_LIVE_GH, undefined); assert.ok(process.env.RIGGER_LIVE_GH_DIR); });
-
-✔ the opt-in is unset in a test (0.286125ms)
+✔ the opt-in is unset in a test (0.245333ms)
 ℹ tests 1
 ℹ pass 1
 ℹ fail 0
