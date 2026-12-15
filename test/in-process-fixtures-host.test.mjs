@@ -138,7 +138,7 @@ function installedPackage(t) {
     mkdirSync(stage);
     const manifest = JSON.parse(readFileSync(join(SOURCE_ROOT, 'package.json'), 'utf8'));
     assert.deepEqual(manifest.files, ['src/', 'templates/', ...SHIPPED_SCRIPTS]);
-    assert.deepEqual(manifest.dependencies ?? {}, {}, 'the canonical offline install needs no runtime network dependency');
+    assert.deepEqual(manifest.dependencies ?? {}, { '@temporalio/client': '1.27.0', '@temporalio/worker': '1.27.0' }, 'the runtime dependencies are exactly the two Temporal SDK packages, each at its pinned version');
     const before = packageCode(SOURCE_ROOT);
     const record = join(SOURCE_ROOT, 'src', 'package-commit.json');
     const sourceRecord = existsSync(record) ? readFileSync(record) : null;

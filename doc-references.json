@@ -56,11 +56,13 @@
     "docs/spikes/engine-deaths.md": "strict",
     "docs/spikes/macos-whole-tree-as-a-user.md": "strict",
     "docs/spikes/wait-for-close-engine-abort.md": "strict",
-    "docs/spikes/one-off-runner-layouts.md": "strict"
+    "docs/spikes/one-off-runner-layouts.md": "strict",
+    "docs/spikes/app-owner-and-installation-read.md": "strict"
   },
   "exempt": {
     "paths": {
-      "rigger.pin.json": "D38 names the config pin, which this repository adds only at the last step of D38 rule 6"
+      "rigger.pin.json": "D38 names the config pin, which this repository adds only at the last step of D38 rule 6",
+      "temporal.tls": "R-CONFIG-17 to R-CONFIG-20 name the config key temporal.tls, which is no file"
     }
   },
   "preflight": {

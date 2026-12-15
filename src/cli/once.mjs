@@ -15,6 +15,7 @@ import { readEvents, streamPath } from '../observation/sink.mjs';
 import { failedPushLine } from '../observation/push.mjs';
 import { readSide, repositoryReads } from '../substrate/forge/read.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
+import { readCredentials } from '../substrate/temporal.mjs';
 import { factsCall } from '../workflow/facts.mjs';
 import { failed, nextAction } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD, columnChanges } from '../workflow/transitions.mjs';
@@ -213,6 +214,12 @@ async function claiming(verb, limit, opened, {
   const invalid = validate(config);
   if (invalid.length > 0) return { text: `rigger ${verb}: \`${CONFIG}\`: ${invalid.join('; ')}`, code: 1 };
   opened.admitted(config);
+  // A start reads the `temporal` key's API key and TLS files before anything is claimed, and
+  // refuses naming each it cannot read (`R-CONFIG-20`, `R-CONFIG-23`, `R-CONFIG-24`).
+  if (config.temporal !== undefined) {
+    const { refusals: unread } = readCredentials(config.temporal, { root: named });
+    if (unread.length > 0) return { text: `rigger ${verb}: ${unread.join('; ')}`, code: 1 };
+  }
 
   const root = worktreeRoot(config, named);
   // The guard reads the resolved root before anything is claimed, as it read the target: a
@@ -233,7 +240,16 @@ async function claiming(verb, limit, opened, {
   } catch (failure) {
     return { text: `rigger ${verb}: ${failure.message}`, code: 1 };
   }
-  const judgeDirectory = judgeDirectoryHandle({ root, topic: worktreeTopic(config), repository: named, sink });
+  // What L1 kept in judges' directories, from the ends the event record holds, so a judge's next
+  // make refuses a tree the judge replaced. A record that cannot be read names nothing kept.
+  const kept = () => {
+    try {
+      return readRecord().filter((event) => event.layer === 'L1' && event.event === 'dispatch.end').flatMap((event) => event.judgeLeft ?? []);
+    } catch {
+      return [];
+    }
+  };
+  const judgeDirectory = judgeDirectoryHandle({ root, topic: worktreeTopic(config), repository: named, sink, kept });
   const escalationDirectory = escalationDirectoryHandle({ root, topic: worktreeTopic(config), repository: named, sink });
   const workspaceTip = workspace.tip;
   const removeDirectories = (card) => removeCardDirectories({ root, topic: worktreeTopic(config), card, repository: named, sink });
@@ -332,7 +348,8 @@ async function claiming(verb, limit, opened, {
   /**
    * What card `reached`'s judges did, as the verb says it: `judgeLines`, a line for each judge L3
    * carried, in the order L3 carried them, then each other judge L2 stopped naming, then, where the
-   * card's kind names the owner beside them, that the owner judges last; and `judgesPassed`, whether
+   * card's kind names the owner beside them, that the owner judges last, then a line for each path
+   * L1 left in a judge's directory once that judge's dispatch ended; and `judgesPassed`, whether
    * every judge dispatched exited 0 in its time and none failed to hand back or was withheld. L3
    * carries the judges it dispatched where every one handed back, and every judge L2 named, in the
    * order L2 named them, where one failed to: one that failed is said as L3's failure names it, and
@@ -352,10 +369,14 @@ async function claiming(verb, limit, opened, {
     });
     const withheld = [...panel.withheld].filter(([role]) => !judges.some((judge) => judge.role === role));
     const owner = config.kinds[panel.kind].judges.includes(OWNER) && panel.named.size > 0;
+    // What L1 left in each judge's directory once its dispatch ended, as its outcome carries it (`R-WORK-67`).
+    const left = judges.flatMap(({ outcome }) => (outcome?.value ?? outcome?.reason)?.judgeLeft ?? [])
+      .map((each) => `rigger ${verb}: card #${each.card}'s judge \`${each.role}\` left ${outsideText(each.path)} in its directory: ${outsideText(each.reason)}`);
     const judgeLines = [
       ...carried.map(({ text }) => text),
       ...withheld.map(([role, why]) => line(role, why)),
       ...(owner ? [`rigger ${verb}: card #${card}'s judge \`${OWNER}\` judges last, once every agent judge is satisfied, and Rigger never dispatches it`] : []),
+      ...left,
     ];
     return { judgeLines, judgesPassed: carried.every(({ passed }) => passed) && withheld.length === 0 };
   };

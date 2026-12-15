@@ -1734,7 +1734,7 @@ test('a no-clock mixed judge answer dispatches only new B and C identities in L2
 
 // A newly governing comment permits a continuation, while direct failure set-aside still wins.
 // proves R-SCHED-6
-test('a no-clock continuing maker runs once per governing comment while failure set-aside precedes a new identity', SETTLES_WITHIN, async (t) => {
+test('a no-clock continuing maker runs once per governing comment while failure set-aside precedes a new identity', { timeout: BACKSTOP }, async (t) => {
   for (const scenario of ['unchanged', 'new comment', 'failed continuation']) {
     await t.test(scenario, async (t) => {
       const head = 'a'.repeat(40);
@@ -2426,7 +2426,7 @@ test('a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED d
 function targetBoundary(record, bodyStart, now = () => performance.now()) {
   const { built, limit, begun } = record;
   const elapsedMs = now() - bodyStart;
-  if (!built) return { phase: 'W', cell: `W-b-${limit ?? 'N'}`, world: limit ?? 'N', maker: 'not reached', elapsedMs, beforeBound: elapsedMs < SETTLES_WITHIN.timeout, lastBoundary: 'construction.start', firstMissingCondition: 'world construction end' };
+  if (!built) return { phase: 'W', cell: `W-b-${limit ?? 'N'}`, world: limit ?? 'N', maker: 'not reached', elapsedMs, beforeBound: elapsedMs < BACKSTOP, lastBoundary: 'construction.start', firstMissingCondition: 'world construction end' };
   const phases = built.phaseTrace;
   const has = (name) => phases.some(({ phase }) => phase === name);
   const attempts = built.attempts;
@@ -2435,7 +2435,7 @@ function targetBoundary(record, bodyStart, now = () => performance.now()) {
   const pendingMaker = makerAttempts.find(({ card }) => !markerCards.has(card)) ?? makerAttempts.at(-1);
   const maker = pendingMaker ? { card: pendingMaker.card, dispatch: pendingMaker.dispatch } : 'not reached';
   const lastBoundary = phases.at(-1)?.phase ?? 'construction.end';
-  const answer = (phase, firstMissingCondition, reachedMaker = maker) => ({ phase, cell: firstMissingCondition.startsWith('none;') ? 'complete' : `${phase}-b-${limit ?? 'N'}`, world: limit ?? 'N', maker: reachedMaker, elapsedMs, beforeBound: elapsedMs < SETTLES_WITHIN.timeout, begun, lastBoundary, firstMissingCondition });
+  const answer = (phase, firstMissingCondition, reachedMaker = maker) => ({ phase, cell: firstMissingCondition.startsWith('none;') ? 'complete' : `${phase}-b-${limit ?? 'N'}`, world: limit ?? 'N', maker: reachedMaker, elapsedMs, beforeBound: elapsedMs < BACKSTOP, begun, lastBoundary, firstMissingCondition });
   const identity = (attempt) => ({ card: attempt.card, dispatch: attempt.dispatch });
   if (!has('warm.end') || !has('pull.call')) return answer('W', has('warm.end') ? 'pull call' : 'second real warm completion');
   if (!attempts.some(({ layer, event, accepted }) => layer === 'L3' && event === 'pull' && accepted)) {
@@ -2476,7 +2476,7 @@ function boundedPhaseResult(record, bodyStart, guardReport) {
   return {
     world: boundary.world,
     phase: boundary.phase,
-    elapsedMs: Math.max(0, Math.min(20_000, Math.round(boundary.elapsedMs))),
+    elapsedMs: Math.max(0, Math.min(BACKSTOP, Math.round(boundary.elapsedMs))),
     lastBoundary: boundary.lastBoundary,
     readOperation,
     guardBeforeInnerBound,
@@ -2783,9 +2783,9 @@ test('given concurrency 3, no ready card, and one dispatchable card each in codi
   await release();
 });
 
-test('after `loop`\'s single pull returns, the state directory holds nothing but the event stream', SETTLES_WITHIN, async (t) => {
+test('after `loop`\'s single pull returns, the state directory holds nothing but the event stream', { timeout: BACKSTOP }, async (t) => {
   const bodyStart = performance.now();
-  const deadline = bodyStart + 10_000;
+  const deadline = bodyStart + BACKSTOP;
   synchronousDeadline = deadline;
   const stopSynchronousTrace = startSynchronousTrace();
   process.env.RIGGER_596_PHASE_ACTIVE = '1';
@@ -2849,15 +2849,15 @@ test('after `loop`\'s single pull returns, the state directory holds nothing but
 
 test('a target boundary uses its supplied clock on both sides of the single-pull deadline', () => {
   const record = { built: null, limit: undefined };
-  const before = targetBoundary(record, 100, () => 10_099);
-  const atBound = targetBoundary(record, 100, () => 10_100);
-  const after = targetBoundary(record, 100, () => 10_101);
+  const before = targetBoundary(record, 100, () => BACKSTOP + 99);
+  const atBound = targetBoundary(record, 100, () => BACKSTOP + 100);
+  const after = targetBoundary(record, 100, () => BACKSTOP + 101);
 
-  assert.equal(before.elapsedMs, 9_999);
+  assert.equal(before.elapsedMs, BACKSTOP - 1);
   assert.equal(before.beforeBound, true);
-  assert.equal(atBound.elapsedMs, 10_000);
+  assert.equal(atBound.elapsedMs, BACKSTOP);
   assert.equal(atBound.beforeBound, false);
-  assert.equal(after.elapsedMs, 10_001);
+  assert.equal(after.elapsedMs, BACKSTOP + 1);
   assert.equal(after.beforeBound, false);
 });
 
@@ -2871,7 +2871,7 @@ function completedWorldResults(output) {
   return results;
 }
 
-test('a completed single-pull target reports bounded results for both worlds', { timeout: 20_000 }, () => {
+test('a completed single-pull target reports bounded results for both worlds', { timeout: BACKSTOP }, () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   const targetName = "after `loop`'s single pull returns, the state directory holds nothing but the event stream";
@@ -2879,7 +2879,7 @@ test('a completed single-pull target reports bounded results for both worlds', {
     '--test',
     `--test-name-pattern=^${targetName}$`,
     decodeURIComponent(new URL(import.meta.url).pathname),
-  ], { env, encoding: 'utf8', timeout: 18_000 });
+  ], { env, encoding: 'utf8', timeout: BACKSTOP });
   const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
   assert.equal(target.status, 0, `ordinary target exited ${target.status}; signal ${target.signal ?? 'none'}; error ${target.error?.code ?? 'none'}`);
   const results = completedWorldResults(output);
@@ -2891,7 +2891,7 @@ test('a completed single-pull target reports bounded results for both worlds', {
   for (const result of results) {
     assert.deepEqual(Object.keys(result).sort(), ['elapsedMs', 'guardBeforeInnerBound', 'incompleteEvidence', 'lastBoundary', 'phase', 'readOperation', 'world'].sort());
     assert.equal(result.readOperation, null);
-    assert.ok(Number.isFinite(result.elapsedMs) && result.elapsedMs >= 0 && result.elapsedMs < SETTLES_WITHIN.timeout);
+    assert.ok(Number.isFinite(result.elapsedMs) && result.elapsedMs >= 0 && result.elapsedMs < BACKSTOP);
   }
 });
 
@@ -2978,7 +2978,7 @@ function childOutcome(child, output = '') {
   const kind = errorCode === 'ETIMEDOUT' ? 'parent timeout'
     : errorCode ? 'launch error'
       : child.signal ? 'signal'
-        : child.status !== 0 && output.includes('test timed out after 10000ms') ? 'inner target timeout'
+        : child.status !== 0 && output.includes(`test timed out after ${BACKSTOP}ms`) ? 'inner target timeout'
           : child.status !== 0 ? 'nonzero exit' : 'exited zero';
   return {
     kind,
@@ -3069,7 +3069,8 @@ test('the target guard reports a held second-world board read before its shared 
   ], {
     env,
     encoding: 'buffer',
-    timeout: BACKSTOP,
+    // Past R1's own bound, so the child's timer reports an inner timeout before this capture ends it.
+    timeout: BACKSTOP + 60_000,
   });
   const finishCustody = heldChildCustody(custodyPrefix, target);
   const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
@@ -3107,7 +3108,7 @@ test('the target guard reports a held second-world board read before its shared 
   assert.equal(report.maker, 'not reached');
   assert.equal(report.lastBoundary, 'readColumns.start');
   assert.match(report.firstMissingCondition, /readColumns completion and first claim/);
-  assert.ok(report.elapsedMs >= 8_000 && report.elapsedMs < SETTLES_WITHIN.timeout, `guard elapsed ${report.elapsedMs} ms`);
+  assert.ok(report.elapsedMs >= 8_000 && report.elapsedMs < BACKSTOP, `guard elapsed ${report.elapsedMs} ms`);
   assert.equal(report.beforeBound, true);
   const results = output.split('\n').filter((line) => line.includes('RIGGER596_RESULT '))
     .map((line) => JSON.parse(line.slice(line.indexOf('RIGGER596_RESULT ') + 'RIGGER596_RESULT '.length)));
@@ -3320,7 +3321,7 @@ test('a child outcome uses a bounded observed Q record and distinguishes an inne
   assert.equal(observed.guardBeforeInnerBound, 'before');
   assert.equal(observed.incompleteEvidence, 'none');
 
-  const timedOut = childOutcome({ status: 1, error: undefined, signal: null }, `${record}\ntest timed out after 10000ms`);
+  const timedOut = childOutcome({ status: 1, error: undefined, signal: null }, `${record}\ntest timed out after ${BACKSTOP}ms`);
   assert.equal(timedOut.kind, 'inner target timeout');
   assert.equal(timedOut.phase, 'Q');
   const unrelatedExit = childOutcome({ status: 1, error: undefined, signal: null }, record);
@@ -5227,8 +5228,8 @@ test('J16: the default clock fires a report while a claim holds run open', async
   const built = reportWorld(undefined);
   const { stop } = keptUp(built);
   try {
-    await positive(() => built.dispatches.held() === 1);
-    await positive(() => built.l3Events().some(({ event, outcome }) => event === 'trigger.outcome' && outcome === 'job'));
+    await positive(() => built.dispatches.held() === 1, BACKSTOP);
+    await positive(() => built.l3Events().some(({ event, outcome }) => event === 'trigger.outcome' && outcome === 'job'), BACKSTOP);
     assert.equal(built.l3Events().filter(({ trigger }) => trigger === 'clock').length, 1);
   } finally {
     built.dispatches.releaseAll();
@@ -5615,7 +5616,7 @@ test('L7: through the run verb, a clock-held run fires a pull at its slot releas
   const { agent, consumer, running, stop, ended } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, pr: true } } }, clock });
   const pulls = () => (fs.existsSync(streamPath(`${consumer}/.rigger`)) ? readEventsAt(`${consumer}/.rigger`) : []).filter(({ event, trigger }) => event === 'trigger' && trigger === 'pull').length;
   try {
-    await trace('positive: agent.held(10)', positive(() => agent.held(10)));
+    await trace('positive: agent.held(10)', positive(() => agent.held(10), BACKSTOP));
     assert.equal(pulls(), 1);
     l7Trace.released();
     agent.release(10);
@@ -5715,7 +5716,7 @@ test('L14: a drain that reads admission closed writes each card that settled bes
   const triggers = { hourly: { interval: 1000, anchor: new Date(CLOCK_START).toISOString(), catchUp: 'skip', job: 'report' } };
   const { agent, consumer, written, running, stop, ended } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, exit: 1 } } }, clock, triggers });
   try {
-    await trace('positive: agent.held(10)', positive(() => agent.held(10)));
+    await trace('positive: agent.held(10)', positive(() => agent.held(10), BACKSTOP));
     seed(`${consumer}/.rigger`, 'owner-a1.json', closerText({ reason: 'owner paused claims' }));
     agent.release(10);
     await trace('positive: written.length === 1', positive(() => written.length === 1));

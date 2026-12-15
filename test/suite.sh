@@ -46,6 +46,7 @@ test/hold-close-verbs.test.mjs
 test/in-process-fixtures-host.test.mjs
 test/init.test.mjs
 test/judge-head-live.test.mjs
+test/judge-leftovers.test.mjs
 test/kill-recorded.test.mjs
 test/launchd-host.test.mjs
 test/listing-stand-in.test.mjs
@@ -77,6 +78,8 @@ test/suite-reaper.test.mjs
 test/suite-record.test.mjs
 test/suite-test-bound.test.mjs
 test/suite-tiers.test.mjs
+test/temporal-connection-host.test.mjs
+test/temporal-dev-server-host.test.mjs
 test/test-list-growth-host.test.mjs
 test/verb-forge-kill.test.mjs
 test/workflow-files.test.mjs
@@ -206,7 +209,8 @@ suite_mode=deterministic
 node_flags=
 if [ "${1-}" = --host ]; then
   suite_mode=host
-  node_flags=--test-concurrency=1
+  # One Temporal dev server serves the whole host run; each file takes Namespaces of its own on it.
+  node_flags='--test-concurrency=1 --test-global-setup=test/temporal-dev-server.mjs'
   shift
 fi
 
@@ -364,6 +368,8 @@ if [ "${RIGGER_LIVE_GH-}" = 1 ]; then
   RIGGER_LIVE_GH_DIR=$(cd "${live_gh%/*}" && pwd -P) || exit 1
   export RIGGER_LIVE_GH_DIR
 fi
+# The opt-in is this run's alone: a suite a test starts does not opt in by inheriting it.
+unset RIGGER_LIVE_GH
 
 # The directory holding the refusing `claude` and `codex`, for the tests that ask the installed
 # `claude` whether it is signed in, which starts no session, and for the gated live runs.
