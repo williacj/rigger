@@ -148,7 +148,8 @@ They found no instance outside `test/hand-label.test.mjs`, and this card fixed e
 
 ## Evidence
 
-Every run below is at `bc84124d`, over merge base `d7cce1d3`, unless it says otherwise. The
+Every run below is at `bc84124d`, over merge base `d7cce1d3`, unless it says otherwise. The runs at
+the final code commit are under "Restricted fix (PV-K66)". The
 mutation receipts, proof:diff and the host tier ran on macOS arm64 27.2.1, Node v26.13.0, through
 that host's suite slot.
 
@@ -206,7 +207,8 @@ that host's suite slot.
   - The order matrix went `fail -> pass`. At the base, its diff added all seven steps to the cells
     of all 12 rows.
   - H1, H5 (both), H6, H7 and H10 went `fail -> pass`, failing at the base on
-    `<row>: plan: no read of the card's issue timeline`. The parent table went `fail -> pass` too.
+    `<row>: plan: no read of the card's issue timeline`. The tool gives their parent table no verdict
+    at the base, because only its subtests failed there.
   - The Owner case passed on both sides. So at `d7cce1d3`, `rigger plan` prints the same line,
     `  pull    #10  merge pull request #101 at <fixture head>  (redo)`, apart from the fixture's
     head hash.
@@ -214,16 +216,15 @@ that host's suite slot.
   `cancelled 0`, `skipped 105`, `todo 0`.
 - **`npm test` at `bc84124d`.** The commit hook ran it on the tree it committed as `bc84124d`, on
   the host named above, and it exited 0: `tests 6813`, `pass 6811`, `fail 0`, `cancelled 0`,
-  `skipped 0`, `todo 2`. From `bc84124d` to the head, `git diff` changes only this file, under
-  `docs/journal/`.
+  `skipped 0`, `todo 2`.
 
 ## Failed hook runs
 
-Six laptop hook runs, on macOS arm64, failed `npm test`, and the hook refused the commit. Each
-failure was in a timing-bound test in a file of the family #1317 converts (F4). Each tree then
-passed a later hook run.
+Seven hook runs, on macOS arm64, failed `npm test`, and the hook refused the commit. Runs 1 to 6
+were on one host and run 7 on the host "Evidence" names. Each failure was in a timing-bound test in
+a file of the family #1317 converts (F4). Each tree of runs 1 to 6 then passed a later hook run.
 
-- `uptime` was read just after four of these runs, and those readings were not tied to a run. The
+- `uptime` was read just after four of runs 1 to 6, and those readings were not tied to a run. The
   5- and 15-minute load averages were 21 and 28, 45 and 62, 24 and 33, and 33 and 39.
 - Every run also printed the two expected `⚠` teardown TODOs from `test/loop-world.mjs:108`,
   which every passing run prints as well.
@@ -300,9 +301,124 @@ passed a later hook run.
          at TestContext.<anonymous> (test/loop.test.mjs:3130:10)
    ```
    The third try passed and committed `50b73a91`.
+7. **The restricted fix's journal commit, first try**, on `54b48148` with this file's edit alone.
+   `tests 6813`, `pass 6806`, `fail 2`, `cancelled 3`.
+   ```
+   test at test/loop.test.mjs:1739:13
+   ✖ failed continuation (4842.713375ms)
+     'test did not finish before its parent and was cancelled'
+
+   test at test/loop.test.mjs:1737:1
+   ✖ a no-clock continuing maker runs once per governing comment while failure set-aside precedes a new identity (10004.120583ms)
+     'test timed out after 10000ms'
+
+   test at test/loop.test.mjs:1775:1
+   ✖ a successful maker whose open pull later closes with its line deleted gets cleanup and a fresh maker under one later claim (10389.458583ms)
+     'test timed out after 10000ms'
+
+   test at test/loop.test.mjs:3059:1
+   ✖ the target guard reports a held second-world board read before its shared bound (11790.48775ms)
+     AssertionError [ERR_ASSERTION]: {"kind":"inner target timeout","status":1,"errorCode":null,"signal":null,"phase":"P","guardBeforeInnerBound":"before","incompleteEvidence":"none"}
+
+     1 !== 0
+
+         at TestContext.<anonymous> (test/loop.test.mjs:3130:10)
+
+   test at test/loop.test.mjs:5226:1
+   ✖ J16: the default clock fires a report while a claim holds run open (6067.19025ms)
+     Error: the condition () => built.l3Events().some(({ event, outcome }) => event === 'trigger.outcome' && outcome === 'job') did not hold within 5000 ms
+         at waitFor (test/loop-world.mjs:149:40)
+         at async TestContext.<anonymous> (test/loop.test.mjs:5231:5)
+   ```
+   The cause is a judgment, not proved: host load slowed these tests past their limits. Its premises
+   are that every failure is a time limit reached, and that `npm test` passed at `54b48148` on the
+   same host earlier the same day. `uptime` read after the run gave load averages of 3.40, 10.37 and
+   9.19 over 1, 5 and 15 minutes.
 
 The round-2 entry listed these runs by location alone and left out `:2518`. The output above comes
 from the hook logs kept for each run. None of them is lost.
+
+## Restricted fix (PV-K66)
+
+Round 3 judged `652623ef`. Both judges found that every card in the order matrix carried two hand
+labels, so a step run early only for a card with one escaped it. Both also found that the L1
+receipt above uses `kindOf`'s result, where the acceptance asks for a discarded one. PV-K66, on
+#1542, allows one fix limited to these points.
+
+- **The matrix gains a row.** It is the ordinary card carrying `type:change` and `hand-work` alone,
+  through `rigger plan`, `rigger once` and `rigger run`. The 12 rows whose cards carry both hand
+  labels are unchanged, so the matrix has 13 rows. The run cell of the new row requires the run's
+  own report of this whole line:
+
+  ```
+    refuse  #10  it carries the hand label `hand-work`, which marks work a person does
+  ```
+- **The searches for the fault class**, a Ready order proof that observes selection only for cards
+  with several hand labels, ran at `54b48148`:
+  - `rg -n 'before it settles a kind|no selection step ran|no role or provisioning step was read'
+    test -g '*.mjs'` hit only `hand-label.test.mjs:65` and `:90`, the matrix.
+  - `rg -n 'before .*settles a kind|withHand\b|before .*hand refusal' test --glob '*.mjs'` hit only
+    `hand-label.test.mjs`: `:65`, the matrix; `:160`, `withHand` itself; `:166`, the fixture's
+    default labels; `:209` to `:232`, rows of `READY_ROWS`; and `:259`, the set-aside arrangement.
+
+  The matrix was the only instance.
+- **Both judges' single-label mutants, before and after.** Each is an `npm run mutation:receipt`
+  with `--source src/workflow/next-action.mjs` over the whole of `test/hand-label.test.mjs`. Each
+  inserts its code before the unchanged `return` at `next-action.mjs:118`.
+
+  | Mutant | Inserted |
+  |---|---|
+  | Architect's | `if (given.hand.length === 1 && roles !== undefined) { const result = tierOf(card, 'engineer', roles.engineer); console.error('single Ready hand before refusal', card.number, card.hand, result); }`, over four lines |
+  | Reviewer's | `if (given.hand.length === 1) console.error('SINGLE-L4', card.hand, tierOf(card, 'engineer', roles.engineer));` |
+
+  - **At `652623ef` both have status `survived`.** The unmutated, mutated and restored runs each
+    exited 0 with 48 of 48 passing. The mutated runs printed the early lookup for a single label,
+    such as `SINGLE-L4 [ 'Hand-Work' ] { tier: 'standard' }`.
+  - **At `54b48148` both have status `killed`.** The unmutated and restored runs passed 48 of 48.
+    The mutated run exited 1, with 47 passing and 1 failing.
+  - The failure is the matrix's `no selection step ran for a hand-labelled Ready card, in any row,
+    on any verb's path`. Its diff added `'tierOf'` to the new row's `plan`, `once` and `run` cells,
+    and to no other row.
+  - In all four receipts the anchor was expected once and found once, and the file was restored to
+    its preimage hash.
+- **The L1 receipt with its result discarded.** It ran at `54b48148`. The presence check and the
+  `return` are the original ones, and the mutant inserts one line before them:
+
+  ```
+  npm run mutation:receipt -- --source src/workflow/next-action.mjs --count 1
+    --anchor "    return carries(card, epicLabel) || selecting(card, kinds).length === 0 ? { action: 'ignore' } : handRefused(given);"
+    --replacement "    kindOf(card, kinds, epicLabel);
+      return carries(card, epicLabel) || selecting(card, kinds).length === 0 ? { action: 'ignore' } : handRefused(given);"
+    --test test/hand-label.test.mjs --test-name-pattern 'before it settles a kind' --timeout 900
+  ```
+
+  The receipt's own diff of the mutated file:
+
+  ```
+     if (given.hand?.length > 0 && escalation === undefined && forge === undefined && (card.forge?.stage ?? 'ready') === 'ready') {
+  +    kindOf(card, kinds, epicLabel);
+       return carries(card, epicLabel) || selecting(card, kinds).length === 0 ? { action: 'ignore' } : handRefused(given);
+  ```
+
+  - Its status is `killed`. The anchor was expected once and found once, and the file was restored
+    to its preimage hash.
+  - The unmutated and restored runs exited 0, 1 of 1 passing. The mutated run exited 1, 1 of 1
+    failing, on the same matrix assertion.
+  - Its diff added `'kindOf'` in 38 cells: 13 rows by three verbs, less H10's run.
+- **proof:diff over `test/hand-label.test.mjs` at `54b48148`**, over merge base `d7cce1d3`. It
+  exited 0. The head passed 48 of 48. The base, running the head's tests, exited 1 with 40 passing
+  and 8 failing. The order matrix and H1, H5 (both), H6, H7 and H10 went `fail -> pass`. The Owner
+  case passed on both sides.
+- **`npm test` at `54b48148`**, on a clean checkout of that commit, exited 0: `tests 6813`,
+  `pass 6811`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 2`. From `54b48148` to the head,
+  `git diff` changes only this file, under `docs/journal/`.
+- **`npm run test:host` at `54b48148`** exited 0: `tests 3101`, `pass 2996`, `fail 0`,
+  `cancelled 0`, `skipped 105`, `todo 0`.
+- **The host** for every run in this section was macOS arm64 27.2.1, Node v26.13.0, through its
+  suite slot.
+- **The revised order item.** The card's fourth revision extends that item to every in-scope row of
+  "Ready rows", and asks for H1 with one hand label and with two. The matrix covers each row on each
+  of its verbs, H10's run once the card carries its labels, and H1 both ways.
 
 ## Acceptance
 
@@ -313,12 +429,12 @@ from the hook logs kept for each run. None of them is lost.
 | 3. `R-SCHED-45`, from the event record | `unworked`: no `dispatch` or `dispatch.start` event for card 10 after `once`, or after a run that decided the card |
 | 4. `R-SCHED-47`, no move, label or comment request | `unworked`: no forge write after `once`, or in the deciding run's own window |
 | 5. `R-SCHED-47`, no escalation | `unworked`: no event for card 10 whose name holds `escalat` |
-| 6. No selection step before the hand refusal | The order matrix: no step function called, in any in-scope row, on any verb |
-| 7. One killed receipt per step | L1 to L7 above |
+| 6. No selection step before the hand refusal, in each in-scope row and verb, and for H1 with one hand label and with two | The order matrix: no step function called, in any of its 13 rows, on any verb. H10's run is counted once the card carries its labels |
+| 7. One killed receipt per step | L2 to L7 under "Evidence"; L1, with its result discarded, under "Restricted fix (PV-K66)" |
 | 8. The order test runs through `factsCall` | The matrix runs `rigger plan`, `rigger once` and `rigger run`, which call `factsCall` at `src/cli/plan.mjs:93` and `src/cli/once.mjs:307` |
 | 9. Owner line names `#101`, byte-identical at the merge base | The Owner case's exact line; proof:diff |
 | 10. The Owner test fails on another number | The wrong-number receipt |
 | 11. `// proves` names only driven, asserted ids | The order test names `R-SCHED-44`, which its matrix drives and asserts. The Owner case's test names `R-SCHED-51`. The table test's declaration is unchanged, because its line is outside G1 |
 | 12. No existing `test/` line outside G1 changes | `git diff -U0 d7cce1d3 -- test/` changes or removes existing lines only in the order test at `:64`, the table test at `:244` and the Owner case's lines in the test at `:292`. Every other hunk adds lines |
-| 13. `npm test` exits 0 at a named commit; only the journal changes after it | `bc84124d`, above |
+| 13. `npm test` exits 0 at a named commit; only the journal changes after it | `54b48148`, under "Restricted fix (PV-K66)" |
 | 14. One journal entry, named as `AGENTS.md` says | This file |
