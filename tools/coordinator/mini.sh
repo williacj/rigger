@@ -67,12 +67,13 @@ repo=$HOME/GitHub/rigger
 wt=$HOME/GitHub/rigger-worktrees/$card-engineer-mini
 shown="~/GitHub/rigger-worktrees/$card-engineer-mini"
 fail() { printf 'mini.sh: %s\n' "$*" >&2; exit 1; }
-# The mini worktree is the directory at its path that git lists as one of the repository's
-# worktrees, by the real path git records; any other directory there is not it.
+# The mini worktree is a live checkout at its path: git, asked there, answers that the repository is
+# ~/GitHub/rigger. `git worktree list` is no proof, since it still lists a path whose checkout is
+# gone. The two are compared as files (-ef), because git can spell a path with other letter case on
+# a file system that ignores case.
 present() {
-  real=$(cd "$wt" 2>/dev/null && pwd -P) &&
-    git -C "$repo" worktree list --porcelain | grep -qxF "worktree $real" ||
-    fail "no mini worktree for card $card at $shown"
+  common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+    [ "$common" -ef "$repo/.git" ] || fail "no mini worktree for card $card at $shown"
 }
 clean() {
   # Every untracked file counts, whatever status.showUntrackedFiles says.
@@ -96,6 +97,8 @@ worktree)
   [ ! -e "$wt" ] || fail "$shown already exists"
   fetch
   head=$(git -C "$repo" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}') || fail "origin has no main"
+  # On first use this directory is not there yet, and the record goes in it before git makes it.
+  mkdir -p "$HOME/GitHub/rigger-worktrees" || fail "cannot make ~/GitHub/rigger-worktrees"
   owe
   git -C "$repo" worktree add --quiet --detach "$wt" "$head" || fail "cannot add $shown"
   install "npm ci failed in $shown; remove it, then worktree again"
