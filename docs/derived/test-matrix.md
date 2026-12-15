@@ -347,7 +347,7 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-96 | **gap** |
 | R-GATE-97 | **gap** |
 | R-GATE-98 | **gap** |
-| R-GATE-78 | **gap** |
+| R-GATE-100 | **gap** |
 | R-GATE-66 | **gap** |
 | R-GATE-99 | **gap** |
 | R-GATE-68 | **gap** |
@@ -376,6 +376,8 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-60 | **gap** |
 | R-GATE-53 | **gap** |
 | R-GATE-57 | **gap** |
+| R-GATE-101 | **gap** |
+| R-GATE-102 | **gap** |
 | R-ESCALATE-4 | `test/escalation-note.test.mjs` a matching note includes the one open pull request and its head<br>`test/loop.test.mjs` L3 stamps the maker id and routes its issue note to Owner without dispatching a judge<br>`test/loop.test.mjs` a refused maker note escalation keeps the card out of later pulls in the invocation<br>`test/once.test.mjs` once names a maker note escalation, its category and acceptance item ordinal |
 | R-ESCALATE-5 | `test/owner-turn.test.mjs` owner-turn: E1 sound agent judges at the head send the card to the configured owner column<br>`test/owner-turn.test.mjs` owner-turn: E2 the ordinary owner turn records no review escalation for the card<br>`test/owner-turn.test.mjs` owner-turn: E3 report excludes the ordinary owner turn from its run escalation count<br>`test/owner-turn.test.mjs` owner-turn: E4 report includes a critical judge verdict beside the ordinary owner turn |
 | R-ESCALATE-6 | `test/answered-escalation.test.mjs` a card in the owner's column with no answered escalation whose owner rules a fault that must not merge is escalated as critical by the loop, naming the owner's verdict, beside a reviewer's revision or no reviewer marker at the head<br>`test/answered-escalation.test.mjs` an answered card's fault that must not merge from a judge started after the answer's first record escalates it as critical, before or after the continuing maker exits<br>`test/facts-pull.test.mjs` run records one L2 escalation and settles without pulling that Review card again<br>`test/judge-answer.test.mjs` agent critical evidence carries each governing role and its actual reason in Review and Owner<br>`test/judge-answer.test.mjs` critical evidence excludes edited unreadable wrong-provider and stale competing markers<br>`test/judge-answer.test.mjs` given one agent judge's governing marker critical and the others sound, L2 answers an escalation in the category critical<br>`test/judge-answer.test.mjs` given one agent judge critical beside one needing revision, one ruling coverage insufficient, or one with no marker, L2 answers an escalation in the category critical, a row each<br>`test/judge-answer.test.mjs` given a governing critical marker with the bound of rounds reached, L2 escalates as critical, not ambiguous<br>`test/judge-answer.test.mjs` given the owner's marker critical, L2 answers an escalation in the category critical for an Owner card<br>`test/judge-answer.test.mjs` owner critical evidence carries the governing owner reason and the current work<br>`test/transitions.test.mjs` L2 records review.escalate under its layer with the card and category |
