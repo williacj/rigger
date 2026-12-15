@@ -11,6 +11,12 @@ import { fileURLToPath } from 'node:url';
 
 import { parse } from 'acorn';
 
+/**
+ * The Temporal SDK's packages, which L0's Temporal adapter alone names: no module under src/, so
+ * each check that resolves imports admits them there and nowhere else.
+ */
+export const TEMPORAL_SDK = Object.freeze({ adapter: 'src/substrate/temporal.mjs', packages: Object.freeze(['@temporalio/client', '@temporalio/worker']) });
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
@@ -1307,6 +1313,8 @@ export function boundaryReport(tree) {
       return path;
     }
     if (builtinModules.includes(specifier.replace(/^node:/, ''))) return null;
+    // Boundary rule 2: L0's Temporal adapter alone names the Temporal SDK, which is no module under src/.
+    if (file === TEMPORAL_SDK.adapter && TEMPORAL_SDK.packages.includes(specifier)) return null;
     throw new Error(`\`${specifier}\` is neither a module under src/ nor a Node built-in`);
   };
 

@@ -501,7 +501,7 @@ test('the fake gh and adapter command inventories agree except the refused unfla
   if (!hasInstalledGh()) return t.skip('no installed real gh available for the recorder control');
   // Recorded rather than listed: each file runs as it does in the suite, and every request the
   // adapter's read, item-write and schema-write sides hand a runner is kept, with the item-write
-  // runner's own read. A runner sends every request as `gh` (`R-SAFE-2`), so a request is its
+  // runner's own read. A runner sends every request as `gh` (`R-SAFE-11`), so a request is its
   // arguments. What a test hands a runner itself is the test's command, not the adapter's, and
   // is not recorded.
   const issued = new Set(ADAPTER_TESTS.flatMap(commandsIssuedBy).map(commandOf));

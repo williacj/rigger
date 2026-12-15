@@ -78,6 +78,8 @@ test/suite-reaper.test.mjs
 test/suite-record.test.mjs
 test/suite-test-bound.test.mjs
 test/suite-tiers.test.mjs
+test/temporal-connection-host.test.mjs
+test/temporal-dev-server-host.test.mjs
 test/test-list-growth-host.test.mjs
 test/verb-forge-kill.test.mjs
 test/workflow-files.test.mjs
@@ -207,7 +209,8 @@ suite_mode=deterministic
 node_flags=
 if [ "${1-}" = --host ]; then
   suite_mode=host
-  node_flags=--test-concurrency=1
+  # One Temporal dev server serves the whole host run; each file takes Namespaces of its own on it.
+  node_flags='--test-concurrency=1 --test-global-setup=test/temporal-dev-server.mjs'
   shift
 fi
 

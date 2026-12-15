@@ -88,6 +88,7 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-GATE-39 | The confirmation `rigger setup-gate` asks for creates the gate App under the account that owns the repository the config names, a user or an organization. Where the App it creates is owned by any other account, it writes no setting, names both accounts, and exits non-zero. |  | 2026-12-13 | R-GATE-90 |
 | R-GATE-75 | A run of `rigger setup-gate` that creates a ruleset or an Actions event policy, and cannot keep the fact that it created it, names that ruleset or policy. It says it could not keep that fact, and that a later run cannot show `rigger setup-gate` wrote it, and it exits non-zero. |  | 2026-12-13 | R-GATE-92, R-GATE-96, R-GATE-97, R-GATE-98 |
 | R-GATE-67 | — `R-GATE-72` does not apply to the run; |  | 2026-12-14 | R-GATE-99 |
+| R-SAFE-2 | Rigger makes no network call except through those same tools. | | 2026-12-10 | R-SAFE-11 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 
