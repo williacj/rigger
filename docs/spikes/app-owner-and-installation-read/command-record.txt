@@ -1,22 +1,30 @@
-ABOUTME: Published command record for spike #1642: every command the spike ran through its recorder, in order with UTC
-times, the source text of every file it ran, the owner-reported entries, and the commands run outside the recorder.
+ABOUTME: Published command record for spike #1642: each recorded command in order with its UTC time and output, the text
+of every source file the spike ran, the owner-reported entries, and the other commands named by class.
 
 # Spike #1642 command record
 
-This file copies the archive's record, `~/rigger-spike-archive/1642/record.md` on the laptop, followed by its list of
-commands run outside the recorder, `outside.md`. The output of **E1** is private item P1 and is held in the archive only.
-Nothing else is changed.
+This file copies the archive's record, `~/rigger-spike-archive/1642/record.md` on the laptop. Three things differ from what
+was captured:
+
+- **E1's output** is private item P1, held in the archive only.
+- **E2's two tool locations** were replaced by a placeholder after capture, under the owner's ruling. The note after E21
+  gives the time and the ruling. The output as captured is private item P2.
+- **The two commands run outside the recorder that wrote to GitHub** stand in order before E21, with their directories as
+  placeholders. Their times are the forge's, since their own start times were not captured.
 
 Each `E<n>` entry was written by `rec.sh` as the command ran. It gives the command's UTC start time, its exact text, its
 exit status and end time, and its output. Each entry headed "Owner-reported" or "Note" was appended by hand at the UTC
-time its heading gives; an owner-reported entry is the owner's text as the coordinator relayed it.
+time its heading gives. An owner-reported entry is the owner's report as the coordinator relayed it.
 
 The text of every file the spike ran, `rec.sh`, `start.sh`, `ctl.sh`, `stop.sh`, `listener.mjs` and `filtercheck.mjs`,
-is in **E4**, with its SHA-256. E20 shows each file's SHA-256 again, unchanged.
+is in **E4**, with its SHA-256. The last entry shows each file's SHA-256 again.
 
 The listener filters every response inside its own process before logging or printing it: secret fields become
 `<removed>`, and each `owner`, `account` or `suspended_by` object keeps its field names and its `type`, keeps `login` only
 where it is `williacj`, and has every other value replaced by `<removed>`.
+
+The push of the head that carries this copy comes after the copy is written, so it is not here. The forge's activity
+record holds it.
 
 ## The record
 
@@ -49,8 +57,8 @@ BuildVersion:		26B131
 arm64
 v26.13.0
 gh version 2.105.0 (2026-11-17)
-/opt/homebrew/bin/node
-/opt/homebrew/bin/gh
+<private: tool location>
+<private: tool location>
 ```
 
 ### E3, 2026-12-13T22:21:26Z
@@ -980,42 +988,153 @@ pull request files, title and body draft: key headers 0; secret or code fields n
 running spike listeners: 0
 ```
 
-## Commands run outside the recorder
+### Run outside the recorder: the push of 78d5594a, forge time 2026-12-15T03:08:49Z
 
-Home-directory paths are written as `~`. Times are bounded by the neighbouring entries or the UTC time given.
+```sh
+cd <home>/GitHub/rigger-worktrees/rigger-1642 && L=<scratch directory>/push-1642.log; git push origin 78d5594a945e31750a3d78d7359f348b41727c27:refs/heads/rigger-1642 > $L 2>&1; echo "push exit $?" >> $L
+```
 
-1. Before 22:20:06Z: `gh issue view 1642 --repo williacj/rigger --comments`
-2. Before 22:20:06Z: `gh issue view 1642 --repo williacj/rigger --json title,body,labels,state -q '.title, .state, (.labels|map(.name)|join(",")), .body'; gh api repos/williacj/rigger/issues/1642/comments -q '.[] | "\(.id) \(.created_at) \(.user.login)"'`
-3. Before 22:20:06Z: `git fetch -q origin && git show origin/main:docs/host-bootstrap.md | awk '/Spikes on a personal machine/{f=1} f{print}' | head -150`
-4. Before 22:20:06Z: `git show origin/main:docs/spikes/app-manifest-flow-on-loopback.md | head -400; git show origin/main --stat | head -3; git ls-tree -r --name-only origin/main docs/spikes | head -50`
-5. Before 22:20:06Z: `git show origin/main:docs/spikes/app-manifest-flow-on-loopback/command-record.txt | wc -l` and `| head -120`, then `| sed -n 120,520p`
-6. Before 22:20:06Z: `for id in 7386095183 7386095781 7426026147; do echo "=== $id"; gh api repos/williacj/rigger/issues/comments/$id -q .body; done`
-7. Before 22:20:06Z: `ls ~/GitHub/rigger-worktrees/ 2>&1 | grep 1642; git -C ~/GitHub/rigger branch --list 'rigger-1642*'; ls -d ~/rigger-spike-archive/1642 2>&1; git -C ~/GitHub/rigger worktree add ~/GitHub/rigger-worktrees/rigger-1642 -b rigger-1642 origin/main 2>&1 | tail -2`
-8. Before 22:20:06Z: `npm ci 2>&1 | tail -3; git check-ignore -v spikes/1642-spike-engineer/x` (in the worktree)
-9. 22:20:06Z: `mkdir -p <worktree>/spikes/1642-spike-engineer && ( umask 077; mkdir -p "$HOME/rigger-spike-archive/1642/private" ) && chmod 700 "$HOME/rigger-spike-archive" "$HOME/rigger-spike-archive/1642"; stat -f '%Sp' "$HOME/rigger-spike-archive/1642"; date -u +%Y-%m-%dT%H:%M:%SZ`
-10. After 9: the spike files rec.sh, start.sh, ctl.sh, stop.sh and listener.mjs were written with the editor tool; their text is in E4.
-11. After 10: `sed -i '' ...` replacing stop.sh's pid lookup with `grep 'recorded=' "$A/pids.txt" | tail -1`.
-12. After 11: `sed -i '' ...` adding `suspended_by` to listener.mjs's ACCOUNT_FIELDS; filtercheck.mjs written, and `node filtercheck.mjs` run on fake bodies (repeated as a recorded entry).
-13. After E3: `grep -c -i 'enabled' "$HOME/rigger-spike-archive/1642/private/E1.out"` (count only; output a private item, P1)
-14. After E8: `gh api repos/williacj/rigger/issues/comments/7681566866 -q .created_at` (2026-12-13T22:21:50Z)
-15. Before E10: `cat > "$HOME/rigger-spike-archive/1642/intent-session1.md" <<'EOF' ... EOF`, the text E10 shows.
-16. Before E11: `cat > "$HOME/rigger-spike-archive/1642/clicks-session1.md" <<'EOF' ... EOF`, the text of 1642#issuecomment-7681578164.
-17. After E11: `gh api repos/williacj/rigger/issues/comments/7681578164 -q '.created_at, (.body|length)'`; `pgrep -f 1642-spike-engineer/listener.mjs | wc -l`; `ls spikes/1642-spike-engineer`
-18. After E15: count of '-----BEGIN' in the listener log and output (count only)
-19. After the reboot (2026-12-14, after the note recorded 21:04:03Z): `git -C <worktree> status --short --branch; git -C <worktree> log -1 --format=%h; ls -la <spike dir>; ls -la "$A" "$A/private"; grep -c '^### ' "$A/record.md"; grep '^### ' "$A/record.md"; pgrep -f 1642-spike-engineer/listener.mjs | wc -l` (A is the archive)
-20. After 19: `chmod 600 "$A"/*.md`, making intent-session1.md and clicks-session1.md owner-only like the rest of the archive.
-21. After 20: `git merge --ff-only origin/main` in the worktree; reads of docs/journal, doc-references.json and the #1582 journal entry to follow their form.
-22. After 21: `grep -n -i -E '/Users|<login>|192\.168|\.local|Edg/|Mozilla' "$A/record.md" "$A/outside.md" | cut -c1-200`
-23. After E19: `gh api repos/williacj/rigger/issues/1642/comments --paginate -q '.[] | "\(.id) \(.created_at) \(.updated_at) \(.user.login) \(.body|length)"'`
-24. After 23: the report docs/spikes/app-owner-and-installation-read.md written with the editor tool, then `python3 -` replacing its two abbreviated owner and account objects with the full filtered objects from E14 and E16.
-25. After 24: `python3 -` adding the report to doc-references.json, `node -e 'JSON.parse(...)'`, and `cat > docs/journal/2026-12-14-2120-1642-app-owner-installation-read.md <<'EOF' ... EOF`.
-26. After 25: the published command record assembled with `{ header; cat "$A/record.md"; echo; cat "$A/outside.md"; } > docs/spikes/app-owner-and-installation-read/command-record.txt`, and the pull request's title and body drafted to `$A/pr-draft.md`. E20's own entry is added to the published record after E20 ends, by the same assembly.
-27. After E20: `sed -n '/### E4,/,/### E5,/p' "$A/record.md" | grep -E '^[0-9a-f]{64}  '`
-28. After 27: `python3 -` adding to the report's "Secrets search" section the explanation of the literal `-----BEGIN` counts, then `sed -i ''` amending its last sentence.
-29. After 28: the command record reassembled as item 26 says, then in the worktree `git status --short`, `npm test`, `git add docs/spikes/app-owner-and-installation-read.md docs/spikes/app-owner-and-installation-read/command-record.txt docs/journal/2026-12-14-2120-1642-app-owner-installation-read.md doc-references.json`, `git status --short`, and `git commit` with a message saying why; nothing is pushed.
-30. After 29: `git log -1 --format=...; git show --stat --format= HEAD; git status --short; git diff --name-only origin/main...HEAD; git rev-parse --abbrev-ref --symbolic-full-name @{u}`
-31. After 30: the commit's pre-commit suite failed one test, test/absorption-check.test.mjs 'the clause floor separates bullet-free sections from bulleted ones across this repository', on the journal's one-bullet section; `grep -rl ... test` and `node --test --test-name-pattern=... test/absorption-check.test.mjs` read it; `python3 -` rewrote that section as prose; the test rerun passed; the record reassembled as item 26 says; `git add` of the same four paths and `git commit` again, with the same message.
-32. After 31: the second commit's pre-commit suite failed test/path-check.test.mjs 'every backticked path in the checked documents exists or is exempt' on six backticked names in the report; `node --test --test-name-pattern=... test/path-check.test.mjs` listed them; `sed -i ''` removed those backticks; `node --test test/path-check.test.mjs` and `node --test test/absorption-check.test.mjs` passed; `python3 -` rewrote the report's sentence on what changed after E20; the record reassembled as item 26 says; `git add` of the same four paths and `git commit` again, with the same message.
-33. After 32: waits polling the commit log (`grep '^commit exit'` loops), `git log -1`, reading the log's failing-tests block (two expected teardown warnings), `git diff --name-only origin/main...HEAD`, `git status --short`. These follow commit 0e810ba3, so they are not in that commit's copy of this record.
-34. After 33, under the owner's ruling "placeholder + recheck" after the privacy check of 0e810ba3 failed on one finding: item 22's quoted grep pattern held the owner's laptop login name as an alternative, and it now reads `<login>` in its place. The other places were searched with `u="$(id -un)"` and `grep -c -i -- "$u"` over every archive file, the report, the record, the journal, doc-references.json, the PR draft and the commit message; only item 22 and its copy in the record held it. The record was then reassembled as item 26 says, the four paths re-added, and 0e810ba3 amended with `git commit --amend --no-edit` (never pushed). The checker's two passed points, the App's `node_id` and the scratch repository's numeric id in E9, are left as they are.
-35. After 34: `python3 -` amending the report's "Command record" section to name the `<login>` placeholder; `node --test test/path-check.test.mjs test/absorption-check.test.mjs`; the record reassembled as item 26 says; then the amend.
+The command is copied from the session that ran it, with the two directories as placeholders. Its own start time was not
+captured. The time above is the forge's, as E21 reads it. Exit 0.
+
+### Run outside the recorder: the opening of #1742, forge time 2026-12-15T03:09:01Z
+
+```sh
+cd <home>/GitHub/rigger-worktrees/rigger-1642 && S=<scratch directory>; gh pr create --repo williacj/rigger --base main --head rigger-1642 --title "$(cat $S/1642-title.txt)" --body-file $S/1642-body.md
+```
+
+The command is copied from the session that ran it, with the two directories as placeholders. Its own start time was not
+captured. The time above is the forge's, as E21 reads it. It answered https://github.com/williacj/rigger/pull/1742.
+
+### E21, 2026-12-15T03:18:09Z
+
+Read the times the report cites: each cited comment on #1642, the push of 78d5594a, and the opening of #1742; and whether the scratch repository still exists
+
+```sh
+for id in 7529550421 7681566866 7681572943 7681578164 7713842539 7722094952; do gh api "repos/williacj/rigger/issues/comments/$id" --jq '"1642#\(.id) created_at=\(.created_at) updated_at=\(.updated_at)"'; done
+gh api 'repos/williacj/rigger/activity?ref=refs/heads/rigger-1642' --jq '.[] | "push: \(.activity_type) \(.timestamp) after=\(.after)"'
+gh api repos/williacj/rigger/pulls/1742 --jq '"pull request #\(.number) created_at=\(.created_at) head=\(.head.sha)"'
+gh api repos/williacj/rigger-1642-scratch --jq '"scratch repository: \(.full_name) exists, private=\(.private)"'
+```
+
+exit 0, ended 2026-12-15T03:18:14Z
+
+```text
+1642#7529550421 created_at=2026-12-08T20:02:56Z updated_at=2026-12-08T20:02:56Z
+1642#7681566866 created_at=2026-12-13T22:21:50Z updated_at=2026-12-13T22:21:50Z
+1642#7681572943 created_at=2026-12-13T22:22:13Z updated_at=2026-12-13T22:22:13Z
+1642#7681578164 created_at=2026-12-13T22:22:33Z updated_at=2026-12-13T22:22:33Z
+1642#7713842539 created_at=2026-12-14T21:04:26Z updated_at=2026-12-14T21:04:26Z
+1642#7722094952 created_at=2026-12-15T03:16:21Z updated_at=2026-12-15T03:16:21Z
+push: branch_creation 2026-12-15T03:08:49Z after=78d5594a945e31750a3d78d7359f348b41727c27
+pull request #1742 created_at=2026-12-15T03:09:01Z head=78d5594a945e31750a3d78d7359f348b41727c27
+hint: if you need to wait for this pull request to be reviewed, merged, or closed before continuing, use this instead of polling:
+    gh event listen --resource https://github.com/williacj/rigger/pull/1742 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1
+  - It prints the first event as a JSON line on stdout and exits; run it again to wait for the next one.
+  - Add `--timeout` to stop waiting after a while, for example `--timeout 30m`; it then exits with status 8.
+  - Events carry no details; read the pull request to see what changed.
+  - It misses changes made before it starts, so read the pull request once it is running.
+  - See `gh event listen --help` for other event types.
+  - Event subscriptions are in preview and may not be enabled for your account.
+scratch repository: williacj/rigger-1642-scratch exists, private=true
+```
+
+### Note, recorded 2026-12-15T03:18:37Z
+
+E2's last two output lines, the answer of `which node gh`, held where two tools are installed on the laptop. Each was
+replaced by `<private: tool location>` at this time, after capture, under the owner's ruling of 2026-12-15
+(1642#issuecomment-7722094952). E2's command and the rest of its output are as captured. The output as captured is private
+item P2.
+
+### E22, 2026-12-15T03:19:19Z
+
+Secrets search after cleanup and after every other edit: key headers, and secret or code fields holding anything but the exact removal marker, over the spike directory, the archive, the final text of the pull request's files apart from this entry and its quotation in the report, and the comments on #1642 and #1742
+
+```sh
+shasum -a 256 rec.sh start.sh ctl.sh stop.sh listener.mjs filtercheck.mjs
+python3 -I - <<'PY'
+import glob, hashlib, json, os, re, subprocess
+A = os.path.expanduser('~/rigger-spike-archive/1642')
+W = subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip()
+NAMES = 'pem|client_secret|webhook_secret|client_id|token|code'
+# A field is one of those names, quoted or bare, then a colon and a literal value.
+FIELD = re.compile(r'''(?<![\w$.-])(\\?["']?)(?:''' + NAMES + r''')\1\s*:\s*(\\?"[^"\\\n]*\\?"|'[^'\n]*'|null\b|true\b|false\b|-?\d+|[{\[])''')
+KEY = re.compile(r'-----BEGIN [A-Z ]*KEY-----')
+FAKES = {'FAKEPEM', 'FAKESECRET', 'FAKEHOOK', 'FAKECID'}
+def kind(v):
+    b = v.strip('\\"\'')
+    if b == '<removed>': return 'marker'
+    if b in FAKES: return 'filtercheck.mjs fake'
+    if re.fullmatch(r'-?\d{1,3}', b): return 'number of at most three digits'
+    if re.fullmatch(r'E[A-Z]+|ERR_[A-Z_]+', b): return 'Node error name'
+    if b in ('null', 'true', 'false', '{', '['): return 'null, boolean, object or array'
+    return 'other'
+def scan(label, texts):
+    kinds = {}; keys = lit = q = dry = 0
+    for t in texts:
+        keys += len(KEY.findall(t)); lit += t.count('-----BEGIN')
+        c = re.findall(r'[?&]code=([A-Za-z0-9]+)', t); q += len(c); dry += c.count('DRYRUNFAKECODE')
+        for m in FIELD.finditer(t): kinds[kind(m[2])] = kinds.get(kind(m[2]), 0) + 1
+    bad = sum(n for k, n in kinds.items() if k != 'marker')
+    print(f'{label}: texts {len(texts)}; key headers {keys}; fields holding the marker {kinds.pop("marker", 0)}; fields holding anything else {bad} {json.dumps(kinds, sort_keys=True)}; code= query values {q}, of them DRYRUNFAKECODE {dry}; literal -----BEGIN {lit}')
+def read(p): return open(p, errors='replace').read()
+def tree(d): return [os.path.join(r, f) for r, _, fs in os.walk(d) for f in fs]
+failed = [p for p in tree(A) if 'suite-failure' in p]
+scan('spike directory', [read(p) for p in tree('.')])
+scan('archive, apart from the two failed suite runs', [read(p) for p in tree(A) if p not in failed])
+scan('archive, the two failed suite runs', [read(p) for p in failed])
+R = W + '/docs/spikes/app-owner-and-installation-read'
+report = re.sub(r'(?s)## Secrets search\n.*?(?=## Private items\n)', '', read(R + '.md'))
+files = {'report, apart from its quotation of this search': report, 'command record, apart from this entry': read(R + '/command-record.txt'),
+  'journal entry': read(W + '/docs/journal/2026-12-14-2120-1642-app-owner-installation-read.md'), 'doc-references.json': read(W + '/doc-references.json')}
+scan("pull request's files", list(files.values()))
+for n, t in files.items(): print(f'  {hashlib.sha256(t.encode()).hexdigest()}  {n}')
+def bodies(path):
+    out = subprocess.run(['gh', 'api', path, '--paginate', '--jq', '.[] | .body // "" | @json'], capture_output=True, text=True, check=True).stdout
+    return [json.loads(l) for l in out.splitlines() if l.startswith('"')]
+r = 'repos/williacj/rigger/'
+scan('#1642 comments', bodies(r + 'issues/1642/comments'))
+scan('#1742 comments, reviews and review comments', bodies(r + 'issues/1742/comments') + bodies(r + 'pulls/1742/reviews') + bodies(r + 'pulls/1742/comments'))
+PY
+```
+
+exit 0, ended 2026-12-15T03:19:21Z
+
+```text
+07a79e4097a5fc4a9aae8437abcce6d5ecb49691dca16bb869b339d6f19a2b0d  rec.sh
+04d70241a2f7bd10c12ef7f64ab7f2fc5799bee08f4bff13732e1a0cb6e48635  start.sh
+88deb333a062e886a7f9aaa0683dd9e67a93763f7f2941baffaa68abf7033460  ctl.sh
+5aaa55b6c1f689b573567e8a0e08a70e8982235d054854d58f8825ec0798134d  stop.sh
+35de1469ba0df2145263a07488bd82611c73f029b9a08c340d0550337773c79e  listener.mjs
+977f164ef690bb06f5304741743ce4614def24f660e1bdb7ed4227e21ee44500  filtercheck.mjs
+spike directory: texts 6; key headers 0; fields holding the marker 0; fields holding anything else 4 {"filtercheck.mjs fake": 4}; code= query values 0, of them DRYRUNFAKECODE 0; literal -----BEGIN 2
+archive, apart from the two failed suite runs: texts 14; key headers 0; fields holding the marker 22; fields holding anything else 4 {"filtercheck.mjs fake": 4}; code= query values 1, of them DRYRUNFAKECODE 1; literal -----BEGIN 20
+archive, the two failed suite runs: texts 2; key headers 0; fields holding the marker 0; fields holding anything else 463 {"Node error name": 63, "null, boolean, object or array": 30, "number of at most three digits": 364, "other": 6}; code= query values 0, of them DRYRUNFAKECODE 0; literal -----BEGIN 0
+pull request's files: texts 4; key headers 0; fields holding the marker 16; fields holding anything else 4 {"filtercheck.mjs fake": 4}; code= query values 1, of them DRYRUNFAKECODE 1; literal -----BEGIN 18
+  75613bc91e2b3d8b7f350c4ed061bac405bdb3baac740d4ba9b4244c4809fbfc  report, apart from its quotation of this search
+  dd5d7c17a057467436530a671ff5cc5357e02bf37e349f85f5f6f5926419d7fa  command record, apart from this entry
+  b4c0951513922601282b912a103882e4fc78e7b1c753f49b3e06c0ecc686c3e0  journal entry
+  900b18dd162e69ab87d5d3f5129d72b4da9addbc99e7f7df31198663bc348847  doc-references.json
+#1642 comments: texts 9; key headers 0; fields holding the marker 0; fields holding anything else 0 {}; code= query values 0, of them DRYRUNFAKECODE 0; literal -----BEGIN 0
+#1742 comments, reviews and review comments: texts 1; key headers 0; fields holding the marker 0; fields holding anything else 1 {"other": 1}; code= query values 0, of them DRYRUNFAKECODE 0; literal -----BEGIN 0
+```
+
+## Other commands, by class
+
+The spike also ran commands of these classes, outside the recorder. The report relies on none of their output. None wrote
+to GitHub, and none started or ended a process that outlived it.
+
+- **Reading:** the card, its comments, the host guide, #1582's report, record and comments, the judge's verdict, and the
+  journal and reference files whose form this work follows.
+- **Setup:** creating the worktree and the archive, installing dependencies, setting the archive's permissions, and
+  bringing the branch up to `main` before its first commit.
+- **Editing:** writing and amending the spike's files before E4, the comment texts E10 and E11 posted, the report, the
+  journal entry, this record and the pull request's draft.
+- **Checks on the spike's own files:** a run of the filter check before E5, counts of key headers in the listener's log,
+  a count over E1's output, hash comparisons, and searches for private identifiers.
+- **Reads of the forge:** comment times and lengths, the posted pull request's text, head and files, and the branch's
+  activity.
+- **Tests:** the deterministic suite, by hand and from the commit hook, and single test files. Two runs from the commit
+  hook failed, on the form of the journal and of the report; their output is private items P3 and P4.
+- **Read-only git checks, staging, local commits and one amend** of a commit that was never pushed.
+- **Waits** on those runs.

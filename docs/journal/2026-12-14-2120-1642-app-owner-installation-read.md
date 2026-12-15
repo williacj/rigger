@@ -18,9 +18,9 @@ The report is [`docs/spikes/app-owner-and-installation-read.md`](../spikes/app-o
 
 ## What failed
 
-Nothing in the run. Two things differed from #1582 and are recorded without explanation. The installation banner said
-"updated" rather than "installed". The landing page listed only metadata access, while the API reports `statuses: write`
-too.
+Nothing in the run. Two things the owner saw are recorded without explanation. The installation banner said "updated",
+where #1582's report quotes "installed". The landing page listed only metadata access, while the API reports
+`statuses: write` too.
 
 ## Apps created, and their deletion
 

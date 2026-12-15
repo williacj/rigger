@@ -12,9 +12,9 @@ one App, `rigger-1642-spike-1`. The owner clicked through the browser flow in on
 
 Every figure is a **measurement** unless it is marked as a judgment. A measurement names its entry in the published
 [command record](app-owner-and-installation-read/command-record.txt) as `E<n>`. An entry marked owner-reported is the
-owner's text as the coordinator relayed it, recorded at the UTC time given.
+owner's report as the coordinator relayed it, recorded at the UTC time given. Comment times are E21's reads.
 
-The owner's step-3 reads were relayed as text from a screenshot the spike never received (note recorded 21:04:03Z).
+The owner's step-3 reads are the coordinator's text summary of a screenshot the spike never received (note recorded 21:04:03Z).
 
 ## Answers
 
@@ -67,12 +67,12 @@ installation 192966737 and `repository_selection` `selected` (U4, E16).
 
 - **Measured, E2:** macOS 27.2.1, build 26B131, arm64; Node v26.13.0; gh 2.105.0 (2026-11-17).
 - **Browser, measured, E19:** Microsoft Edge 158. The form page's and the callback's User-Agent end
-  "Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0". The same string reads "Intel Mac OS X 10_15_7", which Chromium
-  browsers send whatever the host is; E2 is the host's own read.
+  "Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0". The same string reads "Intel Mac OS X 10_15_7", which does not match
+  E2, the host's own read.
 
 ### The manifest
 
-The listener served one form. It POSTed this manifest to `https://github.com/settings/apps/new` with a `state` the
+The listener served one form (E12). The browser POSTed this manifest to `https://github.com/settings/apps/new` with a `state` the
 listener generated (E6, which shows the manifest from the dry run of the same source, E4):
 
 ```json
@@ -179,17 +179,20 @@ iat is 21:01:17Z and exp 21:11:17Z. It returned **200**:
 
 - **The installation's repository selection:** `selected`.
 - **U3 against U4.** Both entries use method `GET` and path `/repos/williacj/rigger-1642-scratch/installation`, and both
-  run the same command. They differ only in their UTC time (20:58:00.482Z against 21:02:17.049Z) and in their JWT's
-  issue time (iat 20:57:00Z against 21:01:17Z).
+  run the same command. The two requests differ in three values only (E15, E16):
+  - their UTC time, 20:58:00.482Z against 21:02:17.049Z;
+  - their JWT's issue time, iat 20:57:00Z against 21:01:17Z;
+  - their JWT's expiry, exp 21:07:00Z against 21:11:17Z. The listener derives it from the issue time, always ten minutes
+    later (E4).
 
-Three things were observed and are not explained:
-- The banner said "updated", where #1582's said "installed".
-- The installation's `updated_at`, 21:02:17Z, is the second of the U4 read itself.
-- The landing page listed "Read access to metadata" alone, while the read reports `statuses: write` as well.
+Two things were observed and are not explained:
+- The installation's `updated_at`, 21:02:17Z, is the second of the U4 read itself (E16).
+- The landing page listed "Read access to metadata" (owner-reported, recorded 21:02:16Z), while the read reports
+  `statuses: write` as well (E16).
 
 ### O1 to O5
 
-**Not run.** The owner ruled on 2026-12-08 that no organization is available for this spike, and that the user-owned
+**Not run.** The owner ruled on 2026-12-08 (E21) that no organization is available for this spike, and that the user-owned
 cells alone run ([1642#7529550421](https://github.com/williacj/rigger/issues/1642#issuecomment-7529550421)). Under
 #1643's states table, the organization case goes to the owner for a ruling.
 
@@ -221,11 +224,11 @@ session 1, step 5.
 - **The owner's words for steps 4 to 6:** "Settings Developer settings GitHub Apps rigger-1642-spike-1, 404". The
   coordinator read the first part as step 4's heading and "404" as step 6's (owner-reported, recorded 21:03:30Z).
 - **The scratch repository.** williacj/rigger-1642-scratch was **not deleted**. It is left for the owner, as the card
-  allows and the coordinator ruled (note recorded 21:04:03Z). The spike did not widen the `gh` token's scopes.
+  allows and the coordinator ruled (note recorded 21:04:03Z). It still existed at E21. The spike did not widen the `gh` token's scopes.
 
 ## Owner sessions
 
-One session was used, so session 2 did not run.
+One session was used, so session 2 did not run. The click list's first step covers the firewall prompt.
 
 | Session | Click list posted before | Statement after: only listed clicks |
 |---|---|---|
@@ -252,19 +255,20 @@ The list was not revised. The listener started at 19:56:27.853Z (E12), before st
 
 [`docs/spikes/app-owner-and-installation-read/command-record.txt`](app-owner-and-installation-read/command-record.txt)
 holds the following:
-- **The recorder's entries.** Every rec.sh entry, E1 to E20, in order with its UTC time, and every owner-reported entry
-  and note at its recorded UTC time.
-- **The source text.** The text of every source file the spike ran, with its SHA-256, in E4. No file changed after E4.
-- **The other commands.** Under "Commands run outside the recorder", every other command the spike engineer ran.
+- **The recorder's entries.** Every rec.sh entry, from E1, in order with its UTC time.
+- **The owner's reports and the notes,** each at its recorded UTC time.
+- **The source text.** The text of every source file the spike ran, with its SHA-256, in E4.
+- **Two commands run outside the recorder that wrote to GitHub:** the push of 78d5594a and the opening of #1742. Their
+  text is exact but for two directories. Their own start times were not captured, so the record gives the forge's times
+  (E21).
+- **The other commands,** named by class.
 
-**E1**, the first entry, is the read-only firewall read `socketfilterfw --getglobalstate`. Its output is private item P1.
-Nothing else is held back.
-
-Home-directory paths in the commands run outside the recorder are written as `~` or `<worktree>`, under the
-coordinator's rule for this card that no home path is posted. Item 22 there writes the owner's laptop login name as
-`<login>`, under the owner's ruling after the privacy check of the first head. Those are the record's only
-placeholders. The spike's own
-scripts reach the home directory through `$HOME`, as E4 shows.
+**What is held back or replaced:**
+- E1 is the read-only firewall read `socketfilterfw --getglobalstate`. Its output is in the archive only.
+- E2's two tool locations were replaced by a placeholder after capture, under the owner's ruling
+  ([1642#7722094952](https://github.com/williacj/rigger/issues/1642#issuecomment-7722094952)).
+- The two commands run outside the recorder have a placeholder for the home directory and for the session's scratch
+  directory.
 
 ## Secrets
 
@@ -273,7 +277,7 @@ scripts reach the home directory through `$HOME`, as E4 shows.
   itself.
 - **What the agent saw.** Its context received only the filtered answers.
 - **What remains.** The listener ended at 21:03:38Z (E18), and no file holds any of them.
-- **The browser's history.** It holds the redirect URL, with the code included. That code was spent by the exchange, E13.
+- **The browser's history.** It holds the redirect URL, with the code included. E13 exchanged that code.
 
 ## Leftover check (rule 3, E18)
 
@@ -284,37 +288,30 @@ Run 2026-12-14T21:03:38Z, after the listener ended. Running spike listeners: **0
 | 30646 (dry run, E6) | 2026-12-13T22:21:41.970Z | 2026-12-13T22:21:42.484Z, SIGTERM by recorded pid |
 | 98331 (session 1) | 2026-12-14T19:56:27.853Z | 2026-12-14T21:03:38.717Z, SIGTERM by recorded pid (E18) |
 
-## Secrets search (E20)
+## Secrets search (E22)
 
-E20 ran after cleanup. It covered:
-- the spike directory;
-- the archive;
-- the files this pull request adds, as committed;
-- the pull request's title and body draft;
-- every comment on #1642, and the card's body.
+E22 ran at 2026-12-15T03:19:19Z, after cleanup and after every other edit to the pull request's files. It left out only
+its own record entry and this section. It prints the SHA-256 of each text it read. A field counts as clean only where its
+value is exactly `<removed>`.
 
-The pull request did not exist yet, so it had no comments.
+| Set | Private-key headers | Secret or code fields holding anything but `<removed>` |
+|---|---|---|
+| spike directory | 0 | 4 |
+| archive, apart from the two failed suite runs | 0 | 4 |
+| archive, the two failed suite runs, P3 and P4 | 0 | 463 |
+| this pull request's files | 0 | 4 |
+| the 9 comments on #1642 | 0 | 0 |
+| the 1 comment on #1742 | 0 | 1 |
 
-| Set | Private-key headers (`-----BEGIN … KEY-----`) | Secret or code JSON fields not `<removed>` | `code=` query values |
-|---|---|---|---|
-| spike directory and archive | 0 | 0 | 0 |
-| pull request files, title and body draft | 0 | 0 | 0 |
-| #1642 comments and body | 0 | 0 | 0 |
+**The field count is not zero.** None of the matches is a value GitHub issued to this spike:
+- **The 4 in each of three sets** are the fake values the spike wrote in filtercheck.mjs. They are in that file, and in
+  its text in E4.
+- **The 463** are in the output of this repository's test suite, where `code` is a test's exit status, error
+  name, empty value or object.
+- **The 1 on #1742** is the example the round 1 verdict gives of a value the earlier pattern missed.
 
-A private-key header is counted by the pattern `-----BEGIN [A-Z ]*KEY-----`. E20 also counts every literal
-`-----BEGIN`: 9 in the spike directory and archive, 8 in the pull request's files and draft, and 1 in #1642. Each is
-one of these, and none is a key:
-- the listener's guard `body.includes('-----BEGIN')`, and its copies in E4;
-- the fake `-----BEGIN FAKE` in filtercheck.mjs, and its copies in E4 and E5;
-- the search commands of E18 and E20, and their copies in the record;
-- this section, and the card's acceptance text.
-
-E20 also shows each spike file's SHA-256 equal to E4's. After E20, the branch files changed only by these edits, none
-of which adds a `-----BEGIN` or a secret field:
-- this paragraph;
-- the journal's last section, rewritten as prose for the clause-floor test;
-- the backticks removed from names that are not repository paths, for the path check;
-- the command record's entries from E20 on, and its commands run outside the recorder after E20.
+E22 also counts `code=` query values. It found one in the archive and one in the pull request's files, each the fake code
+of the dry run (E6).
 
 ## Private items
 
@@ -322,6 +319,9 @@ The archive is `~/rigger-spike-archive/1642` on the laptop, owner-only.
 
 | Id | Supports acceptance items |
 |---|---|
-| P1 | none; it backs the card's "Firewall" rule, that the spike's first command reads the firewall state |
+| P1 | 19, 21 |
+| P2 | 21 |
+| P3 | 21 |
+| P4 | 21 |
 
 No file was set aside under rule 7.
