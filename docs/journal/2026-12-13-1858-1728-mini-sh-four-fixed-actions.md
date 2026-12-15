@@ -1,6 +1,6 @@
 ABOUTME: Card #1728: tools/coordinator/mini.sh, four fixed actions on the second host behind one
-allow rule; how its tests are built, what rounds 1 to 3 of #1737
-and its restricted fix changed, and the runs that prove it.
+allow rule; how its tests are built, what rounds 1 to 3 of #1737,
+its restricted fix and its last fix changed, and the runs that prove it.
 
 # mini.sh: four fixed actions on the second host
 
@@ -73,13 +73,15 @@ Round 3 changes `mini.sh`, so the coordinator's live proof at `4a94c128` no long
 - **`owe` before `worktree add`.** The card's retry for a failed `worktree` install is `remove` then
   `worktree`, which installs anyway, and no test sends that failure through `sync`.
 
-Neither has a mutation claim. `present()` left this list in the restricted fix, whose absent-worktree
-case requires its message from `sync`, `run` and `remove`. The "directory already exists" check was in this list until round 2.
+- **`present()` in `remove`.** git refuses to remove each path the absent-worktree case makes, and
+  changes nothing. In `run` and `sync` it is told apart.
+
+None has a mutation claim. The "directory already exists" check was in this list until round 2.
 The empty-directory case now tells it apart, because git accepts an empty directory.
 
 ## Round 3's runs
 
-"Restricted fix (PV-K65)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+"Last fix (PV-U62)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
 `22d42dfa42ad74e05b6150006304c48f9d11e59f`. The commit that added this section, `82f9a97f`, changed only this
 journal entry, so `git diff --name-only 22d42dfa 82f9a97f` lists only this file, and the three code
 files are these blobs at both:
@@ -233,8 +235,8 @@ reached `run`, so the case now tries `run` first. That attempt's green run, over
 ### Runs
 
 These ran at code commit `c8b081174a9d9f5af724b8a7a5369a78477ceede`, on macOS arm64 27.2.1 with Node
-v26.13.0. The commit that adds this section changes only this journal entry, so the head has the
-same three blobs:
+v26.13.0. The commit that added this section, `a2ce4857`, changed only this journal entry, so it has
+the same three blobs:
 
 | Blob | Path |
 |---|---|
@@ -283,3 +285,114 @@ command was still held`. `m25` is replaced by `m30` and `m31`, because the line 
 | m32 | the directory is not made before the record | killed, worktree : first use, with no `~/GitHub/rigger-worktrees` |
 | m33 | `run` waits for its command in `test:host` mode only | killed, run : `mini.sh run 12 -- npm run test:host -- test/a.mjs` returned while the command was still held |
 | d01 | the `ssh` stand-in delivers a successful run's exit 32 seconds late | survived, as it must: a late, detached return passes. At `82f9a97f` the same mutation was killed. |
+
+## Last fix (PV-U62)
+
+Both round-4 judges asked for revision at `a2ce4857`. This fix is limited to their two points. It
+changes `mini.sh` again, so item 28's real-host proof is owed at the new head.
+
+**The live checkout at the path itself (item 22).** git searches upward, so an empty directory inside
+another checkout of the repository passed `present()`, and `run` started there. `present()` still
+requires the repository to be `~/GitHub/rigger`, and now also requires git's record of the checkout it
+found (the `gitdir` file gitrepository-layout(5) documents) to name this path's own `.git`. Both
+comparisons are by file (`-ef`), so the other letter case git uses on the second host does not matter.
+
+The absent-worktree case gains three states: another repository's worktree at the path, an empty
+directory inside another checkout of the repository, and another card's checkout moved onto the path.
+After each of `run`, `sync` and `remove` it checks that no npm ran, no file came or went beside the
+worktree, and no checkout's `HEAD` moved.
+
+**Wording the card does not fix.** Every assertion this pull request adds on text was read for the
+same fault. These were corrected:
+
+| Assertion | Was | Is |
+|---|---|---|
+| absent worktree, stderr | the phrase `no mini worktree for card 12` | removed; status and side effects decide |
+| refusal table and host variable, reason | one phrase a row, placed after what was refused | some word beyond the script's name, the invocation's own words and the kinds of argument, anywhere in the line |
+| refusal table, what was refused | `no action`, `no card`, `-- with no test path`, `run 12`, `npm ci`, `npm run lint`, `sh -c id`, `1?id` | the refused argument, or the kind of one that is missing |
+| unreachable host | `second host could not be reached` | the second host, with reach, connect or contact, in either order |
+| accepted forms | stderr never says `refused` | removed; exit 0 decides, since "Terms" defines refused as exit 2 |
+
+These stay, because the card or a tool outside `mini.sh` fixes them: `RIGGER_SECOND_HOST` and
+`core.hooksPath` in a message, one line on stderr, the `pid=` and `log=` lines with the log's path as
+"Terms" spells it, the slot's `label=` and `pid=` fields, the git subcommands, and the fixture's own
+`npm stand-in ran` line. `-l -c` stays too. It is an argument, not a message, and the fixture's login
+shell drops `-l` only as its own first argument.
+
+### Red before the fix
+
+The absent-worktree case ran against `a2ce4857`'s `mini.sh` (blob `0dae94bc`) through
+`CODEX_TOOLS_DIR`: 1 test, 0 pass, 1 fail, exit 1.
+
+```
+✖ sync, run and remove fail where there is no mini worktree, starting no slot run
+  AssertionError [ERR_ASSERTION]: an empty directory inside another checkout of the repository: run 12 -- npm test -- test/a.mjs
+```
+
+The wording point is a fault in the tests, so its red is the receipts `w01` to `w05` at `a2ce4857`:
+each reworded `mini.sh`, its behaviour unchanged, was killed there.
+
+The first attempt to commit was refused by the hook: 6813 tests, 1 fail, `every repository a test
+builds is built in the one fixture, and no other route reaches git blind`. The new states called `git
+worktree add` directly, and now use the shared `detachedWorktreeAt`.
+
+### Runs
+
+These ran at code commit `36575b48631f23e7b78001e459c051d281c34914`, on macOS arm64 27.2.1 with Node
+v26.13.0. The commit that adds this section changes only this journal entry, so the head has the
+same three blobs:
+
+| Blob | Path |
+|---|---|
+| `a47ca51dfc66fddc8c88af44b3809afcf64852c1` | `tools/coordinator/mini.sh` |
+| `0eee23d31fb345e93f8bbf01b28cf31274c8b936` | `test/coordinator-launchers.test.mjs` |
+| `a4f071e61676fd51125b1672512a7093dae558d3` | `test/coordinator-fixtures.mjs` |
+
+The commit hook's `npm test`:
+
+```
+ℹ tests 6813
+ℹ suites 0
+ℹ pass 6811
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 496941.589916
+```
+
+`npm run test:host -- test/coordinator-launchers.test.mjs`. This host's gh is the pinned 2.105.0, so
+nothing is skipped:
+
+```
+ℹ tests 62
+ℹ suites 0
+ℹ pass 62
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 100578.53425
+```
+
+### Mutation receipts
+
+All 40 receipts ran at `36575b48`, with the guards listed under "Round 3's mutation receipts". The
+34 `m` mutations were killed. The other 6 change nothing the card fixes, so each must survive, and
+each did. `m01` to `m28`, `m32` and `m33` are the restricted fix's mutations, killed in the same tests.
+Two of them now fail elsewhere in the refusal table: `m03` at `src/a.mjs` exit status, and `m14` at
+`exec`, `the message gives a reason`.
+
+| # | Mutation | Result |
+|---|---|---|
+| m30 | `present()` back to `82f9a97f`'s `git worktree list` check | killed, absent worktree : a prunable registration with an empty directory: `run` |
+| m31 | `present()` accepts any repository | killed, absent worktree : a stale registration with another repository's worktree: `run` |
+| m34 | `present()` back to `a2ce4857`'s repository check alone | killed, absent worktree : an empty directory inside another checkout of the repository: `run` |
+| m35 | `sync` without `present()` | killed, absent worktree : a stale registration with another repository: `sync 12` ran no npm and changed no checkout |
+| m36 | `run` without `present()` | killed, absent worktree : an unregistered empty directory: `run` |
+| w01 | message → `mini worktree missing for card 12 at …` | survived; killed at `a2ce4857` |
+| w02 | message → `card 12 has no mini worktree at …` | survived; killed at `a2ce4857` |
+| w03 | every refusal gives its reason first, then what it rejects | survived; killed at `a2ce4857` |
+| w04 | message → `ssh cannot connect to the second host` | survived; killed at `a2ce4857` |
+| w05 | `mini.sh` prints `nothing refused` on an accepted form | survived; killed at `a2ce4857` |
+| d01 | the `ssh` stand-in delivers a successful run's exit 32 seconds late | survived |
