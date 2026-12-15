@@ -182,7 +182,7 @@ test('`decide` answers an action, a reason code and only values the Service may 
     ['a continuation', continuing(), { action: 'continue', code: 'needs-revision', pull: 21, head: HEAD }, 'reviewer (needs revision): print it; unmet item 1: The verb prints its help.'],
     ['a move', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, merged: true }] } }, { action: 'move', code: 'line-merged', to: 'done' }, 'the forge holds pull request #21, merged from its line of work rigger-12'],
     ['a card owed its judges', reviewed(), { action: 'judge', code: 'judges-owed' }, 'these judges owe a marker at the head and acceptance: reviewer'],
-    ['a diff the forge refuses', reviewed({ declined: 'the diff is too large' }), { action: 'ignore', code: 'diff-refused' }, (here) => here.events().find(({ event }) => event === 'diff.refused').reason],
+    ['a diff the forge refuses', reviewed({ declined: 'the diff is too large' }), { action: 'ignore', code: 'diff-refused' }, 'readDiff on board 6 failed: reading pull request #21\'s diff in williacj/rigger, gh: the diff is too large (HTTP 406)'],
     ['a judge whose verdict could not be read', { ...reviewed(), handed: { judgeSettled: { judge: { role: 'reviewer' }, comments: { status: 'rejected', reason: new Error(MARKER) } } } }, { action: 'ignore', code: 'judge-ended' }, `judge reviewer's dispatch ended, and its pull request's comments could not be read: ${MARKER}`],
     ['a panel that ended with a judge not dispatched', { ...reviewed(), handed: { judged: { reviewer: { decision: { action: 'ignore', withheld: ['reviewer'] } } } } }, { action: 'ignore', code: 'panel-ended' }, 'every judge dispatched has ended, and none was dispatched for reviewer'],
     ['a first failed attempt', { ...HELD, handed: PREPARED }, { action: 'again', code: 'attempt-again' }, failure('second cause')],
@@ -200,16 +200,8 @@ test('`decide` answers an action, a reason code and only values the Service may 
     assert.equal(events[0].layer, 'L3');
     assert.equal(events[0].card, CARD);
     assert.equal(events[0].code, answered.code, what);
-    assert.equal(events[0].reason, typeof reason === 'string' ? reason : reason(here), what);
+    assert.equal(events[0].reason, reason, what);
   }
-});
-
-test('the event record holds the forge\'s own words for a diff it refused, beside `decide`\'s code', async () => {
-  const here = activitiesWorld({ stage: 'review', kinds: REVIEWED, repository: pushed(HEAD, { declined: 'the diff is too large' }) });
-  await context().env.run(here.acts.decide, { card: CARD });
-  const { code, reason } = here.events().find(({ event }) => event === 'decide.answered');
-  assert.equal(code, 'diff-refused');
-  assert.match(reason, /the diff is too large/);
 });
 
 test('an activity fails where its result carries no code, no reason, or a value the Service may not store, one of another type that reads as an admitted one among them', async () => {
@@ -356,7 +348,7 @@ test('the hold L2 answers for two attempts that failed the same way leaves `deci
   const { failure: firstFailure } = nextAction(card, STEPS, undefined, { ...PREPARED, sink });
   const here = activitiesWorld({ ...HELD, handed: { ...PREPARED, attempt: 2, firstFailure }, notices: QUEUE });
   const { env } = context();
-  assert.deepEqual(await env.run(here.acts.decide, { card: CARD }), { action: 'hold', code: 'attempts-alike' });
+  assert.deepEqual(await env.run(here.acts.decide, { card: CARD }).catch(({ type }) => type), { action: 'hold', code: 'attempts-alike' });
   const { issue } = await env.run(here.acts.holdNotice, { card: CARD });
   const { title, body } = here.held().repository.issues.find(({ number }) => number === issue);
   assert.equal(title, 'Rigger closed admission');
