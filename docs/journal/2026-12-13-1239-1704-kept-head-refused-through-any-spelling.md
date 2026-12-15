@@ -153,12 +153,13 @@ assert outcomes `R-WORK-67` gives, and every receipt below fails on an assertion
 ## Runs
 
 Every run went through a host's suite slot. "The mini" is macOS arm64 27.2.1, Node v26.13.0, on APFS,
-which folds case. "The laptop" is macOS arm64, Node v26.13.0, on APFS. The code's final commit is
+which folds case. "The laptop" is macOS arm64, Node v26.13.0, on APFS. Round 3's code commit is
 `a48ceaa854fadb02e4a2c486f4516d4ca5128b95`, made in the mini's worktree with its hooks; its commit
-hook ran `npm test` and passed: `ℹ tests 6819`, `ℹ pass 6817`, `ℹ fail 0`, `ℹ todo 2`. This entry's
-commit follows it, and `git diff a48ceaa8` to the head changes only `docs/journal/`.
+hook ran `npm test` and passed: `ℹ tests 6819`, `ℹ pass 6817`, `ℹ fail 0`, `ℹ todo 2`. The code's
+final commit is the restricted fix's, `7adf4562`, and its runs are under "Restricted fix (PV-K63)".
+The runs below are round 3's, at `a48ceaa8`.
 
-At the final commit, on the mini, each run printed the commit checked out before and after it, and
+At `a48ceaa8`, on the mini, each run printed the commit checked out before and after it, and
 an empty `git status --porcelain`:
 
 - `npm test`, `checked-out=a48ceaa854fadb02e4a2c486f4516d4ca5128b95 status=0`: the script printed
@@ -604,3 +605,90 @@ twenty entries, fifteen changed and five added.
 `.github/workflows/ci.yml` at `e3d6744d`, line 320, in `projectSources`:
 `"test/suite.sh": "1edfe57cb1a8be74c437233d7ac05cf56304a48d298772e504df31c42bd3409f",`.
 The two are equal.
+
+## Restricted fix (PV-K63)
+
+The round-3 reviewer, at `46515ace`, found two faults. Round 3 was the last, so the coordinator's
+ruling PV-K63 allowed one fix limited to them. Each fix below began with a failing test, then the
+smallest change, then a receipt. Nothing else changed. The fix commit is
+`7adf45624adf5aac1845f706f8ffb61e4a95a79e`. Every line it changes is in "Lands in" and, under
+`test/`, is a G3 addition to a test this card added.
+
+### S2 when the first lookup of the head's real path fails
+
+When the sweep read the replaced head's device and inode but could not read its real path, it named
+the head with no real path. Once the symbolic link the first make went through was gone, the next
+make resolved that old spelling into a path under the missing link. The path did not match, so the
+make admitted the head and replaced it. `judgeChecked`'s `here` (`src/execution/workspace.mjs`) now
+keeps such an entry by its device and inode where the path it named is no longer there, as it
+already did where that path could not be resolved.
+
+- Test: a fourth row of the spelling table in `test/judge-leftovers-sweep.test.mjs`, "S2, where
+  the head's real path could not be read when it was kept". During the sweep, the row moves the
+  symbolic link aside only while the head's real path is read, so the file system's own `ENOENT`
+  answers, and puts it back. It asserts that premise: the error code was `ENOENT`, and the kept
+  entry has an identity and no `real`. Then it moves the link away and makes the directory through
+  the root itself, as S2 does. The other three rows, and the test that admits a head that is no
+  longer the one kept, are unchanged.
+- Red, on the laptop over `46515ace` with the test added and the source unchanged:
+  `ℹ tests 5`, `ℹ pass 3`, `ℹ fail 2` (the new row and its parent), failing
+  `AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false`
+  with `Caught error: Error: L1 asked git`. The make went past the kept head to git.
+- Green, on the laptop with the fix: the whole sweep file passed, `ℹ tests 42`, `ℹ pass 42`,
+  `ℹ fail 0`.
+- Search, for every place a kept entry without a real path is resolved through its named spelling:
+  `grep -n "real(entry.path)\|entry\.real" src/execution/workspace.mjs`. Hits: `:887`, the entry
+  with a real path, which compares that; `:889`, the one this fix changes.
+- Receipt R13: on the mini, with `7adf4562` checked out (the receipt's
+  `head`), base `d7cce1d3`, `--source src/execution/workspace.mjs`, anchor
+  `return lstatOrAbsent(entry.path) === undefined || real(entry.path)` (found once), replacement
+  `return real(entry.path)`, `--count 1`, test file `test/judge-leftovers-sweep.test.mjs`, pattern
+  "spelled differently". `"mutated": true`, `"status": "killed"`; the unmutated and restored runs
+  exited 0. The new row failed on an assertion: `The validation function is expected to return
+  "true". Received false ... Error: L1 asked git`. Its parent reports only that a subtest failed.
+
+### The SIGTERM host fixture's second dispatch
+
+The SIGTERM host test's stand-in ended every dispatch with `exec /usr/bin/tail -f /dev/null`. If
+the next make wrongly admitted the judge, its dispatch held on that until the role's timeout. So
+the test never reached the refusal assertion that would report the fault. Only the first dispatch
+holds now. It writes a marker in the test's own temporary directory before it holds, and any later
+dispatch, which finds the marker, ends at once.
+
+- Red, a receipt on the laptop at `46515ace`, before the fixture changed. It used the reviewer's
+  mutant: `--source src/execution/run.mjs`, anchor `  return left;` in `keptOnExit`, replacement
+  `  return left.slice(0, 1);`, so the end record drops the head that the writer still prints;
+  test file `test/judge-leftovers.test.mjs`; pattern "ended by SIGTERM while a judge that replaced";
+  `--timeout 600`. It reported `"status": "no verdict"`, `"reason": "mutant run exceeded its
+  timeout"`, the mutant run `"timedOut": true`, exit 137, no failure reported; the unmutated and
+  restored runs exited 0.
+- Green, on the laptop with the fixture changed: the spelling and SIGTERM host tests, `ℹ tests 7`,
+  `ℹ pass 7`, `ℹ fail 0`.
+- Search, the reviewer's: `grep -n -E 'tail -f /dev/null|const again = here\.verb\(' test/judge-leftovers.test.mjs`.
+  Hits:
+  - `:850` and `:870`: the two older SIGTERM tests. Each runs one invocation, which SIGTERM ends,
+    and makes no second one.
+  - `:961`: the spelling test's second invocation. Its stand-in is `REPLACES_HEAD` alone, which
+    ends, so a second dispatch would end.
+  - `:1020` and `:1045`: this fix.
+- Receipt R14, the same mutant at the fix commit: on the mini, `head` `7adf4562`, base `d7cce1d3`,
+  `--timeout 600`, the rest as in the red above. `"mutated": true`, `"status": "killed"`; the mutant
+  run exited 1 with `"timedOut": false`, and the unmutated and restored runs exited 0. Both rows,
+  "listing" and "exit", failed on an assertion in `refusedHead`, `AssertionError [ERR_ASSERTION]: []`,
+  the refusal's `workspace.failed` events being none. Their parent reports only that its subtests
+  failed.
+
+### Runs at the fix commit
+
+On the mini, with `7adf45624adf5aac1845f706f8ffb61e4a95a79e` checked out, each run printed the
+commit checked out before and after it, and an empty `git status --porcelain`:
+
+- The fix commit's own hook ran `npm test` and passed: `ℹ tests 6820`, `ℹ pass 6818`, `ℹ fail 0`,
+  `ℹ todo 2`.
+- `npm test`, `checked-out=7adf45624adf5aac1845f706f8ffb61e4a95a79e status=0`: the script printed
+  `npm-test-exit=0`; `ℹ tests 6820`, `ℹ pass 6818`, `ℹ fail 0`, `ℹ skipped 0`, `ℹ todo 2`.
+- `npm run test:host -- test/judge-leftovers.test.mjs`, the same checked-out commit: the script
+  printed `test-host-exit=0`; `ℹ tests 53`, `ℹ pass 53`, `ℹ fail 0`, `ℹ skipped 0`. S3 ran.
+
+This entry's commit follows the fix commit, and `git diff 7adf4562` to the head changes only
+`docs/journal/`.
