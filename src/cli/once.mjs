@@ -15,6 +15,7 @@ import { readEvents, streamPath } from '../observation/sink.mjs';
 import { failedPushLine } from '../observation/push.mjs';
 import { readSide, repositoryReads } from '../substrate/forge/read.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
+import { readCredentials } from '../substrate/temporal.mjs';
 import { factsCall } from '../workflow/facts.mjs';
 import { failed, nextAction } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD, columnChanges } from '../workflow/transitions.mjs';
@@ -213,6 +214,12 @@ async function claiming(verb, limit, opened, {
   const invalid = validate(config);
   if (invalid.length > 0) return { text: `rigger ${verb}: \`${CONFIG}\`: ${invalid.join('; ')}`, code: 1 };
   opened.admitted(config);
+  // A start reads the `temporal` key's API key and TLS files before anything is claimed, and
+  // refuses naming each it cannot read (`R-CONFIG-20`, `R-CONFIG-23`, `R-CONFIG-24`).
+  if (config.temporal !== undefined) {
+    const { refusals: unread } = readCredentials(config.temporal, { root: named });
+    if (unread.length > 0) return { text: `rigger ${verb}: ${unread.join('; ')}`, code: 1 };
+  }
 
   const root = worktreeRoot(config, named);
   // The guard reads the resolved root before anything is claimed, as it read the target: a

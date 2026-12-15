@@ -525,6 +525,8 @@ test('staged CI preserves finite events, independent full lanes, every command a
 // The smoke set, in order, as card #1306 names it.
 const SMOKE_FILES = ['test/process-adapter.test.mjs', 'test/read-deadline.test.mjs', 'test/process-table.test.mjs',
   'test/directory-census.test.mjs', 'test/exit-cleanup.test.mjs', 'test/kill-recorded.test.mjs', 'test/suite-reaper.test.mjs'];
+// Card #1598 adds its Temporal host tests to the smoke set, last.
+SMOKE_FILES.push('test/temporal-connection-host.test.mjs');
 // The contexts the Main ruleset requires; the forge matches check runs by name alone.
 const REQUIRED_CONTEXTS = ['check (26)', GATE_CONTEXT, 'self-hosting'];
 
@@ -574,7 +576,7 @@ test('the macOS smoke job runs exactly the smoke set in order, then the Mac cont
   const commands = (name) => ci.jobs[name].steps.map((step) => step.run).filter(Boolean);
   const containment = 'node test/verify-mac-containment "$RUNNER_TEMP/containment-proof-26"';
   assert.ok(commands('full_host').includes(containment));
-  assert.deepEqual(commands('mac_smoke'), ['npm ci', 'npm run test:host -- ' + SMOKE_FILES.join(' '), containment]);
+  assert.deepEqual(commands('mac_smoke'), [commands('full_host').find((command) => command.includes('"$dir/temporal" --version')), 'npm ci', 'npm run test:host -- ' + SMOKE_FILES.join(' '), containment]);
 });
 
 // Host reason: wiring; runs the protected policy literal in a child, in an awaiting-split file (D30 rule 3).
