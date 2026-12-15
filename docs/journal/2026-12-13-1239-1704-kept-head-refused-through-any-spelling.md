@@ -156,7 +156,7 @@ Every run went through a host's suite slot. "The mini" is macOS arm64 27.2.1, No
 which folds case. "The laptop" is macOS arm64, Node v26.13.0, on APFS. Round 3's code commit is
 `a48ceaa854fadb02e4a2c486f4516d4ca5128b95`, made in the mini's worktree with its hooks; its commit
 hook ran `npm test` and passed: `ℹ tests 6819`, `ℹ pass 6817`, `ℹ fail 0`, `ℹ todo 2`. The code's
-final commit is the restricted fix's, `7adf4562`, and its runs are under "Restricted fix (PV-K63)".
+final commit is `9868c355`, and its runs are under "Split and fixture fix (PV-U60)".
 The runs below are round 3's, at `a48ceaa8`.
 
 At `a48ceaa8`, on the mini, each run printed the commit checked out before and after it, and
@@ -623,6 +623,11 @@ make admitted the head and replaced it. `judgeChecked`'s `here` (`src/execution/
 keeps such an entry by its device and inode where the path it named is no longer there, as it
 already did where that path could not be resolved.
 
+This covers one case alone: the old spelling is already gone, and stays gone, when the next make
+checks. Both round-4 judges showed the head still lost where that spelling is pointed elsewhere, and
+the architect where it is there when the make first looks and goes before the make has decided.
+Ruling PV-U60 moved both to #1746, and this entry claims no protection for either.
+
 - Test: a fourth row of the spelling table in `test/judge-leftovers-sweep.test.mjs`, "S2, where
   the head's real path could not be read when it was kept". During the sweep, the row moves the
   symbolic link aside only while the head's real path is read, so the file system's own `ENOENT`
@@ -653,7 +658,8 @@ The SIGTERM host test's stand-in ended every dispatch with `exec /usr/bin/tail -
 the next make wrongly admitted the judge, its dispatch held on that until the role's timeout. So
 the test never reached the refusal assertion that would report the fault. Only the first dispatch
 holds now. It writes a marker in the test's own temporary directory before it holds, and any later
-dispatch, which finds the marker, ends at once.
+dispatch, which finds the marker, ends at once. It wrote that marker after the sentinel, which left
+a gap that "Split and fixture fix (PV-U60)" closes.
 
 - Red, a receipt on the laptop at `46515ace`, before the fixture changed. It used the reviewer's
   mutant: `--source src/execution/run.mjs`, anchor `  return left;` in `keptOnExit`, replacement
@@ -690,5 +696,78 @@ commit checked out before and after it, and an empty `git status --porcelain`:
 - `npm run test:host -- test/judge-leftovers.test.mjs`, the same checked-out commit: the script
   printed `test-host-exit=0`; `ℹ tests 53`, `ℹ pass 53`, `ℹ fail 0`, `ℹ skipped 0`. S3 ran.
 
-This entry's commit follows the fix commit, and `git diff 7adf4562` to the head changes only
+These runs are superseded by those under "Split and fixture fix (PV-U60)".
+
+## Split and fixture fix (PV-U60)
+
+Both round-4 judges, at `17c2e32f`, found two faults. The owner's ruling PV-U60 moved the first to
+#1746: a kept head whose real path could not be read, and whose old spelling then changes. The
+second, the SIGTERM fixture, is fixed here. `src/` is unchanged by this fix.
+
+### The fixture's hold
+
+The first stand-in wrote the sentinel, which lets the test send SIGTERM, before it marked its hold as
+taken. A SIGTERM between the two left no marker, so a second dispatch that the next make wrongly
+admitted would hold too. The invariant is that once the fixture has signalled it is ready, no later
+dispatch can hold, whatever interrupts the first. The first dispatch now writes the marker, then
+replaces the head and writes the sentinel, then holds. A sentinel therefore implies a marker. The fix
+commit is `3daf366faa182983dd97f5d72e5b465dfecfe166`.
+
+The judges' ordering, forced on the laptop over `17c2e32f` in both fixtures:
+
+- The probe applies R14's mutant, `return left.slice(0, 1);` in `keptOnExit`. It pauses the first
+  stand-in on a named pipe right after the sentinel, so the real SIGTERM ends it there. In place of a
+  second dispatch's `tail` it writes a witness and exits. The command was
+  `npm test -- --host --test-name-pattern='ended by SIGTERM while a judge that replaced' test/judge-leftovers.test.mjs`.
+- Red, the old fixture: `ℹ tests 3`, `ℹ pass 0`, `ℹ fail 3`. In "listing" and in "exit" the marker was
+  absent at SIGTERM (`"heldAtSigterm":false`) and the second dispatch reached the hold
+  (`"secondEnteredHold":true`). Each failed
+  `AssertionError [ERR_ASSERTION]: second dispatch reached the blocking tail`.
+- The fixed fixture, same mutant and pause: `ℹ tests 3`, `ℹ pass 0`, `ℹ fail 3`. In both rows
+  `"heldAtSigterm":true` and `"secondEnteredHold":false`, and each failed the missing-refusal
+  assertion in `refusedHead`, `AssertionError [ERR_ASSERTION]: []`. That is the failure the mutant
+  should give.
+- Search, the architect's, for a fixture that signals readiness before it takes its one hold:
+  `grep -nE 'tail -f /dev/null|const again = here\.verb\(|const written =|run\.child\.kill' test/judge-leftovers.test.mjs`.
+  Hits: 
+  - `:850`, `:855`, `:870` and `:875`: the two older SIGTERM tests, each one invocation with no
+    second dispatch to hold.
+  - `:961`: the spelling test's second invocation, whose stand-in holds nothing.
+  - `:1022`, `:1031`, `:1039` and `:1047`: the fixture fixed here, the one that has both.
+
+### The merge
+
+`9868c355681e95459c07cd5ed38b577bb5193678` merges `origin/main` at `5d143562`. One file conflicted,
+`test/network-boundary.test.mjs`, where both sides edited the same run of `REVIEWED_SITES`. The card
+had moved the `line` of two `src/execution/run.mjs` entries, and main had added an entry for
+`src/substrate/temporal.mjs` beside them. The merge keeps the card's two lines, since main did not
+change `src/execution/run.mjs`, and main's added entry. Compared line by line, the merged file differs
+from main's by exactly the card's edits, and from the card's by exactly main's.
+
+### Runs at the final code commit
+
+Each with `9868c355681e95459c07cd5ed38b577bb5193678` checked out, printing that commit and an empty
+`git status --porcelain` before and after:
+
+- `npm test`, on the mini: `npm-test-exit=0`; `ℹ tests 6875`, `ℹ pass 6873`, `ℹ fail 0`,
+  `ℹ skipped 0`, `ℹ todo 2`.
+- `npm run test:host -- test/judge-leftovers.test.mjs`, on the laptop: `test-host-file-exit=0`;
+  `ℹ tests 53`, `ℹ pass 53`, `ℹ fail 0`, `ℹ skipped 0`. S3 ran.
+- `npm run test:host`, the whole host suite, on the laptop: `test-host-all-exit=0`; `ℹ tests 3122`,
+  `ℹ pass 3018`, `ℹ fail 0`, `ℹ skipped 104`, `ℹ todo 0`. It ran on the laptop because main's new
+  host tests need the `temporal` CLI, which the mini lacks. Of the skips, 102 are live runs that an
+  environment variable opts into, and 2 need a file system that does not resolve a mixed-case alias.
+- Receipt R14, on the mini, as above with base `5d143562`: `"mutated": true`, the anchor found once,
+  `"status": "killed"`. The mutant run exited 1 with `"timedOut": false`; the unmutated and restored
+  runs exited 0. "listing" and "exit" each failed `AssertionError [ERR_ASSERTION]: []`.
+- Receipt R13, on the mini, as above with base `5d143562`: `"mutated": true`, the anchor found once,
+  `"status": "killed"`, the new row failing its refusal predicate with `Error: L1 asked git`; the
+  unmutated and restored runs exited 0. It proves only the case where the old spelling is already
+  gone.
+
+The other receipts above were run at `a48ceaa8` and not again. Neither this fix nor the merge changes
+`src/execution/run.mjs`, `src/execution/workspace.mjs` or `test/judge-leftovers-sweep.test.mjs`.
+PV-K63's fix, between them, changed one condition in `judgeChecked` and added the fourth spelling row.
+
+This entry's commit follows the merge, and `git diff 9868c355` to the head changes only
 `docs/journal/`.
