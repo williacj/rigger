@@ -14,7 +14,7 @@ import { parse } from 'acorn';
 
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { TEMPORAL_SDK } from './layer-boundaries.mjs';
-import { TEMPORAL_ACTIVITIES } from './layer-boundaries.mjs';
+import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY, activityImport } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { PULL, assertRefused, run, world } from './verdict-world.mjs';
 
@@ -231,7 +231,7 @@ function imports(file, tree, target) {
       // An installed Temporal SDK package names no module under src/, and neither do the runtime's
       // certificate authorities; only the Temporal adapter imports them.
       if (file === TEMPORAL_SDK.adapter && (TEMPORAL_SDK.packages.includes(specifier) || specifier === 'node:tls')) return false;
-      if (file === TEMPORAL_ACTIVITIES.file && TEMPORAL_ACTIVITIES.packages.includes(specifier)) return false;
+      if (activityImport(file, tree.get(file), node)) return false;
       if ((found === undefined || found.protocol === 'node:') && isBuiltin(specifier)) return !INERT_BUILTINS.includes(specifier.replace(/^node:/, ''));
       return true;
     });
@@ -599,4 +599,12 @@ test('the Temporal adapter importing the verdict verb is named by the check abov
   tree.set('src/substrate/roots-it.mjs', "export { rootCertificates } from 'node:tls';\n");
   const named = importersOf(tree, VERB);
   for (const file of [TEMPORAL_SDK.adapter, 'src/scheduling/opens-it.mjs', 'src/execution/works-it.mjs', 'src/substrate/roots-it.mjs']) assert.ok(named.includes(file), `${file} is not named: ${named.join(', ')}`);
+});
+
+// proves R-VERDICT-11
+test('the activity boundary naming the Temporal activity package by any import but its one reviewed line is named by the check above', () => {
+  const tree = new Map(sourceTree(ROOT));
+  const source = tree.get(TEMPORAL_ACTIVITIES.file);
+  assert.ok(!importersOf(tree, VERB).includes(TEMPORAL_ACTIVITIES.file), 'its reviewed import is admitted');
+  for (const text of UNREVIEWED_ACTIVITY) assert.ok(importersOf(tree.set(TEMPORAL_ACTIVITIES.file, source.replace(TEMPORAL_ACTIVITIES.text, text)), VERB).includes(TEMPORAL_ACTIVITIES.file), text);
 });

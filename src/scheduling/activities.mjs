@@ -9,7 +9,7 @@ import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal,
 
 import { CATEGORIES } from '../config/validate.mjs';
 import { EVENT_REFUSED, whenElapsed } from '../substrate/process.mjs';
-import { REASONS } from '../workflow/next-action.mjs';
+import { CODES } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD } from '../workflow/transitions.mjs';
 
 /**
@@ -41,8 +41,11 @@ export const FAILURE_TYPES = Object.freeze({ unrecorded: 'event-refused', ended:
 /** The code of a write refused because the Service no longer awaits its activity. */
 const ENDED = 'ACTIVITY_ENDED';
 
-/** The closed sets of the actions `decide` answers, and of what a write's result says came of it. */
-const ACTIONS = ['dispatch', 'judge', 'continue', 'remove', 'move', 'return', 'merge', 'escalate', 'refuse', 'ignore'];
+/**
+ * The closed sets of the actions L2 answers for a card, a removal's following action among them,
+ * and of what a write's result says came of it. A test reads the actions off L2's own source.
+ */
+export const ACTIONS = Object.freeze(['dispatch', 'judge', 'continue', 'remove', 'move', 'return', 'merge', 'escalate', 'refuse', 'ignore', 'again', 'hold', 'stop', 'settled']);
 const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left'];
 
 /** How long before its start-to-close timeout an activity's last write must end, room for the Service's own start of that timeout. */
@@ -95,15 +98,18 @@ export const bounded = (name, act) => async (input) => {
   }
 };
 
-/** The fields of `fields` that hold a value, each checked to be a value the Service may store (`ARCHITECTURE.md`, boundary rule 2). */
+/**
+ * The fields of `fields` that hold a value, each checked to be a value the Service may store
+ * (`ARCHITECTURE.md`, boundary rule 2): a string of its closed set, a commit's SHA or a number. No
+ * check converts the value it reads, so a value of another type that reads as one is refused.
+ */
 function storable(fields, columns) {
+  const among = (set) => (value) => set.includes(value);
+  const numbered = (value) => Number.isSafeInteger(value) && value > 0;
   const admits = {
-    action: (value) => ACTIONS.includes(value), following: (value) => ACTIONS.includes(value),
-    code: (value) => Object.hasOwn(REASONS, value), to: (value) => Object.hasOwn(columns, value),
-    category: (value) => CATEGORIES.includes(value),
-    pull: (value) => Number.isSafeInteger(value) && value > 0, issue: (value) => Number.isSafeInteger(value) && value > 0,
-    head: (value) => /^[0-9a-f]{40}$/.test(value),
-    outcome: (value) => OUTCOMES.includes(value),
+    action: among(ACTIONS), following: among(ACTIONS), code: among(CODES), to: among(Object.keys(columns)),
+    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered,
+    head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
   for (const [field, value] of held) {
@@ -175,8 +181,8 @@ export function activities({ board, columns, facts, changes, send, awaited, make
       const answer = (await facts([item]))(item);
       const next = answer.action === 'remove' ? answer.following : answer;
       const result = storable({ action: answer.action, code: answer.code ?? null, following: answer === next ? undefined : next.action, pull: next.pull, head: next.head, to: next.to, category: next.category }, columns);
-      const reason = next.reason ?? next.comment ?? (next.markers?.length > 0 ? JSON.stringify(next.markers) : REASONS[answer.code]);
-      sink.emitter({ layer: 'L3', card }).emit('decide.answered', { ...result, reason });
+      if (typeof answer.why !== 'string' || answer.why === '') throw new Error(`L2 answered card #${card} without saying why`);
+      sink.emitter({ layer: 'L3', card }).emit('decide.answered', { ...result, reason: answer.why });
       keep(card, item, answer);
       return result;
     },

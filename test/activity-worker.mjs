@@ -14,6 +14,7 @@ if (process.argv[2] !== undefined) {
   const client = await clientConnection(temporal, {});
   let made = 0;
   const { acts } = activitiesWorld({
+    now: Date.now,
     awaited: (activity) => activityAwaited(client, { namespace, ...activity }),
     before: async () => {
       made += 1;

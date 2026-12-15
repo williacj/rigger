@@ -116,11 +116,12 @@ const RUNNING = 1;
 /**
  * Whether the Service still awaits activity `activityId` of run `runId` of `workflowId`, read
  * through `connection`, the client's: false once the run has closed, however it closed, or the
- * Service has ended the activity, and undefined where the Service did not answer.
+ * Service has ended the activity, and undefined where the Service did not answer. `now` is the clock
+ * the read's deadline is set by.
  */
-export async function activityAwaited(connection, { namespace, workflowId, runId, activityId }) {
+export async function activityAwaited(connection, { namespace, workflowId, runId, activityId, now = Date.now }) {
   try {
-    const described = await connection.withDeadline(Date.now() + DESCRIBE_TIMEOUT, () => connection.workflowService.describeWorkflowExecution({ namespace, execution: { workflowId, runId } }));
+    const described = await connection.withDeadline(now() + DESCRIBE_TIMEOUT, () => connection.workflowService.describeWorkflowExecution({ namespace, execution: { workflowId, runId } }));
     return described.workflowExecutionInfo?.status === RUNNING && (described.pendingActivities ?? []).some((pending) => pending.activityId === activityId);
   } catch (failure) {
     if (UNANSWERED.includes(failure.code)) return undefined;

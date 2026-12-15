@@ -27,10 +27,14 @@ const { 60_000: SETTLES_WITHIN } = BOUNDS;
 const SHORT = 4_000;
 
 /**
- * How late the Service may record a timer that is due, in milliseconds. A judgment: of the
- * dev server's timers measured here, the latest was under 2 ms late.
+ * How long an activity has run when its worker is killed, in milliseconds. Its limit counts from
+ * its start, so the Service has this long to record the timer that is due and still be within the
+ * limit of the kill. A judgment: far longer than the dev server's timers were measured to lag.
  */
-const TIMER_LAG = 1_000;
+const RUNNING_FOR = 1_000;
+
+/** The Service's names, in its API's numbers: a timeout of type TIMEOUT_TYPE_START_TO_CLOSE. */
+const START_TO_CLOSE = 1;
 
 let temporal;
 let namespace;
@@ -56,7 +60,7 @@ after(async () => {
 async function working(taskQueue, acts, use, release = () => {}) {
   const worker = await temporalWorker(worked, { namespace, taskQueue, bundle, activities: acts });
   return worker.runUntil(async () => {
-    try { await use(); }
+    try { await use(worker); }
     finally { release(); }
   });
 }
@@ -64,25 +68,40 @@ async function working(taskQueue, acts, use, release = () => {}) {
 /** One step of the test-only workflow: activity `name` under the limits the source exports for it, with `set` in their place. */
 const step = (name, set = {}) => ({ name, input: { card: CARD }, limits: { ...LIMITS[name], ...set } });
 
-/** Starts the test-only workflow over `steps` on `taskQueue`, which names the workflow too, and reads its history as the Service writes it. */
-async function started(taskQueue, steps) {
-  const handle = await new Client({ connection, namespace }).workflow.start('inTurn', { taskQueue, workflowId: taskQueue, args: [steps] });
-  /** The first event of the run carrying one of `attributes`, waited for on the Service's own long poll. */
-  const event = async (...attributes) => {
+/** A run's history, as the Service writes it: `event(attributes, where)` is its first event carrying those attributes of which `where` holds, waited for on the Service's own long poll, or undefined where the run closes without one. */
+function historyOf(workflowId, runId) {
+  return async (attributes, where = () => true) => {
     let nextPageToken;
     do {
-      const page = await connection.workflowService.getWorkflowExecutionHistory({ namespace, execution: { workflowId: taskQueue, runId: handle.firstExecutionRunId }, waitNewEvent: true, nextPageToken });
-      const found = page.history.events.find((each) => attributes.some((name) => each[name]));
-      if (found) return { ...found, at: Number(found.eventTime.seconds) * 1_000 + found.eventTime.nanos / 1e6 };
+      const page = await connection.workflowService.getWorkflowExecutionHistory({ namespace, execution: { workflowId, runId }, waitNewEvent: true, nextPageToken });
+      const found = page.history.events.find((each) => each[attributes] && where(each[attributes]));
+      if (found) return { ...found[attributes], id: String(found.eventId), at: Number(found.eventTime.seconds) * 1_000 + found.eventTime.nanos / 1e6 };
       nextPageToken = page.nextPageToken;
     } while (nextPageToken?.length > 0);
     return undefined;
   };
-  return { handle, event };
 }
 
-/** The event that closes a run, however it ends. */
-const CLOSED = ['Completed', 'Failed', 'Canceled', 'Terminated', 'TimedOut'].map((ended) => `workflowExecution${ended}EventAttributes`);
+/** Starts the test-only workflow over `steps` on `taskQueue`, which names the workflow too. */
+async function started(taskQueue, steps, options = {}) {
+  const handle = await new Client({ connection, namespace }).workflow.start('inTurn', { taskQueue, workflowId: taskQueue, args: [steps], ...options });
+  return { handle, event: historyOf(taskQueue, handle.firstExecutionRunId) };
+}
+
+/** Waits `ms` by the Service's own clock: for it to end a run no worker takes, at that run's timeout. */
+async function elapsed(named, ms) {
+  const { event } = await started(`${named}-clock`, [], { workflowRunTimeout: ms });
+  assert.ok(await event('workflowExecutionTimedOutEventAttributes'));
+}
+
+/** The Service's end of activity `name` of the run `event` reads, by its start-to-close timeout, and that limit in milliseconds as the run's history holds it. */
+async function timedOut(event, name) {
+  const scheduled = await event('activityTaskScheduledEventAttributes', ({ activityType }) => activityType.name === name);
+  const ended = await event('activityTaskTimedOutEventAttributes', ({ scheduledEventId }) => String(scheduledEventId) === scheduled.id);
+  assert.equal(ended?.failure.timeoutFailureInfo?.timeoutType, START_TO_CLOSE, `the Service ended ${name} by its start-to-close timeout`);
+  const { seconds, nanos } = scheduled.startToCloseTimeout;
+  return { ...ended, limit: Number(seconds) * 1_000 + nanos / 1e6 };
+}
 
 /** A promise a test settles, and whether it reached it. */
 function held() {
@@ -97,6 +116,7 @@ function holdingWorld(holding) {
   const settled = Promise.withResolvers();
   let changing = false;
   const here = activitiesWorld({
+    now: Date.now,
     awaited: (activity) => activityAwaited(connection, { namespace, ...activity }),
     before: (call) => (changing && holding(call) ? gate.hold() : undefined),
   });
@@ -121,7 +141,8 @@ test('a run cancelled while its column change holds a forge write closes only on
     const { closeTime } = await handle.describe();
     assert.equal(closeTime, undefined, 'the run waits for the write it holds');
     gate.release();
-    const closed = await event(...CLOSED);
+    const closed = await event('workflowExecutionCompletedEventAttributes');
+    assert.ok(closed, 'the run closed as its activity ended');
     const writes = here.writes();
     assert.equal(writes.length, 1, 'the held write is the only one');
     for (const call of here.calls) assert.ok(call.ended <= closed.at, `a forge call ended ${call.ended - closed.at} ms after the run closed`);
@@ -132,16 +153,25 @@ test('a run cancelled while its column change holds a forge write closes only on
 // Host reason: wiring; the guard asks the real Service of a run it timed out or a person terminated.
 // Ordinary decision counterpart: test/activities.test.mjs :: no forge write starts once the Service no longer awaits the activity or its time is up, and one that starts is bounded by that time.
 test('a column change held at a read makes no forge write once its run has closed, whether the Service timed it out or a person terminated the run', SETTLES_WITHIN, async () => {
-  for (const [ending, set, end] of [
-    ['timed-out', { startToCloseTimeout: SHORT }, () => {}],
-    ['terminated', {}, (handle) => temporalCli(temporal.address, namespace, 'workflow', 'terminate', '--workflow-id', handle.workflowId)],
+  for (const [ending, set, closed] of [
+    ['timed-out', { startToCloseTimeout: SHORT }, async (handle, event) => {
+      const { limit } = await timedOut(event, 'changeColumn');
+      assert.equal(limit, SHORT);
+      const { failure } = await event('workflowExecutionFailedEventAttributes');
+      assert.equal(failure.activityFailureInfo.activityType.name, 'changeColumn');
+      assert.equal(failure.cause.timeoutFailureInfo.timeoutType, START_TO_CLOSE, 'that timeout closed the run');
+    }],
+    ['terminated', {}, async (handle, event) => {
+      temporalCli(temporal.address, namespace, 'workflow', 'terminate', '--workflow-id', handle.workflowId);
+      assert.ok(await event('workflowExecutionTerminatedEventAttributes'), 'the person ended the run');
+    }],
   ]) {
     const { here, acts, gate, settled } = holdingWorld(({ side }) => side === 'read');
     await working(ending, acts, async () => {
       const { handle, event } = await started(ending, [step('decide'), step('changeColumn', set)]);
       await gate.reached;
-      end(handle);
-      assert.ok(await event(...CLOSED), `${ending}: the run closed`);
+      await closed(handle, event);
+      assert.deepEqual(here.writes(), [], `${ending}: nothing was written before the read was let go`);
       gate.release();
       await settled;
       assert.deepEqual(here.writes(), [], `${ending}: no forge write`);
@@ -168,13 +198,14 @@ test('the Service ends a killed worker\'s activity within its start-to-close tim
       await says('holding');
       const scheduled = await handle.describe();
       assert.deepEqual(scheduled.raw.pendingActivities.map(({ activityType }) => activityType.name), [name], 'the activity held is the one under test');
+      await elapsed(taskQueue, RUNNING_FOR);
       const ended = once(child, 'exit');
       const killed = Date.now();
       assert.ok(child.kill('SIGKILL'));
       assert.deepEqual(await ended, [null, 'SIGKILL']);
-      const timedOut = await event('activityTaskTimedOutEventAttributes');
-      assert.ok(timedOut.at > killed && timedOut.at - killed <= SHORT + TIMER_LAG, `${name}: ended ${timedOut.at - killed} ms after the kill`);
-      await handle.terminate();
+      const { at, limit } = await timedOut(event, name);
+      assert.equal(limit, SHORT, `${name}: the limit it was scheduled under`);
+      assert.ok(at > killed && at - killed <= limit, `${name}: ended ${at - killed} ms after the kill`);
     } finally {
       child.kill('SIGKILL');
     }
@@ -185,11 +216,12 @@ test('the Service ends a killed worker\'s activity within its start-to-close tim
 // Ordinary decision counterpart: test/activities.test.mjs :: a worker's identity is Rigger's version and the SHA-256 of its bundle's code.
 test('a polling worker\'s identity on its task queue is Rigger\'s version and the hash of the bundle it loaded', SETTLES_WITHIN, async () => {
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  await working('identity', activitiesWorld().acts, async () => {
+  await working('identity', activitiesWorld().acts, async (worker) => {
     const { handle } = await started('identity', [step('decide')]);
     assert.deepEqual(await handle.result(), { action: 'dispatch', code: 'work-owed' });
     const described = JSON.parse(temporalCli(temporal.address, namespace, 'task-queue', 'describe', '--task-queue', 'identity', '--output', 'json'));
     const polling = described.pollers.filter(({ taskQueueType }) => taskQueueType === 'workflow');
-    assert.deepEqual([...new Set(polling.map(({ identity }) => identity))], [`rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`]);
+    // The code the SDK's worker holds is what it runs, whatever the adapter hashed.
+    assert.deepEqual([...new Set(polling.map(({ identity }) => identity))], [`rigger-${version}-${createHash('sha256').update(worker.options.workflowBundle.code).digest('hex')}`]);
   });
 });
