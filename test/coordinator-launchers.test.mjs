@@ -442,68 +442,155 @@ test('codex-judge.sh hands codex a prompt placing the marker block on the verdic
 const sentencesOf = (lines) => topLevel(lines).flatMap((at) => lines[at].split(/(?<=[.?])\s+(?=[A-Z`"*])/))
   .map((sentence) => sentence.trim()).filter(Boolean);
 
-/** Runs codex-judge.sh for pull request 12 and card 7, and answers the prompt, its label, the head and its sentences. */
-function judgePrompt(prefix) {
-  const { w, bare, sha, root, logs } = setup(prefix);
-  const result = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
-  assert.equal(result.status, 0, result.stderr);
-  const prompt = codexCalls(w)[0].stdin;
-  return { prompt, label: labelIn(prompt), sha, sentences: sentencesOf(prompt.split(/\r?\n/)) };
+/** The one `sh` block under the prompt's "## Post" heading: the script the judge runs to find its block. */
+function markerScript(prompt) {
+  const post = postSection(prompt);
+  const scripts = fencedBlocks(post).filter((block) => block.info === 'sh');
+  assert.equal(scripts.length, 1, 'the Post section gives one sh block');
+  return `${post.slice(scripts[0].at + 1, scripts[0].end).join('\n')}\n`;
 }
 
-// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
-// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
-// the coordinator's tooling, not Rigger's code.
+/**
+ * The lines of the gate's log for one pull request's round, in the shape the gate printed them in
+ * run 48989722771 (2026-12-12): the round's header, and for each of `blocks` the heading, the
+ * instruction and the fenced marker block, whose lines are `card`, `pull`, `head`, `digest`,
+ * `role`, `provider`, the verdict, two items and the coverage lines. A run with no blocks admitted
+ * nothing and printed only its header.
+ */
+const gateLog = (blocks, head = blocks[0]?.head ?? '0'.repeat(40)) => [
+  '# rigger/gate on pull request #12', '', `head: ${head}`, '', 'judges: reviewer on codex, architect on codex',
+  ...blocks.flatMap((block) => ['', `## The marker ${block.role} must post, on provider codex`, '',
+    'Rule on every acceptance item below, by its number, as met or unmet, then write your verdict as one comment on pull request #12.', '',
+    '```rigger-marker', ...markerLines(block), '```']),
+];
+const markerLines = ({ card, pull, head, digest, role, provider = 'codex' }) => [
+  `card: ${card}`, `pull: ${pull}`, `head: ${head}`, `digest: ${digest}`, `role: ${role}`, `provider: ${provider}`,
+  'verdict: <sound, needs revision or critical>', 'item 1: <met or unmet>', 'item 2: <met or unmet>',
+  'coverage: <covered or insufficient: whether the acceptance covered what the card asked>',
+];
+
+/**
+ * Runs codex-judge.sh for pull request 12 and card 7 in the reviewer role, then runs the script its
+ * prompt gives in the judge's clone, the stub `gh` answering the gate's runs `runs` builds from
+ * the filled head and label, newest first. Every run is listed under main's commit, as a run a card
+ * or comment event starts is. Answers the script's run, the prompt, the label, the head, the
+ * blocks the runs printed and the stub's run calls.
+ */
+function searched(prefix, runs) {
+  const { w, bare, sha, root, logs } = setup(prefix);
+  const launched = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+  assert.equal(launched.status, 0, launched.stderr);
+  const prompt = codexCalls(w)[0].stdin;
+  const label = labelIn(prompt);
+  const main = gitIn(join(root, 'judge-12-codex-r1', 'repo'), 'rev-parse', 'origin/main').trim();
+  const at = Date.now() + 600_000;
+  const listed = runs({ sha, label }).map((log, index) => ({
+    databaseId: 900000 - index, createdAt: new Date(at - index * 1000).toISOString(), headSha: main, event: 'issue_comment', headBranch: 'main', log,
+  }));
+  answer(w, { prs: { 12: { head: sha, state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: CARD }, runs: listed });
+  const script = join(w.base, 'gate-marker.sh');
+  writeFileSync(script, markerScript(prompt));
+  const found = run(w, 'sh', [script], { cwd: join(root, 'judge-12-codex-r1', 'repo'), timeout: 180_000 });
+  return { found, prompt, label, sha, calls: ghCalls(w).filter((call) => call.startsWith('run ')) };
+}
+
+/** A block for pull request 12 and card 7, in the reviewer role, at `sha` and `label`, with `changes` over it. */
+const ours = (sha, label, changes = {}) => ({ card: '7', pull: '12', head: sha, digest: label, role: 'reviewer', ...changes });
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
 //
-// The gate runs on card and comment events as well as on pushes, so the run to copy is the one
-// whose printed block carries both the current digest and the judged head (card #1718).
-test('codex-judge.sh hands codex a prompt choosing the newest gate run whose block for its role carries the filled digest and head', () => {
-  const { label, sha, sentences } = judgePrompt('coord-judge-choice-');
+// The gate runs on card and comment events as well as on pushes, and lists those runs under main's
+// commit, so the run to copy is the newest whose printed block carries the dispatched card, pull
+// request, role, head and current digest, wherever it falls in the listing (card #1718).
+test('the prompt\'s gate-marker script prints the newest block carrying the judge\'s card, pull, role, head and digest, past the first 200 runs', () => {
+  const { found, label, sha, calls } = searched('coord-judge-choice-', ({ sha, label }) => [
+    gateLog([ours(sha, label, { role: 'architect' })]),
+    gateLog([ours(sha, label, { digest: 'f'.repeat(64) })]),
+    gateLog([ours(sha, label, { card: '9998' })]),
+    gateLog([ours(sha, label, { pull: '9999' })]),
+    gateLog([ours(sha, label, { head: 'e'.repeat(40) })]),
+    ...Array.from({ length: 200 }, () => gateLog([])),
+    gateLog([ours(sha, label, { role: 'architect' }), ours(sha, label)]),
+    gateLog([ours(sha, label, { provider: 'claude' })]),
+  ]);
 
+  assert.equal(found.status, 0, found.stderr);
+  assert.equal(found.stdout, `${markerLines(ours(sha, label)).join('\n')}\n`);
+  const views = calls.filter((call) => call.startsWith('run view '));
+  assert.equal(new Set(views).size, views.length, 'a run\'s log was read twice');
+  assert.equal(views.length, 206, 'the script read past the run it chose, or stopped before it');
   assert.match(label, /^[0-9a-f]{64}$/);
-  const chooses = sentences.filter((sentence) => /\bnewest `rigger\/gate` run\b/.test(sentence)
-    && /\byour role\b/.test(sentence)
-    && sentence.includes(`\`digest:\` equal to \`${label}\``)
-    && sentence.includes(`\`head:\` equal to \`${sha}\``));
-  assert.equal(chooses.length, 1, `no one sentence chooses the newest run by its block's digest ${label} and head ${sha}:\n${sentences.filter((sentence) => sentence.includes('rigger/gate')).join('\n')}`);
 });
 
-// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
-// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
-// the coordinator's tooling, not Rigger's code.
-test('codex-judge.sh hands codex a prompt saying that where no gate run prints such a block, the judge posts no verdict comment and says so in its report', () => {
-  const { sentences } = judgePrompt('coord-judge-none-');
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+test('where no gate run prints a matching block, the prompt\'s script exits 3 printing none, and the prompt says to post no verdict comment and say so', () => {
+  const { found, prompt, calls } = searched('coord-judge-none-', ({ sha, label }) => [
+    gateLog([ours(sha, label, { role: 'architect' })]),
+    gateLog([ours(sha, label, { digest: 'f'.repeat(64) })]),
+    gateLog([]),
+  ]);
 
-  const none = sentences.filter((sentence) => /^Where no `rigger\/gate` run prints such a block\b/.test(sentence)
-    && /\bpost no verdict comment\b/.test(sentence) && /\bsay so in your report\b/.test(sentence));
-  assert.equal(none.length, 1, sentences.filter((sentence) => /\bno\b.*\bblock\b/.test(sentence)).join('\n'));
+  assert.deepEqual([found.status, found.stdout], [3, ''], found.stderr);
+  assert.equal(calls.filter((call) => call.startsWith('run view ')).length, 3, 'the script declared absence before reading every run');
+  const none = sentencesOf(postSection(prompt)).filter((sentence) => /\bexits? 3\b/.test(sentence)
+    && /\b(post no verdict comment|do not post|don't post|never post|post nothing|skip the post step)\b/i.test(sentence)
+    && /\breport\b/i.test(sentence));
+  assert.equal(none.length, 1, 'no one sentence ties the script\'s exit 3 to posting no verdict and saying so in the report');
 });
 
-/** The options of a command written in backticks: each word opening with `-`, up to any `=`. */
-const optionsOf = (command) => command.split(/\s+/).filter((word) => word.startsWith('-')).map((word) => word.split('=')[0]);
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+test('where a gate run\'s log cannot be read and no other run prints a matching block, the prompt\'s script does not report absence', () => {
+  const { found } = searched('coord-judge-unread-', ({ sha, label }) => [null, gateLog([ours(sha, label, { digest: 'f'.repeat(64) })])]);
 
-// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
-// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
-// the coordinator's tooling, not Rigger's code.
+  assert.deepEqual([found.status, found.stdout], [2, ''], found.stderr);
+});
+
+/**
+ * The options of each `gh run list` command `text` holds, wherever it stands: the words after it
+ * up to a backtick, a redirection, a pipe, a semicolon, an ampersand or the end of the line, those
+ * opening with `-`, each up to any `=`.
+ */
+const runListOptions = (text) => [...text.matchAll(/\bgh run list\b([^`>|;&\n]*)/g)]
+  .map((match) => ({ command: match[0], options: match[1].split(/\s+/).filter((word) => word.startsWith('-')).map((word) => word.split('=')[0]) }));
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
 //
 // A run started by a card or comment event lists main's commit as its own, so no option that
 // narrows the runs by commit, branch, event or anything else may stand (card #1718).
-test('codex-judge.sh hands codex a prompt whose every gh run list command carries no option but -R, --workflow, --limit and --json', () => {
-  const { prompt } = judgePrompt('coord-judge-list-');
+test('every gh run list command the prompt gives or its script runs carries no option but -R, --workflow, --limit and --json', () => {
+  const { prompt, calls } = searched('coord-judge-list-', () => [gateLog([])]);
 
-  const commands = [...prompt.matchAll(/`(gh run list\b[^`]*)`/g)].map((match) => match[1]);
-  assert.notEqual(commands.length, 0, 'the prompt gives no gh run list command');
   const allowed = new Set(['-R', '--workflow', '--limit', '--json']);
-  assert.deepEqual(commands.filter((command) => !optionsOf(command).every((option) => allowed.has(option))), []);
+  const given = runListOptions(prompt);
+  const ran = runListOptions(calls.map((call) => `gh ${call}`).join('\n'));
+  assert.notEqual(given.length, 0, 'the prompt gives no gh run list command');
+  assert.notEqual(ran.length, 0, 'the script ran no gh run list');
+  assert.deepEqual([...given, ...ran].filter(({ options }) => !options.every((option) => allowed.has(option))).map(({ command }) => command), []);
 });
 
 // D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
 // stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
 // the coordinator's tooling, not Rigger's code.
-test('codex-judge.sh hands codex a prompt with no sentence naming a run\'s own head SHA', () => {
-  const { sentences } = judgePrompt('coord-judge-own-commit-');
+//
+// A sentence that names the commit a run is listed under, outside a prohibition, chooses or
+// filters by it; the script's behaviour is the choice test's.
+test('no sentence of the prompt chooses or filters runs by the commit a run is listed under', () => {
+  const { w, bare, root, logs } = setup('coord-judge-own-commit-');
+  const launched = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+  assert.equal(launched.status, 0, launched.stderr);
+  const prompt = codexCalls(w)[0].stdin;
 
-  assert.deepEqual(sentences.filter((sentence) => /head[ _-]?sha|--commit\b/i.test(sentence)), []);
+  const byCommit = /head[ _-]?sha|--commit\b|\b(list|lists|listed|record|records|recorded|run|runs|ran)\b[^.]*\b(at|under|for|on|against)\b[^.]*\b(commit|head)\b[^.]*\b(judg|review|rul)/i;
+  const negated = /\b(never|not|no)\b/i;
+  assert.deepEqual(sentencesOf(prompt.split(/\r?\n/)).filter((sentence) => byCommit.test(sentence) && !negated.test(sentence)), []);
 });
 
 /** A maker's clone and its tmp directory, as codex-maker.sh leaves them, and a message file. */

@@ -49,6 +49,15 @@ printf '%s\\n' "$*" >> "$CODEX_STUB_DIR/sleeps"
  * prints the body, and `pr list --head <branch> --state all --json number,state` prints a JSON
  * array, newest first and no longer than `--limit` (30 where it is not given), as `gh` cuts it. A repository other than the fixture's, or a pull request it does not hold, fails as `gh`
  * fails. Every call is appended to `$GH_FIXTURE.calls`. A number in `hang` never answers.
+ *
+ * The workflow runs in `runs`, newest first, answer as `gh` 2.106.1 answered for
+ * `.github/workflows/rigger-gate.yml` on 2026-12-13: `run list --workflow rigger-gate.yml --json
+ * <fields>` prints a JSON array of objects holding those fields, newest first and no longer than
+ * `--limit` (20 where it is not given), kept to the runs whose `headSha`, `event` or `headBranch`
+ * equals the `--commit`, `--event` or `--branch` given, as `gh run list --help` documents those
+ * filters; and `run view <id> --log` prints each of the run's `log` lines, in the
+ * `<job>\t<step>\t<timestamp> <line>` form it printed for run 48989722771. A run whose `log` is
+ * null is still in progress, and fails as `gh run view 49171618467 --log` failed on 2026-12-13.
  */
 const GH = (node) => `#!${node}
 const fs = require('node:fs');
@@ -74,6 +83,18 @@ else if (noun === 'pr' && verb === 'view') {
     .map(([number, pr]) => ({ number: Number(number), state: pr.state }))
     .sort((a, b) => b.number - a.number).slice(0, Number(flag('--limit') ?? 30));
   process.stdout.write(JSON.stringify(list) + '\\n');
+} else if (noun === 'run' && verb === 'list') {
+  if (flag('--workflow') !== 'rigger-gate.yml') fail('could not find any workflows named ' + flag('--workflow'));
+  const filters = [['--commit', 'headSha'], ['--event', 'event'], ['--branch', 'headBranch']];
+  const fields = (flag('--json') || '').split(',');
+  const list = (world.runs || []).filter((run) => filters.every(([name, key]) => flag(name) === undefined || run[key] === flag(name)))
+    .slice(0, Number(flag('--limit') ?? 20)).map((run) => Object.fromEntries(fields.map((field) => [field, run[field]])));
+  process.stdout.write(JSON.stringify(list, null, 2) + '\\n');
+} else if (noun === 'run' && verb === 'view' && args.includes('--log')) {
+  const run = (world.runs || []).find((each) => String(each.databaseId) === subject);
+  if (!run) fail('could not find any workflow run with ID ' + subject);
+  if (run.log === null) fail('run ' + subject + ' is still in progress; logs will be available when it is complete');
+  for (const line of run.log) process.stdout.write('Rule and post\\tRun the gate check on each pull request\\t' + run.createdAt.replace('.000Z', '.1503844Z') + ' ' + line + '\\n');
 } else fail('unknown command ' + args.join(' '));
 `;
 
