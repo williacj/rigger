@@ -18,7 +18,7 @@ import { REASONS, coded } from '../src/workflow/next-action.mjs';
 import { activitiesWorld, CARD } from './activities-world.mjs';
 import { readFileSync } from 'node:fs';
 
-const MARKER = 'planted-marker-/Users/someone/secret';
+const MARKER = 'planted-marker-secret';
 
 /** An activity's context, as the worker gives it, and what the worker's local log was told. */
 function context(info = {}, refusing = {}) {

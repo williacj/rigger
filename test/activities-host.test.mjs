@@ -19,15 +19,18 @@ import { LIMITS } from '../src/scheduling/activities.mjs';
 import { activityAwaited, clientConnection, temporalWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
 import { activitiesWorld, CARD } from './activities-world.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
-import { fileNamespace, runDevServer } from './temporal-dev-server.mjs';
+import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
 
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
 /** The start-to-close timeout a test sets where it waits for the Service to end an activity, in milliseconds. */
 const SHORT = 4_000;
 
-/** The type the Service gives a task queue's workflow pollers, TASK_QUEUE_TYPE_WORKFLOW. */
-const WORKFLOW_POLLERS = 1;
+/**
+ * How late the Service may record a timer that is due, in milliseconds. A judgment: of the
+ * dev server's timers measured here, the latest was under a millisecond late.
+ */
+const TIMER_LAG = 1_000;
 
 let temporal;
 let namespace;
@@ -109,12 +112,8 @@ test('a run cancelled while its column change holds a forge write closes only on
   await working('cancelled', acts, async () => {
     const { handle, event } = await started('cancelled', [step('decide'), step('changeColumn')]);
     await gate.reached;
-    const second = await clientConnection(temporal, {});
-    try {
-      await new Client({ connection: second, namespace }).workflow.getHandle(handle.workflowId).cancel();
-    } finally {
-      await second.close();
-    }
+    // The CLI is the second client.
+    temporalCli(temporal.address, namespace, 'workflow', 'cancel', '--workflow-id', handle.workflowId);
     await event('activityTaskCancelRequestedEventAttributes');
     const { closeTime } = await handle.describe();
     assert.equal(closeTime, undefined, 'the run waits for the write it holds');
@@ -131,14 +130,14 @@ test('a run cancelled while its column change holds a forge write closes only on
 // Ordinary decision counterpart: test/activities.test.mjs :: no forge write starts once the Service no longer awaits the activity or its time is up, and one that starts is bounded by that time.
 test('a column change held at a read makes no forge write once its run has closed, whether the Service timed it out or a person terminated the run', SETTLES_WITHIN, async () => {
   for (const [ending, set, end] of [
-    ['timed-out', { startToCloseTimeout: SHORT }, async () => {}],
-    ['terminated', {}, (handle) => handle.terminate()],
+    ['timed-out', { startToCloseTimeout: SHORT }, () => {}],
+    ['terminated', {}, (handle) => temporalCli(temporal.address, namespace, 'workflow', 'terminate', '--workflow-id', handle.workflowId)],
   ]) {
     const { here, acts, gate, settled } = holdingWorld(({ side }) => side === 'read');
     await working(ending, acts, async () => {
       const { handle, event } = await started(ending, [step('decide'), step('changeColumn', set)]);
       await gate.reached;
-      await end(handle);
+      end(handle);
       assert.ok(await event(...CLOSED), `${ending}: the run closed`);
       gate.release();
       await settled;
@@ -171,7 +170,7 @@ test('the Service ends a killed worker\'s activity within its start-to-close tim
       assert.ok(child.kill('SIGKILL'));
       assert.deepEqual(await ended, [null, 'SIGKILL']);
       const timedOut = await event('activityTaskTimedOutEventAttributes');
-      assert.ok(timedOut.at > killed && timedOut.at - killed <= SHORT, `${name}: ended ${timedOut.at - killed} ms after the kill`);
+      assert.ok(timedOut.at > killed && timedOut.at - killed <= SHORT + TIMER_LAG, `${name}: ended ${timedOut.at - killed} ms after the kill`);
       await handle.terminate();
     } finally {
       child.kill('SIGKILL');
@@ -186,7 +185,8 @@ test('a polling worker\'s identity on its task queue is Rigger\'s version and th
   await working('identity', activitiesWorld().acts, async () => {
     const { handle } = await started('identity', [step('decide')]);
     assert.deepEqual(await handle.result(), { action: 'dispatch', code: 'work-owed' });
-    const { pollers } = await connection.workflowService.describeTaskQueue({ namespace, taskQueue: { name: 'identity' }, taskQueueType: WORKFLOW_POLLERS });
-    assert.deepEqual([...new Set(pollers.map(({ identity }) => identity))], [`rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`]);
+    const described = JSON.parse(temporalCli(temporal.address, namespace, 'task-queue', 'describe', '--task-queue', 'identity', '--output', 'json'));
+    const polling = described.pollers.filter(({ taskQueueType }) => taskQueueType === 'workflow');
+    assert.deepEqual([...new Set(polling.map(({ identity }) => identity))], [`rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`]);
   });
 });
