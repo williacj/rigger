@@ -2,11 +2,12 @@
 # N2 at the deadline's edge, and only L0's direct exit registrations
 
 Line numbers are at the merge base `7b58734e`, PR #1731's merge, unless they say "head". No file
-under `src/` changes on this card. Each run below names the commit it ran at and where it ran. A
-run "in the slot" went through the suite slot of the second host, macOS arm64 27.2.1 with
-Node v26.13.0. A "local" run ran on the first host, macOS arm64 27.2.1 with Node v26.13.0, at the
-named commit with the named change in its working tree. Receipt output stays in a local directory
-beside the run scripts. What each reported is quoted here.
+under `src/` changes on this card. Each run below names the commit it ran at and where it ran. A run
+"in the slot" went through the suite slot of the second host, macOS arm64 27.2.1 with Node v26.13.0.
+A run "in the first host's slot" went through that host's own suite slot, and a "local" run ran
+outside it. The first host is macOS arm64 27.2.1 with Node v26.13.0. A local run is at the named
+commit with the named change in its working tree. Receipt output stays in a local directory beside
+the run scripts. What each reported is quoted here.
 
 ## P1 — the answered cell at the deadline
 
@@ -75,16 +76,20 @@ function. With L0's own registration removed and a registration other code made 
 function left, it ran that one.
 
 The invariant the coordinator set: `exitCleanup` runs exactly the registrations L0 made directly
-that are still held when it runs. It never runs one anyone else made, whether or not it shares a
-function with one of L0's, and whether L0's was kept, removed or made again.
+that are still held when it runs. It does not run one other code made, whether or not that one
+registers the function L0 passed to `process.on`, and whether L0's was kept, removed or made again.
+Round 3 found where that stops: a second entry made from the raw function
+`process.rawListeners('exit')` returns for L0's own entry also runs. The card now leaves that out
+("Not in this card").
 
 - **The fix:** `test/exit-cleanup-listener.mjs` now has `directRegistrations(emitter, event,
   direct)`. It observes every way to register on `emitter`. It registers each registration whose
   caller's frame `direct` accepts as a function of its own, which carries the listener as
   `listener`, as Node's own `once` registrations do.
   - When it runs, it takes the registrations `emitter.rawListeners(event)` still holds that are its
-    own, in that order, and calls each once. A registration other code makes, of any function, is
-    the function itself, so it is never one of them.
+    own, in that order, and calls each once. A registration other code makes of
+    the function L0 passed, or of another function of its own, is not one of them. One it makes of
+    the raw function `rawListeners` returns for L0's entry is.
   - Node's `listeners`, `removeListener` and `newListener` see the listener itself.
   - A registration made through `once` or `prependOnceListener` takes itself off `event` before it
     calls the listener, as Node's `once` does.
@@ -94,7 +99,7 @@ function with one of L0's, and whether L0's was kept, removed or made again.
   L0's function from `exit` with `process.removeListener`, which takes off the last registration
   of it, L0's own. Then it requires its premises:
   - one registration fewer;
-  - the one left of that function is the prepended one.
+  - the one left of that function is the prepended one. Round 3 rewrote both premises.
 
   Then it requires `exitCleanup` to refuse with `L0 has not installed its exit cleanup`, with the
   `atExit` counter unchanged. It puts every `exit` listener back as it was in a `finally`.
@@ -122,7 +127,7 @@ function with one of L0's, and whether L0's was kept, removed or made again.
   - Written after the fix, its discrimination rests on the four receipts below, one for each
     decision the selection makes.
 
-**The receipts**, each at `102aad2f`, in the slot. Each had the selection `--test-name-pattern
+**The receipts**, each at `102aad2f`, in the slot. Round 3 ran all four again. Each had the selection `--test-name-pattern
 'exitCleanup'` over `test/exit-read-bound.test.mjs`, which takes the three `exitCleanup` tests. Each
 anchor was found once, as expected. The unmutated, mutant and restored runs exited 0, 1 and 0, and
 the helper went back to its preimage hash with `git status` clean.
@@ -153,6 +158,67 @@ check the test helper, not a behaviour of Rigger's.
   - `test/network-boundary.test.mjs:1758`, a quoted source line.
   - Neither selects registrations to run L0's cleanup, so neither is an instance.
 
+## Round 3 — the diagnostics no longer need this card's helper, or its wrapper
+
+The round-2 architect verdict at `baf6a403` made three findings.
+
+- **Raw copies of L0's entry:** no code changed. The card's author narrowed the third item, and "Not
+  in this card" names the case. The helper's comments and this entry now say the same.
+- **The historical helper stopped the file loading.**
+  - **Cause:** `test/exit-read-bound.test.mjs` imported `directRegistrations` for the whole file, and
+    the helper at `049f0fff` does not export it.
+  - **Fix:** the matrix, its only user, now imports it in its own body.
+- **The removal premise required an unwrapped entry.**
+  - **Cause:** it compared the raw entry left with L0's bare function.
+  - **Fix:** it now finds the two places `process.listeners('exit')` gives L0's function. It requires
+    `process.rawListeners('exit')` after the removal to be what it was before, less the entry at the
+    later place. L0's entry is the later, because the other was put ahead of it. So the prepended
+    entry survived, whatever either is made of.
+
+**Both faults, red then green.** These were local runs at `baf6a403`: `node --test
+--test-name-pattern exitCleanup test/exit-read-bound.test.mjs`, with the helper changed as named.
+
+| Helper | Tests as they stood at `baf6a403` | Tests with the two fixes |
+|---|---|---|
+| Its whole `049f0fff` text | 1 test, the file itself, failed: `SyntaxError: The requested module './exit-cleanup-listener.mjs' does not provide an export named 'directRegistrations'` | 3 tests, 1 pass, 2 fail. Same-function: `2 !== 1`. Distinct-function passed. Matrix: `directRegistrations is not a function` |
+| Indirect registrations wrapped too, and only direct ones selected | 3 tests, 2 pass, 1 fail. Same-function: `the premise: the prepended registration of L0's function is not the only one left` | 3 tests, 3 pass |
+
+**The receipts**, all at `2e66e443`, in the first host's slot. Each anchor was found once, and each
+mutated file went back to its preimage hash with `git status` clean. The unmutated and restored
+runs exited 0. The mutant runs exited 1, except `e1`, which exited 0.
+
+| Receipt | Mutation | Selection | Result |
+|---|---|---|---|
+| `p2-helper-at-049f0fff` | The helper's whole text becomes its `049f0fff` text. The bytes read back equal `git show 049f0fff:test/exit-cleanup-listener.mjs`. No test changes | `exitCleanup (runs\|does not)`, the two real-L0 diagnostics | Killed. Same-function: `the exit cleanup ran more or less than once for one exitCleanup`, `2 !== 1`. Distinct-function passed |
+| `p1-confirm-capped-900` | As in P1 | `containment confirms in time` | Killed: `answering after 999 ms, the confirming read did not answer with the named members alive`, with `"error":"ETIMEDOUT","given":900` |
+| `d1-direct-any-frame` | As in round 2 | `exitCleanup` | Killed, with round 2's failures: `2 !== 1`, `2 !== 0`, and the matrix |
+| `d2-live-ever-made` | As in round 2 | `exitCleanup` | Killed, with round 2's failures: `Missing expected exception`, and the matrix's removed and re-added rows |
+| `d3-by-function` | As in round 2 | `exitCleanup` | Killed, with round 2's failures: `2 !== 1`, and the matrix's same-function cells of the kept and re-added rows |
+| `d4-first-of-function` | As in round 2 | `exitCleanup` | Killed, with round 2's failure: the matrix's re-added row |
+| `e1-indirect-wrapped-too` | Indirect registrations get forwarding functions too, and only direct ones are selected | `exitCleanup` | Survived, as it should: the behaviour is the same, and 3 of 3 tests pass |
+
+**The fault classes, searched at `2e66e443`** with the verdict's two searches:
+
+- **Searched for:**
+  - a named import in an exit diagnostic that the historical helper lacks;
+  - an exit diagnostic that compares a raw entry with the bare function to say which registration
+    survived.
+- **Search 1:** `rg -n "rawListeners\(|listeners\(.exit|exit-cleanup-listener|function exitCleanup|directRegistrations" test src`
+  - `test/exit-cleanup-listener.mjs`, lines 34, 51, 59, 64, 65 and 68: the selection, `exitCleanup`
+    and its comment.
+  - `test/descendant-tracker.test.mjs:6`, `test/exit-budget.test.mjs:13`,
+    `test/sign-refusal.test.mjs:15` and `test/exit-read-bound.test.mjs:14`: each imports only
+    `exitCleanup`, which the historical helper has.
+  - `test/exit-read-bound.test.mjs:335`, `:336` and `:340`: the rewritten premise. It compares raw
+    entries only with the raw entries held before.
+  - `test/exit-read-bound.test.mjs:364` and `:371`: the matrix's own import and its use.
+- **Search 2:** `rg -n "process\.(raw)?[lL]isteners\(" test`
+  - The helper's comment at line 64, and the diagnostic's lines 335, 336 and 340, as above.
+  - `test/network-boundary.test.mjs:1758`, a quoted source line, and
+    `test/exit-cleanup.test.mjs:839`, a child's script counting its own `SIGTERM` listeners.
+    Neither reads an `exit` registration.
+- No instance is left.
+
 ## The diff under `test/`
 
 `git diff 7b58734e HEAD -- test/` changes only these existing lines:
@@ -168,7 +234,7 @@ check the test helper, not a behaviour of Rigger's.
 Everything else under `test/` is added:
 
 - in `test/exit-read-bound.test.mjs`:
-  - the `node:events` import and the import of `directRegistrations`;
+  - the `node:events` import;
   - the `newListener` fixture;
   - the two diagnostics;
   - the matrix.
@@ -178,16 +244,19 @@ No line of `test/never-stop.test.mjs` changes. `npm run matrix` regenerated
 
 ## Verification at the head
 
-- **`npm test` at `102aad2f`:** it ran in the code commit's pre-commit hook, in the slot.
-  - Summary: `ℹ tests 6827`, `ℹ pass 6825`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ todo 2`.
+- **`npm test` at `2e66e443`:** it ran in the code commit's pre-commit hook, in the first host's slot.
+  - Summary: `ℹ tests 6827`, `ℹ pass 6825`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ skipped 0`, `ℹ todo 2`.
   - Every later commit changes only this journal.
-- **Preflight at `102aad2f`, in the slot:** `clean`, `lands-in`, `retired ids`, `matrix`,
+- **Preflight at `2e66e443`, in the first host's slot:** `clean`, `lands-in`, `retired ids`, `matrix`,
   `spec-style`, `paths` and `added-timer` all passed.
-- **The four files that use the helper,** in a local run with the code `102aad2f` holds in the
-  working tree on `bf3ca64c`.
+- **The four files that use the helper,** in a local run with the code `2e66e443` holds in the
+  working tree on `baf6a403`.
   - Command: `node --test test/exit-read-bound.test.mjs test/exit-budget.test.mjs
     test/descendant-tracker.test.mjs test/sign-refusal.test.mjs`.
   - Result: 305 tests, 305 pass, 0 fail.
+- **Round 2, for the record:** `npm test` in the hook of `102aad2f`, in the slot, reported 6827 tests,
+  6825 pass, 0 fail, 0 cancelled and 2 todo. Preflight at `102aad2f`, in the slot, passed every
+  check. The four files, in a local run of `102aad2f`'s code, reported 305 tests, 305 pass, 0 fail.
 - **Round 1, for the record:** `npm test` in the hook of `ee703c3c`, in the slot, reported 6826 tests,
   6824 pass, 0 fail, 0 cancelled and 2 todo. Preflight at `ee703c3c`, in the slot, passed every
   check. The four files, in a local run of `ee703c3c`'s code, reported 304 tests, 304 pass, 0 fail.
