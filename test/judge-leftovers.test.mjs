@@ -1012,12 +1012,14 @@ test('rigger once, run after rigger run was ended by SIGTERM while a judge that 
       process.env.NODE_OPTIONS = [saved.NODE_OPTIONS, `--import=${preload}`].filter(Boolean).join(' ');
       process.env.RIGGER_TEST_DISAPPEAR = row;
       // Only the first dispatch holds until SIGTERM; any later one, which the next make should have
-      // refused, ends at once, so the refusal's assertions report it rather than wait on it.
+      // refused, ends at once, so the refusal's assertions report it rather than wait on it. It takes
+      // the one hold before it writes the sentinel the test waits for, so once the test may send
+      // SIGTERM no later dispatch can hold, wherever the first is interrupted.
       const held = join(temporaryDirectory('rigger-held-', { context: each }), 'held');
       let here;
       try {
         // In row "listing", the leftover is there before the judge's dispatch is listed.
-        here = consumer(each, `${REPLACES_HEAD}; if [ ! -e '${held}' ]; then : > '${held}'; exec /usr/bin/tail -f /dev/null; fi`, row === 'listing' ? "echo unrelated > ../disappearing-leftover" : undefined);
+        here = consumer(each, `first=; if [ ! -e '${held}' ]; then : > '${held}' && first=1; fi; ${REPLACES_HEAD}; if [ -n "$first" ]; then exec /usr/bin/tail -f /dev/null; fi`, row === 'listing' ? "echo unrelated > ../disappearing-leftover" : undefined);
       } finally {
         for (const [name, value] of Object.entries(saved)) {
           if (value === undefined) delete process.env[name];
