@@ -28,7 +28,7 @@ import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs
 import { closeSync, constants, openSync, rmSync, writeSync } from 'node:fs';
 import { secondHost } from './coordinator-fixtures.mjs';
 import { tree } from './coordinator-fixtures.mjs';
-import { worktreeList } from './git-repository.mjs';
+import { detachedWorktreeAt, worktreeList } from './git-repository.mjs';
 import { alive, gone, until } from './process-fixtures.mjs';
 import { spawn } from 'node:child_process';
 import { dirname } from 'node:path';
@@ -1097,24 +1097,29 @@ const mainState = (host) => ({
 
 /**
  * Asserts `result` is refused as the card's "Terms" defines it: exit 2, stderr exactly one line,
- * that line naming what was refused (`names`) and then, after it, the reason (`reason`), and no
- * ssh call.
+ * that line naming what was refused (`names`) and giving a reason, and no ssh call. The card fixes
+ * no wording or order, so a reason is any word beyond the script's name, the invocation's own words
+ * (`given`), and the words that only say something was refused or what kind of thing it was.
  */
-function assertRefused(host, result, names, reason, label) {
+function assertRefused(host, result, names, given, label) {
   assert.equal(result.status, 2, `${label}: exit status\n${result.stderr}`);
   assert.match(result.stderr, /^[^\n]*\n$/, `${label}: one line on stderr, got ${JSON.stringify(result.stderr)}`);
-  const line = result.stderr.slice(0, -1);
-  assert.match(line, names, `${label}: the message names what was refused`);
-  assert.match(line.slice(names.exec(line).index + names.exec(line)[0].length), reason, `${label}: the message gives the reason after what was refused`);
+  assert.match(result.stderr, names, `${label}: the message names what was refused`);
+  const said = new Set(given.flatMap((word) => word.match(/[a-z]+/gi) ?? []).map((word) => word.toLowerCase()));
+  const reason = (result.stderr.toLowerCase().match(/[a-z]+/g) ?? []).filter((word) => !said.has(word) && !KIND_WORDS.has(word));
+  assert.notDeepEqual(reason, [], `${label}: the message gives a reason, got ${JSON.stringify(result.stderr)}`);
   assert.deepEqual(host.sshCalls(), [], `${label}: no ssh call`);
 }
+
+/** The words of a refusal that give no reason: the script's name, the refusal, and kinds of argument. */
+const KIND_WORDS = new Set(['mini', 'sh', 'refused', 'refuse', 'rejected', 'error', 'action', 'argument', 'card', 'command', 'test', 'path', 'variable', 'value']);
 
 // Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
 test('mini.sh refuses worktree 12 when the variable naming the second host is unset, empty or not a host', () => {
   const { host, mini } = miniSetup('coord-mini-host-');
   for (const value of [undefined, '', '-oProxyCommand=id', 'a b', 'host;id', '-z@mini.fixture.invalid', 'host\nid']) {
     const result = mini(['worktree', '12'], {}, { destination: value });
-    assertRefused(host, result, new RegExp(VARIABLE), /unset or empty|not a host name/, `value ${JSON.stringify(value)}`);
+    assertRefused(host, result, new RegExp(VARIABLE), [VARIABLE, value ?? ''], `value ${JSON.stringify(value)}`);
   }
 });
 
@@ -1127,37 +1132,37 @@ test('mini.sh hands ssh a user@host value of the variable as the destination', (
   assert.deepEqual(host.sshCalls().map((call) => call[0]), [destination]);
 });
 
-/** Each refused invocation, what its message must name, and the reason that must follow. */
+/** Each refused invocation, and what its message must name: the refused argument, or the kind of one that is missing. */
 const REFUSALS = [
-  [[], /no action/, /the action is one of/],
-  [['exec'], /exec/, /the action is one of/],
-  [['push'], /push/, /the action is one of/],
-  [['worktree'], /no card/, /a card is/],
-  [['worktree', '012'], /012/, /a card is/],
-  [['worktree', '12a'], /12a/, /a card is/],
-  [['worktree', '1;id'], /1;id/, /a card is/],
-  [['worktree', '1\nid'], /1\?id/, /a card is/],
-  [['worktree', '12', 'extra'], /extra/, /takes only a card/],
-  [['sync', '12', 'extra'], /extra/, /takes only a card/],
-  [['remove', '12', 'extra'], /extra/, /takes only a card/],
-  [['run', '12'], /run 12/, /run takes -- npm test/],
-  [['run', '12', '--', 'npm', 'ci'], /npm ci/, /run takes -- npm test/],
-  [['run', '12', '--', 'npm', 'run', 'lint'], /npm run lint/, /run takes -- npm test/],
-  [['run', '12', '--', 'sh', '-c', 'id'], /sh -c id/, /run takes -- npm test/],
-  [['run', '12', '--', 'npm', 'test', 'extra'], /extra/, /test paths follow a second --/],
-  [['run', '12', '--', 'npm', 'test', '--', '../x'], /\.\.\/x/, /a test path is test\//],
-  [['run', '12', '--', 'npm', 'test', '--', 'test/../src/a.mjs'], /test\/\.\.\/src\/a\.mjs/, /holds no \.\. segment/],
-  [['run', '12', '--', 'npm', 'test', '--'], /-- with no test path/, /followed by at least one test path/],
-  [['run', '12', '--', 'npm', 'test', '--', 'src/a.mjs'], /src\/a\.mjs/, /a test path is test\//],
-  [['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs;id'], /test\/a\.mjs;id/, /a test path is test\//],
-  [['run', '12', '--', 'npm', 'test', '--', 'test/a b.mjs'], /test\/a b\.mjs/, /a test path is test\//],
-  [['run', '12', '--', 'npm', 'test', '--', 'test/$x'], /test\/\$x/, /a test path is test\//],
+  [[], /action/],
+  [['exec'], /exec/],
+  [['push'], /push/],
+  [['worktree'], /card/],
+  [['worktree', '012'], /012/],
+  [['worktree', '12a'], /12a/],
+  [['worktree', '1;id'], /1;id/],
+  [['worktree', '1\nid'], /1.*id/],
+  [['worktree', '12', 'extra'], /extra/],
+  [['sync', '12', 'extra'], /extra/],
+  [['remove', '12', 'extra'], /extra/],
+  [['run', '12'], /run/],
+  [['run', '12', '--', 'npm', 'ci'], /\bci\b/],
+  [['run', '12', '--', 'npm', 'run', 'lint'], /\blint\b/],
+  [['run', '12', '--', 'sh', '-c', 'id'], /\bsh -c\b/],
+  [['run', '12', '--', 'npm', 'test', 'extra'], /extra/],
+  [['run', '12', '--', 'npm', 'test', '--', '../x'], /\.\.\/x/],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/../src/a.mjs'], /test\/\.\.\/src\/a\.mjs/],
+  [['run', '12', '--', 'npm', 'test', '--'], /path/],
+  [['run', '12', '--', 'npm', 'test', '--', 'src/a.mjs'], /src\/a\.mjs/],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs;id'], /test\/a\.mjs;id/],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/a b.mjs'], /test\/a b\.mjs/],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/$x'], /test\/\$x/],
 ];
 
 // Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
 test('mini.sh refuses every action or argument outside its set, before any ssh call', () => {
   const { host, mini } = miniSetup('coord-mini-refuse-');
-  for (const [args, names, reason] of REFUSALS) assertRefused(host, mini(args), names, reason, `mini.sh ${JSON.stringify(args)}`);
+  for (const [args, names] of REFUSALS) assertRefused(host, mini(args), names, args, `mini.sh ${JSON.stringify(args)}`);
 });
 
 // Host reason: wiring; the real git and suite slot under the ssh stand-in depend on no decision Rigger makes.
@@ -1177,7 +1182,6 @@ test('each accepted form reaches ssh exactly once, naming the second host, and i
     const before = s.host.sshCalls().length;
     const result = s.mini(form);
     assert.equal(result.status, 0, `${form.join(' ')}: ${result.stderr}`);
-    assert.doesNotMatch(result.stderr, /refused/);
     assert.deepEqual(s.host.sshCalls().slice(before).map((call) => call[0]), [DESTINATION], `${form.join(' ')}: one ssh call`);
     // Each detached run ends before the next form starts, so the npm records arrive in form order.
     if (form[0] === 'run') await until(() => ends(s.host, '12-engineer') === runs + 1, t);
@@ -1433,19 +1437,37 @@ test('run starts the command detached through the second host slot, prints its p
 });
 
 /**
- * Each state in which the mini worktree's path holds no live checkout of it, and how it is made. In
- * the last two git still lists the path, from a worktree moved away.
+ * Each state in which the mini worktree's path is no live checkout of it, and how it is made. In
+ * the states that vacate it git still lists the path, from a worktree moved away.
  */
 const NOT_LIVE = {
   absent: () => {},
   'an unregistered empty directory': (s) => mkdirSync(s.worktree),
   'a prunable registration with an empty directory': (s) => { vacate(s); mkdirSync(s.worktree); },
   'a stale registration with another repository': (s) => { vacate(s); repositoryAt(s.worktree, { README: 'other\n' }); },
+  "a stale registration with another repository's worktree": (s) => {
+    vacate(s);
+    const other = repositoryAt(join(s.w.base, 'other'), { README: 'other\n' });
+    detachedWorktreeAt(other, s.worktree, 'HEAD');
+  },
+  // git searches upward from the empty directory and answers for the checkout around it.
+  'an empty directory inside another checkout of the repository': (s) => {
+    detachedWorktreeAt(s.host.repo, dirname(s.worktree), 'HEAD');
+    vacate(s);
+    mkdirSync(s.worktree);
+    assert.equal(gitIn(s.worktree, 'rev-parse', '--show-prefix').trim(), '12-engineer-mini/', 'git answers for the enclosing checkout');
+    assert.equal(gitIn(s.worktree, 'status', '--porcelain'), '', 'which is clean, so only the path can refuse it');
+  },
+  "another card's checkout moved onto the path": (s) => {
+    const other = join(dirname(s.worktree), '99-engineer-mini');
+    detachedWorktreeAt(s.host.repo, other, 'HEAD');
+    renameSync(other, s.worktree);
+  },
 };
 
 /** Moves a made mini worktree away, leaving git's record of its path. */
 function vacate(s) {
-  renameSync(made(s), `${s.worktree}.away`);
+  renameSync(made(s), join(s.w.base, 'vacated'));
   assert.match(worktreeList(s.host.repo), /12-engineer-mini$/m, 'git still lists the vacated path');
 }
 
@@ -1455,17 +1477,17 @@ test('sync, run and remove fail where there is no mini worktree, starting no slo
     const s = miniSetup('coord-mini-absent-');
     make(s);
     s.host.advance('rigger-12', { 'card.txt': '12\n' });
-    const contents = () => (existsSync(s.worktree) ? tree(s.worktree) : null);
-    const before = { npm: s.host.npmCalls().length, contents: contents() };
+    // git's list carries every checkout's HEAD, so it shows a move of any of them.
+    const state = () => ({ npm: s.host.npmCalls().length, files: tree(dirname(s.worktree)), there: existsSync(s.worktree), checkouts: worktreeList(s.host.repo) });
+    const before = state();
     for (const args of [['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], ['sync', '12'], ['remove', '12']]) {
       const sent = s.host.sshCalls().length;
       const result = s.mini(args);
       assert.notEqual(result.status, 0, `${label}: ${args.join(' ')}`);
-      assert.match(result.stderr, /no mini worktree for card 12/, `${label}: ${args.join(' ')} says why`);
       assert.equal(s.host.sshCalls().length, sent + 1, `${label}: ${args.join(' ')} reached the second host`);
+      assert.deepEqual(state(), before, `${label}: ${args.join(' ')} ran no npm and changed no checkout`);
     }
     assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, `${label}: no slot run`);
-    assert.deepEqual({ npm: s.host.npmCalls().length, contents: contents() }, before, `${label}: no npm call, and the path left as it was`);
   }
 });
 
@@ -1498,6 +1520,6 @@ test('each action fails, saying the second host could not be reached, where ssh 
   for (const args of [['worktree', '12'], ['sync', '12'], ['run', '12', '--', 'npm', 'test'], ['remove', '12']]) {
     const result = s.mini(args);
     assert.notEqual(result.status, 0, args.join(' '));
-    assert.match(result.stderr, /second host could not be reached/, args.join(' '));
+    assert.match(result.stderr, /second host.*(?:reach|connect|contact)|(?:reach|connect|contact).*second host/i, args.join(' '));
   }
 });

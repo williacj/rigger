@@ -67,13 +67,17 @@ repo=$HOME/GitHub/rigger
 wt=$HOME/GitHub/rigger-worktrees/$card-engineer-mini
 shown="~/GitHub/rigger-worktrees/$card-engineer-mini"
 fail() { printf 'mini.sh: %s\n' "$*" >&2; exit 1; }
-# The mini worktree is a live checkout at its path: git, asked there, answers that the repository is
-# ~/GitHub/rigger. `git worktree list` is no proof, since it still lists a path whose checkout is
-# gone. The two are compared as files (-ef), because git can spell a path with other letter case on
-# a file system that ignores case.
+# The mini worktree is the live checkout at its own path. git, asked there, must answer that the
+# repository is ~/GitHub/rigger, and git's record of the checkout it found must name this path's
+# .git. The record matters because git searches upward, and so answers for an enclosing checkout.
+# Paths are compared as files (-ef), because git can spell one with other letter case on a file
+# system that ignores case.
 present() {
-  common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
-    [ "$common" -ef "$repo/.git" ] || fail "no mini worktree for card $card at $shown"
+  dir=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null) &&
+    common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir) &&
+    [ "$common" -ef "$repo/.git" ] &&
+    [ "$(cat "$dir/gitdir" 2>/dev/null)" -ef "$wt/.git" ] ||
+    fail "no mini worktree for card $card at $shown"
 }
 clean() {
   # Every untracked file counts, whatever status.showUntrackedFiles says.
