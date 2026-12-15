@@ -50,7 +50,7 @@ printf '%s\\n' "$*" >> "$CODEX_STUB_DIR/sleeps"
  * array, newest first and no longer than `--limit` (30 where it is not given), as `gh` cuts it. A repository other than the fixture's, or a pull request it does not hold, fails as `gh`
  * fails. Every call is appended to `$GH_FIXTURE.calls`. A number in `hang` never answers.
  *
- * The workflow runs in `runs`, newest first, answer as `gh` 2.106.1 answered for
+ * The workflow runs in `runs`, newest first, answer as `gh` 2.105.0 answered for
  * `.github/workflows/rigger-gate.yml` on 2026-12-13: `run list --workflow rigger-gate.yml --json
  * <fields>` prints a JSON array of objects holding those fields, newest first and no longer than
  * `--limit` (20 where it is not given), kept to the runs whose `headSha`, `event` or `headBranch`
