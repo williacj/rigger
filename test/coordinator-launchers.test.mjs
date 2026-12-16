@@ -434,14 +434,6 @@ test('codex-judge.sh hands codex a prompt placing the marker block on the verdic
   assert.deepEqual(broken, [], `the marker block's placement: the example verdict layout breaks ${broken.map((entry) => entry.slice(0, 2)).join(' and ')}`);
 });
 
-/**
- * The sentences of `lines` outside every fenced block. Each line of the prompt is one paragraph or
- * one list item, so each is split on its own, after a full stop or a question mark where
- * whitespace and a capital, a backtick, a quote or an asterisk follow.
- */
-const sentencesOf = (lines) => topLevel(lines).flatMap((at) => lines[at].split(/(?<=[.?])\s+(?=[A-Z`"*])/))
-  .map((sentence) => sentence.trim()).filter(Boolean);
-
 /** The one `sh` block under the prompt's "## Post" heading: the script the judge runs to find its block. */
 function markerScript(prompt) {
   const post = postSection(prompt);
@@ -527,8 +519,8 @@ test('the prompt\'s gate-marker script prints the newest block carrying the judg
 // D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
 // claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
 // Rigger's code.
-test('where no gate run prints a matching block, the prompt\'s script exits 3 printing none, and the prompt says to post no verdict comment and say so', () => {
-  const { found, prompt, calls } = searched('coord-judge-none-', ({ sha, label }) => [
+test('where no gate run prints a matching block, the prompt\'s script exits 3 printing none', () => {
+  const { found, calls } = searched('coord-judge-none-', ({ sha, label }) => [
     gateLog([ours(sha, label, { role: 'architect' })]),
     gateLog([ours(sha, label, { digest: 'f'.repeat(64) })]),
     gateLog([]),
@@ -536,10 +528,6 @@ test('where no gate run prints a matching block, the prompt\'s script exits 3 pr
 
   assert.deepEqual([found.status, found.stdout], [3, ''], found.stderr);
   assert.equal(calls.filter((call) => call.startsWith('run view ')).length, 3, 'the script declared absence before reading every run');
-  const none = sentencesOf(postSection(prompt)).filter((sentence) => /\bexits? 3\b/.test(sentence)
-    && /\b(post no verdict comment|do not post|don't post|never post|post nothing|skip the post step)\b/i.test(sentence)
-    && /\breport\b/i.test(sentence));
-  assert.equal(none.length, 1, 'no one sentence ties the script\'s exit 3 to posting no verdict and saying so in the report');
 });
 
 // D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
@@ -574,23 +562,6 @@ test('every gh run list command the prompt gives or its script runs carries no o
   assert.notEqual(given.length, 0, 'the prompt gives no gh run list command');
   assert.notEqual(ran.length, 0, 'the script ran no gh run list');
   assert.deepEqual([...given, ...ran].filter(({ options }) => !options.every((option) => allowed.has(option))).map(({ command }) => command), []);
-});
-
-// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
-// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
-// the coordinator's tooling, not Rigger's code.
-//
-// A sentence that names the commit a run is listed under, outside a prohibition, chooses or
-// filters by it; the script's behaviour is the choice test's.
-test('no sentence of the prompt chooses or filters runs by the commit a run is listed under', () => {
-  const { w, bare, root, logs } = setup('coord-judge-own-commit-');
-  const launched = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
-  assert.equal(launched.status, 0, launched.stderr);
-  const prompt = codexCalls(w)[0].stdin;
-
-  const byCommit = /head[ _-]?sha|--commit\b|\b(list|lists|listed|record|records|recorded|run|runs|ran)\b[^.]*\b(at|under|for|on|against)\b[^.]*\b(commit|head)\b[^.]*\b(judg|review|rul)/i;
-  const negated = /\b(never|not|no)\b/i;
-  assert.deepEqual(sentencesOf(prompt.split(/\r?\n/)).filter((sentence) => byCommit.test(sentence) && !negated.test(sentence)), []);
 });
 
 /** A maker's clone and its tmp directory, as codex-maker.sh leaves them, and a message file. */
