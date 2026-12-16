@@ -20,11 +20,11 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 export const CARD = 12;
 
 /** The time a world's clock stands at, in milliseconds: 2026-12-15T10:00:00Z. */
-const NOW = 1_797_328_800_000;
+export const NOW = 1_797_328_800_000;
 
 /**
- * The activities over card `CARD`, standing in the column `stage` keys with `labels`, beside the
- * board items `beside`, and a repository seeded with `repository`. L2's next action answers for it
+ * The activities over card `CARD`, standing in the column `stage` keys with `labels` and `body`, in
+ * a config naming `handLabels`, beside the board items `beside`, and a repository seeded with `repository`. L2's next action answers for it
  * under `kinds`, `escalate` and `handed`, what L3 hands L2 beside the card, and `answer` stands in
  * for that answer only where a test states one. The clock stands still at `NOW` unless `now` gives
  * another, and nothing waits unless `pause` says how, so no test reads the host's clock by default.
@@ -33,11 +33,11 @@ const NOW = 1_797_328_800_000;
  * order, and `alter` changes what the repository holds, as a maker or a person does between two
  * activities. The rest go to `activities` as they are.
  */
-export function activitiesWorld({ stage = 'ready', labels = ['type:change'], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, now = () => NOW, ...given } = {}) {
+export function activitiesWorld({ stage = 'ready', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, now = () => NOW, ...given } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-activities-'));
   const statePath = join(directory, 'board.json');
-  const config = { ...rigger, kinds, escalate };
-  const card = { number: CARD, title: 'Add a verb', body: PASSING, labels };
+  const config = { ...rigger, kinds, escalate, handLabels };
+  const card = { number: CARD, title: 'Add a verb', body, labels };
   writeFileSync(statePath, JSON.stringify({
     repo: config.repo, owner: config.board.owner, project: config.board.project,
     model: { columns: Object.values(config.board.columns), labels: [], items: [{ type: 'issue', repository: config.repo, ...card, column: config.board.columns[stage] }, ...beside] }, writes: [], sent: [],

@@ -186,7 +186,7 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
     : [...conflicts, held?.reason, form.admitted ? undefined : form.reason];
   const named = reasons.filter((reason) => reason !== undefined);
   if (named.length > 0) return removing(coded(conflicts.length > 0 ? 'role-conflict' : held?.code ?? 'acceptance-form', { action: 'refuse', card: card.number, reason: named.join('; and '), ...escalation }), conflicts.length === 0 && held?.action === 'refuse');
-  if (provisioning === undefined && maker === undefined) return removing(coded('work-owed', { action: 'dispatch', kind }, WORK_OWED));
+  if (provisioning === undefined && maker === undefined) return removing(coded('work-owed', { action: 'dispatch', kind }, `the card is owed an attempt under its kind, ${kind}`));
   return removing(within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker }));
 }
 
@@ -220,9 +220,6 @@ export function kindOf(card, kinds, epicLabel) {
   if (names.length > 1) return { answer: coded('several-kinds', { action: 'refuse', card: card.number, reason: `selected by more than one kind: ${names.join(', ')}` }) };
   return { kind: names[0] };
 }
-
-/** Why a card is answered its maker's work. */
-const WORK_OWED = 'the card is owed its maker\'s work';
 
 /** Pull requests by number, as a refusal names them. */
 const numbered = (pulls) => pulls.map((pull) => `#${pull.number}`).join(', ');
@@ -300,8 +297,8 @@ function within(card, kind, declared, { roles, tier, topic, provisioning, outcom
       }
     }
   }
-  if (outcomes.length === steps.length) return coded('work-owed', { action: 'dispatch', kind, maker: makerAnswer(card, declared.maker, roles?.[declared.maker] ?? {}, tier, topicFor(topic, card.number), continuing) }, WORK_OWED);
-  return coded('work-owed', { action: 'dispatch', kind, step: stepAnswer(steps[outcomes.length], provisioning) }, WORK_OWED);
+  if (outcomes.length === steps.length) return coded('work-owed', { action: 'dispatch', kind, maker: makerAnswer(card, declared.maker, roles?.[declared.maker] ?? {}, tier, topicFor(topic, card.number), continuing) }, `the card is owed the work of its maker, ${declared.maker}`);
+  return coded('work-owed', { action: 'dispatch', kind, step: stepAnswer(steps[outcomes.length], provisioning) }, `the card is owed its provisioning step ${steps[outcomes.length]}`);
 }
 
 /** The dispatch id L3 tagged `outcome` with, as a failure carries it, so a hold's notice names it; none where it carries none. */

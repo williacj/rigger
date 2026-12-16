@@ -43,12 +43,12 @@ const ENDED = 'ACTIVITY_ENDED';
 
 /**
  * The closed sets of the actions L2 answers for a card, a removal's following action among them,
- * and of what a write's result says came of it. A test reads the actions off L2's own source.
+ * and of what a write's result says came of it.
  */
 export const ACTIONS = Object.freeze(['dispatch', 'judge', 'continue', 'remove', 'move', 'return', 'merge', 'escalate', 'refuse', 'ignore', 'again', 'hold', 'stop', 'settled']);
 const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left'];
 
-/** How long before its start-to-close timeout an activity's last write must end, room for the Service's own start of that timeout. */
+/** How long before its start-to-close timeout an activity's last write must end, room for ending it and for the host's clock and the Service's to differ. */
 const MARGIN = 1_000;
 
 /** The type `original` leaves its activity with, from it or any cause of it, however its thrower made it. */
@@ -154,12 +154,16 @@ export function activities({ board, columns, facts, changes, send, awaited, make
   /**
    * L2's column changes for the activity running now, whose every forge write first asks whether the
    * Service still awaits the activity. Once it does not, or the activity's time is up, no write
-   * starts, whatever ended the run, and one already started is ended with that time. Where the Service does not answer, the activity carries on
-   * within its time ("The Service unreachable").
+   * starts, whatever ended the run, and one already started is ended with that time. Where the
+   * Service does not answer, the activity carries on within its time ("The Service unreachable").
+   *
+   * The Service counts that time from when it started the attempt, which this code may run long
+   * after. It scheduled the attempt no later than that, so the time counted from there is never up
+   * after the Service's, whether or not the Service answers; what the attempt waited comes off it.
    */
   const guarded = () => {
-    const { workflowExecution, activityId, startToCloseTimeoutMs } = activityInfo();
-    const last = now() + startToCloseTimeoutMs - MARGIN;
+    const { workflowExecution, activityId, startToCloseTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
+    const last = currentAttemptScheduledTimestampMs + startToCloseTimeoutMs - MARGIN;
     return changes(async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
       const standing = await awaited({ ...workflowExecution, activityId });

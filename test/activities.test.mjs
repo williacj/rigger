@@ -13,24 +13,25 @@ import assert from 'node:assert/strict';
 import { ApplicationFailure, CancelledFailure, CompleteAsyncError } from '@temporalio/activity';
 import { defaultFailureConverter, defaultPayloadConverter } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
-import { parse } from 'acorn';
 
 import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
 import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
+import { judgeAnswer } from '../src/workflow/judges.mjs';
+import { acceptanceDigest } from '../src/workflow/marker.mjs';
 import { CODES, coded, nextAction } from '../src/workflow/next-action.mjs';
-import { activitiesWorld, CARD } from './activities-world.mjs';
+import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
 import { readFileSync } from 'node:fs';
 
 const MARKER = 'planted-marker-secret';
 
-/** An activity's context, as the worker gives it, and what the worker's local log was told. */
+/** An activity's context, as the worker gives it, scheduled and started at `NOW` unless `info` says otherwise, and what the worker's local log was told. */
 function context(info = {}, refusing = {}) {
   const logged = [];
   const keep = (level) => (message, meta) => logged.push({ level, message, meta });
   const logger = { log: (level, message, meta) => logged.push({ level, message, meta }), trace: keep('TRACE'), debug: keep('DEBUG'), info: keep('INFO'), warn: keep('WARN'), error: keep('ERROR'), ...refusing };
-  return { env: new MockActivityEnvironment({ startToCloseTimeoutMs: 900_000, ...info }, { logger }), logged };
+  return { env: new MockActivityEnvironment({ startToCloseTimeoutMs: 900_000, currentAttemptScheduledTimestampMs: NOW, ...info }, { logger }), logged };
 }
 
 /** What `act` threw when run in `env`, and the failure Temporal's own converter stores of it. */
@@ -140,45 +141,102 @@ const continuing = () => ({ stage: 'review', kinds: REVIEWED, repository: pushed
 /** A maker that left `exit`, its workspace at `TIP`; and what the forge then holds, where its push changed that. */
 const makerLeaving = (exit) => ({ maker: () => ({ outcome: { status: 'fulfilled', value: { exit } }, dispatch: DISPATCH, tip: TIP, workspace: '/work/rigger-12' }) });
 const push = (here) => here.alter((repository) => Object.assign(repository, { ...pushed(TIP), pullRequests: [{ ...pushed(TIP).pullRequests[0], comments: repository.pullRequests?.[0].comments ?? [] }] }));
-const note = (here) => here.alter((repository) => { repository.issues[0].comments = [{ body: ['```rigger-escalation', 'category: ambiguous', 'item: 1', 'reason: the item names no verb', `dispatch: ${DISPATCH}`, '```'].join('\n'), createdAt: '2026-12-15T09:00:00Z' }]; });
+const note = (category) => (here) => here.alter((repository) => { repository.issues[0].comments = [{ body: ['```rigger-escalation', `category: ${category}`, 'item: 1', 'reason: the item names no verb', `dispatch: ${DISPATCH}`, '```'].join('\n'), createdAt: '2026-12-15T09:00:00Z' }]; });
 
 /** A clock the maker's settle waits on, which each wait moves on and nothing else does. */
 const waited = () => {
-  let clock = 1_000_000;
+  let clock = NOW;
   return { now: () => clock, pause: async (delay) => { clock += delay; } };
 };
 
-/** The names L2's two answering modules give their answers, read off their own source: each `action`, each code, and each `coded` call that says no reason. */
-function answersOfL2() {
-  const [actions, codes, silent] = [new Set(), new Set(), []];
-  const literals = (node) => (node.type === 'Literal' ? [node.value] : node.type === 'ConditionalExpression' ? [...literals(node.consequent), ...literals(node.alternate)] : node.type === 'LogicalExpression' ? [...literals(node.left), ...literals(node.right)] : []);
-  const visit = (node, file) => {
-    if (node.type === 'Property' && node.key.name === 'action') literals(node.value).forEach((each) => actions.add(each));
-    if (node.type === 'CallExpression' && ['coded', 'refuse'].includes(node.callee.name)) {
-      literals(node.arguments[0]).forEach((each) => codes.add(each));
-      if (node.callee.name === 'coded' && node.arguments.length < 3 && !node.arguments[1].properties.some(({ key }) => key?.name === 'reason')) silent.push(`${file}:${node.loc.start.line}`);
-    }
-    for (const held of Object.values(node)) for (const each of [held].flat()) if (typeof each?.type === 'string') visit(each, file);
-  };
-  for (const file of ['next-action.mjs', 'judges.mjs']) visit(parse(readFileSync(new URL(`../src/workflow/${file}`, import.meta.url), 'utf8'), { ecmaVersion: 'latest', sourceType: 'module', locations: true }), file);
-  return { actions: [...actions].sort(), codes: [...codes].sort(), silent };
-}
+/** The card's open pull request at `HEAD` with each of `rulings` standing on it as a marker, sound unless it says otherwise. */
+const ruled = (rulings, pull = {}, mergeable) => pushed(HEAD, { ...pull, comments: rulings.map((ruling) => markerComment({ card: CARD, pull: 21, head: HEAD, body: PASSING, ...ruling })) }, mergeable);
+const SOUND = [{}];
+const REVIEWER_ALONE = { change: { ...REVIEWED.change, judges: ['reviewer'] } };
+const refused = (code) => ({ status: 'rejected', reason: Object.assign(new Error('it was refused'), { code }) });
+const JUDGE = { role: 'reviewer', provider: 'claude', facts: { pull: 21, head: HEAD, revision: acceptanceDigest(PASSING) } };
+const UNCOVERED = { coverage: 'insufficient', coverageReason: 'it names no verb' };
+/** An acceptance longer than the prompt a judge on Codex may be handed, 1,048,576 bytes. */
+const LONG = `## Acceptance\n\n- ${'x'.repeat(1_048_577)}\n`;
+const RETURNED = [`Rigger returns card #12's acceptance to its author: the judge reviewer ruled its coverage insufficient at head ${HEAD}, acceptance digest ${acceptanceDigest(PASSING)}.`, '', 'reviewer\'s reason: it names no verb', '', 'The acceptance returns to its author, who revises it. No judge rewrites it.', ''].join('\n');
+const returned = () => { const held = ruled([UNCOVERED]); held.pullRequests[0].comments.push({ body: RETURNED, createdAt: '2026-10-01T12:00:00Z' }); return held; };
+const review = (repository, kinds = REVIEWED) => ({ stage: 'review', kinds, repository });
 
-test('the actions and reason codes the Service may store are those L2\'s own source answers, and every answer says why', () => {
-  const { actions, codes, silent } = answersOfL2();
-  assert.deepEqual([...ACTIONS].sort(), actions);
-  assert.deepEqual([...CODES].sort(), codes);
-  assert.deepEqual(silent, []);
+// Every reason code, by a case L2 answers it in, and the action that answer is. Each answer is L2's
+// own: `decide` reads the case from the forge, or, where no forge read of this world reaches it, is
+// handed the answer L2's function gives.
+const READY = { number: CARD, title: 'Add a verb', body: PASSING, labels: ['type:change'] };
+const ANSWERED = [
+  ['status-issue', 'ignore', { labels: ['rigger:status'] }],
+  ['escalated', 'ignore', { labels: ['type:change', 'rigger:escalated'] }],
+  ['hand-label', 'refuse', { labels: ['type:change', 'by-hand'], handLabels: ['by-hand'] }],
+  ['answer-unread', 'refuse', { answer: nextAction({ ...READY, answered: { failed: 'the read of the owner\'s answer failed' } }, STEPS) }],
+  ['no-kind', 'ignore', { labels: [] }],
+  ['several-kinds', 'refuse', { kinds: { ...REVIEWED, other: REVIEWED.change } }],
+  ['role-conflict', 'refuse', { answer: nextAction({ ...READY, labels: ['type:change', 'work:low', 'work:high'] }, STEPS, undefined, { roles: { engineer: { labels: { 'work:low': 'low', 'work:high': 'high' } } } }) }],
+  ['acceptance-form', 'refuse', { body: 'no acceptance' }],
+  ['line-held', 'escalate', { repository: { branches: ['rigger-12'] } }],
+  ['line-merged', 'move', review(pushed(HEAD, { merged: true }))],
+  ['several-pull-requests', 'escalate', review({ ...pushed(HEAD), pullRequests: [...pushed(HEAD).pullRequests, { number: 22, head: 'rigger-12', sha: HEAD }] })],
+  ['no-pull-request', 'escalate', { stage: 'owner' }],
+  ['work-owed', 'dispatch', {}],
+  ['work-owed', 'remove', review({ pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, closed: true }] })],
+  ['maker-ended', 'settled', { stage: 'coding', handed: { maker: { status: 'fulfilled', value: { exit: 0 } } } }],
+  ['attempt-again', 'again', { ...HELD, handed: PREPARED }],
+  ['attempts-alike', 'hold', HELD],
+  ['attempts-spent', 'stop', { ...HELD, handed: { ...HELD.handed, firstFailure: { class: 'environment', step: 'install', exit: 7 } } }],
+  ['attempt-refused', 'escalate', { handed: { ...PREPARED, outcomes: [], workspace: refused('WORKSPACE_REFUSED') } }],
+  ['judges-owed', 'judge', review(pushed(HEAD))],
+  ['judges-settled', 'ignore', { answer: judgeAnswer(READY, STEPS) }],
+  ['judge-ended', 'ignore', { ...review(pushed(HEAD)), handed: { judgeSettled: { judge: JUDGE, comments: refused() } } }],
+  ['judge-failed-twice', 'escalate', { ...review(pushed(HEAD)), handed: { judgeSettled: { judge: JUDGE, comments: { status: 'fulfilled', value: [] }, outcome: { status: 'fulfilled', value: { exit: 1 }, dispatch: DISPATCH }, record: { status: 'fulfilled', value: [{ event: 'judge.failed', role: 'reviewer', head: HEAD, digest: JUDGE.facts.revision, dispatch: 'd-1' }] } } } }],
+  ['judge-refused', 'escalate', { ...review(pushed(HEAD)), handed: { directories: { reviewer: refused('WORKSPACE_REFUSED') } } }],
+  ['panel-ended', 'ignore', { ...review(pushed(HEAD)), handed: { judged: { reviewer: { decision: { action: 'ignore' } } } } }],
+  ['prompt-too-long', 'escalate', { ...review(pushed(HEAD), { change: { ...REVIEWED.change, judges: [{ role: 'reviewer', provider: { claude: 'codex' } }] } }), body: LONG, handed: { judgeDispatch: { id: DISPATCH, judge: { ...JUDGE, provider: 'codex', instruction: LONG, evidence: '' } } } }],
+  ['diff-refused', 'ignore', review(pushed(HEAD, { declined: 'the diff is too large' }))],
+  ['critical', 'escalate', review(ruled([{ verdict: 'critical', items: ['unmet'], toSound: 'keep the files' }]))],
+  ['coverage-insufficient', 'return', review(ruled([UNCOVERED]))],
+  ['coverage-returned', 'ignore', review(returned())],
+  ['needs-revision', 'continue', continuing()],
+  ['rounds-spent', 'escalate', { ...continuing(), kinds: { change: { ...REVIEWED.change, rounds: 1 } } }],
+  ['agents-sound', 'move', review(ruled(SOUND))],
+  ['agents-unsound', 'move', { ...review(pushed(HEAD)), stage: 'owner' }],
+  ['owner-owed', 'ignore', { ...review(ruled(SOUND)), stage: 'owner' }],
+  ['conflicting', 'continue', { ...review(ruled(SOUND, {}, 'CONFLICTING')), stage: 'coding' }],
+  ['mergeability-unknown', 'ignore', { ...review(ruled(SOUND, {}, 'UNKNOWN')), stage: 'coding' }],
+  ['rules-unavailable', 'refuse', review({ ...ruled(SOUND), ruleFailures: { main: { message: 'Upgrade to GitHub Pro or make this repository public to enable this feature.', status: '403' } } }, REVIEWER_ALONE)],
+  ['gate-admits', 'merge', review(ruled(SOUND), REVIEWER_ALONE)],
+  ['gate-refuses', 'ignore', review({ ...ruled(SOUND), rules: { main: [{ type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'ci' }] } }] } }, REVIEWER_ALONE)],
+];
+
+test('each reason code the Service may store is one L2 answers, every action it may store is too, and `decide` stores and explains each', async () => {
+  const seen = { actions: new Set(), codes: new Set() };
+  for (const [code, action, world] of ANSWERED) {
+    const here = activitiesWorld(world);
+    const { env, logged } = context();
+    const answered = await env.run(here.acts.decide, { card: CARD }).catch((failure) => assert.fail(`${code}: ${failure}: ${logged.find(({ level }) => level === 'ERROR')?.meta.original}`));
+    assert.deepEqual({ code: answered.code, action: answered.action }, { code, action });
+    assert.match(here.events().find(({ event }) => event === 'decide.answered').reason, /\S/, code);
+    seen.actions.add(action);
+    seen.codes.add(code);
+  }
+  assert.deepEqual([...seen.codes].sort(), [...CODES].sort());
+  assert.deepEqual([...seen.actions].sort(), [...ACTIONS].sort());
 });
 
 test('`decide` answers an action, a reason code and only values the Service may store, and records L2\'s full reason beside the code', async () => {
   const reviewed = (pull) => ({ stage: 'review', kinds: REVIEWED, repository: pushed(HEAD, pull) });
+  const two = { change: { ...STEPS.change, provisioning: ['install', 'build'] } };
+  const stepping = (done) => ({ kinds: two, handed: { provisioning: { install: { run: 'npm ci', required: true }, build: { run: 'npm run build', required: true } }, outcomes: Array(done).fill({ status: 'fulfilled', value: { exit: 0 } }) } });
   const failure = (cause) => JSON.stringify({ class: 'environment', step: 'install', reason: cause });
   for (const [what, world, result, reason] of [
-    ['a ready card', {}, { action: 'dispatch', code: 'work-owed' }, 'the card is owed its maker\'s work'],
+    ['a ready card', {}, { action: 'dispatch', code: 'work-owed' }, 'the card is owed an attempt under its kind, change'],
+    ['an attempt whose first step is due', stepping(0), { action: 'dispatch', code: 'work-owed' }, 'the card is owed its provisioning step install'],
+    ['an attempt whose second step is due', stepping(1), { action: 'dispatch', code: 'work-owed' }, 'the card is owed its provisioning step build'],
+    ['an attempt whose steps have run', stepping(2), { action: 'dispatch', code: 'work-owed' }, 'the card is owed the work of its maker, engineer'],
     ['a refusal naming forge text', { answer: coded('line-held', { action: 'refuse', card: CARD, reason: MARKER }) }, { action: 'refuse', code: 'line-held' }, MARKER],
     ['an escalation', { answer: coded('critical', { action: 'escalate', category: 'critical', class: 'card-local', raiser: 'loop', reason: MARKER, pull: 21, head: HEAD, destination: 'owner', line: MARKER }) }, { action: 'escalate', code: 'critical', category: 'critical', pull: 21, head: HEAD }, MARKER],
-    ['a removal', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, closed: true }] } }, { action: 'remove', code: 'work-owed', following: 'dispatch' }, 'the card is owed its maker\'s work'],
+    ['a removal', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, closed: true }] } }, { action: 'remove', code: 'work-owed', following: 'dispatch' }, 'the card is owed an attempt under its kind, change'],
     ['a continuation', continuing(), { action: 'continue', code: 'needs-revision', pull: 21, head: HEAD }, 'reviewer (needs revision): print it; unmet item 1: The verb prints its help.'],
     ['a move', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, merged: true }] } }, { action: 'move', code: 'line-merged', to: 'done' }, 'the forge holds pull request #21, merged from its line of work rigger-12'],
     ['a card owed its judges', reviewed(), { action: 'judge', code: 'judges-owed' }, 'these judges owe a marker at the head and acceptance: reviewer'],
@@ -295,45 +353,50 @@ const TO_OWNER = ['Rigger escalates card #12 to the owner (ambiguous).', '', 'th
 const TO_ROLE = ['Rigger sends this card\'s ambiguous escalation to a role.', '', 'Role: pm', 'Category: ambiguous', 'Acceptance item: 1', 'the item names no verb', ''].join('\n');
 
 // Each row is one of the card's table "What each Writes activity does", in its order: the activity,
-// the world L2 answers in, the activities run before it and what changed between, the input beside
-// the card, what it answers, and every effect it has. L2's answers are its own, never stated.
+// the world L2 answers in, and what is expected: `on`, the code of L2's answer where the case is one,
+// which is L2's own and never stated; `steps`, the activities run before it and what changed between;
+// `input`, beside the card; what it answers; and every effect it has. Where a case leaves the board
+// alone, as doing nothing would, `asks` is what the activity must have asked the forge to know it.
 const EFFECTS = [
-  ['changeColumn', 'a Ready card\'s dispatch', {}, { answers: { outcome: 'moved', to: 'coding' }, moves: [[12, 'Coding']] }],
-  ['changeColumn', 'a Review card\'s move to Owner', { stage: 'review', repository: pushed(HEAD) }, { answers: { outcome: 'moved', to: 'owner' }, moves: [[12, 'Owner']] }],
-  ['changeColumn', 'a Review card\'s judges', { stage: 'review', kinds: REVIEWED, repository: pushed(HEAD) }, { answers: { outcome: 'kept' } }],
+  ['changeColumn', 'a Ready card\'s dispatch', {}, { on: 'work-owed', answers: { outcome: 'moved', to: 'coding' }, moves: [[12, 'Coding']] }],
+  ['changeColumn', 'a Review card\'s move to Owner', { stage: 'review', repository: pushed(HEAD) }, { on: 'agents-sound', answers: { outcome: 'moved', to: 'owner' }, moves: [[12, 'Owner']] }],
+  ['changeColumn', 'a Review card\'s judges', { stage: 'review', kinds: REVIEWED, repository: pushed(HEAD) }, { on: 'judges-owed', answers: { outcome: 'kept' } }],
   ['statusNotice', 'a hold whose status issue is open, labelled, names the hold and is off Owner', { repository: { issues: [statusIssue()] }, beside: [PLACED] }, { input: { issue: 30 }, answers: { outcome: 'placed', issue: 30 }, moves: [[30, 'Owner']] }],
   ['statusNotice', 'a hold whose status issue was closed while labelled', { repository: { issues: [statusIssue({ events: [{ kind: 'closed' }] })], issueStates: { 30: 'closed' } }, beside: [PLACED] }, { input: { issue: 30 }, answers: { outcome: 'closed', issue: 30 } }],
   ['statusNotice', 'a hold whose status issue lost its label', { repository: { issues: [statusIssue({ opened: [STATUS], labels: [], events: [{ kind: 'unlabeled', label: STATUS }] })] }, beside: [PLACED] }, { input: { issue: 30 }, answers: { outcome: 'placed', issue: 31 }, opened: OPENED(['Rigger closed admission: card #12 was held after two failures the same way', '', '- Run: r-1', '', 'Hold: `abc123`', ''].join('\n')), moves: [[31, 'Owner']] }],
-  ['holdNotice', 'L2\'s hold, with no open status issue', { ...HELD, repository: { issues: [{ number: 30 }] } }, { answers: { outcome: 'placed', issue: 31 }, opened: OPENED(HOLD_BODY), moves: [[31, 'Owner']] }],
-  ['holdNotice', 'L2\'s hold, with a status issue open', { ...HELD, repository: { issues: [statusIssue({ body: 'Hold: `earlier`\n' })] }, beside: [{ ...PLACED, column: 'Owner' }] }, { answers: { outcome: 'placed', issue: 30 }, comments: [[30, HOLD_COMMENT]] }],
-  ['holdNotice', 'L2\'s hold, where the forge refuses the new issue', { ...HELD, before: async ({ args }) => { if (args.includes('POST') && args[1].endsWith('/issues')) throw new Error('HTTP 403'); } }, { fails: FAILURE_TYPES.failed, events: [['notice.failed', { hold: 'abc123', step: 'open the status issue' }]] }],
-  ['escalate', 'an escalation to the owner', { repository: { branches: ['rigger-12'] } }, { answers: { outcome: 'moved', to: 'owner' }, comments: [[12, TO_OWNER]], moves: [[12, 'Owner']], labels: [[12, 'rigger:escalated']] }],
-  ['escalate', 'an escalation to a role', { escalate: { ambiguous: 'pm' }, ...makerLeaving(0) }, { steps: ['changeColumn', note, 'settleMaker'], answers: { outcome: 'routed' }, comments: [[12, TO_ROLE]] }],
-  ['settleMaker', 'exit 0, with one open pull request at the maker\'s head', makerLeaving(0), { steps: ['changeColumn', push], answers: { outcome: 'review', pull: 21, head: TIP }, moves: [[12, 'Review']] }],
-  ['settleMaker', 'a fresh maker\'s exit 0, with no open pull request', makerLeaving(0), { steps: ['changeColumn'], answers: { outcome: 'escalate', category: 'ambiguous' } }],
-  ['settleMaker', 'the maker\'s valid escalation note', makerLeaving(0), { steps: ['changeColumn', note], answers: { outcome: 'escalate', category: 'ambiguous' } }],
-  ['settleMaker', 'a continuing maker\'s exit 0, with the head stale at the last re-read', { ...continuing(), ...waited(), ...makerLeaving(0) }, { steps: ['changeColumn'], answers: { outcome: 'withheld' }, events: [['review.withheld', { forgeHead: HEAD, reads: 13, elapsedMs: 60_000 }]] }],
-  ['settleMaker', 'a fresh maker\'s non-zero exit, with no branch and no open or merged pull request', makerLeaving(1), { steps: ['changeColumn'], answers: { outcome: 'set-aside' } }],
-  ['settleMaker', 'a fresh maker\'s non-zero exit, with its branch on the forge', makerLeaving(1), { steps: ['changeColumn', (here) => here.alter((repository) => { repository.branches = ['rigger-12']; })], answers: { outcome: 'left' } }],
+  ['holdNotice', 'L2\'s hold, with no open status issue', { ...HELD, repository: { issues: [{ number: 30 }] } }, { on: 'attempts-alike', answers: { outcome: 'placed', issue: 31 }, opened: OPENED(HOLD_BODY), moves: [[31, 'Owner']] }],
+  ['holdNotice', 'L2\'s hold, with a status issue open', { ...HELD, repository: { issues: [statusIssue({ body: 'Hold: `earlier`\n' })] }, beside: [{ ...PLACED, column: 'Owner' }] }, { on: 'attempts-alike', answers: { outcome: 'placed', issue: 30 }, comments: [[30, HOLD_COMMENT]] }],
+  ['holdNotice', 'L2\'s hold, where the forge refuses the new issue', { ...HELD, before: async ({ args }) => { if (args.includes('POST') && args[1].endsWith('/issues')) throw new Error('HTTP 403'); } }, { on: 'attempts-alike', fails: FAILURE_TYPES.failed, events: [['notice.failed', { hold: 'abc123', step: 'open the status issue' }]] }],
+  ['escalate', 'an escalation to the owner', { repository: { branches: ['rigger-12'] } }, { on: 'line-held', answers: { outcome: 'moved', to: 'owner' }, comments: [[12, TO_OWNER]], moves: [[12, 'Owner']], labels: [[12, 'rigger:escalated']] }],
+  ['escalate', 'an escalation to a role', { escalate: { ambiguous: 'pm' }, ...makerLeaving(0) }, { on: 'work-owed', steps: ['changeColumn', note('ambiguous'), 'settleMaker'], answers: { outcome: 'routed' }, comments: [[12, TO_ROLE]] }],
+  ['settleMaker', 'exit 0, with one open pull request at the maker\'s head', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn', push], answers: { outcome: 'review', pull: 21, head: TIP }, moves: [[12, 'Review']] }],
+  ['settleMaker', 'a fresh maker\'s exit 0, with no open pull request', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn'], answers: { outcome: 'escalate', category: 'ambiguous' } }],
+  ['settleMaker', 'the maker\'s valid escalation note', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn', note('recorded-decision')], answers: { outcome: 'escalate', category: 'recorded-decision' } }],
+  ['settleMaker', 'a continuing maker\'s exit 0, with the head stale at the last re-read', { ...continuing(), ...waited(), ...makerLeaving(0) }, { on: 'needs-revision', steps: ['changeColumn'], answers: { outcome: 'withheld' }, events: [['review.withheld', { forgeHead: HEAD, reads: 13, elapsedMs: 60_000 }]] }],
+  ['settleMaker', 'a fresh maker\'s non-zero exit, with no branch and no open or merged pull request', makerLeaving(1), { on: 'work-owed', steps: ['changeColumn'], answers: { outcome: 'set-aside' } }],
+  ['settleMaker', 'a fresh maker\'s non-zero exit, with its branch on the forge', makerLeaving(1), { on: 'work-owed', asks: 'refs/heads/', steps: ['changeColumn', (here) => here.alter((repository) => { repository.branches = ['rigger-12']; })], answers: { outcome: 'left' } }],
   ['settleMerge', 'a merge the forge made', { stage: 'review', repository: pushed(HEAD) }, { input: { pull: 21, outcome: 'merged' }, answers: { outcome: 'moved', to: 'done' }, moves: [[12, 'Done']] }],
   ['settleMerge', 'a refused merge, with the pull request read as conflicting', { stage: 'review', repository: pushed(HEAD, {}, 'CONFLICTING') }, { input: { pull: 21, outcome: 'refused' }, answers: { outcome: 'moved', to: 'coding' }, moves: [[12, 'Coding']] }],
-  ['settleMerge', 'a refused merge, with the pull request read as mergeable', { stage: 'review', repository: pushed(HEAD) }, { input: { pull: 21, outcome: 'refused' }, answers: { outcome: 'kept' } }],
+  ['settleMerge', 'a refused merge, with the pull request read as mergeable', { stage: 'review', repository: pushed(HEAD) }, { asks: 'mergeable', input: { pull: 21, outcome: 'refused' }, answers: { outcome: 'kept' } }],
 ];
 
 // proves R-SCHED-20, R-SCHED-25, R-WORK-18, R-ESCALATE-8, R-ESCALATE-23
 test('each Writes activity has the effect its row of the card\'s table gives, and no other, where L2 answers the row\'s case', async () => {
-  for (const [name, what, world, { steps = [], input = {}, answers, fails, events = [], moves = [], opened = [], comments = [], labels = [] }] of EFFECTS) {
+  for (const [name, what, world, { on, asks, steps = [], input = {}, answers, fails, events = [], moves = [], opened = [], comments = [], labels = [] }] of EFFECTS) {
     const here = activitiesWorld({ notices: QUEUE, ...world });
     const { env } = context();
-    for (const step of ['decide', ...steps]) await (typeof step === 'string' ? env.run(here.acts[step], { card: CARD }) : step(here));
+    const { code } = await env.run(here.acts.decide, { card: CARD });
+    if (on !== undefined) assert.equal(code, on, `${name}: ${what}: L2 answers the row's case`);
+    for (const step of steps) await (typeof step === 'string' ? env.run(here.acts[step], { card: CARD }) : step(here));
     const before = { ...here.held(), made: here.writes().length };
-    const seen = here.events().length;
+    const [seen, called] = [here.events().length, here.calls.length];
     const ran = env.run(here.acts[name], { card: CARD, ...input });
     if (fails === undefined) assert.deepEqual(await ran, answers, `${name}: ${what}`);
     else await assert.rejects(ran, { type: fails }, `${name}: ${what}`);
     assert.deepEqual(effects(here, before), { moves, opened, comments, labels }, `${name}: ${what}`);
     // An issue opened is one write, and its place on the board another.
     assert.equal(here.writes().filter(({ ended }) => ended !== undefined).length - before.made, moves.length + 2 * opened.length + comments.length + labels.length, `${name}: ${what}: no other write`);
+    if (asks !== undefined) assert.ok(here.calls.slice(called).some(({ args }) => args.join(' ').includes(asks)), `${name}: ${what}: the forge is asked of the case`);
     for (const [event, fields] of events) {
       const said = here.events().slice(seen).find((each) => each.event === event);
       assert.deepEqual(Object.fromEntries(Object.keys(fields).map((key) => [key, said?.[key]])), fields, `${name}: ${what}: ${event}`);
@@ -343,9 +406,8 @@ test('each Writes activity has the effect its row of the card\'s table gives, an
 
 // proves R-SCHED-20
 test('the hold L2 answers for two attempts that failed the same way leaves `decide` with its code, and its notice opens a status issue naming its card and each failure\'s class and failed part', async () => {
-  const card = { number: CARD, title: 'Add a verb', body: PASSING, labels: ['type:change'] };
   const { sink } = activitiesWorld();
-  const { failure: firstFailure } = nextAction(card, STEPS, undefined, { ...PREPARED, sink });
+  const { failure: firstFailure } = nextAction(READY, STEPS, undefined, { ...PREPARED, sink });
   const here = activitiesWorld({ ...HELD, handed: { ...PREPARED, attempt: 2, firstFailure }, notices: QUEUE });
   const { env } = context();
   assert.deepEqual(await env.run(here.acts.decide, { card: CARD }).catch(({ type }) => type), { action: 'hold', code: 'attempts-alike' });
@@ -355,12 +417,33 @@ test('the hold L2 answers for two attempts that failed the same way leaves `deci
   assert.deepEqual(body.split('\n').filter((line) => /^- (Card|Attempt)/.test(line)), ['- Card: #12', '- Attempt 1: environment, step `install`', '- Attempt 2: environment, step `install`']);
 });
 
+test('no forge write runs to the Service\'s deadline where the Service started the attempt before the activity\'s code ran, whether or not the Service answers the check before the write', async () => {
+  const LIMIT = 30_000;
+  // The Service scheduled the attempt, started it half a second on, and the code ran later again.
+  for (const late of [3_000, 20_000, 40_000]) for (const standing of [true, undefined]) for (const name of ['changeColumn', 'escalate']) {
+    let clock = NOW;
+    const here = activitiesWorld({
+      repository: { branches: ['rigger-12'] }, now: () => clock, awaited: async () => standing,
+      before: async ({ side, timeout }) => { if (side !== 'read') clock += timeout; },
+    });
+    await context().env.run(here.acts.decide, { card: CARD });
+    const deadline = NOW - late + LIMIT;
+    const { env } = context({ startToCloseTimeoutMs: LIMIT, currentAttemptScheduledTimestampMs: NOW - late - 500 });
+    const type = await env.run(here.acts[name], { card: CARD }).then(() => undefined, (failure) => failure.type);
+    const what = `${name}, started ${late} ms before its code ran, the check answering ${standing}`;
+    assert.equal(here.writes().length, late < LIMIT ? 1 : 0, `${what}: a write is made while the attempt has time`);
+    for (const { started, ended } of here.writes()) assert.ok(started < deadline && ended < deadline, `${what}: a write ran from ${started - deadline} to ${ended - deadline} ms after the deadline`);
+    // A card's one move is whole; an escalation's next write is due when its time is up.
+    assert.equal(type, late < LIMIT && name === 'changeColumn' ? undefined : FAILURE_TYPES.ended, what);
+  }
+});
+
 test('no forge write starts once the Service no longer awaits the activity or its time is up, and one that starts is bounded by that time', async () => {
   const answered = async (given, elapsed = 0) => {
-    let clock = 1_000_000;
+    let clock = NOW;
     const here = activitiesWorld({ now: () => clock, before: async () => { clock += elapsed; }, ...given });
-    const { env } = context({ startToCloseTimeoutMs: 30_000 });
-    await env.run(here.acts.decide, { card: CARD });
+    await context().env.run(here.acts.decide, { card: CARD });
+    const { env } = context({ startToCloseTimeoutMs: 30_000, currentAttemptScheduledTimestampMs: clock });
     return { here, act: () => env.run(here.acts.changeColumn, { card: CARD }) };
   };
   const asked = [];
@@ -380,7 +463,7 @@ test('no forge write starts once the Service no longer awaits the activity or it
 });
 
 test('the maker\'s settle of a head that stays stale ends within Writes\' start-to-close, every forge call taking its whole timeout', async () => {
-  let clock = 1_000_000;
+  let clock = NOW;
   const pauses = [];
   const here = activitiesWorld({
     ...continuing(), ...makerLeaving(0), now: () => clock, pause: async (delay) => { pauses.push(delay); clock += delay; },
@@ -390,9 +473,9 @@ test('the maker\'s settle of a head that stays stale ends within Writes\' start-
       clock = Math.max(clock, started + timeout);
     },
   });
-  const { env } = context({ startToCloseTimeoutMs: LIMITS.settleMaker.startToCloseTimeout });
-  await env.run(here.acts.decide, { card: CARD });
+  await context().env.run(here.acts.decide, { card: CARD });
   const started = clock;
+  const { env } = context({ startToCloseTimeoutMs: LIMITS.settleMaker.startToCloseTimeout, currentAttemptScheduledTimestampMs: started });
   assert.deepEqual(await env.run(here.acts.settleMaker, { card: CARD }), { outcome: 'withheld' });
   assert.ok(pauses.length > 0, 'the head was read again');
   const withheld = here.events().find(({ event }) => event === 'review.withheld');
@@ -404,7 +487,7 @@ test('the maker\'s settle of a head that stays stale ends within Writes\' start-
 // proves R-WORK-58
 test('the maker\'s settle re-reads a stale head every 5 seconds until a read a minute on, moves the card to Review once the forge shows the maker\'s head, and otherwise leaves it in Coding, naming both heads', async () => {
   for (const [shownAt, result, reads, moves] of [[Infinity, { outcome: 'withheld' }, 13, ['Coding']], [3, { outcome: 'review', pull: 21, head: TIP }, 4, ['Coding', 'Review']], [0, { outcome: 'review', pull: 21, head: TIP }, 1, ['Coding', 'Review']]]) {
-    let clock = 1_000_000;
+    let clock = NOW;
     const pauses = [];
     const here = activitiesWorld({
       ...continuing(), ...makerLeaving(0), now: () => clock,
