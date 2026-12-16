@@ -2539,6 +2539,10 @@ async function claimOnce({ cards = [1, 2, 3, 4], concurrency, limit } = {}, t) {
   const begun = performance.now();
   const record = t.rigger596Worlds ? { limit, begun, built: null, constructionEnd: 'not reached' } : null;
   if (record) t.rigger596Worlds.push(record);
+  // With a stepped clock, the first world's construction takes all but 1 ms of the guard's 8,000.
+  // The time passes as construction begins, so a guard started at any later point misses it.
+  const steppedFirst = limit === 1 ? t.rigger596Clock : undefined;
+  steppedFirst?.step(7_999);
   const built = world({ cards, concurrency });
   if (record) {
     record.built = built;
@@ -2547,12 +2551,7 @@ async function claimOnce({ cards = [1, 2, 3, 4], concurrency, limit } = {}, t) {
   if (record && limit === undefined && process.env.RIGGER_596_TARGET_HOLD === 'second') {
     t.rigger596ReleaseHold = built.fake.holdNextRead();
   }
-  // With a stepped clock, the first world's setup takes all but 1 ms of the guard's 8,000.
-  const steppedFirst = record && limit === 1 && t.rigger596Clock;
-  if (steppedFirst) {
-    t.rigger596ReleaseHold = built.fake.holdNextRead();
-    steppedFirst.step(7_999);
-  }
+  if (steppedFirst) t.rigger596ReleaseHold = built.fake.holdNextRead();
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
     const readItems = built.fake.operations.readItems;
     built.fake.operations.readItems = async (...args) => {
@@ -2887,15 +2886,17 @@ function completedWorldResults(output) {
   return results;
 }
 
+/** Runs the single-pull target alone in a child test process, under the `spawnSync` options its caller gives. */
+const runSinglePullTarget = (options) => spawnSync(process.execPath, [
+  '--test',
+  "--test-name-pattern=^after `loop`'s single pull returns, the state directory holds nothing but the event stream$",
+  decodeURIComponent(new URL(import.meta.url).pathname),
+], options);
+
 test('a completed single-pull target reports bounded results for both worlds', { timeout: BACKSTOP }, () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const targetName = "after `loop`'s single pull returns, the state directory holds nothing but the event stream";
-  const target = spawnSync(process.execPath, [
-    '--test',
-    `--test-name-pattern=^${targetName}$`,
-    decodeURIComponent(new URL(import.meta.url).pathname),
-  ], { env, encoding: 'utf8', timeout: BACKSTOP });
+  const target = runSinglePullTarget({ env, encoding: 'utf8', timeout: BACKSTOP });
   const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
   assert.equal(target.status, 0, `ordinary target exited ${target.status}; signal ${target.signal ?? 'none'}; error ${target.error?.code ?? 'none'}`);
   const results = completedWorldResults(output);
@@ -3079,12 +3080,7 @@ test('the target guard reports a held second-world board read before its shared 
   const env = { ...process.env, RIGGER_596_TARGET_HOLD: 'second' };
   delete env.NODE_TEST_CONTEXT;
   delete env.RIGGER1099_PRIVATE_EVIDENCE_PREFIX;
-  const targetName = "after `loop`'s single pull returns, the state directory holds nothing but the event stream";
-  const target = spawnSync(process.execPath, [
-    '--test',
-    `--test-name-pattern=^${targetName}$`,
-    decodeURIComponent(new URL(import.meta.url).pathname),
-  ], {
+  const target = runSinglePullTarget({
     env,
     encoding: 'buffer',
     // Past R1's own bound, so the child's timer reports an inner timeout before this capture ends it.
@@ -3150,20 +3146,19 @@ test('the target guard reports a held second-world board read before its shared 
   console.error(`RIGGER596_TARGET_CONTROL ${JSON.stringify(report)}`);
 });
 
-test('the target guard reports a first-world board read still held 8,000 ms after the target began, when the world\'s setup took 7,999 of them', SETTLES_WITHIN, () => {
+test('the target guard reports a first-world board read still held 8,000 ms after the target began, when the world\'s construction took 7,999 of them', SETTLES_WITHIN, () => {
   const env = { ...process.env, RIGGER_596_TARGET_HOLD: 'first' };
   delete env.NODE_TEST_CONTEXT;
-  const targetName = "after `loop`'s single pull returns, the state directory holds nothing but the event stream";
-  const target = spawnSync(process.execPath, [
-    '--test',
-    `--test-name-pattern=^${targetName}$`,
-    decodeURIComponent(new URL(import.meta.url).pathname),
-  ], { env, encoding: 'utf8', timeout: BACKSTOP });
+  const target = runSinglePullTarget({ env, encoding: 'utf8', timeout: BACKSTOP });
   const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
   assert.equal(target.status, 0, JSON.stringify(childOutcome(target, output)));
-  const guardLine = output.split('\n').find((line) => line.includes('RIGGER596_GUARD '));
+  const lineOf = (record) => output.split('\n').find((line) => line.includes(`${record} `));
+  const trace = lineOf('RIGGER596_TRACE');
+  const { limit, bodyStart, begun, constructionEnd } = JSON.parse(trace.slice(trace.indexOf('{')));
+  assert.deepEqual({ limit, begun: begun - bodyStart, constructionEnd: constructionEnd - bodyStart }, { limit: 1, begun: 0, constructionEnd: 7_999 }, 'the first world took 7,999 ms to build');
+  const guardLine = lineOf('RIGGER596_GUARD');
   assert.ok(guardLine, 'the ordinary guard reported while the first read was held');
-  const { phase, world: reported, maker, elapsedMs, beforeBound, lastBoundary } = JSON.parse(guardLine.slice(guardLine.indexOf('RIGGER596_GUARD ') + 'RIGGER596_GUARD '.length));
+  const { phase, world: reported, maker, elapsedMs, beforeBound, lastBoundary } = JSON.parse(guardLine.slice(guardLine.indexOf('{')));
   assert.deepEqual({ phase, reported, maker, elapsedMs, beforeBound, lastBoundary }, {
     phase: 'Q', reported: 1, maker: 'not reached', elapsedMs: 8_000, beforeBound: true, lastBoundary: 'readColumns.start',
   });
