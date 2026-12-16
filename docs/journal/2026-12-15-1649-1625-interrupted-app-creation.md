@@ -17,20 +17,30 @@ and that pull request merges (`D37` rules 4 and 7).
 
 **Every run that asks the owner to confirm tells them, whatever earlier runs did.** No row has an
 interrupted run leave word of its App for a later run, and its output may be lost. So `R-GATE-101`
-has the run say what is true with a leftover App and without one: an App an earlier run requested
-may exist, no run's output named it, there may be more than one, and the run cannot tell. The row
-asks for no detection, so it holds in a fresh clone and after a run that stopped unsure alike.
+has the run say what is true with a leftover App and without one: earlier Apps may exist, and the
+run cannot tell whether any does. The row asks for no detection, so it holds in a fresh clone and
+after a run that stopped unsure alike.
 
-**A run that does not ask says nothing of it.** That is a run that refuses first, or one that keeps
+**One definition fixes which Apps that is.** The section defines an earlier App once: one that
+exists under the user who owns the repository, created from an earlier run's request for it. The
+warning, the page and each row in scope speak of that set and no other. That user's page lists every
+App in it. An App under another account is outside it in every history, a mixed one included.
+Whether a run named the App does not matter, since a named App can still be there.
+
+**The set holds no App the run needs.** It can hold an App a run named and set up. A run that asks
+finds `gate` without a full pair, so `gate` sets up none of them. The App that run then creates is
+not an earlier one to it.
+
+**A run that does not ask does not say so.** That is a run that refuses first, or one that keeps
 the App `gate` names. Neither requests an App. After a refusal, the next run that asks says it.
 
 **Only a repository a user owns is in.** The card puts an App owned by an organization, or by
 another account, out as unmeasured. A run on an organization's repository could name no measured
 page, so `R-GATE-101` does not reach it.
 
-**"Earlier runs:" rows sit beside the others.** Every run given no App id meets one, and the App
-table has a later row decide over its first two. So the section says these rows decide nothing but
-what the owner is told.
+**What a run says of earlier Apps has its own table.** Every run given no App id on a
+user's repository meets one of its rows, and the first table has a later row decide over its first two. So the second table decides
+nothing but what the owner is told. It gives each condition a column.
 
 **What a later run does follows from that run's own state.** Four rows said without condition that
 a later run asks again, creates another App or keeps one. A later run can meet a conflict instead,
@@ -46,7 +56,7 @@ of the two a run that ended meets.
 
 | Withdrawn | Replaced by | What changed |
 |---|---|---|
-| `R-GATE-78`, and `### R-GATE-78 — Creating the gate App` | `R-GATE-100`, `### R-GATE-100 — Creating the gate App` | the row's text is unchanged but its heading. The table gains a row in scope for GitHub never creating the App, two rows out of scope by the App's owner, and eight rows for earlier runs. Its two rows for an App GitHub created now hold for a user-owned App |
+| `R-GATE-78`, and `### R-GATE-78 — Creating the gate App` | `R-GATE-100`, `### R-GATE-100 — Creating the gate App` | the row's text is unchanged but its heading. The table gains a row in scope for GitHub never creating the App, and two rows out of scope by the App's owner. A second table gives what a run tells the owner of earlier Apps. The first table's two rows for an App GitHub created now hold for a user-owned App |
 
 `R-GATE-101`, with its conditions `R-GATE-103` to `R-GATE-105`, and `R-GATE-102` are new.
 `R-GATE-80` keeps its id, since only the heading it cites changed.
@@ -59,11 +69,15 @@ The change card cut after ratification claims each (`D17` rule 6.1).
 |---|---|---|
 | `R-GATE-100`, the one confirmation | as `R-GATE-78` in `docs/journal/2026-12-13-1626-1652-setup-gate-late-refused-read.md`: the output holds the confirmation request once, and the App is created after the one confirmation | one that asks twice |
 | `R-GATE-100`, GitHub never creating the App | with `gate` holding `GATE_APP_ID` alone, and the run stopped by a signal after it sends its creation request and before its output names an App. In one case the request never reaches GitHub's stand-in, and in the other the stand-in refuses it after the run has stopped. In both, the stand-in holds no App from that request, and `gate` reads back as the run found it, `GATE_APP_ID` included and `GATE_APP_PRIVATE_KEY` absent | one that removes the `GATE_APP_ID` it found before it sends its creation request, and is then stopped |
-| `R-GATE-101` | on a user-owned repository, the output before the confirmation request says each of the row's four things. The cases are: a first run; a run after one, and after two, stopped by a signal between the creation request and naming an App; the same in a fresh clone; and a run after one whose creation request went unanswered | one that says it only where the checkout shows an earlier run, or says it after asking |
+| `R-GATE-101` | on a user-owned repository, the output before the confirmation request says what an earlier App is, that one or more may exist, and that the run cannot tell. The cases are: a first run; a run after one, and after two, stopped by a signal between the creation request and naming an App; the same in a fresh clone; and a run after one whose creation request went unanswered | one that says it only where the checkout shows an earlier run, or says it after asking |
+| `R-GATE-101`, Apps under two accounts | two runs are stopped before naming their Apps, GitHub's stand-in creating App A under the repository's owner and App B under another account. The next run that asks says the Apps it speaks of are those under the repository's owner | one that says any App an earlier run requested may exist, whatever its account |
+| `R-GATE-101`, an App a run named | a run is stopped before naming App A. The owner puts A's credentials in `gate`, a run keeps A and names its id, and the owner then removes both credentials. The next run that asks says earlier Apps may exist, in words that cover A | one that says only an App no run's output named may exist, or that says nothing since a run named A |
 | `R-GATE-103` | a run given no App id, with `gate` holding `GATE_APP_ID` alone, says it before asking | one that takes the `GATE_APP_ID` it found as an App id given, and says nothing |
-| `R-GATE-104` | a run that asks, and whose next read the forge refuses, has said it before asking. A run that meets a conflict, and one that keeps an App, say nothing of it and ask for no confirmation | one that says it only once GitHub has created its App, or one that says it and then refuses for the conflict |
+| `R-GATE-104` | a run that asks, and whose next read the forge refuses, has said it before asking. A run that meets a conflict, and one that keeps an App, do not say it and ask for no confirmation | one that says it only once GitHub has created its App, or one that says it and then refuses for the conflict |
 | `R-GATE-105` | where the repository's owner is a user, a run that asks says it before asking. The table marks an organization's repository out, so the test asserts nothing there | one that takes a user's repository for an organization's, and says nothing |
 | `R-GATE-102` | in each case where `R-GATE-101` has the run speak, the output names the page listing the owning user's GitHub Apps and tells the owner to look there and delete from there. On a real host, that page lists an App created under that user | one that says an App may exist and names no page |
+| `R-GATE-102`, Apps under two accounts | in the two-account case above, the output names the page listing the Apps of the repository's owner, and tells the owner to look there for that user's Apps | one that tells the owner to look there for every App earlier runs requested |
+| `R-GATE-102`, an App a run named | in the named case above, the output names that same page, and the stand-in's list for it holds A | one that names no page once a run has named A |
 
 ## Assumptions to falsify
 
@@ -80,7 +94,7 @@ The change card cut after ratification claims each (`D17` rule 6.1).
 
 - Every run that asks for a confirmation prints the warning, a first run included, where there is
   nothing to find.
-- A run given no App id that keeps an App says nothing. So where an interrupted run was followed by a
+- A run given no App id that keeps an App does not say it. So where an interrupted run was followed by a
   run given an App id, no later run that keeps that App mentions the leftover one.
 - A run must read whether a user or an organization owns the repository before it asks. The order of
   that read is the architect's (`D18` rule 2).
@@ -97,6 +111,19 @@ All three judges ruled that PR #1755 needed revision. The card was then narrowed
   gone, and so are three that said what a later run cannot tell or depends on.
 - **`R-GATE-101`'s conditions** are continuation rows.
 - **`R-GATE-100`'s assertions** gain the case where GitHub never creates the App.
+
+## Round 2
+
+All three judges ruled that PR #1755 needed revision again, for one class. The warning, the page and
+the rows spoke of different Apps in some histories: one App under each of two accounts, and an App a
+later run had named. The definition above replaces the wording each of them carried. The reviewer
+also found several conditions in one State cell, and the second table gives each a column.
+
+I checked the final text over histories of none, one and two earlier requests, each interrupted or
+unsure. Their Apps were never created, under the owning user, or under another account. Each App
+was named since or not, and still there or deleted. Each history was read with a run that refuses,
+keeps an App, or asks, and in a fresh checkout or not. In each, the Apps the run speaks of are ones
+the named page lists, and every matching row of the second table gives the same outcome.
 
 ## Out of scope
 
