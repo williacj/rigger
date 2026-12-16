@@ -596,6 +596,68 @@ test('the maker\'s settle re-reads a stale head every 5 seconds until a read a m
   }
 });
 
+// Every answer is L2's own: read from the forge, or, where this world's forge does not reach it, as
+// `nextAction` gives it for the card the row states.
+const STEPPED = { change: { ...REVIEWED.change, provisioning: ['install'] } };
+const INSTALL = { provisioning: { install: { run: 'npm ci', required: true } } };
+const RAN = [{ status: 'fulfilled', value: { exit: 0 } }];
+/** The continuing answer L2 gives `continuing()`, as L3 hands it back to L2 within that attempt. */
+const CONTINUED = () => ({ action: 'continue', pull: 21, head: HEAD, markers: [{ comment: continuing().repository.pullRequests[0].comments[0], role: 'reviewer', verdict: 'needs revision', unmet: [{ item: 1, text: 'The verb prints its help.' }], toSound: 'print it' }] });
+/** L2's dispatch for a card whose owner answered it, continuing from `from` where its line of work is still there to. */
+const ANSWERING = (from, outcomes) => nextAction({ ...READY, answered: { escalations: [{ ordinal: 1 }], ...(from === undefined ? {} : { head: from, from }) } }, STEPPED, undefined, { ...INSTALL, outcomes });
+const UNCHANGED = FROM_SETTLE('ambiguous', `card #12's continuing maker exited 0 at head ${HEAD}, the head it was given, so it answered nothing.\nreviewer (needs revision): print it; unmet item 1: The verb prints its help.`, 'Pull request: #21', `Head: ${HEAD}`);
+
+// proves R-WORK-58
+test('the maker\'s settle goes by the attempt the maker ran for, whatever L2 answers later in that attempt, and by no other attempt or run', async () => {
+  const hand = (fields) => ({ handed }) => { Object.assign(handed, { maker: undefined, ...fields }); return 'decide'; };
+  const says = (answer) => ({ said }) => { said.push(answer); return 'decide'; };
+  const step = hand({ continuing: CONTINUED(), outcomes: [] });
+  const maker = hand({ continuing: CONTINUED(), outcomes: RAN });
+  const begun = [hand({}), 'changeColumn', step, maker];
+  const leaves = (outcome) => ({ left }) => { left.outcome = outcome; return 'settleMaker'; };
+  const unstarted = refused('NOT_STARTED');
+  const exits = { status: 'fulfilled', value: { exit: 0 } };
+  const opened = ({ here }) => here.alter((repository) => Object.assign(repository, pushed(HEAD)));
+  const stale = { answers: { outcome: 'withheld' }, withheld: STALE };
+  const fresh = { answers: { outcome: 'review', pull: 21, head: HEAD } };
+  for (const [what, world, steps, { answers, withheld, escalates }] of [
+    ['a continuing attempt, then its step and its maker', continuing(), begun, stale],
+    ['a continuing attempt whose maker left the head it was given', { ...continuing(), tip: HEAD }, begun, { answers: { outcome: 'escalate', category: 'ambiguous' }, escalates: UNCHANGED }],
+    ['a continuing attempt made again after its maker did not start', continuing(), [...begun, leaves(unstarted), hand({ continuing: CONTINUED(), outcomes: RAN, maker: unstarted }), step, maker], stale],
+    ['an answered card continuing from its line of work, its later answer not saying so', { stated: true }, [says(ANSWERING(HEAD, [])), 'changeColumn', says(ANSWERING(undefined, RAN)), opened], stale],
+    ['a fresh attempt, then its step and its maker', {}, [hand({ outcomes: [] }), 'changeColumn', hand({ outcomes: RAN }), opened], fresh],
+    ['a fresh attempt whose later answer names the line it has pushed', { stated: true }, [says(ANSWERING(undefined, [])), 'changeColumn', says(ANSWERING(HEAD, RAN)), opened], fresh],
+    ['a maker whose card\'s acceptance was emptied after its attempt began, its note judged by the card it was given', { stated: true }, [says(ANSWERING(undefined, [])), 'changeColumn', ({ here }) => here.alter((_, { items }) => { items[0].body = ''; }), says(ANSWERING(undefined, RAN)), ({ here }) => note('recorded-decision')(here)], { answers: { outcome: 'escalate', category: 'recorded-decision' }, escalates: NOTED }],
+    ['a fresh attempt in a run after a continuing one\'s', { stated: true }, [says(coded('needs-revision', CONTINUED(), 'reviewer (needs revision): print it')), 'another run', says(ANSWERING(undefined, RAN)), opened], fresh],
+    ['a fresh attempt after a continuing one ended in the same run', { stated: true }, [says(coded('needs-revision', CONTINUED(), 'reviewer (needs revision): print it')), 'changeColumn', leaves(exits), says(ANSWERING(undefined, RAN)), opened], fresh],
+  ]) {
+    const { stated, tip = TIP, ...rest } = world;
+    const [handed, said, leftBy] = [{ ...INSTALL }, [], { outcome: exits }];
+    const here = activitiesWorld({
+      ...waited(), ...rest, kinds: STEPPED, handed,
+      maker: () => ({ ...makerLeaving(0).maker(), tip, outcome: leftBy.outcome }),
+      ...(stated ? { facts: async () => () => said.at(-1) } : {}),
+    });
+    let { env } = context();
+    for (const each of steps) {
+      if (each === 'another run') { ({ env } = context({ workflowExecution: { workflowId: 'test', runId: 'another-run' } })); continue; }
+      const name = typeof each === 'string' ? each : each({ handed, said, left: leftBy, here });
+      if (name !== undefined) await env.run(here.acts[name], { card: CARD });
+    }
+    leftBy.outcome = exits;
+    const seen = here.events().length;
+    const moved = here.moves().length;
+    assert.deepEqual(await env.run(here.acts.settleMaker, { card: CARD }), answers, what);
+    assert.deepEqual(here.moves().slice(moved), answers.outcome === 'review' ? ['Review'] : [], what);
+    assert.equal(here.events().slice(seen).find(({ event }) => event === 'review.withheld')?.reason, withheld, what);
+    if (escalates !== undefined) {
+      const before = here.held();
+      await env.run(here.acts.escalate, { card: CARD });
+      assert.deepEqual(effects(here, before).comments, [[12, escalates]], what);
+    }
+  }
+});
+
 test('a worker\'s identity is Rigger\'s version and the SHA-256 of its bundle\'s code', () => {
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   // SHA-256 of "abc" (FIPS 180-4's one-block example).

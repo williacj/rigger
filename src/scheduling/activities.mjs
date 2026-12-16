@@ -150,9 +150,22 @@ function storable(fields, columns) {
  */
 export function activities({ board, columns, facts, changes, send, awaited, maker, notices, sink, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }) }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
-  /** L2's newest answer for each card, with the board item it was made from and the run that asked. */
+  /** L2's newest answer for each card, with the board item it was made from, the attempt it is of and the run that asked. */
   const answers = new Map();
-  const keep = (card, item, answer) => answers.set(card, { run: activityInfo().workflowExecution.runId, item, answer: answer.action === 'remove' ? answer.following : answer });
+  const keep = (card, item, answer, attempt = answers.get(card)?.attempt) => answers.set(card, { run: activityInfo().workflowExecution.runId, item, answer, attempt });
+  /**
+   * The attempt `answer` is of, `item` being the card it was made from and `held` what this run kept
+   * before it. As v0's `attempt` has it (`loop.mjs`), the answer that began an attempt says how its
+   * maker is settled, and its card is the one settled, whatever its steps' and its maker's answers
+   * say. Another try at it, L2's `again`, keeps both, its maker's settle behind it or not. Any other
+   * answer ends it, as a settle not followed by one does.
+   */
+  const attemptOf = (item, answer, held) => {
+    if (answer.action === 'continue') return { item, continuing: true, startHead: answer.head, rulings: answer.markers ?? [], settled: false };
+    if (held?.attempt !== undefined && answer.action === 'again') return { ...held.attempt, settled: false };
+    if (answer.action !== 'dispatch') return undefined;
+    return held?.attempt?.settled === false ? held.attempt : { item, continuing: answer.from !== undefined, rulings: [], settled: false };
+  };
   const kept = (card) => {
     const held = answers.get(card);
     if (held?.run !== activityInfo().workflowExecution.runId) throw new Error(`card #${card} has no answer of L2's from this run, so there is nothing to carry out`);
@@ -204,7 +217,8 @@ export function activities({ board, columns, facts, changes, send, awaited, make
       const result = storable({ action: answer.action, code: answer.code ?? null, following: answer === next ? undefined : next.action, pull: next.pull, head: next.head, to: next.to, category: next.category }, columns);
       if (typeof answer.why !== 'string' || answer.why === '') throw new Error(`L2 answered card #${card} without saying why`);
       sink.emitter({ layer: 'L3', card }).emit('decide.answered', { ...result, reason: answer.why });
-      keep(card, item, answer);
+      const held = answers.get(card);
+      keep(card, item, next, attemptOf(item, next, held?.run === activityInfo().workflowExecution.runId ? held : undefined));
       return result;
     },
 
@@ -236,10 +250,12 @@ export function activities({ board, columns, facts, changes, send, awaited, make
      * stale head is read again every 5 seconds until a read that starts a minute after the first.
      */
     settleMaker: async ({ card }) => {
-      const { item, answer } = kept(card);
+      const { attempt } = kept(card);
+      if (attempt === undefined) throw new Error(`card #${card} has no attempt of this run's to settle`);
+      const { item, continuing, startHead, rulings } = attempt;
+      attempt.settled = true;
       const { outcome, dispatch, tip, tipFailure, workspace, noClock } = maker(card);
       const l2 = guarded();
-      const continuing = answer.action === 'continue' || answer.from !== undefined;
       const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
       const started = now();
       let settled;
@@ -247,8 +263,7 @@ export function activities({ board, columns, facts, changes, send, awaited, make
         for (let reads = 1; ; reads += 1) {
           const elapsedMs = now() - started;
           settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace } : {
-            startHead: answer.action === 'continue' ? answer.head : undefined, rulings: answer.markers ?? [],
-            expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, last: elapsedMs >= 60_000, reads, elapsedMs }) });
+            startHead, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, last: elapsedMs >= 60_000, reads, elapsedMs }) });
           if (!settled?.waiting) break;
           await pause(5_000);
         }

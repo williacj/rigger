@@ -30,7 +30,7 @@ export const NOW = 1_797_328_800_000;
  * another, and nothing waits unless `pause` says how, so no test reads the host's clock by default.
  * `before(call)` is awaited before each forge call is answered, so a test holds or times it: `call`
  * is `{ side, args, timeout, started }`, and gains `ended` once answered. `calls` holds each in
- * order, and `alter` changes what the repository holds, as a maker or a person does between two
+ * order, and `alter` changes what the repository and the board hold, as a maker or a person does between two
  * activities. The rest go to `activities` as they are.
  */
 export function activitiesWorld({ stage = 'ready', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, now = () => NOW, ...given } = {}) {
@@ -68,7 +68,7 @@ export function activitiesWorld({ stage = 'ready', labels = ['type:change'], bod
   const held = () => JSON.parse(readFileSync(statePath, 'utf8'));
   return {
     acts, calls, config, held, sink,
-    alter: (edit) => { const state = held(); edit(state.repository); writeFileSync(statePath, JSON.stringify(state)); },
+    alter: (edit) => { const state = held(); edit(state.repository, state.model); writeFileSync(statePath, JSON.stringify(state)); },
     writes: () => calls.filter(({ side }) => side !== 'read'),
     moves: () => held().writes.filter(({ operation }) => operation === 'moveItem').map(({ args }) => args[1]),
     events: () => (existsSync(streamPath(join(directory, 'events'))) ? readEvents(join(directory, 'events')) : []),
