@@ -163,7 +163,7 @@ const ruled = (rulings, pull = {}, mergeable) => pushed(HEAD, { ...pull, comment
 const SOUND = [{}];
 const REVIEWER_ALONE = { change: { ...REVIEWED.change, judges: ['reviewer'] } };
 const refused = (code) => ({ status: 'rejected', reason: Object.assign(new Error('it was refused'), { code }) });
-/** The digest of `PASSING`'s acceptance: SHA-256 of its one item and a line feed (`R-LOOP-8`). */
+/** The digest of `PASSING`'s acceptance: SHA-256 of its one item and a line feed, as a marker states it. */
 const DIGEST = createHash('sha256').update('The verb prints its help.\n').digest('hex');
 const JUDGE = { role: 'reviewer', provider: 'claude', facts: { pull: 21, head: HEAD, revision: DIGEST } };
 const UNCOVERED = { coverage: 'insufficient', coverageReason: 'it names no verb' };
