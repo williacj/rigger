@@ -25,6 +25,7 @@ import { PASSING } from './loop-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { createHash } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { inspect } from 'node:util';
 
@@ -87,15 +88,38 @@ test('whatever an activity throws leaves as a failure of a closed type Temporal 
 });
 
 test('a cancelled activity leaves as the cancellation, holding nothing of what it threw', async () => {
-  const { env } = context();
-  const { thrown, stored } = await left(env, bounded('changeColumn', async () => {
-    env.cancel();
-    throw new CancelledFailure(MARKER, [MARKER], new Error(MARKER));
-  }));
-  assert.ok(thrown instanceof CancelledFailure);
-  assert.ok(stored.canceledFailureInfo, JSON.stringify(stored));
-  assert.equal(stored.message, 'activity changeColumn was cancelled');
-  assert.ok(!JSON.stringify(stored).includes('planted-marker'), JSON.stringify(stored));
+  // What the SDK's worker takes for a cancellation once the activity's signal is aborted, by
+  // `execute` and `isAbortError` in its source, and nothing else: each case says whether it does.
+  const aborting = (fields) => Object.assign(new Error(MARKER, { cause: new Error(MARKER) }), { name: 'AbortError', ...fields });
+  const waiting = (signal) => once(new EventEmitter(), 'ready', { signal });
+  for (const [what, cancels, throws, cancelled] of [
+    ['the SDK\'s cancellation', true, async () => { throw new CancelledFailure(MARKER, [MARKER], new Error(MARKER)); }, true],
+    ['Node\'s AbortError, from the activity\'s own signal', true, waiting, true],
+    ['an AbortError holding text', true, async () => { throw aborting(); }, true],
+    ['an object that reads as an AbortError', true, async () => { throw { name: 'AbortError', message: MARKER }; }, true],
+    ['one with no message', true, async () => { throw { name: 'AbortError', text: MARKER }; }, false],
+    ['one whose stack is no string', true, async () => { throw aborting({ stack: [MARKER] }); }, false],
+    ['another error', true, async () => { throw new Error(MARKER); }, false],
+    ['another error caused by an AbortError', true, async () => { throw new Error(MARKER, { cause: aborting() }); }, false],
+    ['an AbortError, the activity not cancelled', false, async () => { throw aborting(); }, false],
+    ['Node\'s AbortError, from another signal', false, async () => waiting(AbortSignal.abort(MARKER)), false],
+  ]) {
+    const { env } = context();
+    const { cancellationSignal: signal } = env.context;
+    const { thrown, stored } = await left(env, bounded('changeColumn', async () => {
+      const thrown = throws(signal);
+      if (cancels) env.cancel();
+      return thrown;
+    }));
+    assert.equal(signal.aborted, cancels, what);
+    assert.ok(thrown instanceof (cancelled ? CancelledFailure : ApplicationFailure), `${what}: ${thrown}`);
+    assert.equal(Boolean(stored.canceledFailureInfo), cancelled, `${what}: ${JSON.stringify(stored)}`);
+    if (cancelled) assert.equal(stored.message, 'activity changeColumn was cancelled', what);
+    else assert.equal(stored.applicationFailureInfo.type, FAILURE_TYPES.failed, what);
+    assert.equal(stored.cause ?? undefined, undefined, `${what}: no cause`);
+    assert.equal(stored.stackTrace || undefined, undefined, `${what}: no stack trace`);
+    assert.ok(!JSON.stringify(stored).includes('planted-marker'), `${what}: ${JSON.stringify(stored)}`);
+  }
 });
 
 test('a failing log keeps an activity\'s failure clean', async () => {
@@ -272,6 +296,16 @@ test('`decide` answers an action, a reason code and only values the Service may 
     assert.equal(events[0].code, answered.code, what);
     assert.equal(events[0].reason, reason, what);
   }
+  // One card decided twice into one record: each decision is there, with its own code and reason.
+  const here = activitiesWorld();
+  const { env } = context();
+  assert.equal((await env.run(here.acts.decide, { card: CARD })).code, 'work-owed');
+  here.alter((repository) => { repository.branches = ['rigger-12']; });
+  assert.equal((await env.run(here.acts.decide, { card: CARD })).code, 'line-held');
+  assert.deepEqual(here.events().filter(({ event }) => event === 'decide.answered').map(({ card, code, reason }) => [card, code, reason]), [
+    [CARD, 'work-owed', 'the card is owed an attempt under its kind, change'],
+    [CARD, 'line-held', 'the forge holds its line of work, rigger-12, so its work would not start from the beginning'],
+  ]);
 });
 
 test('an activity fails where its result carries no code, no reason, or a value the Service may not store, one of another type that reads as an admitted one among them', async () => {
@@ -433,9 +467,13 @@ test('the hold L2 answers for two attempts that failed the same way leaves `deci
   const here = activitiesWorld({ ...HELD, handed: { ...PREPARED, attempt: 2, firstFailure }, notices: QUEUE });
   const { env } = context();
   assert.deepEqual(await env.run(here.acts.decide, { card: CARD }).catch(({ type }) => type), { action: 'hold', code: 'attempts-alike' });
+  const before = here.held();
   const { issue } = await env.run(here.acts.holdNotice, { card: CARD });
-  const { title, body } = here.held().repository.issues.find(({ number }) => number === issue);
+  const { opened: [{ title, body, labels }, ...others], moves } = effects(here, before);
   assert.equal(title, 'Rigger closed admission');
+  assert.deepEqual(labels, ['rigger:status'], 'the label by which L2 finds it again');
+  assert.deepEqual(moves, [[issue, 'Owner']], 'it stands in Owner');
+  assert.deepEqual(others, [], 'it is the one issue opened');
   assert.deepEqual(body.split('\n').filter((line) => /^- (Card|Attempt)/.test(line)), ['- Card: #12', '- Attempt 1: environment, step `install`', '- Attempt 2: environment, step `install`']);
 });
 
@@ -450,7 +488,9 @@ test('the time a forge write is given, with the longest L0\'s read bounds let it
   for (const [late, behind] of [[3_000, 0], [20_000, 0], [43_500, 0], [70_000, 0], [0, 10_000]]) for (const standing of [true, undefined]) for (const name of ['changeColumn', 'escalate']) {
     let service = NOW;
     const here = activitiesWorld({
-      repository: { branches: ['rigger-12'] }, now: () => service - behind, awaited: async () => standing,
+      repository: { branches: ['rigger-12'] }, now: () => service - behind,
+      // The check before a write takes time too: 4 seconds to answer, or the 5 it is waited for.
+      awaited: async () => { service += standing === undefined ? 5_000 : 4_000; return standing; },
       // A write takes all the time it is given, and then the longest L0's read bounds let it take to kill it.
       before: async (call) => { if (call.side !== 'read') { call.from = service; service += call.timeout + OVERRUN; call.until = service; } },
     });

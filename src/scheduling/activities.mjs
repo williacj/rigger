@@ -77,13 +77,21 @@ const reading = (read, otherwise) => {
 };
 
 /**
+ * Whether `thrown` is what the SDK's worker takes for a cancellation once the activity's signal is
+ * aborted: its own `CancelledFailure`, or an `AbortError`, as its `isAbortError` tells one. The SDK
+ * exports that only from a path it marks internal.
+ */
+const cancels = (thrown) => thrown instanceof CancelledFailure || (typeof thrown === 'object' && thrown !== null && thrown.name === 'AbortError'
+  && typeof thrown.message === 'string' && (thrown.stack == null || typeof thrown.stack === 'string'));
+
+/**
  * What leaves activity `name` where it threw `original`: the activity's cancellation, or a failure
  * Temporal does not retry. Neither holds anything of `original`, which goes to the worker's log on
  * the host under the log id the failure names, nor a stack trace, which would name paths on the host.
  */
 function leaving(name, original) {
   let failure;
-  if (cancellationSignal().aborted && reading(() => original instanceof CancelledFailure, false)) {
+  if (cancellationSignal().aborted && reading(() => cancels(original), false)) {
     failure = new CancelledFailure(`activity ${name} was cancelled`);
   } else {
     const id = `log-${randomUUID()}`;
