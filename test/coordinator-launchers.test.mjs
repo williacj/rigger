@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 
 import { TOOLS, answer, assertToolingClean, codexCalls, forge, run, world } from './coordinator-fixtures.mjs';
 import { gateWorkflow, ghCalls, pinGate } from './coordinator-fixtures.mjs';
+import { ghCommand, ghCommandsIn } from './coordinator-fixtures.mjs';
 import { postWorld, referenceHeadings } from './coordinator-fixtures.mjs';
 import { cloneInto, gitIn } from './git-repository.mjs';
 import { repositoryAt } from './git-repository.mjs';
@@ -434,6 +435,9 @@ test('codex-judge.sh hands codex a prompt placing the marker block on the verdic
   assert.deepEqual(broken, [], `the marker block's placement: the example verdict layout breaks ${broken.map((entry) => entry.slice(0, 2)).join(' and ')}`);
 });
 
+/** Whether a command `ghCommand` read lists workflow runs. */
+const listsRuns = ({ words: [noun, verb] }) => noun === 'run' && verb === 'list';
+
 /**
  * The prompt in two parts: the script the judge runs to find its block, which is the one fenced
  * block under the "## Post" heading that lists workflow runs, whatever its fence's label, and the
@@ -441,7 +445,7 @@ test('codex-judge.sh hands codex a prompt placing the marker block on the verdic
  */
 function promptParts(prompt) {
   const post = postSection(prompt);
-  const scripts = fencedBlocks(post).map((block) => post.slice(block.at + 1, block.end).join('\n')).filter((text) => /\brun\s+list\b/.test(text));
+  const scripts = fencedBlocks(post).map((block) => post.slice(block.at + 1, block.end).join('\n')).filter((text) => ghCommandsIn(text).some(listsRuns));
   assert.equal(scripts.length, 1, 'the Post section gives one fenced script that lists workflow runs');
   return { script: `${scripts[0]}\n`, rest: prompt.split(scripts[0]).join('') };
 }
@@ -470,7 +474,7 @@ const markerLines = ({ card, pull, head, digest, role, provider = 'codex' }) => 
  * prompt gives in the judge's clone, the stub `gh` answering the gate's runs `runs` builds from
  * the filled head and label, newest first. Every run is listed under main's commit, as a run a card
  * or comment event starts is. Answers the script's run, the rest of the prompt, the label, the
- * head, the listed runs' ids and the words of each `gh run` call the script made.
+ * head, the listed runs' ids and each `gh run` call the script made, as `ghCommand` reads it.
  */
 function searched(prefix, runs) {
   const { w, bare, sha, root, logs } = setup(prefix);
@@ -488,7 +492,7 @@ function searched(prefix, runs) {
   const parts = promptParts(prompt);
   writeFileSync(script, parts.script);
   const found = run(w, 'sh', [script], { cwd: join(root, 'judge-12-codex-r1', 'repo'), timeout: 180_000 });
-  const calls = ghCalls(w).map((call) => call.split(' ')).filter(([noun]) => noun === 'run');
+  const calls = ghCalls(w).map((call) => ghCommand(call.split(' '))).filter(({ words: [noun] }) => noun === 'run');
   return { found, rest: parts.rest, label, sha, ids: listed.map((each) => String(each.databaseId)), calls };
 }
 
@@ -530,7 +534,7 @@ test('where no gate run prints a matching block, the prompt\'s script exits 3 pr
   ]);
 
   assert.deepEqual([found.status, found.stdout], [3, ''], found.stderr);
-  assert.deepEqual(ids.filter((id) => !calls.some((words) => words.includes('view') && words.includes(id))), [], 'the script declared absence before reading every run');
+  assert.deepEqual(ids.filter((id) => !calls.some(({ words: [, verb, subject] }) => verb === 'view' && subject === id)), [], 'the script declared absence before reading every run');
 });
 
 // D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
@@ -562,12 +566,6 @@ test('where only a gate run older than the matching one has a log that cannot be
   assert.deepEqual([found.status, found.stdout], [0, `${markerLines(ours(sha, label)).join('\n')}\n`], found.stderr);
 });
 
-/**
- * Whether every option among a `gh run list` command's `words` is -R, --workflow, --limit or
- * --json, its value standing after a space or an equals sign, or directly after -R.
- */
-const onlyListingOptions = (words) => words.filter((word) => /^--?[a-z]/i.test(word)).every((word) => /^(-R.*|--(workflow|limit|json)(=.*)?)$/.test(word));
-
 // D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
 // claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
 // Rigger's code.
@@ -577,11 +575,11 @@ const onlyListingOptions = (words) => words.filter((word) => /^--?[a-z]/i.test(w
 test('every gh run list command the prompt gives or its script runs carries no option but -R, --workflow, --limit and --json', () => {
   const { rest, calls } = searched('coord-judge-list-', () => [gateLog([])]);
 
-  // A command runs to the end of its code span or line, past a `<n>` placeholder and an escaped line end.
-  const given = [...rest.matchAll(/\bgh\s+run\s+list\b(?:\\\n|[^`|;&\n])*/g)].map(([command]) => command.trim().split(/\s+/).slice(1));
-  const ran = calls.filter((words) => words.includes('list'));
+  const ran = calls.filter(listsRuns);
   assert.notEqual(ran.length, 0, 'the script ran no gh run list');
-  assert.deepEqual([...given, ...ran].filter((words) => !onlyListingOptions(words)).map((words) => words.join(' ')), []);
+  const allowed = ['-R', '--workflow', '--limit', '--json'];
+  const others = [...ghCommandsIn(rest).filter(listsRuns), ...ran].flatMap(({ options }) => options).filter(([name]) => !allowed.includes(name));
+  assert.deepEqual(others, []);
 });
 
 /** A maker's clone and its tmp directory, as codex-maker.sh leaves them, and a message file. */

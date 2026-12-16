@@ -43,6 +43,36 @@ printf '%s\\n' "$*" >> "$CODEX_STUB_DIR/sleeps"
 `;
 
 /**
+ * A `gh` command read from its arguments, `gh` itself left out: its `words` in order, which are the
+ * noun, the verb and any operand, and its `options` as `[name, value]` pairs. As in `gh` 2.105.0, an
+ * option stands anywhere, before the noun included, and takes its value after a space, after an
+ * equals sign or, with a one-letter name, directly. The stub `gh` below runs this same function, so
+ * it names nothing outside itself.
+ */
+export function ghCommand(args) {
+  const words = [], options = [], left = [...args];
+  while (left.length > 0) {
+    const arg = left.shift();
+    const joined = /^(--[a-z][a-z-]*)=(.*)$/i.exec(arg) || /^(-[a-z])=?(.+)$/i.exec(arg);
+    if (joined) options.push([joined[1], joined[2]]);
+    else if (!/^--?[a-z]/i.test(arg)) words.push(arg);
+    else options.push([arg, arg === '--log' ? undefined : left.shift()]);
+  }
+  return { words, options };
+}
+
+/**
+ * Each `gh` command written in `text`, a script or prose, as `ghCommand` reads it. As in a shell, a
+ * backslash ending a line joins the next line to it; a command runs to a backtick, a pipe, a
+ * semicolon, an ampersand or the line's end.
+ */
+export function ghCommandsIn(text) {
+  const joined = text.replace(/\\\r?\n/g, '');
+  return [...joined.matchAll(/\bgh(?=\s)/g)].map(({ index }) => /^gh([^`|;&\n]*)/.exec(joined.slice(index))[1])
+    .map((rest) => ghCommand(rest.replace(/["']/g, '').split(/\s+/).filter(Boolean)));
+}
+
+/**
  * A `gh` stand-in answering from the JSON file `$GH_FIXTURE`, in the shapes the real `gh` prints
  * for these calls: `pr view <n> --json headRefOid -q .headRefOid` prints the sha, `pr view <n>
  * --json state --jq .state` prints OPEN, MERGED or CLOSED, `issue view <n> --json body -q .body`
@@ -58,19 +88,21 @@ printf '%s\\n' "$*" >> "$CODEX_STUB_DIR/sleeps"
  * filters; and `run view <id> --log` prints each of the run's `log` lines, in the
  * `<job>\t<step>\t<timestamp> <line>` form it printed for run 48989722771. A run whose `log` is
  * null is still in progress, and fails as `gh run view 49171618467 --log` failed on 2026-12-13.
- * A `run` command's options may stand in any order, before or after the run's id, and take their
- * value after a space or an equals sign: `gh` 2.105.0 printed the same bytes for each form.
+ * A `run` command is read by `ghCommand`, and an option this stand-in does not answer fails as `gh`
+ * fails on an option it does not know.
  */
 const GH = (node) => `#!${node}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const file = process.env.GH_FIXTURE;
 fs.appendFileSync(file + '.calls', args.join(' ') + '\\n');
-if (args[0] === 'run') {
-  const words = args.flatMap((arg) => { const form = /^(--[a-z-]+)=(.*)$/.exec(arg) || /^(-R)=?(.+)$/.exec(arg); return form ? [form[1], form[2]] : [arg]; });
-  const options = [], subjects = [];
-  while (words.length > 0) { const word = words.shift(); if (word === '--log') options.push(word); else if (word.startsWith('-')) options.push(word === '--repo' ? '-R' : word, words.shift()); else subjects.push(word); }
-  args.splice(0, args.length, ...subjects, ...options);
+${ghCommand}
+const command = ghCommand(args);
+if (command.words[0] === 'run') {
+  const answered = command.words[1] === 'list' ? ['-R', '--workflow', '--limit', '--json', '--commit', '--event', '--branch'] : ['-R', '--log'];
+  const unknown = command.options.find(([name]) => !answered.includes(name));
+  if (unknown) { process.stderr.write('unknown flag: ' + unknown[0] + '\\n'); process.exit(1); }
+  args.splice(0, args.length, ...command.words, ...command.options.flat());
 }
 const world = JSON.parse(fs.readFileSync(file, 'utf8'));
 const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
