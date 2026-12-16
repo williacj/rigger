@@ -26,6 +26,15 @@ export const ROOT_NOT_ABSOLUTE = 'ROOT_NOT_ABSOLUTE';
 /** A completed replace-rule check that refuses the path, distinct from a check that failed. */
 const replacementRefused = (message, condition) => Object.assign(new Error(message), { code: 'REPLACEMENT_REFUSED', condition });
 
+/** Runs each step it is handed, rejecting, where the step does, with what `failed` makes of the cause. */
+const steps = (failed) => async (work) => {
+  try {
+    return await work();
+  } catch (cause) {
+    throw failed(cause);
+  }
+};
+
 /** L1's report for a cause it met while making a card's workspace. */
 function workspaceReport(cause) {
   if (cause.code === 'REPLACEMENT_REFUSED') return { code: WORKSPACE_REFUSED, requirement: 'R-WORK-13', condition: cause.condition };
@@ -103,14 +112,7 @@ export async function makeWorkspace({ root, topic, card, head, repository, sink,
   const branch = topicFor(topic, card);
   const path = join(root, branch);
   const adapter = workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true });
-  /** Runs `work`, rejecting as a workspace L1 could not make where it rejects. */
-  const step = async (work) => {
-    try {
-      return await work();
-    } catch (cause) {
-      throw notMade(events, `card #${card}'s workspace`, { path }, cause, workspaceReport(cause));
-    }
-  };
+  const step = steps((cause) => notMade(events, `card #${card}'s workspace`, { path }, cause, workspaceReport(cause)));
   const removed = await step(async () => {
     if (!isAbsolute(root)) throw Object.assign(new Error(`the root ${root} is not an absolute path, and L1 is handed the root the verb resolved`), { code: ROOT_NOT_ABSOLUTE });
     const { accepted, why } = await adapter.acceptsBranch(branch);
@@ -160,26 +162,25 @@ export const makeJudgeDirectory = (options) => makeDetachedDirectory({ ...option
 /** Makes the escalation role's detached directory under escalations, using the same replace rule. */
 export const makeEscalationDirectory = (options) => makeDetachedDirectory({ ...options, family: 'escalations' });
 
-/** Shared detached-worktree creation and replacement for judges and escalation roles. */
-async function makeDetachedDirectory({ root, topic, card, role, head, repository, sink, family, record }) {
+/**
+ * Shared detached-worktree creation and replacement for judges and escalation roles. It reaches git
+ * through `worktrees`, L0's workspace adapter, which only a test hands it.
+ */
+async function makeDetachedDirectory({ root, topic, card, role, head, repository, sink, family, record, worktrees = workspaces }) {
   const events = sink.emitter({ layer: 'L1', card });
   const path = join(root, family, topicFor(topic, card), role);
-  const adapter = workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card }), rejectFailedChecks: family === 'escalations' });
+  const adapter = worktrees({ repository, emitter: sink.emitter({ layer: 'L0', card }), rejectFailedChecks: family === 'escalations' });
   const trees = { main: join(path, 'main'), ...(head === undefined && family === 'escalations' ? {} : { head: join(path, 'head') }) };
   /** Reports a refused replace rule separately from an unanswered check or make. */
-  const step = async (work) => {
-    try {
-      return await work();
-    } catch (cause) {
-      const refused = cause.code === 'REPLACEMENT_REFUSED';
-      const code = refused ? WORKSPACE_REFUSED : family === 'escalations' ? NOT_STARTED : WORKSPACE_NOT_MADE;
-      const what = family === 'escalations' ? 'escalation role' : 'judge';
-      const failure = notMade(events, `${what} ${role}'s directory for card #${card}`, { role, path }, cause,
-        { code, ...(refused && family === 'escalations' ? { requirement: 'R-WORK-32', condition: 'replace rule' } : {}) });
-      if (failure.code === NOT_STARTED) failure.missing = path;
-      throw failure;
-    }
-  };
+  const step = steps((cause) => {
+    const refused = cause.code === 'REPLACEMENT_REFUSED';
+    const code = refused ? WORKSPACE_REFUSED : family === 'escalations' ? NOT_STARTED : WORKSPACE_NOT_MADE;
+    const what = family === 'escalations' ? 'escalation role' : 'judge';
+    const failure = notMade(events, `${what} ${role}'s directory for card #${card}`, { role, path }, cause,
+      { code, ...(refused && family === 'escalations' ? { requirement: 'R-WORK-32', condition: 'replace rule' } : {}) });
+    if (failure.code === NOT_STARTED) failure.missing = path;
+    return failure;
+  });
   const found = await step(() => judgeChecked({ adapter, path, repository, only: family === 'escalations' ? undefined : JUDGE_TREES, record }));
   const main = await step(async () => {
     const { commit } = await adapter.fetchMainLine();
@@ -237,16 +238,12 @@ async function makeDetachedDirectory({ root, topic, card, role, head, repository
 export async function makeScratch({ base, role, card, dispatch, repository, sink }) {
   const events = sink.emitter({ layer: 'L1', card, dispatch });
   const path = join(base, role);
-  const step = async (work) => {
-    try {
-      return await work();
-    } catch (cause) {
-      const report = cause.code === 'REPLACEMENT_REFUSED'
-        ? { code: SCRATCH_REFUSED, requirement: 'R-WORK-26', condition: cause.condition }
-        : { code: WORKSPACE_NOT_MADE };
-      throw notMade(events, `role ${role}'s scratch directory for card #${card}`, { role, path }, cause, report);
-    }
-  };
+  const step = steps((cause) => {
+    const report = cause.code === 'REPLACEMENT_REFUSED'
+      ? { code: SCRATCH_REFUSED, requirement: 'R-WORK-26', condition: cause.condition }
+      : { code: WORKSPACE_NOT_MADE };
+    return notMade(events, `role ${role}'s scratch directory for card #${card}`, { role, path }, cause, report);
+  });
   const there = await step(() => scratchReplaceable({ base, path, repository, adapter: workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }) }) }));
   if (there) {
     await step(async () => {
@@ -284,12 +281,7 @@ async function scratchReplaceable({ base, path, repository, adapter }) {
  */
 function noCheckoutAbove(base, path) {
   noCheckoutFrom(base, path);
-  let real;
-  try {
-    real = nearestReal(base);
-  } catch (error) {
-    throw new Error(`${path} lies under ${base}, whose real path L1 cannot resolve, so it cannot tell ${path} lies in no checkout: ${error.message}`, { cause: error });
-  }
+  const real = readOr(`${path} lies under ${base}, whose real path L1 cannot resolve, so it cannot tell ${path} lies in no checkout`, () => nearestReal(base));
   if (real !== base) noCheckoutFrom(real, path);
 }
 
@@ -337,11 +329,7 @@ function scratchChecked(base, path) {
   const there = lstatOrAbsent(path);
   if (there === undefined) return false;
   if (!there.isDirectory()) throw notDirectory(path, there);
-  try {
-    realpathSync.native(path);
-  } catch (error) {
-    throw new Error(`${path} cannot be resolved: ${error.message}`, { cause: error });
-  }
+  readOr(`${path} cannot be resolved`, () => realpathSync.native(path));
   return true;
 }
 
@@ -389,6 +377,15 @@ function nearestReal(path) {
 
 /** The failure for `path`, which `lstat` read as `there`, no directory: a symbolic link, which is never followed, or anything else. */
 const notDirectory = (path, there) => replacementRefused(`${path} is ${there.isSymbolicLink() ? 'a symbolic link' : 'not a directory'}, so L1 leaves it as it is`, 'R-WORK-27');
+
+/** What `read` answers, or, where it throws, a failure saying `why` and what it threw. */
+function readOr(why, read) {
+  try {
+    return read();
+  } catch (error) {
+    throw new Error(`${why}: ${error.message}`, { cause: error });
+  }
+}
 
 /** What `lstat` reads at `path`, with `options`, or nothing where nothing is there; anything else unreadable throws naming it. */
 function lstatOrAbsent(path, options) {
@@ -851,13 +848,8 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
  * since L1 cannot tell it holds no checkout, and nothing is changed to read it.
  */
 function checkoutIn(path) {
-  let names;
-  try {
-    names = readdirSync(path, { withFileTypes: true }).sort((one, other) => (one.name < other.name ? -1 : 1));
-  } catch (error) {
-    throw new Error(`${path} cannot be read, so L1 cannot tell it holds no git checkout, and leaves it as it is: ${error.message}`, { cause: error });
-  }
-  for (const entry of names) {
+  const entries = readOr(`${path} cannot be read, so L1 cannot tell it holds no git checkout, and leaves it as it is`, () => readdirSync(path, { withFileTypes: true }));
+  for (const entry of entries.sort((one, other) => (one.name < other.name ? -1 : 1))) {
     const at = join(path, entry.name);
     if (entry.name === '.git') return at;
     if (entry.isDirectory()) {
@@ -900,35 +892,12 @@ function checkoutIn(path) {
  */
 export async function judgeChecked({ adapter, path, repository, only, record: readRecord }) {
   const leaves = (why, blocksDone = false) => Object.assign(replacementRefused(`${path} ${why}, so L1 leaves it as it is`), { blocksDone });
-  /** `there`'s real path, or, where nothing is there, its parent's joined to its name. */
-  const real = (there) => {
-    try {
-      return realpathSync.native(there);
-    } catch (error) {
-      if (error.code !== 'ENOENT' || dirname(there) === there) throw new Error(`${path} cannot be read at ${there}: ${error.message}`, { cause: error });
-      return join(real(dirname(there)), basename(there));
-    }
-  };
-  let there;
-  try {
-    there = lstatSync(path);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw new Error(`${path} cannot be read: ${error.message}`, { cause: error });
-  }
+  const real = (at) => readOr(`${path} cannot be read at ${at}`, () => nearestReal(at));
+  const there = lstatOrAbsent(path);
   if (there !== undefined && !there.isDirectory()) throw leaves('is not a directory');
   const own = real(path);
-  let names = [];
-  if (there !== undefined) {
-    try {
-      names = readdirSync(own).sort();
-    } catch (error) {
-      throw new Error(`${path} cannot be read: ${error.message}`, { cause: error });
-    }
-  }
-  const inside = (at) => {
-    const from = relative(own, at);
-    return from !== '' && !from.startsWith(`..${sep}`) && from !== '..' && !isAbsolute(from);
-  };
+  const names = there === undefined ? [] : readOr(`${path} cannot be read`, () => readdirSync(own)).sort();
+  const inside = (at) => at !== own && underOrAt(at, own);
   const handed = realpathSync.native(await adapter.topLevel());
   const listed = (await adapter.listing()).map((record) => ({ ...record, real: real(record.at) }));
   const trees = [];
@@ -1288,8 +1257,7 @@ function within(path, real, listed) {
     if (error.code === 'ENOENT') return false;
     throw new Error(`${path} may hold the worktree git lists at ${listed}, which L1 could not resolve, so L1 leaves it as it is: ${error.message}`, { cause: error });
   }
-  const from = relative(real, there);
-  return from !== '' && !from.startsWith(`..${sep}`) && from !== '..' && !isAbsolute(from);
+  return there !== real && underOrAt(there, real);
 }
 
 /** Whether anything is at `path`, a symbolic link to nothing included. */

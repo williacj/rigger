@@ -1072,7 +1072,7 @@ async function killedMidJudge(t, script) {
 }
 
 // Host reason: OS behaviour; a real SIGKILL ends the real `rigger run` while a real judge it dispatched runs, so no exit step runs, before the real `rigger once` makes the judge's directory again.
-// Ordinary decision counterpart: test/judge-directory.test.mjs :: given a head whose device, inode and .git bytes equal the ones L1 recorded and whose .git file's status-change time alone differs, the next make is refused, naming it, and changes nothing there
+// Ordinary decision counterpart: test/judge-made-trees.test.mjs :: a judge's directory L1 made is made again while its trees are the ones it recorded, and refused, naming head and changing nothing there, once the status-change time of head's .git file alone differs
 // proves R-WORK-20, R-WORK-67
 test('rigger once, run after rigger run was ended by SIGKILL while a judge that replaced its head ran, does not make that judge\'s directory, names the head, leaves the sentinel the judge wrote there as it was, and git still lists it', async (t) => {
   const { here, again } = await killedMidJudge(t, 'git worktree move ../head ../../moved-head && git worktree add -q --detach ../head && echo "the judge\'s" > ../head/sentinel');
@@ -1085,7 +1085,7 @@ test('rigger once, run after rigger run was ended by SIGKILL while a judge that 
 });
 
 // Host reason: OS behaviour; on macOS with APFS, git removes and adds a worktree at one path on the real file system while the real `rigger run` runs, and a real SIGKILL ends that run.
-// Ordinary decision counterpart: test/judge-directory.test.mjs :: given a head whose device, inode and .git bytes equal the ones L1 recorded and whose .git file's status-change time alone differs, the next make is refused, naming it, and changes nothing there
+// Ordinary decision counterpart: test/judge-made-trees.test.mjs :: a judge's directory L1 made is made again while its trees are the ones it recorded, and refused, naming head and changing nothing there, once the status-change time of head's .git file alone differs
 // proves R-WORK-20, R-WORK-67
 test('rigger once, run after rigger run was ended by SIGKILL while a judge that removed its head and added it again at the same path ran, does not make that judge\'s directory, names the head, and leaves the sentinel the judge wrote there as it was', { skip: process.platform === 'darwin' ? false : 'the card proves this on macOS with APFS alone' }, async (t) => {
   const { here, again } = await killedMidJudge(t, 'git worktree remove ../head && git worktree add -q --detach ../head && echo "the judge\'s" > ../head/sentinel');
@@ -1098,7 +1098,7 @@ test('rigger once, run after rigger run was ended by SIGKILL while a judge that 
 });
 
 // Host reason: OS behaviour; a real SIGKILL ends the real `rigger run` while a real judge it dispatched runs, before the real `rigger once` ends that judge, makes its directory again and dispatches it.
-// Ordinary decision counterpart: test/judge-directory.test.mjs :: given a head whose device, inode and .git bytes equal the ones L1 recorded and whose .git file's status-change time alone differs, the next make is refused, naming it, and changes nothing there
+// Ordinary decision counterpart: test/judge-made-trees.test.mjs :: a judge's directory L1 made is made again while its trees are the ones it recorded, and refused, naming head and changing nothing there, once the status-change time of head's .git file alone differs
 // proves R-WORK-20
 test('rigger once, run after rigger run was ended by SIGKILL while a judge that left its head in place ran, makes that judge\'s directory again and dispatches the judge', async (t) => {
   const { here, again } = await killedMidJudge(t, ': left in place');

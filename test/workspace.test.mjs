@@ -35,7 +35,8 @@ import { resolve } from 'node:path';
 import { detachedWorktreeAt } from './git-repository.mjs';
 import { unlockWorktreeAt } from './git-repository.mjs';
 import { gitUnansweredWorktreeCheck } from './process-fixtures.mjs';
-import { damagedRecord, madeNow, makingNow, secondEngineRecord, treeDigest, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
+import { gitFailingDetachedAdd } from './process-fixtures.mjs';
+import { damagedRecord, makingNow, secondEngineRecord, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, a root for workspaces and a sink, in a
@@ -2800,11 +2801,11 @@ const reviewerIn = (here, role = 'reviewer') => workspaceRemoval.makeJudgeDirect
 
 /** Replaces the worktree at `at` with one a judge makes there, holding a sentinel. */
 function replacedByJudge(here, at) {
-  const was = treeDigest(at);
+  const was = treeAsRead(at);
   removeWorktreeAt(here.repository, at, true);
   detachedWorktreeAt(here.repository, at, headOf(here.repository));
   writeFileSync(join(at, 'sentinel'), 'the judge\'s\n');
-  assert.notEqual(treeDigest(at), was, 'the replacement has the identity of the tree L1 made');
+  assert.notDeepEqual(treeAsRead(at), was, 'the replacement has the identity of the tree L1 made');
 }
 
 /** A detached worktree of the repository a judge added beside the trees L1 made, holding a sentinel. */
@@ -2838,10 +2839,10 @@ const UNSHOWN = [
   { row: 'R8, a plain file beside the trees', named: 'notes', arrange: (here, judge) => writeFileSync(join(judge.path, 'notes'), 'the judge\'s\n') },
 ];
 
-/** One pull of `built`, made while the reviewer's tree `unread` cannot be read where it names one. */
-const pulledWith = (t, built, unread) => {
+/** One pull of `built`, made while the reviewer's tree `unread` cannot be read, as `whileUnreadable` takes `options`, where it names one. */
+const pulledWith = (t, built, unread, options) => {
   const pull = () => Promise.allSettled([built.loop.pull(1)]).then(([outcome]) => outcome);
-  return unread === undefined ? pull() : whileUnreadable(t, `/judges/rigger-42/reviewer/${unread}/.git`, pull);
+  return unread === undefined ? pull() : whileUnreadable(t, `/judges/rigger-42/reviewer/${unread}/.git`, pull, options);
 };
 
 /** Asserts that `here`'s record since its first `before` events leaves `judge`'s directory, naming `named` in why. */
@@ -2909,13 +2910,14 @@ test('a merged card kept because L1 could not read the record or a tree\'s ident
       const judge = await reviewerIn(here);
       const damaged = damagedRecord(here.directory);
       let readable = cause !== 'record';
+      const found = held(judge.path);
       const built = mergedRemoval(here, { record: () => (readable ? here.events() : damaged()) });
 
       const first = await pulledWith(each, built, cause === 'identity' ? 'head' : undefined);
 
       assert.equal(first.status, 'rejected');
       assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
-      assert.equal(existsSync(judge.head), true);
+      assert.deepEqual(held(judge.path), found);
       readable = true;
       await built.loop.pull(1);
       assert.equal(existsSync(judge.path), false);
@@ -2931,7 +2933,7 @@ test('a worktree a person locked keeps a merged card where it is, its directory 
     ...UNSHOWN.filter(({ row }) => /^R[2-5]/.test(row)).map(({ row, arrange }) => [`${row}, main locked`, (here, judge) => {
       const given = arrange(here, judge) ?? {};
       lockWorktreeAt(here.repository, judge.main, 'kept by a person');
-      return { record: given.record };
+      return given;
     }]),
     ['main locked beside an added worktree', (here, judge) => { extraBeside(here, judge); lockWorktreeAt(here.repository, judge.main, 'kept by a person'); }],
     ['an added worktree locked', (here, judge) => { lockWorktreeAt(here.repository, extraBeside(here, judge), 'kept by a person'); }],
@@ -2946,12 +2948,14 @@ test('a worktree a person locked keeps a merged card where it is, its directory 
     await t.test(cell, async (each) => {
       const here = world(each);
       const judge = await reviewerIn(here);
-      const { record = here.events, path = judge.path } = arrange(here, judge) ?? {};
+      const { record = here.events, path = judge.path, unread } = arrange(here, judge) ?? {};
       const found = held(path);
       const built = mergedRemoval(here, { record });
 
-      await assert.rejects(built.loop.pull(1));
+      // L1 owes the person's lock before it identifies a tree, so it need make no such read here.
+      const outcome = await pulledWith(each, built, unread, { read: false });
 
+      assert.equal(outcome.status, 'rejected', 'the card moved past a person\'s lock');
       assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
       assert.deepEqual(held(path), found);
       assert.match(worktreeList(here.repository), /locked kept by a person/);
@@ -2978,12 +2982,12 @@ test('a gone worktree inside a judge\'s tree, on a branch and locked as an unfin
   assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && reason.includes(nested)));
 });
 
-// proves R-WORK-35, R-FAIL-8
+// proves R-WORK-35
 test('the removal of a merged card removes a judge\'s directory an unfinished make or clear left before the card moves to Done', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const failingHead = async (each, make) => {
     const stand = scratch(each);
-    fixture(stand, 'git', ['case "$*" in *"worktree add"*"/head "*) echo \'fatal: No space left on device\' >&2; exit 128 ;; esac', `exec '${GIT}' "$@"`].join('\n'));
+    gitFailingDetachedAdd(stand, 'head');
     await assert.rejects(withFirstOnPath(stand, make), { code: WORKSPACE_NOT_MADE });
   };
   const refusingMade = (here) => ({ ...here, sink: { emitter: (context) => {
@@ -3006,9 +3010,13 @@ test('the removal of a merged card removes a judge\'s directory an unfinished ma
       const path = join(here.root, 'judges', 'rigger-42', 'reviewer');
       assert.deepEqual(readdirSync(path).sort(), left);
       const built = mergedRemoval(here, { record: here.events });
+      const move = built.fake.operations.moveItem;
+      let atMove;
+      built.fake.operations.moveItem = async (...args) => { atMove = existsSync(path); return move(...args); };
 
       await built.loop.pull(1);
 
+      assert.equal(atMove, false, 'the directory was there as the card moved');
       assert.equal(existsSync(path), false);
       assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.done });
     });
@@ -3046,7 +3054,7 @@ test('an escalation directory L1 may replace is made again, and removed with a m
   const head = (here) => gitIn(here.origin, 'rev-parse', 'refs/heads/main').trim();
   const records = [
     ['nothing of it', () => () => []],
-    ['a workspace.made whose digests differ', (here, path) => () => [{ ...madeNow(path), identities: { main: 'another', head: 'another' } }]],
+    ['a workspace.made whose digests differ', (here, path) => () => [{ ...makingNow(path), event: 'workspace.made', identities: { main: 'another', head: 'another' } }]],
     ['a workspace.making', (here, path) => () => [makingNow(path)]],
     ['a record that cannot be read', (here) => damagedRecord(here.directory)],
   ];

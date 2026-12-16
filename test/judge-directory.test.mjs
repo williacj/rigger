@@ -20,10 +20,10 @@ import { lstatSync, rmdirSync } from 'node:fs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { ownerWrites } from './card-local-world.mjs';
 import { removeWorktreeAt } from './git-repository.mjs';
-import { damagedRecord, makingNow, secondEngineRecord, startRecorded, treeDigest, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
+import { damagedRecord, makingNow, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
 import { KINDS, cardIn, judgeWorld, pullFor, recorded } from './judge-world.mjs';
 import { COLUMNS } from './loop-world.mjs';
-import { GIT, fixture, withFirstOnPath } from './process-fixtures.mjs';
+import { fixture, gitFailingDetachedAdd, withFirstOnPath } from './process-fixtures.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, with card 42's pull request head pushed
@@ -559,11 +559,11 @@ async function refusedMake(here, named, over) {
 /** Replaces the worktree `tree` of the judge's directory in `here` with one a judge makes there, holding a sentinel. */
 function replacedByJudge(here, tree) {
   const at = join(here.path, tree);
-  const was = treeDigest(at);
+  const was = treeAsRead(at);
   removeWorktreeAt(here.repository, at, true);
   detachedWorktreeAt(here.repository, at, here.main());
   writeFileSync(join(at, 'sentinel'), 'the judge\'s\n');
-  assert.notEqual(treeDigest(at), was, 'the replacement has the identity of the tree L1 made');
+  assert.notDeepEqual(treeAsRead(at), was, 'the replacement has the identity of the tree L1 made');
 }
 
 // proves R-WORK-20, R-WORK-67
@@ -614,24 +614,6 @@ test('a judge\'s directory the record shows no make of escalates the card as amb
   }
 });
 
-// proves R-WORK-20, R-WORK-67
-test('given a head whose device, inode and .git bytes equal the ones L1 recorded and whose .git file\'s status-change time alone differs, the next make is refused, naming it, and changes nothing there', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
-  const here = world(t);
-  const made = await here.make();
-  const read = () => {
-    const [own, git] = [made.head, join(made.head, '.git')].map((at) => lstatSync(at, { bigint: true }));
-    return { same: [own.dev, own.ino, git.dev, git.ino, git.mode, readFileSync(join(made.head, '.git'), 'utf8')].map(String), changed: git.ctimeNs };
-  };
-  const was = read();
-  // A change of mode to the mode a file has renews its status-change time and nothing else; it is
-  // repeated until the file system's clock has moved on from the time it gave the file before.
-  while (read().changed === was.changed) chmodSync(join(made.head, '.git'), lstatSync(join(made.head, '.git')).mode);
-  assert.deepEqual(read().same, was.same);
-
-  await refusedMake(here, made.head);
-});
-
 // proves R-WORK-20
 test('a judge\'s directory made twice, its trees unchanged since, is made again and its judge dispatched, whatever an earlier dispatch\'s end says was left there', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
@@ -670,8 +652,8 @@ test('an absent or empty judge\'s directory is made and its judge dispatched wha
 /** Everything in `value` that is a string, at any depth. */
 const strings = (value) => (typeof value === 'string' ? [value] : typeof value === 'object' && value !== null ? Object.values(value).flatMap(strings) : []);
 
-// proves R-WORK-67
-test('a judge\'s workspace.making and workspace.made each hold the directory\'s real path as path, the workspace.made a digest of each tree, and neither any .git contents or other absolute path', async (t) => {
+// proves R-WORK-20, R-WORK-67
+test('a judge\'s workspace.making and workspace.made each hold the directory\'s real path as path, the workspace.made a digest of each tree, and neither any .git contents or other absolute path, and from them a make through another spelling of the root replaces the trees L1 made and refuses a head the judge replaced', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   mkdirSync(here.root);
@@ -684,30 +666,40 @@ test('a judge\'s workspace.making and workspace.made each hold the directory\'s 
   const [recordedMake] = l1(here.events(), 42, 'workspace.made');
   assert.deepEqual({ role: making?.role, path: making?.path }, { role: 'reviewer', path: real });
   assert.equal(recordedMake.path, real);
-  assert.deepEqual(recordedMake.identities, { main: treeDigest(made.main), head: treeDigest(made.head) });
+  const { main, head, ...others } = recordedMake.identities;
+  assert.deepEqual(others, {});
+  for (const digest of [main, head]) assert.ok(typeof digest === 'string' && digest !== '', JSON.stringify(digest));
+  assert.notEqual(main, head, 'the two trees were given one digest');
   const contentsOf = ['main', 'head'].map((tree) => readFileSync(join(made.path, tree, '.git'), 'utf8').trim());
   for (const event of [making, recordedMake]) {
     assert.deepEqual(strings(event).filter((each) => isAbsolute(each)), [real]);
     for (const held of contentsOf) assert.equal(JSON.stringify(event).includes(held), false);
   }
+
+  await dispatched(here);
+  replacedByJudge(here, 'head');
+  await refusedMake(here, made.head, { root: alias });
 });
 
-test('a judge\'s workspace.made holds no digest for a tree whose identity L1 cannot read just after making it', async (t) => {
+// proves R-WORK-20, R-WORK-67
+test('a judge\'s workspace.made holds no digest for a tree whose identity L1 cannot read just after making it, and the next make is refused, naming that tree', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   await whileUnreadable(t, '/reviewer/head/.git', () => here.make());
   const [event] = l1(here.events(), 42, 'workspace.made');
-  assert.deepEqual(event.identities, { main: treeDigest(join(here.path, 'main')) });
+  assert.deepEqual(Object.keys(event.identities), ['main']);
+
+  await refusedMake(here, join(here.path, 'head'));
 });
 
 /** A `git` first on the path, while `act` runs, that fails `worktree add` at any path ending in `tree`, having changed nothing. */
 async function failingToAdd(t, tree, act) {
   const stand = scratch(t);
-  fixture(stand, 'git', [`case "$*" in *"worktree add"*"/${tree} "*) echo 'fatal: No space left on device' >&2; exit 128 ;; esac`, `exec '${GIT}' "$@"`].join('\n'));
+  gitFailingDetachedAdd(stand, tree);
   return withFirstOnPath(stand, act);
 }
 
-// proves R-WORK-20, R-FAIL-8
+// proves R-WORK-20
 test('the make after one that did not finish makes the judge\'s directory and dispatches the judge, at each point a make or a clear can end', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const ends = [
