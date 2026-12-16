@@ -86,11 +86,58 @@ At `0f96fb5f`, round 2's test let the `warm.start` and `warm.end` mutants surviv
 
 ## One launcher for the single-pull target
 
-Both round 2 judges found the child launch of the single-pull target written a third time. The three
-tests now share `runSinglePullTarget`, at `test/loop.test.mjs:2890` at `9a5416cf`. Each still gives its
-own environment, capture and deadline, and keeps its own assertions. The edits to the two older tests
-come under `D33` rules 1 and 3, since a blocking finding names the fault. A search for the launch's
-`--test-name-pattern=^after` line finds that one place.
+Both round 2 judges found the child launch of the single-pull target written a third time. Three tests
+now share `runSinglePullTarget`, at `test/loop.test.mjs:2890` at `9a5416cf`. A search for the launch's
+`--test-name-pattern=^after` line finds that one place. The edits to the two older tests come under
+`D33` rules 1 and 3, since a blocking finding names the fault. Each is
+still the test that checks its behaviour, with its environment, capture and assertions unchanged:
+
+- **The ordinary completion test**, "a completed single-pull target reports bounded results for both
+  worlds", at `:2874` and at `:2896` at `9a5416cf`. It proves that an ordinary run of the target exits 0
+  and prints exactly one finished result for each of its two worlds, limit 1 and no limit. Each result is
+  phase `E`, with last boundary `directory.asserted`, guard `not needed` and incomplete evidence `none`.
+  Each holds only the seven bounded fields, with no read operation and an elapsed time from 0 to below the
+  backstop.
+- **The held second-world test**, "the target guard reports a held second-world board read before its
+  shared bound", at `:3059` and at `:3078` at `9a5416cf`. It proves that, with the second world's first
+  read held, the guard reports that world in phase `Q` at `readColumns.start`, with no maker reached,
+  8 000 ms or more after the start and before the backstop. It also proves that the world's result says the
+  same, that the child exits 0, and that every stand-in both worlds recorded is gone. Its `timeout` option
+  changed too, from 20 000 ms to the backstop.
+
+## What each changed test proves
+
+`D33` rule 3, condition 2 asks this of a changed test that declares no requirement. The diff against
+`07d7e994` touches eleven such tests: the two above, and the nine below. Where a row does
+not say otherwise, the test that now checks the behaviour is the same test, with every assertion unchanged.
+The first number is the test's line at `07d7e994`, and the second its line at `9a5416cf`.
+
+| Test | What changed | The behaviour, and the test that checks it now |
+|---|---|---|
+| `test/loop-world.test.mjs:35`, "a wait on a condition that never holds, in a test that takes no bound, rejects once 5,000 ms has passed, naming the condition and its bound" | Replaced | A wait given no bound gives up at its default bound and no earlier, naming its condition and bound. "a wait given no bound and no clock, on a condition that never holds, is still pending with its clock 405999 ms on and has rejected at 406000 ms, naming the condition and its bound", at `:24`, checks it at the new default |
+| `test/loop-world.test.mjs:299`, `:297`, "every stand-in a failing test's worlds started is gone once that test has ended" | The child's `timeout`, and its own option | A child test that fails on purpose exits 1 for that failure, and the stand-in it held is gone once its teardown has run. The same test |
+| `test/loop.test.mjs:2501`, `:2497`, "a wait on a condition that never holds, in a test bounded at 10,000 ms, rejects once half that bound has passed and before the bound, naming the condition and its bound in milliseconds" | Its title, its bound written as 5 000, and the upper limit on elapsed time removed | A wait given 5 000 ms rejects no earlier than that on the host's clock, naming its condition and bound. The same test, now titled "a wait on a condition that never holds, given a bound of 5,000 ms, rejects no earlier than that on the host's clock, naming the condition and its bound in milliseconds". See below for the upper limit |
+| `test/loop.test.mjs:2786`, `:2794`, "after `loop`'s single pull returns, the state directory holds nothing but the event stream" | Its guard's setup | After a single pull, with limit 1 and with no limit, at least one card was claimed, and the state directory holds only `events.jsonl`, `groups.json` and the dispatches' output. The same test |
+| `test/loop.test.mjs:2929`, `:2946`, "a held pre-claim read reports the missing Q boundary before the single-pull timeout" | No existing line. It gains a wait for the held read before its guard starts, and `SETTLES_WITHIN` makes the limit on its elapsed time the backstop | With the read before the claim held, the guard reports world 1 in phase `Q` at `readColumns.start`, with no maker reached and no card handed over. The same test |
+| `test/loop.test.mjs:5612`, `:5644`, "L7: through the run verb, a clock-held run fires a pull at its slot release" | One wait's bound | A released slot fires a second pull with the clock unmoved, so no poll fired it. The same test |
+| `test/loop.test.mjs:5825`, `:5857`, "hand-over ways: ${way}: the verb writes each card that settled, each line beside it, and the status", one test for each row of `HAND_OVER_WAYS` | Its option and two waits' bounds | At a hand-over the verb writes the settled card once, each line its row names, each closer once and each failed notice once, and the row's exit status. An idle poll repeats nothing. The same test |
+| `test/loop.test.mjs:5877`, `:5909`, "hand-over ways: a card L2 refuses is written at the drain, and an idle poll that refuses it again hands nothing more over" | Its option and one wait's bound | The drain writes a refused card once, and neither later idle polls nor the stop write it again. The same test |
+| `test/loop.test.mjs:5895`, `:5927`, "hand-over ways: a refusal met at each of several pulls before the first hand-over is written once in it" | Its option and one wait's bound | A refusal met at several pulls is written once in the first hand-over, beside the delivered card. The same test |
+
+**The upper limit removed at `:2512`** was that the wait reject within 10 000 ms of the host's clock. That
+is a speed the test asked of the host, which PV-U31 rules out, so it no longer exists. That a wait gives up
+once its bound has passed, and not later, is still checked on stepped and supplied clocks: by the test at
+`test/loop-world.test.mjs:24` for the default, and for a bound the caller gives by "supplied expiry names
+its condition and a nondefault 17 ms bound".
+
+Thirteen more changed tests declare a requirement, all in `test/loop.test.mjs`: those at `:4323`, `:4403`,
+`:4454`, `:4495`, `:4523`, `:4574`, `:4622`, `:4662`, `:4738`, `:4783`, `:5770`, `:6050` and `:6176`. Only
+a `timeout` option changed in each, and at `:5770` one wait's bound too. Every `// proves` line and every
+assertion is unchanged.
+
+Every other test that takes `SETTLES_WITHIN`, or that waits through `waitFor` or `releasingHolds`, has no
+line of its own changed. It gets the backstop through them, and checks what it checked before. `claimOnce`
+loses no line, and the lines it gains act only in the run that holds the first world's read.
 
 ## CI at `0f96fb5f`
 
@@ -121,7 +168,7 @@ bound at `:3111` to 20 ms, and `within` at `:2942` to 0 ms. The host is macOS ar
 
 ## Runs at the head
 
-The head here is `9a5416cf`, the last commit that changes code. The commit after it changes this entry
+The head here is `9a5416cf`, the last commit that changes code. The commits after it change this entry
 alone. Both runs are on macOS arm64 27.2.1 with Node 26.13.0 and 10 CPUs.
 
 - **`npm test`: exit 0.** 6869 tests, 6867 pass, 0 fail, 0 cancelled, 0 skipped, 2 todo,
