@@ -58,7 +58,20 @@ test('each activity is scheduled under its class\'s limits: one attempt, no hear
 test('whatever an activity throws leaves as a failure of a closed type Temporal does not retry, holding nothing of it, and the worker\'s log holds it under the failure\'s log id', async () => {
   const wrapping = (cause) => Object.assign(new Error(`outer ${MARKER}`, { cause }), { details: [MARKER] });
   const hostile = new Proxy({}, { get() { throw new Error(MARKER); }, getPrototypeOf() { throw new Error(MARKER); } });
-  for (const [what, thrown, type = FAILURE_TYPES.failed] of [
+  const said = (name) => `${MARKER} in ${name}`;
+  /** An error saying `said(name)`, whose stack holds only frames, as one formatted apart from its message does. */
+  const framed = (name, fields = {}) => Object.assign(new Error(said(name)), { stack: 'Error\n    at frame (bundle.js:1:1)' }, fields);
+  const chained = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+  const unreadable = { get() { throw new Error('unreadable'); }, enumerable: true };
+  const circular = framed('a cycle');
+  circular.cause = framed('its cause', { cause: circular, errors: [circular, framed('its sibling')] });
+  for (const [what, thrown, type = FAILURE_TYPES.failed, holds = []] of [
+    ['an Error whose stack does not hold its message', framed('root'), undefined, ['root']],
+    ['causes whose stacks do not hold their messages', framed('root', { cause: framed('cause', { cause: framed('last') }) }), undefined, ['root', 'cause', 'last']],
+    ['causes deeper than the log prints an error', chained.reduceRight((cause, name) => new Error(said(name), { cause }), undefined), undefined, chained],
+    ['an AggregateError, its errors\' stacks not holding their messages', Object.assign(new AggregateError([framed('one', { cause: framed('its cause') }), new AggregateError([framed('nested')], said('two'))], said('root')), { stack: 'AggregateError' }), undefined, ['root', 'one', 'its cause', 'two', 'nested']],
+    ['errors that carry one another', circular, undefined, ['a cycle', 'its cause', 'its sibling']],
+    ['an error part of which throws when read', Object.defineProperty(framed('root', { errors: Object.defineProperty([undefined, framed('readable')], 0, unreadable) }), 'cause', unreadable), undefined, ['root', 'readable']],
     ['a plain Error', new Error(MARKER)],
     ['a string', MARKER],
     ['undefined', undefined],
@@ -84,6 +97,8 @@ test('whatever an activity throws leaves as a failure of a closed type Temporal 
     const entry = logged.find(({ meta }) => meta.logId === id);
     assert.ok(entry, `${what}: the worker's log holds ${id}`);
     assert.equal(entry.meta.original, original, `${what}: the log holds the original, its stack and cause among it`);
+    // As the SDK's own logger prints an entry, by `format` in its `logger.js`.
+    for (const name of holds) assert.ok(inspect(entry.meta).includes(`'${said(name)}'`), `${what}: the log holds what ${name} says`);
   }
 });
 

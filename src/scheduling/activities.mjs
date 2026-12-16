@@ -76,6 +76,29 @@ const reading = (read, otherwise) => {
   }
 };
 
+/** The most errors `messagesOf` reads, as many as the SDK's logger prints of a list. */
+const CARRIED = 100;
+
+/**
+ * The message of `original` and of each error it carries, as a cause or among its `errors`, nearest
+ * first. `inspect` shows an error by its stack, which need not hold its message, and leaves out
+ * causes nested deep and errors late in a long list.
+ */
+function messagesOf(original) {
+  const found = new Set([original]);
+  const messages = [];
+  for (const failure of found) {
+    const message = reading(() => failure.message);
+    if (typeof message === 'string') messages.push(message);
+    const errors = reading(() => failure.errors);
+    const length = reading(() => (Array.isArray(errors) ? Math.min(errors.length, CARRIED) : 0), 0);
+    for (const carried of [reading(() => failure.cause), ...Array.from({ length }, (_, at) => reading(() => errors[at]))]) {
+      if (typeof carried === 'object' && carried !== null && found.size < CARRIED) found.add(carried);
+    }
+  }
+  return messages;
+}
+
 /**
  * Whether `thrown` is what the SDK's worker takes for a cancellation once the activity's signal is
  * aborted: its own `CancelledFailure`, or an `AbortError`, as its `isAbortError` tells one. The SDK
@@ -96,7 +119,7 @@ function leaving(name, original) {
   } else {
     const id = `log-${randomUUID()}`;
     const type = reading(() => typeOf(original), FAILURE_TYPES.failed);
-    reading(() => log.error(`activity ${name} failed`, { logId: id, original: reading(() => inspect(original), `a thrown ${typeof original}`) }));
+    reading(() => log.error(`activity ${name} failed`, { logId: id, original: reading(() => inspect(original), `a thrown ${typeof original}`), messages: messagesOf(original) }));
     failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}`, type, nonRetryable: true });
   }
   failure.stack = undefined;
