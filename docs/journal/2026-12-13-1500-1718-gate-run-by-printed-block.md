@@ -48,26 +48,49 @@ Both judges ruled `169b49ef` needs revision. The answer to each blocking finding
 | Finding | Answer |
 |---|---|
 | An older block is returned past a newer run whose log cannot be read (both) | The script stops there with exit 2 and prints nothing. The newer-unreadable and older-unreadable tests hold both sides; `skip-unread` and `unread-anywhere` are killed. |
-| The stub `gh` reads `--limit=200` as no limit (architect) | For a `run` command the stub takes options in any order, with a space or an equals sign, as `gh` 2.105.0 does. The `same-` receipts below show it. |
+| The stub `gh` reads `--limit=200` as no limit (architect) | The stub takes a `run` command's options in any order, with a space or an equals sign, as `gh` 2.105.0 does. The `same-` receipts below show it. |
 | The tests find the script by its fence's `sh` label (both) | They find it as the one fenced block under "## Post" that lists workflow runs. `same-fence-shell` and `same-fence-bare` survive. |
 | The option scan stops at the `>` of the prompt's own `<n>` (reviewer) | A command is read to the end of its code span or line, anywhere in the prompt outside the script; the script's own commands are read as the stub received them. `prose-placeholder` survived the scan before this and is killed after it. |
 | The six lost outputs (both) | The owner's ruling, cited under "Refused commits". |
 
-Fault classes searched over the whole head at `dd14d10b`, the first three as the judges gave them:
+## The third round's findings
 
+Both judges ruled `efd17f4c` needs revision, on tests only. The owner allowed this one fix and a limited
+recheck: PV-U71, https://github.com/williacj/rigger/issues/1542#issuecomment-7774185706.
+
+The fault both found: the script locator, the stub `gh`, the call record and the option scan each
+assumed one spelling of a `gh` command. `-R` before `run`, or between `run` and `list`, or a line
+continuation there, failed the tests with the script's behaviour unchanged, and hid a forbidden
+`--event` in the prompt's prose.
+
+Now one function, `ghCommand` in `test/coordinator-fixtures.mjs`, reads a command's arguments into words
+and options, whatever their order. The stub runs that same function, the call record is read through
+it, and `ghCommandsIn` applies it to written text for the locator and the scan, joining continued lines
+as a shell does. Real `gh` 2.105.0 printed the same bytes for all three places of `-R`, for `run list` and
+for `run view --log`, on 2026-12-16. The matrix is under "Mutation receipts".
+
+Fault classes searched over the whole head at `f854dafc`. The first two are the third round's, as the
+architect and the reviewer gave them, and the next three the second round's:
+
+- `git grep -nE "args\[0\] === 'run'|\[noun\].*noun === 'run'|run\\\\s\+list|promptParts\(|onlyListingOptions"
+  HEAD -- test` hits `test/coordinator-launchers.test.mjs:446`, `:492` and `:495`: the locator's definition
+  and call, and the call record. Both read commands through `ghCommand`.
+- `git grep -nE 'args\[0\] === .run.|\[noun\].*noun === .run.|run\\s\+list|noun === .run. .*verb === .list.'
+  HEAD -- 'test/*.mjs'` hits `test/coordinator-fixtures.mjs:126` and `test/coordinator-launchers.test.mjs:439`
+  and `:495`. Each compares words `ghCommand` has already read, so none depends on their place.
 - `git grep -nE "args.indexOf\(name\)|flag\('--(workflow|limit|json)'\)" -- test/coordinator-fixtures.mjs`
-  hits lines 76, 84, 92, 95, 97 and 99. Lines 95, 97 and 99 answer `run list`, whose options are put in
-  one form before the lookup, so none is an instance now. Lines 84 and 92 answer `pr view` and
-  `pr list`. They stood on `main` before this card, and neither lists a gate run.
+  hits lines 108, 116, 124, 127, 129 and 131. Lines 127, 129 and 131 answer `run list`, whose options
+  `ghCommand` has put in one form. Lines 116 and 124 answer `pr view` and `pr list`. They stood on `main`
+  before this card, and neither lists a gate run.
 - `git grep -nE 'block\.info === .sh.|one sh block|markerScript\(' -- test` hits nothing.
 - `git grep -nE 'runListOptions|gh run list|block.info === .sh.|the Post section gives one sh block' HEAD
-  -- 'test/*.mjs'` hits comments, the option test's title and message, and the source copy's text in
+  -- 'test/*.mjs'` hits a comment, the option test's title and message, and the source copy's text in
   `test/coordinator-source.mjs`. None scans a command or finds a script.
 - `git grep -nE 'latest \`?rigger/gate|gh run list|run.s log|gate.s log|must post' -- tools .claude
   AGENTS.md` hits only `tools/coordinator/codex-judge-prompt.md:53` and `:63`, which this card wrote.
 - `git grep -nE "sentencesOf|prompt.*includes" -- 'test/*coordinator*'`, for prompt tests that
   follow wording, hits only three older assertions in
-  `test/coordinator-launchers.test.mjs`. Lines 81 and 120 compare a command's path. Line 197 pins
+  `test/coordinator-launchers.test.mjs`. Lines 82 and 121 compare a command's path. Line 198 pins
   #1570's sentence introducing the label. None chooses a gate run, so none is an instance.
 
 ## What a judge reads
@@ -108,11 +131,17 @@ Red before the code:
   `[0, <the older block>]` where `[2, '']` was expected, after "run 899999's log cannot be read" and "the
   block is run 899998's". The older-unreadable test passed there, and its evidence is `unread-anywhere`.
 
+- Four receipts ran the third round's forms against the tests as they stood at `efd17f4c`. With `-R` between
+  `run` and `list`, and with a line broken there, the absence test failed on "the Post section gives one
+  fenced script that lists workflow runs", `0 !== 1`. With `-R` before `run` it failed on "unknown command
+  -R williacj/rigger run list …", actual 2, expected 3. With `-R` before `run` and `--event issue_comment`
+  in the prompt's example, the option test passed, which it should not.
+
 ## Mutation receipts
 
 Each is `npm run mutation:receipt -- --source tools/coordinator/codex-judge-prompt.md --test
 test/coordinator-launchers.test.mjs --timeout 600 --test-name-pattern <p> --anchor=<a> --count <n>
---replacement=<r>` at `dd14d10bae7f5702921c0e366c7de728e2c367e0`. In each, the anchor was found as often as
+--replacement=<r>` at `f854dafcc64e51cfc3544bf06ff6cb2e84529c7c`. In each, the anchor was found as often as
 expected, the control and restored runs passed, every aimed test reached a verdict, and the file was restored
 to its first bytes with a clean status.
 
@@ -129,11 +158,11 @@ to its first bytes with a clean status.
 | `skip-unread` | goes on past a run whose log cannot be read | killed: the unreadable-log test got 3 and the newer-unreadable test got 0 with the older block, each expected 2 |
 | `unread-anywhere` | reads every listed log first and exits 2 at any it cannot read | killed: the older-unreadable test, actual 2, expected 0 and the block |
 | `commit-option` | adds `--commit` with the judged head to the script's listing | killed: the choice test finds no block, `3 !== 0`, because the stub lists its matching run under `main`'s commit |
-| `event-option` | adds `--event issue_comment` to the script's listing | killed: actual holds that command, expected `[]` |
-| `prefixed-event` | adds an optional `GH_PAGER=cat gh run list … --event pull_request_target` to the prose | killed: actual holds that command, expected `[]` |
-| `prose-placeholder` | adds `--event issue_comment` after `--limit <n>` in the prompt's example | killed: actual holds that command, expected `[]` |
-| `prose-elsewhere` | adds a command ending `--limit <n> --commit @SHA@` before the post step | killed: actual holds that command, expected `[]` |
-| `prose-above-post` | adds a command with `--branch main` above "## Post" | killed: actual holds that command, expected `[]` |
+| `event-option` | adds `--event issue_comment` to the script's listing | killed: actual holds that option, expected `[]` |
+| `prefixed-event` | adds an optional `GH_PAGER=cat gh run list … --event pull_request_target` to the prose | killed: actual holds that option, expected `[]` |
+| `prose-placeholder` | adds `--event issue_comment` after `--limit <n>` in the prompt's example | killed: actual holds that option, expected `[]` |
+| `prose-elsewhere` | adds a command ending `--limit <n> --commit @SHA@` before the post step | killed: actual holds that option, expected `[]` |
+| `prose-above-post` | adds a command with `--branch main` above "## Post" | killed: actual holds that option, expected `[]` |
 
 Each change below leaves the script doing the same thing. All six gate-run tests were aimed at each,
 and each receipt survived: 6 of 6 passed unmutated, mutated and restored.
@@ -156,6 +185,28 @@ and each receipt survived: 6 of 6 passed unmutated, mutated and restored.
 | `same-kept-name` | `kept` to `recent` |
 | `same-comment` | a comment in the script naming `--commit`, `--event` and `--branch` |
 | `same-first-listing` | a first listing of 300 |
+
+The last matrix moves `-R` and breaks lines. "Broken" puts a line continuation at every gap between
+words. In the script's two commands, an unchanged command must pass all six gate-run tests, and one
+with `--event issue_comment` added must fail. In the prompt's example, the option test is aimed at both.
+
+| Command | `-R` | Unchanged, plain / broken | With `--event`, plain / broken |
+|---|---|---|---|
+| the script's `gh run list` | after `list` | as committed / 6 of 6 | killed / killed |
+| | between `run` and `list` | 6 of 6 / 6 of 6 | killed / killed |
+| | before `run` | 6 of 6 / 6 of 6 | killed / killed |
+| the script's `gh run view --log` | after the run's id | as committed / 6 of 6 | killed / killed |
+| | between `run` and `view` | 6 of 6 / 6 of 6 | killed / killed |
+| | before `run` | 6 of 6 / 6 of 6 | killed / killed |
+| the prompt's `gh run list` example | after `list` | as committed / 1 of 1 | killed / killed |
+| | between `run` and `list` | 1 of 1 / 1 of 1 | killed / killed |
+| | before `run` | 1 of 1 / 1 of 1 | killed / killed |
+
+A single break, between `gh` and `run` and between `run` and its verb, also passed 6 of 6 in each of the
+script's commands. Each killed `gh run list` failed the option test, whose actual held
+`['--event', 'issue_comment']` where `[]` was expected. Each killed `gh run view` failed the absence test,
+actual 2, expected 3: the stub refuses the option, as `gh` does with "unknown flag: --event", so no log
+is read.
 
 ## Real-host proof, read-only
 
@@ -214,11 +265,11 @@ read, which the script no longer does.
 
 ## Runs at the final code commit
 
-Both ran at `dd14d10bae7f5702921c0e366c7de728e2c367e0`, which holds main at `40446d5a`, on macOS arm64
+Both ran at `f854dafcc64e51cfc3544bf06ff6cb2e84529c7c`, which holds main at `40446d5a`, on macOS arm64
 (`Darwin arm64`) 27.2.1 with Node v26.13.0. Every commit after it changes only this file: `git diff
---name-only dd14d10b HEAD` names nothing else.
+--name-only f854dafc HEAD` names nothing else.
 
-`npm test`, as that commit's hook, one-minute load 3.89 at the start and 4.27 at the end, exit 0:
+`npm test`, as that commit's hook, one-minute load 6.14 at the start and 4.68 at the end, exit 0:
 
 ```
 ℹ tests 6868
@@ -228,10 +279,10 @@ Both ran at `dd14d10bae7f5702921c0e366c7de728e2c367e0`, which holds main at `404
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 2
-ℹ duration_ms 541173.504917
+ℹ duration_ms 595914.939292
 ```
 
-`npm run test:host -- test/coordinator-launchers.test.mjs`, load 4.27 to 3.71, exit 0:
+`npm run test:host -- test/coordinator-launchers.test.mjs`, load 4.68 to 3.57, exit 0:
 
 ```
 ℹ tests 46
@@ -241,12 +292,12 @@ Both ran at `dd14d10bae7f5702921c0e366c7de728e2c367e0`, which holds main at `404
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 92540.723791
+ℹ duration_ms 87745.343416
 ```
 
 The hooks of the branch's earlier commits since the first round also passed: `d87865d5`, `tests 6727`,
-`pass 6725`, `fail 0`, `todo 2`; and `f259bcb9`, `1e216fb7`, `f666b049`, `82a9876b`, `169b49ef` and
-`0ae290f0`, each `tests 6868`, `pass 6866`, `fail 0`, `todo 2`.
+`pass 6725`, `fail 0`, `todo 2`; and `f259bcb9`, `1e216fb7`, `f666b049`, `82a9876b`, `169b49ef`,
+`0ae290f0`, `dd14d10b`, `f487228e` and `efd17f4c`, each `tests 6868`, `pass 6866`, `fail 0`, `todo 2`.
 
 ## Refused commits
 
