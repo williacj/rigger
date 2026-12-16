@@ -43,6 +43,7 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { heldCard } from './stop-failure.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
+import { oneTurn, steppedClock } from './loop-world.mjs';
 import { START as CLOCK_START, manualClock, reportWorld } from './clock-report-world.mjs';
 import { report as deriveReport } from '../src/observation/report.mjs';
 import { streamPath } from '../src/observation/sink.mjs';
@@ -2546,6 +2547,12 @@ async function claimOnce({ cards = [1, 2, 3, 4], concurrency, limit } = {}, t) {
   if (record && limit === undefined && process.env.RIGGER_596_TARGET_HOLD === 'second') {
     t.rigger596ReleaseHold = built.fake.holdNextRead();
   }
+  // With a stepped clock, the first world's setup takes all but 1 ms of the guard's 8,000.
+  const steppedFirst = record && limit === 1 && t.rigger596Clock;
+  if (steppedFirst) {
+    t.rigger596ReleaseHold = built.fake.holdNextRead();
+    steppedFirst.step(7_999);
+  }
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
     const readItems = built.fake.operations.readItems;
     built.fake.operations.readItems = async (...args) => {
@@ -2560,6 +2567,14 @@ async function claimOnce({ cards = [1, 2, 3, 4], concurrency, limit } = {}, t) {
     settled = true;
     built.phaseTrace.push({ phase: 'pull.settled', at: performance.now() });
   });
+  if (steppedFirst) {
+    await until(() => built.phaseTrace.some(({ phase }) => phase === 'readColumns.start'), t);
+    steppedFirst.step(8_000);
+    // A guard looks once a turn, so one whose window has passed reports within these two.
+    await oneTurn();
+    await oneTurn();
+    t.rigger596ReleaseHold();
+  }
   await until(() => settled || (built.dispatches.held() > 0 && built.dispatches.held() === cardsOf(built, 'pull').length), t);
   if (process.env.RIGGER_596_PHASE_ACTIVE) built.sampleTrace();
   built.phaseTrace.push({ phase: 'markers.held', at: performance.now(), cards: built.dispatches.holding() });
@@ -2778,6 +2793,7 @@ test('given concurrency 3, no ready card, and one dispatchable card each in codi
 });
 
 test('after `loop`\'s single pull returns, the state directory holds nothing but the event stream', { timeout: BACKSTOP }, async (t) => {
+  if (process.env.RIGGER_596_TARGET_HOLD === 'first') t.rigger596Clock = steppedClock(t);
   const bodyStart = performance.now();
   const deadline = bodyStart + BACKSTOP;
   synchronousDeadline = deadline;
@@ -2789,10 +2805,10 @@ test('after `loop`\'s single pull returns, the state directory holds nothing but
   let guardRecord;
   let bodyEnd;
   // A run that holds the second world's read starts its guard once that read has begun, so a slow
-  // host cannot have it report, and release, a hold not yet made. Any other run starts it at once.
+  // host cannot have it report, and release, a hold not yet made. Any other run starts it here,
+  // before the first world is built, so its window counts that world's setup.
   const holdBegun = () => t.rigger596Worlds.some(({ limit, built }) => limit === undefined && built?.phaseTrace.some(({ phase }) => phase === 'readColumns.start'));
-  const guarded = process.env.RIGGER_596_TARGET_HOLD === 'second' ? waitFor(() => finished || holdBegun(), Infinity) : Promise.resolve();
-  const guard = guarded.then(() => diagnosticGuard({
+  const startGuard = () => diagnosticGuard({
     done: () => finished,
     snapshot: () => {
       const record = t.rigger596Worlds.find(({ built }) => !built || !built.phaseTrace.some(({ phase }) => phase === 'directory.asserted')) ?? t.rigger596Worlds.at(-1) ?? { limit: 1, begun: bodyStart };
@@ -2800,7 +2816,9 @@ test('after `loop`\'s single pull returns, the state directory holds nothing but
       return targetBoundary(record, bodyStart);
     },
     within: 8_000,
-  })).then((report) => {
+  });
+  const guarded = process.env.RIGGER_596_TARGET_HOLD === 'second' ? waitFor(() => finished || holdBegun(), Infinity).then(startGuard) : startGuard();
+  const guard = guarded.then((report) => {
     if (!report) return;
     guardReport = report;
     console.error(`RIGGER596_GUARD ${JSON.stringify(report)}`);
@@ -3130,6 +3148,25 @@ test('the target guard reports a held second-world board read before its shared 
   });
   assert.equal(target.status, 0, JSON.stringify(child));
   console.error(`RIGGER596_TARGET_CONTROL ${JSON.stringify(report)}`);
+});
+
+test('the target guard reports a first-world board read still held 8,000 ms after the target began, when the world\'s setup took 7,999 of them', SETTLES_WITHIN, () => {
+  const env = { ...process.env, RIGGER_596_TARGET_HOLD: 'first' };
+  delete env.NODE_TEST_CONTEXT;
+  const targetName = "after `loop`'s single pull returns, the state directory holds nothing but the event stream";
+  const target = spawnSync(process.execPath, [
+    '--test',
+    `--test-name-pattern=^${targetName}$`,
+    decodeURIComponent(new URL(import.meta.url).pathname),
+  ], { env, encoding: 'utf8', timeout: BACKSTOP });
+  const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
+  assert.equal(target.status, 0, JSON.stringify(childOutcome(target, output)));
+  const guardLine = output.split('\n').find((line) => line.includes('RIGGER596_GUARD '));
+  assert.ok(guardLine, 'the ordinary guard reported while the first read was held');
+  const { phase, world: reported, maker, elapsedMs, beforeBound, lastBoundary } = JSON.parse(guardLine.slice(guardLine.indexOf('RIGGER596_GUARD ') + 'RIGGER596_GUARD '.length));
+  assert.deepEqual({ phase, reported, maker, elapsedMs, beforeBound, lastBoundary }, {
+    phase: 'Q', reported: 1, maker: 'not reached', elapsedMs: 8_000, beforeBound: true, lastBoundary: 'readColumns.start',
+  });
 });
 
 test('recorded stand-in provenance requires two distinct nonempty worlds and unique valid PIDs', () => {
