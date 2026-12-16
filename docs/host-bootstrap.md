@@ -54,17 +54,25 @@ notifications late. A consumer's tests that wait on those notifications then fai
 while the consumer's CI passes ([M8-U177](https://github.com/williacj/rigger/issues/1293#issuecomment-7206890760),
 [M8-U187](https://github.com/williacj/rigger/issues/1293#issuecomment-7218991252)).
 
-Read the service's memory and processor use as the owner's user. The command only reads:
+Read the service's memory and processor use as the owner's user. Both commands only read:
 
 ~~~sh
+top -l 1 -stats pid,command,mem | grep '[f]seventsd'
 ps -axo pid=,rss=,%cpu=,etime=,comm= | grep '[f]seventsd'
 ~~~
 
-`rss` is resident memory in KiB, `%cpu` is processor use, and `etime` is the time since the
-service started. This guide gives no figure at which the service counts as grown, because it holds
-no published measurement of one. A service that has run since the host's last boot and holds far
+Judge the service's memory by the last column `top` prints, its physical memory footprint. In the
+`ps` line, `rss` is resident memory in KiB, `%cpu` is processor use, and `etime` is the time since
+the service started. `rss` counts only resident memory, so it leaves out memory macOS has compressed
+or swapped out, and a grown service can read smaller there than in `top`.
+
+This guide gives no figure at which the service counts as grown, because it holds no published
+measurement of one. A service that has run since the host's last boot and holds far
 more memory than a newly started one is a candidate, where a consumer's tests also fail on file
 notifications locally and pass in CI.
+
+Nearly full swap, read with `sysctl vm.swapusage`, is also a reason to check the service, because a
+grown footprint can fill it. Other things fill swap too, so the service's own `mem` reading decides.
 
 For a host without the delay, card #1513's fixture gives a reference: it wrote 200 files one at a
 time in a directory it made, on macOS 27.2.1, arm64, and timed the file-change notification of
@@ -85,7 +93,7 @@ sudo killall fseventsd
 ~~~
 
 That is the command the owner ran in the evidence ([M8-U187](https://github.com/williacj/rigger/issues/1293#issuecomment-7218991252)).
-Read the service back with the `ps` command above; it shows a new pid and a short `etime`.
+Read the service back with the two commands above. `ps` shows a new pid and a short `etime`.
 
 ## Lay out the checkout and local state
 

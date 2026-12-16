@@ -20,3 +20,19 @@ The dispatched session's permissions refused `ps`, `man` and `gh api`. The `ps` 
 gives was not run on any host; the card's "Host reads" bars reading the service in any case. The
 restart command and the service's return under a new pid come from the record (M8-U187, M8-U189),
 not from this session.
+
+## 2026-12-15: main merged, and the memory read corrected
+
+- **The memory read.** The entry read the service's memory by `ps`'s `rss` alone. `ps(1)` defines that
+  as the resident set, so it leaves out memory that has been compressed or swapped out, and a grown
+  service can look smaller than it is. The entry now reads `top`'s `mem` as well, which `top(1)` defines as
+  the physical memory footprint, and tells the owner to judge memory by it. The `top` command's form
+  was tried on a process this session started. It was not run against the file-event service.
+- **Swap as a sign.** The entry names nearly full swap as a reason to check the service. That is advice
+  resting on a judgment, not a measurement: a footprint that outgrows memory is compressed or swapped.
+- **The references.** After merging main at `1cab8c1e`, the five comments on #1293 that the entry and
+  the pull request body cite, and card #1513, were opened again and say what is claimed of them.
+  `AGENTS.md`, "Any role", still holds the rule on ending only recorded processes. `D35`, which the
+  pull request body cited, is superseded by `D37`, so the body now cites `D37`.
+- **The choice of an entry stands.** No row of `docs/spec/requirements.md` on main states a threshold
+  for a host service's health, and the rows `rigger doctor` has gained since concern other checks.
