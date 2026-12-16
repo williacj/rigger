@@ -2029,7 +2029,7 @@ const TEMPORAL_PACKAGES = new Set([...TEMPORAL_SDK.packages, TEMPORAL_ACTIVITIES
 const TEMPORAL_IMPORTS = [
   { file: TEMPORAL_ADAPTER, text: "import { Connection } from '@temporalio/client';", reason: 'The client connection to the configured Temporal Service.' },
   { file: TEMPORAL_ADAPTER, text: "import { NativeConnection } from '@temporalio/worker';", reason: 'The worker connection to the configured Temporal Service.' },
-  { file: TEMPORAL_ADAPTER, text: "import { bundleWorkflowCode, Worker } from '@temporalio/worker';", reason: 'The worker on that connection, and the bundle of workflow code it loads.' },
+  { file: TEMPORAL_ADAPTER, text: "import { bundleWorkflowCode, Runtime, Worker } from '@temporalio/worker';", reason: 'The worker on that connection, the runtime both run under, and the bundle of workflow code it loads.' },
   { file: TEMPORAL_ACTIVITIES.file, text: TEMPORAL_ACTIVITIES.text, reason: 'What an activity reads of its own run and leaves it with; it reaches no Service.' },
 ];
 

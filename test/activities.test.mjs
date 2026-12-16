@@ -377,14 +377,82 @@ test('a column change claims the card its run\'s `decide` answered, and fails wh
   assert.equal(here.writes().length, before, 'and wrote nothing');
 });
 
-test('a merge\'s settle leaves a card already in Done, and one whose merge was refused with its mergeability unknown, where it is', async () => {
-  // The forge reads it as conflicting, so a settle that asked would move the card.
-  const here = activitiesWorld({ stage: 'review', repository: pushed(HEAD, {}, 'CONFLICTING') });
+test('a column change makes a claim\'s move for a dispatch, a judge or a continuation alone, and for any other answer fails and writes nothing', async () => {
+  // v0's loop moves a claimed card for these three and for a `move`, which names its own column.
+  const made = new Set();
+  for (const [code, action, , world] of ANSWERED) {
+    const here = activitiesWorld(world);
+    const { env } = context();
+    const { following } = await env.run(here.acts.decide, { card: CARD });
+    if (['dispatch', 'judge', 'continue', 'move'].includes(following ?? action)) continue;
+    made.add(action);
+    const { stored } = await left(env, here.acts.changeColumn, { card: CARD });
+    assert.equal(stored.applicationFailureInfo.type, FAILURE_TYPES.failed, code);
+    assert.deepEqual(here.writes(), [], code);
+  }
+  assert.deepEqual([...made].sort(), ['again', 'escalate', 'hold', 'ignore', 'merge', 'refuse', 'return', 'settled', 'stop'], 'every other action L2 answers');
+});
+
+/** A Review card L2 answers with a merge: its one judge ruled the work at `HEAD` sound, and no owner's verdict is owed. */
+const MERGING = () => review(ruled(SOUND), REVIEWER_ALONE);
+
+test('a merge\'s settle goes by the card its merge was answered for, wherever the board shows it since, moves it once, and leaves it where the mergeability was unknown', async () => {
+  for (const since of ['Review', 'Done', 'Coding']) {
+    const here = activitiesWorld(MERGING());
+    const { env } = context();
+    assert.equal((await env.run(here.acts.decide, { card: CARD })).action, 'merge');
+    // The forge reads it as conflicting, so a settle that asked would move the card.
+    here.alter((repository, { items }) => { repository.mergeable[21] = 'CONFLICTING'; items[0].column = since; });
+    const settle = (input) => env.run(here.acts.settleMerge, { card: CARD, pull: 21, ...input });
+    assert.deepEqual(await settle({ outcome: 'refused', unknown: true }), { outcome: 'kept' }, since);
+    assert.deepEqual(here.moves(), [], since);
+    assert.deepEqual(await settle({ outcome: 'merged' }), { outcome: 'moved', to: 'done' }, since);
+    assert.deepEqual(await settle({ outcome: 'merged' }), { outcome: 'kept' }, `${since}: settled already`);
+    assert.deepEqual(here.moves(), ['Done'], since);
+    assert.deepEqual(here.events().filter(({ event }) => event === 'transition').map(({ from, to, cause }) => [from, to, cause]), [['review', 'done', 'merged']], `${since}: the one record of the merge`);
+  }
+  const here = activitiesWorld(review(pushed(HEAD)));
   const { env } = context();
-  assert.deepEqual(await env.run(here.acts.settleMerge, { card: CARD, pull: 21, outcome: 'refused', unknown: true }), { outcome: 'kept' });
-  assert.deepEqual(await env.run(here.acts.settleMerge, { card: CARD, pull: 21, outcome: 'merged' }), { outcome: 'moved', to: 'done' });
-  assert.deepEqual(await env.run(here.acts.settleMerge, { card: CARD, pull: 21, outcome: 'merged' }), { outcome: 'kept' });
-  assert.equal(here.moves().length, 1);
+  await env.run(here.acts.decide, { card: CARD });
+  const { stored } = await left(env, here.acts.settleMerge, { card: CARD, pull: 21, outcome: 'merged' });
+  assert.equal(stored.applicationFailureInfo.type, FAILURE_TYPES.failed);
+  assert.deepEqual(here.writes(), [], 'a card answered with no merge has none to settle');
+});
+
+test('a failure leaves under the type of what the engine acts on: a write the Service no longer awaits, a refused event of those `FAILURE_TYPES` names, or a maker\'s work that could not be read', async () => {
+  const unrecorded = (fields = {}) => Object.assign(new Error('the sink refused 1 L0 event(s), so they went unrecorded'), { code: 'EVENT_REFUSED', unrecorded: [{ event: 'call.end', cause: new Error('ENOSPC') }], ...fields });
+  const answering = (act) => async ({ side }) => { if (side !== 'read') throw act(); };
+  const opened = { exit: 0, timedOut: false, stdout: JSON.stringify({ number: 31 }), stderr: '' };
+  const failing = (text) => async ({ args }) => { if (args.join(' ').includes(text)) throw new Error('HTTP 502'); };
+  const held = { ...HELD, notices: QUEUE };
+  const followed = { repository: { issues: [statusIssue()] }, beside: [PLACED], notices: QUEUE };
+  const branched = { repository: { branches: ['rigger-12'] } };
+  const { ended, unrecorded: refusedEvent, unread, failed } = FAILURE_TYPES;
+  for (const [what, name, world, broken, type, steps = []] of [
+    ['a hold\'s notice whose run has closed', 'holdNotice', held, { standing: false }, ended],
+    ['a status notice whose run has closed', 'statusNotice', followed, { standing: false }, ended],
+    ['an escalation whose run has closed', 'escalate', branched, { standing: false }, ended],
+    ['a hold\'s notice, an event of a write not made refused', 'holdNotice', held, { before: answering(() => unrecorded()) }, refusedEvent],
+    ['a hold\'s notice, the end of the write it made refused', 'holdNotice', held, { before: answering(() => unrecorded({ result: opened })) }, refusedEvent],
+    ['a status notice, an event refused', 'statusNotice', followed, { before: answering(() => unrecorded()) }, refusedEvent],
+    ['a status notice, the event of its closer\'s removal refused', 'statusNotice', { notices: { follow: async () => ({ issue: 30, closed: true, unrecorded: [new Error('ENOSPC')] }) } }, {}, refusedEvent],
+    ['a hold\'s notice the engine made out of reach of the forge, an event refused', 'holdNotice', { ...HELD, notices: { hold: async () => ({ failed: { step: 'open the status issue', cause: 'ENOSPC', made: {}, unrecorded: [{ event: 'call.end' }] } }) } }, {}, refusedEvent],
+    ['a hold\'s notice that failed after its forge calls', 'holdNotice', { ...HELD, notices: { hold: async ({ answer, notice }) => { await QUEUE.hold({ answer, notice }); return { failed: { step: 'rename the closer', cause: 'ENOENT' } }; } } }, {}, failed],
+    ['a decision, its record refused', 'decide', {}, { refused: 'decide.answered' }, refusedEvent],
+    ['a decision on a failed attempt, the attempt\'s record refused', 'decide', { ...HELD, handed: PREPARED }, { refused: 'attempt.failed' }, refusedEvent],
+    ['a claim\'s move, its transition refused', 'changeColumn', {}, { refused: 'transition' }, failed],
+    ['an escalation, its record refused', 'escalate', branched, { refused: 'review.escalate' }, failed],
+    ['a failed maker\'s settle, its branch unreadable', 'settleMaker', makerLeaving(1), { before: failing('refs/heads') }, unread, ['changeColumn']],
+    ['a failed maker\'s settle, its branch unreadable and its pull request open', 'settleMaker', makerLeaving(1), { before: failing('refs/heads') }, failed, ['changeColumn', push]],
+  ]) {
+    let now = {};
+    const here = activitiesWorld({ ...world, before: async (call) => now.before?.(call), refuses: (event) => event === now.refused, awaited: async () => now.standing ?? true });
+    const { env } = context();
+    for (const step of name === 'decide' ? [] : ['decide', ...steps]) await (typeof step === 'string' ? env.run(here.acts[step], { card: CARD }) : step(here));
+    now = broken;
+    const { stored } = await left(env, here.acts[name], { card: CARD, issue: 30 });
+    assert.equal(stored.applicationFailureInfo.type, type, what);
+  }
 });
 
 /**
@@ -441,9 +509,9 @@ const EFFECTS = [
   ['settleMaker', 'a continuing maker\'s exit 0, with the head stale at the last re-read', { ...continuing(), ...waited(), ...makerLeaving(0) }, { on: 'needs-revision', steps: ['changeColumn'], answers: { outcome: 'withheld' }, events: [['review.withheld', { reason: STALE, forgeHead: HEAD, reads: 13, elapsedMs: 60_000 }]] }],
   ['settleMaker', 'a fresh maker\'s non-zero exit, with no branch and no open or merged pull request', makerLeaving(1), { on: 'work-owed', steps: ['changeColumn'], answers: { outcome: 'set-aside' } }],
   ['settleMaker', 'a fresh maker\'s non-zero exit, with its branch on the forge', makerLeaving(1), { on: 'work-owed', asks: 'refs/heads/', steps: ['changeColumn', (here) => here.alter((repository) => { repository.branches = ['rigger-12']; })], answers: { outcome: 'left' } }],
-  ['settleMerge', 'a merge the forge made', { stage: 'review', repository: pushed(HEAD) }, { input: { pull: 21, outcome: 'merged' }, answers: { outcome: 'moved', to: 'done' }, moves: [[12, 'Done']] }],
-  ['settleMerge', 'a refused merge, with the pull request read as conflicting', { stage: 'review', repository: pushed(HEAD, {}, 'CONFLICTING') }, { input: { pull: 21, outcome: 'refused' }, answers: { outcome: 'moved', to: 'coding' }, moves: [[12, 'Coding']] }],
-  ['settleMerge', 'a refused merge, with the pull request read as mergeable', { stage: 'review', repository: pushed(HEAD) }, { asks: 'mergeable', input: { pull: 21, outcome: 'refused' }, answers: { outcome: 'kept' } }],
+  ['settleMerge', 'a merge the forge made', MERGING(), { on: 'gate-admits', input: { pull: 21, outcome: 'merged' }, answers: { outcome: 'moved', to: 'done' }, moves: [[12, 'Done']] }],
+  ['settleMerge', 'a refused merge, with the pull request read as conflicting', MERGING(), { on: 'gate-admits', steps: [(here) => here.alter((repository) => { repository.mergeable[21] = 'CONFLICTING'; })], input: { pull: 21, outcome: 'refused' }, answers: { outcome: 'moved', to: 'coding' }, moves: [[12, 'Coding']] }],
+  ['settleMerge', 'a refused merge, with the pull request read as mergeable', MERGING(), { on: 'gate-admits', asks: 'mergeable', input: { pull: 21, outcome: 'refused' }, answers: { outcome: 'kept' } }],
 ];
 
 // proves R-SCHED-20, R-SCHED-25, R-WORK-18, R-ESCALATE-8, R-ESCALATE-23
@@ -503,7 +571,7 @@ test('the time a forge write is given, with the longest L0\'s read bounds let it
   for (const [late, behind] of [[3_000, 0], [20_000, 0], [43_500, 0], [70_000, 0], [0, 10_000]]) for (const standing of [true, undefined]) for (const name of ['changeColumn', 'escalate']) {
     let service = NOW;
     const here = activitiesWorld({
-      repository: { branches: ['rigger-12'] }, now: () => service - behind,
+      repository: name === 'escalate' ? { branches: ['rigger-12'] } : {}, now: () => service - behind,
       // The check before a write takes time too: 4 seconds to answer, or the 5 it is waited for.
       awaited: async () => { service += standing === undefined ? 5_000 : 4_000; return standing; },
       // A write takes all the time it is given, and then the longest L0's read bounds let it take to kill it.

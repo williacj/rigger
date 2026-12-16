@@ -35,8 +35,18 @@ export const LIMITS = Object.freeze({
   decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES,
 });
 
-/** The closed set of types a failure leaves an activity with: the sink refused an event, the Service no longer awaited the activity or its time was up, or anything else. */
-export const FAILURE_TYPES = Object.freeze({ unrecorded: 'event-refused', ended: 'activity-ended', failed: 'activity-failed' });
+/**
+ * The closed set of types a failure leaves an activity with:
+ *
+ * - `ended`: the Service no longer awaited the activity, or its time was up, so a write was not made.
+ * - `unrecorded`: the sink refused an event of these alone: one L0 records of a command, such as
+ *   `call.end`; one whose refusal L2 marks as a halt, such as `attempt.failed` or
+ *   `acceptance.history`; L3's `decide.answered`; or one a notice is answered as `unrecorded` for.
+ * - `unread`: L2 could not read whether a failed maker left work, which v0 sets the card aside for.
+ * - `failed`: anything else, a refused `transition`, `review.escalate` or `notice.failed` among it,
+ *   none of which v0's loop stops for.
+ */
+export const FAILURE_TYPES = Object.freeze({ unrecorded: 'event-refused', ended: 'activity-ended', unread: 'maker-work-unreadable', failed: 'activity-failed' });
 
 /** The code of a write refused because the Service no longer awaits its activity, or its time is up. */
 const ENDED = 'ACTIVITY_ENDED';
@@ -59,6 +69,7 @@ const MARGIN = 3 * READ_TIMEOUT + 1_000;
 
 /** The type `original` leaves its activity with, from it or any cause of it, however its thrower made it. */
 function typeOf(original) {
+  if (original?.makerWork === 'unreadable') return FAILURE_TYPES.unread;
   let failure = original;
   for (let depth = 0; depth < 20 && failure instanceof Error; depth += 1, failure = failure.cause) {
     if (failure.code === ENDED) return FAILURE_TYPES.ended;
@@ -213,21 +224,36 @@ export function activities({ board, columns, facts, changes, send, awaited, make
    * not the Service answers; what the attempt waited comes off it. Where this host's clock is behind
    * the Service's, its own first read is the earlier of the two, and the time is counted from that.
    * `MARGIN` says when a write can still pass the Service's deadline.
+   *
+   * `last` is told how each forge call ended: its failure, or undefined.
    */
-  const guarded = () => {
+  const guarded = (last = () => {}) => {
     const { workflowExecution, activityId, startToCloseTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
-    const last = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
-    return changes(async (command, args, via) => {
+    const until = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
+    const fenced = async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
       const standing = await awaited({ ...workflowExecution, activityId });
-      const left = last - now();
+      const left = until - now();
       if (standing === false || left <= 0) throw Object.assign(new Error(`${standing === false ? 'the Temporal Service no longer awaits this activity' : 'this activity has no time left for a write'}, so its write was not made`), { code: ENDED });
       return send(command, args, { ...via, timeout: Math.min(via.timeout, left) });
+    };
+    return changes(async (...call) => {
+      const [outcome] = await Promise.allSettled([fenced(...call)]);
+      last(outcome.reason);
+      if (outcome.status === 'rejected') throw outcome.reason;
+      return outcome.value;
     });
   };
 
-  const noticed = (answer) => {
-    if (answer?.failed !== undefined || answer?.unrecorded?.length > 0) throw Object.assign(new Error('L2\'s notice was not made whole'), { answer });
+  /**
+   * What came of the notice `make` has the engine make with L2's function. L2 answers a step that
+   * failed in text alone, so the failure of the forge call it stopped at is the cause here.
+   */
+  const noticed = async (make) => {
+    let cause;
+    const answer = await make(guarded((failure) => { cause = failure; }).notice);
+    const unrecorded = [answer?.unrecorded, answer?.failed?.unrecorded].some((events) => events?.length > 0);
+    if (answer?.failed !== undefined || unrecorded) throw Object.assign(new Error('L2\'s notice was not made whole', { cause }), { answer, ...(unrecorded ? { code: EVENT_REFUSED } : {}) });
     return { outcome: answer?.closed ? 'closed' : answer?.issue === undefined ? 'gone' : 'placed', issue: answer?.issue };
   };
 
@@ -239,24 +265,29 @@ export function activities({ board, columns, facts, changes, send, awaited, make
       const next = answer.action === 'remove' ? answer.following : answer;
       const result = storable({ action: answer.action, code: answer.code ?? null, following: answer === next ? undefined : next.action, pull: next.pull, head: next.head, to: next.to, category: next.category }, columns);
       if (typeof answer.why !== 'string' || answer.why === '') throw new Error(`L2 answered card #${card} without saying why`);
-      sink.emitter({ layer: 'L3', card }).emit('decide.answered', { ...result, reason: answer.why });
+      try {
+        sink.emitter({ layer: 'L3', card }).emit('decide.answered', { ...result, reason: answer.why });
+      } catch (refusal) {
+        throw Object.assign(new Error(`card #${card} was decided, and the event sink refused to record it`, { cause: refusal }), { code: EVENT_REFUSED });
+      }
       const held = answers.get(card);
       keep(card, item, next, attemptOf(item, next, held?.run === activityInfo().workflowExecution.runId ? held : undefined));
       return result;
     },
 
-    /** Makes the column change the card's answer asks: its claim's, or, for a `move`, the one it names. */
+    /** Makes the column change the card's answer asks: its claim's, or, for a `move`, the one it names. v0's loop makes none for another answer. */
     changeColumn: async ({ card }) => {
       const { item, answer } = kept(card);
+      if (!['dispatch', 'judge', 'continue', 'move'].includes(answer.action)) throw new Error(`card #${card} was answered ${answer.action}, which makes no column change`);
       const column = answer.action === 'move' ? await guarded().moved(item, answer) : await guarded().claimed(item, answer);
       return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
     },
 
     /** Follows the notice on status issue `issue`. */
-    statusNotice: async ({ issue }) => noticed(await notices.follow({ issue, notice: guarded().notice })),
+    statusNotice: async ({ issue }) => noticed((notice) => notices.follow({ issue, notice })),
 
     /** Makes the notice of the hold the card was answered. */
-    holdNotice: async ({ card }) => noticed(await notices.hold({ card, answer: kept(card).answer, notice: guarded().notice })),
+    holdNotice: async ({ card }) => { const { answer } = kept(card); return noticed((notice) => notices.hold({ card, answer, notice })); },
 
     /** Writes the card's escalation: its route to the role it goes to, or the owner's. */
     escalate: async ({ card }) => {
@@ -300,12 +331,18 @@ export function activities({ board, columns, facts, changes, send, awaited, make
       return { outcome: 'review', pull: settled.open[0].number, head: settled.open[0].head };
     },
 
-    /** Has L2 settle the merge of pull request `pull`, which ended `outcome`, `unknown` where the forge could not say whether it conflicts. */
+    /**
+     * Has L2 settle the merge of pull request `pull`, which ended `outcome`, `unknown` where the
+     * forge could not say whether it conflicts. As v0's lane does, it settles the card the merge was
+     * answered for, not a later read of it: GitHub or a person may have moved the card since, and
+     * the move to Done is the record of the merge. A settle that moved the card is made once a run.
+     */
     settleMerge: async ({ card, pull, outcome, unknown = false }) => {
-      const l2 = guarded();
-      const item = await itemOf(card);
-      if (item.column === columns.done) return { outcome: 'kept' };
-      const column = await l2.mergeEnded(item, { pull }, { outcome, unknownMergeability: unknown });
+      const held = kept(card);
+      if (held.answer.action !== 'merge') throw new Error(`card #${card} was answered ${held.answer.action}, so there is no merge to settle`);
+      if (held.merged) return { outcome: 'kept' };
+      const column = await guarded().mergeEnded(held.item, { pull }, { outcome, unknownMergeability: unknown });
+      held.merged = column !== undefined;
       return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
     },
   };

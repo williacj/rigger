@@ -29,11 +29,12 @@ export const NOW = 1_797_328_800_000;
  * for that answer only where a test states one. The clock stands still at `NOW` unless `now` gives
  * another, and nothing waits unless `pause` says how, so no test reads the host's clock by default.
  * `before(call)` is awaited before each forge call is answered, so a test holds or times it: `call`
- * is `{ side, args, timeout, started }`, and gains `ended` once answered. `calls` holds each in
+ * is `{ side, args, timeout, started }`, and gains `ended` once answered. The event record refuses
+ * each event whose name `refuses` answers true for, as it does where its append fails. `calls` holds each in
  * order, and `alter` changes what the repository and the board hold, as a maker or a person does between two
  * activities. The rest go to `activities` as they are.
  */
-export function activitiesWorld({ stage = 'ready', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, now = () => NOW, ...given } = {}) {
+export function activitiesWorld({ stage = 'ready', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, ...given } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-activities-'));
   const statePath = join(directory, 'board.json');
   const config = { ...rigger, kinds, escalate, handLabels };
@@ -53,7 +54,11 @@ export function activitiesWorld({ stage = 'ready', labels = ['type:change'], bod
     call.ended = now();
     return said;
   };
-  const sink = openSink({ directory: join(directory, 'events'), run: 'r-activities', now });
+  const recording = openSink({ directory: join(directory, 'events'), run: 'r-activities', now });
+  const sink = { ...recording, emitter: (context) => {
+    const emitter = recording.emitter(context);
+    return { ...emitter, emit: (event, fields) => { if (refuses(event)) throw new Error('ENOSPC: no space left on device, write'); return emitter.emit(event, fields); } };
+  } };
   const board = { ...config.board, repo: config.repo };
   const reads = repositoryReads(board, { send, emitter: sink.emitter({ layer: 'L0' }) });
   const acts = activities({

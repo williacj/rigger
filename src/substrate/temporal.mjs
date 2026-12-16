@@ -9,7 +9,7 @@ import { rootCertificates } from 'node:tls';
 
 import { Connection } from '@temporalio/client';
 import { NativeConnection } from '@temporalio/worker';
-import { bundleWorkflowCode, Worker } from '@temporalio/worker';
+import { bundleWorkflowCode, Runtime, Worker } from '@temporalio/worker';
 
 /** The files a `temporal.tls` object may name, each by the key naming it and what it holds. */
 const FILES = [['caFile', 'ca'], ['certFile', 'cert'], ['keyFile', 'key']];
@@ -72,8 +72,22 @@ export function connectionOptions(temporal, credentials) {
 /** The client's connection to the Service. `connect` stands in for the SDK's own where a test hands one. */
 export const clientConnection = (temporal, credentials, { connect = (options) => Connection.connect(options) } = {}) => connect(connectionOptions(temporal, credentials));
 
+let runtime;
+
+/**
+ * Opens a worker's connection under Temporal's runtime, which the SDK holds one of for the process
+ * and makes at the first connection. Rigger installs it before that, handling no signal, which
+ * L0's exit cleanup does, and with no worker heartbeat, which sends the Service the host's name and
+ * the process's id (`ARCHITECTURE.md`, boundary rule 2 and "The workers"). The SDK keeps the options
+ * for each runtime it makes later.
+ */
+const nativeConnection = async (options) => {
+  runtime ??= Runtime.install({ shutdownSignals: [], workerHeartbeatInterval: 0 });
+  return NativeConnection.connect(options);
+};
+
 /** The worker's connection to the Service, which a worker polls through. */
-export const workerConnection = (temporal, credentials, { connect = (options) => NativeConnection.connect(options) } = {}) => connect(connectionOptions(temporal, credentials));
+export const workerConnection = (temporal, credentials, { connect = nativeConnection } = {}) => connect(connectionOptions(temporal, credentials));
 
 /**
  * The configured Namespace's description, read through `connection`, as plain data: its name and
