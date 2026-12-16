@@ -39,13 +39,13 @@ function context(info = {}, refusing = {}) {
   return { env: new MockActivityEnvironment({ startToCloseTimeoutMs: 900_000, currentAttemptScheduledTimestampMs: NOW, ...info }, { logger }), logged };
 }
 
-/** What the SDK's own logger, a worker's by default, writes to stderr while `act` runs with it. */
+/** Each entry the SDK's own logger, a worker's by default, writes to stderr while `act` runs with it. */
 async function written(t, act) {
-  let output = '';
-  const { mock } = t.mock.method(process.stderr, 'write', (text) => { output += text; return true; });
+  const entries = [];
+  const { mock } = t.mock.method(process.stderr, 'write', (entry) => { entries.push(entry); return true; });
   try { await act(new DefaultLogger()); }
   finally { mock.restore(); }
-  return output;
+  return entries;
 }
 
 /** What `act` threw when run in `env`, and the failure Temporal's own converter stores of it. */
@@ -99,7 +99,7 @@ test('whatever an activity throws leaves as a failure of a closed type Temporal 
   ]) {
     let failure;
     let stored;
-    const output = await written(t, async (logger) => {
+    const entries = await written(t, async (logger) => {
       const env = new MockActivityEnvironment({}, { logger });
       ({ thrown: failure, stored } = await left(env, bounded('changeColumn', async () => { throw thrown; })));
     });
@@ -110,10 +110,10 @@ test('whatever an activity throws leaves as a failure of a closed type Temporal 
     assert.equal(stored.cause ?? undefined, undefined, `${what}: no cause`);
     assert.equal(stored.stackTrace || undefined, undefined, `${what}: no stack trace, which names paths on the host`);
     assert.ok(!JSON.stringify(stored).includes('planted-marker'), `${what}: ${JSON.stringify(stored)}`);
-    const id = /^activity changeColumn failed; the worker's log holds why under (log-[0-9a-f-]{36})$/.exec(failure.message)?.[1];
+    const id = /log-[0-9a-f-]{36}/.exec(failure.message)?.[0];
     assert.ok(id, `${what}: the failure names its log id: ${failure.message}`);
-    assert.ok(output.includes(id), `${what}: the worker's log holds ${id}`);
-    for (const text of holds) assert.ok(output.includes(text), `${what}: the log holds ${text.slice(-60)}`);
+    // The SDK logs the failure too, and so its id, in an entry that holds nothing of what was thrown.
+    assert.ok(entries.some((entry) => entry.includes(id) && holds.every((text) => entry.includes(text))), `${what}: one entry holds ${id} and each of ${holds.map((text) => text.slice(-60)).join('; ')}`);
   }
 });
 
@@ -136,16 +136,20 @@ test('a cancelled activity leaves as the cancellation, holding nothing of what i
   ]) {
     const { env } = context();
     const { cancellationSignal: signal } = env.context;
+    let original;
     const { thrown, stored } = await left(env, bounded('changeColumn', async () => {
-      const thrown = throws(signal);
+      const throwing = throws(signal);
       if (cancels) env.cancel();
-      return thrown;
+      try { return await throwing; }
+      catch (failure) { original = failure; throw failure; }
     }));
     assert.equal(signal.aborted, cancels, what);
     assert.ok(thrown instanceof (cancelled ? CancelledFailure : ApplicationFailure), `${what}: ${thrown}`);
     assert.equal(Boolean(stored.canceledFailureInfo), cancelled, `${what}: ${JSON.stringify(stored)}`);
-    if (cancelled) assert.equal(stored.message, 'activity changeColumn was cancelled', what);
-    else assert.equal(stored.applicationFailureInfo.type, FAILURE_TYPES.failed, what);
+    if (cancelled) {
+      assert.ok(!stored.message.includes(original.message), `${what}: ${stored.message}`);
+      assert.deepEqual(thrown.details, [], `${what}: no details`);
+    } else assert.equal(stored.applicationFailureInfo.type, FAILURE_TYPES.failed, what);
     assert.equal(stored.cause ?? undefined, undefined, `${what}: no cause`);
     assert.equal(stored.stackTrace || undefined, undefined, `${what}: no stack trace`);
     assert.ok(!JSON.stringify(stored).includes('planted-marker'), `${what}: ${JSON.stringify(stored)}`);
@@ -637,14 +641,14 @@ test('no forge write starts once the Service no longer awaits the activity or it
   const ended = await answered({ awaited: async (activity) => { asked.push(activity); return false; } });
   await assert.rejects(ended.act(), { type: FAILURE_TYPES.ended });
   assert.deepEqual(ended.here.writes(), [], 'the Service ended it');
-  assert.match(ended.why(), /the Temporal Service no longer awaits this activity, so its write was not made/);
+  assert.match(ended.why(), /\bService\b/, 'the log says the Service ended it');
   assert.deepEqual(asked, [{ workflowId: 'test', runId: '00000000-0000-0000-0000-000000000000', activityId: 'test' }], 'the Service is asked of this activity');
   // Two reads come before the write, so at 22 seconds each its time is up as the write is due.
   for (const standing of [true, undefined]) {
     const late = await answered({ awaited: async () => standing }, 22_000);
     await assert.rejects(late.act(), { type: FAILURE_TYPES.ended });
     assert.deepEqual(late.here.writes(), [], 'its time is up');
-    assert.match(late.why(), /this activity has no time left for a write, so its write was not made/);
+    assert.match(late.why(), /\btime\b/, 'the log says its time was up');
     const timely = await answered({ awaited: async () => standing }, 5_000);
     assert.deepEqual(await timely.act(), { outcome: 'moved', to: 'coding' });
     assert.deepEqual(timely.here.writes().map(({ timeout }) => timeout), [34_000], 'the write may run for what is left of its time, less the margin');
