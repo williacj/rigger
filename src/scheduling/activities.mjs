@@ -14,7 +14,7 @@ import { REVIEW_WITHHELD } from '../workflow/transitions.mjs';
 
 /**
  * What every class shares: one attempt (`D40` rule 2), and a cancelled run that closes only once its
- * activity has settled, so no write is in flight when the claim's run closes. Neither class
+ * activity has settled, so a cancellation closes no run over a write in flight. Neither class
  * heartbeats, so a dead worker's activity is ended by its start-to-close timeout alone.
  */
 const SETTLES = { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: Object.freeze({ maximumAttempts: 1 }) };
@@ -25,7 +25,7 @@ const SETTLES = { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: Object
  * longest Writes activity is the maker's settle, whose last re-read starts up to a minute and one
  * slow read after its first; with every forge call at its own bound, one whose head stays stale
  * ends 725 seconds in, which a quarter of an hour holds. A longer limit would hold a dead worker's claim longer.
- * An activity that outlasts its limit makes no further write (`guarded`), and the claim is redone.
+ * An activity that finds its limit passed starts no further write (`guarded`), and the claim is redone.
  */
 const DECIDE = Object.freeze({ ...SETTLES, startToCloseTimeout: 600_000 });
 const WRITES = Object.freeze({ ...SETTLES, startToCloseTimeout: 900_000 });
@@ -50,8 +50,10 @@ const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review
 
 /**
  * How long before its start-to-close timeout an activity's last write reaches its own timeout. From
- * there L0 can take one `READ_TIMEOUT` for its census and two for the read before its kill. The
- * second is for L0's pauses, timers that run late and clocks that differ.
+ * there L0's read bounds let it take one `READ_TIMEOUT` for its census and two for the read before
+ * its kill. The second is for L0's pauses. A timer that fires late, clocks that differ or a process
+ * that outlives its kill can still carry a write past the Service's deadline. `ARCHITECTURE.md`,
+ * "Releasing a claim", has the card's next claim wait for that write.
  */
 const MARGIN = 3 * READ_TIMEOUT + 1_000;
 
@@ -157,15 +159,16 @@ export function activities({ board, columns, facts, changes, send, awaited, make
 
   /**
    * L2's column changes for the activity running now, whose every forge write first asks whether the
-   * Service still awaits the activity. Once it does not, or the activity's time is up, no write
-   * starts, whatever ended the run, and one already started is ended with that time. Where the
-   * Service does not answer, the activity carries on within its time ("The Service unreachable").
+   * Service still awaits the activity. Once it answers that it does not, whatever ended the run, or
+   * the activity's time is up by this host's clock, no write starts. One that starts is given no
+   * more than that time. Where the Service does not answer, the activity carries on within its time
+   * ("The Service unreachable").
    *
    * The Service counts that time from when it started the attempt, which this code may run long
-   * after. It scheduled the attempt no later than that, so the time counted from there is never up
-   * after the Service's, whether or not the Service answers; what the attempt waited comes off it.
-   * Where this host's clock is behind the Service's, the time counted from its own first read is the
-   * earlier of the two, and that one stands.
+   * after. It scheduled the attempt no later than that, so the time is counted from there, whether or
+   * not the Service answers; what the attempt waited comes off it. Where this host's clock is behind
+   * the Service's, its own first read is the earlier of the two, and the time is counted from that.
+   * `MARGIN` says when a write can still pass the Service's deadline.
    */
   const guarded = () => {
     const { workflowExecution, activityId, startToCloseTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
