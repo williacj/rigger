@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { cloneInto } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { COMMANDS } from '../tools/coordinator/post-check.mjs';
 
 /** The checkout these tests run in, and the tooling directory in it. */
 export const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -72,6 +73,10 @@ export function ghCommandsIn(text) {
     .map((rest) => ghCommand(rest.replace(/["']/g, '').split(/\s+/).filter(Boolean)));
 }
 
+/** Every option `gh` 2.105.0 has for `run list` and for `run view`, in each spelling its name has. */
+const RUN_OPTIONS = Object.fromEntries(['list', 'view'].map((verb) => [verb, COMMANDS[`run ${verb}`].split(' ')
+  .flatMap((spec) => { const [long, short] = spec.replace('=', '').split('/'); return short ? [`--${long}`, `-${short}`] : [`--${long}`]; })]));
+
 /**
  * A `gh` stand-in answering from the JSON file `$GH_FIXTURE`, in the shapes the real `gh` prints
  * for these calls: `pr view <n> --json headRefOid -q .headRefOid` prints the sha, `pr view <n>
@@ -88,8 +93,9 @@ export function ghCommandsIn(text) {
  * filters; and `run view <id> --log` prints each of the run's `log` lines, in the
  * `<job>\t<step>\t<timestamp> <line>` form it printed for run 48989722771. A run whose `log` is
  * null is still in progress, and fails as `gh run view 49171618467 --log` failed on 2026-12-13.
- * A `run` command is read by `ghCommand`, and an option this stand-in does not answer fails as `gh`
- * fails on an option it does not know.
+ * A `run` command is read by `ghCommand`, `--repo` being `-R`. An option `gh` does not have for that
+ * command, by the table in `tools/coordinator/post-check.mjs`, fails as `gh` fails on it; one `gh` has and
+ * this stand-in does not act on changes nothing.
  */
 const GH = (node) => `#!${node}
 const fs = require('node:fs');
@@ -99,10 +105,10 @@ fs.appendFileSync(file + '.calls', args.join(' ') + '\\n');
 ${ghCommand}
 const command = ghCommand(args);
 if (command.words[0] === 'run') {
-  const answered = command.words[1] === 'list' ? ['-R', '--workflow', '--limit', '--json', '--commit', '--event', '--branch'] : ['-R', '--log'];
-  const unknown = command.options.find(([name]) => !answered.includes(name));
+  const known = ${JSON.stringify(RUN_OPTIONS)}[command.words[1]] || [];
+  const unknown = command.options.find(([name]) => !known.includes(name));
   if (unknown) { process.stderr.write('unknown flag: ' + unknown[0] + '\\n'); process.exit(1); }
-  args.splice(0, args.length, ...command.words, ...command.options.flat());
+  args.splice(0, args.length, ...command.words, ...command.options.flatMap(([name, value]) => [name === '--repo' ? '-R' : name, value]));
 }
 const world = JSON.parse(fs.readFileSync(file, 'utf8'));
 const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
