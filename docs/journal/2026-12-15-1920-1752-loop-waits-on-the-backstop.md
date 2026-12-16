@@ -1,4 +1,4 @@
-<!-- ABOUTME: Records card 1752: the loop harness's unbounded waits and the loop tests' own limits given the backstop, the two guards that now wait for their hold, the ordinary guard corrected in round 2, the admitted red baseline, and the loaded and full runs. -->
+<!-- ABOUTME: Records card 1752: the loop harness's unbounded waits and the loop tests' own limits given the backstop, the two guards that now wait for their hold, the ordinary guard and its test corrected in rounds 2 and 3, CI's two unrelated failures, the admitted red baseline, and the loaded and full runs. -->
 # Loop harness waits on the backstop
 
 #1752 takes two mechanisms by which a slow host failed the loop tests, under
@@ -38,7 +38,7 @@ admits that run as this card's baseline, for these nine failures and no other:
   8 000 ms window counts that world's setup. It looks again only when the event loop turns, so it
   reports no earlier than the end of that synchronous setup.
 
-## The ordinary guard, corrected in round 2
+## The ordinary guard, corrected in rounds 2 and 3
 
 At `21536d6b` this entry said an ordinary run started its guard "at once". It did not: the guard started
 in a promise callback, which ran only after the first world's synchronous setup, so its window left that
@@ -48,43 +48,89 @@ held after a 400 000 ms setup with no report by 405 999 ms. The
 [architect's](https://github.com/williacj/rigger/pull/1757#issuecomment-7759603445) measured the guard
 starting 302 ms after entry, just after the first construction ended.
 
+Round 2 moved the start, at `80a2cb85`, and added a test of it. That test moved its stepped clock only
+once construction had ended, so it passed with a guard started during construction or just after it, as
+the [reviewer's second verdict](https://github.com/williacj/rigger/pull/1757#issuecomment-7765893475)
+shows. `9a5416cf` corrects the test.
+
 - **The proof** is "the target guard reports a first-world board read still held 8,000 ms after the
-  target began, when the world's setup took 7,999 of them". It runs the target on a stepped clock and
-  holds the first read. It failed on the guard of `21536d6b`, with "the ordinary guard reported while the
-  first read was held", and passes at `80a2cb85`.
-- **The receipt:** at `80a2cb85`, `npm run mutation:receipt` with `: startGuard();` replaced by
-  `: Promise.resolve().then(startGuard);` in `test/loop.test.mjs` answers `killed`, on that same
-  assertion. Load 9.40 at the start and 9.03 at the end.
-- **The reviewer's reproduction**, in a disposable copy of the tree `80a2cb85` commits, exits 0 and prints
-  `ORDINARY_PROBE 405999 readColumns.start 400000`. Load 82.19 at the start and 81.37 at the end.
+  target began, when the world's construction took 7,999 of them". It runs the target on a stepped clock
+  that moves 7 999 ms as construction begins, holds the first read, and moves the clock 1 ms more. It
+  asserts that construction took the 7 999 ms, then that the guard reported that read at 8 000 ms.
+- **The reviewer's round 1 reproduction**, in a disposable copy of the tree `9a5416cf` commits, exits 0
+  and prints `ORDINARY_PROBE 405999 readColumns.start 400000`. Load 51.53 at the start and 49.16 at the
+  end.
 - **The class search**, `git grep -nF 'diagnosticGuard(' -- test`, answers the definition at
-  `test/loop.test.mjs:2484` and the calls at `:2811` and `:2957`, at `80a2cb85`. The call at `:2811` is
-  the one corrected. The one at `:2957` measures a read the test holds, so it starts after the read.
+  `test/loop.test.mjs:2484` and the calls at `:2810` and `:2958`, at `9a5416cf`. The call at `:2810` is
+  the one corrected. The one at `:2958` measures a read the test holds, so it starts after the read.
+
+**Receipts.** Each row is one `npm run mutation:receipt` run over `test/loop.test.mjs` at `9a5416cf`, which
+starts the ordinary guard at the point named and not before the first world. Each answers `killed`, with
+exits 0, 1 and 0 unmutated, mutated and restored, no timeout, and the assertion "the ordinary guard
+reported while the first read was held". The load is the one-minute average as each ended, and it was
+63.55 as the first began.
+
+| The guard starts | Load |
+|---|---|
+| in a promise callback | 63.96 |
+| as `claimOnce` is about to build the first world | 57.03 |
+| after the world's first trace line, `warm.start` | 52.24 |
+| after its second, `warm.end` | 48.39 |
+| just after the construction's end is recorded, the reviewer's mutant | 45.55 |
+| as `pull.call` is traced | 38.77 |
+| after the pull is called | 34.99 |
+| inside the first read, at `readColumns.start` | 31.54 |
+| only once the target has finished | 29.85 |
+
+At `0f96fb5f`, round 2's test let the `warm.start` and `warm.end` mutants survive.
+
+## One launcher for the single-pull target
+
+Both round 2 judges found the child launch of the single-pull target written a third time. The three
+tests now share `runSinglePullTarget`, at `test/loop.test.mjs:2890` at `9a5416cf`. Each still gives its
+own environment, capture and deadline, and keeps its own assertions. The edits to the two older tests
+come under `D33` rules 1 and 3, since a blocking finding names the fault. A search for the launch's
+`--test-name-pattern=^after` line finds that one place.
+
+## CI at `0f96fb5f`
+
+[Run 49749549840](https://github.com/williacj/rigger/actions/runs/49749549840) failed. `check (26)` failed
+because `fast` did, and `fast` failed on two tests that this card changes nothing for:
+
+- **`test/judge-leftovers-sweep.test.mjs:687`**, `ENOENT` on `reviewer/notes.txt`, is the flake #1754
+  records. The same test failed in
+  [run 49648543025](https://github.com/williacj/rigger/actions/runs/49648543025), on another branch.
+- **`test/loop.test.mjs` as a whole file**, with no test named. Its process ended 3 s into "given a
+  dispatch already running when the sink starts refusing appends", and the log holds no
+  `RIGGER_TEST_EXIT` line for the file, which a process that exits writes. No time limit was reported.
+  The same end shows in [run 49693762071](https://github.com/williacj/rigger/actions/runs/49693762071)
+  and [run 49576162619](https://github.com/williacj/rigger/actions/runs/49576162619), each in a different
+  test, on branches without this card's repair. The cause is unknown.
 
 ## The guards on a host too slow for their `within`
 
 Each run below is in a disposable copy: before the fix, of `07d7e994`, whose harness and guards were
-unedited, and with it, of the tree `80a2cb85` commits. Each copy sets `within` at `:2804` and the lower
+unedited, and with it, of the tree `9a5416cf` commits. Each copy sets `within` at `:2804` and the lower
 bound at `:3111` to 20 ms, and `within` at `:2942` to 0 ms. The host is macOS arm64 27.2.1, Node
 26.13.0, 12 CPUs.
 
 | Test | Before the fix | With the fix |
 |---|---|---|
-| `:3059`, the held second-world read | exit 1 after 406 480 ms, load 9.41 at the start: the guard released a hold not yet made, so the child ran to its backstop | exit 0, 1 test, 1 pass, 0 fail, 3 452 ms, load 71.26 at the start and 74.61 at the end: `RIGGER596_CHILD {"kind":"exited zero","status":0,"errorCode":null,"signal":null,"phase":"Q","guardBeforeInnerBound":"before","incompleteEvidence":"none"}` |
-| `:2929`, the held pre-claim read | exit 1, load 39.51 at the start: the guard reported `kill.start` for `readColumns.start` | exit 0, 1 test, 1 pass, 0 fail, 1 256 ms, load 74.61 at the start and 77.68 at the end: `lastBoundary` is `readColumns.start` |
+| `:3059`, the held second-world read | exit 1 after 406 480 ms, load 9.41 at the start: the guard released a hold not yet made, so the child ran to its backstop | exit 0, 1 test, 1 pass, 0 fail, 2 952 ms, load 54.04 at the start and 52.27 at the end: `RIGGER596_CHILD {"kind":"exited zero","status":0,"errorCode":null,"signal":null,"phase":"Q","guardBeforeInnerBound":"before","incompleteEvidence":"none"}` |
+| `:2929`, the held pre-claim read | exit 1, load 39.51 at the start: the guard reported `kill.start` for `readColumns.start` | exit 0, 1 test, 1 pass, 0 fail, 1 119 ms, load 52.27 at the start and at the end: `lastBoundary` is `readColumns.start` |
 
 ## Runs at the head
 
-The head here is `80a2cb85`, the last commit that changes code. The commit after it changes this entry
+The head here is `9a5416cf`, the last commit that changes code. The commit after it changes this entry
 alone. Both runs are on macOS arm64 27.2.1 with Node 26.13.0 and 10 CPUs.
 
 - **`npm test`: exit 0.** 6869 tests, 6867 pass, 0 fail, 0 cancelled, 0 skipped, 2 todo,
-  567 895 ms. The commit hook ran it on the tree it then committed. Load 2.49 at the start and 2.75 at
+  586 038 ms. The commit hook ran it on the tree it then committed. Load 1.89 at the start and 3.81 at
   the end. The two todos are the held-start teardown subtests, which are meant to give up.
 - **`npm test -- test/loop.test.mjs test/redo-settle.test.mjs test/loop-world.test.mjs` under the load:
-  exit 0.** The load is #1721's: 24 `yes > /dev/null` spinners, started at 01:04:59, 65 s before the
-  run. Load 20.87 at the start and 28.91 at the end; run 01:06:04 to 01:11:56; 0 spinners alive
-  afterwards. 373 tests, 372 pass, 0 fail, 0 cancelled, 0 skipped, 1 todo, 351 032 ms.
+  exit 0.** The load is #1721's: 24 `yes > /dev/null` spinners, started at 08:46:16, 65 s before the
+  run. Load 34.28 at the start and 39.00 at the end; run 08:47:21 to 08:53:25; 0 spinners alive
+  afterwards. 373 tests, 372 pass, 0 fail, 0 cancelled, 0 skipped, 1 todo, 363 744 ms.
 
 The baseline's repair is the commit `8fa85d2f`, and `npm test` exited 0 there too, before anything else
 was committed: 6868 tests, 6866 pass, 0 fail, 2 todo, 787 469 ms, load 12.86 at the start and 4.04 at
