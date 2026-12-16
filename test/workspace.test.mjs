@@ -2853,6 +2853,7 @@ function leftNaming(here, before, judge, named) {
 
 // proves R-WORK-35, R-WORK-67
 test('the removal of a merged card leaves and names each judge\'s directory L1 cannot show it made, byte-identical, moves the card to Done where that is a refusal, and keeps it where L1 could not make its check', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   for (const { row, named, failed = false, arrange } of UNSHOWN) {
     await t.test(row, async (each) => {
       const here = world(each);
@@ -2875,6 +2876,7 @@ test('the removal of a merged card leaves and names each judge\'s directory L1 c
 
 // proves R-WORK-56, R-WORK-67
 test('the removal of a closed card leaves and names each judge\'s directory L1 cannot show it made, byte-identical, and Rigger then acts on the card', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   for (const { row, named, failed = false, arrange } of UNSHOWN) {
     await t.test(row, async (each) => {
       const here = world(each);
@@ -2900,6 +2902,7 @@ test('the removal of a closed card leaves and names each judge\'s directory L1 c
 
 // proves R-WORK-35
 test('a merged card kept because L1 could not read the record or a tree\'s identity is removed by a later pull that reads both', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   for (const cause of ['record', 'identity']) {
     await t.test(cause, async (each) => {
       const here = world(each);
@@ -2923,6 +2926,7 @@ test('a merged card kept because L1 could not read the record or a tree\'s ident
 
 // proves R-WORK-35
 test('a worktree a person locked keeps a merged card where it is, its directory left as it is and named, whatever else L1 would refuse there', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const cells = [
     ...UNSHOWN.filter(({ row }) => /^R[2-5]/.test(row)).map(({ row, arrange }) => [`${row}, main locked`, (here, judge) => {
       const given = arrange(here, judge) ?? {};
@@ -2958,6 +2962,7 @@ test('a worktree a person locked keeps a merged card where it is, its directory 
 
 // proves R-WORK-35
 test('a gone worktree inside a judge\'s tree, on a branch and locked as an unfinished add locks it, keeps a merged card where it is', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   const judge = await reviewerIn(here);
   const nested = worktreeAt(here.repository, join(judge.main, 'nested'), 'held');
@@ -2975,6 +2980,7 @@ test('a gone worktree inside a judge\'s tree, on a branch and locked as an unfin
 
 // proves R-WORK-35, R-FAIL-8
 test('the removal of a merged card removes a judge\'s directory an unfinished make or clear left before the card moves to Done', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const failingHead = async (each, make) => {
     const stand = scratch(each);
     fixture(stand, 'git', ['case "$*" in *"worktree add"*"/head "*) echo \'fatal: No space left on device\' >&2; exit 128 ;; esac', `exec '${GIT}' "$@"`].join('\n'));
@@ -3011,6 +3017,7 @@ test('the removal of a merged card removes a judge\'s directory an unfinished ma
 
 // proves R-WORK-35, R-WORK-56
 test('each judge\'s directory of a merged or closed card that holds main and head as L1 made them is removed before Rigger acts on the card', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   for (const [state, pulled] of [['merged', mergedRemoval], ['closed', closedRemoval]]) {
     const here = world(t);
     const judges = [await reviewerIn(here), await reviewerIn(here, 'architect')];
@@ -3035,6 +3042,7 @@ test('each judge\'s directory of a merged or closed card that holds main and hea
 
 // proves R-WORK-32, R-WORK-35
 test('an escalation directory L1 may replace is made again, and removed with a merged card\'s directories, whatever the event record holds for it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const head = (here) => gitIn(here.origin, 'rev-parse', 'refs/heads/main').trim();
   const records = [
     ['nothing of it', () => () => []],

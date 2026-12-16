@@ -568,6 +568,7 @@ function replacedByJudge(here, tree) {
 
 // proves R-WORK-20, R-WORK-67
 test('the next make of a judge\'s directory is refused, naming the tree or entry, starts no judge command and changes nothing there, for each record and entry that leaves L1 unable to show it made what is there', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const cells = [
     ['C1, main replaced', 'main', (here) => replacedByJudge(here, 'main')],
     ['C2, head replaced', 'head', (here) => replacedByJudge(here, 'head')],
@@ -601,6 +602,7 @@ test('the next make of a judge\'s directory is refused, naming the tree or entry
 
 // proves R-ESCALATE-12
 test('a judge\'s directory the record shows no make of escalates the card as ambiguous, naming the refusal', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   for (const record of [(here) => withoutDigests(here.events, ['main', 'head']), () => () => []]) {
     const here = world(t);
     await here.make();
@@ -614,6 +616,7 @@ test('a judge\'s directory the record shows no make of escalates the card as amb
 
 // proves R-WORK-20, R-WORK-67
 test('given a head whose device, inode and .git bytes equal the ones L1 recorded and whose .git file\'s status-change time alone differs, the next make is refused, naming it, and changes nothing there', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   const made = await here.make();
   const read = () => {
@@ -631,6 +634,7 @@ test('given a head whose device, inode and .git bytes equal the ones L1 recorded
 
 // proves R-WORK-20
 test('a judge\'s directory made twice, its trees unchanged since, is made again and its judge dispatched, whatever an earlier dispatch\'s end says was left there', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   await here.make();
   const made = await here.make();
@@ -643,6 +647,7 @@ test('a judge\'s directory made twice, its trees unchanged since, is made again 
 
 // proves R-WORK-20
 test('an absent or empty judge\'s directory is made and its judge dispatched whatever the record holds', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const records = [
     ['a workspace.made', (here) => here.events],
     ['a workspace.making', (here) => () => [makingNow(here.path)]],
@@ -667,6 +672,7 @@ const strings = (value) => (typeof value === 'string' ? [value] : typeof value =
 
 // proves R-WORK-67
 test('a judge\'s workspace.making and workspace.made each hold the directory\'s real path as path, the workspace.made a digest of each tree, and neither any .git contents or other absolute path', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   mkdirSync(here.root);
   const alias = join(here.directory, 'alias');
@@ -687,6 +693,7 @@ test('a judge\'s workspace.making and workspace.made each hold the directory\'s 
 });
 
 test('a judge\'s workspace.made holds no digest for a tree whose identity L1 cannot read just after making it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   await whileUnreadable(t, '/reviewer/head/.git', () => here.make());
   const [event] = l1(here.events(), 42, 'workspace.made');
@@ -702,6 +709,7 @@ async function failingToAdd(t, tree, act) {
 
 // proves R-WORK-20, R-FAIL-8
 test('the make after one that did not finish makes the judge\'s directory and dispatches the judge, at each point a make or a clear can end', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const ends = [
     ['H3, the sink refuses the start', [], (each, here) => refusedNaming(here.make({ sink: refusing(here.sink, 'workspace.making') }), here.path, EVENT_REFUSED)],
     ['H4, main is not added', [], (each, here) => failingToAdd(each, 'main', () => refusedNaming(here.make(), here.path, WORKSPACE_NOT_MADE))],
@@ -729,6 +737,7 @@ test('the make after one that did not finish makes the judge\'s directory and di
 
 // proves R-RECORD-9
 test('a refused workspace.making rejects the make as a refused event naming it, and L1 adds neither main nor head', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   const before = worktreeList(here.repository);
   const failure = await refusedNaming(here.make({ sink: refusing(here.sink, 'workspace.making') }), here.path, EVENT_REFUSED, 'workspace.making');
@@ -739,6 +748,7 @@ test('a refused workspace.making rejects the make as a refused event naming it, 
 
 // proves R-RECORD-9
 test('given a sink that refuses a judge\'s workspace.made, the make rejects as a refused event and no judge command starts in that directory', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   const pulled = await judged(here, { sink: refusing(here.sink, 'workspace.made') });
   assert.equal(pulled.made.reason?.code, EVENT_REFUSED);
@@ -747,6 +757,7 @@ test('given a sink that refuses a judge\'s workspace.made, the make rejects as a
 
 // proves R-WORK-20, R-WORK-67
 test('something at a judge\'s directory\'s path once L1 has cleared it and before it records the start fails the make, records no start and is left byte-identical, and the next make is refused unless L1 may replace it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const worktree = (here, name) => {
     detachedWorktreeAt(here.repository, join(here.path, name), here.main());
     writeFileSync(join(here.path, name, 'sentinel'), 'another process\'s\n');
