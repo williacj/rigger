@@ -131,22 +131,22 @@ export async function teardownOverHeldStart(t, clock, build, steps) {
   }
 }
 
-/**
- * How long a wait in a test that takes no bound waits before it rejects: half of 10,000 ms, the
- * smallest bound `test/settles-within.mjs` holds, so a wait's message prints before any test's
- * own timeout. A wait in a test that takes a bound is handed half that bound instead.
- */
+/** How far a clock its caller supplied may move on before a wait given no bound rejects. */
 export const WAIT_WITHIN = 5_000;
 
 /**
  * Settles once `condition` holds, checked at once and then once per turn of the event loop, and
  * rejects naming the condition and its bound once `within` milliseconds have passed without it.
- * The clock bounds the wait and is never what it waits on, and it sleeps for no time.
+ * The clock bounds the wait and is never what it waits on, and it sleeps for no time. Given no
+ * bound, a wait on the host's clock has the backstop, which ends a hang and asks no speed of the
+ * host, and a wait on a clock `now` its caller supplies has `WAIT_WITHIN`.
  */
-export async function waitFor(condition, within = WAIT_WITHIN, now = () => performance.now()) {
-  const began = now();
+export async function waitFor(condition, within, now) {
+  const bound = within ?? (now === undefined ? BACKSTOP : WAIT_WITHIN);
+  const clock = now ?? (() => performance.now());
+  const began = clock();
   while (!condition()) {
-    if (now() - began >= within) throw new Error(`the condition ${condition} did not hold within ${within} ms`);
+    if (clock() - began >= bound) throw new Error(`the condition ${condition} did not hold within ${bound} ms`);
     await oneTurn();
   }
 }

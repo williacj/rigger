@@ -39,7 +39,6 @@ import { nextAction } from '../src/workflow/next-action.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
 import { standInCodex } from './stub-claude.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { heldCard } from './stop-failure.mjs';
 import { markerComment } from './fake-repository.mjs';
@@ -1159,14 +1158,10 @@ test('from the recorded events of a concurrency 3 run over four cards, the most 
 // L3's single pull: claims up to a limit capped at N.
 
 /**
- * How long a test of the single pull may run, which bounds each of its condition waits: `until`
- * rejects once the test has ended, and each wait of the harness rejects at half of it. A judgment,
- * whose premise is a measurement of waits on stand-in maker processes run through L1: across
- * three full `npm test` runs with Node 26.5.0 on macOS 27.0 on this 12-CPU host on 2026-10-03, at
- * one-minute loads of 20.85, 19.38 and 20.00 as each began, the longest of the 221 waits a run
- * made that held took 1,139 ms. So a condition that has not held in half this long never will.
+ * The backstop on a test here: `until` rejects once the test has ended, and a wait of the harness
+ * given no bound has the same one. It ends a hang and asks no speed of the host.
  */
-const { 10_000: SETTLES_WITHIN } = BOUNDS;
+const SETTLES_WITHIN = { timeout: BACKSTOP };
 
 // A facts read must not acquire a closed card omitted from its offer or claimed since that offer.
 // proves R-WORK-56
@@ -2498,18 +2493,17 @@ async function diagnosticGuard({ done, snapshot, within }) {
 /** Settles once `built`'s maker stand-in holds at least `cards` cards, as `until` waits. */
 const makersHold = (built, cards, t) => until(() => built.dispatches.held() >= cards, t);
 
-test('a wait on a condition that never holds, in a test bounded at 10,000 ms, rejects once half that bound has passed and before the bound, naming the condition and its bound in milliseconds', SETTLES_WITHIN, async () => {
+test('a wait on a condition that never holds, given a bound of 5,000 ms, rejects no earlier than that on the host\'s clock, naming the condition and its bound in milliseconds', SETTLES_WITHIN, async () => {
   const neverHolds = () => 'the board' === 'empty';
-  const within = SETTLES_WITHIN.timeout / 2;
   const began = performance.now();
 
-  await assert.rejects(waitFor(neverHolds, within), (failure) => {
+  await assert.rejects(waitFor(neverHolds, 5_000), (failure) => {
     assert.match(failure.message, /'the board' === 'empty'/);
     assert.match(failure.message, /\b5000 ms\b/);
     return true;
   });
   const took = performance.now() - began;
-  assert.ok(took >= 5_000 && took < 10_000, `the wait rejected after ${took} ms`);
+  assert.ok(took >= 5_000, `the wait rejected after ${took} ms`);
 });
 
 /** The numbers of `cards`, the board items a single pull handed the maker, in the order handed. */
@@ -2794,7 +2788,11 @@ test('after `loop`\'s single pull returns, the state directory holds nothing but
   let guardReport;
   let guardRecord;
   let bodyEnd;
-  const guard = diagnosticGuard({
+  // A run that holds the second world's read starts its guard once that read has begun, so a slow
+  // host cannot have it report, and release, a hold not yet made. Any other run starts it at once.
+  const holdBegun = () => t.rigger596Worlds.some(({ limit, built }) => limit === undefined && built?.phaseTrace.some(({ phase }) => phase === 'readColumns.start'));
+  const guarded = process.env.RIGGER_596_TARGET_HOLD === 'second' ? waitFor(() => finished || holdBegun(), Infinity) : Promise.resolve();
+  const guard = guarded.then(() => diagnosticGuard({
     done: () => finished,
     snapshot: () => {
       const record = t.rigger596Worlds.find(({ built }) => !built || !built.phaseTrace.some(({ phase }) => phase === 'directory.asserted')) ?? t.rigger596Worlds.at(-1) ?? { limit: 1, begun: bodyStart };
@@ -2802,7 +2800,7 @@ test('after `loop`\'s single pull returns, the state directory holds nothing but
       return targetBoundary(record, bodyStart);
     },
     within: 8_000,
-  }).then((report) => {
+  })).then((report) => {
     if (!report) return;
     guardReport = report;
     console.error(`RIGGER596_GUARD ${JSON.stringify(report)}`);
@@ -2936,6 +2934,8 @@ test('a held pre-claim read reports the missing Q boundary before the single-pul
   let settled = false;
   const pulled = built.loop.pull(1).finally(() => { settled = true; });
   try {
+    // The guard starts once the read it reports on is held, however long the host took to reach it.
+    await waitFor(() => settled || built.phaseTrace.some(({ phase }) => phase === 'readColumns.start'));
     const report = await diagnosticGuard({
       done: () => settled || built.handed.length > 0,
       snapshot: () => targetBoundary({ limit: 1, built, begun: bodyStart }, bodyStart),
@@ -3056,7 +3056,7 @@ function heldChildCustody(prefix, child) {
   };
 }
 
-test('the target guard reports a held second-world board read before its shared bound', { timeout: 20_000 }, () => {
+test('the target guard reports a held second-world board read before its shared bound', SETTLES_WITHIN, () => {
   const custodyPrefix = process.env.RIGGER1099_PRIVATE_EVIDENCE_PREFIX;
   const env = { ...process.env, RIGGER_596_TARGET_HOLD: 'second' };
   delete env.NODE_TEST_CONTEXT;
@@ -4320,7 +4320,7 @@ test('a refused redo start after closed cleanup releases once without an immedia
 
 
 // proves R-WORK-56
-test('closed cleanup composes each Owner write rejection with actual cleanup failure and excludes that outer claim until the next invocation', BOUNDS[60_000], async () => {
+test('closed cleanup composes each Owner write rejection with actual cleanup failure and excludes that outer claim until the next invocation', SETTLES_WITHIN, async () => {
   for (const column of [COLUMNS.review, COLUMNS.owner]) for (const cleanupFails of [false, true]) for (const rejected of ['postIssueComment', 'moveItem', 'addIssueLabel']) {
     const number = 194;
     const cleanup = new Error('/escalations/rigger-194/reviewer remains: partial removal');
@@ -4400,7 +4400,7 @@ import { repositoryIn } from './git-repository.mjs';
 import { removeCardDirectories } from '../src/execution/workspace.mjs';
 
 // proves R-WORK-56, R-RECORD-9
-test('an actual closed cleanup names its unrecorded removal while a one-shot refusal permits ordinary dispatch and persistent refusal prevents it', BOUNDS[60_000], async (t) => {
+test('an actual closed cleanup names its unrecorded removal while a one-shot refusal permits ordinary dispatch and persistent refusal prevents it', SETTLES_WITHIN, async (t) => {
   for (const persistent of [false, true]) {
     const number = 196;
     const repository = repositoryIn('rigger-closed-record-repository-');
@@ -4451,7 +4451,7 @@ test('an actual closed cleanup names its unrecorded removal while a one-shot ref
 
 
 // proves R-WORK-40
-test('a held Review judge whose pull closes keeps the card directories until the first eligible pull after its dispatch ends', BOUNDS[60_000], async (t) => {
+test('a held Review judge whose pull closes keeps the card directories until the first eligible pull after its dispatch ends', SETTLES_WITHIN, async (t) => {
   const number = 197;
   const pull = 1970;
   const removed = [];
@@ -4492,7 +4492,7 @@ import { pullFor } from './judge-world.mjs';
 
 
 // proves R-WORK-40
-test('another cards held maker does not exclude an eligible closed cleanup when a concurrency slot remains', BOUNDS[60_000], async (t) => {
+test('another cards held maker does not exclude an eligible closed cleanup when a concurrency slot remains', SETTLES_WITHIN, async (t) => {
   const target = 198;
   const other = 199;
   const removed = [];
@@ -4520,7 +4520,7 @@ test('another cards held maker does not exclude an eligible closed cleanup when 
 
 
 // proves R-WORK-56
-test('a closed cleanup rechecks claim availability after an independently delayed facts read', BOUNDS[60_000], async (t) => {
+test('a closed cleanup rechecks claim availability after an independently delayed facts read', SETTLES_WITHIN, async (t) => {
   const number = 200;
   const built = world({ cards: [cardIn(number, COLUMNS.owner)], forge: { pullRequests: [{ number: 733, head: `rigger-${number}`, sha: 'd6d079f3258e1b74aad7baf725895b8d74c5b315', closed: true }] } });
   const settings = { ...config, concurrency: 2, board: { ...config.board, columns: COLUMNS } };
@@ -4571,7 +4571,7 @@ test('a closed cleanup rechecks claim availability after an independently delaye
 
 
 // proves R-WORK-56
-test('one closed claim spans delayed removal and every following owner write without duplicate cleanup or early release', BOUNDS[60_000], async (t) => {
+test('one closed claim spans delayed removal and every following owner write without duplicate cleanup or early release', SETTLES_WITHIN, async (t) => {
   const number = 201;
   const entered = [];
   const releases = [];
@@ -4619,7 +4619,7 @@ test('one closed claim spans delayed removal and every following owner write wit
 
 
 // proves R-WORK-56, R-WORK-39
-test('reopening before closed facts prevents removal while reopening after the selected snapshot restores no removed directory', BOUNDS[60_000], async () => {
+test('reopening before closed facts prevents removal while reopening after the selected snapshot restores no removed directory', SETTLES_WITHIN, async () => {
   for (const when of ['before', 'after']) {
     const number = 202;
     const repository = repositoryIn('rigger-closed-reopen-repository-');
@@ -4659,7 +4659,7 @@ import { clonedFromOrigin } from './git-repository.mjs';
 import { makeWorkspace } from '../src/execution/workspace.mjs';
 
 // proves R-WORK-56, R-WORK-37
-test('a new attempt after closed cleanup retains the real directories it creates on later eligible-looking Coding reads after dispatch ends', BOUNDS[60_000], async (t) => {
+test('a new attempt after closed cleanup retains the real directories it creates on later eligible-looking Coding reads after dispatch ends', SETTLES_WITHIN, async (t) => {
   const number = 203;
   const { repository } = clonedFromOrigin(temporaryDirectory('rigger-closed-coding-git-'));
   const root = temporaryDirectory('rigger-closed-coding-root-');
@@ -4735,7 +4735,7 @@ test('a failed closed cleanup followed by escalation stays withheld until the ow
 });
 
 // proves R-LOOP-2, R-ESCALATE-4
-test('L3 stamps the maker id and routes its issue note to Owner without dispatching a judge', { timeout: 20_000 }, async (t) => {
+test('L3 stamps the maker id and routes its issue note to Owner without dispatching a judge', SETTLES_WITHIN, async (t) => {
   const number = 939;
   const note = (id) => [
     'I cannot meet acceptance item 1.',
@@ -4780,7 +4780,7 @@ test('L3 stamps the maker id and routes its issue note to Owner without dispatch
 });
 
 // proves R-LOOP-2, R-ESCALATE-4
-test('a refused maker note escalation keeps the card out of later pulls in the invocation', { timeout: 20_000 }, async (t) => {
+test('a refused maker note escalation keeps the card out of later pulls in the invocation', SETTLES_WITHIN, async (t) => {
   const number = 940;
   const refusal = new Error('the issue comment write was refused');
   const fake = boardOf([number]);
@@ -5620,7 +5620,7 @@ test('L7: through the run verb, a clock-held run fires a pull at its slot releas
     assert.equal(pulls(), 1);
     l7Trace.released();
     agent.release(10);
-    await trace('positive: pulls() === 2', positive(() => pulls() === 2, 11_961));
+    await trace('positive: pulls() === 2', positive(() => pulls() === 2));
     l7Trace.ended();
     assert.equal(clock.now(), CLOCK_START, 'the second pull was the slot release\'s, not a poll');
   } finally {
@@ -5767,13 +5767,13 @@ test('L2: with no clock declared, a run that fails answers the merge base\'s fai
 });
 
 // proves R-SCHED-28
-test('L14: at a drain the run verb writes each card that settled since the previous drain, and does not exit', BOUNDS[60_000], async () => {
+test('L14: at a drain the run verb writes each card that settled since the previous drain, and does not exit', SETTLES_WITHIN, async () => {
   const trace = keptUpTrace('L14 settled at drain');
   const clock = manualClock();
   const { written, running, stop } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { pr: true }, reviewer: { findings: true } } }, clock });
   const ended = settledOf(running);
   try {
-    await trace('positive: written.length === 1', positive(() => written.length === 1, BOUNDS[60_000].timeout / 2));
+    await trace('positive: written.length === 1', positive(() => written.length === 1));
     const lines = written[0].split('\n');
     assert.match(lines[0], /^rigger run: claimed #10 from board \d+; its maker exited 0 and pull request #\d+ is open from rigger-10, so the card is in review/);
     assert.equal(lines[1], 'rigger run: card #10\'s judge `reviewer` exited 0');
@@ -5822,7 +5822,7 @@ const HAND_OVER_WAYS = [
 
 const NOTICE = /^rigger run: the notice for hold /gm;
 for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.json', closerText({ reason: 'owner paused claims' })], items = [], failingRead, notices = 0, poll = false } of HAND_OVER_WAYS) {
-  test(`hand-over ways: ${way}: the verb writes each card that settled, each line beside it, and the status`, BOUNDS[60_000], async (t) => {
+  test(`hand-over ways: ${way}: the verb writes each card that settled, each line beside it, and the status`, SETTLES_WITHIN, async (t) => {
     const trace = keptUpTrace(`hand-over ways: ${way}`);
     const clock = manualClock();
     const append = fs.appendFileSync;
@@ -5843,11 +5843,11 @@ for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.jso
     syncBuiltinESMExports();
     try {
       if (held !== undefined) {
-        await trace('positive: agent.held(10, held)', positive(() => agent.held(10, held), BOUNDS[60_000].timeout / 3));
+        await trace('positive: agent.held(10, held)', positive(() => agent.held(10, held)));
         seed(`${consumer}/.rigger`, ...closer);
         agent.release(10, held);
       }
-      await trace('positive: written.length > 0', positive(() => written.length > 0, BOUNDS[60_000].timeout / 3));
+      await trace('positive: written.length > 0', positive(() => written.length > 0));
       if (poll) {
         // An idle poll after the hand-over hands over only what it read: under a closed
         // admission, its closers (L10), and nothing the previous hand-over already carried.
@@ -5874,12 +5874,12 @@ for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.jso
   });
 }
 
-test('hand-over ways: a card L2 refuses is written at the drain, and an idle poll that refuses it again hands nothing more over', BOUNDS[60_000], async () => {
+test('hand-over ways: a card L2 refuses is written at the drain, and an idle poll that refuses it again hands nothing more over', SETTLES_WITHIN, async () => {
   const trace = keptUpTrace('hand-over ways: L2 refusal');
   const clock = manualClock();
   const { written, running, stop } = keptUpRunVerb({ items: [REFUSED_CARD], clock });
   try {
-    await trace('positive: written.length === 1', positive(() => written.length === 1, BOUNDS[60_000].timeout / 4));
+    await trace('positive: written.length === 1', positive(() => written.length === 1));
     assert.match(written[0], /^rigger run: from board \d+, no card was pullable$/m);
     assert.equal(written[0].match(/#11\b/g)?.length, 1, 'the refusal is written once, at the drain');
     for (const at of [1000, 2000, 3000]) await trace(`clock.advance(+${at})`, clock.advance(CLOCK_START + at));
@@ -5892,12 +5892,12 @@ test('hand-over ways: a card L2 refuses is written at the drain, and an idle pol
   }
 });
 
-test('hand-over ways: a refusal met at each of several pulls before the first hand-over is written once in it', BOUNDS[60_000], async (t) => {
+test('hand-over ways: a refusal met at each of several pulls before the first hand-over is written once in it', SETTLES_WITHIN, async (t) => {
   const trace = keptUpTrace('hand-over ways: several pulls');
   const clock = manualClock();
   const { written, running, stop } = keptUpRunVerb({ items: [verbCard(10, 'Ready'), REFUSED_CARD], plan: DELIVERED, clock });
   try {
-    await trace('positive: written.length === 1', positive(() => written.length === 1, BOUNDS[60_000].timeout / 4));
+    await trace('positive: written.length === 1', positive(() => written.length === 1));
     t.diagnostic(JSON.stringify(written));
     assert.match(written[0], IN_REVIEW, 'card #10 delivered, its slot released before the first hand-over');
     assert.equal(written[0].match(/#11\b/g)?.length, 1, 'the refusal is written once in the first hand-over');
@@ -6047,7 +6047,7 @@ test('a refused maker settlement keeps a changed maker identity eligible and ret
 
 // Each settlement producer retains its own refusal while the next pull omits the same action.
 // proves R-RECORD-9, R-SCHED-6, R-WORK-56
-test('settlement recording refusals retain original causes and omit the selected action across maker judge removal and merge paths', BOUNDS[60_000], async (t) => {
+test('settlement recording refusals retain original causes and omit the selected action across maker judge removal and merge paths', SETTLES_WITHIN, async (t) => {
   const cases = [
     ['maker.failed', 'L2', 'maker.failed'], ['maker.withheld', 'L2', 'review.withheld'],
     ['maker.transition', 'L2', 'transition'], ['maker.end', 'L1', 'dispatch.end'],
@@ -6173,7 +6173,7 @@ test('settlement recording refusals retain original causes and omit the selected
 
 // Every fresh admission consults invocation memory; asks progressing an admitted judge retain its retry.
 // proves R-SCHED-6, R-RECORD-9, R-WORK-56
-test('judge selection memory covers pull fresh-maker continuing-maker and removal-redo entries in every identity state', { timeout: 120_000 }, async (t) => {
+test('judge selection memory covers pull fresh-maker continuing-maker and removal-redo entries in every identity state', SETTLES_WITHIN, async (t) => {
   const { columnChanges } = await import('../src/workflow/transitions.mjs');
   const { makingJudgeDirectories } = await import('./loop-world.mjs');
   for (const entry of ['pull', 'fresh-maker', 'continuing-maker', 'removal-redo']) {
