@@ -435,15 +435,15 @@ test('codex-judge.sh hands codex a prompt placing the marker block on the verdic
 });
 
 /**
- * The prompt's "## Post" section in two parts: the script the judge runs to find its block, which
- * is the one fenced block that lists workflow runs, whatever its fence's label, and the lines
- * outside every fenced block.
+ * The prompt in two parts: the script the judge runs to find its block, which is the one fenced
+ * block under the "## Post" heading that lists workflow runs, whatever its fence's label, and the
+ * rest of the prompt.
  */
-function postParts(prompt) {
+function promptParts(prompt) {
   const post = postSection(prompt);
   const scripts = fencedBlocks(post).map((block) => post.slice(block.at + 1, block.end).join('\n')).filter((text) => /\brun\s+list\b/.test(text));
   assert.equal(scripts.length, 1, 'the Post section gives one fenced script that lists workflow runs');
-  return { script: `${scripts[0]}\n`, prose: topLevel(post).map((at) => post[at]).join('\n') };
+  return { script: `${scripts[0]}\n`, rest: prompt.split(scripts[0]).join('') };
 }
 
 /**
@@ -469,7 +469,7 @@ const markerLines = ({ card, pull, head, digest, role, provider = 'codex' }) => 
  * Runs codex-judge.sh for pull request 12 and card 7 in the reviewer role, then runs the script its
  * prompt gives in the judge's clone, the stub `gh` answering the gate's runs `runs` builds from
  * the filled head and label, newest first. Every run is listed under main's commit, as a run a card
- * or comment event starts is. Answers the script's run, the prose around the script, the label, the
+ * or comment event starts is. Answers the script's run, the rest of the prompt, the label, the
  * head, the listed runs' ids and the words of each `gh run` call the script made.
  */
 function searched(prefix, runs) {
@@ -485,11 +485,11 @@ function searched(prefix, runs) {
   }));
   answer(w, { prs: { 12: { head: sha, state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: CARD }, runs: listed });
   const script = join(w.base, 'gate-marker.sh');
-  const parts = postParts(prompt);
+  const parts = promptParts(prompt);
   writeFileSync(script, parts.script);
   const found = run(w, 'sh', [script], { cwd: join(root, 'judge-12-codex-r1', 'repo'), timeout: 180_000 });
   const calls = ghCalls(w).map((call) => call.split(' ')).filter(([noun]) => noun === 'run');
-  return { found, prose: parts.prose, label, sha, ids: listed.map((each) => String(each.databaseId)), calls };
+  return { found, rest: parts.rest, label, sha, ids: listed.map((each) => String(each.databaseId)), calls };
 }
 
 /** A block for pull request 12 and card 7, in the reviewer role, at `sha` and `label`, with `changes` over it. */
@@ -566,7 +566,7 @@ test('where only a gate run older than the matching one has a log that cannot be
  * Whether every option among a `gh run list` command's `words` is -R, --workflow, --limit or
  * --json, its value standing after a space or an equals sign, or directly after -R.
  */
-const onlyListingOptions = (words) => words.filter((word) => word.startsWith('-')).every((word) => /^(-R.*|--(workflow|limit|json)(=.*)?)$/.test(word));
+const onlyListingOptions = (words) => words.filter((word) => /^--?[a-z]/i.test(word)).every((word) => /^(-R.*|--(workflow|limit|json)(=.*)?)$/.test(word));
 
 // D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
 // claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
@@ -574,10 +574,11 @@ const onlyListingOptions = (words) => words.filter((word) => word.startsWith('-'
 //
 // A run started by a card or comment event lists main's commit as its own, so no option that
 // narrows the runs by commit, branch, event or anything else may stand (card #1718).
-test('every gh run list command the prompt\'s prose gives or its script runs carries no option but -R, --workflow, --limit and --json', () => {
-  const { prose, calls } = searched('coord-judge-list-', () => [gateLog([])]);
+test('every gh run list command the prompt gives or its script runs carries no option but -R, --workflow, --limit and --json', () => {
+  const { rest, calls } = searched('coord-judge-list-', () => [gateLog([])]);
 
-  const given = [...prose.matchAll(/\bgh\s+run\s+list\b[^`>|;&\n]*/g)].map(([command]) => command.trim().split(/\s+/).slice(1));
+  // A command runs to the end of its code span or line, past a `<n>` placeholder and an escaped line end.
+  const given = [...rest.matchAll(/\bgh\s+run\s+list\b(?:\\\n|[^`|;&\n])*/g)].map(([command]) => command.trim().split(/\s+/).slice(1));
   const ran = calls.filter((words) => words.includes('list'));
   assert.notEqual(ran.length, 0, 'the script ran no gh run list');
   assert.deepEqual([...given, ...ran].filter((words) => !onlyListingOptions(words)).map((words) => words.join(' ')), []);
