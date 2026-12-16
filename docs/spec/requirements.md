@@ -1213,8 +1213,8 @@ Each row of the third table is a run given no App id on a repository a user owns
 Every other run has exactly one value in the column "This run":
 
 - **asks**: it asks the owner to confirm the gate App's creation, whatever happens afterwards;
-- **refuses before asking**: it exits without asking, because a row of the first table or of `### R-GATE-77 — The states setup-gate meets` has it write no setting;
-- **keeps an App**: `R-GATE-52` applies to it, and it does not refuse before asking.
+- **keeps an App**: `R-GATE-52` applies to it, and it does not refuse before asking;
+- **exits without asking**: every other run that exits without asking the owner to confirm, whatever the reason. A run that refuses before it asks is one, where a row of the first table or of `### R-GATE-77 — The states setup-gate meets` has it write no setting.
 
 | Requests earlier runs left interrupted | Unsure requests of earlier runs | This run | What its checkout holds of what earlier runs kept | What it tells the owner | Governing rows | Scope |
 |---|---|---|---|---|---|---|
@@ -1223,7 +1223,7 @@ Every other run has exactly one value in the column "This run":
 | two or more | any | asks | any | says that earlier Apps may exist, and names the page `R-GATE-102` has it name | `R-GATE-101`, `R-GATE-102` | in |
 | any | one or more | asks | any | says that earlier Apps may exist, and names the page `R-GATE-102` has it name | `R-GATE-101`, `R-GATE-102` | in |
 | any | any | asks | nothing, as in a fresh clone | says that earlier Apps may exist, and names the page `R-GATE-102` has it name | `R-GATE-101`, `R-GATE-102` | in |
-| any | any | refuses before asking | any | does not say that earlier Apps may exist, and asks for no confirmation | `R-GATE-80`, `R-GATE-104` | in |
+| any | any | exits without asking | any | does not say that earlier Apps may exist, and asks for no confirmation | `R-GATE-80`, `R-GATE-104` | in |
 | any | any | keeps an App | any | does not say that earlier Apps may exist, and asks for no confirmation | `R-GATE-52`, `R-GATE-60`, `R-GATE-104` | in |
 
 ## R-ESCALATE — where an escalation goes
