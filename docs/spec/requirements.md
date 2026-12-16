@@ -1025,7 +1025,7 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | R-GATE-111 | — every setting `R-GATE-106` names for the repository's visibility holds for that App; | the engine | the test suite | |
 | R-GATE-112 | — the run did not stop unsure, as `R-GATE-82` defines it, before its wait began. | the engine | the test suite | |
 | R-GATE-113 | Before its wait begins, a waiting run names, in its output, the page on GitHub where the owner can install the App. It tells the owner to install that App on the repository the config names alone. | the engine | the test suite | |
-| R-GATE-114 | A waiting run goes on checking whether the App is installed until it sees the installation, and waits at most one hour from when its wait begins. It stops sooner only where it stops unsure or a fault or a signal ends it. `### R-GATE-107 — Creating the gate App` defines its wait and what it sees. | the engine | the test suite | |
+| R-GATE-114 | A waiting run goes on checking whether the App is installed for as long as its wait lasts, and its wait lasts at most one hour. `### R-GATE-107 — Creating the gate App` gives when the wait begins, each thing that ends it, and what it is to see the installation. | the engine | the test suite | |
 | R-GATE-115 | A waiting run exits 0 only where it sees the installation, and not where another row has it exit non-zero. A waiting run that exits having seen the installation says, in its output, that it saw the App installed on the repository the config names. It claims nothing of any other repository. | the engine | the test suite | |
 | R-GATE-116 | A waiting run that exits and has not seen the installation says, in its output, that it saw no installation. It gives no cause for that, and exits non-zero. | the engine | the test suite | |
 | R-GATE-117 | A run of `rigger setup-gate` that is not a waiting run neither waits for the owner to install the gate App nor checks whether it is installed. | the engine | the test suite | |
@@ -1033,13 +1033,13 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 
 ### R-GATE-106 — The states setup-gate meets
 
-"Its settings" are the ones `R-GATE-106` names for the repository's visibility. The gate's workflow is the one `rigger init` forks, at the path it forks it to. Only a waiting run, as `R-GATE-108` defines it, checks whether the gate App is installed. No other run of `rigger setup-gate` does, and `rigger doctor` cannot read it (#659). Where a row below has a run exit 0, a waiting run does so only where `R-GATE-115` also has it exit 0. Each row whose outcome exits 0, with the gate's workflow on the default branch and the App installed, is one where `R-GATE-18` holds.
+"Its settings" are the ones `R-GATE-106` names for the repository's visibility. The gate's workflow is the one `rigger init` forks, at the path it forks it to. A waiting run, as `R-GATE-108` defines it, checks whether the gate App is installed. `R-GATE-117` governs every other run of `rigger setup-gate`, and `rigger doctor` cannot read that fact (#659). Where a row below has a run exit 0, a waiting run does so only where `R-GATE-115` also has it exit 0. Each row whose outcome exits 0, with the gate's workflow on the default branch and the App installed, is one where `R-GATE-18` holds.
 
 `rigger setup-gate` gives each ruleset it creates a name it fixes, and each Actions event policy it creates a name it fixes. A run keeps the fact that it created a ruleset or a policy, for later runs to read. A run can show `rigger setup-gate` wrote a ruleset or policy where, and only where, what earlier runs kept, read in this run, names it.
 
 The run's first write is the first of these the forge or GitHub carried out for the run: a setting the forge accepted, or the App GitHub created for it. It counts whether or not the run received the forge's or GitHub's answer. A write the forge refused, or never carried out, is not one.
 
-The forge refuses a read where it answers with an error status, as 403, a 5xx or a rate limit, or gives no answer before the run stops waiting. A 404 is no refusal where a row reads it as the resource's absence, or where it answers a read of a setting the run wrote. Nor is a 404 that answers a waiting run's read of whether the gate App is installed: it shows that run no installation, and nothing of why. An answer showing absent a setting the run wrote is one `R-GATE-24` and `R-GATE-81` hold.
+The forge refuses a read where it answers with an error status, as 403, a 5xx or a rate limit, or gives no answer before the run stops waiting. A 404 is no refusal where a row reads it as the resource's absence, or where it answers a read of a setting the run wrote. Nor is a 404 that answers a waiting run's read of whether the gate App is installed: it shows that run no installation. An answer showing absent a setting the run wrote is one `R-GATE-24` and `R-GATE-81` hold.
 
 The forge confirms a write where it answers it with a success status, and refuses it where it answers with a 4xx status. A write is unconfirmed where the answer holds any other status, or none comes before the run stops waiting. The run's request to create the App is a write here, and GitHub answers it. The run stops waiting for that answer at most one hour from asking the owner to confirm, the limit `R-GATE-49` cites for the whole flow.
 
@@ -1158,9 +1158,9 @@ Every process that runs `rigger setup-gate` meets at least one row. The first ro
 
 Each row is a run given no App id, except where it says otherwise. "Its settings" are the ones `R-GATE-106` names for the repository's visibility, read as `R-GATE-65` has them. A run exits where it reports its own status. It ends where a fault or a signal stops it, and then prints nothing further. A run that ends does what the row for a run ending at that point gives, over a row for a run that exits. A refused read, the run's first write and an unconfirmed write are as `### R-GATE-106 — The states setup-gate meets` defines them. From sending its request to create the App until GitHub's answer names an App, a run sends no read: `R-GATE-83` holds while the request awaits its answer, and a refused or unconfirmed request ends the run's requests.
 
-The App table is the four tables below. The first holds what a run does. The second holds a run that left its request to create the App interrupted. The third holds what a run tells the owner of earlier Apps. The fourth holds whether a run waits for the installation and checks it, what it then says, and the exit status that gives.
+The App table is the four tables below. The first holds what a run does. The second holds a run that left its request to create the App interrupted. The third holds what a run tells the owner of earlier Apps. The fourth holds what a run does about the App's installation.
 
-A run that meets a row of the fourth table does what that row gives, as well as what the order below gives it. Where the two differ over its exit status, it exits non-zero.
+A run that meets a row of the fourth table does what that row gives, as well as what the order below gives it.
 
 The first two rows of the first table hold where the forge and GitHub accept every read, write and creation the run makes. Where any later row of that table, or any row of the second table, applies, it decides the outcome over those two. Where a run meets more than one of those rows, the first of these that applies decides its outcome:
 
@@ -1238,12 +1238,17 @@ Every other run has exactly one value in the column "This run":
 | any | any | exits without asking | any | does not say that earlier Apps may exist, and asks for no confirmation | `R-GATE-80`, `R-GATE-104` | in |
 | any | any | keeps an App | any | does not say that earlier Apps may exist, and asks for no confirmation | `R-GATE-52`, `R-GATE-60`, `R-GATE-104` | in |
 
-Each row of the fourth table is one run. A run that stops unsure, or that a fault or a signal ends, is in no row unless it is a waiting run. A run in no row neither waits nor checks, as `R-GATE-117` has it, and does what the other tables give. "Any" means the row holds whatever that column holds, and "—" that the run does not wait. These terms hold in the table and in `R-GATE-112` to `R-GATE-116`:
+Each row of the fourth table is one run. A run that stops unsure or ends is in no row unless it is a waiting run. `R-GATE-117` governs a run in no row, and the other tables give the rest of what it does. "Any" means the row holds whatever that column holds, and "—" that the run does not wait. These terms hold in the table and in `R-GATE-112` to `R-GATE-116`:
 
-- **The wait.** A waiting run's wait begins once its settings hold and its output has done what `R-GATE-113` gives. It ends where the run sees the installation or stops unsure, where a fault or a signal ends the run, or where `R-GATE-114`'s hour passes.
+- **The wait's start.** A waiting run's wait begins when its settings hold and its output has done what `R-GATE-113` gives, at the later of the two.
+- **The wait's end.** The wait ends at the first of these, and at nothing else:
+  - the run sees the installation;
+  - the run stops unsure;
+  - the run ends;
+  - `R-GATE-114`'s hour passes.
 - **Seeing the installation.** A waiting run sees the installation where a read it makes in its wait shows that App installed on the repository the config names. It sees none in any other answer that is not a refusal.
-- **A read unanswered at the hour.** A read of the installation that still has no answer when the hour passes is one the forge refused.
-- **Where the App is installed** is read as the wait ends. An installation made after the run's last read is one the run has not seen.
+- **A read unanswered at the hour.** A read of the installation that still has no answer when the hour passes is one the forge refused, so the run stops unsure.
+- **Where the App is installed** is read as the wait ends.
 
 What a read of the installation answers where the App is installed on more than one repository, or on others alone, is unmeasured. So is every organization cell. The spike report `docs/spikes/app-owner-and-installation-read.md` lists both under "Scope edges, unproved".
 

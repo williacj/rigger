@@ -15,11 +15,15 @@ and that pull request merges (`D37` rules 4 and 7).
 - **The owner's ruling of 2026-12-08**, recorded at the top of card #1643: the run should wait for the
   owner to install the gate App on the configured repository, and then check that it is installed.
   `R-GATE-108` with its conditions `R-GATE-109` to `R-GATE-112`, and `R-GATE-113` to `R-GATE-116`,
-  follow from it.
+  follow from it. So do `R-GATE-106`, whose section has a waiting run exit 0 only where it sees the
+  installation, and `R-GATE-107`, whose fourth table gives the wait's outcomes.
 - **The owner's ruling of 2026-12-15** (1643#issuecomment-7748472661): for an organization-owned App
   the run neither waits nor checks, names the installation page, says it did not check, and exits as
-  it does today. `R-GATE-110`, `R-GATE-117` and `R-GATE-118` follow from it. The last two also
-  follow from the ruling of 2026-12-08: they mark where the wait and the check it asks for stop.
+  it does today. `R-GATE-110`, `R-GATE-117` and `R-GATE-118` follow from it, and so does
+  `R-GATE-107`'s fourth-table row for an organization's repository. `R-GATE-106` follows from it
+  where its section no longer has every run unable to read the installation, and leaves the runs
+  that do not check to `R-GATE-117`. `R-GATE-117` and `R-GATE-118` also follow from the ruling of
+  2026-12-08: they mark where the wait and the check it asks for stop.
 
 An organization-owned App's installation page, and the App's read of its own installation there, are
 both unmeasured: spike #1642 ran none of its cells O1 to O5.
@@ -78,24 +82,60 @@ replacement, and nothing else in them changed.
 
 ## What a test claiming each new row asserts
 
-The change card cut after ratification claims each (`D17` rule 6.1). "The stand-in" is the test's
-stand-in for GitHub and the forge, and the clock is injected.
+The change card cut after ratification claims each (`D17` rule 6.1). The terms below hold in both
+tables:
 
-| Id | The test asserts | A run that fails it |
+- **The stand-in** is the test's stand-in for GitHub and the forge. It logs each request, and
+  **an installation read** is a request in that log that asks whether the App is installed.
+- **The clock** is injected, and the output carries the clock's time of each line.
+- **The base run** is given no App id, on a user's repository whose `gate` is empty, with every
+  write accepted. It creates App A, every setting holds, and the stand-in shows no installation
+  until a case says otherwise. Each case changes only what it names.
+- **The start** is the later of two times: the last setting's confirmed answer, and the line that
+  finishes naming the page and telling the owner to choose the configured repository alone.
+
+| Id, and the clause | The test asserts | A run that fails it |
 |---|---|---|
-| `R-GATE-106` | as `R-GATE-77` before it: each setting it names holds after the run, and no other setting changed. A waiting run on a private repository whose settings hold, and which sees no installation, exits non-zero | one that exits 0 there because its settings hold |
-| `R-GATE-107` | as `R-GATE-100` before it: the output holds the confirmation request once, and the App is created after the one confirmation | one that asks twice |
-| `R-GATE-108` | on a user's repository, with every write accepted and no installation yet, the run has not exited after its last write. Once the stand-in shows the installation, it exits | one that exits after its last write |
-| `R-GATE-109` | a run that creates the App waits, and the next run, which keeps that App, exits with no wait | one that waits on a kept App |
-| `R-GATE-110` | a run creating the App on a user's repository waits, and one on an organization's exits with no wait | one that waits on both |
-| `R-GATE-111` | a run whose ruleset write the forge refuses, after both credentials name the App, exits with no wait | one that waits for the installation with the ruleset missing |
-| `R-GATE-112` | a run whose last write gets no answer, though the stand-in carried it out, stops unsure and sends no read of the installation | one that begins to wait after the unanswered write |
-| `R-GATE-113` | the output names the page, and tells the owner to choose the configured repository alone, before the stand-in receives any read of the installation. That holds too where that first read is refused. On a real host the page installs the App on that repository | one that names the page only as it exits |
-| `R-GATE-114` | an installation made 59 minutes into the wait, with time left for a read, is seen and the run exits 0. With none, the run is still waiting at 59 minutes, and has stopped once one hour has passed | one that checks once and gives up, or one that waits past the hour |
-| `R-GATE-115` | with the installation shown on the configured repository, the run says it saw it there and exits 0. With it shown and the fact of a created ruleset not kept (`R-GATE-92`), it says so and exits non-zero. With the App on other repositories too, the output makes no claim about them | one that exits 0 with no read showing the installation, or says the App is installed nowhere else |
-| `R-GATE-116` | with no installation, with one on another repository alone, and with a refused read, the output says the run saw no installation and the exit is non-zero. No output says why there was none | one that says the owner did not install the App |
-| `R-GATE-117` | a run given an App id, one that keeps an App, one on an organization's repository and one whose later write was refused each exit without waiting, and the stand-in receives no read of the installation | one that reads the installation with the key file it was given |
-| `R-GATE-118` | on an organization's repository, and where a write is refused after both credentials name the App, the output names the page and says the run did not check the installation | one that names the page and says nothing of the check |
+| `R-GATE-106`, the settings | given an App id and key file, on an empty repository, each setting `R-GATE-11` to `R-GATE-15` and `R-GATE-37` names reads back as named, no other setting changed, and the exit is 0 | one that also changes the default branch's protection |
+| `R-GATE-106`, rows that exit 0 | the base run, on a repository that meets each states row that exits 0 and a creating run can meet, exits non-zero at the hour. Those are a private repository, an inherited ruleset, classic branch protection, a private repository's policy holding the verb's name, and a fresh checkout | one that exits 0 on the private repository because its settings hold |
+| `R-GATE-106`, the 404 | the stand-in answers the first installation read 404, and the next 200 showing A there. The run goes on after the 404 and exits 0 | one that takes the 404 as a refused read and stops unsure |
+| `R-GATE-107`, the one confirmation | the output holds the confirmation request once, and the stand-in receives the one creation request after the confirmation | one that asks twice |
+| `R-GATE-107`, its fourth table | the next table, one entry to each row in scope | the next table |
+| `R-GATE-108` | the base run has not exited one second after the start, and the log then holds, or goes on to hold, an installation read | one that exits after its last write |
+| `R-GATE-109` | a second run on the base run's repository keeps A. It exits with the clock not advanced, and its log holds no installation read | one that waits on a kept App |
+| `R-GATE-110` | the base run on an organization's repository does the same | one that waits whoever owns the repository |
+| `R-GATE-111` | the base run does the same where the ruleset write is refused, and where every write is confirmed and the read-back shows the ruleset absent | one that waits with the ruleset missing |
+| `R-GATE-112` | the stand-in carries out the last write and never answers it. The run stops unsure, and the log holds no request after that write | one that sends an installation read after the unanswered write |
+| `R-GATE-113`, before the wait | the output names the page, and tells the owner to choose the configured repository alone, before the first installation read. With the clock moved five minutes between the last setting's answer and that line, the base run has not exited one second short of an hour from the line | one whose hour begins when its settings hold, and which prints the page five minutes later |
+| `R-GATE-113`, the page | on a real host, the page named installs A on the configured repository | one that names A's settings page |
+| `R-GATE-114`, the start | with the page named five minutes before the last setting's answer, the base run has not exited one second short of an hour from that answer | one whose hour begins when it names the page, with a setting still unanswered |
+| `R-GATE-114`, the hour | the base run, every read answered, has not exited one second short of an hour from the start, and has exited once the hour has passed | one that gives up 59 minutes and 30 seconds in, or one that goes on past the hour |
+| `R-GATE-114`, goes on checking | the base run's log holds installation reads across the whole hour. No two in a row stand further apart than the gap the structure card sets between checks, nor do the last one and the hour's end | one that reads for five minutes, then idles until the hour |
+| `R-GATE-114`, the other ends | the run has stopped before the hour in three cases, each five minutes in: the installation is shown, an installation read is refused with 403, and a signal is sent | one that sees the installation and exits only at the hour |
+| `R-GATE-115`, exits 0 only where it sees | the base run exits 0 with the installation shown on the configured repository, and non-zero with it never shown | one that exits 0 at the hour |
+| `R-GATE-115`, another row | with the installation shown, and the run unable to keep the fact that it created the ruleset (`R-GATE-92`), the output says both that it saw the installation and what `R-GATE-92` gives, and the exit is non-zero | one that exits 0 because it saw the installation |
+| `R-GATE-115`, what it says | with the installation shown, the output says the run saw A installed on the configured repository. It is the same output where the stand-in also holds A on a second repository | one that exits 0 and says nothing of the installation, or one that says A is on that repository alone |
+| `R-GATE-116` | in each of three cases the output says the run saw no installation, says nothing of why, and the exit is non-zero: none shown by the hour, an installation read refused with 403, and one unanswered at the hour | one that says the owner did not install the App, or one that names the refused read and does not say it saw no installation |
+| `R-GATE-117`, neither waits | each run below exits with the clock not advanced after its last answer: one given an App id; one that keeps an App; one on an organization's repository; one whose ruleset write is refused; one whose `GATE_APP_ID` write is refused; one whose App belongs to another account; and one that meets a conflict | one on an organization's repository that waits and sends no installation read |
+| `R-GATE-117`, nor checks | the log of each of those runs holds no installation read | one given an App id that reads the installation once with the key file, and does not wait |
+| `R-GATE-118` | on an organization's repository, and where the ruleset write is refused after both credentials name A, the output names the page and says the run did not check whether A is installed | one that names the page and says nothing of the check |
+
+"A later run" below is a second run given no App id, with the installation still not shown. It sends no
+creation request and no installation read, leaves both credentials naming A, says it cannot tell
+whether A is installed, and exits 0 with the clock not advanced.
+
+| `R-GATE-107`'s fourth table, the row | The test asserts | A run that fails it |
+|---|---|---|
+| seen, on the configured repository alone, and with others | as `R-GATE-115`'s three entries | as those entries |
+| not seen by the hour: on the configured repository alone, or with others | A is installed after the last installation read before the hour. The output says the run saw no installation, says nothing of why, says A remains and that a later run keeps it, and the exit is non-zero. Then a later run | one that exits 0 since its settings hold, or one that says a later run does not keep A |
+| not seen by the hour: on other repositories alone, and nowhere | the same, with A installed on a second repository alone, and never installed | one that exits 0 for an installation on the second repository |
+| a refused read, not seen | with an installation read refused with 403, the log holds no later request. The output names that read, lists each write and the creation request as confirmed, says it cannot tell what state the repository and A are in, and says it saw no installation and nothing of why. The exit is non-zero. A read unanswered at the hour has the same outcome | one that retries the refused read, or one that reports an unanswered read as a plain end of the hour |
+| a refused read, seen | where the run sends any read after it sees the installation, and that read is refused: the same, except that it says it saw A installed on the configured repository | one that exits 0 past the refused read |
+| a fault or a signal | with a signal sent five minutes into the wait, and again as the installation is shown, the run prints nothing after it. Both credentials name A, and each other setting reads back as the run left it. Then a later run | one that removes `GATE_APP_PRIVATE_KEY` when it is signalled, so that a later run creates a second App |
+| creates the App, a setting not holding | with the ruleset write refused, as `R-GATE-117` and `R-GATE-118`, and the exit is non-zero | one that exits 0 because both credentials name A |
+| creates the App, an organization | as `R-GATE-117` and `R-GATE-118`, and the exit is 0. With `R-GATE-92`'s fact not kept, it is non-zero | one that exits non-zero because it did not check |
+| keeps an App | a later run, as above | one that waits, or one that says A is not installed |
+| is given an App id and key file | with an id naming no installed App, as `R-GATE-117`. The output says the run cannot tell whether the App is installed, and the exit is 0 | one that says the App is installed |
 
 ## The README line
 
@@ -104,7 +144,7 @@ verb: it ends with the settings written, and a run that creates the App now goes
 replacement:
 
 ```markdown
-npx @williacj/rigger setup-gate [<app-id> <key-file>]  # create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable, secret and ruleset, and a public repository's event policy; then, for an App it created under your own account, wait for you to install it
+npx @williacj/rigger setup-gate [<app-id> <key-file>]  # create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable, secret and ruleset, and a public repository's event policy; then, for an App it created under your own account, wait for you to install it on the configured repository and check that it is installed there
 ```
 
 ## Assumptions to falsify
@@ -126,22 +166,37 @@ npx @williacj/rigger setup-gate [<app-id> <key-file>]  # create the gate App onc
 
 ## What I checked
 
-A script read the live fourth table and walked 20736 combinations, less those that cannot occur. They
-combined:
+By reading, and by nothing that runs:
 
-- whether the run creates, keeps or is given the App, who owns the repository, and which settings hold;
-- whether the run stopped unsure before its wait;
-- whether the App was installed never, before the wait, during it, or after the last read, and where;
-- whether it was then uninstalled;
-- whether a read was refused before or after the run saw the installation, or was unanswered at the
-  hour;
-- whether a signal came before or after the run saw it.
+- each row of the fourth table against `R-GATE-108` to `R-GATE-118`, for its exit status and its words;
+- each of the wait's four ends, with the App installed on the configured repository, on others as
+  well, on others alone and nowhere, for a row that gives the outcome;
+- the first three tables and the states section against the fourth;
+- every live row that mentions exit 0 or the installation.
 
-Each matched one outcome, or is one the section says is in no row. Each outcome's exit status and
-words agreed with the new requirement rows. That walk reads no other table.
+**`R-GATE-92` against the fourth table.** A run that cannot keep the fact that it created a ruleset has
+every setting holding, so it waits. Every outcome is non-zero. Where it sees the installation,
+`R-GATE-115` does not have it exit 0 where another row has it exit non-zero, and the row's cell says
+the same. Where it does not, `R-GATE-116` or the unsure row gives non-zero. An organization's run
+meets the same "unless another row" in its own cell. `R-GATE-92`'s text needs no change.
 
-By reading, I checked the first three tables and the states section against the fourth, what a later
-run does, and every live row that mentions exit 0 or the installation.
+## Round 1
+
+All three judges ruled that PR #1761 needed revision, at `ada77fb8`. What changed here:
+
+- **The wait's ends have one home.** `R-GATE-114` read as forbidding a stop on seeing the
+  installation, against the section's own definition. The section now lists the start and each end,
+  and `R-GATE-114` keeps the hour and refers to it. The states section and the fourth table's
+  opening also restated `R-GATE-117`, and the App table's opening restated an exit rule its rows
+  carry. Each now refers or is gone.
+- **The assertions cover each clause.** They let pass an hour that began before the page was named, a
+  run that gave up at 59:30, and a signalled run that lost a credential.
+- **The rulings** are tied to `R-GATE-106` and `R-GATE-107` too.
+- **The README line** names the check, and the configured repository.
+- **The count of combinations is gone**, since nothing committed produces it.
+
+The card's author widened "the App table" to every dimensions table under the heading
+(1643#issuecomment-7780672404), so the fourth table stands where it was.
 
 ## Out of scope
 
