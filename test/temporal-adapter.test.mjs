@@ -1,7 +1,7 @@
 // ABOUTME: Tests L0's Temporal adapter without a Service: what it reads at a start for the
 // `temporal` key's API key and TLS files, and what it hands the SDK when it opens a connection.
 
-import { mock, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -149,8 +149,7 @@ test('the worker\'s connection opens under a runtime that sends the Service no w
   };
   t.after(() => Runtime.instance().shutdown());
   const seen = [];
-  const { mock: connect } = mock.method(NativeConnection, 'connect', async () => { seen.push(options()); });
-  t.after(() => connect.restore());
+  t.mock.method(NativeConnection, 'connect', async () => { seen.push(options()); });
   await workerConnection(LOCAL, {});
   await workerConnection(LOCAL, {});
   // The SDK shuts its runtime down with its last connection, and makes another at the next.

@@ -87,27 +87,32 @@ const reading = (read, otherwise) => {
   }
 };
 
-/** The most errors `messagesOf` reads, as many as the SDK's logger prints of a list. */
+/** The most errors `messagesOf` reads, so that errors without end do not hold the activity. */
 const CARRIED = 100;
 
 /**
  * The message of `original` and of each error it carries, as a cause or among its `errors`, nearest
- * first. `inspect` shows an error by its stack, which need not hold its message, and leaves out
- * causes nested deep and errors late in a long list.
+ * first, and last a line saying so where there were more than `CARRIED`. `inspect` shows an error
+ * by its stack, which need not hold its message, and leaves out causes nested deep and errors late
+ * in a long list.
  */
 function messagesOf(original) {
   const found = new Set([original]);
   const messages = [];
+  let more = false;
   for (const failure of found) {
     const message = reading(() => failure.message);
     if (typeof message === 'string') messages.push(message);
     const errors = reading(() => failure.errors);
-    const length = reading(() => (Array.isArray(errors) ? Math.min(errors.length, CARRIED) : 0), 0);
+    const length = reading(() => (Array.isArray(errors) ? Math.min(errors.length, CARRIED + 1) : 0), 0);
+    more ||= length > CARRIED;
     for (const carried of [reading(() => failure.cause), ...Array.from({ length }, (_, at) => reading(() => errors[at]))]) {
-      if (typeof carried === 'object' && carried !== null && found.size < CARRIED) found.add(carried);
+      if (typeof carried !== 'object' || carried === null || found.has(carried)) continue;
+      if (found.size < CARRIED) found.add(carried);
+      else more = true;
     }
   }
-  return messages;
+  return more ? [...messages, `(it carries more errors than the ${CARRIED} read here)`] : messages;
 }
 
 /**
@@ -122,6 +127,7 @@ const cancels = (thrown) => thrown instanceof CancelledFailure || (typeof thrown
  * What leaves activity `name` where it threw `original`: the activity's cancellation, or a failure
  * Temporal does not retry. Neither holds anything of `original`, which goes to the worker's log on
  * the host under the log id the failure names, nor a stack trace, which would name paths on the host.
+ * The log entry is one string, because the SDK's logger cuts long text in what it is handed beside it.
  */
 function leaving(name, original) {
   let failure;
@@ -130,7 +136,8 @@ function leaving(name, original) {
   } else {
     const id = `log-${randomUUID()}`;
     const type = reading(() => typeOf(original), FAILURE_TYPES.failed);
-    reading(() => log.error(`activity ${name} failed`, { logId: id, original: reading(() => inspect(original), `a thrown ${typeof original}`), messages: messagesOf(original) }));
+    const inspected = reading(() => inspect(original, { maxStringLength: Infinity }), `a thrown ${typeof original}`);
+    reading(() => log.error([`activity ${name} failed (${id}): ${inspected}`, 'What it and each error it carries say:', ...messagesOf(original)].join('\n')));
     failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}`, type, nonRetryable: true });
   }
   failure.stack = undefined;

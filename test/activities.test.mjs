@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { ApplicationFailure, CancelledFailure, CompleteAsyncError } from '@temporalio/activity';
 import { defaultFailureConverter, defaultPayloadConverter } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
+import { DefaultLogger } from '@temporalio/worker';
 
 import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
@@ -27,7 +28,6 @@ import { trackerWorld, turn } from './process-fixtures.mjs';
 import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { inspect } from 'node:util';
 
 const MARKER = 'planted-marker-secret';
 
@@ -37,6 +37,15 @@ function context(info = {}, refusing = {}) {
   const keep = (level) => (message, meta) => logged.push({ level, message, meta });
   const logger = { log: (level, message, meta) => logged.push({ level, message, meta }), trace: keep('TRACE'), debug: keep('DEBUG'), info: keep('INFO'), warn: keep('WARN'), error: keep('ERROR'), ...refusing };
   return { env: new MockActivityEnvironment({ startToCloseTimeoutMs: 900_000, currentAttemptScheduledTimestampMs: NOW, ...info }, { logger }), logged };
+}
+
+/** What the SDK's own logger, a worker's by default, writes to stderr while `act` runs with it. */
+async function written(t, act) {
+  let output = '';
+  const { mock } = t.mock.method(process.stderr, 'write', (text) => { output += text; return true; });
+  try { await act(new DefaultLogger()); }
+  finally { mock.restore(); }
+  return output;
 }
 
 /** What `act` threw when run in `env`, and the failure Temporal's own converter stores of it. */
@@ -55,36 +64,45 @@ test('each activity is scheduled under its class\'s limits: one attempt, no hear
   assert.deepEqual(Object.keys(activitiesWorld().acts).sort(), Object.keys(LIMITS).sort(), 'every activity has its limits, and every limit its activity');
 });
 
-test('whatever an activity throws leaves as a failure of a closed type Temporal does not retry, holding nothing of it, and the worker\'s log holds it under the failure\'s log id', async () => {
+test('whatever an activity throws leaves as a failure of a closed type Temporal does not retry, holding nothing of it, and the worker\'s log holds what it and each error it carries say, in full, under the failure\'s log id', async (t) => {
   const wrapping = (cause) => Object.assign(new Error(`outer ${MARKER}`, { cause }), { details: [MARKER] });
   const hostile = new Proxy({}, { get() { throw new Error(MARKER); }, getPrototypeOf() { throw new Error(MARKER); } });
   const said = (name) => `${MARKER} in ${name}`;
   /** An error saying `said(name)`, whose stack holds only frames, as one formatted apart from its message does. */
   const framed = (name, fields = {}) => Object.assign(new Error(said(name)), { stack: 'Error\n    at frame (bundle.js:1:1)' }, fields);
+  // Longer than `inspect` shows of a string, 10,000 characters, with the marker at its end.
+  const LONG_TEXT = `${'x'.repeat(12_000)}${MARKER}`;
+  const many = Array.from({ length: 150 }, (_, at) => `error ${at} of many`);
   const chained = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
   const unreadable = { get() { throw new Error('unreadable'); }, enumerable: true };
   const circular = framed('a cycle');
   circular.cause = framed('its cause', { cause: circular, errors: [circular, framed('its sibling')] });
-  for (const [what, thrown, type = FAILURE_TYPES.failed, holds = []] of [
-    ['an Error whose stack does not hold its message', framed('root'), undefined, ['root']],
-    ['causes whose stacks do not hold their messages', framed('root', { cause: framed('cause', { cause: framed('last') }) }), undefined, ['root', 'cause', 'last']],
-    ['causes deeper than the log prints an error', chained.reduceRight((cause, name) => new Error(said(name), { cause }), undefined), undefined, chained],
-    ['an AggregateError, its errors\' stacks not holding their messages', Object.assign(new AggregateError([framed('one', { cause: framed('its cause') }), new AggregateError([framed('nested')], said('two'))], said('root')), { stack: 'AggregateError' }), undefined, ['root', 'one', 'its cause', 'two', 'nested']],
-    ['errors that carry one another', circular, undefined, ['a cycle', 'its cause', 'its sibling']],
-    ['an error part of which throws when read', Object.defineProperty(framed('root', { errors: Object.defineProperty([undefined, framed('readable')], 0, unreadable) }), 'cause', unreadable), undefined, ['root', 'readable']],
+  for (const [what, thrown, type = FAILURE_TYPES.failed, holds = [MARKER]] of [
+    ['an Error whose stack does not hold its message', framed('root'), undefined, ['root'].map(said)],
+    ['causes whose stacks do not hold their messages', framed('root', { cause: framed('cause', { cause: framed('last') }) }), undefined, ['root', 'cause', 'last'].map(said)],
+    ['causes deeper than the log prints an error', chained.reduceRight((cause, name) => new Error(said(name), { cause }), undefined), undefined, chained.map(said)],
+    ['an AggregateError, its errors\' stacks not holding their messages', Object.assign(new AggregateError([framed('one', { cause: framed('its cause') }), new AggregateError([framed('nested')], said('two'))], said('root')), { stack: 'AggregateError' }), undefined, ['root', 'one', 'its cause', 'two', 'nested'].map(said)],
+    ['errors that carry one another', circular, undefined, ['a cycle', 'its cause', 'its sibling'].map(said)],
+    ['an error part of which throws when read', Object.defineProperty(framed('root', { errors: Object.defineProperty([undefined, framed('readable')], 0, unreadable) }), 'cause', unreadable), undefined, ['root', 'readable'].map(said)],
+    ['an error with a long message, and one it carries', framed('root', { message: LONG_TEXT, cause: framed('cause', { message: `${LONG_TEXT} in its cause` }) }), undefined, [LONG_TEXT, `${LONG_TEXT} in its cause`]],
+    ['a long string', LONG_TEXT, undefined, [LONG_TEXT]],
+    ['more errors than the log holds', framed('root', { errors: many.map((name) => framed(name)) }), undefined, ['root', ...many.slice(0, 99)].map(said)],
     ['a plain Error', new Error(MARKER)],
     ['a string', MARKER],
-    ['undefined', undefined],
+    ['undefined', undefined, undefined, []],
     ['a plain object', { message: MARKER }],
-    ['a value that throws when read', hostile],
+    ['a value that throws when read', hostile, undefined, []],
     ['a retryable ApplicationFailure with its own cause', ApplicationFailure.create({ message: MARKER, type: MARKER, nonRetryable: false, details: [MARKER], cause: new Error(MARKER) })],
     ['a cancellation nobody asked for', new CancelledFailure(MARKER)],
     ['a completion promised later', new CompleteAsyncError(MARKER)],
-    ['a refused event, under another error', wrapping(Object.assign(new Error(MARKER), { code: 'EVENT_REFUSED' })), FAILURE_TYPES.unrecorded],
+    ['a refused event, under another error', wrapping(Object.assign(new Error(MARKER), { code: 'EVENT_REFUSED' })), FAILURE_TYPES.unrecorded, [`outer ${MARKER}`, MARKER]],
   ]) {
-    const { env, logged } = context();
-    const original = inspect(thrown);
-    const { thrown: failure, stored } = await left(env, bounded('changeColumn', async () => { throw thrown; }));
+    let failure;
+    let stored;
+    const output = await written(t, async (logger) => {
+      const env = new MockActivityEnvironment({}, { logger });
+      ({ thrown: failure, stored } = await left(env, bounded('changeColumn', async () => { throw thrown; })));
+    });
     assert.ok(failure instanceof ApplicationFailure, what);
     assert.ok(Object.values(FAILURE_TYPES).includes(failure.type), `${what}: ${failure.type}`);
     assert.equal(failure.type, type, what);
@@ -94,11 +112,8 @@ test('whatever an activity throws leaves as a failure of a closed type Temporal 
     assert.ok(!JSON.stringify(stored).includes('planted-marker'), `${what}: ${JSON.stringify(stored)}`);
     const id = /^activity changeColumn failed; the worker's log holds why under (log-[0-9a-f-]{36})$/.exec(failure.message)?.[1];
     assert.ok(id, `${what}: the failure names its log id: ${failure.message}`);
-    const entry = logged.find(({ meta }) => meta.logId === id);
-    assert.ok(entry, `${what}: the worker's log holds ${id}`);
-    assert.equal(entry.meta.original, original, `${what}: the log holds the original, its stack and cause among it`);
-    // As the SDK's own logger prints an entry, by `format` in its `logger.js`.
-    for (const name of holds) assert.ok(inspect(entry.meta).includes(`'${said(name)}'`), `${what}: the log holds what ${name} says`);
+    assert.ok(output.includes(id), `${what}: the worker's log holds ${id}`);
+    for (const text of holds) assert.ok(output.includes(text), `${what}: the log holds ${text.slice(-60)}`);
   }
 });
 
@@ -265,7 +280,7 @@ test('each reason code the Service may store is one L2 answers, every action it 
   for (const [code, action, reason, world, beside = {}] of ANSWERED) {
     const here = activitiesWorld(world);
     const { env, logged } = context();
-    const answered = await env.run(here.acts.decide, { card: CARD }).catch((failure) => assert.fail(`${code}: ${failure}: ${logged.find(({ level }) => level === 'ERROR')?.meta.original}`));
+    const answered = await env.run(here.acts.decide, { card: CARD }).catch((failure) => assert.fail(`${code}: ${failure}: ${logged.find(({ level }) => level === 'ERROR')?.message}`));
     assert.deepEqual(answered, { action, code, ...beside });
     assert.equal(here.events().find(({ event }) => event === 'decide.answered').reason, reason, code);
     seen.actions.add(action);
@@ -301,7 +316,7 @@ test('`decide` answers an action, a reason code and only values the Service may 
   ]) {
     const here = activitiesWorld(world);
     const { env, logged } = context();
-    const answered = await env.run(here.acts.decide, { card: CARD }).catch((failure) => assert.fail(`${what}: ${failure}: ${logged.find(({ level }) => level === 'ERROR')?.meta.original}`));
+    const answered = await env.run(here.acts.decide, { card: CARD }).catch((failure) => assert.fail(`${what}: ${failure}: ${logged.find(({ level }) => level === 'ERROR')?.message}`));
     assert.deepEqual(answered, result, what);
     assert.ok(CODES.includes(answered.code), `${what}: a code of the closed set`);
     const events = here.events().filter(({ event }) => event === 'decide.answered');
@@ -616,7 +631,7 @@ test('no forge write starts once the Service no longer awaits the activity or it
     const here = activitiesWorld({ now: () => clock, before: async () => { clock += elapsed; }, ...given });
     await context().env.run(here.acts.decide, { card: CARD });
     const { env, logged } = context({ startToCloseTimeoutMs: 60_000, currentAttemptScheduledTimestampMs: clock });
-    return { here, why: () => logged.find(({ level }) => level === 'ERROR').meta.original, act: () => env.run(here.acts.changeColumn, { card: CARD }) };
+    return { here, why: () => logged.find(({ level }) => level === 'ERROR').message, act: () => env.run(here.acts.changeColumn, { card: CARD }) };
   };
   const asked = [];
   const ended = await answered({ awaited: async (activity) => { asked.push(activity); return false; } });
