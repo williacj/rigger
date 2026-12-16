@@ -34,6 +34,7 @@ import { spawn } from 'node:child_process';
 import { dirname } from 'node:path';
 import { renameSync } from 'node:fs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+import { lstatSync, readlinkSync } from 'node:fs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const launcher = (name) => join(LAUNCHERS, name);
@@ -1098,7 +1099,8 @@ const mainState = (host) => ({
 /**
  * Asserts what the card's "Terms" gives a test to prove of a refusal: exit 2, stderr one non-empty
  * line, that line naming `rejected`, and no ssh call. A text is named by the line holding it
- * literally; a whole command, given as its arguments, by the line holding any one of them.
+ * literally, anywhere after the script's own `mini.sh` prefix, which holds `sh` whatever was
+ * refused; a whole command, given as its arguments, by the line holding any one of them.
  * `rejected` is null where an argument is missing, so there is nothing to name. The reason is for a
  * judge to read in mini.sh, so nothing here checks it.
  */
@@ -1106,13 +1108,10 @@ function assertRefused(host, result, rejected, label) {
   const got = `${label}: got ${JSON.stringify(result.stderr)}`;
   assert.equal(result.status, 2, `${got}: exit status`);
   assert.match(result.stderr, /^[^\n]*\S[^\n]*\n$/, `${got}: one non-empty line on stderr`);
-  if (Array.isArray(rejected)) assert.ok(rejected.some((word) => holdsWord(result.stderr, word)), `${got}: names an argument of the command`);
-  else if (rejected !== null) assert.ok(result.stderr.includes(rejected), `${got}: names ${rejected}`);
+  const message = result.stderr.replace(/^mini\.sh/, '');
+  if (rejected !== null) assert.ok([rejected].flat().some((text) => message.includes(text)), `${got}: names ${[rejected].flat().join(' or ')}`);
   assert.deepEqual(host.sshCalls(), [], `${label}: no ssh call`);
 }
-
-/** Whether `line` holds `word` on its own, so neither `mini.sh` nor `should` holds `sh`. */
-const holdsWord = (line, word) => new RegExp(`(?<![\\w.-])${word}(?![\\w-])`).test(line);
 
 // Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
 test('mini.sh refuses worktree 12 when the variable naming the second host is unset, empty or not a host', () => {
@@ -1504,13 +1503,26 @@ test('remove deletes a clean mini worktree and git no longer lists it', () => {
   assert.doesNotMatch(worktreeList(s.host.repo), /12-engineer-mini/);
 });
 
+/**
+ * Every entry under `dir`, hidden ones included, by name: its type and mode, and a file's bytes or a
+ * link's target. A linked worktree's `.git` is a file, and the index git may refresh when it reads
+ * the status is in the main repository, so nothing under a mini worktree is left out.
+ */
+const contentsOf = (dir) => Object.fromEntries(tree(dir).map((name) => {
+  const at = join(dir, name);
+  const stat = lstatSync(at);
+  return [name, [stat.mode, stat.isFile() ? readFileSync(at, 'base64') : stat.isSymbolicLink() ? readlinkSync(at) : null]];
+}));
+
 for (const [kind, name, text] of [['a modified tracked', 'README', 'mine\n'], ['an untracked', 'stray.txt', 'stray\n']]) {
   // Host reason: wiring; real git status in the mini worktree depends on no decision Rigger makes.
   test(`remove fails over ${kind} file, leaving the directory and the file unchanged`, () => {
     const s = miniSetup('coord-mini-remove-dirty-');
     made(s);
     writeFileSync(join(s.worktree, name), text);
+    const before = contentsOf(s.worktree);
     assert.notEqual(s.mini(['remove', '12']).status, 0);
+    assert.deepEqual(contentsOf(s.worktree), before, 'the directory holds the same entries with the same contents');
     assert.equal(readFileSync(join(s.worktree, name), 'utf8'), text);
   });
 }
