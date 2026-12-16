@@ -1,6 +1,7 @@
 // ABOUTME: L1 makes and removes card directories, reads a maker's line tip, and lists and sweeps
 // the provider's session folder after a dispatch settles.
 
+import { createHash } from 'node:crypto';
 import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
@@ -143,13 +144,16 @@ async function readWorkspaceTip({ card, dispatch, path, branch, repository, sink
  * `main` at the commit the main line held on `origin` as L1 made it, and `head` at `head`, the
  * pull request's head commit L1 was handed, fetched from `origin` (the owner's O3; ruling 1 Q3).
  *
- * L1 records under the card a `workspace.made` carrying `role`, the path and both commits, and a
+ * L1 records under the card a `workspace.making`, once it has cleared the old directory and before
+ * it adds `main`, carrying `role` and the directory's real path as `path`; a `workspace.made`
+ * carrying the same, both commits, and as `identities` a digest of what identifies each tree
+ * (`treeDigest`), read just after making it, with none for a tree L1 cannot read then; and a
  * `workspace.failed` carrying `role`, the path and why (ruling 2 P5). An answered replace-rule
  * refusal rejects with `WORKSPACE_REFUSED`; an unanswered check or failed make rejects with
  * `WORKSPACE_NOT_MADE`, naming the path and why. A refused event rejects with `EVENT_REFUSED`,
- * as `makeWorkspace` does. `kept` holds what L1 kept and named in judges' directories as the event
- * record's `dispatch.end` events carry it, so that a `main` or `head` the judge's last dispatch
- * replaced, and L1 kept, is refused while it is still that one (`R-WORK-67`).
+ * as `makeWorkspace` does. `record` answers the events of the event record, or throws where it
+ * cannot be read, so that L1 replaces a `main` or `head` only where those two events show that it
+ * made it (`R-WORK-67`; the architect's rulings on #1727).
  */
 export const makeJudgeDirectory = (options) => makeDetachedDirectory({ ...options, family: 'judges' });
 
@@ -157,7 +161,7 @@ export const makeJudgeDirectory = (options) => makeDetachedDirectory({ ...option
 export const makeEscalationDirectory = (options) => makeDetachedDirectory({ ...options, family: 'escalations' });
 
 /** Shared detached-worktree creation and replacement for judges and escalation roles. */
-async function makeDetachedDirectory({ root, topic, card, role, head, repository, sink, family, kept }) {
+async function makeDetachedDirectory({ root, topic, card, role, head, repository, sink, family, record }) {
   const events = sink.emitter({ layer: 'L1', card });
   const path = join(root, family, topicFor(topic, card), role);
   const adapter = workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card }), rejectFailedChecks: family === 'escalations' });
@@ -176,7 +180,7 @@ async function makeDetachedDirectory({ root, topic, card, role, head, repository
       throw failure;
     }
   };
-  const found = await step(() => judgeChecked({ adapter, path, repository, only: family === 'escalations' ? undefined : JUDGE_TREES, kept }));
+  const found = await step(() => judgeChecked({ adapter, path, repository, only: family === 'escalations' ? undefined : JUDGE_TREES, record }));
   const main = await step(async () => {
     const { commit } = await adapter.fetchMainLine();
     if (trees.head !== undefined) {
@@ -187,11 +191,33 @@ async function makeDetachedDirectory({ root, topic, card, role, head, repository
   });
   await step(() => judgeCleared(adapter, found));
   if (found.present) recorded(events, card, 'workspace.removed', { role, path });
-  await step(async () => {
+  const judged = family !== 'escalations';
+  // Nothing may run between the look and the record of the start: a start says that nothing was at
+  // the path, and that no judge has run there since (the architect's third ruling on #1727).
+  if (judged) {
+    await step(async () => {
+      if (present(path)) throw new Error(`something is at ${path}, where L1 had cleared the judge's directory, so L1 leaves it as it is`);
+      recorded(events, card, 'workspace.making', { role, path: nearestReal(path) });
+    });
+  }
+  const identities = {};
+  /** Reads what identifies `tree`, just made, for the record; one it cannot read gets no digest, so no later check takes it for L1's. */
+  const identified = (tree) => {
+    if (!judged) return;
+    try {
+      identities[tree] = treeDigest(trees[tree]);
+    } catch {
+      // No digest for this tree: the next make or removal refuses it.
+    }
+  };
+  const made = await step(async () => {
     await adapter.makeDetached(trees.main, main);
+    identified('main');
     if (trees.head !== undefined) await adapter.makeDetached(trees.head, head);
+    identified('head');
+    return judged ? { path: nearestReal(path), main, head, identities } : { path, main, head };
   });
-  recorded(events, card, 'workspace.made', { role, path, main, head });
+  recorded(events, card, 'workspace.made', { role, ...made });
   return { path, ...trees, scratch: scratchBase(root, topic, card), repository };
 }
 
@@ -482,6 +508,23 @@ const JUDGE_TREES = ['main', 'head'];
 /** Whether the relative path `inner` is `outer`, or lies under it, where `''` is the directory itself. */
 const underRelative = (inner, outer) => outer === '' || inner === outer || inner.startsWith(`${outer}${sep}`);
 
+/** What `lstat` reads of the worktree at `path` as `own` and of its `.git` file as `git`, and that file's bytes as `bytes`. */
+function treeRead(path) {
+  const [own, git] = [path, join(path, '.git')].map((at) => lstatSync(at, { bigint: true }));
+  return { own, git, bytes: readFileSync(join(path, '.git')) };
+}
+
+/**
+ * The digest L1 records of what identifies the worktree at `path`: its own device and inode, its
+ * `.git` file's, that file's status-change time in nanoseconds, which `git worktree add` renews even
+ * where it reuses an inode, and that file's bytes (the architect's follow-up ruling on #1727). It is
+ * a digest so that no path the `.git` file names enters the record.
+ */
+function treeDigest(path) {
+  const { own, git, bytes } = treeRead(path);
+  return createHash('sha256').update(`${own.dev}:${own.ino}:${git.dev}:${git.ino}:${git.ctimeNs}:`).update(bytes).digest('hex');
+}
+
 /**
  * What identifies each of `main` and `head` in the judge's directory `path`: its own device and
  * inode and its `.git` file's, and that file's bytes, or why one could not be read, so that L1
@@ -490,8 +533,8 @@ const underRelative = (inner, outer) => outer === '' || inner === outer || inner
 function treeIdentities(path) {
   return Object.fromEntries(JUDGE_TREES.map((tree) => {
     try {
-      const [own, git] = [join(path, tree), join(path, tree, '.git')].map((at) => lstatSync(at, { bigint: true }));
-      return [tree, `${own.dev}:${own.ino}:${git.dev}:${git.ino}:${readFileSync(join(path, tree, '.git'), 'utf8')}`];
+      const { own, git, bytes } = treeRead(join(path, tree));
+      return [tree, `${own.dev}:${own.ino}:${git.dev}:${git.ino}:${bytes.toString('utf8')}`];
     } catch (error) {
       return [tree, `unreadable: ${error.message}`];
     }
@@ -569,10 +612,8 @@ function withinJudge(path, real, listed) {
 
 /**
  * `at`, in the judge's directory `path`, named as kept with `named`'s card and role and `reason`:
- * `main` or `head` with its device and inode, and its real path as `real`, so the next make can tell
- * it is the one kept whatever spelling of the root either make was handed, and after that spelling
- * is gone. A tree whose real path cannot be read, such as a symbolic link to nothing, is named
- * without one, and the next make resolves the path it was named at (`judgeChecked`).
+ * `main` or `head` with its device and inode, and its real path as `real`. A tree whose real path
+ * cannot be read, such as a symbolic link to nothing, is named without one.
  */
 function keptIn(path, at, named, reason) {
   const tree = JUDGE_TREES.includes(relative(path, at)) ? lstatOrAbsent(at, { bigint: true }) : undefined;
@@ -594,8 +635,7 @@ const treeChanged = (tree) => `${tree} was changed by the judge, so L1 keeps it 
  * and for a sweep that removes nothing. It reads only those two trees, never the rest of the
  * directory, and asks no git, which the exit cannot wait on. The listing holds them even where it
  * failed. A tree no longer there it does not name, since nothing is left to keep; one it cannot
- * read now it names without its identity, since the next make refuses a tree it cannot read
- * (`judgeChecked`).
+ * read now it names without its identity.
  */
 export function changedTreesKept(listing, named) {
   if (listing?.trees === undefined) return [];
@@ -834,23 +874,31 @@ function checkoutIn(path) {
  * fetch for that reason. It hands back the directory's real path, whether anything is there, the
  * worktrees in it, and the registrations L1 must unlock first.
  *
- * Nothing there passes. Otherwise the path must be a directory, not a symbolic link, holding no
- * entry `kept` names with its device and inode as they are now, before any git call, and everything
- * in it, by name one of `only` where it names the entries L1 makes there, as it does for a judge's
- * directory, a directory L0 finds a linked worktree of the repository, which git lists at a detached
- * commit, unlocked or locked with `ADDING`, the reason Rigger's own `git worktree add` writes while
- * it makes one (#423's ruling 9); neither the path nor anything inside it, by real path, may be the
- * worktree git reports for `repository`, the worktree L1 was handed; and git may list no other
- * worktree of the repository inside it. A registration inside it whose directory is gone passes
- * where it is unlocked, which the make's prune forgets, or detached and locked with `ADDING`, which
- * L1 unlocks; any other lock is a person's, and fails. Anything else fails naming the path, as does
- * a path whose real path or contents L1 cannot read, since L1 cannot tell what is there.
+ * Nothing there passes. Otherwise the path must be a directory, not a symbolic link, and L1 asks
+ * these in order, so the answer never depends on the order its entries are listed in (the
+ * architect's rulings on #1727):
+ *
+ * 1. Git lists no worktree at or inside it locked with a reason other than `ADDING`, the one Rigger's
+ *    own `git worktree add` writes while it makes one (#423's ruling 9). Any other is a person's lock,
+ *    which `blocksDone` says keeps a merged card where it is.
+ * 2. Where `only` names the entries L1 makes there, as it does for a judge's directory, it holds no
+ *    entry of any other name, whatever that entry is.
+ * 3. Everything in it is a directory L0 finds a linked worktree of the repository, which git lists at
+ *    a detached commit; neither the path nor anything inside it, by real path, is the worktree git
+ *    reports for `repository`, the worktree L1 was handed; and git lists no other worktree of the
+ *    repository inside it. A registration inside it whose directory is gone passes where it is
+ *    unlocked, which the make's prune forgets, or detached and locked with `ADDING`, which L1 unlocks.
+ * 4. Where `only` names those entries, `record`, the event record, shows that L1 made each one
+ *    there (`shownMade`).
+ *
+ * Anything else fails naming the path, as does a path whose real path or contents L1 cannot read,
+ * since L1 cannot tell what is there.
  *
  * Every path is compared by the file system's own real path, `realpath(3)`, on both sides, since
  * git keeps the spelling a worktree was added through and a volume that folds case answers to
  * either.
  */
-export async function judgeChecked({ adapter, path, repository, only, kept = [] }) {
+export async function judgeChecked({ adapter, path, repository, only, record: readRecord }) {
   const leaves = (why, blocksDone = false) => Object.assign(replacementRefused(`${path} ${why}, so L1 leaves it as it is`), { blocksDone });
   /** `there`'s real path, or, where nothing is there, its parent's joined to its name. */
   const real = (there) => {
@@ -872,62 +920,95 @@ export async function judgeChecked({ adapter, path, repository, only, kept = [] 
   let names = [];
   if (there !== undefined) {
     try {
-      names = readdirSync(own);
+      names = readdirSync(own).sort();
     } catch (error) {
       throw new Error(`${path} cannot be read: ${error.message}`, { cause: error });
     }
-  }
-  // A tree the judge's last dispatch replaced, which L1 kept and named, is still that one where
-  // its device and inode are the ones that end recorded (`R-WORK-67`), and its real path, as that
-  // end recorded it, is this one's, whichever spelling of the root either make was handed. Where the
-  // end recorded none and the path it named is no longer there, as once the symbolic link that
-  // spelling went through is gone, or cannot be resolved, as for a symbolic link to itself, the
-  // matching device and inode alone keep it, since L1 cannot show it is another.
-  const here = (entry, name) => {
-    if (entry.real !== undefined) return entry.real === join(own, name);
-    try {
-      return lstatOrAbsent(entry.path) === undefined || real(entry.path) === join(own, name);
-    } catch {
-      return true;
-    }
-  };
-  for (const name of names) {
-    const held = lstatOrAbsent(join(path, name), { bigint: true });
-    const replaced = kept.find((entry) => entry.identity === `${held?.dev}:${held?.ino}` && here(entry, name));
-    if (replaced !== undefined) throw leaves(`holds ${join(path, name)}, which the judge's last dispatch replaced and L1 kept`);
   }
   const inside = (at) => {
     const from = relative(own, at);
     return from !== '' && !from.startsWith(`..${sep}`) && from !== '..' && !isAbsolute(from);
   };
   const handed = realpathSync.native(await adapter.topLevel());
-  if (handed === own || inside(handed)) throw leaves(`holds the worktree L1 was handed as the repository, at ${repository}`);
   const listed = (await adapter.listing()).map((record) => ({ ...record, real: real(record.at) }));
   const trees = [];
   const unlocking = [];
-  /** Adds `record`'s worktree to those L1 unlocks where `ADDING` locks it, failing on any other lock. */
+  const locked = (record) => leaves(`holds ${record.at}, a worktree of the repository locked with the reason ${JSON.stringify(record.locked)}`, true);
+  /** Adds `record`'s worktree to those L1 unlocks where `ADDING` locks it, failing where it is not detached, as no add of L1's leaves one. */
   const lockOf = (record) => {
     if (record.locked === undefined) return;
-    if (!record.detached || record.locked !== ADDING) throw leaves(`holds ${record.at}, a worktree of the repository locked with the reason ${JSON.stringify(record.locked)}`, true);
+    if (!record.detached) throw locked(record);
     unlocking.push(record.real);
   };
-  for (const name of names) {
-    const tree = join(own, name);
+  const holdsHanded = () => leaves(`holds the worktree L1 was handed as the repository, at ${repository}`);
+  /** What git lists of the worktree at `tree`, an entry of the directory, failing where it is no detached worktree of the repository. */
+  const registrationOf = async (tree) => {
     if (!lstatSync(tree).isDirectory() || !(await adapter.isWorktree(tree))) throw leaves(`holds ${tree}, which is not a worktree of the repository`);
     const record = listed.find((each) => each.real === tree);
     if (record === undefined) throw leaves(`holds ${tree}, a worktree where git lists no worktree of the repository`);
     if (!record.detached) throw leaves(`holds ${tree}, a worktree of the repository on the branch ${record.branch}, not at a detached commit`);
-    // A judge's directory holds only the worktrees L1 makes there, so a worktree a judge added
-    // among them stays (`R-WORK-67`'s residual).
-    if (only !== undefined && !only.includes(name)) throw leaves(`holds ${tree}, a worktree of the repository that L1 did not make there`);
-    lockOf(record);
+    return record;
+  };
+  const held = listed.find((record) => (record.real === own || inside(record.real)) && record.locked !== undefined && record.locked !== ADDING);
+  if (held !== undefined) throw locked(held);
+  // A judge's directory holds only the worktrees L1 makes there, so anything else there stays, a
+  // worktree a judge added among them included (`R-WORK-67`).
+  const other = only === undefined ? undefined : names.find((name) => !only.includes(name));
+  if (other !== undefined) {
+    const at = join(own, other);
+    if (handed === own || underOrAt(handed, at)) throw holdsHanded();
+    await registrationOf(at);
+    throw leaves(`holds ${at}, a worktree of the repository that L1 did not make there`);
+  }
+  if (handed === own || inside(handed)) throw holdsHanded();
+  for (const name of names) {
+    const tree = join(own, name);
+    lockOf(await registrationOf(tree));
     trees.push(tree);
   }
   for (const record of listed.filter((each) => inside(each.real) && !trees.includes(each.real))) {
     if (present(record.real)) throw leaves(`holds another worktree of the repository, at ${record.at}`);
     lockOf(record);
   }
+  if (only !== undefined && names.length > 0) shownMade({ path, real: own, names, record: readRecord, leaves });
   return { real: own, present: there !== undefined, trees, unlocking };
+}
+
+/**
+ * Fails, as `leaves` words it, unless the event record shows that L1 made each of `names`, the trees
+ * in the judge's directory `path`, whose real path is `real` (`R-WORK-67`; the architect's rulings on
+ * #1727). The latest `workspace.making` or `workspace.made` for that real path decides. After a
+ * `workspace.making`, which L1 records with nothing at the path and before any judge can run there,
+ * the trees are ones that make left. After a `workspace.made`, each tree must have the identity that
+ * event holds a digest of. `record` answers the record's events; a caller that hands none shows
+ * nothing.
+ *
+ * A record that cannot be read, or a tree whose identity cannot be, is a check L1 cannot make, which
+ * `blocksDone` says keeps a merged card where it is, and it answers before any comparison does.
+ */
+function shownMade({ path, real, names, record, leaves }) {
+  const holding = (trees) => `holds ${trees.map((tree) => join(path, tree)).join(' and ')}`;
+  if (record === undefined) throw leaves(`${holding(names)}, and L1 was handed no event record to show that it made what is there`);
+  let latest;
+  try {
+    latest = record().findLast((event) => event.layer === 'L1' && ['workspace.making', 'workspace.made'].includes(event.event) && event.path === real);
+  } catch (error) {
+    throw leaves(`${holding(names)}, and the event record, which would show whether L1 made what is there, cannot be read: ${error.message}`, true);
+  }
+  if (latest === undefined) throw leaves(`${holding(names)}, and the event record holds no make of that directory`);
+  if (latest.event === 'workspace.making') return;
+  const digests = latest.identities ?? {};
+  const now = Object.fromEntries(names.filter((tree) => digests[tree] !== undefined).map((tree) => {
+    try {
+      return [tree, treeDigest(join(path, tree))];
+    } catch (error) {
+      throw leaves(`${holding([tree])}, which L1 cannot read to tell whether it made it: ${error.message}`, true);
+    }
+  }));
+  const unidentified = names.filter((tree) => digests[tree] === undefined);
+  if (unidentified.length > 0) throw leaves(`${holding(unidentified)}, and the event record does not identify what L1 made there`);
+  const changed = names.filter((tree) => now[tree] !== digests[tree]);
+  if (changed.length > 0) throw leaves(`${holding(changed)}, not what L1 made there`);
 }
 
 /**
@@ -1021,15 +1102,18 @@ export async function workspaceHandle({ root, topic, repository, sink }) {
  * Builds L1's make of a judge's directory over `root` and `topic` for the repository at
  * `repository`: the function L3 is handed as `judgeDirectory`, which makes judge `role`'s directory
  * of card `card` at the head commit `head`, as `makeJudgeDirectory` does (the architect's ruling 4's
- * addendum on #467), handed what `kept` answers then of what L1 kept in judges' directories.
+ * addendum on #467), handed `record`, the verb's read of the event record.
  */
-export const judgeDirectoryHandle = ({ root, topic, repository, sink, kept = () => [] }) => (card, role, head) => makeJudgeDirectory({ root, topic, card, role, head, repository, sink, kept: kept() });
+export const judgeDirectoryHandle = ({ root, topic, repository, sink, record }) => (card, role, head) => makeJudgeDirectory({ root, topic, card, role, head, repository, sink, record });
 
 /** The escalation-directory make L3 receives from the verb. */
 export const escalationDirectoryHandle = ({ root, topic, repository, sink }) => (card, role, head) => makeEscalationDirectory({ root, topic, card, role, head, repository, sink });
 
-/** Removes a card's directories under their replace rules. */
-export async function removeCardDirectories({ root, topic, card, repository, sink, timeout }) {
+/**
+ * Removes a card's directories under their replace rules. `record` answers the events of the event
+ * record, as `makeJudgeDirectory` is handed it, for the rule on a judge's directory.
+ */
+export async function removeCardDirectories({ root, topic, card, repository, sink, timeout, record }) {
   if (!isAbsolute(root)) throw new Error(`the root ${root} is not an absolute path`);
   const name = topicFor(topic, card);
   const events = sink.emitter({ layer: 'L1', card });
@@ -1094,14 +1178,14 @@ export async function removeCardDirectories({ root, topic, card, repository, sin
       failures.push(failure);
     }
   };
-  const removeDetached = async ({ path, begin }) => {
-    const found = await judgeChecked({ adapter, path, repository });
+  const removeDetached = async ({ path, begin, only }) => {
+    const found = await judgeChecked({ adapter, path, repository, only, record });
     if (!found.present) return false;
     begin();
     await judgeCleared(adapter, found);
     return true;
   };
-  await children('judges', removeDetached);
+  await children('judges', (entry) => removeDetached({ ...entry, only: JUDGE_TREES }));
   await children('escalations', removeDetached);
   await children('scratch', async ({ path, base, begin }) => {
     const there = await scratchReplaceable({ base, path, repository, adapter });
