@@ -86,9 +86,19 @@ aimed again at the earliest `workspace.made`. The same commit has the removal ta
 directory is still there before reading it, so at the base they fail an assertion and not a file
 read.
 
+## The timer check that refused the new tests
+
+CI's `fast` job failed at the first push, `bcecd215`, with `npm test` green. The added-timer step
+refused 19 new tests, 11 in `test/judge-directory.test.mjs` and 8 in `test/workspace.test.mjs`, and
+preflight said the same. Both files are on the conversion list, where `D30` rule 6 bars an added test
+from arming a real timer. The tests run real git through L0, whose command deadline arms one. Each
+now mocks `setTimeout` (`t.mock.timers.enable`), which `D29` rule 3.5 admits. Git and the file system
+stay real, and no assertion changed. This is `85533d1b`, and preflight passes every check there,
+`added-timer` included.
+
 ## Runs at the final code commit
 
-Each with `f389f48d1795117145607d37b6fb24681eceabf0` checked out, on macOS arm64 27.2.1 unless said
+Each with `85533d1b2ebdf8bd81aeaf4fbefd3d8cdb5f5f54` checked out, on macOS arm64 27.2.1 unless said
 otherwise, with an empty `git status --porcelain` before and after:
 
 - `npm test`: `npm-test-exit=0`; `ℹ tests 6999`, `ℹ pass 6997`, `ℹ fail 0`, `ℹ skipped 0`,
@@ -96,20 +106,21 @@ otherwise, with an empty `git status --porcelain` before and after:
 - `npm run test:host -- test/judge-leftovers.test.mjs`, the one host file this card changes:
   `host-file-exit=0`; `ℹ tests 56`, `ℹ pass 56`, `ℹ fail 0`, `ℹ skipped 0`. The test that runs
   `git worktree remove` then `git worktree add --detach` at one path ran on APFS.
-- `npm run test:host -- test/package.test.mjs`, macOS arm64: exit 0; `ℹ tests 24`, `ℹ pass 24`,
+- `npm run preflight -- 1727`: `preflight-exit=0`, every check passed.
+- `npm run test:host -- test/package.test.mjs`, at `f389f48d`, macOS arm64: exit 0; `ℹ tests 24`, `ℹ pass 24`,
   `ℹ fail 0`.
 
 The whole host suite, `npm run test:host`, ran once on macOS arm64, over a working tree equal to
 `66662c33` but not yet committed there: `ℹ tests 3125`, `ℹ pass 3020`, `ℹ fail 1`, `ℹ skipped 104`.
 The one failure was `test/package.test.mjs`, "a tarball packed from the head …", `the installed
 tarball holds no src/package-commit.json`. Its own comment says it holds only at a committed head,
-and it passes at one, above. `f389f48d` changes three files under `test/`, and no host test loads
-any of them.
+and it passes at one, above. `f389f48d` and `85533d1b` change only three files
+under `test/`, and no host test loads any of them.
 
 ## Receipts
 
 Each is `npm run mutation:receipt -- --source <file> --anchor <text> --count 1 --replacement <text>
---test <file> --test-name-pattern <pattern> --timeout 600` at `f389f48d`, base `3d83405e`. Every one
+--test <file> --test-name-pattern <pattern> --timeout 600` at `85533d1b`, base `3d83405e`. Every one
 reports `"mutated": true`, `"status": "killed"`, the unmutated and restored runs exiting 0 and the
 mutant run exiting 1 with `"timedOut": false`. `--source` is `src/execution/workspace.mjs`, except for
 M14 and M15, where it is `src/cli/once.mjs`.
@@ -152,7 +163,7 @@ is the defect.
 
 ## Proof reports
 
-`npm run proof:diff -- <file> --timeout 1500` at `f389f48d`, base `3d83405e`, exit 0 for each:
+`npm run proof:diff -- <file> --timeout 1500` at `85533d1b`, base `3d83405e`, exit 0 for each:
 
 | File | proves | passes at the base | no verdict at the base |
 |---|---|---|---|
