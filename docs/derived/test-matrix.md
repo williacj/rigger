@@ -377,6 +377,9 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-53 | **gap** |
 | R-GATE-57 | **gap** |
 | R-GATE-101 | **gap** |
+| R-GATE-103 | **gap** |
+| R-GATE-104 | **gap** |
+| R-GATE-105 | **gap** |
 | R-GATE-102 | **gap** |
 | R-ESCALATE-4 | `test/escalation-note.test.mjs` a matching note includes the one open pull request and its head<br>`test/loop.test.mjs` L3 stamps the maker id and routes its issue note to Owner without dispatching a judge<br>`test/loop.test.mjs` a refused maker note escalation keeps the card out of later pulls in the invocation<br>`test/once.test.mjs` once names a maker note escalation, its category and acceptance item ordinal |
 | R-ESCALATE-5 | `test/owner-turn.test.mjs` owner-turn: E1 sound agent judges at the head send the card to the configured owner column<br>`test/owner-turn.test.mjs` owner-turn: E2 the ordinary owner turn records no review escalation for the card<br>`test/owner-turn.test.mjs` owner-turn: E3 report excludes the ordinary owner turn from its run escalation count<br>`test/owner-turn.test.mjs` owner-turn: E4 report includes a critical judge verdict beside the ordinary owner turn |
