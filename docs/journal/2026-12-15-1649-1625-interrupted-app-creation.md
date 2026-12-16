@@ -27,9 +27,11 @@ warning, the page and each row in scope speak of that set and no other. That use
 App in it. An App under another account is outside it in every history, a mixed one included.
 Whether a run named the App does not matter, since a named App can still be there.
 
-**The set holds no App the run needs.** It can hold an App a run named and set up. A run that asks
-finds `gate` without a full pair, so `gate` sets up none of them. The App that run then creates is
-not an earlier one to it.
+**The run gives no advice to delete.** The set can hold an App still in use. A run completes, its App
+is installed, and the ruleset is pinned to it. The owner then removes only the private key from
+`gate`, and the next run asks. That App is an earlier one, and deleting it would break the gate. So
+no row added or changed here has a later run tell the owner to delete an App, as the owner ruled on
+2026-12-15. #1759 holds that advice.
 
 **A run that does not ask does not say so.** That is a run that refuses first, or one that keeps
 the App `gate` names. Neither requests an App. After a refusal, the next run that asks says it.
@@ -38,9 +40,14 @@ the App `gate` names. Neither requests an App. After a refusal, the next run tha
 another account, out as unmeasured. A run on an organization's repository could name no measured
 page, so `R-GATE-101` does not reach it.
 
-**What a run says of earlier Apps has its own table.** Every run given no App id on a
-user's repository meets one of its rows, and the first table has a later row decide over its first two. So the second table decides
-nothing but what the owner is told. It gives each condition a column.
+**The section has three tables, with a column for each condition.** The second holds a run that left
+its request interrupted, by when GitHub created the App and who owns it. The order of precedence
+reads it with the first. The third holds what a run tells the owner of earlier Apps, and decides
+nothing else.
+
+**A run's value in the third table turns on when it refuses.** A run that has asked stays an asking
+run, whatever refuses it afterwards. One that exits without asking either refuses before asking or
+keeps an App.
 
 **What a later run does follows from that run's own state.** Four rows said without condition that
 a later run asks again, creates another App or keeps one. A later run can meet a conflict instead,
@@ -56,7 +63,7 @@ of the two a run that ended meets.
 
 | Withdrawn | Replaced by | What changed |
 |---|---|---|
-| `R-GATE-78`, and `### R-GATE-78 — Creating the gate App` | `R-GATE-100`, `### R-GATE-100 — Creating the gate App` | the row's text is unchanged but its heading. The table gains a row in scope for GitHub never creating the App, and two rows out of scope by the App's owner. A second table gives what a run tells the owner of earlier Apps. The first table's two rows for an App GitHub created now hold for a user-owned App |
+| `R-GATE-78`, and `### R-GATE-78 — Creating the gate App` | `R-GATE-100`, `### R-GATE-100 — Creating the gate App` | the row's text is unchanged but its heading. The rows for a run that left its request interrupted move to a second table. It gains a row in scope for GitHub never creating the App, and two rows out of scope by the App's owner. Its two rows in scope for an App GitHub created hold for a user-owned App. A third table gives what a run tells the owner of earlier Apps |
 
 `R-GATE-101`, with its conditions `R-GATE-103` to `R-GATE-105`, and `R-GATE-102` are new.
 `R-GATE-80` keeps its id, since only the heading it cites changed.
@@ -75,20 +82,18 @@ The change card cut after ratification claims each (`D17` rule 6.1).
 | `R-GATE-103` | a run given no App id, with `gate` holding `GATE_APP_ID` alone, says it before asking | one that takes the `GATE_APP_ID` it found as an App id given, and says nothing |
 | `R-GATE-104` | a run that asks, and whose next read the forge refuses, has said it before asking. A run that meets a conflict, and one that keeps an App, do not say it and ask for no confirmation | one that says it only once GitHub has created its App, or one that says it and then refuses for the conflict |
 | `R-GATE-105` | where the repository's owner is a user, a run that asks says it before asking. The table marks an organization's repository out, so the test asserts nothing there | one that takes a user's repository for an organization's, and says nothing |
-| `R-GATE-102` | in each case where `R-GATE-101` has the run speak, the output names the page listing the owning user's GitHub Apps and tells the owner to look there and delete from there. On a real host, that page lists an App created under that user | one that says an App may exist and names no page |
+| `R-GATE-102` | in each case where `R-GATE-101` has the run speak, the output names the page listing the owning user's GitHub Apps and tells the owner to look for earlier Apps there. On a real host, that page lists an App created under that user | one that says an App may exist and names no page |
 | `R-GATE-102`, Apps under two accounts | in the two-account case above, the output names the page listing the Apps of the repository's owner, and tells the owner to look there for that user's Apps | one that tells the owner to look there for every App earlier runs requested |
 | `R-GATE-102`, an App a run named | in the named case above, the output names that same page, and the stand-in's list for it holds A | one that names no page once a run has named A |
 
-## Assumptions to falsify
+## The assumption to falsify
 
-- **GitHub has a page listing a user's GitHub Apps, from which the owner deletes one.** GitHub's
-  "Deleting a GitHub App", read 2026-12-15, goes from the list under "Developer settings", "GitHub
-  Apps", to the App and its deletion. The spike's owner opened that list after deleting its Apps and
-  counted none of them (`docs/spikes/app-manifest-flow-on-loopback.md`, "D1, and every App the spike
-  created"). The spike did not record the list showing an App that exists. A user-owned App missing
-  from the list falsifies it, and `R-GATE-102` then needs another page.
-- **The owner can tell a leftover App from the others on that page.** The rows do not say how. A
-  list where they cannot falsifies it. How the owner recovers is the structure card's.
+**GitHub has a page listing a user's GitHub Apps, an App created this way among them.** GitHub's
+"Deleting a GitHub App", read 2026-12-15, has the owner pick the App from the list under "Developer
+settings", "GitHub Apps". The spike's owner opened that list after deleting its Apps and counted
+none of them (`docs/spikes/app-manifest-flow-on-loopback.md`, "D1, and every App the spike
+created"). The spike did not record the list showing an App that exists. A user-owned App missing
+from the list falsifies it, and `R-GATE-102` then needs another page.
 
 ## What it costs
 
@@ -96,6 +101,8 @@ The change card cut after ratification claims each (`D17` rule 6.1).
   nothing to find.
 - A run given no App id that keeps an App does not say it. So where an interrupted run was followed by a
   run given an App id, no later run that keeps that App mentions the leftover one.
+- The run names a page and does not say which App on it is a leftover, or whether one is in use.
+  #1759 holds how the owner tells them apart.
 - A run must read whether a user or an organization owns the repository before it asks. The order of
   that read is the architect's (`D18` rule 2).
 
@@ -117,22 +124,40 @@ All three judges ruled that PR #1755 needed revision. The card was then narrowed
 All three judges ruled that PR #1755 needed revision again, for one class. The warning, the page and
 the rows spoke of different Apps in some histories: one App under each of two accounts, and an App a
 later run had named. The definition above replaces the wording each of them carried. The reviewer
-also found several conditions in one State cell, and the second table gives each a column.
+also found several conditions in one State cell, and a table of their own, now the third, gives each a column.
 
 I checked the final text over histories of none, one and two earlier requests, each interrupted or
 unsure. Their Apps were never created, under the owning user, or under another account. Each App
 was named since or not, and still there or deleted. Each history was read with a run that refuses,
 keeps an App, or asks, and in a fresh checkout or not. In each, the Apps the run speaks of are ones
-the named page lists, and every matching row of the second table gives the same outcome.
+the named page lists, and every matching row of that table gives the same outcome.
+
+## Round 3
+
+All three judges ruled that PR #1755 needed revision. The card was then narrowed. What changed here:
+
+- **No advice to delete.** `R-GATE-102` told the owner to delete earlier Apps, which reached an App
+  the ruleset was still pinned to. It now names the page and has the owner look there.
+- **A refusal is placed by when it happens.** A run that asked, and then had a read refused before
+  any write, matched both the asking rows and the refusing row. Each run now has one value. A run
+  that a signal ends before it asks is in no row, since it prints nothing further.
+- **The interrupted rows have a column for each condition**, in a table of their own.
+
+I extended the check above with a completed App whose key was removed while the ruleset stayed
+pinned to it, and with a run refused after it asked. The first is in the set the run speaks of, and
+no row has the run tell the owner to delete it. The second matches asking rows alone.
 
 ## Out of scope
+
+- **Any advice to delete an App, and how the owner tells a leftover from one in use.** #1759 holds
+  both.
 
 - **How a test proves the creation's secrets are not disclosed.** #1756 holds it.
 - **An App owned by an organization, or by an account other than the repository's owner.** Both are
   unmeasured.
 - **The row for an unconfirmed creation request.** It is unchanged. It has that run name "the
   account's GitHub Apps" for either kind of owner, as ratified by #1652.
-- **How a run finds a leftover App, and how the owner recovers.** The structure card holds them.
+- **How a run finds a leftover App.** The structure card holds it.
 - **The code and its tests.** Change cards cut from the ratified rows hold them.
 - **A run given an App id.** The card leaves it out.
 
