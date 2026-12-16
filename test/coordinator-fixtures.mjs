@@ -58,12 +58,20 @@ printf '%s\\n' "$*" >> "$CODEX_STUB_DIR/sleeps"
  * filters; and `run view <id> --log` prints each of the run's `log` lines, in the
  * `<job>\t<step>\t<timestamp> <line>` form it printed for run 48989722771. A run whose `log` is
  * null is still in progress, and fails as `gh run view 49171618467 --log` failed on 2026-12-13.
+ * A `run` command's options may stand in any order, before or after the run's id, and take their
+ * value after a space or an equals sign: `gh` 2.105.0 printed the same bytes for each form.
  */
 const GH = (node) => `#!${node}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const file = process.env.GH_FIXTURE;
 fs.appendFileSync(file + '.calls', args.join(' ') + '\\n');
+if (args[0] === 'run') {
+  const words = args.flatMap((arg) => { const form = /^(--[a-z-]+)=(.*)$/.exec(arg) || /^(-R)=?(.+)$/.exec(arg); return form ? [form[1], form[2]] : [arg]; });
+  const options = [], subjects = [];
+  while (words.length > 0) { const word = words.shift(); if (word === '--log') options.push(word); else if (word.startsWith('-')) options.push(word === '--repo' ? '-R' : word, words.shift()); else subjects.push(word); }
+  args.splice(0, args.length, ...subjects, ...options);
+}
 const world = JSON.parse(fs.readFileSync(file, 'utf8'));
 const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const fail = (message) => { process.stderr.write(message + '\\n'); process.exit(1); };
@@ -84,7 +92,7 @@ else if (noun === 'pr' && verb === 'view') {
     .sort((a, b) => b.number - a.number).slice(0, Number(flag('--limit') ?? 30));
   process.stdout.write(JSON.stringify(list) + '\\n');
 } else if (noun === 'run' && verb === 'list') {
-  if (flag('--workflow') !== 'rigger-gate.yml') fail('could not find any workflows named ' + flag('--workflow'));
+  if (!['rigger-gate.yml', 'rigger-gate'].includes(flag('--workflow'))) fail('could not find any workflows named ' + flag('--workflow'));
   const filters = [['--commit', 'headSha'], ['--event', 'event'], ['--branch', 'headBranch']];
   const fields = (flag('--json') || '').split(',');
   const list = (world.runs || []).filter((run) => filters.every(([name, key]) => flag(name) === undefined || run[key] === flag(name)))

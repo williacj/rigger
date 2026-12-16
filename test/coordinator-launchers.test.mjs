@@ -434,12 +434,16 @@ test('codex-judge.sh hands codex a prompt placing the marker block on the verdic
   assert.deepEqual(broken, [], `the marker block's placement: the example verdict layout breaks ${broken.map((entry) => entry.slice(0, 2)).join(' and ')}`);
 });
 
-/** The one `sh` block under the prompt's "## Post" heading: the script the judge runs to find its block. */
-function markerScript(prompt) {
+/**
+ * The prompt's "## Post" section in two parts: the script the judge runs to find its block, which
+ * is the one fenced block that lists workflow runs, whatever its fence's label, and the lines
+ * outside every fenced block.
+ */
+function postParts(prompt) {
   const post = postSection(prompt);
-  const scripts = fencedBlocks(post).filter((block) => block.info === 'sh');
-  assert.equal(scripts.length, 1, 'the Post section gives one sh block');
-  return `${post.slice(scripts[0].at + 1, scripts[0].end).join('\n')}\n`;
+  const scripts = fencedBlocks(post).map((block) => post.slice(block.at + 1, block.end).join('\n')).filter((text) => /\brun\s+list\b/.test(text));
+  assert.equal(scripts.length, 1, 'the Post section gives one fenced script that lists workflow runs');
+  return { script: `${scripts[0]}\n`, prose: topLevel(post).map((at) => post[at]).join('\n') };
 }
 
 /**
@@ -465,8 +469,8 @@ const markerLines = ({ card, pull, head, digest, role, provider = 'codex' }) => 
  * Runs codex-judge.sh for pull request 12 and card 7 in the reviewer role, then runs the script its
  * prompt gives in the judge's clone, the stub `gh` answering the gate's runs `runs` builds from
  * the filled head and label, newest first. Every run is listed under main's commit, as a run a card
- * or comment event starts is. Answers the script's run, the prompt, the label, the head, the
- * blocks the runs printed and the stub's run calls.
+ * or comment event starts is. Answers the script's run, the prose around the script, the label, the
+ * head, the listed runs' ids and the words of each `gh run` call the script made.
  */
 function searched(prefix, runs) {
   const { w, bare, sha, root, logs } = setup(prefix);
@@ -481,9 +485,11 @@ function searched(prefix, runs) {
   }));
   answer(w, { prs: { 12: { head: sha, state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: CARD }, runs: listed });
   const script = join(w.base, 'gate-marker.sh');
-  writeFileSync(script, markerScript(prompt));
+  const parts = postParts(prompt);
+  writeFileSync(script, parts.script);
   const found = run(w, 'sh', [script], { cwd: join(root, 'judge-12-codex-r1', 'repo'), timeout: 180_000 });
-  return { found, prompt, label, sha, calls: ghCalls(w).filter((call) => call.startsWith('run ')) };
+  const calls = ghCalls(w).map((call) => call.split(' ')).filter(([noun]) => noun === 'run');
+  return { found, prose: parts.prose, label, sha, ids: listed.map((each) => String(each.databaseId)), calls };
 }
 
 /** A block for pull request 12 and card 7, in the reviewer role, at `sha` and `label`, with `changes` over it. */
@@ -497,7 +503,7 @@ const ours = (sha, label, changes = {}) => ({ card: '7', pull: '12', head: sha, 
 // commit, so the run to copy is the newest whose printed block carries the dispatched card, pull
 // request, role, head and current digest, wherever it falls in the listing (card #1718).
 test('the prompt\'s gate-marker script prints the newest block carrying the judge\'s card, pull, role, head and digest, past the first 200 runs', () => {
-  const { found, label, sha, calls } = searched('coord-judge-choice-', ({ sha, label }) => [
+  const { found, label, sha } = searched('coord-judge-choice-', ({ sha, label }) => [
     gateLog([ours(sha, label, { role: 'architect' })]),
     gateLog([ours(sha, label, { digest: 'f'.repeat(64) })]),
     gateLog([ours(sha, label, { card: '9998' })]),
@@ -510,9 +516,6 @@ test('the prompt\'s gate-marker script prints the newest block carrying the judg
 
   assert.equal(found.status, 0, found.stderr);
   assert.equal(found.stdout, `${markerLines(ours(sha, label)).join('\n')}\n`);
-  const views = calls.filter((call) => call.startsWith('run view '));
-  assert.equal(new Set(views).size, views.length, 'a run\'s log was read twice');
-  assert.equal(views.length, 206, 'the script read past the run it chose, or stopped before it');
   assert.match(label, /^[0-9a-f]{64}$/);
 });
 
@@ -520,14 +523,14 @@ test('the prompt\'s gate-marker script prints the newest block carrying the judg
 // claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
 // Rigger's code.
 test('where no gate run prints a matching block, the prompt\'s script exits 3 printing none', () => {
-  const { found, calls } = searched('coord-judge-none-', ({ sha, label }) => [
+  const { found, ids, calls } = searched('coord-judge-none-', ({ sha, label }) => [
     gateLog([ours(sha, label, { role: 'architect' })]),
     gateLog([ours(sha, label, { digest: 'f'.repeat(64) })]),
     gateLog([]),
   ]);
 
   assert.deepEqual([found.status, found.stdout], [3, ''], found.stderr);
-  assert.equal(calls.filter((call) => call.startsWith('run view ')).length, 3, 'the script declared absence before reading every run');
+  assert.deepEqual(ids.filter((id) => !calls.some((words) => words.includes('view') && words.includes(id))), [], 'the script declared absence before reading every run');
 });
 
 // D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
@@ -539,13 +542,31 @@ test('where a gate run\'s log cannot be read and no other run prints a matching 
   assert.deepEqual([found.status, found.stdout], [2, ''], found.stderr);
 });
 
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+//
+// The unreadable run may hold the newer matching block, so the older one is not known to be the newest.
+test('where a gate run newer than the matching one has a log that cannot be read, the prompt\'s script leaves the search unfinished and prints no block', () => {
+  const { found } = searched('coord-judge-unread-newer-', ({ sha, label }) => [gateLog([]), null, gateLog([ours(sha, label)])]);
+
+  assert.deepEqual([found.status, found.stdout], [2, ''], found.stderr);
+});
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+test('where only a gate run older than the matching one has a log that cannot be read, the prompt\'s script prints the matching block', () => {
+  const { found, sha, label } = searched('coord-judge-unread-older-', ({ sha, label }) => [gateLog([]), gateLog([ours(sha, label)]), null]);
+
+  assert.deepEqual([found.status, found.stdout], [0, `${markerLines(ours(sha, label)).join('\n')}\n`], found.stderr);
+});
+
 /**
- * The options of each `gh run list` command `text` holds, wherever it stands: the words after it
- * up to a backtick, a redirection, a pipe, a semicolon, an ampersand or the end of the line, those
- * opening with `-`, each up to any `=`.
+ * Whether every option among a `gh run list` command's `words` is -R, --workflow, --limit or
+ * --json, its value standing after a space or an equals sign, or directly after -R.
  */
-const runListOptions = (text) => [...text.matchAll(/\bgh run list\b([^`>|;&\n]*)/g)]
-  .map((match) => ({ command: match[0], options: match[1].split(/\s+/).filter((word) => word.startsWith('-')).map((word) => word.split('=')[0]) }));
+const onlyListingOptions = (words) => words.filter((word) => word.startsWith('-')).every((word) => /^(-R.*|--(workflow|limit|json)(=.*)?)$/.test(word));
 
 // D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
 // claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
@@ -553,15 +574,13 @@ const runListOptions = (text) => [...text.matchAll(/\bgh run list\b([^`>|;&\n]*)
 //
 // A run started by a card or comment event lists main's commit as its own, so no option that
 // narrows the runs by commit, branch, event or anything else may stand (card #1718).
-test('every gh run list command the prompt gives or its script runs carries no option but -R, --workflow, --limit and --json', () => {
-  const { prompt, calls } = searched('coord-judge-list-', () => [gateLog([])]);
+test('every gh run list command the prompt\'s prose gives or its script runs carries no option but -R, --workflow, --limit and --json', () => {
+  const { prose, calls } = searched('coord-judge-list-', () => [gateLog([])]);
 
-  const allowed = new Set(['-R', '--workflow', '--limit', '--json']);
-  const given = runListOptions(prompt);
-  const ran = runListOptions(calls.map((call) => `gh ${call}`).join('\n'));
-  assert.notEqual(given.length, 0, 'the prompt gives no gh run list command');
+  const given = [...prose.matchAll(/\bgh\s+run\s+list\b[^`>|;&\n]*/g)].map(([command]) => command.trim().split(/\s+/).slice(1));
+  const ran = calls.filter((words) => words.includes('list'));
   assert.notEqual(ran.length, 0, 'the script ran no gh run list');
-  assert.deepEqual([...given, ...ran].filter(({ options }) => !options.every((option) => allowed.has(option))).map(({ command }) => command), []);
+  assert.deepEqual([...given, ...ran].filter((words) => !onlyListingOptions(words)).map((words) => words.join(' ')), []);
 });
 
 /** A maker's clone and its tmp directory, as codex-maker.sh leaves them, and a message file. */

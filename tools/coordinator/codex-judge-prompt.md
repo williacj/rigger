@@ -50,7 +50,7 @@ Write the verdict to `@BASE@/verdict-@PR@-codex-@ROLE@-r@ROUND@.md`, laid out li
 <the rest of the verdict, as listed below>
 ````
 
-Its first line is exactly the heading the example shows, filled in. Its second line opens the gate's marker block for your role, directly under that heading: the gate reads a marker block only where it opens on the comment's second line. Take the block from the newest `rigger/gate` run whose printed marker block for your role carries `card:` equal to `@CARD@`, `pull:` equal to `@PR@`, `digest:` equal to `@ACCREV@` and `head:` equal to `@SHA@`. The gate also runs when the card or a comment changes, and such a run lists the default branch's commit as its own, so choose the run by the block it prints and never by the commit, branch or event the run is listed under. Find it by writing the script below to `@BASE@/gate-marker.sh` and running `sh @BASE@/gate-marker.sh` in this clone. It lists the runs newest first with `gh run list -R williacj/rigger --workflow rigger-gate.yml --limit <n> --json databaseId,createdAt`, starting at 200 and doubling while a full listing holds no match, and reads each run's log once with `gh run view <id> -R williacj/rigger --log`, where the gate prints "## The marker @ROLE@ must post" (followed by ", on provider …" where it names one) and a fenced `rigger-marker` block under it. It stops at runs created more than an hour before the head commit, which cannot have read that head. It prints the lines inside the first matching block and exits 0. Where no `rigger/gate` run prints such a block, it exits 3, and you post no verdict comment: skip the post step below and say so in your report. Any other exit leaves the search unfinished, as where a run still in progress has no log yet: run the script again once, and if it still exits neither 0 nor 3, report that and post nothing. Never compose a block yourself.
+Its first line is exactly the heading the example shows, filled in. Its second line opens the gate's marker block for your role, directly under that heading: the gate reads a marker block only where it opens on the comment's second line. Take the block from the newest `rigger/gate` run whose printed marker block for your role carries `card:` equal to `@CARD@`, `pull:` equal to `@PR@`, `digest:` equal to `@ACCREV@` and `head:` equal to `@SHA@`. The gate also runs when the card or a comment changes, and such a run lists the default branch's commit as its own, so choose the run by the block it prints and never by the commit, branch or event the run is listed under. Find it by writing the script below to `@BASE@/gate-marker.sh` and running `sh @BASE@/gate-marker.sh` in this clone. It lists the runs newest first with `gh run list -R williacj/rigger --workflow rigger-gate.yml --limit <n> --json databaseId,createdAt`, starting at 200 and doubling while a full listing holds no match, and reads each run's log once with `gh run view <id> -R williacj/rigger --log`, where the gate prints "## The marker @ROLE@ must post" (followed by ", on provider …" where it names one) and a fenced `rigger-marker` block under it. It stops at runs created more than an hour before the head commit, which cannot have read that head. It prints the lines inside the first matching block and exits 0. Where it meets a run whose log cannot be read before it finds that block, it stops there and exits 2, because that run may hold a newer one. Where no `rigger/gate` run prints such a block, it exits 3, and you post no verdict comment: skip the post step below and say so in your report. Any other exit leaves the search unfinished, as where a run still in progress has no log yet: run the script again once, and if it still exits neither 0 nor 3, report that and post nothing. Never compose a block yourself.
 
 ```sh
 # gate-marker.sh: prints the lines inside the newest matching marker block, or exits 3 where no run prints one.
@@ -58,14 +58,14 @@ set -u
 d=$(mktemp -d) || exit 2
 committed=$(git log -1 --format=%ct @SHA@) || exit 2
 since=$((committed - 3600))
-limit=200; seen=" "; unread=""
+limit=200; seen=" "
 while :; do
   gh run list -R williacj/rigger --workflow rigger-gate.yml --limit "$limit" --json databaseId,createdAt > "$d/runs.json" || exit 2
   node -e 'const [file, since, limit] = process.argv.slice(1); const runs = JSON.parse(require("node:fs").readFileSync(file, "utf8")); const kept = runs.filter((run) => Date.parse(run.createdAt) / 1000 >= Number(since)); for (const run of kept) console.log(run.databaseId); if (runs.length === Number(limit) && kept.length === runs.length) console.log("more");' "$d/runs.json" "$since" "$limit" > "$d/ids" || exit 2
   for id in $(grep -v '^more$' "$d/ids"); do
     case "$seen" in *" $id "*) continue ;; esac
     seen="$seen$id "
-    if ! gh run view "$id" -R williacj/rigger --log > "$d/log" 2> "$d/err"; then unread="$unread $id"; echo "gate-marker.sh: run $id's log cannot be read" >&2; continue; fi
+    if ! gh run view "$id" -R williacj/rigger --log > "$d/log" 2> "$d/err"; then echo "gate-marker.sh: run $id's log cannot be read, so it may hold a newer block" >&2; exit 2; fi
     if awk -v role='@ROLE@' -v card='@CARD@' -v pull='@PR@' -v head='@SHA@' -v digest='@ACCREV@' '
       BEGIN { fence = sprintf("%c%c%c", 96, 96, 96) }
       { sub(/\r$/, ""); sub(/^[^\t]*\t[^\t]*\t[^ ]* ?/, "") }
@@ -79,7 +79,6 @@ while :; do
   grep -q '^more$' "$d/ids" || break
   limit=$((limit * 2))
 done
-[ -z "$unread" ] || { echo "gate-marker.sh: no log it read holds the block, and these runs' logs could not be read:$unread" >&2; exit 2; }
 echo "gate-marker.sh: no rigger/gate run prints a marker block for @ROLE@ carrying card @CARD@, pull @PR@, head @SHA@ and digest @ACCREV@" >&2
 exit 3
 ```
