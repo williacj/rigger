@@ -1,7 +1,7 @@
 ABOUTME: Card #1728: tools/coordinator/mini.sh, four fixed actions on the second host behind one
 allow rule; how its tests are built, what rounds 1 to 3 of #1737,
-its restricted fix, its last fix and the removal of its wording checks changed, and the runs that
-prove it.
+its restricted fix, its last fix, the removal of its wording checks and the round-6 fix changed, and
+the runs that prove it.
 
 # mini.sh: four fixed actions on the second host
 
@@ -82,7 +82,7 @@ The empty-directory case now tells it apart, because git accepts an empty direct
 
 ## Round 3's runs
 
-"Wording checks removed (PV-U64)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+"Round 6 (PV-U69)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
 `22d42dfa42ad74e05b6150006304c48f9d11e59f`. The commit that added this section, `82f9a97f`, changed only this
 journal entry, so `git diff --name-only 22d42dfa 82f9a97f` lists only this file, and the three code
 files are these blobs at both:
@@ -410,7 +410,7 @@ still blob `a47ca51d`, the one item 28's real-host proof describes.
 
 - whether a refusal gives a reason, with the word list that check used;
 - any name where an argument is missing, since "Naming" says there is nothing to name;
-- the whole of a refused command: any one of its arguments names it, on its own and not as part of `mini.sh`;
+- the whole of a refused command: any one of its arguments names it ("Round 6 (PV-U69)" below corrects how that was matched);
 - how the script shows a card holding a newline, a case beyond the card's table, which one line cannot hold literally;
 - what the ssh-failure message says, so that test's title now claims only a message on stderr.
 
@@ -440,9 +440,8 @@ and exits 3.
 ### Runs
 
 These ran on macOS arm64 27.2.1 with Node v26.13.0, at code commit
-`e1b9012e776c4b6d76f883ce2c5f4fdd610f67f3`. The commit that adds this section changes only this
-journal entry, so `git diff --name-only e1b9012e HEAD` lists only this file, and the head has the
-same three blobs:
+`e1b9012e776c4b6d76f883ce2c5f4fdd610f67f3`. The commit that added this section, `7ec75629`,
+changed only this journal entry, so it had the same three blobs:
 
 | Blob | Path |
 |---|---|
@@ -513,3 +512,84 @@ rest.
 Two more survive, because the card now leaves them to a judge's reading. `s09` deletes the script's
 own ssh-failure line: ssh's line alone keeps stderr non-empty. `m13` drops the exit 255 branch: the
 action still fails, with exit 1 and ssh's line. No test now proves that the script adds its own message.
+
+## Round 6 (PV-U69)
+
+Both round-6 judges asked for revision at `7ec75629`, on tests only. `mini.sh` and the fixtures do not
+change, so `mini.sh` is still blob `a47ca51d`.
+
+| Item | Finding | Change |
+|---|---|---|
+| 3 | `refused sh-based commands: …` failed, because a command's argument had to stand as a whole word | the line names a command by holding any of its arguments literally, after the script's own name at its start, whose `sh` would otherwise name `sh -c id` |
+| 24 | a `cleanup.tmp` added before the refusal passed, because only the dirty file was read | both dirty-removal cases compare every entry under the mini worktree, before and after: its name, type, mode, and bytes or link target |
+
+**Nothing under the mini worktree is excluded.** The one thing the script's allowed git reads may
+rewrite is the index, which `git status` can refresh. A linked worktree's index is in the main
+repository's `.git/worktrees/`, outside the directory compared, and its own `.git` is a small file
+those reads do not write. The npm stand-in writes nothing there.
+
+### Class searches
+
+Each is the judges' own search, run over `f8e5ca1f`'s tests:
+
+- `git grep -nE 'holdsWord|names an argument of the command|mini\.sh refuses|RIGGER_SECOND_HOST' -- test/`: the variable's definition and the two refusal tests' titles. `holdsWord` is gone.
+- `rg -n 'assertRefused|KIND_WORDS|REFUSALS|result\.stderr|no mini worktree|holdsWord' test/coordinator-launchers.test.mjs`, read over this card's cases: one shared refusal check, called by the two refusal tests. The only other text matched is `core.hooksPath`, which item 11 names. No other instance.
+- `rg -n 'remove fails over|coord-mini-remove-dirty|mini\(\[.remove' test/coordinator-*.mjs`: the two generated dirty cases, both fixed by the one comparison. The other five calls of `remove` are the `user@host` case and four that must succeed, so none claims an unchanged directory.
+
+### Runs
+
+These ran on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+`f8e5ca1fd89d871f756e04f42d8ce9876e059e28`. The commit that adds this section changes only this
+journal entry, so `git diff --name-only f8e5ca1f HEAD` lists only this file, and the head has the
+same three blobs:
+
+| Blob | Path |
+|---|---|
+| `a47ca51dfc66fddc8c88af44b3809afcf64852c1` | `tools/coordinator/mini.sh` |
+| `279fae70308ae958c752497b6756d05b7766028a` | `test/coordinator-launchers.test.mjs` |
+| `a4f071e61676fd51125b1672512a7093dae558d3` | `test/coordinator-fixtures.mjs` |
+
+`npm test`, exit 0. The commit hook's own run just before it had the same counts:
+
+```
+ℹ tests 6813
+ℹ suites 0
+ℹ pass 6811
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 571384.656416
+```
+
+`npm run test:host -- test/coordinator-launchers.test.mjs`, exit 0:
+
+```
+ℹ tests 62
+ℹ suites 0
+ℹ pass 62
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 105874.766917
+```
+
+### Mutation receipts
+
+32 receipts ran at `f8e5ca1f`, with the guards listed under "Round 3's mutation receipts": 24 killed
+and 8 survived. Each `e` mutation acts in a dirty `remove`, just before the refusal, and failed both
+dirty cases on `the directory holds the same entries with the same contents`.
+
+| # | Mutation | Result |
+|---|---|---|
+| s10, s11 | the architect's and the reviewer's `refused sh-based commands: …` | survived; both failed at `7ec75629` |
+| k13 | the same message with `command` in place of `sh-based commands` | killed, `sh -c id` : names sh or -c or id |
+| e01, e06 | a file, or an empty directory, added | killed, both cases; e01 passed at `7ec75629` |
+| e02, e03 | `package-lock.json` removed, or renamed | killed, both cases |
+| e04, e05 | `package-lock.json`, or the dirty file, appended to | killed, both cases |
+| k01 to k10, m01 to m05, m15, m16 | as under "Wording checks removed (PV-U64)" | killed, on the same checks |
+| s01 to s04, m14, w03 | as under "Wording checks removed (PV-U64)" | survived, as there |
+
+The `7ec75629` results are the round-6 judges' own probes. The ssh-failure receipts in the section
+above stand: neither that test nor `mini.sh` has changed since.
