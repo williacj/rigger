@@ -1,7 +1,7 @@
 ABOUTME: Card #1728: tools/coordinator/mini.sh, four fixed actions on the second host behind one
 allow rule; how its tests are built, what rounds 1 to 3 of #1737,
-its restricted fix, its last fix, the removal of its wording checks and the round-6 fix changed, and
-the runs that prove it.
+its restricted fix, its last fix, the removal of its wording checks, and the round-6 and round-7
+fixes changed, and the runs that prove it.
 
 # mini.sh: four fixed actions on the second host
 
@@ -74,15 +74,13 @@ Round 3 changes `mini.sh`, so the coordinator's live proof at `4a94c128` no long
 - **`owe` before `worktree add`.** The card's retry for a failed `worktree` install is `remove` then
   `worktree`, which installs anyway, and no test sends that failure through `sync`.
 
-- **`present()` in `remove`.** git refuses to remove each path the absent-worktree case makes, and
-  changes nothing. In `run` and `sync` it is told apart.
-
-None has a mutation claim. The "directory already exists" check was in this list until round 2.
+Neither has a mutation claim. `present()` in `remove` was in this list until round 7, whose states git
+itself would remove. The "directory already exists" check was in this list until round 2.
 The empty-directory case now tells it apart, because git accepts an empty directory.
 
 ## Round 3's runs
 
-"Round 6 (PV-U69)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+"Round 7 (PV-U70)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
 `22d42dfa42ad74e05b6150006304c48f9d11e59f`. The commit that added this section, `82f9a97f`, changed only this
 journal entry, so `git diff --name-only 22d42dfa 82f9a97f` lists only this file, and the three code
 files are these blobs at both:
@@ -539,9 +537,8 @@ Each is the judges' own search, run over `f8e5ca1f`'s tests:
 ### Runs
 
 These ran on macOS arm64 27.2.1 with Node v26.13.0, at code commit
-`f8e5ca1fd89d871f756e04f42d8ce9876e059e28`. The commit that adds this section changes only this
-journal entry, so `git diff --name-only f8e5ca1f HEAD` lists only this file, and the head has the
-same three blobs:
+`f8e5ca1fd89d871f756e04f42d8ce9876e059e28`. The commit that added this section, `3c5aff4e`, changed
+only this journal entry, so it had the same three blobs:
 
 | Blob | Path |
 |---|---|
@@ -593,3 +590,124 @@ dirty cases on `the directory holds the same entries with the same contents`.
 
 The `7ec75629` results are the round-6 judges' own probes. The ssh-failure receipts in the section
 above stand: neither that test nor `mini.sh` has changed since.
+
+## Round 7 (PV-U70)
+
+The round-7 reviewer found a fault in `mini.sh` at `3c5aff4e`, under item 22: `present()` accepted a
+checkout on a local branch, so `sync` moved that branch, `run` started in it and `remove` deleted the
+checkout. This fix changes `mini.sh`, so item 28's real-host proof is owed at the new head.
+
+### The definition against `present()`
+
+Each part of "Terms"' mini worktree was read against the check, and tried on git 2.54.0:
+
+| The card says | At `3c5aff4e` | Now |
+|---|---|---|
+| at `~/GitHub/rigger-worktrees/<card>-engineer-mini` | git's record names this path, but a symbolic link there to another worktree passed, and `remove` deleted that worktree | no symbolic link at the path |
+| of the second host's main repository `~/GitHub/rigger` | checked | unchanged |
+| a worktree | checked, but one git records by a relative path (`worktree.useRelativePaths`) was refused | the record is read from its own directory |
+| detached | not checked | `git rev-parse --symbolic-full-name HEAD` prints `HEAD`, and `HEAD` names a commit |
+| holds no local branch | not checked | also no unfinished rebase or bisect |
+
+**Why two questions about `HEAD`.** git also prints `HEAD` for a branch with no commit, exiting 128, and
+for a detached `HEAD` at a commit the repository lacks, exiting 0. `git rev-parse --verify
+'HEAD^{commit}'` fails for both, so an unborn or unreadable `HEAD` is refused. Both are the
+`rev-parse` item 26 allows.
+
+**Why a rebase or bisect is refused.** `HEAD` is detached during either, and git still refuses to delete
+the branch it began on, as `used by worktree`. After a `reset --hard` there, which is what `sync`
+does, `git rebase --continue` moved the branch to the wrong history. One begun on a detached `HEAD` is refused too,
+since `present()` asks only whether one is unfinished.
+
+**One state is not refused, because it fits the definition:** a detached checkout holding commits no branch
+has. `sync` and `remove` leave such commits unreachable, as "Sync follows the pushed head" implies.
+
+### Red before the fix
+
+The new states ran against `3c5aff4e`'s `mini.sh` (blob `a47ca51d`) through `CODEX_TOOLS_DIR`: 4 tests,
+0 pass, 4 fail, exit 1. Each of the three generated tests stops at its first failing state, so a
+temporary copy printed every state's exit status and what changed. The seven older states were
+refused with nothing changed. The new ones:
+
+| State | `sync` | `run` | `remove` |
+|---|---|---|---|
+| a checkout on a local branch | 0: the branch and checkout moved | 0: a run started | 0: the checkout deleted |
+| a symbolic link to another card's checkout | 0: that checkout moved | 0: a run started | 0: that checkout deleted |
+| stopped in a rebase of a local branch, with either backend | 0: the checkout moved | 0: a run started | 0: the checkout deleted |
+| bisecting a local branch | 0: the checkout moved | 0: a run started | 0: the checkout deleted |
+| on a branch with no commit | 1 | 0: a run started | 1 |
+| `HEAD` names a commit the repository lacks | 1 | 0: a run started | 1 |
+
+The fourth failure is the relative record: `sync` exited 1 with `no mini worktree for card 12`.
+
+Each state now checks the exit status, every file and link under `rigger-worktrees` with its contents,
+every local branch's tip, `git worktree list` with each checkout's `HEAD`, the npm calls and the slot
+log. The one test became one per action, each with a fresh fixture per state, so no action's
+effect hides another's.
+
+### Class search
+
+`git grep -nE 'NOT_LIVE|coord-mini-absent|where there is no mini worktree' -- test`, the reviewer's own,
+finds one state table and its one consumer, which generates the three tests. `rg -n 'present$'
+tools/coordinator/mini.sh` finds the check run first by `sync`, `run` and `remove`.
+
+### Runs
+
+These ran on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+`bc1a986d9d03058519861a47a5b13ee566f3c8ec`. The commit that adds this section changes only this
+journal entry, so `git diff --name-only bc1a986d HEAD` lists only this file, and the head has the
+same three blobs:
+
+| Blob | Path |
+|---|---|
+| `bb2fdd7788a80df88e2fc03bec8e06b1d37570a8` | `tools/coordinator/mini.sh` |
+| `f41e9c3f1cc7751123472ac4a1b7f18aeb348cf8` | `test/coordinator-launchers.test.mjs` |
+| `a4f071e61676fd51125b1672512a7093dae558d3` | `test/coordinator-fixtures.mjs` |
+
+`npm test`, exit 0. The commit hook's own run just before it had the same counts:
+
+```
+ℹ tests 6813
+ℹ suites 0
+ℹ pass 6811
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 549570.965
+```
+
+`npm run test:host -- test/coordinator-launchers.test.mjs`, exit 0:
+
+```
+ℹ tests 65
+ℹ suites 0
+ℹ pass 65
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 123492.711625
+```
+
+### Mutation receipts
+
+61 receipts ran at `bc1a986d`, with the guards listed under "Round 3's mutation receipts": 58 killed
+and 3 survived. `p10` to `p12` drop the check from one action, and only that action's test failed.
+
+| # | Mutation | Result |
+|---|---|---|
+| p01 | any repository accepted | killed, `sync` and `run` : another repository's worktree |
+| p02 | git's record of the path not read | killed, `sync` and `run` : an empty directory inside another checkout |
+| p03 | a symbolic link accepted | killed, all three actions |
+| p04 | a `HEAD` on a branch accepted | killed, all three actions : a checkout on a local branch |
+| p05 | `HEAD` need not name a commit | killed, `run` : a branch with no commit |
+| p06, p07, p08 | `rebase-merge`, `rebase-apply` or `BISECT_START` not looked for | killed, all three actions, each at its own state |
+| p09 | the record read as a full path | killed, the relative-record test |
+| p10, p11, p12 | `sync`, `run` or `remove` without `present()` | killed, that action's test |
+| m01 to m12, m15 to m24, m26 to m28, m32, m33 | the earlier rounds' mutations of the rest of the script | killed |
+| k01 to k13, e01 to e06 | the last two sections' mutations | killed |
+| s10, s11, d01 | the two `sh-based` messages; the late ssh return | survived, as they must |
+
+`remove` without `present()` survived at `36575b48`, when git refused every state the test made. It no
+longer does.
