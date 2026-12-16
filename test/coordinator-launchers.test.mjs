@@ -29,6 +29,7 @@ import { closeSync, constants, openSync, rmSync, writeSync } from 'node:fs';
 import { secondHost } from './coordinator-fixtures.mjs';
 import { tree } from './coordinator-fixtures.mjs';
 import { detachedWorktreeAt, worktreeList } from './git-repository.mjs';
+import { worktreeAt } from './git-repository.mjs';
 import { alive, gone, until } from './process-fixtures.mjs';
 import { spawn } from 'node:child_process';
 import { dirname } from 'node:path';
@@ -1439,8 +1440,19 @@ test('run starts the command detached through the second host slot, prints its p
 });
 
 /**
- * Each state in which the mini worktree's path is no live checkout of it, and how it is made. In
- * the states that vacate it git still lists the path, from a worktree moved away.
+ * Every entry under `dir`, hidden ones included, by name: its type and mode, and a file's bytes or a
+ * link's target. A linked worktree's `.git` is a file, and the index git may refresh when it reads
+ * the status is in the main repository, so nothing under a mini worktree is left out.
+ */
+const contentsOf = (dir) => Object.fromEntries(tree(dir).map((name) => {
+  const at = join(dir, name);
+  const stat = lstatSync(at);
+  return [name, [stat.mode, stat.isFile() ? readFileSync(at, 'base64') : stat.isSymbolicLink() ? readlinkSync(at) : null]];
+}));
+
+/**
+ * Each state in which the path holds no mini worktree, as the card's "Terms" defines one, and how it
+ * is made. In the states that vacate it git still lists the path, from a worktree moved away.
  */
 const NOT_LIVE = {
   absent: () => {},
@@ -1465,7 +1477,51 @@ const NOT_LIVE = {
     detachedWorktreeAt(s.host.repo, other, 'HEAD');
     renameSync(other, s.worktree);
   },
+  "a symbolic link to another card's checkout": (s) => {
+    const other = join(dirname(s.worktree), '99-engineer-mini');
+    detachedWorktreeAt(s.host.repo, other, 'HEAD');
+    symlinkSync(other, s.worktree);
+  },
+  'a checkout on a local branch': (s) => worktreeAt(s.host.repo, s.worktree, 'local-work'),
+  // git rev-parse --symbolic-full-name prints HEAD here too, as for a detached HEAD.
+  'a checkout on a branch with no commit': (s) => gitIn(made(s), 'symbolic-ref', 'HEAD', 'refs/heads/unborn'),
+  'a checkout whose HEAD names a commit the repository lacks': (s) => {
+    writeFileSync(join(gitIn(made(s), 'rev-parse', '--absolute-git-dir').trim(), 'HEAD'), `${'1'.repeat(40)}\n`);
+  },
+  // git detaches HEAD here, and still counts the branch as this checkout's until the work ends.
+  'a checkout stopped in a rebase of a local branch': (s) => {
+    ownCommit(worktreeAt(s.host.repo, s.worktree, 'local-work'));
+    assert.throws(() => gitIn(s.worktree, 'rebase', '--exec', 'false', 'HEAD~1'), 'the rebase stops');
+    heldDetached(s);
+  },
+  // The apply backend keeps its state elsewhere; its conflict is cleared, so the checkout is clean.
+  'a checkout stopped in an apply rebase of a local branch': (s) => {
+    s.host.advance('conflicting', { README: 'theirs\n' });
+    gitIn(s.host.repo, 'fetch', '-q', 'origin');
+    worktreeAt(s.host.repo, s.worktree, 'local-work');
+    writeFileSync(join(s.worktree, 'README'), 'ours\n');
+    gitIn(s.worktree, 'add', 'README');
+    ownCommit(s.worktree);
+    assert.throws(() => gitIn(s.worktree, 'rebase', '--apply', 'origin/conflicting'), 'the rebase stops');
+    gitIn(s.worktree, 'reset', '-q', '--hard');
+    heldDetached(s);
+  },
+  'a checkout bisecting a local branch': (s) => {
+    ownCommit(worktreeAt(s.host.repo, s.worktree, 'local-work'));
+    gitIn(s.worktree, 'bisect', 'start', 'HEAD', 'HEAD~2');
+    heldDetached(s);
+  },
 };
+
+/** Commits on the branch `worktree` has checked out. */
+const ownCommit = (worktree) => gitIn(worktree, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'commit', '-q', '--allow-empty', '-m', 'local work');
+
+/** Asserts the mini worktree's path is detached and clean, and that git still holds `local-work` for it. */
+function heldDetached(s) {
+  assert.ok(detached(s.worktree), 'HEAD is detached');
+  assert.equal(gitIn(s.worktree, 'status', '--porcelain'), '', 'the checkout is clean');
+  assert.throws(() => gitIn(s.host.repo, 'branch', '-d', 'local-work'), /used by worktree|checked out/, 'git holds the branch for the checkout');
+}
 
 /** Moves a made mini worktree away, leaving git's record of its path. */
 function vacate(s) {
@@ -1473,24 +1529,41 @@ function vacate(s) {
   assert.match(worktreeList(s.host.repo), /12-engineer-mini$/m, 'git still lists the vacated path');
 }
 
-// Host reason: wiring; the real suite slot's log and git's worktree records depend on no decision Rigger makes.
-test('sync, run and remove fail where there is no mini worktree, starting no slot run', () => {
-  for (const [label, make] of Object.entries(NOT_LIVE)) {
-    const s = miniSetup('coord-mini-absent-');
-    make(s);
-    s.host.advance('rigger-12', { 'card.txt': '12\n' });
-    // git's list carries every checkout's HEAD, so it shows a move of any of them.
-    const state = () => ({ npm: s.host.npmCalls().length, files: tree(dirname(s.worktree)), there: existsSync(s.worktree), checkouts: worktreeList(s.host.repo) });
-    const before = state();
-    for (const args of [['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], ['sync', '12'], ['remove', '12']]) {
-      const sent = s.host.sshCalls().length;
+for (const args of [['sync', '12'], ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], ['remove', '12']]) {
+  // Host reason: wiring; the real suite slot's log and git's worktree records depend on no decision Rigger makes.
+  test(`${args[0]} fails where there is no mini worktree, starting no slot run and changing no branch, checkout or file`, () => {
+    for (const [label, make] of Object.entries(NOT_LIVE)) {
+      const s = miniSetup('coord-mini-absent-');
+      make(s);
+      s.host.advance('rigger-12', { 'card.txt': '12\n' });
+      // git's list carries every checkout's path and HEAD, so it shows a removal or a move of any of them.
+      const state = () => ({
+        npm: s.host.npmCalls().length, files: contentsOf(dirname(s.worktree)), there: existsSync(s.worktree),
+        checkouts: worktreeList(s.host.repo), branches: gitIn(s.host.repo, 'for-each-ref', 'refs/heads'),
+      });
+      const before = state();
       const result = s.mini(args);
-      assert.notEqual(result.status, 0, `${label}: ${args.join(' ')}`);
-      assert.equal(s.host.sshCalls().length, sent + 1, `${label}: ${args.join(' ')} reached the second host`);
-      assert.deepEqual(state(), before, `${label}: ${args.join(' ')} ran no npm and changed no checkout`);
+      assert.notEqual(result.status, 0, `${label}: exit status`);
+      assert.equal(s.host.sshCalls().at(-1)?.[0], DESTINATION, `${label}: it reached the second host`);
+      assert.deepEqual(state(), before, `${label}: no npm ran, and no branch, checkout or file changed`);
+      assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, `${label}: no slot run`);
     }
-    assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, `${label}: no slot run`);
-  }
+  });
+}
+
+// Host reason: wiring; the form of git's worktree records depends on no decision Rigger makes.
+test('sync and remove accept a mini worktree git records by a relative path', () => {
+  const s = miniSetup('coord-mini-relative-');
+  // git-config(1): worktree.useRelativePaths. A git older than 2.48 ignores it and records a full path.
+  gitIn(s.host.repo, 'config', 'worktree.useRelativePaths', 'true');
+  made(s);
+  const tip = s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  const synced = s.mini(['sync', '12']);
+  assert.equal(synced.status, 0, synced.stderr);
+  assert.equal(headOf(s.worktree), tip);
+  const removed = s.mini(['remove', '12']);
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.equal(existsSync(s.worktree), false);
 });
 
 // Host reason: wiring; real git worktree removal depends on no decision Rigger makes.
@@ -1502,17 +1575,6 @@ test('remove deletes a clean mini worktree and git no longer lists it', () => {
   assert.equal(existsSync(s.worktree), false);
   assert.doesNotMatch(worktreeList(s.host.repo), /12-engineer-mini/);
 });
-
-/**
- * Every entry under `dir`, hidden ones included, by name: its type and mode, and a file's bytes or a
- * link's target. A linked worktree's `.git` is a file, and the index git may refresh when it reads
- * the status is in the main repository, so nothing under a mini worktree is left out.
- */
-const contentsOf = (dir) => Object.fromEntries(tree(dir).map((name) => {
-  const at = join(dir, name);
-  const stat = lstatSync(at);
-  return [name, [stat.mode, stat.isFile() ? readFileSync(at, 'base64') : stat.isSymbolicLink() ? readlinkSync(at) : null]];
-}));
 
 for (const [kind, name, text] of [['a modified tracked', 'README', 'mine\n'], ['an untracked', 'stray.txt', 'stray\n']]) {
   // Host reason: wiring; real git status in the mini worktree depends on no decision Rigger makes.
