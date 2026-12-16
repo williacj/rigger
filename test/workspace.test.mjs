@@ -2864,7 +2864,8 @@ test('the removal of a merged card leaves and names each judge\'s directory L1 c
 
       const outcome = await pulledWith(each, built, unread);
 
-      assert.equal(outcome.status, failed ? 'rejected' : 'fulfilled', outcome.reason?.stack);
+      assert.equal(existsSync(judge.path), true, 'L1 removed the directory');
+      assert.equal(outcome.status, failed ? 'rejected' : 'fulfilled', String(outcome.reason?.stack));
       assert.deepEqual(await columnsOf(built.fake), { 42: failed ? COLUMNS.review : COLUMNS.done });
       assert.deepEqual({ files: held(judge.path), trees: worktreeList(here.repository) }, found);
       leftNaming(here, before, judge, named);
@@ -2885,7 +2886,8 @@ test('the removal of a closed card leaves and names each judge\'s directory L1 c
 
       const outcome = await pulledWith(each, built, unread);
 
-      assert.equal(outcome.status, failed ? 'rejected' : 'fulfilled', outcome.reason?.stack);
+      assert.equal(existsSync(judge.path), true, 'L1 removed the directory');
+      assert.equal(outcome.status, failed ? 'rejected' : 'fulfilled', String(outcome.reason?.stack));
       const [reached] = failed ? outcome.reason.reached : outcome.value;
       assert.equal(reached.action, 'escalate');
       assert.deepEqual((await built.fake.operations.readItems())[0].labels, ['type:change', 'rigger:escalated']);

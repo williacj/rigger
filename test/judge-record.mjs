@@ -61,14 +61,16 @@ export function secondEngineRecord(directory) {
 }
 
 /**
- * Answers what `act` does while every `lstatSync` in this process of a path ending in `ending`
- * fails as the file system answers for a path it may not read, having checked that one did.
+ * Answers what `act` does while L1's read of what identifies a tree, the one `lstatSync` of a path
+ * ending in `ending` that asks for big integers, fails as the file system answers for a path it may
+ * not read, having checked that one did. L0's own look at the same path still succeeds, so it is
+ * L1's rule on a tree it cannot identify that answers, not an earlier failed check.
  */
 export async function whileUnreadable(t, ending, act) {
   const lstat = fs.lstatSync;
   let refused = 0;
   const mocked = t.mock.method(fs, 'lstatSync', (at, ...rest) => {
-    if (!String(at).endsWith(ending)) return lstat(at, ...rest);
+    if (!String(at).endsWith(ending) || rest[0]?.bigint !== true) return lstat(at, ...rest);
     refused += 1;
     throw Object.assign(new Error(`EACCES: permission denied, lstat '${at}'`), { code: 'EACCES' });
   });

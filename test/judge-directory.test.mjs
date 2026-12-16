@@ -676,7 +676,7 @@ test('a judge\'s workspace.making and workspace.made each hold the directory\'s 
   assert.notEqual(made.path, real);
   const [making] = l1(here.events(), 42, 'workspace.making');
   const [recordedMake] = l1(here.events(), 42, 'workspace.made');
-  assert.deepEqual({ role: making.role, path: making.path }, { role: 'reviewer', path: real });
+  assert.deepEqual({ role: making?.role, path: making?.path }, { role: 'reviewer', path: real });
   assert.equal(recordedMake.path, real);
   assert.deepEqual(recordedMake.identities, { main: treeDigest(made.main), head: treeDigest(made.head) });
   const contentsOf = ['main', 'head'].map((tree) => readFileSync(join(made.path, tree, '.git'), 'utf8').trim());
