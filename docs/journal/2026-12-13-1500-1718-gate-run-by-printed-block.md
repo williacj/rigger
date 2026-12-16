@@ -159,18 +159,64 @@ and each receipt survived: 6 of 6 passed unmutated, mutated and restored.
 
 ## Real-host proof, read-only
 
-The proof under this script is not recorded yet. The earlier one, on pull request #1715, ran a script that
-went on past three newer runs it could not read (49587986636, 49171618467 and 49168522954). The
-script now stops at the first of them, so that proof no longer shows what the prompt's rule selects.
+Pull request #1733 closes card #1718. Its head when the proof ran was
+`f487228e751d855f28c8ac9a2bfbe2bf464b763b`. The times, in order:
 
-The stop itself was seen live. On 2026-12-16 from 03:38:36Z to 03:40:25Z the script ran, filled for pull
-request #1735 and card #1717, read 62 logs, and exited 2 at run 49676618478, printing no block. That
-run was cancelled before its "Rule and post" job started. Nothing was posted.
+| Event | Time | Where to check it |
+|---|---|---|
+| The push of that head | 2026-12-16T05:50:52Z | the repository's activity for `rigger-1718`, `gh api 'repos/williacj/rigger/activity?ref=refs/heads/rigger-1718'`; gate run 49729777020, a `pull_request_target` run at that head, was created at 05:50:56Z |
+| The card's acceptance edit | 2026-12-16T05:51:30Z | GraphQL `userContentEdits` on #1718 |
+| The proof | 2026-12-16T05:54:32Z to 05:54:37Z | this entry |
+
+`acceptanceDigest` at `1f3175411699244b137582e266606992c2eed599`, the commit the gate pins, gives
+`9e2c587f26974f0b176ee0c41fc778a79ebf048a38d5ccadb4d670ee1e04a4ec` for the card's body before that edit and
+`0d8493a06500e0fe9bafdc6122698ec25b27f550c84278aab883c77412646325` for the body when the proof ran.
+
+The script was taken from the prompt committed at that head and filled for pull request #1733, card
+#1718 and the reviewer role. It ran behind a `gh` that logged each call, and exited 0. Its calls were:
+
+```
+gh run list -R williacj/rigger --workflow rigger-gate.yml --limit 200 --json databaseId,createdAt
+gh run view 49729860360 -R williacj/rigger --log
+```
+
+It printed this block, items 2 to 11 cut here:
+
+```
+card: 1718
+pull: 1733
+head: f487228e751d855f28c8ac9a2bfbe2bf464b763b
+digest: 0d8493a06500e0fe9bafdc6122698ec25b27f550c84278aab883c77412646325
+role: reviewer
+provider: codex
+verdict: <sound, needs revision or critical>
+item 1: <met or unmet>
+…
+item 12: <met or unmet>
+coverage: <covered or insufficient: whether the acceptance covered what the card asked>
+coverageReason: <one line: why the acceptance does not cover what the card asked, written only where coverage is insufficient>
+toSound: <one line: what would make the work sound, written only where the verdict is not sound>
+```
+
+Run 49729860360 is the `issues` run the card's edit started, and the forge lists it under `main`'s
+commit `3d83405e`. Run 49729777020, listed under the pull request's head, prints the digest from before
+the edit, `9e2c587f…`. A judge that filtered on the head would have copied that one. The proof posted
+nothing.
+
+The search's stop at an unreadable log was also seen live, with the same script filled for pull request
+#1735 and card #1717, whose last gate runs are older. On 2026-12-16 it ran from 03:38:36Z to 03:40:25Z
+and from 05:52:26Z to 05:54:24Z. The second run was a mistake: filling the script for #1733 had failed,
+and the older copy ran. Each exited 2 at run 49676618478, printing no block. That run was cancelled
+before its "Rule and post" job started. Nothing was posted.
+
+This replaces an earlier proof on pull request #1715. Its script went on past newer runs it could not
+read, which the script no longer does.
 
 ## Runs at the final code commit
 
 Both ran at `dd14d10bae7f5702921c0e366c7de728e2c367e0`, which holds main at `40446d5a`, on macOS arm64
-(`Darwin arm64`) 27.2.1 with Node v26.13.0. The commit that adds this entry changes only this file.
+(`Darwin arm64`) 27.2.1 with Node v26.13.0. Every commit after it changes only this file: `git diff
+--name-only dd14d10b HEAD` names nothing else.
 
 `npm test`, as that commit's hook, one-minute load 3.89 at the start and 4.27 at the end, exit 0:
 
