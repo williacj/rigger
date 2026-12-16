@@ -1,6 +1,7 @@
 ABOUTME: Card #1728: tools/coordinator/mini.sh, four fixed actions on the second host behind one
 allow rule; how its tests are built, what rounds 1 to 3 of #1737,
-its restricted fix and its last fix changed, and the runs that prove it.
+its restricted fix, its last fix and the removal of its wording checks changed, and the runs that
+prove it.
 
 # mini.sh: four fixed actions on the second host
 
@@ -81,7 +82,7 @@ The empty-directory case now tells it apart, because git accepts an empty direct
 
 ## Round 3's runs
 
-"Last fix (PV-U62)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+"Wording checks removed (PV-U64)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
 `22d42dfa42ad74e05b6150006304c48f9d11e59f`. The commit that added this section, `82f9a97f`, changed only this
 journal entry, so `git diff --name-only 22d42dfa 82f9a97f` lists only this file, and the three code
 files are these blobs at both:
@@ -289,7 +290,7 @@ command was still held`. `m25` is replaced by `m30` and `m31`, because the line 
 ## Last fix (PV-U62)
 
 Both round-4 judges asked for revision at `a2ce4857`. This fix is limited to their two points. It
-changes `mini.sh` again, so item 28's real-host proof is owed at the new head.
+changed `mini.sh` again, and the coordinator ran item 28's real-host proof again at `eb3cd975`.
 
 **The live checkout at the path itself (item 22).** git searches upward, so an empty directory inside
 another checkout of the repository passed `present()`, and `run` started there. `present()` still
@@ -339,8 +340,8 @@ worktree add` directly, and now use the shared `detachedWorktreeAt`.
 ### Runs
 
 These ran at code commit `36575b48631f23e7b78001e459c051d281c34914`, on macOS arm64 27.2.1 with Node
-v26.13.0. The commit that adds this section changes only this journal entry, so the head has the
-same three blobs:
+v26.13.0. The commit that added this section, `eb3cd975`, changed only this journal entry, so it had
+the same three blobs:
 
 | Blob | Path |
 |---|---|
@@ -396,3 +397,119 @@ Two of them now fail elsewhere in the refusal table: `m03` at `src/a.mjs` exit s
 | w04 | message → `ssh cannot connect to the second host` | survived; killed at `a2ce4857` |
 | w05 | `mini.sh` prints `nothing refused` on an accepted form | survived; killed at `a2ce4857` |
 | d01 | the `ssh` stand-in delivers a successful run's exit 32 seconds late | survived |
+
+## Wording checks removed (PV-U64)
+
+Both round-5 judges asked for revision at `eb3cd975`, on tests that judged what a message says. The
+owner then narrowed the card: a test proves the exit status, one non-empty line, the rejected text in
+it and no ssh call, and for an ssh failure the nonzero exit and a non-empty stderr. A judge reads the
+script for the rest. Only `test/coordinator-launchers.test.mjs` and this entry change. `mini.sh` is
+still blob `a47ca51d`, the one item 28's real-host proof describes.
+
+**What the tests no longer check:**
+
+- whether a refusal gives a reason, with the word list that check used;
+- any name where an argument is missing, since "Naming" says there is nothing to name;
+- the whole of a refused command: any one of its arguments names it, on its own and not as part of `mini.sh`;
+- how the script shows a card holding a newline, a case beyond the card's table, which one line cannot hold literally;
+- what the ssh-failure message says, so that test's title now claims only a message on stderr.
+
+### Each refusal's reason, as `mini.sh` states it
+
+The line is `mini.sh: refused <what>: <reason>`, printed by `refuse()` with exit 2.
+
+| Refused | What the line names | Reason |
+|---|---|---|
+| host variable unset or empty | `RIGGER_SECOND_HOST` | it is unset or empty; it names the second host |
+| host variable, any other refused value | `RIGGER_SECOND_HOST=<value>` | not a host name, or user@host |
+| no arguments | `no action` | the action is one of worktree, sync, run or remove |
+| `exec`, `push` | `action <action>` | the action is one of worktree, sync, run or remove |
+| `worktree` with no card | `worktree with no card` | a card is an issue number |
+| card `012`, `12a`, `1;id` | `card <card>` | a card is a decimal issue number with no leading zero |
+| `worktree`, `sync` or `remove 12 extra` | `argument extra` | `<action>` takes only a card |
+| `run 12` with no `--` | `run 12` | run takes -- npm test or -- npm run test:host |
+| `run 12 --` with `npm ci`, `npm run lint` or `sh -c id` | `run 12 -- <command>` | run takes -- npm test or -- npm run test:host |
+| `run 12 -- npm test extra` | `argument extra` | test paths follow a second -- |
+| `run 12 -- npm test --` | `-- with no test path` | a second -- is followed by at least one test path |
+| test path `../x`, `src/a.mjs`, `test/a.mjs;id`, `test/a b.mjs`, `test/$x` | `test path <path>` | a test path is test/ then letters, digits, '.', '_', '/' or '-' |
+| test path `test/../src/a.mjs` | `test path <path>` | a test path holds no .. segment |
+
+Where ssh exits 255 the script prints `mini.sh: the second host could not be reached (ssh exited 255)`
+and exits 3.
+
+### Runs
+
+These ran on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+`e1b9012e776c4b6d76f883ce2c5f4fdd610f67f3`. The commit that adds this section changes only this
+journal entry, so `git diff --name-only e1b9012e HEAD` lists only this file, and the head has the
+same three blobs:
+
+| Blob | Path |
+|---|---|
+| `a47ca51dfc66fddc8c88af44b3809afcf64852c1` | `tools/coordinator/mini.sh` |
+| `998f2ed5780876a6cc718d4f4636ad6d826102b3` | `test/coordinator-launchers.test.mjs` |
+| `a4f071e61676fd51125b1672512a7093dae558d3` | `test/coordinator-fixtures.mjs` |
+
+`npm test`, exit 0. The commit hook's own run just before it had the same counts:
+
+```
+ℹ tests 6813
+ℹ suites 0
+ℹ pass 6811
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 575983.407167
+```
+
+`npm run test:host -- test/coordinator-launchers.test.mjs`, exit 0:
+
+```
+ℹ tests 62
+ℹ suites 0
+ℹ pass 62
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 101851.758125
+```
+
+### Mutation receipts
+
+32 receipts ran at `e1b9012e`, with the guards listed under "Round 3's mutation receipts". They cover
+every receipt whose test changed here. "Last fix (PV-U62)" holds the others, and neither their tests
+nor `mini.sh` has changed since.
+
+What a test must still catch was killed each time:
+
+| # | Mutation | First failing assertion |
+|---|---|---|
+| k01, k02 | a refusal drops what it names | `exec` : names `exec`; host unset : names `RIGGER_SECOND_HOST` |
+| k03, k04 | a refusal adds a second line | no arguments, host unset : one non-empty line |
+| k05, k06 | a refusal exits 1 | no arguments, host unset : exit status |
+| k07, k08 | a refusal calls ssh first | the shared check after every call : login shell, ssh destination |
+| k09 | a refusal prints a blank line | no arguments : one non-empty line |
+| k10 | `sh -c id` refused as `a command`, unnamed | `sh -c id` : names an argument of the command |
+| k11 | an ssh failure exits 0 | `worktree 12` : exit status |
+| k12 | `mini.sh` and ssh print nothing on stderr | `worktree 12` : a message on stderr |
+| m01 to m05, m15, m16 | the restricted fix's mutations of the same checks | exit status, one line, or the shared check |
+
+Rewordings a judge now rules on by reading survived, as they must:
+
+| # | Message becomes | At `eb3cd975` |
+|---|---|---|
+| s01, s02, m14 | `request refused: <what>`; `refusing <what>`; `refused <what>`, each with no reason | s01 and s02 passed, m14 failed |
+| s03 | `refused executable sh: run supports only npm` | failed |
+| s04 | `refused worktree: missing issue number` | failed |
+| s05, s06 | `the second host is inaccessible over ssh`; `… via SSH (ssh exited 255)` | failed |
+| s07, s08 | `successfully connected to the second host`; `the second host was reached successfully` | passed |
+| w03, w04 | the reason first; `ssh cannot connect to the second host` | passed |
+
+The `eb3cd975` column is the round-5 judges' probes for `s01` to `s08`, and "Last fix (PV-U62)" for the
+rest.
+
+Two more survive, because the card now leaves them to a judge's reading. `s09` deletes the script's
+own ssh-failure line: ssh's line alone keeps stderr non-empty. `m13` drops the exit 255 branch: the
+action still fails, with exit 1 and ssh's line. No test now proves that the script adds its own message.
