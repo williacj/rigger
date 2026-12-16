@@ -30,19 +30,32 @@ Both judges ruled `4cc4479b` needs revision. The answer to each blocking finding
 
 | Finding | Answer |
 |---|---|
-| A match past the first 200 runs is missed (both judges, item 4) | The listing is paged. The choice test puts the match at the 206th run; `no-paging` is killed. The real-host proof below found its match at the 419th log, on the third listing. |
+| A match past the first 200 runs is missed (both judges) | The listing is paged. The choice test puts the match at the 206th run; `no-paging` is killed. The real-host proof below found its match at the 419th log, on the third listing. |
 | A block for another card or pull request can be chosen (architect) | The script matches `card:` and `pull:`. The choice test holds a newer block wrong in each alone; `drop-card` and `drop-pull` are killed. |
-| The tests follow wording and miss forbidden filters (both) | The choice, absence and option tests run the prompt's script against the stub `gh`. Each judge counterexample is a receipt below: the filters are killed, and the equivalent wordings survive. |
-| The journal lacks failure output and head-bound summaries (both, items 9 and 10) | "Runs at the final code commit" and "Refused commits". |
+| The tests follow wording and miss forbidden filters (both) | The choice, absence and option tests run the prompt's script against the stub `gh`. No test recognises the choice rule, the no-match instruction or the ban on choosing by commit in prose: see "What a judge reads". |
+| The journal lacks failure output and head-bound summaries (both) | "Runs at the final code commit" and "Refused commits". |
 
 Fault classes searched over the whole head:
 
 - `git grep -nE 'latest \`?rigger/gate|gh run list|run.s log|gate.s log|must post' -- tools .claude
   AGENTS.md` hits only `tools/coordinator/codex-judge-prompt.md:53` and `:63`, which this card wrote.
 - `git grep -nE "sentencesOf|prompt.*includes" -- 'test/*coordinator*'`, for prompt tests that
-  follow wording, hits this card's tests and three older assertions in
+  follow wording, hits only three older assertions in
   `test/coordinator-launchers.test.mjs`. Lines 81 and 120 compare a command's path. Line 197 pins
   #1570's sentence introducing the label. None chooses a gate run, so none is an instance.
+
+## What a judge reads
+
+The card was revised after the first round. A judge now rules on two things by reading the prompt:
+that it tells the judge to post no verdict comment where no run prints the block (item 6), and that
+no sentence chooses or filters runs by their own `headSha` (item 7). The test that looked for such a
+sentence, and the final check of the absence test that looked for the no-match instruction, are
+removed. Both were added on this branch and never stood on `main`. The receipts that needed them, or
+that showed a rewording of the prose surviving, are removed too.
+
+No test covers the script's one-hour stop, the part of item 5 that says which runs could hold a
+block. A judge rules on it by reading the script: `since` is the head commit's committer time
+(`git log -1 --format=%ct`) less 3600 seconds, and a run created before `since` is not read.
 
 ## Tests added
 
@@ -51,29 +64,24 @@ gained `run list` and `run view --log`, with its sources named where it is defin
 
 | Test | Items | Defect it catches |
 |---|---|---|
-| "the prompt's gate-marker script prints the newest block … past the first 200 runs" | 1, 2, 4 | a field not matched, an older match preferred, or a search that ends at the first listing |
-| "where no gate run prints a matching block, the prompt's script exits 3 printing none, …" | 5 | absence reported as success, or a judge not told to withhold its comment |
+| "the prompt's gate-marker script prints the newest block … past the first 200 runs" | 1, 2, 4, 5, 7 | a field not matched, an older match preferred, a search that ends at the first listing, or one that drops a run listed under another commit than the head |
+| "where no gate run prints a matching block, the prompt's script exits 3 printing none" | 5 | absence reported as success, or before every run was read |
 | "where a gate run's log cannot be read …, the prompt's script does not report absence" | 5 | absence declared over a run nobody read |
 | "every gh run list command the prompt gives or its script runs carries no option but …" | 3 | a filter in the script or in any command in the prose, prefixed or not |
-| "no sentence of the prompt chooses or filters runs by the commit a run is listed under" | 6 | a prose instruction to filter by a run's own commit |
 
 Red before the code:
 
-- The first four written ran against the first round's prompt: `tests 44`, `pass 40`, `fail 4`, each
-  on "the Post section gives one sh block", `0 !== 1`. The sentence test needed no script, so it was
-  changed to read only the prompt. The first round's prompt already met it, and its evidence is the
-  three filter receipts.
+- Four tests ran against the first round's prompt: `tests 44`, `pass 40`, `fail 4`, each on "the Post
+  section gives one sh block", `0 !== 1`. Three of them remain: the choice, absence and option tests.
+  The fourth was the sentence test, since removed.
 - The unreadable-log test ran against the script before exit 2: `[3, '']` where `[2, '']` was
   expected.
-
-The sentence test reads prose, so a filter worded unlike those below can still pass it. What the
-script does is checked by running it.
 
 ## Mutation receipts
 
 Each is `npm run mutation:receipt -- --source tools/coordinator/codex-judge-prompt.md --test
 test/coordinator-launchers.test.mjs --timeout 600 --test-name-pattern <p> --anchor <a> --count 1
---replacement <r>` at `1e216fb7cc8d7f87eeb770ad7a1ff37fbc67f7ea`. In each, the anchor was found once,
+--replacement <r>` at `82a9876b25ede407fdda35e1cccaea3fac1bcbcf`. In each, the anchor was found once,
 the control and restored runs passed, every aimed test reached a verdict, and the file was restored
 to its first bytes with a clean status.
 
@@ -87,18 +95,10 @@ to its first bytes with a clean status.
 | `oldest-first` | reads each listing oldest first | killed: printed the older match, `provider: claude` |
 | `no-paging` | stops after the first listing | killed: "no rigger/gate run prints a marker block", `3 !== 0` |
 | `absence-exit-0` | exits 0 on absence | killed: actual 0, expected 3 |
-| `post-anyway` | drops "post no verdict comment: skip the post step below" | killed: "no one sentence ties the script's exit 3 to posting no verdict", `0 !== 1` |
 | `ignore-unread` | never takes exit 2 | killed: the unreadable-log test, actual 3, expected 2 |
+| `commit-option` | adds `--commit` with the judged head to the script's listing | killed: the choice test finds no block, `3 !== 0`, because the stub lists its matching run under `main`'s commit |
 | `event-option` | adds `--event issue_comment` to the script's listing | killed: actual holds that command, expected `[]` |
 | `prefixed-event` | adds an optional `GH_PAGER=cat gh run list … --event pull_request_target` to the prose | killed: actual holds that command, expected `[]` |
-| `prose-listed-under` | "only inspect runs that GitHub lists under the commit you are judging" | killed: actual holds that sentence, expected `[]` |
-| `prose-recorded-at` | "first restrict the candidate runs to those recorded at the commit being judged" | killed: actual holds that sentence, expected `[]` |
-| `literal-headsha` | "Keep only runs whose headSha is …" | killed: actual holds that sentence, expected `[]` |
-| `same-most-recent` | "newest" becomes "most recent" | survived, 5 of 5 pass, as an equivalent should |
-| `same-matching` | "equal to" the digest becomes "matching" | survived, 5 of 5 |
-| `same-when-no` | "Where no" becomes "When no" | survived, 5 of 5 |
-| `same-leave-without` | "skip the post step below, leave the PR without a verdict comment" | survived, 5 of 5 |
-| `same-ban-headsha` | the ban names "the run's headSha, branch or event" | survived, 5 of 5 |
 
 ## Real-host proof, read-only
 
@@ -110,7 +110,7 @@ pinned `1f3175411699244b137582e266606992c2eed599` gives
 `d0d901546d365a7583e58eec0814d761363198e3a32791535a5c28e9aad3854c` for the body after it, which is
 still the body on 2026-12-15. So the acceptance changed after the last push.
 
-The final prompt's script, filled for that pull request and the reviewer role, ran on 2026-12-15
+The script, unchanged since `1e216fb7` in the prompt, filled for that pull request and the reviewer role, ran on 2026-12-15
 from 21:59:28Z to 22:10:16Z behind a `gh` that logged each call. It exited 0. Its calls were:
 
 ```
@@ -151,10 +151,10 @@ exit 2 rather than 3. The judge posts nothing either way.
 
 ## Runs at the final code commit
 
-Both ran at `1e216fb7cc8d7f87eeb770ad7a1ff37fbc67f7ea`, which holds main at `40446d5a`, on macOS arm64
+Both ran at `82a9876b25ede407fdda35e1cccaea3fac1bcbcf`, which holds main at `40446d5a`, on macOS arm64
 (`Darwin arm64`) 27.2.1 with Node v26.13.0. The commit that adds this entry changes only this file.
 
-`npm test`, as that commit's hook, one-minute load 2.88 at the start and 3.14 at the end, exit 0:
+`npm test`, as that commit's hook, one-minute load 3.45 at the start and 5.24 at the end, exit 0:
 
 ```
 ℹ tests 6868
@@ -164,24 +164,25 @@ Both ran at `1e216fb7cc8d7f87eeb770ad7a1ff37fbc67f7ea`, which holds main at `404
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 2
-ℹ duration_ms 527098.26675
+ℹ duration_ms 549894.201083
 ```
 
-`npm run test:host -- test/coordinator-launchers.test.mjs`, load 3.35 to 3.25, exit 0:
+`npm run test:host -- test/coordinator-launchers.test.mjs`, load 5.24 to 4.19, exit 0:
 
 ```
-ℹ tests 45
+ℹ tests 44
 ℹ suites 0
-ℹ pass 45
+ℹ pass 44
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 89583.556833
+ℹ duration_ms 91188.388458
 ```
 
-The hooks of the two commits before it also passed: `d87865d5`, `tests 6727`, `pass 6725`, `fail 0`,
-`todo 2`; and the merge `f259bcb9`, `tests 6868`, `pass 6866`, `fail 0`, `todo 2`.
+The hooks of the branch's earlier second-round commits also passed: `d87865d5`, `tests 6727`, `pass 6725`,
+`fail 0`, `todo 2`; and the merge `f259bcb9`, `1e216fb7` and `f666b049`, each `tests 6868`, `pass 6866`,
+`fail 0`, `todo 2`.
 
 ## Refused commits
 
