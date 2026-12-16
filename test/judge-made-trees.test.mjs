@@ -18,7 +18,7 @@ const madeUnder = (t) => judgeMaker(t, temporaryDirectory('rigger-judge-made-', 
 /** Everything in the judge's directory of `here` by path, mode, device, inode, status-change time and bytes, and the worktrees git lists. */
 async function standing(here) {
   const paths = ['', ...readdirSync(here.path, { recursive: true }).sort()];
-  return [await here.listed(), ...paths.map((name) => {
+  return [await here.git.listing(), ...paths.map((name) => {
     const held = lstatSync(join(here.path, name), { bigint: true });
     return [name, held.mode, held.dev, held.ino, held.ctimeNs, held.isFile() ? readFileSync(join(here.path, name), 'base64') : ''];
   })];
@@ -56,23 +56,32 @@ test('a judge\'s directory L1 made is made again while its trees are the ones it
 
 /**
  * Runs `act` while the file system answers one thing about `head` otherwise than it is, and answers
- * how many such answers it gave: with `field`, one more than that field of each big-integer
- * `lstatSync` of `at` in `head`; with `bytes`, those bytes after the ones its `.git` file holds.
+ * how many such answers it gave: with `field`, one more than that field of each look at `at` in
+ * `head`; with `bytes`, those bytes after the ones its `.git` file holds. It tells what a call asks
+ * about by the device and inode there, however the call names it: by any form of path or, for a read,
+ * by a descriptor.
  */
 async function answering(t, here, { at = '.git', field, bytes }, act) {
-  const path = join(here.path, 'head', at);
-  const { lstatSync: lstat, readFileSync: read } = fs;
+  const { lstatSync: lstat, statSync: stat, fstatSync: fstat, readFileSync: read } = fs;
+  const { dev, ino } = lstat(join(here.path, 'head', at), { bigint: true });
+  const asked = (about) => {
+    const held = (typeof about === 'number' ? fstat : stat)(about, { bigint: true, throwIfNoEntry: false });
+    return held?.dev === dev && held.ino === ino;
+  };
   let altered = 0;
+  const looking = (look) => (about, ...options) => {
+    const held = look(about, ...options);
+    if (field === undefined || held === undefined || !asked(about)) return held;
+    altered += 1;
+    return Object.assign(held, { [field]: held[field] + (typeof held[field] === 'bigint' ? 1n : 1) });
+  };
   const mocks = [
-    t.mock.method(fs, 'lstatSync', (asked, options) => {
-      const held = lstat(asked, options);
-      if (asked !== path || field === undefined || options?.bigint !== true) return held;
-      altered += 1;
-      return Object.assign(held, { [field]: held[field] + 1n });
-    }),
-    t.mock.method(fs, 'readFileSync', (asked, ...rest) => {
-      const held = read(asked, ...rest);
-      if (asked !== path || bytes === undefined) return held;
+    t.mock.method(fs, 'lstatSync', looking(lstat)),
+    t.mock.method(fs, 'statSync', looking(stat)),
+    t.mock.method(fs, 'fstatSync', looking(fstat)),
+    t.mock.method(fs, 'readFileSync', (about, ...options) => {
+      const held = read(about, ...options);
+      if (bytes === undefined || !asked(about)) return held;
       altered += 1;
       return Buffer.isBuffer(held) ? Buffer.concat([held, Buffer.from(bytes)]) : held + bytes;
     }),

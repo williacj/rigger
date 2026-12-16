@@ -36,7 +36,7 @@ import { detachedWorktreeAt } from './git-repository.mjs';
 import { unlockWorktreeAt } from './git-repository.mjs';
 import { gitUnansweredWorktreeCheck } from './process-fixtures.mjs';
 import { gitFailingDetachedAdd } from './process-fixtures.mjs';
-import { damagedRecord, makingNow, secondEngineRecord, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
+import { damagedRecord, recordOf, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, a root for workspaces and a sink, in a
@@ -1815,15 +1815,8 @@ test('replace-rule refusals leave workspace, judge and scratch paths named witho
 test('an unrecordable removal event rejects as EVENT_REFUSED and a later pass succeeds', async (t) => {
   const here = world(t);
   const made = await here.make(42);
-  const refusing = { emitter: (context) => {
-    const emitter = here.sink.emitter(context);
-    return { emit: (event, fields) => {
-      if (context.layer === 'L1' && event === 'workspace.removed') throw new Error('the record is full');
-      emitter.emit(event, fields);
-    } };
-  } };
 
-  await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: refusing }), (failure) => {
+  await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: refusing(here.sink, 'workspace.removed') }), (failure) => {
     assert.equal(failure.code, EVENT_REFUSED);
     assert.deepEqual(failure.unrecorded.map(({ event, path }) => ({ event, path })), [{ event: 'workspace.removed', path: made.path }]);
     return true;
@@ -1972,15 +1965,8 @@ test('a refused workspace.left record stops removal with the refused path unchan
   const path = join(here.root, 'rigger-42');
   mkdirSync(path, { recursive: true });
   writeFileSync(join(path, 'kept'), 'keep\n');
-  const refusing = { emitter: (context) => {
-    const emitter = here.sink.emitter(context);
-    return { emit: (event, fields) => {
-      if (context.layer === 'L1' && event === 'workspace.left') throw new Error('the record is full');
-      emitter.emit(event, fields);
-    } };
-  } };
 
-  await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: refusing }), (failure) => {
+  await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: refusing(here.sink, 'workspace.left') }), (failure) => {
     assert.equal(failure.code, EVENT_REFUSED);
     assert.equal(failure.unrecorded[0].path, path);
     return true;
@@ -2990,16 +2976,9 @@ test('the removal of a merged card removes a judge\'s directory an unfinished ma
     gitFailingDetachedAdd(stand, 'head');
     await assert.rejects(withFirstOnPath(stand, make), { code: WORKSPACE_NOT_MADE });
   };
-  const refusingMade = (here) => ({ ...here, sink: { emitter: (context) => {
-    const emitter = here.sink.emitter(context);
-    return { emit: (event, fields) => {
-      if (event === 'workspace.made') throw new Error('the record is full');
-      emitter.emit(event, fields);
-    } };
-  } } });
   const cells = [
     ['H5, head was never added', ['main'], (each, here) => failingHead(each, () => reviewerIn(here))],
-    ['H6, workspace.made was refused', ['head', 'main'], (each, here) => assert.rejects(reviewerIn(refusingMade(here)), { code: EVENT_REFUSED })],
+    ['H6, workspace.made was refused', ['head', 'main'], (each, here) => assert.rejects(reviewerIn({ ...here, sink: refusing(here.sink, 'workspace.made') }), { code: EVENT_REFUSED })],
     ['H2, main gone and head as L1 made it', ['head'], async (each, here) => removeWorktreeAt(here.repository, (await reviewerIn(here)).main, true)],
     ['H2, head gone and main as L1 made it', ['main'], async (each, here) => removeWorktreeAt(here.repository, (await reviewerIn(here)).head, true)],
   ];
@@ -3054,17 +3033,17 @@ test('an escalation directory L1 may replace is made again, and removed with a m
   const head = (here) => gitIn(here.origin, 'rev-parse', 'refs/heads/main').trim();
   const records = [
     ['nothing of it', () => () => []],
-    ['a workspace.made whose digests differ', (here, path) => () => [{ ...makingNow(path), event: 'workspace.made', identities: { main: 'another', head: 'another' } }]],
-    ['a workspace.making', (here, path) => () => [makingNow(path)]],
+    ['a workspace.made whose digests differ', (here, path) => recordOf(here.directory, (sink) => sink.emitter({ layer: 'L1', card: 42 }).emit('workspace.made', { role: 'architect', path: realpathSync.native(path), main: head(here), head: head(here), identities: { main: '0'.repeat(64), head: '1'.repeat(64) } }))],
+    ['a workspace.making', (here, path) => recordOf(here.directory, (sink) => startRecorded(sink, path))],
     ['a record that cannot be read', (here) => damagedRecord(here.directory)],
   ];
-  for (const [name, recordOf] of records) {
+  for (const [name, recorded] of records) {
     await t.test(name, async (each) => {
       const here = world(each);
       const make = (over = {}) => workspaceRemoval.makeEscalationDirectory({ root: here.root, topic: 'rigger-{number}', card: 42, role: 'architect', head: head(here), repository: here.repository, sink: here.sink, ...over });
       const made = await make();
       writeFileSync(join(made.head, 'left-behind'), 'an earlier attempt\'s\n');
-      const record = recordOf(here, made.path);
+      const record = recorded(here, made.path);
       await make({ record });
       assert.equal(headOf(made.head), head(here));
       assert.equal(existsSync(join(made.head, 'left-behind')), false);

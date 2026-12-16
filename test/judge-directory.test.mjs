@@ -16,11 +16,12 @@ import { spawnSync } from 'node:child_process';
 import { roleDispatch } from '../src/execution/role.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { WORKSPACE_REFUSED } from '../src/execution/workspace.mjs';
+import { workspaces } from '../src/substrate/worktrees.mjs';
 import { lstatSync, rmdirSync } from 'node:fs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { ownerWrites } from './card-local-world.mjs';
 import { removeWorktreeAt } from './git-repository.mjs';
-import { damagedRecord, makingNow, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
+import { damagedRecord, inProcessGit, recordOf, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
 import { KINDS, cardIn, judgeWorld, pullFor, recorded } from './judge-world.mjs';
 import { COLUMNS } from './loop-world.mjs';
 import { fixture, gitFailingDetachedAdd, withFirstOnPath } from './process-fixtures.mjs';
@@ -632,7 +633,7 @@ test('an absent or empty judge\'s directory is made and its judge dispatched wha
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const records = [
     ['a workspace.made', (here) => here.events],
-    ['a workspace.making', (here) => () => [makingNow(here.path)]],
+    ['a workspace.making', (here) => recordOf(here.directory, (sink) => startRecorded(sink, here.path))],
     ['a workspace.made holding no digest', (here) => withoutDigests(here.events, ['main', 'head'])],
     ['nothing of it', () => () => []],
     ['a record that cannot be read', (here) => damagedRecord(here.directory)],
@@ -792,4 +793,89 @@ test('something at a judge\'s directory\'s path once L1 has cleared it and befor
       }
     });
   }
+});
+
+/**
+ * The requests L1's make and check of a judge's directory put to L0's worktree adapter, and what a test
+ * may put to it as the judge, in an order that meets each answer and refusal `inProcessGit` models. Each
+ * is a name and what it asks of `git`, with `at` a path in the judge's directory.
+ */
+const REQUESTS = [
+  ['the top level', ({ git }) => git.topLevel()],
+  ['the main line', ({ git }) => git.fetchMainLine()],
+  ['a commit it holds', ({ git, head }) => git.holdsAfterFetch(head)],
+  ['a branch\'s name', ({ git }) => git.holdsAfterFetch('main')],
+  ['an abbreviation', ({ git, head }) => git.holdsAfterFetch(head.slice(0, 12))],
+  ['an object name in capitals', ({ git }) => git.holdsAfterFetch('A'.repeat(40))],
+  ['a commit origin does not hold', async ({ git }) => {
+    const { held, why } = await git.holdsAfterFetch('a'.repeat(40));
+    // Versions of git word the start of this line differently.
+    return { held, why: why.slice(why.indexOf('not our ref')) };
+  }],
+  ['the list with no linked worktree', ({ git }) => git.listing()],
+  ['whether an absent path is one', ({ git, at }) => git.isWorktree(at('main'))],
+  ['an add at a commit it does not hold', ({ git, at }) => git.makeDetached(at('main'), 'a'.repeat(40))],
+  ['an add of main', ({ git, at, main }) => git.makeDetached(at('main'), main)],
+  ['an add of head', ({ git, at, head }) => git.makeDetached(at('head'), head)],
+  ['the two .git files', ({ at }) => ['main', 'head'].map((tree) => readFileSync(join(at(tree), '.git'), 'utf8'))],
+  ['the list with both', ({ git }) => git.listing()],
+  ['whether each is one', async ({ git, at }) => [await git.isWorktree(at('main')), await git.isWorktree(at('head'))]],
+  ['whether the directory above and the repository are', async ({ git, at, repository }) => [await git.isWorktree(at('')), await git.isWorktree(repository)]],
+  ['an add over a worktree', ({ git, at, head }) => git.makeDetached(at('head'), head)],
+  ['an add over a directory holding a file, at a commit it holds', ({ git, aside, head }) => { mkdirSync(aside('full')); writeFileSync(join(aside('full'), 'file'), 'x'); return git.makeDetached(aside('full'), head); }],
+  ['the same at a commit it does not hold', ({ git, aside }) => git.makeDetached(aside('full'), 'a'.repeat(40))],
+  ['an add over a file', ({ git, aside, head }) => git.makeDetached(join(aside('full'), 'file'), head)],
+  ['an add over an empty directory', ({ git, aside, head }) => { mkdirSync(aside('empty')); return git.makeDetached(aside('empty'), head); }],
+  ['an add over a link to an empty directory', ({ git, aside, head }) => { mkdirSync(aside('bare')); symlinkSync(aside('bare'), aside('link')); return git.makeDetached(aside('link'), head); }],
+  ['a second worktree of one name', async ({ git, aside, head }) => { await git.makeDetached(join(aside('other'), 'head'), head); return readFileSync(join(aside('other'), 'head', '.git'), 'utf8'); }],
+  ['the list with those', ({ git }) => git.listing()],
+  ['whether a worktree moved away is one', ({ git, at, aside }) => { renameSync(at('head'), aside('made')); return git.isWorktree(aside('made')); }],
+  ['the list with its directory gone', ({ git }) => git.listing()],
+  ['whether a plain directory in its place is one', ({ git, at }) => { mkdirSync(at('head')); return git.isWorktree(at('head')); }],
+  ['whether one whose .git names no registration is', ({ git, at }) => { writeFileSync(join(at('head'), '.git'), 'gitdir: /elsewhere\n'); return git.isWorktree(at('head')); }],
+  ['whether a link to nothing is', ({ git, at }) => { rmSync(at('head'), { recursive: true }); symlinkSync(at('missing'), at('head')); return git.isWorktree(at('head')); }],
+  ['an add over that link', ({ git, at, head }) => git.makeDetached(at('head'), head)],
+  ['whether a link to itself is', ({ git, at }) => { rmSync(at('head')); symlinkSync(at('head'), at('head')); return git.isWorktree(at('head')); }],
+  ['an add over a link to itself', ({ git, at, head }) => git.makeDetached(at('head'), head)],
+  ['the list with that link, and once pruned', async ({ git }) => [await git.listing(), await git.prune(), await git.listing()]],
+  ['an add where a registration\'s directory is gone', async ({ git, at, head }) => { rmSync(at('head')); await git.makeDetached(at('head'), head); rmSync(at('head'), { recursive: true }); return git.makeDetached(at('head'), head); }],
+  ['the list after it', ({ git }) => git.listing()],
+  ['a remove of a worktree holding a file', ({ git, at }) => { writeFileSync(join(at('head'), 'file'), 'x'); return git.remove(at('head')); }],
+  ['what is left of it', ({ at }) => existsSync(at('head'))],
+  ['a remove of a path git does not list', ({ git, at }) => git.remove(at('head'))],
+  ['a remove of one whose directory is gone', async ({ git, at, head }) => { await git.makeDetached(at('head'), head); rmSync(at('head'), { recursive: true }); await git.remove(at('head')); return git.listing(); }],
+  ['a remove of the repository', ({ git, repository }) => git.remove(repository)],
+  ['an add through a link to the root', ({ git, at, root, head, aside }) => { symlinkSync(root, aside('alias')); return git.makeDetached(join(aside('alias'), relative(root, at('head'))), head); }],
+  ['whether it is one, through the link', ({ git, at, root, aside }) => git.isWorktree(join(aside('alias'), relative(root, at('head'))))],
+  ['an add at a path holding a newline', ({ git, aside, head }) => git.makeDetached(join(aside('two\n\tlines'), 'head'), head)],
+  ['whether that is one', ({ git, aside }) => git.isWorktree(join(aside('two\n\tlines'), 'head'))],
+  ['the list at the end', ({ git }) => git.listing()],
+];
+
+test('the in-process git answers each request of L1\'s judge make and check as L0\'s adapter does on real git', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const [main, head] = [here.main(), here.head];
+  /** What each of `REQUESTS` is answered through `git`, or is refused with, with its own temporary directory read as one name. */
+  const answers = async (git, directory, repository) => {
+    const base = realpathSync.native(directory);
+    const root = join(base, 'trees');
+    const given = { git, main, head, root, repository, at: (name) => join(root, 'judges', 'rigger-42', 'reviewer', name), aside: (name) => join(base, name) };
+    const answered = {};
+    for (const [name, ask] of REQUESTS) {
+      const outcome = await Promise.resolve().then(() => ask(given)).then((answer) => ({ answer }), ({ message, exit, stderr }) => ({ message, exit, stderr }));
+      answered[name] = JSON.parse(JSON.stringify(outcome).replaceAll(JSON.stringify(base).slice(1, -1), '<base>'));
+    }
+    return answered;
+  };
+  const beside = scratch(t);
+  mkdirSync(join(beside, 'repository'));
+  const { git } = inProcessGit(join(beside, 'repository'), { main, head });
+  const l0 = workspaces({ repository: here.repository, emitter: here.sink.emitter({ layer: 'L0', card: 42 }) });
+
+  const modelled = await answers(git, beside, join(beside, 'repository'));
+  const real = await answers(l0, here.directory, here.repository);
+
+  assert.deepEqual(modelled, real);
+  assert.deepEqual(Object.keys(real), REQUESTS.map(([name]) => name));
 });

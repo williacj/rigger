@@ -1,10 +1,11 @@
 // ABOUTME: What L1 records of a judge's directory, for tests: a `workspace.made` from L1's own make, with
-// git answered in process, a `workspace.making` built by hand, and records and trees L1 cannot read.
+// git answered in process, a `workspace.making` written by hand, and records and trees L1 cannot read.
 
 import assert from 'node:assert/strict';
-import fs, { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
@@ -24,64 +25,128 @@ export function treeAsRead(path) {
 const realOf = (path) => join(realpathSync.native(dirname(path)), basename(path));
 
 /**
- * A stand-in for L0's workspace adapter factory, `workspaces`, for L1's make of a judge's directory
- * from `repository`, a directory's real path, answering in process what that make asks, each as
- * `src/substrate/worktrees.mjs` documents it. Unlike the sweep's, it writes, as git does: an add
- * forgets registrations whose directories are gone, makes the directories leading to the worktree and
- * the worktree, detached, with a `.git` file naming its administrative directory; a remove deletes the
- * directory and its registration. Nothing is ever locked, so `unlock` is never asked. That a real
- * `git worktree add` renews the `.git` file's status-change time is the host tests' to show.
+ * The file system as it is. Git is another process, so what a test makes this process's `node:fs` answer
+ * does not reach it, and `inProcessGit` reads through these.
  */
-export function inProcessWorktrees(repository) {
-  const commit = '1'.repeat(40);
-  const linked = new Set();
-  const listing = async () => [
-    { at: repository, branch: 'main', detached: false, locked: undefined },
-    ...[...linked].map((at) => ({ at, branch: undefined, detached: true, locked: undefined })),
-  ];
-  return () => ({
-    listing,
-    topLevel: async () => repository,
-    isWorktree: async (path) => existsSync(join(path, '.git')) && linked.has(realpathSync.native(path)),
-    fetchMainLine: async () => ({ commit }),
-    holdsAfterFetch: async () => ({ held: true }),
-    makeDetached: async (path) => {
-      for (const at of linked) if (!existsSync(at)) linked.delete(at);
+const disk = { ...fs, realpathSync: { ...fs.realpathSync } };
+
+/** The two commits `inProcessGit`'s repository holds unless a test names its own: the main line's and a pull request's head. */
+const COMMITS = { main: '1'.repeat(40), head: '2'.repeat(40) };
+
+/**
+ * Git on `repository`, a directory, as L1 is answered through L0's workspace adapter, modelled in
+ * process for a test in a tier that may not run L0's. `worktrees` is the adapter factory, as
+ * `workspaces` is; `git` is the adapter it answers with, which a test also plays the judge through.
+ *
+ * It answers what L1's make and check of a judge's directory ask, each as `src/substrate/worktrees.mjs`
+ * documents it and with what git 2.54.0 answered L0's own adapter on 2026-12-16. "the in-process git
+ * answers each request of L1's judge make and check as L0's adapter does on real git", in
+ * `test/judge-directory.test.mjs`, puts the same requests to both. It models no lock, no branch but
+ * the main line's and no `rejectFailedChecks`, so a request that needs one throws instead of
+ * answering. That a real `git worktree add` renews the `.git` file's status-change time is the host
+ * tests' to show.
+ */
+export function inProcessGit(repository, { main, head } = COMMITS) {
+  const top = disk.realpathSync.native(repository);
+  // Each linked worktree's path, by the administrative directory git names after the path's last
+  // segment, adding a number where one of that name is registered.
+  const linked = new Map();
+  const admin = (path) => {
+    for (let count = ''; ; count = Number(count) + 1) {
+      const at = join(top, '.git', 'worktrees', `${basename(path)}${count}`);
+      if (!linked.has(at)) return at;
+    }
+  };
+  const gitfile = (path) => {
+    const held = disk.lstatSync(join(path, '.git'), { throwIfNoEntry: false });
+    return held?.isFile() ? /^gitdir: (.*)\n$/.exec(disk.readFileSync(join(path, '.git'), 'utf8'))?.[1] : undefined;
+  };
+  const refused = (args, line) => Object.assign(new Error(`\`git ${args.join(' ')}\` exited 128: ${line}`), { exit: 128, stderr: `${line}\n` });
+  const git = {
+    topLevel: async () => top,
+    // Git lists the main worktree first and the linked ones after it by path, whether or not their directories are there.
+    listing: async () => [
+      { at: top, branch: 'main', detached: false, locked: undefined },
+      ...[...linked.values()].sort().map((at) => ({ at, branch: undefined, detached: true, locked: undefined })),
+    ],
+    isWorktree: async (path) => {
+      const real = disk.existsSync(path) ? disk.realpathSync.native(path) : undefined;
+      // L0 reads git's answer a line to each path, so a path holding a newline reads as no worktree.
+      return real !== undefined && !real.includes('\n') && disk.statSync(real).isDirectory() && linked.has(gitfile(real));
+    },
+    fetchMainLine: async () => ({ branch: 'main', commit: main }),
+    holdsAfterFetch: async (commit) => {
+      if (!/^[0-9a-f]{40}$/.test(commit)) return { held: false, why: `git does not read ${commit} as a full object name` };
+      return [main, head].includes(commit) ? { held: true } : { held: false, why: `fatal: git upload-pack: not our ref ${commit}` };
+    },
+    makeDetached: async (path, commit) => {
+      await git.prune(); // As L0 does before each add.
+      const args = ['worktree', 'add', '--quiet', '--detach', path, commit];
+      if (![main, head].includes(commit)) throw refused(args, `fatal: invalid reference: ${commit}`);
+      const there = disk.lstatSync(path, { throwIfNoEntry: false });
+      const empty = disk.existsSync(path) && disk.statSync(path).isDirectory() && disk.readdirSync(path).length === 0;
+      if (there !== undefined && !empty) throw refused(args, `fatal: '${path}' already exists`);
       mkdirSync(path, { recursive: true });
-      writeFileSync(join(path, '.git'), `gitdir: ${join(repository, '.git', 'worktrees', basename(path))}\n`);
-      linked.add(realpathSync.native(path));
+      const name = admin(path);
+      writeFileSync(join(path, '.git'), `gitdir: ${name}\n`);
+      linked.set(name, disk.realpathSync.native(path));
+    },
+    // Git forgets each registration whose directory is gone.
+    prune: async () => {
+      for (const [name, at] of linked) if (!disk.existsSync(join(at, '.git'))) linked.delete(name);
     },
     remove: async (path) => {
-      rmSync(path, { recursive: true });
-      linked.delete(path);
+      const args = ['worktree', 'remove', '--force', path];
+      const real = disk.existsSync(path) ? disk.realpathSync.native(path) : path;
+      if (real === top) throw refused(args, `fatal: '${path}' is a main working tree`);
+      const [name] = [...linked].find(([, at]) => at === real) ?? [];
+      if (name === undefined) throw refused(args, `fatal: '${path}' is not a working tree`);
+      if (!disk.existsSync(real)) { linked.delete(name); return; } // Git forgets one whose directory is gone.
+      assert.equal(gitfile(real), name, `${path} is no longer the worktree git registered there, which this model does not answer for`);
+      rmSync(real, { recursive: true });
+      linked.delete(name);
     },
-  });
+  };
+  const worktrees = ({ repository: asked, rejectFailedChecks = false }) => {
+    assert.equal(disk.realpathSync.native(asked), top, 'this models one repository');
+    assert.equal(rejectFailedChecks, false, 'this models the make of a judge\'s directory, which hands L0 no rejectFailedChecks');
+    return git;
+  };
+  return { git, worktrees };
 }
 
 /**
  * L1's own make of card 42's judge's directory for `role` under the worktree root `root`, through
- * `inProcessWorktrees`: its `path`, `make`, which may be called again and hands the root to L1 as
- * `through` spells it, `events`, what L1 recorded, `made`, the latest `workspace.made` among them, and
- * `listed`, what the stand-in lists. The repository and the record lie outside `root`, in a temporary
+ * `inProcessGit`: its `path`, `make`, which may be called again and hands the root to L1 as `through`
+ * spells it, `sink` and `events`, what L1 recorded, `made`, the latest `workspace.made` among them,
+ * `repository`, and `git`, through which a test plays the judge. The repository and the record lie outside `root`, in a temporary
  * directory removed when `t` ends.
  */
 export function judgeMaker(t, root, role = 'reviewer') {
   const beside = temporaryDirectory('rigger-judge-record-', { context: t });
-  const [repository, state] = [join(realpathSync.native(beside), 'repository'), join(beside, '.rigger')];
+  const [repository, state] = [join(beside, 'repository'), join(beside, '.rigger')];
   mkdirSync(repository);
-  const worktrees = inProcessWorktrees(repository);
+  const { git, worktrees } = inProcessGit(repository);
   const sink = openSink({ directory: state, run: 'r-made', now: () => 0 });
   const events = () => readEvents(state);
   return {
     path: join(root, 'judges', 'rigger-42', role),
-    make: (through = root) => makeJudgeDirectory({ root: through, topic: 'rigger-{number}', card: 42, role, head: '2'.repeat(40), repository, sink, record: events, worktrees }),
+    make: (through = root) => makeJudgeDirectory({ root: through, topic: 'rigger-{number}', card: 42, role, head: COMMITS.head, repository, sink, record: events, worktrees }),
+    sink,
     events,
     made: () => events().findLast(({ layer, event }) => layer === 'L1' && event === 'workspace.made'),
-    listed: worktrees().listing,
+    repository,
+    git,
   };
 }
 
-/** A judge's directory L1 made, at `path` under a temporary worktree root `root`, and `made`, the `workspace.made` L1 recorded for it. */
+/** A judge puts a detached worktree of its own at `at`, having moved what was there, if anything, to `aside`. */
+export async function replacedWorktree(git, at, aside) {
+  if (aside !== undefined) renameSync(at, aside);
+  await git.makeDetached(at, COMMITS.head);
+}
+
+/** A judge's directory L1 made, at `path` under a temporary worktree root `root`, `made`, the `workspace.made` L1 recorded for it, and its `maker`. */
 export async function madeByL1(t, role) {
   const root = temporaryDirectory('rigger-leftovers-', { context: t });
   const maker = judgeMaker(t, root, role);
@@ -89,11 +154,15 @@ export async function madeByL1(t, role) {
   return { root, path: maker.path, made: maker.made(), maker };
 }
 
-/** The `workspace.making` L1 records for the judge's directory `path` before it adds `main`. */
-export const makingNow = (path) => ({ layer: 'L1', event: 'workspace.making', card: 42, role: 'reviewer', path: realOf(path) });
-
 /** Records the start a make of the judge's directory `path` leaves through `sink`, as L1 does. */
 export const startRecorded = (sink, path, card = 42) => sink.emitter({ layer: 'L1', card }).emit('workspace.making', { role: basename(path), path: realOf(path) });
+
+/** The reader of an event record of its own under `directory`, which `write` wrote through the sink it is handed. */
+export function recordOf(directory, write) {
+  const state = join(directory, 'handed');
+  write(openSink({ directory: state, run: 'r-handed', now: () => 0 }));
+  return () => readEvents(state);
+}
 
 /** `events()`'s events, each `workspace.made` holding no digest for any of `trees`, as where L1 could not read one. */
 export const withoutDigests = (events, trees) => () => events().map((event) => (event.identities === undefined ? event
@@ -120,25 +189,36 @@ export function secondEngineRecord(directory) {
   return () => readEvents(state);
 }
 
+/** The absolute path `at` names, where `at` is a path in any form a `node:fs` call takes: a string, a `Buffer` or a file URL. */
+export const pathOf = (at) => resolve(at instanceof URL ? fileURLToPath(at) : String(at));
+
 /**
- * Answers what `act` does while L1's read of what identifies a tree, the one `lstatSync` of a path
- * ending in `ending` that asks for big integers, fails as the file system answers for a path it may
- * not read, having checked that it does fail and that one such read was made. L0's own look at the same path still succeeds, so it is
+ * What `lstat` answers for `path` where a directory above it may not be searched. Captured on
+ * 2026-12-16 with Node v26.13.0 on macOS 27.2, as a user other than root, by `lstatSync(join(shut,
+ * '.git'), { bigint: true })` with `shut` a directory of mode 000: this message, `errno`, `code`,
+ * `syscall` and `path`.
+ */
+const unsearchable = (path) => Object.assign(new Error(`EACCES: permission denied, lstat '${path}'`), { errno: -13, code: 'EACCES', syscall: 'lstat', path });
+
+/**
+ * Answers what `act` does while L1's read of what identifies a tree, the `lstatSync` of a path ending
+ * in `ending` that asks for big integers, fails as `unsearchable` records it, having checked that one
+ * such read was made. L0's own look at the same path, which asks for none, still succeeds, so it is
  * L1's rule on a tree it cannot identify that answers, not an earlier failed check. Where `read` is
- * false it does not ask that one did, for an answer L1 owes before it identifies any tree.
+ * false it does not ask that one was, for an answer L1 owes before it identifies any tree.
  */
 export async function whileUnreadable(t, ending, act, { read = true } = {}) {
   const lstat = fs.lstatSync;
   let refused = 0;
   const mocked = t.mock.method(fs, 'lstatSync', (at, ...rest) => {
-    if (!String(at).endsWith(ending) || rest[0]?.bigint !== true) return lstat(at, ...rest);
+    if (!pathOf(at).endsWith(ending) || rest[0]?.bigint !== true) return lstat(at, ...rest);
     refused += 1;
-    throw Object.assign(new Error(`EACCES: permission denied, lstat '${at}'`), { code: 'EACCES' });
+    throw unsearchable(pathOf(at));
   });
   syncBuiltinESMExports();
   let answer;
   try {
-    assert.throws(() => lstatSync(ending, { bigint: true }), { code: 'EACCES' });
+    assert.throws(() => lstatSync(ending, { bigint: true }), { code: 'EACCES' }, 'the read was not made to fail');
     refused = 0;
     answer = await act();
   } finally {
