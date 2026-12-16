@@ -26,6 +26,9 @@ const { 60_000: SETTLES_WITHIN } = BOUNDS;
 /** The start-to-close timeout a test sets where it waits for the Service to end an activity, in milliseconds. */
 const SHORT = 4_000;
 
+/** A start-to-close timeout that leaves an activity time to write in, so that only its passing stops the write. */
+const WRITABLE = 20_000;
+
 /**
  * How long an activity has run when its worker is killed, in milliseconds. Its limit counts from
  * its start, so the Service has this long to record the timer that is due and still be within the
@@ -154,9 +157,9 @@ test('a run cancelled while its column change holds a forge write closes only on
 // Ordinary decision counterpart: test/activities.test.mjs :: no forge write starts once the Service no longer awaits the activity or its time is up, and one that starts is bounded by that time.
 test('a column change held at a read makes no forge write once its run has closed, whether the Service timed it out or a person terminated the run', SETTLES_WITHIN, async () => {
   for (const [ending, set, closed] of [
-    ['timed-out', { startToCloseTimeout: SHORT }, async (handle, event) => {
+    ['timed-out', { startToCloseTimeout: WRITABLE }, async (handle, event) => {
       const { limit } = await timedOut(event, 'changeColumn');
-      assert.equal(limit, SHORT);
+      assert.equal(limit, WRITABLE);
       const { failure } = await event('workflowExecutionFailedEventAttributes');
       assert.equal(failure.activityFailureInfo.activityType.name, 'changeColumn');
       assert.equal(failure.cause.timeoutFailureInfo.timeoutType, START_TO_CLOSE, 'that timeout closed the run');

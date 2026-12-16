@@ -15,6 +15,7 @@ import { defaultFailureConverter, defaultPayloadConverter } from '@temporalio/co
 import { MockActivityEnvironment } from '@temporalio/testing';
 
 import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
+import { runCommand } from '../src/substrate/process.mjs';
 import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
 import { judgeAnswer } from '../src/workflow/judges.mjs';
 import { acceptanceDigest } from '../src/workflow/marker.mjs';
@@ -22,6 +23,8 @@ import { CODES, coded, nextAction } from '../src/workflow/next-action.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
+import { manualClock } from './clock-report-world.mjs';
+import { trackerWorld, turn } from './process-fixtures.mjs';
 import { readFileSync } from 'node:fs';
 
 const MARKER = 'planted-marker-secret';
@@ -279,7 +282,7 @@ test('an activity fails where its result carries no code, no reason, or a value 
   }
   const others = (value) => [[value], { toString: () => String(value) }, Object(value), typeof value === 'number' ? String(value) : MARKER];
   for (const [name, world] of [
-    decided({ action: 'refuse', card: CARD, reason: MARKER }),
+    decided({ action: 'refuse', card: CARD, reason: MARKER, why: MARKER }),
     decided(coded('work-owed', { action: 'dispatch' })),
     ...others('critical').map((code) => decided(coded(code, escalation))),
     ...others('escalate').map((action) => decided(coded('critical', { ...escalation, action }))),
@@ -317,7 +320,8 @@ test('a column change claims the card its run\'s `decide` answered, and fails wh
 });
 
 test('a merge\'s settle leaves a card already in Done, and one whose merge was refused with its mergeability unknown, where it is', async () => {
-  const here = activitiesWorld({ stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD }], branches: ['rigger-12'] } });
+  // The forge reads it as conflicting, so a settle that asked would move the card.
+  const here = activitiesWorld({ stage: 'review', repository: pushed(HEAD, {}, 'CONFLICTING') });
   const { env } = context();
   assert.deepEqual(await env.run(here.acts.settleMerge, { card: CARD, pull: 21, outcome: 'refused', unknown: true }), { outcome: 'kept' });
   assert.deepEqual(await env.run(here.acts.settleMerge, { card: CARD, pull: 21, outcome: 'merged' }), { outcome: 'moved', to: 'done' });
@@ -417,25 +421,51 @@ test('the hold L2 answers for two attempts that failed the same way leaves `deci
   assert.deepEqual(body.split('\n').filter((line) => /^- (Card|Attempt)/.test(line)), ['- Card: #12', '- Attempt 1: environment, step `install`', '- Attempt 2: environment, step `install`']);
 });
 
-test('no forge write runs to the Service\'s deadline where the Service started the attempt before the activity\'s code ran, whether or not the Service answers the check before the write', async () => {
-  const LIMIT = 30_000;
-  // The Service scheduled the attempt, started it half a second on, and the code ran later again.
-  for (const late of [3_000, 20_000, 40_000]) for (const standing of [true, undefined]) for (const name of ['changeColumn', 'escalate']) {
-    let clock = NOW;
+/** The longest L0 takes to kill a command's group once the command's timeout passes: three reads of 5 seconds each and a pause of 50 ms, from the deadlines in `contain`. */
+const OVERRUN = 15_050;
+
+test('no forge write runs to the Service\'s deadline where the Service started the attempt before the activity\'s code ran, or this host\'s clock is behind, whether or not the Service answers the check before the write', async () => {
+  const LIMIT = 60_000;
+  // `late` is how long the code ran after the Service started the attempt, which it scheduled half
+  // a second earlier, and `behind` how far this host's clock is behind the Service's. One is 0.
+  for (const [late, behind] of [[3_000, 0], [20_000, 0], [43_500, 0], [70_000, 0], [0, 10_000]]) for (const standing of [true, undefined]) for (const name of ['changeColumn', 'escalate']) {
+    let service = NOW;
     const here = activitiesWorld({
-      repository: { branches: ['rigger-12'] }, now: () => clock, awaited: async () => standing,
-      before: async ({ side, timeout }) => { if (side !== 'read') clock += timeout; },
+      repository: { branches: ['rigger-12'] }, now: () => service - behind, awaited: async () => standing,
+      // A write takes all the time it is given, and then the longest L0 can take to end it.
+      before: async (call) => { if (call.side !== 'read') { call.from = service; service += call.timeout + OVERRUN; call.until = service; } },
     });
     await context().env.run(here.acts.decide, { card: CARD });
     const deadline = NOW - late + LIMIT;
     const { env } = context({ startToCloseTimeoutMs: LIMIT, currentAttemptScheduledTimestampMs: NOW - late - 500 });
     const type = await env.run(here.acts[name], { card: CARD }).then(() => undefined, (failure) => failure.type);
-    const what = `${name}, started ${late} ms before its code ran, the check answering ${standing}`;
-    assert.equal(here.writes().length, late < LIMIT ? 1 : 0, `${what}: a write is made while the attempt has time`);
-    for (const { started, ended } of here.writes()) assert.ok(started < deadline && ended < deadline, `${what}: a write ran from ${started - deadline} to ${ended - deadline} ms after the deadline`);
+    const what = `${name}, its code ${late} ms late and its clock ${behind} ms behind, the check answering ${standing}`;
+    const timely = late < 43_000;
+    assert.equal(here.writes().length, timely ? 1 : 0, `${what}: a write is made while L0 could still end it in time`);
+    for (const { from, until } of here.writes()) assert.ok(from < deadline && until < deadline, `${what}: a write ran from ${from - deadline} to ${until - deadline} ms after the deadline`);
     // A card's one move is whole; an escalation's next write is due when its time is up.
-    assert.equal(type, late < LIMIT && name === 'changeColumn' ? undefined : FAILURE_TYPES.ended, what);
+    assert.equal(type, timely && name === 'changeColumn' ? undefined : FAILURE_TYPES.ended, what);
   }
+});
+
+test('L0 kills a command within the time an activity keeps for it, however late the reads before the kill answer', { timeout: 60_000 }, async (t) => {
+  const clock = manualClock(0);
+  const world = trackerWorld(clock);
+  // The census's six reads, of two processes, together take just under its 5 seconds, and the read before the kill never does.
+  world.inject((tool, args) => (args.includes('pid=,stat=') && args.includes('-g') && world.reads.length > 6 ? { hold: () => {} } : undefined));
+  const plain = world.host.execFile;
+  const execFile = (tool, args, options, done) => plain(tool, args, options, (...said) => clock.schedule(() => done(...said), 810));
+  const TIMEOUT = 1_000;
+  let killed;
+  const signal = (target, name) => { if (name === 'SIGKILL') killed ??= clock.now(); return world.host.signal(target, name); };
+  const ran = runCommand({ command: '/controlled/gh', args: [], cwd: process.cwd(), env: {}, timeout: TIMEOUT, emitter: world.emitter, host: { ...world.host, execFile, signal } });
+  while (killed === undefined) { await clock.advance(clock.now() + 10); await turn(t); }
+  let settled = false;
+  ran.finally(() => { settled = true; });
+  while (!settled) { await clock.advance(clock.now() + 10); await turn(t); }
+  assert.equal((await ran).timedOut, true);
+  const took = killed - TIMEOUT;
+  assert.ok(took > 14_800 && took <= OVERRUN, `L0 killed the command ${took} ms after its timeout`);
 });
 
 test('no forge write starts once the Service no longer awaits the activity or its time is up, and one that starts is bounded by that time', async () => {
@@ -443,22 +473,24 @@ test('no forge write starts once the Service no longer awaits the activity or it
     let clock = NOW;
     const here = activitiesWorld({ now: () => clock, before: async () => { clock += elapsed; }, ...given });
     await context().env.run(here.acts.decide, { card: CARD });
-    const { env } = context({ startToCloseTimeoutMs: 30_000, currentAttemptScheduledTimestampMs: clock });
-    return { here, act: () => env.run(here.acts.changeColumn, { card: CARD }) };
+    const { env, logged } = context({ startToCloseTimeoutMs: 60_000, currentAttemptScheduledTimestampMs: clock });
+    return { here, why: () => logged.find(({ level }) => level === 'ERROR').meta.original, act: () => env.run(here.acts.changeColumn, { card: CARD }) };
   };
   const asked = [];
   const ended = await answered({ awaited: async (activity) => { asked.push(activity); return false; } });
   await assert.rejects(ended.act(), { type: FAILURE_TYPES.ended });
   assert.deepEqual(ended.here.writes(), [], 'the Service ended it');
+  assert.match(ended.why(), /the Temporal Service no longer awaits this activity, so its write was not made/);
   assert.deepEqual(asked, [{ workflowId: 'test', runId: '00000000-0000-0000-0000-000000000000', activityId: 'test' }], 'the Service is asked of this activity');
-  // Two reads come before the write, so at 15 seconds each its time is up as the write is due.
+  // Two reads come before the write, so at 22 seconds each its time is up as the write is due.
   for (const standing of [true, undefined]) {
-    const late = await answered({ awaited: async () => standing }, 15_000);
+    const late = await answered({ awaited: async () => standing }, 22_000);
     await assert.rejects(late.act(), { type: FAILURE_TYPES.ended });
     assert.deepEqual(late.here.writes(), [], 'its time is up');
+    assert.match(late.why(), /this activity has no time left for a write, so its write was not made/);
     const timely = await answered({ awaited: async () => standing }, 5_000);
     assert.deepEqual(await timely.act(), { outcome: 'moved', to: 'coding' });
-    assert.deepEqual(timely.here.writes().map(({ timeout }) => timeout), [19_000], 'the write may run for what is left of its time, less the margin');
+    assert.deepEqual(timely.here.writes().map(({ timeout }) => timeout), [34_000], 'the write may run for what is left of its time, less the margin');
   }
 });
 

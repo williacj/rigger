@@ -8,7 +8,7 @@ import { inspect } from 'node:util';
 import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, log } from '@temporalio/activity';
 
 import { CATEGORIES } from '../config/validate.mjs';
-import { EVENT_REFUSED, whenElapsed } from '../substrate/process.mjs';
+import { EVENT_REFUSED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { CODES } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD } from '../workflow/transitions.mjs';
 
@@ -35,10 +35,10 @@ export const LIMITS = Object.freeze({
   decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES,
 });
 
-/** The closed set of types a failure leaves an activity with: the sink refused an event, the Service no longer awaited the activity, or anything else. */
+/** The closed set of types a failure leaves an activity with: the sink refused an event, the Service no longer awaited the activity or its time was up, or anything else. */
 export const FAILURE_TYPES = Object.freeze({ unrecorded: 'event-refused', ended: 'activity-ended', failed: 'activity-failed' });
 
-/** The code of a write refused because the Service no longer awaits its activity. */
+/** The code of a write refused because the Service no longer awaits its activity, or its time is up. */
 const ENDED = 'ACTIVITY_ENDED';
 
 /**
@@ -48,8 +48,12 @@ const ENDED = 'ACTIVITY_ENDED';
 export const ACTIONS = Object.freeze(['dispatch', 'judge', 'continue', 'remove', 'move', 'return', 'merge', 'escalate', 'refuse', 'ignore', 'again', 'hold', 'stop', 'settled']);
 const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left'];
 
-/** How long before its start-to-close timeout an activity's last write must end, room for ending it and for the host's clock and the Service's to differ. */
-const MARGIN = 1_000;
+/**
+ * How long before its start-to-close timeout an activity's last write reaches its own timeout. From
+ * there L0 can take one `READ_TIMEOUT` for its census and two for the read before its kill. The
+ * second is for L0's pauses, timers that run late and clocks that differ.
+ */
+const MARGIN = 3 * READ_TIMEOUT + 1_000;
 
 /** The type `original` leaves its activity with, from it or any cause of it, however its thrower made it. */
 function typeOf(original) {
@@ -160,15 +164,17 @@ export function activities({ board, columns, facts, changes, send, awaited, make
    * The Service counts that time from when it started the attempt, which this code may run long
    * after. It scheduled the attempt no later than that, so the time counted from there is never up
    * after the Service's, whether or not the Service answers; what the attempt waited comes off it.
+   * Where this host's clock is behind the Service's, the time counted from its own first read is the
+   * earlier of the two, and that one stands.
    */
   const guarded = () => {
     const { workflowExecution, activityId, startToCloseTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
-    const last = currentAttemptScheduledTimestampMs + startToCloseTimeoutMs - MARGIN;
+    const last = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
     return changes(async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
       const standing = await awaited({ ...workflowExecution, activityId });
       const left = last - now();
-      if (standing === false || left <= 0) throw Object.assign(new Error('the Temporal Service no longer awaits this activity, so its write was not made'), { code: ENDED });
+      if (standing === false || left <= 0) throw Object.assign(new Error(`${standing === false ? 'the Temporal Service no longer awaits this activity' : 'this activity has no time left for a write'}, so its write was not made`), { code: ENDED });
       return send(command, args, { ...via, timeout: Math.min(via.timeout, left) });
     });
   };
