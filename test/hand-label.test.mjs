@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import rigger from '../rigger.config.mjs';
 import { validate } from '../src/config/validate.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
+import { Session } from 'node:inspector/promises';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { realHost } from '../src/substrate/host.mjs';
@@ -61,18 +62,74 @@ test('a config in which a clock trigger\'s card template carries a hand label, i
 });
 
 // proves R-SCHED-44
-test('L2 refuses a Ready card carrying a hand label before it settles a kind, the acceptance form or a role', () => {
-  const config = minimalConfig();
-  const reads = [];
-  const watched = (name, value) => new Proxy(value, { get: (target, key) => { reads.push(`${name}.${String(key)}`); return target[key]; } });
-  // A card the one kind selects, whose acceptance passes, so only the hand label stands between it and its maker.
-  const handed = { ...card(10, 'Ready', { labels: ['type:change', HAND] }), hand: [HAND], forge: { stage: 'ready', line: 'rigger-10', branch: false, open: [], merged: [], closed: [] } };
-
-  const answer = nextAction(handed, config.kinds, undefined, { roles: watched('roles', config.roles), provisioning: watched('provisioning', {}) });
-
-  assert.deepEqual(answer, { action: 'refuse', card: 10, reason: `it carries the hand label \`${HAND}\`, which marks work a person does` });
-  assert.deepEqual(reads, [], 'no role or provisioning step was read to answer it');
+test('L2 refuses a Ready card carrying a hand label before it settles a kind, the acceptance form or a role', async (t) => {
+  // A matrix: each in-scope Ready row of `R-SCHED-44`'s table, by each verb's facts call and
+  // decision, by each of the card's selection steps. V8 counts every call of each step's function,
+  // whatever it reads or does with its result, so a cell holds the steps that ran at all.
+  const calls = await callCounts(t);
+  const matrix = {};
+  const expected = {};
+  for (const { row, labels, body, settings, arrange, line } of [ONE_HAND_LABEL, ...READY_ROWS.filter(({ row }) => !GOVERNED_ELSEWHERE.has(row))]) {
+    const world = handWorld(t, { labels, body, settings: { ...(settings ?? handConfig()), clock: QUIET_CLOCK } });
+    // The set-aside row's run pulls again once the card carries its labels: count from there.
+    world.onHandLabelled = calls;
+    await arrange?.(world);
+    const setAside = world.handLabelled === undefined ? undefined : cell(await calls());
+    await calls();
+    await world.start(plan);
+    const planned = cell(await calls());
+    await world.start();
+    const claimed = cell(await calls());
+    if (setAside === undefined) await onePull(world, line);
+    const ran = setAside ?? cell(await calls());
+    matrix[row] = { plan: planned, once: claimed, run: ran };
+    // Each verb's facts call read the card and L2 refused it, but for the set-aside row's run, which never offers the card.
+    const decided = { facts: true, steps: [], refused: true };
+    expected[row] = { plan: decided, once: decided, run: setAside === undefined ? decided : { facts: false, steps: [], refused: false } };
+  }
+  assert.deepEqual(matrix, expected, 'no selection step ran for a hand-labelled Ready card, in any row, on any verb\'s path');
 });
+
+/** Each selection step of the card's "Selection steps", by the file defining it, beside the hand refusal itself, `handRefused`. */
+const STEPS = {
+  'src/workflow/next-action.mjs': ['kindOf', 'fromTheForge', 'tierOf', 'providerOf'],
+  'src/workflow/form-check.mjs': ['checkAcceptanceForm'],
+  'src/workflow/facts.mjs': ['answerReading', 'answerOf'],
+};
+
+/**
+ * A matrix cell from `counts`, a call count by function name: whether L2's facts call read the
+ * card's line of work, the selection steps called, and whether the hand refusal was.
+ */
+const cell = (counts) => ({ facts: counts.pullRequestsFrom > 0, steps: Object.values(STEPS).flat().filter((name) => counts[name] > 0), refused: counts.handRefused > 0 });
+
+/**
+ * Starts V8's precise coverage through an inspector session on this thread, ended after `t`, and
+ * answers a function answering the calls of each step's function, of `handRefused` and of
+ * `pullRequestsFrom`, which the facts call reads a card's line of work through, since it was last
+ * called, by name. Taking precise coverage resets its counts.
+ */
+async function callCounts(t) {
+  const session = new Session();
+  session.connect();
+  await session.post('Profiler.enable');
+  await session.post('Profiler.startPreciseCoverage', { callCount: true, detailed: false });
+  t.after(async () => {
+    await session.post('Profiler.stopPreciseCoverage');
+    session.disconnect();
+  });
+  const watched = { ...STEPS, 'src/workflow/next-action.mjs': [...STEPS['src/workflow/next-action.mjs'], 'handRefused'], 'src/workflow/facts.mjs': [...STEPS['src/workflow/facts.mjs'], 'pullRequestsFrom'] };
+  return async () => {
+    const counts = {};
+    for (const script of (await session.post('Profiler.takePreciseCoverage')).result) {
+      const file = Object.keys(watched).find((each) => script.url.endsWith(`/${each}`));
+      for (const { functionName, ranges } of file === undefined ? [] : script.functions) {
+        if (watched[file].includes(functionName)) counts[functionName] = (counts[functionName] ?? 0) + ranges[0].count;
+      }
+    }
+    return counts;
+  };
+}
 
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -200,7 +257,12 @@ async function setAsideThenLabelled(world) {
   await nextPull(world, reads, () => claims() > 1);
   assert.equal(claims(), 1, 'a later pull skipped the card, which carries no hand label: the run set it aside');
   labelled(world, withHand('type:change'));
+  // From here the card is a hand-labelled Ready card, so the table test reads the records from here.
+  world.handLabelled = recordsOf(world);
+  await world.onHandLabelled?.();
+  const labelledReads = reads.count();
   await nextPull(world, reads, () => claims() > 1);
+  assert.ok(reads.count() > labelledReads && world.clock.pending() > 0, `the same run completed a pull once the card carried its hand labels: ${reads.count() - labelledReads} board reads`);
   // The run reports the escalation write the forge refused, which set the card aside.
   await world.stop();
   assert.equal(claims(), 1, 'and never claimed it once it carried a hand label');
@@ -241,21 +303,94 @@ function merged(world) {
 }
 
 // proves R-SCHED-44, R-SCHED-45, R-SCHED-46, R-SCHED-63, R-ESCALATE-10
-test('every in-scope row of a card in Ready carrying a hand label holds through plan and once', async (t) => {
+test('every in-scope row of a card in Ready carrying a hand label holds through plan, once and run', async (t) => {
   for (const { row, labels, body, settings, arrange, planned } of READY_ROWS) {
     await t.test(row, async (t) => {
-      const world = handWorld(t, { labels, body, settings });
+      // A clock keeps `rigger run` up after `plan` and `once` have answered the same card.
+      const world = handWorld(t, { labels, body, settings: { ...(settings ?? handConfig()), clock: QUIET_CLOCK } });
       await arrange?.(world);
       const before = await snapshotOf(world);
+      const from = world.handLabelled ?? recordsOf(world);
+      if (world.handLabelled !== undefined) unworked(world, from, `${row}: the clock-held run's pulls once the card carried its hand labels`);
 
       const reported = await world.start(plan);
       planned(reported.text, `${row}: plan`);
+      if (!GOVERNED_ELSEWHERE.has(row)) assert.deepEqual(reported.text.split('\n').filter((line) => /#10\b/.test(line)), [HAND_REFUSAL], `${row}: plan reports the card as refused for its hand labels and nothing else`);
+      if (GOVERNED_ELSEWHERE.has(row)) {
+        await world.start();
+        await untouched(world, 'Ready', `${row}: once`, before);
+        return;
+      }
+      unworked(world, from, `${row}: plan`);
       await world.start();
-
       await untouched(world, 'Ready', `${row}: once`, before);
+      unworked(world, from, `${row}: once`);
+      // The set-aside row's run is the clock-held run its arrangement drove past the labelling.
+      if (world.handLabelled !== undefined) return;
+      const pulled = await onePull(world);
+      await untouched(world, 'Ready', `${row}: run`, before);
+      unworked(world, pulled, `${row}: run`);
     });
   }
 });
+
+/** The rows of `READY_ROWS` another row of `R-SCHED-44`'s table governs, which only `plan` and `once` answer here. */
+const GOVERNED_ELSEWHERE = new Set(['carries the status label', 'carries the escalation label', 'carries the escalation label, with a merged pull request from its line of work', 'carries the epic label', 'is selected by no kind']);
+
+/** Where `world`'s records stand: how many `gh` requests its fake forge has received, and how many events its runs have recorded. */
+const recordsOf = (world) => ({ sent: world.state().sent.length, events: world.events().length });
+
+/** `arg`, one argument of a `gh` request, with no whitespace, so a request is recognised however its query is laid out. */
+const unspaced = (arg) => String(arg).replace(/\s+/g, '');
+
+/** Whether `args`, a `gh` request, reads card 10's issue timeline. */
+const readsTimeline = (args) => args.some((arg) => unspaced(arg).includes('issue(number:10){timelineItems('));
+
+/**
+ * Asserts that since `from`, as `recordsOf` answered it, `world`'s fake forge received no read of
+ * card 10's issue timeline and no write at all, so nothing moved, labelled or commented on the
+ * card, and that its event record holds no step or role dispatched, and no escalation, for card 10.
+ */
+function unworked(world, from, what) {
+  const sent = world.state().sent.slice(from.sent);
+  assert.deepEqual(sent.filter(readsTimeline), [], `${what}: no read of the card's issue timeline`);
+  assert.deepEqual(sent.filter(writing), [], `${what}: the forge received no request that moves, labels or comments on anything`);
+  const events = world.events().slice(from.events).filter((event) => event.card === 10);
+  assert.deepEqual(events.filter((event) => ['dispatch', 'dispatch.start'].includes(event.event)), [], `${what}: the event record shows no step or role started for the card`);
+  assert.deepEqual(events.filter((event) => /escalat/.test(event.event)), [], `${what}: the event record holds no escalation of the card`);
+}
+
+/** Whether `args`, a `gh` request, reads the pull requests from card 10's line of work, as L2's facts call does. */
+const readsLine = (args) => args.some((arg) => unspaced(arg).includes('pullRequests(headRefName:"rigger-10"'));
+
+/** `rigger plan`'s whole line for card 10 carrying both hand labels, as `R-SCHED-46` words it: the card, each hand label, and why. */
+const HAND_REFUSAL = `  refuse  #10  it carries the hand labels \`${HAND}\`, \`${NEEDS}\`, which mark work a person does`;
+
+/** The order matrix's ordinary card carrying one hand label, beside the rows of `READY_ROWS`, whose cards carry both, and `rigger plan`'s whole line for it. */
+const ONE_HAND_LABEL = { row: 'is reached by no other row, and carries one hand label', labels: ['type:change', HAND], line: `  refuse  #10  it carries the hand label \`${HAND}\`, which marks work a person does` };
+
+/**
+ * Runs `rigger run` over `world` until its first pull has read the board and the run waits on its
+ * clock again, then stops it, and answers where `world`'s records stood when it started. It asserts
+ * that this run, and not an earlier verb, completed that pull, reached L2's facts call for card 10
+ * and reported it refused as `line` says.
+ */
+async function onePull(world, line = HAND_REFUSAL) {
+  const from = recordsOf(world);
+  const wrote = world.written.length;
+  const reads = completedReads(world);
+  let ended = false;
+  world.start(optionalRun).finally(() => { ended = true; });
+  await optionalUntil(() => ended || (reads.count() >= 1 && world.clock.pending() > 0));
+  assert.equal(ended, false, 'the run was still up after its first pull');
+  await world.stop();
+  assert.equal(world.failure(), undefined, 'the run failed nothing');
+  const said = world.written.slice(wrote).join('\n').split('\n');
+  assert.ok(said.includes(line), `this run decided the card, and reported it refused for its hand labels: ${said.join(' | ')}`);
+  assert.ok(reads.count() >= 1, `this run completed a board read before it stopped: ${reads.count()}`);
+  assert.ok(world.state().sent.slice(from.sent).some(readsLine), 'and its pull read the forge facts of the card\'s line of work');
+  return from;
+}
 
 // proves R-SCHED-50
 test('a card carrying `Hand-Work` under a declared `hand-work` carries a hand label', async (t) => {
@@ -304,7 +439,9 @@ test('under a config declaring no hand label, four cards carrying `hand-work`, o
       assert.deepEqual(world.agent.runs().map(({ role }) => role), ['reviewer'], 'once dispatches its judges');
     }],
     ['Owner', (world) => ownerSound(world), (world, reported) => {
-      assert.match(reported, /^ {2}pull {4}#10 {2}.*merge/m, `plan prints the card's merge: ${reported}`);
+      // The line the merge base prints for this card, its head hash the fixture's own.
+      const { sha } = world.state().repository.pullRequests.find(({ number }) => number === 101);
+      assert.deepEqual(reported.split('\n').filter((line) => /#10\b/.test(line)), [`  pull    #10  merge pull request #101 at ${sha}  (redo)`], `plan prints the card's merge of #101 alone: ${reported}`);
       assert.equal(world.state().repository.pullRequests.find(({ number }) => number === 101).merged, true, 'once merges its pull request');
     }],
   ]) {

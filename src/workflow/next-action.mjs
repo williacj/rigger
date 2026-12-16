@@ -135,8 +135,7 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
   // In Ready, a hand label refuses the card once Rigger's fixed labels and the kinds' selection
   // leave it, before L2 settles which one kind selects it (`R-SCHED-44`; `ARCHITECTURE.md`, "Kinds of work").
   if (given.hand?.length > 0 && escalation === undefined && forge === undefined && (card.forge?.stage ?? 'ready') === 'ready') {
-    const { answer } = kindOf(card, kinds, epicLabel);
-    return answer?.code === 'no-kind' ? answer : handRefused(given);
+    return carries(card, epicLabel) || selecting(card, kinds).length === 0 ? unselected(card, epicLabel) : handRefused(given);
   }
   // Elsewhere, and for an escalated card, it refuses what L2 would answer but for it, as `handRefusal` says.
   if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
@@ -209,6 +208,9 @@ function handRefused(card) {
   return coded('hand-label', { action: 'refuse', card: card.number, reason: card.hand.length === 1 ? `it carries the hand label ${names}, which marks work a person does` : `it carries the hand labels ${names}, which mark work a person does` });
 }
 
+/** L2's answer for `card`, which no kind selects. */
+const unselected = (card, epicLabel) => coded('no-kind', { action: 'ignore' }, carries(card, epicLabel) ? 'the card is an epic' : 'no kind selects the card');
+
 /**
  * The kind that selects `card` under `kinds` and `epicLabel`, as `{ kind }`, its name, or as
  * `{ answer }`, what L2 answers for a card no kind selects or more than one does, as `nextAction`
@@ -216,7 +218,7 @@ function handRefused(card) {
  */
 export function kindOf(card, kinds, epicLabel) {
   const names = carries(card, epicLabel) ? [] : selecting(card, kinds);
-  if (names.length === 0) return { answer: coded('no-kind', { action: 'ignore' }, carries(card, epicLabel) ? 'the card is an epic' : 'no kind selects the card') };
+  if (names.length === 0) return { answer: unselected(card, epicLabel) };
   if (names.length > 1) return { answer: coded('several-kinds', { action: 'refuse', card: card.number, reason: `selected by more than one kind: ${names.join(', ')}` }) };
   return { kind: names[0] };
 }
@@ -248,8 +250,7 @@ function fromTheForge(card) {
   if (card.answered?.binds && merged.length === 0 && open.length !== 1) {
     return open.length === 0 ? undefined : refuse('several-pull-requests', `the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
   }
-  if (merged.length > 0 && ['review', 'owner'].includes(stage)) return coded('line-merged', { action: 'move', to: 'done' }, MERGED);
-  if (merged.length > 0) return refuse('line-merged', MERGED);
+  if (merged.length > 0) return ['review', 'owner'].includes(stage) ? coded('line-merged', { action: 'move', to: 'done' }, MERGED) : refuse('line-merged', MERGED);
   if (['review', 'owner'].includes(stage) || (stage === 'coding' && open.length === 1)) {
     if (open.length === 1) return { action: 'judge' };
     if (open.length > 1) return refuse('several-pull-requests', `the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);

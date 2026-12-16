@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { installFakeGh } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { positive } from './loop-world.mjs';
-import { withFirstOnPath } from './process-fixtures.mjs';
+import { BACKSTOP, withFirstOnPath } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
@@ -40,6 +40,6 @@ export async function clockVerb(verb, clock) {
   });
   const agent = standInAgent({ 10: { engineer: { hold: true } } });
   const running = onClock(clock, () => withFirstOnPath(dirname(fake.gh), () => withFirstOnPath(agent.dir, () => verb({ target: consumer, clock }))));
-  await positive(() => agent.held(10));
+  await positive(() => agent.held(10), BACKSTOP);
   return { agent, consumer, running };
 }

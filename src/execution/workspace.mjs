@@ -503,14 +503,16 @@ function treeIdentities(path) {
  * in it at any depth, outside `main` and `head`, with its device and inode, each directory in it
  * that cannot be read, with why, what identifies `main` and `head` (`treeIdentities`), and the
  * directory's own real path, device and inode. Where the directory itself cannot be read, it
- * answers why, and no later removal runs there.
+ * answers why, and no later removal runs there. What identifies `main` and `head` is read first, and
+ * answered even then, so a tree the judge replaces is still named as kept (`changedTreesKept`).
  */
 export function listJudgeDirectory(path) {
+  const trees = treeIdentities(path);
   try {
     const unread = new Map();
-    return { path, root: folderIdentity(path), before: pathsInFolder(path, new Map(), '', JUDGE_TREES, unread), unread, trees: treeIdentities(path) };
+    return { path, root: folderIdentity(path), before: pathsInFolder(path, new Map(), '', JUDGE_TREES, unread), unread, trees };
   } catch (error) {
-    return { path, reason: `the judge's directory could not be listed before its command started, so L1 removes nothing there: ${error.message}` };
+    return { path, reason: `the judge's directory could not be listed before its command started, so L1 removes nothing there: ${error.message}`, trees };
   }
 }
 
@@ -566,6 +568,49 @@ function withinJudge(path, real, listed) {
 }
 
 /**
+ * `at`, in the judge's directory `path`, named as kept with `named`'s card and role and `reason`:
+ * `main` or `head` with its device and inode, and its real path as `real`, so the next make can tell
+ * it is the one kept whatever spelling of the root either make was handed, and after that spelling
+ * is gone. A tree whose real path cannot be read, such as a symbolic link to nothing, is named
+ * without one, and the next make resolves the path it was named at (`judgeChecked`).
+ */
+function keptIn(path, at, named, reason) {
+  const tree = JUDGE_TREES.includes(relative(path, at)) ? lstatOrAbsent(at, { bigint: true }) : undefined;
+  if (tree === undefined) return { path: at, ...named, reason };
+  const kept = { path: at, ...named, reason, identity: `${tree.dev}:${tree.ino}` };
+  try {
+    return { ...kept, real: realpathSync.native(at) };
+  } catch {
+    return kept;
+  }
+}
+
+/** Why L1 keeps `tree`, `main` or `head`, which the judge changed. */
+const treeChanged = (tree) => `${tree} was changed by the judge, so L1 keeps it as it is`;
+
+/**
+ * Each of `main` and `head` the judge changed since `listing`, its dispatch's listing, read them,
+ * named as kept with `named`'s card and role, as `keptIn` names it (`R-WORK-20`), for Rigger's exit
+ * and for a sweep that removes nothing. It reads only those two trees, never the rest of the
+ * directory, and asks no git, which the exit cannot wait on. The listing holds them even where it
+ * failed. A tree no longer there it does not name, since nothing is left to keep; one it cannot
+ * read now it names without its identity, since the next make refuses a tree it cannot read
+ * (`judgeChecked`).
+ */
+export function changedTreesKept(listing, named) {
+  if (listing?.trees === undefined) return [];
+  const trees = treeIdentities(listing.path);
+  return JUDGE_TREES.filter((tree) => trees[tree] !== listing.trees[tree]).flatMap((tree) => {
+    const at = join(listing.path, tree);
+    try {
+      return lstatOrAbsent(at) === undefined ? [] : [keptIn(listing.path, at, named, treeChanged(tree))];
+    } catch {
+      return [{ path: at, ...named, reason: treeChanged(tree) }];
+    }
+  });
+}
+
+/**
  * Removes a judge's leftovers from the directory `found` describes (`judgeLeftovers`), and answers
  * each path it leaves there, with `named`'s card and role and why (`R-WORK-67`). `kept.checkouts`
  * holds the git checkouts there L1 did not make, and `kept.doubts` each path L1 cannot show is no
@@ -585,11 +630,9 @@ function withinJudge(path, real, listed) {
  */
 export function sweepJudgeDirectory(found, named, { checkouts = new Set(), doubts = new Map(), answered, all } = {}) {
   const left = [];
-  /** Names `at` once, with why; `main` or `head` with its device and inode, so the next make can tell it is the one kept. */
+  /** Names `at` once, with why. */
   const keep = (at, reason) => {
-    if (left.some((each) => each.path === at)) return;
-    const tree = JUDGE_TREES.includes(relative(found.path, at)) ? lstatOrAbsent(at, { bigint: true }) : undefined;
-    left.push({ path: at, ...named, reason, ...(tree === undefined ? {} : { identity: `${tree.dev}:${tree.ino}` }) });
+    if (!left.some((each) => each.path === at)) left.push(keptIn(found.path, at, named, reason));
   };
   if (found.reason !== undefined) {
     keep(found.path, found.reason);
@@ -679,11 +722,13 @@ const NOT_A_REPOSITORY = 'fatal: not a git repository (or any of the parent dire
  */
 export async function judgeSwept(listing, named, repository, emitter, worktrees = workspaces) {
   const found = judgeLeftovers(listing);
-  if (found.reason !== undefined) return sweepJudgeDirectory(found, named);
+  // Where L1 removes nothing, it still names each of `main` and `head` the judge changed.
+  if (found.reason !== undefined) return [...sweepJudgeDirectory(found, named), ...changedTreesKept(listing, named)];
   const { path } = found;
-  const doubts = new Map(found.changedTrees.map((tree) => [join(path, tree), `${tree} was changed by the judge, so L1 keeps it as it is`]));
+  const doubts = new Map(found.changedTrees.map((tree) => [join(path, tree), treeChanged(tree)]));
   if (found.changedTrees.includes('main')) return sweepJudgeDirectory(found, named, { doubts, all: 'main was changed by the judge, and git is asked through it, so L1 keeps every leftover' });
-  const moved = [{ path, ...named, reason: 'the judge\'s directory changed while L1 asked git about its leftovers, so L1 removes nothing there and keeps it as it is' }];
+  // The directory as it is then, with each of `main` and `head` the judge changed.
+  const moved = () => [{ path, ...named, reason: 'the judge\'s directory changed while L1 asked git about its leftovers, so L1 removes nothing there and keeps it as it is' }, ...changedTreesKept(listing, named)];
   /** Whether the path at `relativePath`, `''` for the judge's directory, has the device and inode L1 listed, and the judge's directory too. */
   const unchanged = (relativePath = '') => {
     try {
@@ -698,14 +743,14 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
   };
   const changed = 'changed while L1 asked git about it, so L1 keeps it as it is';
   try {
-    if (!unchanged()) return moved;
+    if (!unchanged()) return moved();
     let registered;
     try {
       registered = await worktrees({ repository, emitter }).registered();
     } catch (error) {
       return sweepJudgeDirectory(found, named, { doubts, all: `git did not list the repository's worktrees, so L1 cannot tell which leftovers are checkouts and keeps every one: ${error.message}` });
     }
-    if (!unchanged()) return moved;
+    if (!unchanged()) return moved();
     const real = realpathSync.native(path);
     const checkouts = new Set();
     for (const listed of registered) {
@@ -742,7 +787,7 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
         else checkouts.add(inside);
       }
       if (shifted().includes(directory)) answered.delete(directory);
-      if (!unchanged()) return moved;
+      if (!unchanged()) return moved();
     }
     const unread = new Map();
     const now = pathsInFolder(path, new Map(), '', JUDGE_TREES, unread);
@@ -752,8 +797,8 @@ export async function judgeSwept(listing, named, repository, emitter, worktrees 
     }
     for (const [relativePath, why] of unread) if (!found.unread.has(relativePath)) doubts.set(join(path, relativePath), `could not be read once L1 had asked git, so L1 keeps it: ${why}`);
     const trees = treeIdentities(path);
-    for (const tree of JUDGE_TREES) if (trees[tree] !== listing.trees[tree]) doubts.set(join(path, tree), `${tree} was changed by the judge, so L1 keeps it as it is`);
-    if (!unchanged()) return moved;
+    for (const tree of JUDGE_TREES) if (trees[tree] !== listing.trees[tree]) doubts.set(join(path, tree), treeChanged(tree));
+    if (!unchanged()) return moved();
     return sweepJudgeDirectory(found, named, { checkouts, doubts, answered: (relativePath) => answered.has(holding(relativePath)) && unchanged(relativePath) });
   } catch (error) {
     return sweepJudgeDirectory(found, named, { doubts, all: `L1 could not sort the leftovers, so it keeps every one: ${error.message}` });
@@ -833,10 +878,22 @@ export async function judgeChecked({ adapter, path, repository, only, kept = [] 
     }
   }
   // A tree the judge's last dispatch replaced, which L1 kept and named, is still that one where
-  // its device and inode are the ones that end recorded (`R-WORK-67`).
+  // its device and inode are the ones that end recorded (`R-WORK-67`), and its real path, as that
+  // end recorded it, is this one's, whichever spelling of the root either make was handed. Where the
+  // end recorded none and the path it named is no longer there, as once the symbolic link that
+  // spelling went through is gone, or cannot be resolved, as for a symbolic link to itself, the
+  // matching device and inode alone keep it, since L1 cannot show it is another.
+  const here = (entry, name) => {
+    if (entry.real !== undefined) return entry.real === join(own, name);
+    try {
+      return lstatOrAbsent(entry.path) === undefined || real(entry.path) === join(own, name);
+    } catch {
+      return true;
+    }
+  };
   for (const name of names) {
     const held = lstatOrAbsent(join(path, name), { bigint: true });
-    const replaced = kept.find((entry) => entry.path === join(path, name) && entry.identity === `${held?.dev}:${held?.ino}`);
+    const replaced = kept.find((entry) => entry.identity === `${held?.dev}:${held?.ino}` && here(entry, name));
     if (replaced !== undefined) throw leaves(`holds ${join(path, name)}, which the judge's last dispatch replaced and L1 kept`);
   }
   const inside = (at) => {
