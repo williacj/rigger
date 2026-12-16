@@ -35,9 +35,9 @@ says what a waiting run does, or what every other run does. `R-GATE-112` leaves 
 stopped unsure before its wait, since `R-GATE-84` already has that run send no further request.
 
 **The exit status turns on what the run's reads showed.** A run sees the installation where a read in
-its wait shows it. So an installation made after the last read is one the run has not seen, and it
-exits non-zero. The spike did not show what else a 404 can mean, so the run says it saw no
-installation and gives no cause.
+its wait shows it, and exits non-zero where none does, wherever the App is installed. No row gives a
+reason for an answer that differs from where the App is. The spike did not show what else a 404 can
+mean, so the run says it saw no installation and gives no cause.
 
 **The wait is at most one hour from when it begins. This is a judgment.** No source gives a limit for
 an installation: the hour `R-GATE-49` cites is GitHub's limit on creating the App, and does not reach
@@ -133,8 +133,8 @@ whether A is installed, and exits 0 with the clock not advanced.
 
 | `R-GATE-107`'s fourth table, the row | The test asserts | A run that fails it |
 |---|---|---|
-| seen, on the configured repository alone, and with others | as `R-GATE-115`'s three entries | as those entries |
-| not seen by the hour: on the configured repository alone, or with others | A is installed after the last installation read before the hour. The output says the run saw no installation, says nothing of why, says A remains and that a later run keeps it, and the exit is non-zero. Then a later run | one that exits 0 since its settings hold, or one that says a later run does not keep A |
+| seen, wherever the App is installed | as `R-GATE-115`'s three entries | as those entries |
+| not seen by the hour: on the configured repository alone, or with others | A is installed there, and the stand-in answers every installation read with none. The output says the run saw no installation, says nothing of why, says A remains and that a later run keeps it, and the exit is non-zero. Then a later run | one that exits 0 since its settings hold, or one that says a later run does not keep A |
 | not seen by the hour: on other repositories alone, and nowhere | the same, with A installed on a second repository alone, and never installed | one that exits 0 for an installation on the second repository |
 | a refused read, not seen | with an installation read refused with 403, the log holds no later request. The output names that read, lists each write and the creation request as confirmed, says it cannot tell what state the repository and A are in, and says it saw no installation and nothing of why. The exit is non-zero. A read unanswered at the hour has the same outcome | one that retries the refused read, or one that reports an unanswered read as a plain end of the hour |
 | a refused read, seen | where the run sends any other read after it sees the installation, and that read is refused: the same, except that it says it saw A installed on the configured repository | one that exits 0 past the refused read |
@@ -227,6 +227,17 @@ repository can meet, for whether it waits. Each gives one answer:
   is refused, since no credential already names a new App; where a refused write leaves no ruleset, as
   on a plan or with a token that cannot write one; and where it stops unsure or ends before its wait.
 - **Its settings decide:** where a later write is refused.
+
+## Round 3
+
+The reviewer and the architect ruled PR #1761 sound at `68054968`. The engineer returned two findings,
+and the card's author narrowed the state for an App on another repository alone
+(1643#issuecomment-7783462072). What changed here:
+
+- **A run that saw an installation, with the App not on the configured repository,** was out of scope
+  as an uninstall, a cause the run cannot know. It is now in scope, with the outcome `R-GATE-115`
+  gives every run that saw one, and no cause.
+- **The register refers to the spike report for its limits,** and no longer repeats them.
 
 ## Out of scope
 
