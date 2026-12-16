@@ -42,7 +42,7 @@ const namesIn = (state) => readdirSync(join(state, 'admission')).filter((name) =
 function handles({ cards = [1], notice, ...overrides } = {}) {
   const state = temporaryDirectory('rigger-hold-notice-');
   return {
-    config,
+    config: { ...config, concurrency: 3 },
     board: handleOn(boardOf(cards)),
     decide: holdingOnWorkspace,
     facts: async () => () => ({ action: 'dispatch', kind: 'change' }),

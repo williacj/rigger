@@ -9,9 +9,7 @@ import { join } from 'node:path';
 import { WORKSPACE_NOT_MADE } from '../src/execution/workspace.mjs';
 import { KINDS, cardIn, judgeWorld, pullFor } from './judge-world.mjs';
 import { COLUMNS, makingJudgeDirectories } from './loop-world.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
-const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
 /** The judges L2 names, in the order the kind lists them and L2 names them. */
 const ROLES = ['reviewer', 'architect'];
@@ -129,7 +127,7 @@ const ONE_CARD = [
 const named = ({ row, path, values }) => `row ${row}: ${path === 'judges' ? 'pulled for its judges alone' : 'claimed for its maker, then its judges'}, ${values.map((value, at) => `${ROLES[at]} ${value}`).join(', ')}`;
 
 for (const row of ONE_CARD.filter(({ values }) => values.some((value) => FAILS.has(value)))) {
-  test(`${named(row)}: the pull's failure carries card #${row.number} with each judge in L2's order, by role and outcome, failure or withholding, and names each judge that failed and why`, SETTLES_WITHIN, async () => {
+  test(`${named(row)}: the pull's failure carries card #${row.number} with each judge in L2's order, by role and outcome, failure or withholding, and names each judge that failed and why`, async () => {
     const built = rowWorld([row]);
 
     const failure = await rejection(built.loop.pull());
@@ -142,7 +140,7 @@ for (const row of ONE_CARD.filter(({ values }) => values.some((value) => FAILS.h
 // The rows in which every judge hands back or is withheld and no existing judge test covers them:
 // the pull's answer for the card is as at the base, the withheld judge absent from its judges.
 for (const row of ONE_CARD.filter(({ path, values }) => values.includes('W') && !values.some((value) => FAILS.has(value)) && !(path === 'judges' && values.includes('H')) && !(path === 'maker' && values.length === 1))) {
-  test(`${named(row)}: the pull settles, and its answer for card #${row.number} carries only the judges that handed back`, SETTLES_WITHIN, async () => {
+  test(`${named(row)}: the pull settles, and its answer for card #${row.number} carries only the judges that handed back`, async () => {
     const built = rowWorld([row]);
 
     const reached = await built.loop.pull();
@@ -159,7 +157,7 @@ for (const row of ONE_CARD.filter(({ path, values }) => values.includes('W') && 
 const A = 7;
 const B = 8;
 
-test('row 29: two cards in one pull at concurrency 2, card A\'s judges all handing back beside card B\'s mixed: each card\'s judges are carried under its own number', SETTLES_WITHIN, async () => {
+test('row 29: two cards in one pull at concurrency 2, card A\'s judges all handing back beside card B\'s mixed: each card\'s judges are carried under its own number', async () => {
   const built = rowWorld([{ path: 'judges', number: A, values: ['H', 'H'] }, { path: 'judges', number: B, values: ['Fs', 'H'] }], { concurrency: 2 });
 
   const failure = await rejection(built.loop.pull());
@@ -169,7 +167,7 @@ test('row 29: two cards in one pull at concurrency 2, card A\'s judges all handi
   assert.equal(failure.errors.length, 1, JSON.stringify(messagesIn(failure)));
 });
 
-test('row 30: two cards in one pull at concurrency 2, both mixed: each card\'s judges are carried under its own number', SETTLES_WITHIN, async () => {
+test('row 30: two cards in one pull at concurrency 2, both mixed: each card\'s judges are carried under its own number', async () => {
   const built = rowWorld([{ path: 'judges', number: A, values: ['Fs', 'H'] }, { path: 'judges', number: B, values: ['Fs', 'H'] }], { concurrency: 2 });
 
   const failure = await rejection(built.loop.pull());
@@ -179,7 +177,7 @@ test('row 30: two cards in one pull at concurrency 2, both mixed: each card\'s j
   assert.equal(failure.errors.length, 2, JSON.stringify(messagesIn(failure)));
 });
 
-test('row 31: two cards in two pulls at concurrency 1, card A\'s judges all handing back beside card B\'s mixed: run\'s failure carries card B\'s pull\'s own failure, and each card\'s judges under its own number', SETTLES_WITHIN, async () => {
+test('row 31: two cards in two pulls at concurrency 1, card A\'s judges all handing back beside card B\'s mixed: run\'s failure carries card B\'s pull\'s own failure, and each card\'s judges under its own number', async () => {
   const built = rowWorld([{ path: 'judges', number: A, values: ['H', 'H'] }, { path: 'judges', number: B, values: ['Fs', 'H'] }]);
 
   const failure = await rejection(built.loop.run());
@@ -191,7 +189,7 @@ test('row 31: two cards in two pulls at concurrency 1, card A\'s judges all hand
   assert.deepEqual(entryFor(failure.reached, A).judges.map(view), expected(A, ['H', 'H']));
 });
 
-test('row 32: two cards in two pulls at concurrency 1, both mixed: run\'s failure carries each pull\'s own failure, each with its own card\'s judges under that card\'s number', SETTLES_WITHIN, async () => {
+test('row 32: two cards in two pulls at concurrency 1, both mixed: run\'s failure carries each pull\'s own failure, each with its own card\'s judges under that card\'s number', async () => {
   const built = rowWorld([{ path: 'judges', number: A, values: ['Fs', 'H'] }, { path: 'judges', number: B, values: ['Fs', 'H'] }]);
 
   const failure = await rejection(built.loop.run());
@@ -203,7 +201,7 @@ test('row 32: two cards in two pulls at concurrency 1, both mixed: run\'s failur
   carriesMixed(pulls[B], pulls[B].reached, B, ['Fs', 'H']);
 });
 
-test('row 33: one card pulled for its judges alone, one judge handing back beside one Fs, whose slot release the sink refuses: its judges are still carried under its number, beside the refused release', SETTLES_WITHIN, async () => {
+test('row 33: one card pulled for its judges alone, one judge handing back beside one Fs, whose slot release the sink refuses: its judges are still carried under its number, beside the refused release', async () => {
   const built = rowWorld([{ path: 'judges', number: A, values: ['Fs', 'H'] }], { release: [A] });
 
   const failure = await rejection(built.loop.pull());

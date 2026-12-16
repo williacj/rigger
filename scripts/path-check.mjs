@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CONFIG, documentChecking } from './doc-reference-check.mjs';
+import { CONFIG, checkedDocuments, documentChecking } from './doc-reference-check.mjs';
 
 /** A backticked span, which a checked document uses for a path, an id, a column name and a command alike. */
 const SPAN = /`([^`\n]+)`/g;
@@ -74,7 +74,7 @@ function exempt(root, path, exemptions) {
  */
 export function check(root) {
   const { documents, exempt: exemptions } = documentChecking(root);
-  const findings = Object.keys(documents).flatMap((document) =>
+  const findings = checkedDocuments(root, documents).flatMap(([document]) =>
     backtickedPaths(readFileSync(join(root, document), 'utf8'))
       .filter(({ path }) => !existsSync(join(root, path)) && !exempt(root, path, exemptions.paths))
       .map(({ line, path }) => ({ path: document, line, missing: path })));

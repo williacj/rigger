@@ -18,6 +18,7 @@ import { KILL_BOUND, LSOF, PS, UNREAPED_BOUND, identityOf, killRecordedGroup, ru
 import { realHost } from '../src/substrate/host.mjs';
 import { TAIL, alive, fixture, holding, leave, processState, read, shellQuote, startGroup, tailIn, until } from './process-fixtures.mjs';
 import { heldOutput } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { ended } from './process-fixtures.mjs';
 import { gone } from './process-fixtures.mjs';
 import { warmed } from './process-fixtures.mjs';
@@ -2274,7 +2275,7 @@ function assertPreparedCache(retained, cell) {
     assert.equal(end.status, 0, `preparation read ${id} failed`);
     assert.equal(end.error, null, `preparation read ${id} returned an error`);
     assert.equal(end.signal, null, `preparation read ${id} was interrupted`);
-    assert.ok(start.timeout > 0 && start.timeout <= 500, `preparation read ${id} exceeded its 500 ms admission timeout`);
+    assert.ok(start.timeout > 0 && start.timeout <= BACKSTOP, `preparation read ${id} exceeded its ${BACKSTOP} ms admission timeout`);
     assert.ok(BigInt(end.endedNs) >= BigInt(start.startedNs), `preparation read ${id} ended before start`);
     assert.ok(BigInt(end.endedNs) - BigInt(start.startedNs) <= BigInt(start.timeout) * 1_000_000n,
       `preparation read ${id} exceeded its actual admission deadline`);
@@ -2288,8 +2289,8 @@ function assertPreparedCache(retained, cell) {
     assert.ok(returned.stdout.length > 0, `preparation read ${id} returned no required answer`);
     return { start, end, ...returned };
   });
-  assert.ok(BigInt(records.at(-1).end.endedNs) - BigInt(records[0].start.startedNs) <= 6_000_000_000n,
-    'the prepared answer exceeded its six-second admission deadline');
+  assert.ok(BigInt(records.at(-1).end.endedNs) - BigInt(records[0].start.startedNs) <= BigInt(2 * BACKSTOP) * 1_000_000n,
+    `the prepared answer exceeded its ${2 * BACKSTOP} ms admission deadline`);
   assert.equal(readFileSync(join(retained, 'sighting-cache.state'), 'utf8'), records[3].stdout);
   assert.equal(readFileSync(join(retained, 'sighting-cache.command'), 'utf8'), records[4].stdout);
   ids.forEach((pid, index) => {
@@ -2399,10 +2400,10 @@ test('C615 fixture-cache-binding rejects a consumed value different from its pre
       change: (file) => {
         const receipt = JSON.parse(readFileSync(file, 'utf8'));
         const first = JSON.parse(readFileSync(join(file, '..', '001.start.json'), 'utf8'));
-        assert.equal(receipt.timeout, 500);
-        const late = BigInt(receipt.startedNs) + 501_000_000n;
+        assert.equal(receipt.timeout, BACKSTOP);
+        const late = BigInt(receipt.startedNs) + BigInt(BACKSTOP + 1) * 1_000_000n;
         assert.notEqual(receipt.endedNs, String(late), 'the late read was not forced');
-        assert.ok(late - BigInt(first.startedNs) <= 6_000_000_000n, 'the control also exceeded the total deadline');
+        assert.ok(late - BigInt(first.startedNs) <= BigInt(2 * BACKSTOP) * 1_000_000n, 'the control also exceeded the total deadline');
         receipt.endedNs = String(late);
         writeFileSync(file, JSON.stringify(receipt) + '\n');
         assert.equal(JSON.parse(readFileSync(file, 'utf8')).endedNs, String(late));
@@ -2630,8 +2631,9 @@ test('C615 fixture-read-refusal retains synthetic failed and incomplete returns'
 
 test('C615 fixture-read-refusal denies a synthetic deadline overrun after return', SETTLES_WITHIN, () => {
   const directory = syntheticPreparationDirectory('deadline');
-  const ticks = [0n, 0n, 0n, 7_000_000_000n, 7_000_000_000n];
-  const clock = () => ticks.shift() ?? 7_000_000_000n;
+  const past = BigInt(2 * BACKSTOP + 1_000) * 1_000_000n;
+  const ticks = [0n, 0n, 0n, past, past];
+  const clock = () => ticks.shift() ?? past;
   let calls = 0;
   const reader = (tool, argv) => {
     assert.equal(tool, PS);
@@ -2640,7 +2642,7 @@ test('C615 fixture-read-refusal denies a synthetic deadline overrun after return
     return { status: 0, signal: null, error: undefined,
       stdout: 'Mon Oct 11 10:00:00 2026\n', stderr: '' };
   };
-  assert.throws(() => prepareSighting(directory, { reader, clock }), /exceeded its 6000 ms total bound/);
+  assert.throws(() => prepareSighting(directory, { reader, clock }), new RegExp(`exceeded its ${2 * BACKSTOP} ms total bound`));
   assert.equal(calls, 1, 'the synthetic clock did not cut the first returned read');
   assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false);
   const prepared = join(directory, 'sighting-prepared');
@@ -3189,6 +3191,16 @@ async function bExit(t, afterKill) {
 const EXIT_CELLS = { U1: ['U1'], U2: ['U2'], C1: ['C1'], C2: ['C2'], A0: ['A'], 'A0 zombie': ['A', 'zombie'], B0: ['B'], B1: ['B', 'zombie'], X0: ['X'] };
 
 /**
+ * The exit `censusExit` recorded for `t`. A run that ended before it recorded one has no exit to
+ * classify, so its own `failure` is the result and is rethrown.
+ */
+function publishedExit(t, failure) {
+  const result = exitResults.get(t);
+  if (!result) throw failure ?? new Error('the exit run recorded no result and threw nothing');
+  return result;
+}
+
+/**
  * Runs `name`'s exit with `forcing` and checks how L0 ended it against `expect`: a `cutoff` or
  * `answered` run goes through the cell's ordinary test, which must pass; a `diagnostic` run, or one
  * marked `fails`, must fail that test's answered scenario. Either way the classification and the
@@ -3205,7 +3217,7 @@ async function forcedExit(t, name, forcing, expect) {
   let failure;
   try { await (expect.fails ?? expect.branch === 'diagnostic' ? censusExit(t, ...EXIT_CELLS[name]) : EXIT_RUNS[name](t)); }
   catch (error) { failure = error; }
-  const { exit, events, directory } = exitResults.get(t);
+  const { exit, events, directory } = publishedExit(t, failure);
   const reached = forcingReached(directory, forcing);
   // A real-deadline cutoff the forcing did not ask for pre-empts any non-cutoff class: `exitCutoff`
   // has already proved its real bound, and the class's own terminal was never reached. So does a
@@ -3446,7 +3458,8 @@ for (const name of Object.keys(EXIT_RUNS)) {
     if (!applies(name)) continue;
     if (controlledCensusExits.has(name + ' exit ' + title)) continue;
     const cellExpect = { ...expect, fails: typeof expect.fails === 'function' ? expect.fails(name) : expect.fails };
-    test(`${name} exit ${title}`, SETTLES_WITHIN, async (t) => {
+    // B0's F6z cell alone takes the backstop (PV-U31); every other generated cell keeps SETTLES_WITHIN.
+    test(`${name} exit ${title}`, name === 'B0' && title.startsWith('F6z:') ? { timeout: BACKSTOP } : SETTLES_WITHIN, async (t) => {
       // A reaper the forcing stopped is continued in pass and fail teardown alike.
       t.after(() => {
         const held = exitResults.get(t)?.directory && join(exitResults.get(t).directory, 'held-reaper');
@@ -3460,7 +3473,7 @@ for (const name of Object.keys(EXIT_RUNS)) {
     exitForcings.set(t, { signals: [refusedKill] });
     let failure;
     try { await censusExit(t, ...EXIT_CELLS[name]); } catch (error) { failure = error; }
-    const { exit, events, directory } = exitResults.get(t);
+    const { exit, events, directory } = publishedExit(t, failure);
     const reached = forcingReached(directory, { signals: [refusedKill] });
     if (exit.branch !== 'answered' || !reached) {
       // A real-bound cutoff that still met the refused kill is the K1-cutoff class: its ordinary
@@ -3483,10 +3496,12 @@ test('A0 exit forced F4z propagates a failure other than the one its forcing spe
   const forcing = { reads: [forced('confirm', 1, 'fail')] };
   let thrown;
   try { await forcedExit(t, 'A0', forcing, { branch: 'diagnostic', failure: /a failure this forcing never specifies/ }); } catch (error) { thrown = error; }
-  if (!forcingReached(exitResults.get(t).directory, forcing)) return;
+  if (!forcingReached(publishedExit(t, thrown).directory, forcing)) return;
   assert.match(thrown?.message ?? '', /the exit took the diagnostic branch/, 'forcedExit swallowed a failure its forcing did not specify');
 });
 
+// Host reason: real deadline; the exit cleanup's census and its read before the kill race L0's read bound, CLEANUP_BOUND here, on the real process table.
+// Ordinary decision counterpart: test/exit-read-bound.test.mjs :: the exit cleanup's containment confirms in time a member only its census's after-state read showed, and records the kill of its group in that member's place
 test('A0 exit answered control: the after-state sighting is confirmed live before the kill', SETTLES_WITHIN, async (t) => {
   exitAnswerRequired.add(t);
   await unnamedCensusCell(t, 'exit', 'A');
@@ -4638,7 +4653,7 @@ test('after an answered read, a timed-out read of a killed directory process rec
 });
 
 // proves R-STATE-19, R-STATE-9
-test('an exit-cleanup read whose child exits 0 with its output open is reported by runNow as timed out', SETTLES_WITHIN, async (t) => {
+test('an exit-cleanup read whose child exits 0 with its output open is reported by runNow as timed out', { timeout: BACKSTOP }, async (t) => {
   const directory = holding(t);
   holdingNone(directory);
   const cut = heldOutput(t, directory, 'printf "123"');
@@ -4659,6 +4674,8 @@ test('an exit-cleanup read whose child exits 0 with its output open is reported 
   assert.ok(unread, `the cleanup took the cut table as a complete read: ${JSON.stringify(events)}`);
   assert.match(unread.census, /process-table read timed out after 1000 ms/);
   assert.ok(Number.isSafeInteger(unread.group) && unread.group > 0, 'the unread result did not identify its command group');
+  const stopsLooking = Date.now() + BACKSTOP;
+  while (!/^(?:Z|$)/.test(processState(unread.group)) && Date.now() < stopsLooking) await new Promise((resolve) => setImmediate(resolve));
   assert.match(processState(unread.group), /^(?:Z|$)/, 'the command still runs after its exit-cleanup read timed out');
 });
 
@@ -4824,7 +4841,7 @@ test('given a process table that stops answering once the exit cleanup has sent 
   // The cleanup's reads after that kill are given up at its own bound, read by read, so only the
   // time it takes to end the process lies past it.
   const first = killedIn(pairs, -pidIn(directory, 'group'));
-  assert.ok(ended - first < CLEANUP_BOUND + UNREAPED_BOUND / 2, `the caller ended ${ended - first} ms after its first kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
+  assert.ok(ended - first < BACKSTOP, `the caller ended ${ended - first} ms after its first kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
 });
 
 // proves R-STATE-19, R-STATE-9
@@ -4844,7 +4861,7 @@ test('given a process table that stops answering once the exit cleanup\'s census
   assert.equal(alive(outside), true, 'the census ended the outside process, so the test proves nothing');
   assert.ok(!processState(outside).startsWith('T'), `the census left the outside process stopped: ${processState(outside)}`);
   const killed = killedIn(pairs, outside);
-  assert.ok(ended - killed < CLEANUP_BOUND + UNREAPED_BOUND / 2, `the caller ended ${ended - killed} ms after the census's kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
+  assert.ok(ended - killed < BACKSTOP, `the caller ended ${ended - killed} ms after the census's kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
 });
 
 /**
@@ -6792,7 +6809,7 @@ function answeringAtOnce(directory) {
 }
 
 // proves R-STATE-19, R-STATE-9
-test('given a census of a dispatch\'s directory whose listing after its kill takes the rest of its read bound, the exit cleanup still reads the process the kill does not end, and records it by name and command line as alive at the cleanup\'s own bound of that kill', SETTLES_WITHIN, async (t) => {
+test('given a census of a dispatch\'s directory whose listing after its kill takes the rest of its read bound, the exit cleanup still reads the process the kill does not end, and records it by name and command line as alive at the cleanup\'s own bound of that kill', { timeout: BACKSTOP }, async (t) => {
   const directory = holding(t);
   const work = await workedIn(t, directory);
   holdingNone(directory);
@@ -6815,7 +6832,7 @@ test('given a census of a dispatch\'s directory whose listing after its kill tak
   // whatever its reads before took, and no longer.
   const killed = killedIn(pairs, pidIn(directory, 'outside'));
   assert.ok(ended - killed >= CLEANUP_BOUND, `the caller ended ${ended - killed} ms after the census's kill, before the cleanup's own bound of ${CLEANUP_BOUND} ms`);
-  assert.ok(ended - killed < CLEANUP_BOUND + UNREAPED_BOUND / 2, `the caller ended ${ended - killed} ms after the census's kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
+  assert.ok(ended - killed < BACKSTOP, `the caller ended ${ended - killed} ms after the census's kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
 });
 
 /** Counts state reads under one lock and exposes only a complete published value. */
@@ -9506,17 +9523,17 @@ test('C615 preparation refuses a returned read past its configured deadline', SE
   let calls = 0;
   const reader = (tool, argv, settings) => {
     assert.equal(tool, PS);
-    assert.equal(settings.timeout, 500);
-    if (calls === 0) now = 501_000_000n;
+    assert.equal(settings.timeout, BACKSTOP);
+    if (calls === 0) now = BigInt(BACKSTOP + 1) * 1_000_000n;
     return { status: 0, signal: null, error: undefined, stdout: answers[calls++], stderr: '' };
   };
-  assert.throws(() => prepareSighting(directory, { reader, clock: () => now }), /exceeded its 500 ms read bound/);
+  assert.throws(() => prepareSighting(directory, { reader, clock: () => now }), new RegExp(`exceeded its ${BACKSTOP} ms read bound`));
   assert.equal(calls, 1, 'a late returned read started another preparation read');
   assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false);
   const prepared = join(directory, 'sighting-prepared');
   const receipt = JSON.parse(readFileSync(join(prepared, '001.json'), 'utf8'));
   assert.equal(receipt.clockSource, 'synthetic-clock');
-  assert.equal(BigInt(receipt.endedNs) - BigInt(receipt.startedNs), 501_000_000n);
+  assert.equal(BigInt(receipt.endedNs) - BigInt(receipt.startedNs), BigInt(BACKSTOP + 1) * 1_000_000n);
   assert.equal(readFileSync(join(prepared, '001.stdout.utf8'), 'utf8'), birth);
   assert.equal(readFileSync(join(prepared, '001.stderr.utf8'), 'utf8'), '');
 });

@@ -13,12 +13,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'acorn';
 
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
+import { TEMPORAL_SDK } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { PULL, assertRefused, run, world } from './verdict-world.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERB = 'src/cli/verdict.mjs';
-const BOUND = { timeout: 120_000 };
 
 /** The syntax nodes under `node`, `node` first. */
 function* nodesOf(node) {
@@ -227,6 +227,9 @@ function imports(file, tree, target) {
       if (specifier === undefined) return node.type !== 'ImportExpression' || !loadsOnlyNamed(node, ancestors, program, file, tree, target);
       const found = resolved(specifier, parent);
       if (found?.protocol === 'file:') return sameFile(found, url);
+      // An installed Temporal SDK package names no module under src/, and neither do the runtime's
+      // certificate authorities; only the Temporal adapter imports them.
+      if (file === TEMPORAL_SDK.adapter && (TEMPORAL_SDK.packages.includes(specifier) || specifier === 'node:tls')) return false;
       if ((found === undefined || found.protocol === 'node:') && isBuiltin(specifier)) return !INERT_BUILTINS.includes(specifier.replace(/^node:/, ''));
       return true;
     });
@@ -574,7 +577,7 @@ test('src/cli/verdict.mjs takes no option but the words after the verb, and read
 });
 
 // proves R-VERDICT-9, R-VERDICT-10
-test('no environment variable a session or a scheduler sets lets the verb post a piped y without asking', BOUND, () => {
+test('no environment variable a session or a scheduler sets lets the verb post a piped y without asking', () => {
   const where = world();
   const before = where.comments();
   where.env = { ...where.env, CI: 'true', YES: '1', RIGGER_YES: '1', RIGGER_CONFIRM: 'y', FORCE: '1', TERM: 'xterm-256color', FORCE_COLOR: '1' };
@@ -582,4 +585,16 @@ test('no environment variable a session or a scheduler sets lets the verb post a
   const ran = run(where, [String(PULL), 'sound'], { stdin: { text: 'y\n' } });
 
   assertRefused(where, ran, before, /no terminal to ask on/);
+});
+
+// proves R-VERDICT-11
+test('the Temporal adapter importing the verdict verb is named by the check above, and so is any other module importing the Temporal SDK', () => {
+  const tree = new Map(sourceTree(ROOT));
+  tree.set(TEMPORAL_SDK.adapter, `${tree.get(TEMPORAL_SDK.adapter)}\nexport { verdict } from '../cli/verdict.mjs';\n`);
+  tree.set('src/scheduling/opens-it.mjs', "import { Connection } from '@temporalio/client';\nexport const opened = Connection;\n");
+  tree.set('src/execution/works-it.mjs', "import { NativeConnection } from '@temporalio/worker';\nexport const opened = NativeConnection;\n");
+  // The runtime's certificate authorities are the adapter's alone: a module nothing imports that re-exports them is named too.
+  tree.set('src/substrate/roots-it.mjs', "export { rootCertificates } from 'node:tls';\n");
+  const named = importersOf(tree, VERB);
+  for (const file of [TEMPORAL_SDK.adapter, 'src/scheduling/opens-it.mjs', 'src/execution/works-it.mjs', 'src/substrate/roots-it.mjs']) assert.ok(named.includes(file), `${file} is not named: ${named.join(', ')}`);
 });

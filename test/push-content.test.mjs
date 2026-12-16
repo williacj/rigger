@@ -36,6 +36,11 @@ test('C2 refuses an email address outside its passing cell, beside a passing one
     at('ana', 'notexample.com'),
     at('ana', 'post.service.zone'),
     at('noreply.ana', 'post.zone'),
+    // Card #1699, cases 7, 12 to 15 and 25: a real domain after a package-like name, a lock
+    // filename beside a real address, `lock` anywhere but the last label, and a label after it.
+    at('rigger', 'post.zone'),
+    `${at('rigger', 'latest.lock')} ${at('ana.quill', 'post.zone')}`,
+    at('ana', 'post.locker'), at('ana', 'lock.zone'), at('ana', 'post.lock.zone'), at('ana', 'post.lock.z'),
   ]) assert.deepEqual(rowsIn(line, []), ['C2'], line);
 });
 
@@ -47,7 +52,52 @@ test('C2 passes a no-reply address, a reserved domain, a host path, a version an
     `${at('git', 'forge.zone')}:owner/name.git`, at('pkg', '1.2.3-beta.xy'),
     at('unit', '1000.service'), at('unit', 'seat.scope'), at('unit', 'a.slice'), at('unit', 'a.socket'),
     at('unit', 'a.target'), at('unit', 'a.timer'), '@decorator', 'a @ b.zone', at('ana', 'nodots'),
+    // Card #1699, cases 2 to 6, 10, 11 and 16 to 18: a lock filename, whose last label `lock` is no
+    // top-level domain, in any case, and beside it package specs and service units.
+    at('rigger', 'latest.lock'), at('.bun/install/cache/rigger', 'latest.lock'), at('@scope/name', 'latest.lock'),
+    at('rigger', 'latest'), at('@scope/name', '0.0.0-stage'), at('user', '1000.service'), at('getty', 'tty1.service'),
+    at('rigger', 'next.lock'), at('ana.quill', 'mail.vendor.lock'), at('rigger', 'LATEST.LOCK'),
   ]) assert.deepEqual(rowsIn(line, []), [], line);
+});
+
+// The 15 forms that may follow `lock` for C2's `.lock` cell to pass (card #1699, "The end of the
+// domain"): the line's end, a space, a tab, nine ASCII marks, and a full stop before the first three.
+const LOCK_ENDS = ['', ' ', '\t', '"', "'", '`', ')', ']', '>', ',', ';', ':', '.', '. ', '.\t'];
+
+test('C2 passes a lock filename followed by each form that may end its domain', () => {
+  assert.equal(new Set(LOCK_ENDS).size, 15);
+  for (const end of LOCK_ENDS) {
+    const line = `${at('rigger', 'latest.lock')}${end}${end === '' || end === '.' ? '' : 'Next'}`;
+    assert.deepEqual(rowsIn(line, []), [], JSON.stringify(line));
+  }
+});
+
+test('C2 refuses a .lock domain followed by any code point that is not a form ending it', () => {
+  const ends = new Set(['\t', '\n', '\r', ' ', '.', ...'"\'`)]>,;:']);
+  const passed = [];
+  for (let point = 0; point <= 0x10ffff; point += 1) {
+    if (point >= 0xd800 && point <= 0xdfff) { point = 0xdfff; continue; }
+    const next = String.fromCodePoint(point);
+    if (ends.has(next)) continue;
+    for (const line of [at('ana', `post.lock${next}`), at('ana', `post.lock${next}zone`)]) {
+      if (rowsIn(line, []).join() !== 'C2') passed.push(JSON.stringify(line));
+    }
+  }
+  assert.equal(ends.size, 14);
+  assert.deepEqual(passed.slice(0, 20), [], `${passed.length} lines passed`);
+});
+
+test('C2 refuses a .lock domain whose full stop is followed by any code point but a space or a tab', () => {
+  const ends = new Set(['\t', '\n', '\r', ' ']);
+  const passed = [];
+  for (let point = 0; point <= 0x10ffff; point += 1) {
+    if (point >= 0xd800 && point <= 0xdfff) { point = 0xdfff; continue; }
+    const next = String.fromCodePoint(point);
+    if (ends.has(next)) continue;
+    const line = at('ana', `post.lock.${next}`);
+    if (rowsIn(line, []).join() !== 'C2') passed.push(JSON.stringify(line));
+  }
+  assert.deepEqual(passed.slice(0, 20), [], `${passed.length} lines passed`);
 });
 
 const IDS = ['PI' + 'D', 'Process' + 'Id'];

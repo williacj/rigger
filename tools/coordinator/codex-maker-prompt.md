@@ -9,12 +9,8 @@ Read these first, in order, with `gh` and the files in this clone:
 
 Then make the change the card asks for, finishing against its acceptance:
 - **TDD:** write the failing test first.
-- **Grants, in one round:** you may edit any file locally while you work, but you may not commit or push a change to an existing line under `test/` unless the card or a comment on it grants that line. To keep to one round of grants:
-  1. Read every test and fixture the change touches before writing code.
-  2. Make the whole change locally, then run the affected test files.
-  3. List every existing `test/` line your diff changes (`git diff -U0 origin/main -- test/`).
-  4. Post all of those lines on #@CARD@ in one comment, each with its reason, unless a grant or a bounded class on the card already covers it.
-  5. Stop once. Resume after the grant, and commit only lines that are granted.
+- **Test edits:** you may change, commit and push any test `D33` rule 3 reaches, under its conditions, with no grant. Leave any other existing line under `test/` unchanged, and name it on the card for its own card.
+- **Found test faults:** for each test fault class the acceptance or a judge's blocking finding names, rerun the search it names and fix every hit `R-CARD-42` makes the card's own. A search of your own is evidence, never scope.
 - **Processes:** kill only processes you started, by the pid you recorded when you started them. Never kill by working directory, name or pattern.
 - **Never:**
   - `--no-verify`;
@@ -25,6 +21,9 @@ Then make the change the card asks for, finishing against its acceptance:
 - **Load and the slot:** Run every full suite (`npm test` with no file named), `git commit -m …` and `git push` (whose hooks run the suite), and every fresh-clone run through the host-wide slot (K3 on #740): `@SLOT@ @CARD@-maker -- <command> [args...]`, for example `suite-slot.sh @CARD@-maker -- npm test 2>&1 | tee <file>`. It waits its turn and for a one-minute load of 24 or less, then runs the command and exits with its status (2, 71 or 75 are the wrapper's own failures: report them, don't route around them). Always pass `-m` to `git commit` inside it. Record the load at start and end. A run of named test files (`npm test -- <file> ...`, with or without `--test-name-pattern`), including a guarded mutation's run of named files, runs directly, not through the slot (C50): tee its output to a file and record the one-minute load at its start.
   - Wrap every suite run, commit, push and fresh clone in `caffeinate -dims` inside the slot (`suite-slot.sh <label> -- caffeinate -dims <command>`), so the host cannot sleep mid-run (U9 on #740).
 - **Temporary files:** use TMPDIR=@TMP@ for every suite run and every clone you make.
+<!-- rule: host-private -->
+- **Host-private details:** Rigger's repository is public. Never publish a host-private detail. A host-private detail is any of these, and nothing else: an absolute path under a home directory, in any spelling: expanded, written with `~` or `$HOME`, or a path the launcher put into this prompt; a process id; a terminal device name; the host's name; a login or user name on the host; a network address of the host; a hardware serial number or hardware UUID of the host. To publish is to write to anything you push or post: a commit (its message and its files, the journal entry included), a pull request's title or body, an issue or pull request comment, and a verdict. Where output you quote holds a host-private detail, remove or replace that detail before you publish the output. A load average, a test's duration and a version string, such as the OS release, the architecture or the Node major version, may be published. This rule holds over any brief or note this prompt names, and over any note appended to it.
+<!-- /rule: host-private -->
 - **Pushing:** push with `git push origin @BRANCH@`.
 - **The PR:** open it with `gh pr create --title <title> --head @BRANCH@ --base main --body-file <file>`. Its body holds only the card it closes, by a closing reference; where the work is a proposal, the statement that it is one, as `docs/spec/decisions.md` and `docs/spec/requirements.md` have it; and links or paths pointing at evidence held in the head's committed tree, in a CI run at the head, or on card #@CARD@. It quotes no evidence and rules on no item. Evidence is only the head's committed tree, CI runs at the head and card #@CARD@, so a comment on the PR is never evidence: put no record meant for judges there. Each record goes here:
   - the fresh clone at the head, with the load at start and end and the counts: one comment on card #@CARD@, naming the head;

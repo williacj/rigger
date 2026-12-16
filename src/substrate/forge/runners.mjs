@@ -57,7 +57,7 @@ async function throughL0(command, args, { emitter, timeout, side }) {
   return { status: exit, timedOut, timeout, stdout: stdout.toString('utf8'), stderr: stderr.toString('utf8') };
 }
 
-/** Every command a runner sends is this one (`R-SAFE-2`). */
+/** Every command a runner sends is this one (`R-SAFE-11`). */
 const FORGE = 'gh';
 
 /** Throws the refusal every runner gives: which runner, what it refused, and that nothing went. */

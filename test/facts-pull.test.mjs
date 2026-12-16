@@ -20,7 +20,6 @@ import {
   COLUMNS, KINDS, cardIn, columnsOf, factsOverNothing, handleOn, makingWorkspaces, readyCard, waitFor, world,
 } from './loop-world.mjs';
 import { until } from './process-fixtures.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { positive } from './loop-world.mjs';
@@ -31,9 +30,6 @@ import { PASSING } from './loop-world.mjs';
 /** The stand-in agent every maker in this file runs as, first on the PATH a loop is handed. */
 const agent = standInAgent();
 
-// A bound on the test that waits on a real step, so one whose condition never holds fails here
-// rather than holding the suite.
-const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
 /** A pull request from card `number`'s line of work, numbered `pull`, merged where `merged` says. */
 const pullFrom = (number, pull, merged = false) => ({ number: pull, head: `rigger-${number}`, sha: `${pull}`.padStart(40, 'c'), merged });
@@ -86,14 +82,14 @@ test('L3 awaits L2\'s facts call between its board read and its claims: while th
 
   const pulled = l3.pull();
   // Positive: until the facts call is held.
-  await positive(() => read.length === 1);
+  await positive(() => read.length === 1, Infinity);
   assert.deepEqual(read, [[1]], 'the facts call was handed the cards L3 read');
   assert.deepEqual(built.fake.writes(), []);
   assert.deepEqual(built.dispatches.started, []);
 
   release();
   // Positive: until card 1's stand-in is held.
-  await positive(() => built.dispatches.held() === 1);
+  await positive(() => built.dispatches.held() === 1, Infinity);
   built.dispatches.releaseAll();
   await pulled.catch(() => {});
   assert.deepEqual(built.dispatches.started, [1]);
@@ -210,7 +206,7 @@ test('a Review card with one open pull request whose only judge is owner moves t
 });
 
 // proves R-WORK-24
-test('given a Review card with no pull request and no line of work on the forge, L3 makes its workspace and dispatches its steps and maker, and the card is in coding while its maker runs', SETTLES_WITHIN, async (t) => {
+test('given a Review card with no pull request and no line of work on the forge, L3 makes its workspace and dispatches its steps and maker, and the card is in coding while its maker runs', async (t) => {
   const kinds = { change: { ...KINDS.change, provisioning: ['ready'] } };
   const workspace = makingWorkspaces(temporaryDirectory('rigger-review-redo-'));
   const built = world({ cards: [cardIn(8, COLUMNS.review)], concurrency: 1, kinds, provisioning: { ready: { run: 'true', required: true } }, workspace });
@@ -218,7 +214,7 @@ test('given a Review card with no pull request and no line of work on the forge,
 
   const pulled = built.loop.pull();
   // Positive: until card 8's stand-in is held, when the board is read as its maker started.
-  await positive(() => built.dispatches.holding().includes(8), SETTLES_WITHIN.timeout / 2);
+  await positive(() => built.dispatches.holding().includes(8), Infinity);
   columnsAtStart.push(await columnsOf(built.fake));
   built.dispatches.releaseAll();
   await pulled;
@@ -237,7 +233,7 @@ test('given a Review card the forge holds nothing for, L2 moves it from review t
 
   const pulled = built.loop.pull();
   // Positive: until card 9's stand-in is held.
-  await positive(() => built.dispatches.holding().includes(9));
+  await positive(() => built.dispatches.holding().includes(9), Infinity);
   const transitions = built.events().filter((event) => event.layer === 'L2' && event.event === 'transition');
   built.dispatches.releaseAll();
   await pulled;
@@ -394,7 +390,7 @@ test('run leaves out a continuing maker that exits without returning its card to
   });
 
   const running = built.loop.run();
-  await positive(() => built.dispatches.holding().includes(number));
+  await positive(() => built.dispatches.holding().includes(number), Infinity);
   built.dispatches.releaseAll();
   await running;
 

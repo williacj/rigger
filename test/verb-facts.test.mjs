@@ -13,6 +13,7 @@ import { standInAgent } from './stub-claude.mjs';
 import { gitIn } from './git-repository.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { v220Trace } from './v220-trace.mjs';
 
 import template from '../templates/rigger.config.mjs';
 import { once } from '../src/cli/once.mjs';
@@ -218,6 +219,7 @@ test('plan under a closed admission hides a converted forge escalation and retai
 // The counterexample retries an escalation write or hides which owner write the forge refused.
 // proves R-ESCALATE-12
 test('run names every refused escalation write at an attempt or the judges and pulls the card once', SETTLES_WITHIN, async (t) => {
+  v220Trace.start(t);
   for (const stage of ['attempt', 'judges']) for (const refuse of [undefined, 'comment', 'move', 'label']) {
     await t.test(`${stage} / ${refuse ?? 'success'}`, async () => {
       const settings = config();
@@ -250,4 +252,5 @@ test('run names every refused escalation write at an attempt or the judges and p
       if (stage === 'judges') assert.ok(result.repository.pullRequests[0].comments.some(({ body }) => body.includes('role: architect')));
     });
   }
+  v220Trace.ended();
 });

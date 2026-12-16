@@ -385,26 +385,86 @@ function assertPassed(ran, head = HEAD) {
   assert.deepEqual(reasons(ran), []);
 }
 
-test('the self-hosting check rules on rigger.config.mjs in a diff holding an ESC byte', (t) => {
-  const diff = changing('rigger.config.mjs').replace('+two\n', '+\x1b[31mtwo\n');
-  assert.ok(diff.includes('\x1b'), 'the served diff holds an ESC byte');
+/**
+ * Runs the check on a pull request whose diff is `diff`, its child given Node's mocked timers and
+ * `Date` before the check loads L0, so every wait L0's real clock arms there is a mocked one. The
+ * preload keeps a record of each timer-backed wait the child enters, by the API that armed it and
+ * its delay, and whether it resolved before the child exited; it holds no value from the child's
+ * environment. With `occupied`, the child's first two answers to a signal 0 sent to a process
+ * group (`occupied` in `src/substrate/process.mjs`) are `EPERM`. This keeps occupancy true after
+ * the direct child exits and during the census, before L0 sends the group's kill.
+ * Answers the run, the path of the marker the preload writes, and the path of the record.
+ */
+function runWithMockedTimers(diff, { occupied = false } = {}) {
   const clock = temporaryDirectory('rigger-self-hosting-clock-');
   const preload = join(clock, 'clock.mjs');
   const marker = join(clock, 'clock.json');
+  const trace = join(clock, 'waits.json');
   writeFileSync(preload, [
-    '// ABOUTME: Gives the self-hosting check logical deadline timers.',
+    '// ABOUTME: Gives the self-hosting check logical deadline timers, and records the waits it enters.',
     "import { mock } from 'node:test';",
+    "import { syncBuiltinESMExports } from 'node:module';",
+    "import timersPromises from 'node:timers/promises';",
     "import { writeFileSync } from 'node:fs';",
     `if (process.argv[1] === ${JSON.stringify(SCRIPT)}) {`,
     "  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });",
     `  writeFileSync(${JSON.stringify(marker)}, '{"timers":"mocked"}');`,
+    '  const waits = [];',
+    '  const entered = (api, delay) => { const wait = { api, delay, resolved: false }; waits.push(wait); return wait; };',
+    "  for (const api of ['setTimeout', 'setInterval']) {",
+    '    const armed = globalThis[api];',
+    '    globalThis[api] = (callback, delay, ...rest) => {',
+    '      const wait = entered(api, delay);',
+    '      return armed(Object.assign((...given) => { wait.resolved = true; return callback(...given); }, callback), delay, ...rest);',
+    '    };',
+    '  }',
+    '  const paused = timersPromises.setTimeout;',
+    '  timersPromises.setTimeout = (delay, ...rest) => {',
+    "    const wait = entered('pause', delay);",
+    '    const pending = paused(delay, ...rest);',
+    '    pending.then(() => { wait.resolved = true; }, () => {});',
+    '    setImmediate(() => mock.timers.tick(delay));',
+    '    return pending;',
+    '  };',
+    '  syncBuiltinESMExports();',
+    ...(occupied ? [
+      '  const sent = process.kill;',
+      '  let answers = 0;',
+      '  process.kill = (target, name) => {',
+      "    if (name === 0 && target < 0 && answers < 2) { answers += 1; throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' }); }",
+      '    return sent.call(process, target, name);',
+      '  };',
+    ] : []),
+    `  process.on('exit', () => writeFileSync(${JSON.stringify(trace)}, JSON.stringify(waits)));`,
     '}', '',
   ].join('\n'));
   const options = [process.env.NODE_OPTIONS, `--import=${pathToFileURL(preload).href}`].filter(Boolean).join(' ');
-  const ran = checked(forge({ pullRequests: [pullFrom({ diff })] }), PULL, { NODE_OPTIONS: options });
+  return { ran: checked(forge({ pullRequests: [pullFrom({ diff })] }), PULL, { NODE_OPTIONS: options }), marker, trace };
+}
+
+/** The record's text: each wait the child entered, by API and delay, and whether it resolved before the child exited. */
+const waitsRecord = (trace) => {
+  const waits = JSON.parse(readFileSync(trace, 'utf8'));
+  return `waits ${waits.length}: ${waits.map(({ api, delay, resolved }) => `${api}(${delay}) ${resolved ? 'resolved' : 'unresolved'}`).join(', ')}`;
+};
+
+test('the self-hosting check rules on rigger.config.mjs in a diff holding an ESC byte', (t) => {
+  const diff = changing('rigger.config.mjs').replace('+two\n', '+\x1b[31mtwo\n');
+  assert.ok(diff.includes('\x1b'), 'the served diff holds an ESC byte');
+  const { ran, marker, trace } = runWithMockedTimers(diff);
+  t.diagnostic(waitsRecord(trace));
   assert.deepEqual(JSON.parse(readFileSync(marker, 'utf8')), { timers: 'mocked' }, 'the child uses logical deadline timers');
   assert.ok(ran.lines.includes('touches: rigger.config.mjs'), ran.stdout + ran.stderr);
   t.diagnostic(ran.lines.find((line) => line.startsWith('touches:')));
+  assertRefused(ran, /^owner: no marker$/);
+});
+
+test('the self-hosting check rules on rigger.config.mjs where group occupancy forces a mocked census pause before the group kill', (t) => {
+  const { ran, marker, trace } = runWithMockedTimers(changing('rigger.config.mjs'), { occupied: true });
+  t.diagnostic(waitsRecord(trace));
+  assert.deepEqual(JSON.parse(readFileSync(marker, 'utf8')), { timers: 'mocked' }, 'the child uses logical deadline timers');
+  assert.ok(waitsRecord(trace).includes('pause('), 'L0 paused in the child: ' + waitsRecord(trace));
+  assert.ok(ran.lines.includes('touches: rigger.config.mjs'), ran.stdout + ran.stderr);
   assertRefused(ran, /^owner: no marker$/);
 });
 

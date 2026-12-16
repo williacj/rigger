@@ -2,6 +2,7 @@
   "documents": {
     "AGENTS.md": "soft",
     "docs/spec/decisions.md": "strict",
+    "docs/spec/decisions/": "strict",
     "docs/spec/requirements.md": "strict",
     "docs/host-bootstrap.md": "strict",
     ".claude/agents/architect.md": "strict",
@@ -40,8 +41,10 @@
     "docs/spikes/whole-tree-containment.md": "strict",
     "docs/spikes/telemetry-push.md": "strict",
     "docs/spikes/temporal-dispatch-under-failure.md": "strict",
+    "docs/spikes/temporal-outage-on-the-laptop.md": "strict",
     "docs/spikes/temporal-service-on-the-mini.md": "strict",
     "docs/spikes/entry-points-l1-l5-cli.md": "strict",
+    "docs/spikes/app-manifest-flow-on-loopback.md": "strict",
     "docs/spikes/sweep-lsof-observation.md": "strict",
     "docs/spikes/npm-pack-output-investigation.md": "strict",
     "docs/guide.md": "strict",
@@ -51,10 +54,16 @@
     "docs/spikes/non-elevated-job-object.md": "strict",
     "docs/spikes/whole-tree-without-a-session.md": "strict",
     "docs/spikes/engine-deaths.md": "strict",
-    "docs/spikes/macos-whole-tree-as-a-user.md": "strict"
+    "docs/spikes/macos-whole-tree-as-a-user.md": "strict",
+    "docs/spikes/wait-for-close-engine-abort.md": "strict",
+    "docs/spikes/one-off-runner-layouts.md": "strict",
+    "docs/spikes/app-owner-and-installation-read.md": "strict"
   },
   "exempt": {
-    "paths": {}
+    "paths": {
+      "rigger.pin.json": "D38 names the config pin, which this repository adds only at the last step of D38 rule 6",
+      "temporal.tls": "R-CONFIG-17 to R-CONFIG-20 name the config key temporal.tls, which is no file"
+    }
   },
   "preflight": {
     "retiredIdEvidence": {

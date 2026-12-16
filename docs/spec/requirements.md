@@ -13,7 +13,7 @@ that structure may not. Requirements themselves still change over time, and are 
 withdrawn as what Rigger must do changes.
 
 A decision states what was chosen among the structures that satisfy these requirements, and what
-would reverse it. `docs/spec/decisions.md` holds those. Where a requirement follows from a
+would reverse it. `docs/spec/decisions/` holds those. Where a requirement follows from a
 decision it cites it, and the decision is where the reasoning lives. A requirement citing nothing
 originates here.
 
@@ -25,7 +25,7 @@ table binds as its row does.
 **Scope.** These bind a Rigger deployment: the engine, the gate, the roles and configuration a
 consumer supplies, and the machine they run on. Some conditions Rigger checks; others it can only
 instruct a role to honour. Rules that bind work in this repository, rather than the product, are
-not requirements: `docs/spec/decisions.md` holds the ones about building Rigger, and `AGENTS.md`
+not requirements: `docs/spec/decisions/` holds the ones about building Rigger, and `AGENTS.md`
 holds the ones about working in it.
 
 What a requirement binds and where a violation is caught are separate questions. A requirement
@@ -93,7 +93,13 @@ under the test above.
 | R-CARD-8 | A card whose acceptance only restates the card's title is refused. Those two are the whole of the check on an acceptance's form. | the engine | the test suite | D2 |
 | R-CARD-9 | A spike card's acceptance states what a complete answer contains, never what the answer is. | the card's author | a judge, under R-LOOP-6 | D2 |
 | R-CARD-10 | A follow-up card may only cover work outside the filing card's acceptance. An acceptance item left undone means the card is not done, and never becomes a follow-up. | the role prompt | a judge, under R-LOOP-5 | D2 |
-| R-CARD-11 | Work found during a card and outside its acceptance becomes its own card, and is not added to the acceptance of the card that found it. | the role prompt | the event record, by an acceptance that grew after admission | D2 |
+| R-CARD-42 | Work found during a card and outside its acceptance becomes its own card, and never grows that card's acceptance. The one exception is a test fault that `R-CARD-43` to `R-CARD-48` make the card's own, and the card fixes it: | the role prompt | the event record, by an acceptance that grew after admission, for the first sentence only; a judge, under R-VERDICT-14, for the exception | D2, D33 |
+| R-CARD-43 | — the fault lies in a test file, meaning a file that nothing but tests runs or loads; | the role prompt | a judge, under R-VERDICT-14 | D33 |
+| R-CARD-44 | — a fault class is one sentence stating a defect, with a search a reader can rerun to find its instances where one exists; | the role prompt | a judge, under R-VERDICT-14 | D33 |
+| R-CARD-45 | — the fault's class is one the card's acceptance names, or one a judge's blocking finding on the card names; | the role prompt | a judge, under R-VERDICT-14 | D33 |
+| R-CARD-46 | — the fault lies in a test file holding an instance that acceptance or finding names, or the class's search returns it at the judged head; | the role prompt | a judge, under R-VERDICT-14 | D33 |
+| R-CARD-47 | — fixing the fault changes no file but test files; | the role prompt | a judge, under R-VERDICT-14 | D33 |
+| R-CARD-48 | — the file is not one the repository bars a maker from being dispatched to change, even on a card run by hand. | the role prompt | a judge, under R-VERDICT-14 | D33 |
 | R-CARD-12 | Rigger reads a card's acceptance from the source text of the card's body, never from a rendering of it, as follows: | the engine | the test suite | D2 |
 | R-CARD-13 | — the body splits into lines at each line feed, and at each carriage return directly followed by a line feed, and nowhere else; | the engine | the test suite | D2 |
 | R-CARD-34 | — a space is the character U+0020, and no other character is one; | the engine | the test suite | D2 |
@@ -208,6 +214,57 @@ opens. In this table, that name is the trigger's author setting.
 | R-SCHED-69 | — the pull begins after the owner removes the label; | the engine | the test suite |  |
 | R-SCHED-70 | — admission is open; | the engine | the test suite |  |
 | R-SCHED-71 | — a slot is free for the pull. | the engine | the test suite |  |
+| R-SCHED-72 | On Linux, WSL2 included, where `rigger.service` is loaded, `rigger doctor` prints one line for the unit, which passes where all of these hold. The passing line names the unit, its program, its stop timeout and the exit bound that `ARCHITECTURE.md`'s "Supervising `run`" names. | the engine | the test suite | D39 |
+| R-SCHED-73 | — every value `doctor`'s check of the unit reads is read: the unit's program, its stop timeout, whether it is enabled, its state and result, and whether the owner's user lingers; | the engine | the test suite | D39 |
+| R-SCHED-74 | — the unit is enabled; | the engine | the test suite | D39 |
+| R-SCHED-75 | — lingering is on for the owner's user; | the engine | the test suite | D39 |
+| R-SCHED-128 | — no other row of `doctor`'s check of the unit names a fault for it: `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79` to `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-97` to `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110`, `R-SCHED-130` or `R-SCHED-141`. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-76 | On Linux, WSL2 included, where `rigger.service` is loaded and not enabled, `rigger doctor`'s line for the unit fails and names that the unit is not enabled. | the engine | the test suite | D39 |
+| R-SCHED-77 | On Linux, WSL2 included, where `rigger.service` is loaded and lingering is off for the owner's user, `rigger doctor`'s line for the unit fails and names that lingering is off. | the engine | the test suite | D39 |
+| R-SCHED-97 | On Linux, WSL2 included, where the loaded `rigger.service`'s program lies inside the target, `rigger doctor`'s line for the unit fails and names that the program and the target share a tree. The target is the repository `rigger doctor` runs against. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-98 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold, and names that the program and the target share a tree. That fault is the one `R-SCHED-97` names, and where both rows hold the line names it once. The program's path here is its real path, every symbolic link resolved. The target's path is its path resolved as far as it exists, with the rest carried across unresolved. Its cases are in `### R-SCHED-98 — A target inside the installed package that holds the unit's program`: | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-104 | — `rigger.service` is loaded; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-105 | — its program lies inside an installed Rigger package. That package is the nearest directory above the program whose last three path segments are `node_modules`, `@williacj` and `rigger`, where two things hold. Its `package.json` parses to an object whose `name` is exactly the string `"@williacj/rigger"`, and no segment of its path is `_npx`; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-106 | — the target is that package's root, or lies beneath it. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-99 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold. The line names the program as the unit gives it, and why its real path could not be resolved: | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-107 | — `rigger.service` is loaded; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-111 | — `rigger doctor` reads its program; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-108 | — it cannot resolve the program's real path. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-109 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold. The line names why the `package.json` could not be read or parsed: | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-112 | — `rigger.service` is loaded; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-113 | — `rigger doctor` reads its program; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-114 | — the program's real path resolves; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-120 | — a directory above that real path is the nearest one `R-SCHED-105` names; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-115 | — that directory's `package.json` cannot be read or parsed. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-110 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold. The line names why the package's name could not be read: | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-116 | — `rigger.service` is loaded; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-117 | — `rigger doctor` reads its program; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-118 | — the program's real path resolves; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-121 | — a directory above that real path is the nearest one `R-SCHED-105` names; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-119 | — that directory's `package.json` parses to `null`. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-141 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold, and names that the unit's program lies in no installed Rigger package. The program's path here is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change whether this fault holds. Its cases are in `### R-SCHED-141 — A unit's program in no installed Rigger package`: | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-123 | — `rigger.service` is loaded; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-124 | — `rigger doctor` reads its program; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-125 | — the program's real path resolves; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-126 | — where a directory above that real path is the nearest one `R-SCHED-105` names, that directory's `package.json` is read and parses to a value other than `null`; | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-127 | — the program lies inside no installed Rigger package, as `R-SCHED-105` defines one. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-79 | On Linux, WSL2 included, where the loaded `rigger.service`'s stop timeout is below the exit bound that `ARCHITECTURE.md`'s "Supervising `run`" names, `rigger doctor`'s line for the unit fails and names both values. | the engine | the test suite | D39 |
+| R-SCHED-80 | On Linux, WSL2 included, where the loaded `rigger.service` has failed at systemd's start limit, `rigger doctor`'s line for the unit fails. The line names the unit's result, and that a start after the limit's interval, or `systemctl --user reset-failed`, lets it start again. | the engine | the test suite | D39 |
+| R-SCHED-81 | On Linux, WSL2 included, `rigger doctor`'s line for the unit neither passes nor fails where all of these hold. The line names each value it could not read, and why: | the engine | the test suite | D39 |
+| R-SCHED-87 | — `rigger.service` is loaded; | the engine | the test suite | D39 |
+| R-SCHED-88 | — one or more of the values `R-SCHED-73` lists cannot be read; | the engine | the test suite | D39 |
+| R-SCHED-129 | — no value `rigger doctor` read shows a fault `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` or `R-SCHED-98` name, and none of `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110` and `R-SCHED-141` names a fault. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-130 | On Linux, WSL2 included, where `rigger.service` is loaded and two or more faults hold, `rigger doctor`'s line for the unit fails and names each of them. The faults counted are those the values `rigger doctor` read show under `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98`, and those `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110` and `R-SCHED-141` name. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-83 | On Linux, WSL2 included, `rigger doctor`'s line for the unit fails where all of these hold. The line names each fault the read values show, and each value it could not read and why: | the engine | the test suite | D39 |
+| R-SCHED-90 | — `rigger.service` is loaded; | the engine | the test suite | D39 |
+| R-SCHED-91 | — one or more of the values `R-SCHED-73` lists cannot be read; | the engine | the test suite | D39 |
+| R-SCHED-131 | — the values `rigger doctor` read show one or more of the faults `R-SCHED-76`, `R-SCHED-77`, `R-SCHED-79`, `R-SCHED-80`, `R-SCHED-97` and `R-SCHED-98` name, or one of `R-SCHED-99`, `R-SCHED-109`, `R-SCHED-110` and `R-SCHED-141` names a fault. | the engine | the test suite | D39, R-SAFE-5 |
+| R-SCHED-84 | On Linux, WSL2 included, where `rigger doctor` establishes that no `rigger.service` is loaded, or that no systemd user manager runs, it prints no line for the unit. | the engine | the test suite | D39 |
+| R-SCHED-93 | On Linux, WSL2 included, `rigger doctor` prints one line for the unit, which neither passes nor fails and names why, where all of these hold, as where the query for the unit fails before its load state is known: | the engine | the test suite | D39 |
+| R-SCHED-94 | — `rigger doctor` does not establish that `rigger.service` is loaded; | the engine | the test suite | D39 |
+| R-SCHED-95 | — it does not establish that no `rigger.service` is loaded; | the engine | the test suite | D39 |
+| R-SCHED-96 | — it does not establish that no systemd user manager runs. | the engine | the test suite | D39 |
+| R-SCHED-85 | On every platform other than Linux and WSL2, `rigger doctor` prints no line for the unit. | the engine | the test suite | D39 |
 
 ### R-SCHED-23 — The status issue and admission
 
@@ -356,7 +413,7 @@ In this table, "the card" is a card waiting on its checks for which `R-SCHED-58`
 | a card waiting on its checks that carries the escalation label, or that the run set aside and that has carried no escalation label since, or any card while admission is closed | it holds the run up not at all | in |
 | a card the run set aside that carried the escalation label then or after, whoever added it, once a read of the board finds the label gone | it waits on its checks as any card does, and holds the run up while `R-SCHED-58` to `R-SCHED-61` hold for it | in |
 | the card, and a pull while the run stays up finds a card in Ready and a slot free | Rigger claims the Ready card under `R-SCHED-6` | in |
-| a signal, or the owner unloading the launchd job | — | out: the signal ends the run, whatever holds it up |
+| a signal, or the owner unloading the launchd job or stopping the systemd unit | — | out: the signal ends the run, whatever holds it up |
 | `rigger once` | — | out: `once` ends after its one card |
 | a clock trigger declared | — | out: `R-SCHED-28` keeps the run up |
 
@@ -381,6 +438,65 @@ The bound runs from the moment the card's checks have all passed, except where a
 | the forge refuses the merge | — | out: `R-RECORD-10` names why |
 | a person merges the pull request | — | out: `R-WORK-35` governs it |
 
+
+### R-SCHED-98 — A target inside the installed package that holds the unit's program
+
+Each row has `rigger.service` loaded and its program read; `R-SCHED-81`, `R-SCHED-83`, `R-SCHED-84` and `R-SCHED-93` govern a line where either is not so. The program's path is its real path, every symbolic link resolved. A target whose path cannot be resolved whole adds no fault of its own: each row reads its path resolved as far as it exists, with the rest carried across unresolved.
+
+"The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. A cell reading "any" does not change the outcome, and "—" is not reached. Each outcome says which of `R-SCHED-98`, `R-SCHED-99`, `R-SCHED-109` and `R-SCHED-110` name a fault, and where `R-SCHED-97` names the same shared-tree fault. Elsewhere `R-SCHED-97` holds as its own row gives. A fault another row names is named beside these (`R-SCHED-130`).
+
+| The program's real path | The candidate's `package.json` | A segment of the candidate's path is `_npx` | The target, against the candidate | The program, against the target | Outcome |
+|---|---|---|---|---|---|
+| cannot be resolved | — | — | — | any | in: `R-SCHED-99`'s fault holds, and the line fails, naming the program as the unit gives it and why its real path could not be resolved |
+| resolves | there is no candidate | — | — | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
+| resolves | cannot be read or parsed | any | any | any | in: `R-SCHED-109`'s fault holds, and the line fails, naming why |
+| resolves | parses to `null` | any | any | any | in: `R-SCHED-110`'s fault holds, and the line fails, naming why the package's name could not be read |
+| resolves | parses to an array, a string, a number or a boolean | any | any | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
+| resolves | parses to an object with no `name`, or with a `name` that is not a string | any | any | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
+| resolves | parses to an object whose `name` is a string other than exactly `"@williacj/rigger"`, one differing only in case included | any | any | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
+| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | yes | any | any | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault |
+| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | is its root | inside it, as it always is here | in: `R-SCHED-98`'s fault holds, and the line fails. `R-SCHED-97`'s holds too, and the line names the one fault once |
+| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | lies strictly beneath its root | not inside it | in: `R-SCHED-98`'s fault holds, and the line fails |
+| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | lies strictly beneath its root | inside it | in: `R-SCHED-98`'s fault holds, and the line fails. `R-SCHED-97`'s holds too, and the line names the one fault once |
+| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | strictly contains its root | inside it, as it always is here | in: `R-SCHED-98` names no fault; `R-SCHED-97`'s holds, and the line fails |
+| resolves | parses to an object whose `name` is exactly `"@williacj/rigger"` | no | is not its root, and neither lies beneath it nor contains it | not inside it, as it never is here | in: none of `R-SCHED-98`, `R-SCHED-109` and `R-SCHED-110` names a fault, and nor does `R-SCHED-97` |
+
+Instances of the rows, which add no condition:
+
+- A project's `<project>/node_modules/@williacj/rigger`, a global install's `<prefix>/lib/node_modules/@williacj/rigger` and pnpm's `node_modules/.pnpm/<entry>/node_modules/@williacj/rigger` are each a candidate.
+- A program reached through a link such as `<prefix>/bin/rigger`, and a target reached through a link, take the rows for their real paths.
+- A program in a git checkout, or an interpreter such as `node` whatever script its arguments name, has no candidate where no directory above it has those last three path segments.
+- An npx cache puts `_npx` in the candidate's path.
+
+### R-SCHED-141 — A unit's program in no installed Rigger package
+
+The rows below are an ordered list. A program meets the first row whose condition it satisfies, and takes that row's outcome; no later row is read. The last row meets every program the rows above it leave, so every program meets exactly one row.
+
+Each row has `rigger.service` loaded. `R-SCHED-84`, `R-SCHED-85` and `R-SCHED-93` govern the line where the unit is not loaded or no systemd user manager runs. They also govern it where the unit's load state is not known, or the platform is not Linux, and `R-SCHED-141` names no fault there.
+
+"Holds" means `R-SCHED-141`'s fault holds, and the line fails. "Does not hold" means `R-SCHED-141` names no fault, and the line takes the outcome the other rows give it. The program is the loaded unit's program, and its path is its real path, every symbolic link resolved. The arguments the unit's `ExecStart` passes the program do not change which row it meets.
+
+"The candidate" is the nearest directory above the program's real path whose last three path segments are `node_modules`, `@williacj` and `rigger`. Only the candidate decides; a farther directory with those segments is never consulted. Whether the candidate is an installed Rigger package is as `R-SCHED-105` defines it.
+
+An example under a row is a program that satisfies no condition above that row. A like program that satisfies an earlier condition meets that earlier row.
+
+| Order | Condition | Outcome | Examples |
+|---|---|---|---|
+| 1 | the unit's program cannot be read | in: does not hold; `R-SCHED-81` or `R-SCHED-83` governs the line | — |
+| 2 | its real path cannot be resolved | in: does not hold; the line fails as `R-SCHED-99` gives | the `rigger` a `yarn dlx` run executed, its path read outside that run's process, in the layout #1700's report measured |
+| 3 | there is a candidate, and its `package.json` cannot be read or parsed | in: does not hold; the line fails as `R-SCHED-109` gives | the same where the candidate's path has an `_npx` segment |
+| 4 | there is a candidate, and its `package.json` parses to `null` | in: does not hold; the line fails as `R-SCHED-110` gives | the same where the candidate's path has an `_npx` segment |
+| 5 | there is a candidate, and a segment of its path is `_npx` | in: holds | npm's one-off run cache; a checkout whose nearest candidate's path has an `_npx` segment, its `package.json` naming `"@williacj/rigger"`; a valid outer package behind an `_npx` candidate whose `package.json` parses to a value other than `null` |
+| 6 | there is a candidate, and its `package.json` parses to anything but an object whose `name` is exactly the string `"@williacj/rigger"` | in: holds | an array, a string, a number or a boolean; an object with no `name`, or a `name` that is not a string; a `name` differing only in case |
+| 7 | there is a candidate | in: does not hold | a project's `<project>/node_modules/@williacj/rigger`; a global install's `<prefix>/lib/node_modules/@williacj/rigger`; pnpm's `node_modules/.pnpm/<entry>/node_modules/@williacj/rigger`; `<prefix>/bin/rigger` linking into one of those. Also a git checkout cloned to `<dir>/node_modules/@williacj/rigger`, that candidate's path having no `_npx` segment. Also the `rigger` a `pnpm dlx` or `bunx` run executed, in the layouts #1700's report measured |
+| 8 | every program the rows above leave: its real path resolves and there is no candidate | in: holds | a git checkout; a link `npm link` or `npm install <folder>` left, resolving into a checkout; a launcher or interpreter, such as `/usr/bin/env` in `ExecStart=/usr/bin/env rigger run`, or `node`; any other program, such as `/usr/bin/sleep`. Also a runner's own command, `pnpm`, `yarn` or `bunx`, and the shim a `pnpm dlx` run wrote, in the layouts #1700's report measured. Also the shim a `yarn dlx` run wrote, read during that run, as that report measured it |
+
+The target changes no row's outcome. Beside the order, the line's faults combine as these two rules give:
+
+- Where row 5, 6 or 8 holds and the program lies inside the target, the line fails and names `R-SCHED-97`'s fault and `R-SCHED-141`'s fault, each once.
+- Where row 5, 6 or 8 holds and the program does not lie inside the target, `R-SCHED-97` names no fault, wherever the target lies.
+
+Row 7's outcome rests on the candidate's path and `package.json` alone, and `_npx` is the only cache segment the rows name. Each layout #1700's report measured meets the first row whose condition it satisfies, as every program does. That report is `docs/spikes/one-off-runner-layouts.md`. Whether a one-off runner's cache that report did not measure needs an outcome other than the one the rows give it is out of scope here. Such caches include those of another runner, of another major version of a measured runner, of a measured runner configured to another path, and of any runner on a host other than WSL2. Rows 5 and 8 still decide npm's one-off run cache and a git checkout.
 
 ## R-WORK — isolation and exclusivity
 
@@ -442,6 +558,7 @@ The bound runs from the moment the card's checks have all passed, except where a
 | R-WORK-64 | — the owner has answered the card's latest escalation, and no maker for the card has been dispatched since that answer; | the engine | the test suite |  |
 | R-WORK-65 | — the forge holds no open or merged pull request from the card's line of work. | the engine | the test suite |  |
 | R-WORK-66 | Where the forge holds no line of work for a card `R-WORK-57` binds, or holds it at the head of a pull request from it closed without merging, its maker starts the card's work from the beginning. Its line of work then replaces the earlier one on the forge. Otherwise the maker continues from the line of work as the forge holds it, and opens a pull request from it. | the engine | the test suite | D1 |
+| R-WORK-67 | Once a judge's dispatch has ended, and before Rigger acts on its outcome, Rigger removes every leftover in the directory it made for that dispatch. A leftover there is anything at any depth in that directory, outside the worktrees Rigger made in it, that was not there when the dispatch began. Rigger never removes a git checkout, or a worktree of the repository Rigger works, that it did not make there itself. Rigger names each leftover it does not remove, with its card and role, in its output and in the event record. A dispatch has ended as `R-WORK-44` says. | the engine | nothing yet | |
 | R-WORK-58 | Except as `R-LOOP-32` gives, after an attempt that continues a card's work, where the maker exits successfully, Rigger moves the card to review and decides its judges only at the head the maker left. That head is the commit at the tip of the card's line of work in its workspace when the maker exits. Rigger reads the card's pull request again 5 seconds after each read showing another head, until a read made 60 seconds or more after the first. Where no read shows the head the maker left, the card stays in coding. Rigger then names the card, the head the maker left, and the head the forge last showed. Its states are in `### R-WORK-58 — The head a continuing attempt is judged at`. | the engine | the test suite | |
 
 ### R-WORK-25 — Continuing workspace states
@@ -766,6 +883,7 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | R-VERDICT-11 | Nothing Rigger dispatches or runs, with the standard input Rigger started it with, posts the owner's verdict through `rigger verdict`. Rigger never runs that verb itself. A process under a dispatch that opens a terminal of its own lies outside this row (`D35` rule 2). | the engine | the test suite | D25 |
 | R-VERDICT-12 | `rigger verdict` posts each verdict as one new comment, at most once for each confirmation. It never edits or deletes a comment on the forge. | the engine | the test suite | D25 |
 | R-VERDICT-13 | `rigger verdict` posts nothing, and names the reason, where the owner's input or the forge's state cannot make a verdict the gate reads at the pull request's head. The cases are in `### R-VERDICT-13 — When the owner's verdict is posted`. | the engine | the test suite | D25 |
+| R-VERDICT-14 | Where a fault `R-CARD-42` makes the card's own is left unfixed, a judge returns a verdict that is not sound, naming the fault and its class. | the role prompt | nothing could: no observer but a judge reads the work for such a fault | D33 |
 
 ### R-VERDICT-10 — Who can confirm the owner's verdict
 
@@ -773,7 +891,7 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 |---|---|---|---|
 | the owner, at a shell in a terminal | that terminal | the verb shows the verdict, asks, and posts it once the owner confirms | in |
 | the owner, with standard input from a file or a pipe | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
-| a job a scheduler starts, such as launchd or cron | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
+| a job a scheduler starts, such as the launchd job, the systemd unit or a cron job | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
 | a role Rigger dispatched, or a process under it, with the standard input Rigger started it with | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
 | a provisioning step Rigger runs, or a process under it, with the standard input Rigger started it with | no terminal | the verb posts nothing, and says it has no terminal to ask on | in |
 | a process under a Rigger dispatch that opens a terminal of its own | that terminal | — | out: `D35` rule 2 |
@@ -823,6 +941,248 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 | R-GATE-7 | — every one of those verdicts ruled on the work now being merged, and against the card's current acceptance; | the gate | the test suite | D2 |
 | R-GATE-8 | — the consumer's own checks have passed; | the gate | the test suite | |
 | R-GATE-9 | — every configured agent judge's verdict names the provider the configuration requires of that judge for the card, and the owner's verdict names none. | the gate | the test suite | D24 |
+| R-GATE-77 | `rigger setup-gate`, given the gate App's id and the file holding its private key, makes these settings hold on the repository the config names, and changes no other setting. What it does in each state it meets is in `### R-GATE-77 — The states setup-gate meets`: | the engine | the test suite | |
+| R-GATE-11 | — the environment `gate`, with `can_admins_bypass` false; | the engine | the test suite | |
+| R-GATE-37 | — a deployment-branch policy in `gate` admitting the default branch, by its name, and nothing else; | the engine | the test suite | |
+| R-GATE-12 | — the variable `GATE_APP_ID` in `gate`, holding the App's id; | the engine | the test suite | |
+| R-GATE-13 | — the secret `GATE_APP_PRIVATE_KEY` in `gate`, holding the key file's content; | the engine | the test suite | |
+| R-GATE-14 | — an active ruleset of its own requiring the context "rigger/gate" on the default branch, pinned to the App's id; | the engine | the test suite | |
+| R-GATE-15 | — in a public repository, an active Actions event policy of the repository's own, written by `rigger setup-gate`. It surely covers the gate's workflow and allows the gate's events, as `### R-GATE-15 — An event policy and the gate's workflow` defines them. | the engine | the test suite | |
+| R-GATE-28 | `rigger setup-gate` changes no ruleset, no branch protection and no Actions event policy that it did not write. | the engine | the test suite | |
+| R-GATE-29 | A run of `rigger setup-gate` that finds a conflict with the gate writes no setting, names each conflict it found, and exits non-zero. `### R-GATE-29 — Conflicts with the gate` names what is a conflict, of these two kinds: | the engine | the test suite | |
+| R-GATE-34 | — a rule requiring "rigger/gate" that `rigger setup-gate` did not write, in a ruleset or in branch protection; | the engine | the test suite | |
+| R-GATE-35 | — an Actions event policy that `rigger setup-gate` did not write. | the engine | the test suite | |
+| R-GATE-79 | A run of `rigger setup-gate` reads the gate's workflow on the default branch before its first write. A run in which the forge refuses a read before its first write, or whose read finds no gate workflow there, writes no setting, names why, and exits non-zero. `### R-GATE-77 — The states setup-gate meets` defines a refused read and the run's first write. | the engine | the test suite | |
+| R-GATE-82 | A run of `rigger setup-gate` stops unsure where either of these holds, as `### R-GATE-77 — The states setup-gate meets` defines their terms. `R-GATE-84` gives what a run that stops unsure does: | the engine | the test suite | |
+| R-GATE-87 | — the forge refuses a read after the run's first write; | the engine | the test suite | |
+| R-GATE-88 | — a write the run sends, or its request to create the gate App, stays unconfirmed. | the engine | the test suite | |
+| R-GATE-83 | While a write or a request to create the gate App awaits an answer, a run of `rigger setup-gate` has no other request to the forge or GitHub awaiting one. | the engine | the test suite | |
+| R-GATE-84 | A run of `rigger setup-gate` that stops unsure sends no further request to the forge or GitHub, and exits non-zero. It names the refused read or the unconfirmed request. It lists each write and each request to create the App it sent, with the answer it observed: confirmed, refused, answered with a status that confirms nothing, which it names, or no answer before the run stopped waiting. | the engine | the test suite | |
+| R-GATE-91 | A run of `rigger setup-gate` that stops unsure says it cannot tell what state the repository and any App the run may have created are in. It claims that a setting holds or does not hold, or that the forge or GitHub carried out a request, only where an answer it observed shows it. | the engine | the test suite | |
+| R-GATE-55 | Every run of `rigger setup-gate` given an App id names, in its output, the two steps it leaves to the owner: creating the gate App, and installing it on the repository. | the engine | the test suite | |
+| R-GATE-56 | Every run of `rigger setup-gate` given an App id says, in its output, that it cannot tell whether the App id it was given names an App installed on the repository. | the engine | the test suite | |
+| R-GATE-18 | `rigger doctor`'s gate line passes on a repository for which all of these hold: | the engine | the test suite | |
+| R-GATE-30 | — `rigger setup-gate` exited 0 on it; | the engine | the test suite | |
+| R-GATE-31 | — since that run, nothing `rigger doctor`'s gate line reads on the repository has changed; | the engine | the test suite | |
+| R-GATE-32 | — its default branch holds the gate's workflow; | the engine | the test suite | |
+| R-GATE-33 | — the App whose id that run was given is installed on it. | the engine | the test suite | |
+| R-GATE-54 | `rigger doctor`'s gate line passes on a repository for which all of these hold: | the engine | the test suite | |
+| R-GATE-61 | — `rigger setup-gate`, given no App id, exited 0 on it; | the engine | the test suite | |
+| R-GATE-62 | — since that run, nothing `rigger doctor`'s gate line reads on the repository has changed; | the engine | the test suite | |
+| R-GATE-63 | — its default branch holds the gate's workflow; | the engine | the test suite | |
+| R-GATE-64 | — the App `GATE_APP_ID` named at that run's end is installed on it. | the engine | the test suite | |
+| R-GATE-19 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it read the gate's workflow on the default branch. | the engine | the test suite | |
+| R-GATE-20 | `rigger setup-gate` writes no ruleset requiring "rigger/gate", and changes none, unless in the same run it made every setting `R-GATE-11` to `R-GATE-13`, `R-GATE-15` and `R-GATE-37` name hold for the repository's visibility. | the engine | the test suite | |
+| R-GATE-21 | `rigger setup-gate` writes no part of the private key it is given to its standard output, its standard error, or any file under the repository or Rigger's state directory. The secret `GATE_APP_PRIVATE_KEY` is the one place it writes the key. | the engine | the test suite | |
+| R-GATE-76 | `rigger setup-gate`, run by a process descended from a dispatch as `R-STATE-29` defines descent, writes no setting in each case `### R-GATE-76 — The dispatch descendants setup-gate refuses` marks in scope. In each such case it says it refuses because its process descends from a dispatch, and exits non-zero. This row gives no outcome to a run in a case that table marks out. The dispatched agent can still write the same settings through `gh` itself (`R-SAFE-4`). | the engine | the test suite | |
+| R-GATE-23 | `rigger setup-gate` writes no setting in a run whose input `### R-GATE-77 — The states setup-gate meets` marks refused. It names that input and why it refused it, and exits non-zero. | the engine | the test suite | |
+| R-GATE-24 | `rigger setup-gate` exits 0 only where every setting `R-GATE-77` names holds for the repository's visibility at the end of its run. | the engine | the test suite | |
+| R-GATE-25 | Every run of `rigger setup-gate` names, in its output, each setting it wrote or changed. | the engine | the test suite | |
+| R-GATE-81 | Where a run of `rigger setup-gate` ends with a setting `R-GATE-77` names for the repository's visibility not holding, its output names that setting and why. Where the forge refused the write, the why is the forge's reason. This row reaches no run that stops unsure, as `R-GATE-82` defines it. | the engine | the test suite | |
+| R-GATE-74 | However many times `rigger setup-gate` has run on a repository, the repository holds at most one ruleset and at most one Actions event policy that `rigger setup-gate` wrote. That count leaves out each ruleset and policy that, at any time after `rigger setup-gate` wrote it, held neither the name `rigger setup-gate` gave it nor, for a ruleset, a rule requiring "rigger/gate". | the engine | the test suite | |
+| R-GATE-71 | A run of `rigger setup-gate` writes no setting, names why, and exits non-zero in each state whose row in `### R-GATE-77 — The states setup-gate meets` cites `R-GATE-71`. In each, the run cannot show `rigger setup-gate` wrote a ruleset or Actions event policy it finds, or cannot read what earlier runs kept of what they wrote. | the engine | the test suite | |
+| R-GATE-92 | A run of `rigger setup-gate` names a ruleset or an Actions event policy where all of the rows below hold. It says it could not keep that fact, and that a later run cannot show `rigger setup-gate` wrote it, and it exits non-zero. The rows are: | the engine | the test suite | |
+| R-GATE-96 | — the run sent a request creating that ruleset or policy; | the engine | the test suite | |
+| R-GATE-97 | — the forge confirmed that request, as `### R-GATE-77 — The states setup-gate meets` defines it; | the engine | the test suite | |
+| R-GATE-98 | — the run cannot keep the fact that it created that ruleset or policy. | the engine | the test suite | |
+| R-GATE-78 | `rigger setup-gate` asks the owner once to confirm the gate App's creation in the browser, and creates the App only after that confirmation, in a run for which all of these hold. Its states are in `### R-GATE-78 — Creating the gate App`: | the engine | the test suite | |
+| R-GATE-66 | — the run was given no App id; | the engine | the test suite | |
+| R-GATE-99 | — `R-GATE-80` does not apply to the run; | the engine | the test suite | |
+| R-GATE-68 | — `R-GATE-52` does not apply to the run. | the engine | the test suite | |
+| R-GATE-69 | A run in which `rigger setup-gate` creates the gate App then makes the settings `R-GATE-77` names hold for that App, except where a row has it refuse or fail. | the engine | the test suite | |
+| R-GATE-65 | For a run given no App id, `R-GATE-77` and every row citing its settings read the App the run creates, or the one `R-GATE-60` keeps, as the App given. They read that App's private key as the key file's content. | the engine | the test suite | |
+| R-GATE-90 | The confirmation `rigger setup-gate` asks for creates the gate App under the account that owns the repository the config names, a user or an organization. Where GitHub's answer to the run's request to create the App names an App owned by any other account, the run writes no setting, names both accounts, and exits non-zero. | the engine | the test suite | |
+| R-GATE-40 | The gate App `rigger setup-gate` creates holds the permissions Commit statuses (write) and Metadata (read), and no other permission. | the engine | the test suite | |
+| R-GATE-41 | The gate App `rigger setup-gate` creates is not public, so only the account that owns it can install it. | the engine | the test suite | |
+| R-GATE-42 | The gate App `rigger setup-gate` creates sends no webhook. | the engine | the test suite | |
+| R-GATE-43 | A run of `rigger setup-gate` given no App id neither asks for a file holding the gate App's private key nor names one. | the engine | the test suite | |
+| R-GATE-44 | `rigger setup-gate` writes no part of any secret the App's creation carries to its standard output, its standard error, or any file under the repository or Rigger's state directory. Those secrets are the confirmation's code, and the App's private key, webhook secret and client secret. | the engine | the test suite | |
+| R-GATE-45 | `rigger setup-gate` writes the private key of an App it creates nowhere but the secret `GATE_APP_PRIVATE_KEY` in `gate`, and writes that App's webhook secret and client secret nowhere. | the engine | the test suite | |
+| R-GATE-46 | A run of `rigger setup-gate` that creates an App writes no setting until its output has named that App and where on GitHub its owner deletes it. | the engine | the test suite | |
+| R-GATE-86 | A run of `rigger setup-gate` that creates an App and exits non-zero says, in its output, that the App remains on GitHub, and whether a later run given no App id keeps it. This row reaches no run that stops unsure, as `R-GATE-82` defines it. | the engine | the test suite | |
+| R-GATE-85 | `rigger setup-gate` names, in its output, a page on GitHub where the owner can install the App the run created. It tells the owner to install that App on the repository the config names alone. It does both in a run for which all of these hold: | the engine | the test suite | |
+| R-GATE-89 | — the run creates an App; | the engine | the test suite | |
+| R-GATE-93 | — `GATE_APP_ID` names that App when the run exits; | the engine | the test suite | |
+| R-GATE-94 | — `GATE_APP_PRIVATE_KEY` names that App when the run exits; | the engine | the test suite | |
+| R-GATE-95 | — the run does not stop unsure, as `R-GATE-82` defines it. | the engine | the test suite | |
+| R-GATE-49 | A run of `rigger setup-gate` that asks the owner to confirm names, in its output, the address where they confirm. It waits for the confirmation at most one hour from asking, the limit GitHub's "Registering a GitHub App from a manifest" sets on the whole flow. Where none arrives in that time, or GitHub refuses to create the App from it, the run writes no setting, names why, and exits non-zero. | the engine | the test suite | |
+| R-GATE-50 | `rigger setup-gate` creates no App from a confirmation that does not answer the request its own run made. It names that confirmation as refused, and goes on waiting for its own within `R-GATE-49`'s hour. It writes no setting before its own confirmation arrives. | the engine | the test suite | |
+| R-GATE-80 | No run of `rigger setup-gate` opens a browser, asks the owner for a confirmation or creates an App in a state whose row in `### R-GATE-77 — The states setup-gate meets` has a run write no setting. This row reaches no run in which the forge refuses a read after the run asks the owner to confirm. `### R-GATE-78 — Creating the gate App` gives what that run does. | the engine | the test suite | |
+| R-GATE-52 | A run of `rigger setup-gate` given no App id creates no App, and asks for no confirmation, on a repository whose `gate` holds both of these: | the engine | the test suite | |
+| R-GATE-58 | — the variable `GATE_APP_ID`, as decimal digits; | the engine | the test suite | |
+| R-GATE-59 | — the secret `GATE_APP_PRIVATE_KEY`. | the engine | the test suite | |
+| R-GATE-60 | A run `R-GATE-52` has create no App keeps the App `GATE_APP_ID` names. It does what `### R-GATE-77 — The states setup-gate meets` has a run given that App id do, except that it reads no key file and leaves `GATE_APP_PRIVATE_KEY` unchanged. It names that App id, and says it cannot tell whether that App is installed on the repository. | the engine | the test suite | |
+| R-GATE-53 | Whether it exits or ends, no run of `rigger setup-gate` given no App id leaves `gate` holding `GATE_APP_ID` for one App and `GATE_APP_PRIVATE_KEY` for another. So however many times it has run on a repository, that repository's `gate` names at most one gate App. | the engine | the test suite | |
+| R-GATE-57 | Where a run of `rigger setup-gate` asks the owner to confirm and cannot open a browser on the host it runs on, it says so. It names, in its output, the address where the owner confirms, and the run given an App id and key file as the other route. | the engine | the test suite | |
+
+### R-GATE-77 — The states setup-gate meets
+
+"Its settings" are the ones `R-GATE-77` names for the repository's visibility. The gate's workflow is the one `rigger init` forks, at the path it forks it to. Whether the gate App is installed is a fact neither `rigger setup-gate` nor `rigger doctor` can read (#659). Each row whose outcome exits 0, with the gate's workflow on the default branch and the App installed, is one where `R-GATE-18` holds.
+
+`rigger setup-gate` gives each ruleset it creates a name it fixes, and each Actions event policy it creates a name it fixes. A run keeps the fact that it created a ruleset or a policy, for later runs to read. A run can show `rigger setup-gate` wrote a ruleset or policy where, and only where, what earlier runs kept, read in this run, names it.
+
+The run's first write is the first of these the forge or GitHub carried out for the run: a setting the forge accepted, or the App GitHub created for it. It counts whether or not the run received the forge's or GitHub's answer. A write the forge refused, or never carried out, is not one.
+
+The forge refuses a read where it answers with an error status, as 403, a 5xx or a rate limit, or gives no answer before the run stops waiting. A 404 is no refusal where a row reads it as the resource's absence, or where it answers a read of a setting the run wrote. An answer showing absent a setting the run wrote is one `R-GATE-24` and `R-GATE-81` hold.
+
+The forge confirms a write where it answers it with a success status, and refuses it where it answers with a 4xx status. A write is unconfirmed where the answer holds any other status, or none comes before the run stops waiting. The run's request to create the App is a write here, and GitHub answers it. The run stops waiting for that answer at most one hour from asking the owner to confirm, the limit `R-GATE-49` cites for the whole flow.
+
+The states are in two tables. The second holds the rulesets, branch protection and Actions event policies the run finds, one column to each condition. Where a run meets more than one row of either, the first of these that applies decides its outcome:
+
+1. A run `R-GATE-76` covers does what that row gives, whatever else holds of it.
+2. A run that stops unsure, as `R-GATE-82` defines it, does what `R-GATE-84` and `R-GATE-91` give. It also says what each other row it meets has it say, so far as `R-GATE-91` permits.
+3. A run meeting any row whose outcome writes no setting writes no setting and exits non-zero. It names what each such row has it name, for every such row whose state it could read. It need not name a state it could not read for one of these reasons:
+   - the config was refused;
+   - the key file was refused;
+   - the App id was refused;
+   - the forge refused a read;
+   - what earlier runs kept could not be read.
+4. Any other run does what each row it meets gives. Where those rows differ over its exit status, it exits non-zero. Where they differ over whether a setting is written or changed, the run neither writes nor changes it.
+
+| State | What `rigger setup-gate` does | Governing rows | Scope |
+|---|---|---|---|
+| every setting absent, the gate's workflow on the default branch, the App installed | makes its settings hold and exits 0 | `R-GATE-77`, `R-GATE-18`, `R-GATE-24` | in |
+| the gate's workflow not on the default branch | writes no setting, names why, and exits non-zero | `R-GATE-19`, `R-GATE-79` | in |
+| any read the forge refuses before the run's first write, of the workflow, the default branch, the visibility, a ruleset, branch protection, an Actions event policy, or a setting the verb writes | writes no setting, names the refused read, and exits non-zero | `R-GATE-79` | in |
+| any read the row above names, the forge refusing it after the run's first write, in a run given an App id or one `R-GATE-60` has keep an App | stops unsure: does what `R-GATE-84` and `R-GATE-91` give | `R-GATE-82`, `R-GATE-87`, `R-GATE-84`, `R-GATE-91` | in |
+| a write the run sends that stays unconfirmed | stops unsure: does what `R-GATE-84` and `R-GATE-91` give | `R-GATE-82`, `R-GATE-88`, `R-GATE-84`, `R-GATE-91` | in |
+| a setting other than a ruleset or Actions event policy, already holding what the run makes hold | leaves it holding that | `R-GATE-77` | in |
+| `gate` present with `can_admins_bypass` true | leaves `gate` as `R-GATE-11` names it | `R-GATE-11` | in |
+| `gate` present with a deployment-branch policy admitting protected branches, every branch, another branch, a tag, or more than one branch | leaves `gate`'s policy as `R-GATE-37` names it | `R-GATE-37` | in |
+| `GATE_APP_ID` present, holding another value | leaves it holding the App id given | `R-GATE-12` | in |
+| `GATE_APP_PRIVATE_KEY` already present, its value unreadable | leaves it holding the key file's content | `R-GATE-13` | in |
+| a ruleset or branch protection `rigger setup-gate` did not write, holding a conflict `### R-GATE-29 — Conflicts with the gate` names | writes no setting, leaves it unchanged, names the rule, and exits non-zero | `R-GATE-28`, `R-GATE-29`, `R-GATE-34` | in |
+| an Actions event policy `rigger setup-gate` did not write, holding a conflict `### R-GATE-29 — Conflicts with the gate` names | writes no setting, leaves the policy unchanged, names it, and exits non-zero | `R-GATE-28`, `R-GATE-29`, `R-GATE-35` | in |
+| an Actions event policy `rigger setup-gate` did not write, holding no such conflict | leaves it unchanged and makes its settings hold | `R-GATE-77`, `R-GATE-28` | in |
+| a private repository on a plan without rulesets or environments, the forge refusing a read with 403 before the run's first write | writes no setting, names the refused read, and exits non-zero | `R-GATE-79` | in |
+| a private repository on a plan without rulesets or environments, the forge refusing a write with 403 | writes each setting the forge accepts, names each it refused with the forge's reason, writes no ruleset requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-81` | in |
+| a private repository | writes and changes no Actions event policy, finds no conflict in one, and exits 0 where its other settings hold | `R-GATE-15`, `R-GATE-24`, `R-GATE-35` | in |
+| a public repository owned by an organization whose own policy covers the gate's workflow | writes the repository's own Actions event policy all the same | `R-GATE-15` | in |
+| `rigger.config.mjs` absent, or one Rigger cannot read or refuses | refused: writes no setting, names the config and why, and exits non-zero | `R-GATE-23` | in |
+| the key file named absent or unreadable | refused: writes no setting, names the file and why, and exits non-zero | `R-GATE-23` | in |
+| the App id given not decimal digits | refused: writes no setting, names the App id and why, and exits non-zero | `R-GATE-23` | in |
+| the App id given naming no App installed on the repository | makes its settings hold as for an installed App, and says it cannot tell whether the App is installed; `R-GATE-33` does not hold, so `R-GATE-18` does not apply | `R-GATE-56` | in |
+| a token whose reads the forge refuses, the first of them before the run's first write | writes no setting, names the refused read, and exits non-zero | `R-GATE-79` | in |
+| a token that can read the repository's settings and cannot write them | writes each setting the forge accepts, names each it refused with the forge's reason, writes no ruleset requiring "rigger/gate", and exits non-zero | `R-GATE-20`, `R-GATE-24`, `R-GATE-25`, `R-GATE-81` | in |
+| a run that ended partway, through a refused write or a fault | a later run does what the rows give for the state the repository then holds, and for what that run reads of what earlier runs kept. Whether it can show `rigger setup-gate` wrote a ruleset or policy the earlier run created follows from that read alone | `R-GATE-81`, `R-GATE-74` | in |
+| a checkout holding nothing that runs of `rigger setup-gate` kept of what they wrote, whether none was ever kept there or what was kept has since been lost, as in a fresh clone of a repository earlier runs set up | finds no kept fact, which is no refusal. It does what the other rows give, each ruleset and Actions event policy it finds being one it cannot show `rigger setup-gate` wrote. It exits 0 where no row it meets refuses and its settings hold | `R-GATE-77`, `R-GATE-24` | in |
+| what earlier runs of `rigger setup-gate` kept of what they wrote, existing and unreadable | writes no setting, names what it cannot read and why, and exits non-zero | `R-GATE-71` | in |
+| a ruleset or Actions event policy that `R-GATE-92` reaches | names that ruleset or policy, says it could not keep that fact and that a later run cannot show `rigger setup-gate` wrote it, and exits non-zero. | `R-GATE-92`, `R-GATE-74` | in |
+| a run `R-GATE-76` covers | writes no setting, names why, and exits non-zero | `R-GATE-76` | in |
+| the gate's workflow leaving the default branch after the run's read found it there | — | — | out: the repository changing during a run, as for two runs at once; `R-GATE-19` and `R-GATE-79` hold of the read the run made |
+| anything `rigger doctor`'s gate line reads, changed after a run that exited 0 | — | — | out: `R-GATE-31` does not hold; a later run makes the settings hold for the repository as it then stands |
+| a read `rigger doctor` makes that the forge refuses | — | — | out: the line names the refused read, which is no setting `rigger setup-gate` makes hold |
+| two runs at once on one repository | — | — | out: one owner runs it by hand |
+| `internal` visibility | — | — | out: GitHub offers it only to enterprise organizations |
+
+In the second table, "any" means the row holds whatever that column holds, and "—" means the column does not apply to that object. The table reads each ruleset, branch protection and policy as the run finds it before its first write. One the run creates in that run meets none of its rows. Where the run could not keep the fact that it created one, the row above for that case decides. A ruleset, branch protection or policy holding a conflict `### R-GATE-29 — Conflicts with the gate` names also meets the conflict rows above.
+
+| Object | Source | Visibility | Written by `rigger setup-gate` | The run can show `rigger setup-gate` wrote it | Holds the name `rigger setup-gate` gives what it creates | Requires "rigger/gate" | Holds a conflict `### R-GATE-29 — Conflicts with the gate` names | Holds what the run makes hold | What `rigger setup-gate` does | Governing rows | Scope |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| a ruleset | the repository's own | any | yes | yes | any | any | any | yes | leaves it holding that, and writes no second ruleset | `R-GATE-14`, `R-GATE-74` | in |
+| a ruleset | the repository's own | any | yes | yes | any | any | any | no: not active, or requiring "rigger/gate" pinned to another App | leaves that ruleset active and pinned to the App id given, and writes no second one | `R-GATE-14`, `R-GATE-74` | in |
+| an Actions event policy | the repository's own | public | yes | yes | any | — | any | yes | leaves it holding that, and writes no second policy | `R-GATE-15`, `R-GATE-74` | in |
+| an Actions event policy | the repository's own | public | yes | yes | any | — | any | no | leaves that policy as `R-GATE-15` names it, and writes no second one | `R-GATE-15`, `R-GATE-74` | in |
+| a ruleset | the repository's own | any | any | no | yes | any | any | any | writes no setting, leaves it unchanged, names it and why, and exits non-zero | `R-GATE-28`, `R-GATE-71`, `R-GATE-74` | in |
+| a ruleset | the repository's own | any | any | no | any | yes, whatever its enforcement and whatever branches it targets | no | any | writes no setting, leaves it unchanged, names it and why, and exits non-zero | `R-GATE-28`, `R-GATE-71`, `R-GATE-74` | in |
+| a ruleset | inherited from the repository's organization or enterprise | any | no | — | yes | any | any | — | leaves it unchanged, makes its settings hold, and exits 0 where they hold; the name decides nothing, since `rigger setup-gate` writes no inherited ruleset | `R-GATE-77`, `R-GATE-28` | in |
+| a ruleset | inherited from the repository's organization or enterprise | any | no | — | any | yes | no | — | leaves it unchanged, makes its settings hold, and exits 0 where they hold | `R-GATE-77`, `R-GATE-28` | in |
+| classic branch protection | — | any | no | — | — | yes | no | — | leaves it unchanged, makes its settings hold, and exits 0 where they hold | `R-GATE-77`, `R-GATE-28` | in |
+| an Actions event policy | the repository's own | public | any | no | yes | — | any | any | writes no setting, leaves it unchanged, names it and why, and exits non-zero | `R-GATE-28`, `R-GATE-71`, `R-GATE-74` | in |
+| an Actions event policy | the repository's own | private | any | no | yes | — | any | — | leaves it unchanged, writes and changes no Actions event policy, and exits 0 where its other settings hold; the name decides nothing, since `rigger setup-gate` writes no policy in a private repository | `R-GATE-15`, `R-GATE-24`, `R-GATE-28` | in |
+| a ruleset | the repository's own | any | yes | no | no | no | any | — | — | — | out: nothing the run can read tells it from one a person wrote, since the forge does not answer which tool wrote a ruleset. The run may write a second one. `R-GATE-74` leaves this one out of its count from then on, whatever it holds later and whichever checkout a later run is in |
+| an Actions event policy | the repository's own | any | yes | no | no | — | any | — | — | — | out: nothing the run can read tells it from one a person wrote, since the forge does not answer which tool wrote a policy. An event policy a run in another checkout wrote, renamed since, is one. The run may write a second one, and `R-GATE-74` leaves this one out of its count from then on |
+
+### R-GATE-15 — An event policy and the gate's workflow
+
+These terms read a policy's `workflow_path` condition, with its include and exclude lists, and its `restrict_action_events` rules. A pattern is plain where it is not `~ALL` and holds none of `*`, `?`, `[`, `]`, `{`, `}` and `!`. The gate's events are the events the gate's workflow declares.
+
+| Term | A policy has it where |
+|---|---|
+| surely covers the gate's workflow | it has no `workflow_path` condition; or its include list is empty, holds `~ALL` or holds the workflow's path, and its exclude list holds neither that path nor a pattern that is not plain |
+| may cover the gate's workflow | it has no `workflow_path` condition; or its exclude list does not hold the workflow's path, and its include list is empty or holds `~ALL`, the workflow's path or a pattern that is not plain |
+| allows the gate's events | it holds at least one `restrict_action_events` rule, and each of those rules allows every one of the gate's events |
+| lacks one of the gate's events | one of its `restrict_action_events` rules does not allow one of the gate's events |
+
+### R-GATE-29 — Conflicts with the gate
+
+Each source is one `rigger setup-gate` did not write. A rule is pinned to no integration where it names none.
+
+| Source | A conflict where | No conflict where |
+|---|---|---|
+| a ruleset with `enforcement: active`, of the repository's own or inherited from its organization or enterprise | a rule in it requires "rigger/gate" on the default branch, pinned to an integration other than the App's id | every such rule is pinned to the App's id or to no integration |
+| a ruleset whose enforcement is not active | — | always |
+| classic branch protection on the default branch | it requires "rigger/gate" pinned to an integration other than the App's id | the check is pinned to the App's id or to no integration |
+| in a public repository, an Actions event policy of the repository's own with `enforcement: active` | it may cover the gate's workflow and lacks one of the gate's events, as `### R-GATE-15 — An event policy and the gate's workflow` defines both terms | it cannot cover the workflow, or lacks none of the gate's events |
+| an Actions event policy whose enforcement is not active, or any in a private repository | — | always |
+
+### R-GATE-76 — The dispatch descendants setup-gate refuses
+
+Each row is one process that runs `rigger setup-gate`, as it stands when the run starts. A descendant is a process descended from a dispatch, as `R-STATE-29` defines descent. A dispatch's mark is what Rigger gave that dispatch's command to mark the dispatch. A process's environment is replaced where it holds no dispatch's mark, whether the mark is absent from it, empty, or names no dispatch.
+
+A local record is a record of a dispatch's processes, as `### R-STATE-29 — A dispatch's descendants` uses the word, that Rigger keeps in a worktree of the repository the run is in. A local record places a process where it puts that process in a dispatch's process group or among that dispatch's descendants. It places it whether or not Rigger has ended that dispatch.
+
+A live ancestor is one a read of the process table, taken as the run starts, reaches from the process by following the parent it lists for each process. An ancestor that has exited is not live, and neither is any ancestor above one that has exited.
+
+Every process that runs `rigger setup-gate` meets at least one row. The first row it meets decides its scope. So a descendant whose environment was replaced, and that a local record places itself or through a live ancestor, is in, whatever a later row holds of it.
+
+| Descends from a dispatch | Its environment | What a local record places | A worktree of the run's repository holds the dispatching engine's record | Its own record | Its parent | Scope |
+|---|---|---|---|---|---|---|
+| no | holds a dispatch's mark | — | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. This table neither requires nor forbids that `rigger setup-gate` refuse it |
+| no | holds no dispatch's mark | — | — | — | — | out: it descends from no dispatch, so `R-GATE-76` does not bind it. The owner's own run of `rigger setup-gate` is one |
+| yes | holds its own dispatch's mark | any | any | any | any | in: refused |
+| yes | holds another dispatch's mark | any | any | any | any | in: refused |
+| yes | replaced | the process, or a live ancestor of it | any | any | any | in: refused |
+| yes | replaced | nothing | no | any | any | out: nothing kept in the repository the run is in places the process in a dispatch, so no run there can tell it from a process no dispatch started |
+| yes | replaced | neither the process nor a live ancestor of it | any | a read showed it, and no record holds it because Rigger's write of it failed | exited | out: no record holds it, and the parent a record could have linked it through has exited |
+| yes | replaced | one or more ancestors of it, none of them live, and not the process | any | any | any | out: the live parent chain reaches none of the ancestors a local record places, so nothing the run can read links the process to a dispatch |
+| yes | replaced | nothing. A process the rows of `### R-STATE-29 — A dispatch's descendants` beginning "no read showed it" describe is one, where no local record places the process itself or any ancestor of it. No read may ever have shown it, and a worktree of the run's repository must hold the dispatching engine's record | any | any | any | out: no record kept in a worktree of the repository the run is in places the process or an ancestor of it, so nothing the run can read there tells it from a process no dispatch started |
+
+### R-GATE-78 — Creating the gate App
+
+Each row is a run given no App id, except where it says otherwise. "Its settings" are the ones `R-GATE-77` names for the repository's visibility, read as `R-GATE-65` has them. A run exits where it reports its own status. It ends where a fault or a signal stops it, and then prints nothing further. A refused read, the run's first write and an unconfirmed write are as `### R-GATE-77 — The states setup-gate meets` defines them. From sending its request to create the App until GitHub's answer names an App, a run sends no read: `R-GATE-83` holds while the request awaits its answer, and a refused or unconfirmed request ends the run's requests.
+
+The first two rows hold where the forge and GitHub accept every read, write and creation the run makes. Where any later row applies, it decides the outcome over those two. Where a run meets more than one later row, the first of these that applies decides its outcome:
+
+1. A run `R-GATE-76` covers does what that row gives.
+2. A run that stops unsure, as `R-GATE-82` defines it, does what the row for that state gives, below or in `### R-GATE-77 — The states setup-gate meets`. So does a run in which the forge refuses a read after it asks the owner to confirm. That row decides whether the run opens a browser, asks for a confirmation, writes a setting or creates an App, and its exit status.
+3. A row whose outcome writes no setting and creates no App decides over one that creates an App, as `R-GATE-99` and `R-GATE-80` have it.
+4. Any other run does what each row it meets gives.
+
+In a run that creates the App, no rule already present names that App's id. So every rule `### R-GATE-29 — Conflicts with the gate` reads as pinned to an integration is pinned to another one. What exists on GitHub before and after an App's creation is measured in the spike report `docs/spikes/app-manifest-flow-on-loopback.md`, under "Answers to #1581's three gaps".
+
+| State | What `rigger setup-gate` does | Governing rows | Scope |
+|---|---|---|---|
+| the repository owned by the user who confirms in the browser | creates the App owned by that user, makes its settings hold, names where to install the App on that repository alone, and exits 0 | `R-GATE-78`, `R-GATE-69`, `R-GATE-90`, `R-GATE-85`, `R-GATE-24` | in |
+| the repository owned by an organization, and the user confirming may create Apps for it | creates the App owned by that organization, makes its settings hold, names where to install the App on that repository alone, and exits 0 | `R-GATE-78`, `R-GATE-69`, `R-GATE-90`, `R-GATE-85`, `R-GATE-24` | in |
+| the App created under an account other than the one owning the repository | names the App and where its owner deletes it, writes no setting, names both accounts, says the App remains and that a later run does not keep it, gives no installation page, and exits non-zero | `R-GATE-90`, `R-GATE-46`, `R-GATE-86`, `R-GATE-85` | in |
+| `gate` holding `GATE_APP_PRIVATE_KEY`, and `GATE_APP_ID` as decimal digits | opens no browser and creates no App. It keeps the App `GATE_APP_ID` names, does what a run given that App id does with `GATE_APP_PRIVATE_KEY` left unchanged, names that App id, and says it cannot tell whether that App is installed | `R-GATE-52`, `R-GATE-58`, `R-GATE-59`, `R-GATE-60` | in |
+| `gate` holding one of `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` alone, or `GATE_APP_ID` not as decimal digits | creates an App as where `gate` holds neither | `R-GATE-78`, `R-GATE-52` | in |
+| an App id given | opens no browser and creates no App; `### R-GATE-77 — The states setup-gate meets` holds what it does | `R-GATE-77`, `R-GATE-55`, `R-GATE-56` | in |
+| no confirmation returned: the owner closes the browser or declines; an organization member who may not create Apps; a name already taken, which the owner edits on GitHub's page before confirming | waits at most one hour from asking, then writes no setting, says no confirmation arrived, and exits non-zero. No App exists on GitHub | `R-GATE-49` | in |
+| a confirmation arriving after the run stopped waiting at `R-GATE-49`'s hour | the run has already exited as in the row above, having written no setting and created no App. Nothing Rigger does afterwards creates an App from that confirmation | `R-GATE-49` | in |
+| GitHub refusing to create the App from the run's confirmation | sends no further request, writes no setting, names GitHub's reason, and exits non-zero | `R-GATE-49` | in |
+| a confirmation that does not answer this run's request | creates no App from it, writes no setting, names it as refused, and goes on waiting for its own. Where the run then ends or its hour passes, `gate` is as the run found it | `R-GATE-49`, `R-GATE-50` | in |
+| the run ending after the owner confirms and before it requests the App's creation from GitHub | no App exists on GitHub, and `gate` is as the run found it. A later run asks for a new confirmation | `R-GATE-78`, `R-GATE-46` | in |
+| the run ending after it requests the App's creation and before its output names an App, GitHub finishing that creation after the run has stopped | the App exists on GitHub, no output names it, and `gate` is as the run found it. A later run asks for a new confirmation and creates another App. No run can name the earlier App, since none kept a record of it, so the owner deletes it from the account's GitHub Apps | `R-GATE-46`, `R-GATE-53` | in |
+| the run ending after GitHub creates the App and before its output names it, whether or not the run received GitHub's answer | as in the row above: the App exists on GitHub, no output names it, `gate` is as the run found it, and the owner deletes it from the account's GitHub Apps | `R-GATE-46`, `R-GATE-53` | in |
+| the run ending after it names the App and before `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` both name it | its output has named the App and where its owner deletes it. `gate` holds no pair of credentials naming two Apps. A later run creates another App | `R-GATE-46`, `R-GATE-52`, `R-GATE-53` | in |
+| the forge refusing a write of `GATE_APP_ID` or `GATE_APP_PRIVATE_KEY` for the App the run created | `gate` holds no pair of credentials naming two Apps. The run names the refused setting and the forge's reason, says the App remains and that a later run does not keep it, gives no installation page, and exits non-zero | `R-GATE-81`, `R-GATE-86`, `R-GATE-85`, `R-GATE-53` | in |
+| `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` both naming the created App, and a later write refused | names the refused setting and the forge's reason, names where to install the App, says the App remains and that a later run keeps it, and exits non-zero | `R-GATE-81`, `R-GATE-86`, `R-GATE-85`, `R-GATE-60` | in |
+| `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` both naming the created App, and the run ending before its other settings hold | a later run keeps that App and makes its other settings hold | `R-GATE-53`, `R-GATE-60` | in |
+| the forge refusing a read after the run asks the owner to confirm and before it sends its request to create the App | sends no request to create the App. Where every write the run sent was refused, or it sent none, the read comes before the run's first write: the run writes no setting, names the refused read, and exits non-zero. Where the forge confirmed a write, or left one unconfirmed, the run stops unsure: it does what `R-GATE-84` and `R-GATE-91` give. Nothing Rigger does afterwards creates an App from this run's confirmation | `R-GATE-79`, `R-GATE-80`, `R-GATE-82`, `R-GATE-87`, `R-GATE-88`, `R-GATE-84`, `R-GATE-91` | in |
+| the run's request to create the App unconfirmed, as where no answer comes by one hour from asking | stops unsure: does what `R-GATE-84` and `R-GATE-91` give. It names the account's GitHub Apps, where the owner finds and deletes any App the request created | `R-GATE-82`, `R-GATE-88`, `R-GATE-84`, `R-GATE-91` | in |
+| the forge refusing a read after GitHub's answer names the App the run created, whatever the forge answered to the run's writes of `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` | stops unsure: does what `R-GATE-84` and `R-GATE-91` give. It names the App and where its owner deletes it | `R-GATE-82`, `R-GATE-87`, `R-GATE-84`, `R-GATE-91`, `R-GATE-46` | in |
+| the App created and its settings holding, and the owner not installing it | exits 0, having named where to install it; `R-GATE-64` does not hold, so `R-GATE-54` does not apply | `R-GATE-24`, `R-GATE-85`, `R-GATE-54` | in |
+| the App installed on repositories beyond the one the config names | reports nothing of it: the owner installs after the run, which told them to choose that repository alone | `R-GATE-85` | in |
+| no browser can be opened on the host, as over SSH | says so, names the address where the owner confirms, and names the run given an App id and key file as the other route | `R-GATE-57` | in |
+| a run `R-GATE-76` covers | writes no setting, opens no browser, asks for no confirmation, creates no App, names why, and exits non-zero | `R-GATE-76`, `R-GATE-80` | in |
+| a refused input or a conflict, as `### R-GATE-77 — The states setup-gate meets` and `### R-GATE-29 — Conflicts with the gate` name them, or a read the forge refuses before the run asks the owner to confirm | writes no setting, opens no browser, asks for no confirmation, creates no App, names why, and exits non-zero | `R-GATE-23`, `R-GATE-29`, `R-GATE-79`, `R-GATE-80` | in |
+| a state whose row in `### R-GATE-77 — The states setup-gate meets` cites `R-GATE-71`: a ruleset or Actions event policy the run cannot show `rigger setup-gate` wrote, or what earlier runs kept of what they wrote, unreadable | writes no setting, opens no browser, asks for no confirmation, creates no App, names why, and exits non-zero | `R-GATE-71`, `R-GATE-80` | in |
+| any secret the flow carries: the confirmation's code, the private key, the webhook secret, the client secret | writes no part of any to its standard output or error, or to any file under the repository or Rigger's state directory; writes the private key nowhere but `GATE_APP_PRIVATE_KEY` | `R-GATE-44`, `R-GATE-45` | in |
+| `GATE_APP_ID` and `GATE_APP_PRIVATE_KEY` naming two different Apps, written by a run given an App id or by hand | — | — | out: no run can read a secret's value, so none can tell the pair apart |
+| a setting changing while the run waits for the owner's confirmation | — | — | out: one owner runs it by hand, as for two runs at once |
+| a public App, or one shared across repositories | — | — | out: the App is the gate of one repository (`R-GATE-41`) |
 
 ## R-ESCALATE — where an escalation goes
 
@@ -966,6 +1326,8 @@ Each row is a comment on the card's issue, unless it says otherwise. "Given" mea
 ### R-STATE-29 — A dispatch's descendants
 
 Each row is one process that descended from a dispatch and left its process group. A read is one read of the process table that Rigger takes while the dispatch's command runs, or as it ends the dispatch.
+
+In these rows, a process's parent is the process that started it, as the `R-STATE-29` row defines the word. A process that has exited is not descended from the dispatch at a read taken after it exits. A process that has descended stays the dispatch's after its parent exits, as the `R-STATE-29` row has it.
 
 | What the reads showed | How Rigger ends the dispatch | Scope |
 |---|---|---|
@@ -1196,7 +1558,6 @@ Each failure is one of three classes:
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
 | R-SAFE-1 | Rigger stores no credentials. It uses the ones the owner has already given its tools. | the engine | the test suite | |
-| R-SAFE-2 | Rigger makes no network call except through those same tools. | the engine | the test suite | |
 | R-SAFE-3 | The record is sent to nobody. Copying it anywhere beyond the consumer's own machine is off until the owner turns it on. | the engine | the test suite | |
 | R-SAFE-4 | An agent Rigger dispatches has the access of the account Rigger runs under, and no more. | the operating system | the operating system | |
 | R-SAFE-5 | Rigger never runs against the source tree it is running from. | the engine | the test suite | |
@@ -1205,6 +1566,118 @@ Each failure is one of three classes:
 | R-SAFE-8 | — a tool built into the agent CLI counts as declared unless the repository withholds it, except a tool `R-SAFE-9` names; | the engine | the test suite | |
 | R-SAFE-9 | — a connector, and a built-in tool that acts through the owner's own sessions or login, count as declared only where the repository declares them. Such a tool, for example, drives the owner's browser or desktop, or publishes as the owner. The agent never uses one the repository does not declare, even a connector the owner connected to their own account. | the engine | the test suite | |
 | R-SAFE-10 | Each file path rule the consumer's repository declares relative to itself, allowing or denying an agent's access to files, holds for an agent Rigger dispatches as it holds from the repository's root, whatever directory the agent's shell has moved to. | the engine | the test suite | |
+| R-SAFE-11 | Rigger makes no network call except through the tools the owner has already given it, and to the Temporal Service its configuration names. Withdraws R-SAFE-2. | the engine | the test suite | D40 |
+
+## R-INIT — what `rigger init` writes
+
+| id | requirement | made true by | checked by | from |
+|---|---|---|---|---|
+| R-INIT-22 | A starter config is the `rigger.config.mjs` that `rigger init` writes into a repository holding none. `rigger init` with no starter argument among its arguments writes one starter config, and each starter it offers writes its own. | the engine | nothing yet | |
+| R-INIT-23 | After `rigger init` with no starter argument among its arguments, the repository holds the core. The core is `rigger.config.mjs`, `.claude/settings.json`, `.claude/hooks/refuse-reserved-git-commands.mjs`, `.githooks/pre-push`, `.codex/config.toml`, and the agent file of each role its starter config declares. | the engine | nothing yet | |
+| R-INIT-3 | Where the package `rigger init` runs from records the commit it was packed from, the core also holds the gate's workflow. Where the package records none, `rigger init` writes no gate workflow and its output says why. | the engine | nothing yet | |
+| R-INIT-4 | The starter config `rigger init` writes with no starter named declares exactly one kind of work. | the starter config | nothing yet | |
+| R-INIT-5 | The starter config `rigger init` writes with no starter named declares two roles: the maker of its one kind of work, and one judge of that kind. | the starter config | nothing yet | |
+| R-INIT-6 | The one kind of work in the starter config `rigger init` writes with no starter named declares no provisioning step, required or optional. | the starter config | nothing yet | |
+| R-INIT-7 | `rigger init` with no starter named writes no role's agent file other than those of the roles its starter config's one kind of work names. | the engine | nothing yet | |
+| R-INIT-8 | `rigger init` with no starter named writes none of the skills `rigger init --starter engineering` writes. So a repository that held none of them before holds none after. | the engine | nothing yet | |
+| R-INIT-24 | `rigger init` given the `engineering` starter writes each file `R-INIT-23` and `R-INIT-3` name that the repository does not hold, with its own starter config as the one they name. It also writes each skill Rigger ships that the repository does not hold. | the engine | nothing yet | |
+| R-INIT-10 | The starter config `rigger init --starter engineering` writes declares the engineer, reviewer, PM, architect and spike engineer roles, and no other role. | the starter config | nothing yet | |
+| R-INIT-11 | Each role a starter config declares has its agent file in the repository after the `rigger init` run that wrote that config, with or without a starter. | the engine | nothing yet | |
+| R-INIT-12 | `rigger init`, with or without a starter, leaves each file already at a path it would write as it was, and its output names that file. | the engine | nothing yet | |
+| R-INIT-14 | `rigger init` given a starter it does not offer refuses it. It writes nothing into the repository, and its output names the starter it refused. | the engine | nothing yet | |
+| R-INIT-15 | `rigger init`, with or without a starter, writes no asset that configures the host rather than the repository, such as the launchd job. | the engine | nothing yet | |
+| R-INIT-16 | `rigger init` writes no config pin, with or without a starter. | the engine | nothing yet | D38 |
+| R-INIT-25 | A starter argument is an argument to `rigger init` that is `--starter`, or that begins with `--starter=`. `--starter` names the argument after it, where one follows and does not begin with `-`. `--starter=` names what follows its `=`, where anything does. `rigger init` is given a starter where its arguments hold exactly one starter argument, and that argument names the starter. | the engine | nothing yet | |
+| R-INIT-17 | Where `rigger init`'s arguments hold a starter argument, and `rigger init` is given no starter it offers, it refuses them. Every path in the repository, its git configuration among them, then holds the bytes it held before, and no path is added or removed. Its exit status is non-zero. Its output names why: a starter argument naming no starter, more than one starter argument, or a starter it does not offer. It also names each starter argument, with the argument after each `--starter` where one follows. Its cases are in `### R-INIT-17 — Starter arguments rigger init refuses`. | the engine | nothing yet | |
+| R-INIT-18 | A placeholder is a value a starter config holds where only the consumer can supply one, such as its board's project number. The config validator refuses each starter config `rigger init` writes for its placeholders, and for nothing else. | the starter config | nothing yet | |
+| R-INIT-19 | In a repository already holding `rigger.config.mjs`, `rigger init` given the `engineering` starter writes what `R-INIT-24` has it write, whatever the configuration in force holds and whatever wrote it. Its cases are in `### R-INIT-19 — The engineering starter over a configuration already there`. | the engine | nothing yet | |
+| R-INIT-20 | In `R-INIT-19`'s case, where the config validator accepts the configuration in force, or refuses it for nothing but placeholders, `rigger init`'s output names each role its starter config declares that the configuration in force does not. Its exit status is zero. | the engine | nothing yet | |
+| R-INIT-21 | In `R-INIT-19`'s case, where `R-INIT-20` does not hold, `rigger init`'s output names why the configuration in force was not read or was refused. Its exit status is non-zero. | the engine | nothing yet | |
+
+### R-INIT-17 — Starter arguments rigger init refuses
+
+In each case `rigger init` writes nothing into the repository, as `R-INIT-17` states, and its exit status is non-zero. An unoffered name is a starter's name `rigger init` does not offer.
+
+| Arguments after `init` | Writes into the repository | Why it refuses | Output also names | Exit status | Scope |
+|---|---|---|---|---|---|
+| `--starter` | nothing | a starter argument naming no starter | `--starter` | non-zero | in |
+| `--starter --help` | nothing | a starter argument naming no starter | `--starter`, and `--help` after it | non-zero | in |
+| `--starter=` | nothing | a starter argument naming no starter | `--starter=` | non-zero | in |
+| `--starter --starter engineering` | nothing | more than one starter argument | each `--starter`, and `--starter` and `engineering` after them | non-zero | in |
+| `--starter engineering --starter engineering` | nothing | more than one starter argument | each `--starter`, and `engineering` after each | non-zero | in |
+| `--starter engineering --starter`, then an unoffered name | nothing | more than one starter argument | each `--starter`, and `engineering` and the unoffered name after them | non-zero | in |
+| `--starter`, then an unoffered name | nothing | a starter it does not offer | `--starter`, and the unoffered name (`R-INIT-14`) | non-zero | in |
+| `--starter=`, then an unoffered name | nothing | a starter it does not offer | that starter argument, which holds the unoffered name (`R-INIT-14`) | non-zero | in |
+| `--starter engineering`, or `--starter=engineering` | — | — | — | — | out: `rigger init` is given the `engineering` starter (`R-INIT-24`) |
+| no starter argument | — | — | — | — | out: `R-INIT-22` and `R-INIT-23` |
+
+### R-INIT-19 — The engineering starter over a configuration already there
+
+Each case is `rigger init` given the `engineering` starter, in a repository already holding `rigger.config.mjs`. In each, its output also names each file it left (`R-INIT-12`).
+
+| The configuration in force | Writes into the repository | Output also names | Exit status | Scope |
+|---|---|---|---|---|
+| importing it throws | each file `R-INIT-24` has it write | that it was not read, and why | non-zero | in: `R-INIT-21` |
+| it imports, and its default export is absent or is not plain data | each file `R-INIT-24` has it write | that it was not read, and why | non-zero | in: `R-INIT-21` |
+| it imports as plain data, and the config validator refuses it for something other than a placeholder | each file `R-INIT-24` has it write | each refusal the config validator gives | non-zero | in: `R-INIT-21` |
+| it holds the core's starter config, its board's project still the placeholder, whatever wrote it | each file `R-INIT-24` has it write | each role the engineering starter config declares that it does not | zero | in: `R-INIT-20`, since `R-INIT-18` has the config validator refuse it for its placeholders alone |
+| it imports as plain data, and the config validator refuses it for nothing but placeholders | each file `R-INIT-24` has it write | each role the engineering starter config declares that it does not | zero | in: `R-INIT-20` |
+| a config pin is present, and Rigger refuses it under `R-CONFIG-6` | each file `R-INIT-24` has it write | why Rigger refused the pin, as `### R-CONFIG-6 — A config pin Rigger refuses` gives it | non-zero | in: `R-INIT-21` |
+| it imports as plain data, and the config validator accepts it | each file `R-INIT-24` has it write | each role the engineering starter config declares that it does not | zero | in: `R-INIT-20` |
+| a write `rigger init` attempts fails | — | — | — | out: no row yet states it |
+
+## R-CONFIG — which configuration Rigger acts on
+
+| id | requirement | made true by | checked by | from |
+|---|---|---|---|---|
+| R-CONFIG-1 | A consumer pins its configuration by holding a config pin: the file `rigger.pin.json` at its repository's top level, naming one commit of that repository in the form `D38` rule 1 gives. Where a config pin is present, the configuration in force is `rigger.config.mjs` at the commit it names. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-2 | Where no config pin is present, the configuration in force is the live one. For a verb, that is `rigger.config.mjs` in the checkout it runs in. For the gate, it is `rigger.config.mjs` on the default branch. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-3 | A verb reads the config pin in the checkout it runs in. | the engine | the test suite | D38 |
+| R-CONFIG-4 | The gate reads the config pin on the default branch. A config pin on a pull request's head changes nothing the gate does until that pull request merges. | the gate | the test suite | D38 |
+| R-CONFIG-5 | Rigger's verbs and the gate act only on the configuration in force, wherever another row names the consumer's configuration. While a config pin is present, a change to `rigger.config.mjs` that leaves the pin as it was changes nothing either does. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-6 | Rigger refuses, naming why, where a config pin is present but names no configuration it can read. The cases are in `### R-CONFIG-6 — A config pin Rigger refuses`. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-7 | After a refusal under `R-CONFIG-6`, Rigger acts on no configuration. A verb takes no action that reads one, and the gate admits no merge. Neither acts on the live configuration in the pin's place. | the engine, and the gate | the test suite | D38 |
+| R-CONFIG-8 | Reading the configuration a config pin names adds no ref and no object to the consumer's repository. | the engine | the test suite | D38 |
+| R-CONFIG-9 | `rigger doctor`'s check of the configuration names the configuration it validated: the live one, or the commit the config pin names. | the engine | the test suite | D38 |
+| R-CONFIG-16 | Rigger refuses a configuration whose `temporal` key gives no `address`, no `namespace` or no `tls`, and the refusal names each key missing. None has a default. `address` is the Temporal Service's host and port. | the config validator | the test suite | D40 |
+| R-CONFIG-17 | Rigger connects to the Temporal Service as `temporal.tls` says: without TLS where it is `false`, and with TLS where it is `true` or an object. An object's keys are `caFile`, `certFile`, `keyFile` and `serverName`, each optional. What each form does is in `### R-CONFIG-17 — How Rigger connects under temporal.tls`. | the engine | the test suite | D40 |
+| R-CONFIG-18 | Rigger refuses a `temporal.tls` object that gives one of `certFile` and `keyFile` without the other, and the refusal names both keys. | the config validator | the test suite | D40 |
+| R-CONFIG-19 | Rigger refuses a configuration that gives `temporal.apiKeyEnv` while `temporal.tls` is `false`, and the refusal names both keys. Where TLS is on, `apiKeyEnv` is optional, and Rigger authenticates to the Service with the key held in the variable it names. | the config validator, and the engine | the test suite | D40 |
+| R-CONFIG-20 | `rigger run` and `rigger once` refuse to start, and exit non-zero, where `temporal.apiKeyEnv` names a variable that is unset. The refusal names `temporal.apiKeyEnv` and the variable. | the engine | the test suite | D40 |
+| R-CONFIG-23 | `rigger run` and `rigger once` refuse to start, and exit non-zero, where `temporal.apiKeyEnv` names a variable that is set but empty. The refusal names `temporal.apiKeyEnv` and the variable. | the engine | the test suite | D40 |
+| R-CONFIG-24 | `rigger run` and `rigger once` refuse to start, and exit non-zero, where a file `temporal.tls` names cannot be read. The refusal names the key and the file, and never shows the file's contents. A relative path in `temporal.tls` is taken from the top level of the consumer's repository. | the engine | the test suite | D40 |
+| R-CONFIG-22 | Rigger refuses a configuration whose `temporal.address` names its host by an IP address while TLS is on, unless `temporal.tls` is an object that gives `serverName`. TLS is on where `temporal.tls` is `true` or an object, whatever else the object gives. The refusal names `temporal.address` and `temporal.tls.serverName`. | the config validator | the test suite | D40 |
+
+### R-CONFIG-6 — A config pin Rigger refuses
+
+| The config pin | What follows | Scope |
+|---|---|---|
+| not one JSON object whose only key is `config` | refused, naming the pin's form | in |
+| `config` not 40 lowercase hexadecimal digits | refused, naming the value | in |
+| `config` naming a commit Rigger cannot read in the repository it reads the pin from | refused, naming the commit | in |
+| `config` naming a commit holding no `rigger.config.mjs` | refused, naming the missing configuration | in |
+| `config` naming a commit whose `rigger.config.mjs` the config validator refuses | — | out: the rows naming the config validator rule on the configuration in force (`R-CONFIG-5`) |
+| `config` naming a commit the default branch does not reach | — | out: `D38`'s notes on rule 3 |
+| present only on a pull request's head | — | out: `R-CONFIG-4` |
+
+### R-CONFIG-17 — How Rigger connects under temporal.tls
+
+A host "by name" is any host in `address` other than an IP address.
+
+| `temporal.tls` | `address`'s host | How Rigger connects | Scope |
+|---|---|---|---|
+| `false` | by name or an IP address | without TLS | in |
+| `true` | by name | with TLS, verifying the Service's certificate against the public certificate authorities Rigger's runtime trusts by default | in |
+| an object without `caFile` | by name, or an IP address where the object gives `serverName` | with TLS, verifying the Service's certificate as for `true` | in |
+| an object with `caFile` | by name, or an IP address where the object gives `serverName` | with TLS, accepting the Service's certificate only where the authority in `caFile` issued it | in |
+| an object with `certFile` and `keyFile` | by name, or an IP address where the object gives `serverName` | with TLS, presenting the client certificate in `certFile`, with its private key in `keyFile` | in |
+| an object with `serverName` | by name or an IP address | with TLS, checking the Service's certificate against `serverName` in place of the host in `address` | in |
+| `true` or an object, beside a `temporal.apiKeyEnv` | by name, or an IP address where the object gives `serverName` | as the rows above give for that form and host, and authenticating with the key as well | in |
+| `true` | an IP address | — | out: `R-CONFIG-22` refuses it, with or without `apiKeyEnv` |
+| an object without `serverName` | an IP address | — | out: `R-CONFIG-22` refuses it, whatever else the object gives, `certFile` and `keyFile` among them, and with or without `apiKeyEnv` |
+| an object with one of `certFile` and `keyFile` alone | any | — | out: `R-CONFIG-18` refuses it |
+| any other value, or an object with a key this table does not name | any | — | out: `R-SCHED-10` refuses it, naming the key |
+| `false`, beside a `temporal.apiKeyEnv` | any | — | out: `R-CONFIG-19` refuses it |
 
 ## R-OPTION — what a consumer may leave out
 

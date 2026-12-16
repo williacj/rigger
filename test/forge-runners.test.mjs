@@ -874,7 +874,7 @@ test('the read runner refuses a GraphQL mutation that changes an item\'s title, 
 });
 
 test('the read runner refuses a GraphQL request carrying more than one operation, naming them, and sends nothing', async () => {
-  refuses(
+  await refuses(
     readRunner,
     graphql('query Items { viewer { login } } mutation Archive { archiveProjectV2Item(input: {projectId: "P", itemId: "I"}) { item { id } } }'),
     ['Items', 'Archive'],

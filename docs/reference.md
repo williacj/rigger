@@ -28,7 +28,7 @@ key's form. The order you set them in is the guide's [setup](guide.md#setup).
   [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) gives.
 - **The escalation label.** It is named in [`ARCHITECTURE.md`,
   "Escalation"](../ARCHITECTURE.md#escalation), and `D27` in
-  [`docs/spec/decisions.md`](spec/decisions.md) records why it exists and who removes it.
+  [`docs/spec/decisions/D27.md`](spec/decisions/D27.md) records why it exists and who removes it.
 
 What a card's column or labels tell you when it seems stuck is the guide's
 [troubleshooting](guide.md#troubleshooting).

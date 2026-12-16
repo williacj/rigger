@@ -9,8 +9,10 @@ import { dispatch } from '../src/execution/run.mjs';
 import { readGroups } from '../src/execution/groups.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { workingProcess } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { exitCleanup } from './exit-cleanup-listener.mjs';
 
 /** L1's observable events and an injected L0 host using the documented ps contracts in trackerWorld. */
 function signWorld(t) {
@@ -467,9 +469,7 @@ async function failedWriteUntilGone(t) {
     if (!spent && args.includes('-g') && args.includes(String(first.group))) { spent = true; world.clock.advance(20_000); }
     return undefined;
   });
-  const cleanup = process.listeners('exit').find(({ name }) => name === 'cleanup');
-  assert.equal(typeof cleanup, 'function');
-  cleanup();
+  exitCleanup();
   const entry = readGroups(world.state).find(({ group }) => group === second.group);
   assert.ok(entry?.unended?.some(({ pid }) => pid === omitted), 'the exit lost the process omitted by the failed write');
   assert.ok(entry.unended.some(({ pid, name, cmd }) => pid === omitted && name === 'controlled' && cmd === `controlled ${omitted}`), 'the exit did not name the omitted process');
@@ -779,8 +779,7 @@ test('S14b: a gone read before take permits a later dispatch after a failed writ
   world.table.set(world.escaped, row);
   await world.clock.advance(1000);
   await turn(t);
-  const cleanup = process.listeners('exit').find(({ name }) => name === 'cleanup');
-  cleanup();
+  exitCleanup();
   assert.ok(stderr.includes(join(world.directory, 'groups.json')), 'exit did not name the failed record write');
   assert.ok(stderr.includes('controlled record storage full'), 'exit lost why the write failed');
   assertNamedSigns(undefined, stderr,
@@ -1102,7 +1101,7 @@ test('S10-S11: a successful empty census or a replaced group or directory admits
 });
 
 // The verb must render L3's named report independently of a successful stop-event append.
-test('S1 S9 S14a S15 S16 S21 S22 output: the real run verb names every sign kind and a refused sign.stopped', { timeout: 20_000 }, async (t) => {
+test('S1 S9 S14a S15 S16 S21 S22 output: the real run verb names every sign kind and a refused sign.stopped', { timeout: BACKSTOP }, async (t) => {
   const { optionalWorld, optionalRun } = await import('./optional-config-world.mjs');
   const { minimalConfig } = await import('./optional-config.mjs');
   const { card } = await import('./verb-consumer.mjs');
@@ -1465,7 +1464,7 @@ test('normal exit saves the omitted group leader under an entry absent from the 
   assert.throws(() => writeGroups(world.directory, [{ group: later.group, started, dispatch: 'd-omitted' }], { host: world.host }));
   rmSync(partial, { recursive: true });
   assert.deepEqual(readGroups(world.directory), [], 'the failed write unexpectedly reached the record');
-  process.listeners('exit').find(({ name }) => name === 'cleanup')();
+  exitCleanup();
   const entry = readGroups(world.directory).find(({ dispatch }) => dispatch === 'd-omitted');
   assert.ok(entry?.unended?.some(({ pid, started: actual, name, cmd }) => pid === later.group && actual === started && name === 'controlled' && cmd === `controlled ${later.group}`), 'exit lost the omitted leader or its absent dispatch entry');
   assert.equal(entry.settled, undefined, 'the exit-only write invented completed containment');
@@ -1495,7 +1494,7 @@ test('normal exit prints no failed-write sign once its omitted process is shown 
   });
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  process.listeners('exit').find(({ name }) => name === 'cleanup')();
+  exitCleanup();
   assert.equal(stderr.includes(world.directory), false, 'exit printed a write sign after its omitted process was shown gone');
   assert.deepEqual(readGroups(world.directory), []);
   assert.equal(fs.existsSync(partial), false);
@@ -1575,7 +1574,7 @@ test('normal exit does not restore a gone entry beside another failed write stil
   rmSync(partial, { recursive: true });
   assert.deepEqual(readGroups(world.directory), [], 'premise: neither failed write reached the record');
   assert.equal(failedWriteSigns(world.directory, { host: world.host }).length, 1, 'premise: exactly the live entry must remain a write sign');
-  process.listeners('exit').find(({ name }) => name === 'cleanup')();
+  exitCleanup();
   const entries = readGroups(world.directory);
   assert.deepEqual(entries.map(({ dispatch }) => dispatch), ['d-live'], 'an entry whose processes were shown gone was written back at exit');
   assert.ok(entries[0].unended.some(({ pid }) => pid === later.group), 'the other failed write lost its live process');

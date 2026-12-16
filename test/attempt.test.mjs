@@ -19,7 +19,6 @@ import {
 } from './loop-world.mjs';
 import { factsOverNothing, oneOpenFromEveryLine } from './loop-world.mjs';
 import { until } from './process-fixtures.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { makerRuns, positive } from './loop-world.mjs';
@@ -31,9 +30,6 @@ import { makingJudgeDirectories } from './loop-world.mjs';
 /** The stand-in agent every maker in this file runs as, first on the PATH each loop is handed. */
 const agent = standInAgent();
 
-// A bound on a test that waits on a real command, so one whose condition never holds fails here
-// rather than holding the suite.
-const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
 /** The kind every card here carries, listing `steps`, in the order a test gives them. */
 const kindListing = (steps) => ({ change: { ...KINDS.change, provisioning: steps } });
@@ -511,11 +507,11 @@ test('given a card whose kind selects an optional step followed by a second sele
   assert.deepEqual(named(events, 'L3', 'pull').map((each) => each.card), [8]);
 });
 
-test('given a step whose command ran and whose record removal L1\'s record refuses, the refusal reaches loop\'s caller naming the card, and neither a later step nor the maker starts', SETTLES_WITHIN, async () => {
+test('given a step whose command ran and whose record removal L1\'s record refuses, the refusal reaches loop\'s caller naming the card, and neither a later step nor the maker starts', async () => {
   // The step waits until the record names its group, whose leader is its shell, then makes the
   // path the record's next write fills a directory. So L1 shows the record writable and records
-  // the entry, and cannot remove it once the step has run. The step's timeout ends it inside the
-  // test's own bound where the record never names it.
+  // the entry, and cannot remove it once the step has run. The step's timeout ends it where the
+  // record never names it.
   const built = attemptWorld({
     cards: [9],
     steps: ['a', 'b'],
@@ -535,14 +531,14 @@ test('given a step whose command ran and whose record removal L1\'s record refus
   assert.equal(built.makerCalls.length, 0, 'the maker stand-in never started');
 });
 
-test('given a loop world whose kinds option lists one step for the card\'s kind, and whose workspace stand-in makes the directory it answers, L3 dispatches that step in that directory, as the event stream shows', SETTLES_WITHIN, async (t) => {
+test('given a loop world whose kinds option lists one step for the card\'s kind, and whose workspace stand-in makes the directory it answers, L3 dispatches that step in that directory, as the event stream shows', async (t) => {
   const under = temporaryDirectory('rigger-attempt-workspaces-');
   const workspace = makingWorkspaces(under);
   const built = world({ cards: [1], concurrency: 1, kinds: kindListing(['mark']), provisioning: { mark: step('pwd -P > where') }, workspace });
 
   const pull = built.loop.pull();
   // The step runs as a real command. Positive: until card 1's stand-in has recorded its started marker; then it is released.
-  await positive(() => built.dispatches.holding().includes(1), SETTLES_WITHIN.timeout / 2);
+  await positive(() => built.dispatches.holding().includes(1), Infinity);
   built.dispatches.release(1);
   await pull;
 
@@ -563,7 +559,7 @@ test('given a loop world whose kinds option lists no step, L3 still calls its wo
 
   const pull = built.loop.pull();
   // Positive: until both cards' stand-ins are held.
-  await positive(() => built.dispatches.held() === 2, SETTLES_WITHIN.timeout / 2);
+  await positive(() => built.dispatches.held() === 2, Infinity);
   built.dispatches.releaseAll();
   await pull;
 

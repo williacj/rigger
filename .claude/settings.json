@@ -38,6 +38,7 @@
       "Bash(gh pr diff:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr comment:*)",
+      "Bash(gh pr edit:*)",
       "Edit(./**)"
     ],
     "deny": [
