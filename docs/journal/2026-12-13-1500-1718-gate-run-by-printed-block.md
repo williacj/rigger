@@ -69,18 +69,53 @@ it, and `ghCommandsIn` applies it to written text for the locator and the scan, 
 as a shell does. Real `gh` 2.105.0 printed the same bytes for all three places of `-R`, for `run list` and
 for `run view --log`, on 2026-12-16. The matrix is under "Mutation receipts".
 
-Fault classes searched over the whole head at `f854dafc`. The first two are the third round's, as the
-architect and the reviewer gave them, and the next three the second round's:
+## The fourth round's finding
+
+Both judges held every item met at `9dbb7dd4` and ruled that it needs revision for one fault, in tests
+only. The owner allowed this one fix and a narrow recheck: PV-U72, https://github.com/williacj/rigger/issues/1542#issuecomment-7789170651.
+
+The third round's fix gave the stub `gh` a hand-written list of the options it takes, which left out
+`--repo`, the long spelling of `-R`. A readable log then looked unreadable to a script that used it. The
+stub at `efd17f4c` had taken it.
+
+The stub now reads `--repo` as `-R`, and refuses only an option that `gh` does not have for the command, by
+the table of `gh` 2.105.0 in `tools/coordinator/post-check.mjs`. An existing test checks that table against
+the installed `gh`. Item 3's restriction is on `run list` alone, and the option test keeps it: it reads
+each command as it was written, so `--repo` on a listing still fails it.
+
+The stubs at `efd17f4c`, `9dbb7dd4` and here were compared call by call with real `gh` 2.105.0 on
+2026-12-16, read-only, on gate run 49855580698:
+
+- `run view --log` with `-R v`, `-R=v`, `-Rv`, `--repo v` and `--repo=v`, each before `run`, before `view`, after
+  `view`, after the run's id, and last: real `gh` printed the same bytes for all 25, and the stub here
+  answers the same log for all 25. The stub at `9dbb7dd4` refused the 10 with `--repo`. The one at
+  `efd17f4c` refused the 5 with the option before `run`.
+- `run list` in the same 25 forms: real `gh` printed the same listing for all, and the stub answers each.
+- `run view` with `--event x`, `--limit 5` and `--nonsense`: real `gh` and the stub both refuse each with
+  "unknown flag", exit 1. The stub at `efd17f4c` had let each through.
+- `run view` with another repository, as `-R v`, as `--repo v` and as `--repo=v` before `run`: both refuse.
+- Every other option in the table for the two commands, in each spelling of its name, its value spaced
+  and joined, at two places: the stub at `efd17f4c` answered 113 of those calls, and the stub here
+  answers each of the 113 with the same output.
+
+Fault classes searched over the whole head at `8f787dd5`. The first two are the fourth round's, as the
+architect and the reviewer gave them, the next two the third round's, and the next three the second
+round's:
+
+- `git grep -nE "unknown flag: |\['-R', '--log'\]|flag\('-R'\)" HEAD -- test` hits
+  `test/coordinator-fixtures.mjs:110`, the refusal, now decided by the table, and `:116`, the repository
+  check, which stood on `main` and reads `-R` after `--repo` has been put in that form.
+- `git grep -nE 'const answered = .*--log|flag\(.-R.\)' HEAD -- 'test/*.mjs'` hits only `:116`, the same check.
 
 - `git grep -nE "args\[0\] === 'run'|\[noun\].*noun === 'run'|run\\\\s\+list|promptParts\(|onlyListingOptions"
   HEAD -- test` hits `test/coordinator-launchers.test.mjs:446`, `:492` and `:495`: the locator's definition
   and call, and the call record. Both read commands through `ghCommand`.
 - `git grep -nE 'args\[0\] === .run.|\[noun\].*noun === .run.|run\\s\+list|noun === .run. .*verb === .list.'
-  HEAD -- 'test/*.mjs'` hits `test/coordinator-fixtures.mjs:126` and `test/coordinator-launchers.test.mjs:439`
+  HEAD -- 'test/*.mjs'` hits `test/coordinator-fixtures.mjs:132` and `test/coordinator-launchers.test.mjs:439`
   and `:495`. Each compares words `ghCommand` has already read, so none depends on their place.
 - `git grep -nE "args.indexOf\(name\)|flag\('--(workflow|limit|json)'\)" -- test/coordinator-fixtures.mjs`
-  hits lines 108, 116, 124, 127, 129 and 131. Lines 127, 129 and 131 answer `run list`, whose options
-  `ghCommand` has put in one form. Lines 116 and 124 answer `pr view` and `pr list`. They stood on `main`
+  hits lines 114, 122, 130, 133, 135 and 137. Lines 133, 135 and 137 answer `run list`, whose options
+  `ghCommand` has put in one form. Lines 122 and 130 answer `pr view` and `pr list`. They stood on `main`
   before this card, and neither lists a gate run.
 - `git grep -nE 'block\.info === .sh.|one sh block|markerScript\(' -- test` hits nothing.
 - `git grep -nE 'runListOptions|gh run list|block.info === .sh.|the Post section gives one sh block' HEAD
@@ -136,12 +171,14 @@ Red before the code:
   fenced script that lists workflow runs", `0 !== 1`. With `-R` before `run` it failed on "unknown command
   -R williacj/rigger run list …", actual 2, expected 3. With `-R` before `run` and `--event issue_comment`
   in the prompt's example, the option test passed, which it should not.
+- With the script's `gh run view` at `9dbb7dd4` changed to `--repo williacj/rigger`, as both judges gave it, the
+  absence test failed after "run 900000's log cannot be read": actual 2, expected 3.
 
 ## Mutation receipts
 
 Each is `npm run mutation:receipt -- --source tools/coordinator/codex-judge-prompt.md --test
 test/coordinator-launchers.test.mjs --timeout 600 --test-name-pattern <p> --anchor=<a> --count <n>
---replacement=<r>` at `f854dafcc64e51cfc3544bf06ff6cb2e84529c7c`. In each, the anchor was found as often as
+--replacement=<r>` at `8f787dd564dd1821dc72831cbcc283d027553914`. In each, the anchor was found as often as
 expected, the control and restored runs passed, every aimed test reached a verdict, and the file was restored
 to its first bytes with a clean status.
 
@@ -208,6 +245,27 @@ script's commands. Each killed `gh run list` failed the option test, whose actua
 actual 2, expected 3: the stub refuses the option, as `gh` does with "unknown flag: --event", so no log
 is read.
 
+The repository option in each spelling and place, in the script's `gh run view --log`, aimed at the absence
+test, which also checks that every run's log was read. "Passed" is 1 of 1 unmutated, mutated and
+restored:
+
+| Place | `-R v` | `-R=v` | `-Rv` | `--repo v` | `--repo=v` |
+|---|---|---|---|---|---|
+| before `run` | passed | passed | passed | passed | passed |
+| between `run` and `view` | passed | passed | passed | passed | passed |
+| after `view` | passed | passed | passed | passed | passed |
+| after the run's id | as committed | passed | passed | passed | passed |
+| last | passed | passed | passed | passed | passed |
+
+The controls:
+
+| Change | Result |
+|---|---|
+| `run view` with `--repo v` or `--repo=v`, and `--event issue_comment` | killed, both: the absence test, actual 2, expected 3 |
+| `run view` with `-R`, `--repo` or `--repo=` naming `williacj/other` | killed, all three: the absence test, actual 2, expected 3 |
+| `run list` with `--repo v` or `--repo=v` | killed, both: the option test, actual `['--repo', 'williacj/rigger']`, expected `[]` |
+| `run list` with `-R=v` or `-Rv` | passed, both: the option test |
+
 ## Real-host proof, read-only
 
 Pull request #1733 closes card #1718. Its head when the proof ran was
@@ -265,11 +323,11 @@ read, which the script no longer does.
 
 ## Runs at the final code commit
 
-Both ran at `f854dafcc64e51cfc3544bf06ff6cb2e84529c7c`, which holds main at `40446d5a`, on macOS arm64
+Both ran at `8f787dd564dd1821dc72831cbcc283d027553914`, which holds main at `40446d5a`, on macOS arm64
 (`Darwin arm64`) 27.2.1 with Node v26.13.0. Every commit after it changes only this file: `git diff
---name-only f854dafc HEAD` names nothing else.
+--name-only 8f787dd5 HEAD` names nothing else.
 
-`npm test`, as that commit's hook, one-minute load 6.14 at the start and 4.68 at the end, exit 0:
+`npm test`, as that commit's hook, one-minute load 5.91 at the start and 8.48 at the end, exit 0:
 
 ```
 ℹ tests 6868
@@ -279,10 +337,10 @@ Both ran at `f854dafcc64e51cfc3544bf06ff6cb2e84529c7c`, which holds main at `404
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 2
-ℹ duration_ms 595914.939292
+ℹ duration_ms 579336.1855
 ```
 
-`npm run test:host -- test/coordinator-launchers.test.mjs`, load 4.68 to 3.57, exit 0:
+`npm run test:host -- test/coordinator-launchers.test.mjs`, load 8.48 to 4.54, exit 0:
 
 ```
 ℹ tests 46
@@ -292,12 +350,12 @@ Both ran at `f854dafcc64e51cfc3544bf06ff6cb2e84529c7c`, which holds main at `404
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 87745.343416
+ℹ duration_ms 93565.997209
 ```
 
 The hooks of the branch's earlier commits since the first round also passed: `d87865d5`, `tests 6727`,
 `pass 6725`, `fail 0`, `todo 2`; and `f259bcb9`, `1e216fb7`, `f666b049`, `82a9876b`, `169b49ef`,
-`0ae290f0`, `dd14d10b`, `f487228e` and `efd17f4c`, each `tests 6868`, `pass 6866`, `fail 0`, `todo 2`.
+`0ae290f0`, `dd14d10b`, `f487228e`, `efd17f4c`, `f854dafc` and `9dbb7dd4`, each `tests 6868`, `pass 6866`, `fail 0`, `todo 2`.
 
 ## Refused commits
 
