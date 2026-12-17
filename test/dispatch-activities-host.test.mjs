@@ -1,0 +1,507 @@
+// ABOUTME: Proves L3's Dispatch activities on a real Temporal dev server and real processes: however a
+// dispatch ends, cancelled, terminated, cut off, stopped or signalled, no process of its groups is
+// left; a cancelled run waits for its groups and its workspace; a second attempt starts only once the
+// first's processes have ended; one judge's start leaves another's alone; and the heartbeat values
+// are read live, for each dispatch as `decide` answers it.
+
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+import { Client } from '@temporalio/client';
+import { MockActivityEnvironment } from '@temporalio/testing';
+
+import rigger from '../rigger.config.mjs';
+import { readGroups } from '../src/execution/groups.mjs';
+import { DISPATCH_LIMITS, LIMITS } from '../src/scheduling/activities.mjs';
+import { EXIT_BOUND } from '../src/substrate/process.mjs';
+import { clientConnection, temporalWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
+import { liveHeartbeat } from '../src/config/live.mjs';
+import { activitiesWorld, CARD } from './activities-world.mjs';
+import { alive, fixture, until } from './process-fixtures.mjs';
+import { temporalRelay } from './temporal-relay.mjs';
+import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+
+/** The heartbeat values in force for each dispatch here, but the live settings' own: the least timeout and interval the validator admits. */
+const HEARTBEAT = Object.freeze({ timeout: 10_000, interval: 1_000 });
+
+/** How long `R-STATE-50` gives L1 to end a group once the dispatch has been asked to end, beside the interval it takes to hear of it, in milliseconds. */
+const ENDING = 60_000;
+
+/** How late a slow host delivers each `SIGKILL`: two stages of it, one after the other, outlast the heartbeat timeout, and each is within `KILL_BOUND`. */
+const SLOW_KILL = 6_000;
+
+/** A test's own bound: the longest row's bound, with the minutes a run of the host tier may take to set up and tear down. A judgment. */
+const SETTLES_WITHIN = { timeout: 600_000 };
+
+/** The Service's names, in its API's numbers: a timeout of type TIMEOUT_TYPE_HEARTBEAT. */
+const HEARTBEAT_TIMEOUT = 4;
+
+/** A kind whose maker runs the one step `install` first, and whose judges are two agents. */
+const KINDS = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'architect'], provisioning: ['install'] } };
+
+/** The worker process each test here runs: it cuts off, stops and signals only that. */
+const WORKER = fileURLToPath(new URL('./dispatch-worker.mjs', import.meta.url));
+
+let server;
+let namespace;
+let connection;
+let bundle;
+
+before(async () => {
+  server = runDevServer();
+  namespace = await fileNamespace(server, import.meta.url);
+  connection = await clientConnection({ address: server.address, tls: false }, {});
+  bundle = await workflowBundle(fileURLToPath(new URL('./activity-workflow.mjs', import.meta.url)));
+});
+
+after(async () => {
+  await connection?.close();
+});
+
+/**
+ * The lines of the step every dispatch here runs, in the workspace that holds it: a process in its
+ * group, one outside the group working in the workspace, and one descended from it outside both,
+ * each a `tail` that runs until killed, with its pid in `$here/<name>.pid`. The step waits on them.
+ */
+const LEAVING = [
+  ': > "$here/hold"',
+  'echo $$ > "$here/command.pid"',
+  '/usr/bin/tail -f "$here/hold" &',
+  'echo $! > "$here/member.pid"',
+  ...[['working', ''], ['descendant', 'chdir "/" or die;']].map(([name, move]) => `/usr/bin/perl -e 'use POSIX (); POSIX::setsid() >= 0 or die; ${move} open(my $f, ">", "$ARGV[0]/${name}.tmp") or die; print $f $$; close $f; rename "$ARGV[0]/${name}.tmp", "$ARGV[0]/${name}.pid" or die; exec "/usr/bin/tail", "-f", "$ARGV[0]/hold"' "$here" &`),
+  'wait',
+].join('\n');
+
+/** The names of the processes `LEAVING` starts, the command's own shell first. */
+const LEFT = ['command', 'member', 'working', 'descendant'];
+
+/** What the worker's world hands L2: the step `install` running `path`, the attempt's first step, and two judges' roles. */
+const stepWorld = (path) => ({
+  kinds: KINDS,
+  handed: { provisioning: { install: { run: `'${path}'`, required: true } }, outcomes: [] },
+});
+
+/** The workflow's steps for a dispatch of the attempt's first step, on `taskQueue` where given. */
+const stepping = (taskQueue) => [
+  { name: 'decide', input: { card: CARD }, limits: LIMITS.decide },
+  { name: 'prepareWorkspace', input: { card: CARD }, limits: DISPATCH_LIMITS.prepareWorkspace },
+  { name: 'dispatchStep', input: { card: CARD }, limits: DISPATCH_LIMITS.dispatchStep, decided: { beyond: DISPATCH_LIMITS.dispatchStep.startToCloseTimeout }, taskQueue },
+];
+
+/** Group ending, as the workflow runs it outside a cancelled scope. */
+const ENDING_GROUPS = { name: 'endGroups', input: { card: CARD }, limits: DISPATCH_LIMITS.endGroups };
+
+/**
+ * A scene for one dispatch: directories of its own, the step `LEAVING` in its workspace, a relay to
+ * the dev server where `relay` is set, and a worker process on task queue `name` reaching the
+ * Service through it. Each process the scene leaves, the worker included, is killed at the test's
+ * end, by the pid it recorded.
+ */
+async function scene(t, name, { relay: relayed = false, slowKill, holdChanges, config, heartbeat = HEARTBEAT, world, workspaceMade = true } = {}) {
+  const root = realpathSync.native(temporaryDirectory(`rigger-dispatch-${name}-`));
+  const state = join(root, 'state');
+  const workspace = join(root, 'workspace');
+  const judges = join(root, 'judges');
+  const contacts = join(root, 'contacts');
+  for (const directory of [state, judges, ...(workspaceMade ? [workspace] : [])]) mkdirSync(directory, { recursive: true });
+  writeFileSync(contacts, '');
+  const command = workspaceMade ? fixture(workspace, 'command', LEAVING) : undefined;
+  const relay = relayed ? await temporalRelay(server.address) : undefined;
+  if (relay) t.after(() => relay.close());
+  const options = { address: relay?.address ?? server.address, namespace, taskQueue: name, world: world ?? stepWorld(command), state, workspace, judges, contacts, heartbeat, config, slowKill, holdChanges };
+  const started = startWorker(t, options);
+  t.after(() => { for (const pid of left(workspace)) if (alive(pid)) process.kill(pid, 'SIGKILL'); });
+  await started.says('polling');
+  return { ...started, root, state, workspace, contacts, relay, options };
+}
+
+/** A worker process over `options`, killed at the test's end, and a reader of what it says. */
+function startWorker(t, options) {
+  const child = spawn(process.execPath, [WORKER, JSON.stringify(options)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  return { child, says: async (line) => assert.equal((await lines.next()).value, line, 'the worker process says where it is') };
+}
+
+/** The pid of each process `LEAVING` left in `workspace` that has recorded it. */
+const left = (workspace) => LEFT.map((name) => join(workspace, `${name}.pid`)).filter(existsSync).map((path) => Number(readFileSync(path, 'utf8')));
+
+/**
+ * The pids `LEAVING` started in `workspace`, by name, once each runs its `tail` and L1's record in
+ * `state` names those outside the group as the dispatch's, so that an end of it reaches them.
+ */
+async function ready(t, workspace, state) {
+  await until(() => LEFT.every((name) => existsSync(join(workspace, `${name}.pid`))), t);
+  const pids = Object.fromEntries(LEFT.map((name) => [name, Number(readFileSync(join(workspace, `${name}.pid`), 'utf8'))]));
+  await until(() => ['member', 'working', 'descendant'].every((name) => spawnSync('/bin/ps', ['-p', String(pids[name]), '-o', 'ucomm='], { encoding: 'utf8' }).stdout.trim() === 'tail'), t);
+  await until(() => {
+    const tracked = readGroups(state).flatMap((entry) => (entry.tracked ?? []).map(({ pid }) => pid));
+    return [pids.working, pids.descendant].every((pid) => tracked.includes(pid));
+  }, t);
+  return pids;
+}
+
+/** When the last of `pids` was seen gone, looked at once per turn of the event loop. */
+async function goneAt(t, pids) {
+  await until(() => pids.every((pid) => !alive(pid)), t);
+  return Date.now();
+}
+
+/** Reads `handle`'s run until every one of `pids` has ended, failing where the Service shows it closed while one still ran. */
+async function closesAfter(handle, pids, what) {
+  while (pids.some(alive)) {
+    const { closeTime } = await handle.describe();
+    assert.ok(!(closeTime && pids.some(alive)), `${what}: the run closed while a process of its groups still ran`);
+  }
+}
+
+/** The last confirmed contact with the Service the worker recorded in `contacts` at or before `by`. */
+const lastContact = (contacts, by = Infinity) => Math.max(...readFileSync(contacts, 'utf8').split('\n').filter(Boolean).map(Number).filter((at) => at <= by));
+
+/** A run's history, as the Service writes it: `event(attributes, where)` is its first event carrying those attributes of which `where` holds, waited for on the Service's own long poll, or undefined where the run closes without one. */
+function historyOf(workflowId, runId) {
+  return async (attributes, where = () => true) => {
+    let nextPageToken;
+    do {
+      const page = await connection.workflowService.getWorkflowExecutionHistory({ namespace, execution: { workflowId, runId }, waitNewEvent: true, nextPageToken });
+      const found = page.history.events.find((each) => each[attributes] && where(each[attributes]));
+      if (found) return { ...found[attributes], id: String(found.eventId), at: Number(found.eventTime.seconds) * 1_000 + found.eventTime.nanos / 1e6 };
+      nextPageToken = page.nextPageToken;
+    } while (nextPageToken?.length > 0);
+    return undefined;
+  };
+}
+
+/** Starts the test-only workflow over `steps`, with group ending for a cancelled run's timed-out dispatch, under workflow id `workflowId`, on `taskQueue`. */
+async function started(workflowId, steps, taskQueue = workflowId) {
+  const handle = await new Client({ connection, namespace }).workflow.start('inTurn', { taskQueue, workflowId, args: [steps, ENDING_GROUPS] });
+  return { handle, event: historyOf(workflowId, handle.firstExecutionRunId) };
+}
+
+/** The scheduling of activity `name` in the run `event` reads, with its heartbeat timeout in milliseconds. */
+async function scheduled(event, name) {
+  const found = await event('activityTaskScheduledEventAttributes', ({ activityType }) => activityType.name === name);
+  const duration = (value) => (value === null || value === undefined ? undefined : Number(value.seconds) * 1_000 + value.nanos / 1e6);
+  return { ...found, heartbeat: duration(found.heartbeatTimeout) };
+}
+
+/** Waits `ms` by the Service's own clock: for it to end a run no worker takes, at that run's timeout. */
+async function elapsed(named, ms) {
+  const handle = await new Client({ connection, namespace }).workflow.start('inTurn', { taskQueue: `${named}-clock`, workflowId: `${named}-clock`, args: [[]], workflowRunTimeout: ms });
+  assert.ok(await historyOf(handle.workflowId, handle.firstExecutionRunId)('workflowExecutionTimedOutEventAttributes'));
+}
+
+/** Ends the run of `handle` from the CLI, a second client that reaches the dev server directly. */
+const ending = (handle, how) => temporalCli(server.address, namespace, 'workflow', how, '--workflow-id', handle.workflowId);
+
+/** The Service's end of activity `name` by its heartbeat timeout, in the run `event` reads. */
+async function heartbeatTimedOut(event, name) {
+  const { id } = await event('activityTaskScheduledEventAttributes', ({ activityType }) => activityType.name === name);
+  const ended = await event('activityTaskTimedOutEventAttributes', ({ scheduledEventId }) => String(scheduledEventId) === id);
+  assert.equal(ended?.failure.timeoutFailureInfo?.timeoutType, HEARTBEAT_TIMEOUT, `the Service ended ${name} by its heartbeat timeout`);
+  return ended;
+}
+
+/** Each row's measured time and bound, in milliseconds, written to standard error for the journal. */
+const measured = (row, took, bound) => {
+  process.stderr.write(`# ${JSON.stringify({ row, took: Math.round(took), bound: Math.round(bound) })}\n`);
+  assert.ok(took <= bound, `${row}: every process gone ${Math.round(took)} ms after its count starts, past its bound of ${bound} ms`);
+};
+
+// No `// proves` on E7 to E9 or the kill: `R-STATE-50`'s rows are E1 to E6.
+
+// Host reason: wiring; the Service's cancel and terminate reach a real worker's dispatch, which has L1 end its real groups.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a cancelled dispatch has L1 end its group at once, heartbeats on while L1 ends it, and leaves as the cancellation only once L1 has settled.
+// proves R-STATE-50
+test('E1 and E2: a dispatch whose run is cancelled or terminated leaves no process of its groups within the interval and 60 seconds', SETTLES_WITHIN, async (t) => {
+  for (const [row, how] of [['E1', 'cancel'], ['E2', 'terminate']]) {
+    const here = await scene(t, `${row.toLowerCase()}-${how}`);
+    const { handle, event } = await started(here.options.taskQueue, stepping());
+    const pids = await ready(t, here.workspace, here.state);
+    const asked = Date.now();
+    ending(handle, how);
+    measured(row, await goneAt(t, Object.values(pids)) - asked, HEARTBEAT.interval + ENDING);
+    assert.ok(await event(how === 'cancel' ? 'workflowExecutionCanceledEventAttributes' : 'workflowExecutionTerminatedEventAttributes'), `${row}: the run was ended by its ${how}`);
+  }
+});
+
+// Host reason: wiring; a real worker cut off from the Service by a relay ends its dispatch's real groups by its own reads.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a dispatch whose reads have not reached the Service for its heartbeat timeout has L1 end its group, and leaves only once the SDK delivers its end.
+// proves R-STATE-50
+test('E3 to E6: a dispatch cut off from the Service, by a relay refusing or holding, whose run is cancelled or terminated, leaves no process of its groups within its bound', SETTLES_WITHIN, async (t) => {
+  for (const [row, cut, how] of [['E3', 'refuse', 'cancel'], ['E4', 'refuse', 'terminate'], ['E5', 'hold', 'cancel'], ['E6', 'hold', 'terminate']]) {
+    const here = await scene(t, `${row.toLowerCase()}-${cut}-${how}`, { relay: true });
+    const { handle, event } = await started(here.options.taskQueue, stepping());
+    const pids = await ready(t, here.workspace, here.state);
+    const cutAt = Date.now();
+    here.relay[cut]();
+    // The worker's calls reach the relay and no further before the run is ended.
+    await until(() => (cut === 'refuse' ? here.relay.state.refused : here.relay.state.withheld) > 0, t);
+    const asked = Date.now();
+    ending(handle, how);
+    const gone = await goneAt(t, Object.values(pids));
+    // The later of interval plus 60 s after the end, and timeout plus interval plus 60 s after last contact, counted from the end.
+    const contact = lastContact(here.contacts, cutAt);
+    measured(row, gone - asked, Math.max(HEARTBEAT.interval + ENDING, contact + HEARTBEAT.timeout + HEARTBEAT.interval + ENDING - asked));
+    if (how === 'terminate') {
+      assert.ok(await event('workflowExecutionTerminatedEventAttributes'), `${row}: the run was terminated while the worker was cut off`);
+    } else {
+      // The cancelled run waits for group ending, which runs once the worker reaches the Service again.
+      await heartbeatTimedOut(event, 'dispatchStep');
+      const { closeTime } = await handle.describe();
+      assert.equal(closeTime, undefined, `${row}: the cancelled run waits for group ending`);
+    }
+    assert.ok((cut === 'refuse' ? here.relay.state.refused : here.relay.state.withheld) > 0, `${row}: the worker's call through the relay was ${cut === 'refuse' ? 'refused' : 'held'} before the run was ended`);
+    here.relay.pass();
+    if (how === 'cancel') {
+      const { id } = await event('activityTaskScheduledEventAttributes', ({ activityType }) => activityType.name === 'endGroups');
+      assert.ok(await event('activityTaskCompletedEventAttributes', ({ scheduledEventId }) => String(scheduledEventId) === id), `${row}: group ending ran`);
+      assert.ok(await event('workflowExecutionCanceledEventAttributes'), `${row}: and the run closed cancelled`);
+    }
+  }
+});
+
+// Host reason: a real deadline; the Service's heartbeat timeout ends a dispatch its worker cannot reach, stops or loses.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: each Dispatch activity is scheduled with one attempt and a cancellation that waits for it, a dispatch under the heartbeat timeout `decide` read and a start-to-close past its step's or role's, and group ending under a start-to-close past 60 seconds alone.
+test('E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat timeout within that timeout of the cut, the stop or the kill, and the worker that comes back leaves no process of its groups within its bound', SETTLES_WITHIN, async (t) => {
+  for (const row of ['E7', 'E8', 'SIGKILL']) {
+    const here = await scene(t, row.toLowerCase(), { relay: row === 'E7' });
+    const { event } = await started(here.options.taskQueue, stepping());
+    const { heartbeat } = await scheduled(event, 'dispatchStep');
+    assert.equal(heartbeat, HEARTBEAT.timeout, `${row}: the dispatch was scheduled under the heartbeat timeout decide read`);
+    const pids = await ready(t, here.workspace, here.state);
+    const at = Date.now();
+    if (row === 'E7') here.relay.refuse();
+    if (row === 'E8') here.child.kill('SIGSTOP');
+    if (row === 'SIGKILL') here.child.kill('SIGKILL');
+    const ended = await heartbeatTimedOut(event, 'dispatchStep');
+    assert.ok(ended.at - at <= HEARTBEAT.timeout, `${row}: the Service ended the dispatch ${Math.round(ended.at - at)} ms after it, within the heartbeat timeout`);
+    if (row === 'SIGKILL') continue;
+    // Cut off or stopped for longer than the timeout, then back.
+    await elapsed(row.toLowerCase(), HEARTBEAT.timeout);
+    const contact = lastContact(here.contacts, at);
+    const back = Date.now();
+    if (row === 'E7') here.relay.pass();
+    if (row === 'E8') here.child.kill('SIGCONT');
+    const gone = await goneAt(t, Object.values(pids));
+    if (row === 'E7') measured(row, gone - contact, HEARTBEAT.timeout + HEARTBEAT.interval + ENDING);
+    else measured(row, gone - back, HEARTBEAT.interval + ENDING);
+  }
+});
+
+// Host reason: wiring; L0's exit cleanup on a real signal to a real worker process.
+// Ordinary decision counterpart: test/exit-budget.test.mjs :: dispatch descendant decisions preserve identities, endings, isolation and the known escape
+test('E9: a worker process sent SIGTERM leaves no process of its dispatch\'s groups within EXIT_BOUND', SETTLES_WITHIN, async (t) => {
+  const here = await scene(t, 'e9');
+  await started(here.options.taskQueue, stepping());
+  const pids = await ready(t, here.workspace, here.state);
+  const exited = once(here.child, 'exit');
+  const signalled = Date.now();
+  here.child.kill('SIGTERM');
+  measured('E9', await goneAt(t, Object.values(pids)) - signalled, EXIT_BOUND);
+  await exited;
+});
+
+// Host reason: a real deadline; groups slower to end than the heartbeat timeout, under the Service's own cancellation.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a cancelled dispatch has L1 end its group at once, heartbeats on while L1 ends it, and leaves as the cancellation only once L1 has settled.
+// proves R-STATE-50
+test('W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended', SETTLES_WITHIN, async (t) => {
+  for (const row of ['W1', 'W2']) {
+    const here = await scene(t, row.toLowerCase(), { relay: row === 'W2', slowKill: SLOW_KILL });
+    const { handle, event } = await started(here.options.taskQueue, stepping());
+    const pids = await ready(t, here.workspace, here.state);
+    if (row === 'W2') here.relay.refuse();
+    const asked = Date.now();
+    ending(handle, 'cancel');
+    if (row === 'W2') {
+      await heartbeatTimedOut(event, 'dispatchStep');
+      assert.ok(Object.values(pids).some(alive), 'W2: a process of the dispatch\'s groups still runs as the relay passes again');
+      here.relay.pass();
+    }
+    await closesAfter(handle, Object.values(pids), row);
+    const took = Date.now() - asked;
+    // The premise: the groups outlasted the heartbeat timeout, which the activity heartbeats through.
+    assert.ok(took > HEARTBEAT.timeout, `${row}: the groups took ${took} ms to end, no longer than the heartbeat timeout`);
+    process.stderr.write(`# ${JSON.stringify({ row, took })}\n`);
+    assert.ok(await event('workflowExecutionCanceledEventAttributes'), `${row}: the run closed cancelled`);
+  }
+});
+
+// Host reason: wiring; the Service's cancellation of a run meets a workspace change no heartbeat carries.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: each Dispatch activity is scheduled with one attempt and a cancellation that waits for it, a dispatch under the heartbeat timeout `decide` read and a start-to-close past its step's or role's, and group ending under a start-to-close past 60 seconds alone.
+test('W3 and W4: a run cancelled during a workspace preparation or removal closes only after the workspace\'s last change is made', SETTLES_WITHIN, async (t) => {
+  for (const [row, name, what] of [['W3', 'prepareWorkspace', 'preparation'], ['W4', 'removeWorkspace', 'removal']]) {
+    const here = await scene(t, row.toLowerCase(), { holdChanges: true, workspaceMade: row === 'W4' });
+    const { handle, event } = await started(here.options.taskQueue, [
+      { name: 'decide', input: { card: CARD }, limits: LIMITS.decide },
+      { name, input: { card: CARD }, limits: DISPATCH_LIMITS[name] },
+    ]);
+    await here.says(`holding ${what}`);
+    ending(handle, 'cancel');
+    await event('activityTaskCancelRequestedEventAttributes');
+    assert.equal((await handle.describe()).closeTime, undefined, `${row}: the run waits for the ${what}`);
+    here.child.stdin.write('go\n');
+    const closed = await event('workflowExecutionCompletedEventAttributes') ?? await event('workflowExecutionCanceledEventAttributes');
+    const [change] = readFileSync(`${here.workspace}.changes`, 'utf8').trim().split('\n').map((line) => Number(line.split(' ')[1]));
+    assert.ok(closed && closed.at >= change, `${row}: the run closed ${closed && Math.round(change - closed.at)} ms before the ${what}'s change`);
+    assert.equal(existsSync(here.workspace), what === 'preparation', `${row}: the ${what} was made`);
+  }
+});
+
+// Host reason: wiring; real processes a dead engine's attempt left, ended by the next attempt's L1 before it starts.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a dispatch names its attempt to L1: the judges of one run the same one, and a later run's judge or an attempt's maker another.
+// proves R-STATE-51
+test('a card\'s second attempt starts no process until the first attempt\'s process in its group, the one outside it working in its directory, and the one descended from it outside both, have all ended', SETTLES_WITHIN, async (t) => {
+  const first = await scene(t, 'first-attempt');
+  await started('first-attempt', stepping());
+  const pids = await ready(t, first.workspace, first.state);
+  first.child.kill('SIGKILL');
+  await once(first.child, 'exit');
+  assert.ok([pids.member, pids.working, pids.descendant].every(alive), 'the first attempt\'s three processes outlive its engine');
+  mkdirSync(join(first.root, 'second'));
+  const second = fixture(join(first.root, 'second'), 'command', [
+    `for pid in ${pids.member} ${pids.working} ${pids.descendant}; do kill -0 $pid 2>/dev/null && echo $pid >> "$here/alive-at-start"; done`,
+    ': > "$here/started"',
+  ].join('\n'));
+  const worker = startWorker(t, { ...first.options, taskQueue: 'second-attempt', world: stepWorld(second), slowKill: SLOW_KILL });
+  await worker.says('polling');
+  const { event } = await started('second-attempt', stepping());
+  assert.ok(await event('workflowExecutionCompletedEventAttributes'), 'the second attempt\'s step ran');
+  assert.ok(existsSync(join(first.root, 'second', 'started')), 'the second attempt started its step');
+  assert.equal(existsSync(join(first.root, 'second', 'alive-at-start')), false, `none of the three ran as it started: ${existsSync(join(first.root, 'second', 'alive-at-start')) ? readFileSync(join(first.root, 'second', 'alive-at-start'), 'utf8') : ''}`);
+});
+
+// Host reason: wiring; two real judge dispatches of one attempt, each with its own real group.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a dispatch names its attempt to L1: the judges of one run the same one, and a later run's judge or an attempt's maker another.
+test('a judge\'s dispatch starting while another judge of the same card runs in the same attempt ends no process of that other dispatch', SETTLES_WITHIN, async (t) => {
+  const root = realpathSync.native(temporaryDirectory('rigger-dispatch-judges-'));
+  const state = join(root, 'state');
+  mkdirSync(state);
+  const pidsOf = {};
+  const directory = (judge) => {
+    const path = join(root, judge);
+    mkdirSync(path, { recursive: true });
+    fixture(path, 'command', judge === 'reviewer' ? LEAVING : 'exit 0');
+    return path;
+  };
+  const head = 'a'.repeat(40);
+  const here = activitiesWorld({
+    kinds: { change: { ...KINDS.change, provisioning: [] } }, stage: 'review',
+    repository: { branches: ['rigger-12'], rules: { main: [] }, mergeable: { 21: 'MERGEABLE' }, pullRequests: [{ number: 21, head: 'rigger-12', sha: head, mergeBase: 'd'.repeat(40) }] },
+    handed: { roles: { reviewer: { agent: '.claude/agents/reviewer.md', timeout: 600_000 }, architect: { agent: '.claude/agents/architect.md', timeout: 600_000 } } },
+    now: Date.now,
+    dispatching: {
+      state, now: Date.now,
+      judgeDirectory: async (card, judge) => { const path = directory(judge); return { path, main: path, head: path }; },
+      role: async ({ cwd }) => ({ command: join(cwd, 'command'), args: [], cwd, workspace: cwd, env: {}, timeout: 600_000 }),
+      contact: async () => true,
+    },
+  });
+  const context = () => new MockActivityEnvironment({ heartbeatTimeoutMs: HEARTBEAT.timeout });
+  const reviewer = context();
+  const answered = await reviewer.run(here.acts.decide, { card: CARD });
+  assert.equal(answered.action, 'judge');
+  for (const judge of ['reviewer', 'architect']) await reviewer.run(here.dispatches.prepareWorkspace, { card: CARD, judge });
+  const running = reviewer.run(here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: HEARTBEAT.interval }).catch((failure) => failure);
+  t.after(() => { for (const pid of left(join(root, 'reviewer'))) if (alive(pid)) process.kill(pid, 'SIGKILL'); });
+  Object.assign(pidsOf, await ready(t, join(root, 'reviewer'), state));
+  const reviewing = readGroups(state);
+  assert.deepEqual(await context().run(here.dispatches.dispatchRole, { card: CARD, judge: 'architect', interval: HEARTBEAT.interval }), { outcome: 'ran' });
+  assert.ok(Object.values(pidsOf).every(alive), 'every process of the running judge\'s dispatch still runs');
+  assert.deepEqual(readGroups(state).filter(({ group }) => reviewing.some((entry) => entry.group === group)).map(({ group, dispatch }) => ({ group, dispatch })), reviewing.map(({ group, dispatch }) => ({ group, dispatch })), 'and its entry stands');
+  reviewer.cancel();
+  await running;
+});
+
+/** Writes `target`'s `rigger.config.mjs`: this repository's config, on the dev server, with `heartbeat`. */
+const configured = (target, heartbeat) => writeFileSync(join(target, 'rigger.config.mjs'), `export default ${JSON.stringify({ ...rigger, temporal: { address: server.address, namespace, tls: false, heartbeat } })};\n`);
+
+/**
+ * The times the Service recorded `count` heartbeats of the pending activity `name` of `handle`'s run,
+ * each a change in its last heartbeat time, read as often as the Service answers.
+ */
+async function beats(t, handle, name, count) {
+  const seen = [];
+  while (seen.length < count) {
+    if (t.signal.aborted) throw new Error('the test ended before the heartbeats it waited for');
+    const { raw } = await handle.describe();
+    const pending = raw.pendingActivities.find(({ activityType }) => activityType.name === name);
+    const last = pending?.lastHeartbeatTime;
+    const at = last ? Number(last.seconds) * 1_000 + last.nanos / 1e6 : undefined;
+    if (at !== undefined && at !== seen.at(-1)) seen.push(at);
+  }
+  return seen;
+}
+
+/** Whether `times`' mean gap is within `D40` rule 6's tolerance of `interval`: the interval, give or take the larger of a second and a tenth of it. */
+function spaced(times, interval, what) {
+  const mean = (times.at(-1) - times[0]) / (times.length - 1);
+  process.stderr.write(`# ${JSON.stringify({ spacing: what, interval, mean: Math.round(mean) })}\n`);
+  assert.ok(Math.abs(mean - interval) <= Math.max(1_000, interval / 10), `${what}: a mean gap of ${Math.round(mean)} ms between ${times.length} heartbeats, for an interval of ${interval} ms`);
+}
+
+/** The heartbeat pairs a live-settings test starts with and changes to. */
+const BEFORE = Object.freeze({ timeout: 20_000, interval: 4_000 });
+const CHANGED = Object.freeze({ timeout: 12_000, interval: 2_000 });
+
+// Host reason: wiring; a running worker process reads its config file again for each dispatch it decides, with no restart.
+// Ordinary decision counterpart: test/live-settings.test.mjs :: each read takes the heartbeat values from the config file as it is then, with no restart, and keeps the last valid pair where the file's is refused.
+// proves R-CONFIG-12
+test('a change to the heartbeat values in the config file a running worker process reads schedules its next dispatch under the new timeout, heartbeating at the new interval', SETTLES_WITHIN, async (t) => {
+  const config = realpathSync.native(temporaryDirectory('rigger-dispatch-config-'));
+  configured(config, BEFORE);
+  const here = await scene(t, 'live', { config });
+  for (const [run, heartbeat] of [['live-before', BEFORE], ['live-changed', CHANGED]]) {
+    if (heartbeat === CHANGED) configured(config, CHANGED);
+    const { handle, event } = await started(run, stepping(), 'live');
+    assert.equal((await scheduled(event, 'dispatchStep')).heartbeat, heartbeat.timeout, `${run}: scheduled under the timeout the file gave`);
+    spaced(await beats(t, handle, 'dispatchStep', 6), heartbeat.interval, run);
+    ending(handle, 'cancel');
+    assert.ok(await event('workflowExecutionCanceledEventAttributes'));
+  }
+  assert.equal(here.child.exitCode, null, 'the worker process ran throughout, never restarted');
+});
+
+// Host reason: wiring; a dispatch the Service holds on a queue no worker polls keeps the values decide read for it.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: `decide` reads the heartbeat settings once for each dispatch it answers, as it answers it, answers the pair it read, and reads none for an answer that dispatches nothing.
+// proves R-CONFIG-12
+test('a dispatch scheduled on a queue no worker polls, whose heartbeat values change before a worker takes it, runs under the values `decide` read', SETTLES_WITHIN, async (t) => {
+  const config = realpathSync.native(temporaryDirectory('rigger-dispatch-queued-'));
+  configured(config, BEFORE);
+  const root = realpathSync.native(temporaryDirectory('rigger-dispatch-queued-work-'));
+  const workspace = join(root, 'workspace');
+  const state = join(root, 'state');
+  for (const each of [workspace, state]) mkdirSync(each);
+  const command = fixture(workspace, 'command', LEAVING);
+  t.after(() => { for (const pid of left(workspace)) if (alive(pid)) process.kill(pid, 'SIGKILL'); });
+  const live = liveHeartbeat({ target: config, started: { ...rigger, temporal: { address: server.address, namespace, tls: false, heartbeat: BEFORE } } });
+  const here = activitiesWorld({
+    ...stepWorld(command), now: Date.now, readHeartbeat: live.read,
+    dispatching: { state, now: Date.now, workspace: async () => ({ path: workspace, branch: 'rigger-12' }), contact: async () => true },
+  });
+  const worked = await workerConnection({ address: server.address, tls: false }, {});
+  t.after(() => worked.close());
+  const activities = { ...here.acts, ...here.dispatches };
+  const deciding = await temporalWorker(worked, { namespace, taskQueue: 'queued-decide', bundle, activities });
+  await deciding.runUntil(async () => {
+    const { handle, event } = await started('queued', stepping('queued-dispatch'), 'queued-decide');
+    const { heartbeat } = await scheduled(event, 'dispatchStep');
+    assert.equal(heartbeat, BEFORE.timeout, 'scheduled under the timeout decide read');
+    configured(config, CHANGED);
+    assert.deepEqual(await live.read(), CHANGED, 'the file now gives other values');
+    const dispatching = await temporalWorker(worked, { namespace, taskQueue: 'queued-dispatch', bundle, activities });
+    await dispatching.runUntil(async () => {
+      await ready(t, workspace, state);
+      spaced(await beats(t, handle, 'dispatchStep', 6), BEFORE.interval, 'queued');
+      ending(handle, 'cancel');
+      assert.ok(await event('workflowExecutionCanceledEventAttributes'));
+    });
+  });
+});

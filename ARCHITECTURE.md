@@ -403,7 +403,8 @@ export default {
   // A Service on this Mac needs only `address`, `namespace` and `tls: false`. Every key is spelled here.
   temporal: { address: 'temporal.example:7233', namespace: 'rigger',
               tls: { caFile: 'certs/ca.pem', certFile: 'certs/client.pem', keyFile: 'certs/client.key', serverName: 'temporal.example' },
-              apiKeyEnv: 'RIGGER_TEMPORAL_API_KEY' },
+              apiKeyEnv: 'RIGGER_TEMPORAL_API_KEY',
+              heartbeat: { timeout: 60000, interval: 48000 } },
   // Improvement roles arrive with M9. A consumer that leaves them unconfigured
   // still has a complete scenario.
   telemetry: { push: false },
@@ -828,10 +829,11 @@ Temporal").
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
 | Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
 | Merge | merge, with the re-reads `R-SCHED-26` bounds | `rigger-merge` |
-| Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, and workspace removal, which has L1 remove the card's directories under its claim | `rigger` |
+| Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, workspace removal, which has L1 remove the card's directories under its claim, and group ending. Group ending has L1 end the groups of a cancelled run's dispatch the Service ended by a timeout | `rigger` |
 
-Each class's start-to-close, heartbeat and cancellation type are set by #1599, under the two rules
-below. #1599 lands those limits with the proof that they meet both rules. A dispatch's heartbeat
+Each class's start-to-close, heartbeat and cancellation type are set by the card that builds it,
+under the two rules below: #1747 for Decide and Writes, #1748 for Merge, and #1599 for Dispatch.
+Each lands its limits with the proof that they meet both rules. A dispatch's heartbeat
 timeout and interval are the live pair `decide` read for it ("Live settings").
 
 1. **A merge keeps `R-SCHED-26` whole.** A merge `R-SCHED-26` admits runs its re-reads and its

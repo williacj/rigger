@@ -31,6 +31,15 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * card. `clock` reads milliseconds for the dispatch's duration, and is the process's own unless a
  * test gives one. `host` supplies L0's operating-system answers where a test gives one; `readTimeout` bounds its reads.
  *
+ * `attemptId`, where the caller gives one, names the attempt at `card` the dispatch is of, and the
+ * entry records it. Before anything starts, L1 ends every group the record names for an earlier
+ * attempt at the card, one with another `attemptId` or none, as `endRecordedGroups` does, and leaves
+ * those of this attempt, such as another judge's (`R-STATE-51`). Where it cannot show one ended,
+ * the dispatch starts nothing: it rejects with `SIGN_STOPPED` where a sign stands, and otherwise
+ * with `NOT_STARTED`. `stopping`, where the caller gives one, is an `AbortSignal`. Once it is
+ * aborted, L1 ends the command's group, with what works in the dispatch's directories and what it
+ * tracked, as `endRecordedGroups` ends one, and the dispatch settles once the command has exited.
+ *
  * `workspace`, where the caller gives one, is the card's workspace the dispatch runs in, and `cwd`
  * is then its working directory there. `dispatch.start` names the workspace, the command's
  * environment is `env` less every variable that redirects git (`gitEnvironment`), and a `cwd`
@@ -106,7 +115,7 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * call rejects with a `RECORD_REFUSED` failure carrying the result, and the record's failure as
  * `recordFailure`.
  */
-export async function dispatch({ id, card, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, judge, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
+export async function dispatch({ id, card, attemptId, stopping, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, judge, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
   // L3 allocates the id (the architect's ruling 1, P4 on #332), and an entry without one could
   // not be told from another dispatch's. Null and the empty string are no id either.
   if (id === undefined || id === null || id === '') throw startFailure(Object.assign(new Error(`L1 was given no dispatch id, so it did not start ${command}`), { code: NOT_STARTED }), 'dispatch-identity');
@@ -130,7 +139,21 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
   let containmentSigns;
   // Whether L1 has recorded the dispatch's end, or is about to in the step it is taking.
   let ended = false;
+  // Once `stopping` is aborted, L1 ends the running group as it ends a recorded one, with what works
+  // in the dispatch's directories and what it tracked, while L0 still awaits the command, which then
+  // exits killed and settles as it would on its own. A group not yet recorded is ended once it is.
+  let stopped;
+  const groupRecorded = Promise.withResolvers();
+  const endOwnGroup = () => {
+    if (stopped !== undefined) return;
+    const entry = readGroups(directory).find((each) => each.group === recorded && each.dispatch === id) ?? attemptedEntry;
+    stopped = endEntries([entry], { sink, host, readTimeout }).catch(() => {});
+  };
+  const askedToStop = () => groupRecorded.promise.then(endOwnGroup);
   try {
+    // Before the first process of an attempt at a card starts, what an earlier attempt at it left
+    // has ended, or L1 has recorded what it could not end (`R-STATE-51`).
+    if (attemptId !== undefined) await earlierAttemptsEnded({ id, card, attemptId, directory, sink, host, readTimeout });
     // The record is shown writable before anything starts, by writing it back as it stands, so a
     // dispatch whose group could not be recorded runs no command.
     const entries = startingGroups(directory, { host, readTimeout });
@@ -149,6 +172,8 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     if (unread !== undefined) throw startFailure(Object.assign(new Error(`dispatch ${id} did not start ${command}: ${unread}`), { code: NOT_STARTED }), 'directory-unusable');
     if (folder !== undefined) folderListing = listCliFolder(folder);
     if (judge !== undefined) judgeListing = listJudgeDirectory(workspace);
+    stopping?.addEventListener('abort', askedToStop);
+    if (stopping?.aborted) askedToStop();
     result = await runCommand({
       command,
       args,
@@ -178,9 +203,10 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
         // dispatch's processes, so a restart could find them without the record. #335 read the
         // marker only from binaries that are not Apple's, and every survivor the Claude CLI left
         // was one of Apple's (`docs/spikes/what-leaves-the-process-group.md`).
-        attemptedEntry = { group, started, dispatch: id, card, ...(place === undefined ? {} : { workspace: place, ...identity }), ...(held === undefined ? {} : { scratch: held }) };
+        attemptedEntry = { group, started, dispatch: id, card, ...(attemptId === undefined ? {} : { attemptId }), ...(place === undefined ? {} : { workspace: place, ...identity }), ...(held === undefined ? {} : { scratch: held }) };
         addGroup(directory, attemptedEntry);
         recorded = group;
+        groupRecorded.resolve();
       },
       // Each process L0's tracker adds is named in the entry, so a later start ends it after Rigger
       // was killed outright or its exit ran past its budget. A rewrite that fails leaves it
@@ -229,6 +255,8 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     }
     result = thrown.result;
   }
+  stopping?.removeEventListener('abort', askedToStop);
+  await stopped;
   // The exit cleanup has ended the dispatch, and a process kept running past its ending records
   // nothing more of it.
   if (ended) {
@@ -518,9 +546,11 @@ export async function killRecordedGroups({ directory, sink, host, readTimeout })
   }
 }
 
-/** Acts on each of the record's `entries`, as `killRecordedGroups` says. */
-async function killEntries({ directory, sink, host, readTimeout, entries, partial }) {
-  if (entries.length === 0 && partial === undefined) return;
+/**
+ * Ends what each of the record's `entries` names, as `killRecordedGroups` says, and answers the
+ * entries to keep, each entry L0 could not confirm as the one recorded, and each kill the sink refused.
+ */
+async function endEntries(entries, { sink, host, readTimeout }) {
   const kept = [];
   const unconfirmed = [];
   const unrecorded = [];
@@ -543,6 +573,13 @@ async function killEntries({ directory, sink, host, readTimeout, entries, partia
     const unread = observed.unread ?? [];
     if (unended.length + unread.length > 0) kept.push({ ...entry, settled: true, unended, unread });
   }
+  return { kept, unconfirmed, unrecorded };
+}
+
+/** Acts on each of the record's `entries`, as `killRecordedGroups` says. */
+async function killEntries({ directory, sink, host, readTimeout, entries, partial }) {
+  if (entries.length === 0 && partial === undefined) return;
+  const { kept, unconfirmed, unrecorded } = await endEntries(entries, { sink, host, readTimeout });
   const failures = [];
   if (unconfirmed.length > 0) failures.push(`L1 could not confirm ${unconfirmed.length} recorded group(s) as the one recorded, so it killed nothing in them and kept their entries:`, ...unconfirmed);
   if (unrecorded.length > 0) failures.push(`the sink refused ${unrecorded.length} kill(s) of recorded groups, so they went unrecorded:`, ...unrecorded);
@@ -559,6 +596,41 @@ async function killEntries({ directory, sink, host, readTimeout, entries, partia
   const signs = entrySigns(kept);
   if (signs.length > 0) failures.push(signFailure(signs).message);
   if (failures.length > 0) throw Object.assign(new Error(failures.join('\n')), { recordFailure, ...(signs.length > 0 ? { signs } : {}) });
+}
+
+/**
+ * Ends every group the record in `directory` names for which `ends(entry)` holds, with what works in
+ * its directories and what descended from it, as `killRecordedGroups` ends a dead engine's, while
+ * dispatches still run beside them. It settles once each has ended, or the record keeps what L1
+ * could not show ended as a sign (`R-STATE-19`). The record keeps every other entry as it is then,
+ * so a dispatch beside these, such as another judge of the same attempt, runs on untouched. Where
+ * L1 could not confirm an entry as the one recorded, kept it with a sign, or the sink refused a
+ * kill, it rejects naming each, carrying the signs as `signs`.
+ */
+export async function endRecordedGroups({ directory, sink, host, readTimeout, ends }) {
+  let chosen;
+  try { chosen = readGroups(directory).filter(ends); }
+  catch (cause) { throw signFailure([{ kind: 'record', path: recordPath(directory), reason: cause.message }]); }
+  if (chosen.length === 0) return;
+  const { kept, unconfirmed, unrecorded } = await endEntries(chosen, { sink, host, readTimeout });
+  const ended = new Set(chosen.map(({ group }) => group));
+  writeGroups(directory, [...readGroups(directory).filter(({ group }) => !ended.has(group)), ...kept]);
+  const failures = [];
+  if (unconfirmed.length > 0) failures.push(`L1 could not confirm ${unconfirmed.length} recorded group(s) as the one recorded, so it killed nothing in them and kept their entries:`, ...unconfirmed);
+  if (unrecorded.length > 0) failures.push(`the sink refused ${unrecorded.length} kill(s) of recorded groups, so they went unrecorded:`, ...unrecorded);
+  const signs = entrySigns(kept);
+  if (signs.length > 0) failures.push(signFailure(signs).message);
+  if (failures.length > 0) throw Object.assign(new Error(failures.join('\n')), signs.length > 0 ? { signs } : {});
+}
+
+/** Has what an earlier attempt at `card` than `attemptId` left ended, as `dispatch` says, or rejects naming dispatch `id`. */
+async function earlierAttemptsEnded({ id, card, attemptId, directory, sink, host, readTimeout }) {
+  try {
+    await endRecordedGroups({ directory, sink, host, readTimeout, ends: (entry) => entry.card === card && entry.attemptId !== attemptId });
+  } catch (failure) {
+    if (failure.signs !== undefined) throw signFailure(failure.signs);
+    throw startFailure(Object.assign(new Error(`dispatch ${id} started nothing, because what an earlier attempt at card #${card} left was not shown ended: ${failure.message}`, { cause: failure }), { code: NOT_STARTED }), 'earlier-attempt');
+  }
 }
 
 /** L1's synchronous read at a claim or after a dispatch, including an unreadable record itself. */

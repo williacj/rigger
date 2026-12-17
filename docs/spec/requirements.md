@@ -1408,6 +1408,8 @@ Each row is a comment on the card's issue, unless it says otherwise. "Given" mea
 | R-STATE-15 | A command that returns on its own gives its result's exit code, and no process that outlives it changes that code. | the engine | the test suite | |
 | R-STATE-16 | A command that Rigger ended at its time has a result that never reads as success, whatever it exited with. The same holds for a command whose ending Rigger saw was by a signal. | the engine | the test suite | |
 | R-STATE-18 | Rigger leaves no process stopped that it stopped, whether or not the process is still in a process group Rigger created. This holds unless Rigger is killed outright, as `R-STATE-9` defines it. | the engine | the test suite | |
+| R-STATE-50 | Where the owner cancels or terminates a claim's run on the Temporal Service, Rigger ends every process group that claim started. It does so within the bound `### R-STATE-50 — How soon a cancelled claim's groups end` gives. A cancelled run ends only once those groups have ended. `R-STATE-12`, `R-STATE-13` and `R-STATE-19` apply to each process this row obliges Rigger to end as to one `R-STATE-17` obliges it to end. Where Rigger is killed outright meanwhile, `R-STATE-10` governs instead. | the engine | the test suite | D40 |
+| R-STATE-51 | Before Rigger starts an attempt at a card, it ends every process in a process group it created for an earlier attempt at that card. It also ends every process of its own user working in a directory it made for that earlier attempt's dispatch, and every process descended from that dispatch, except as `### R-STATE-29 — A dispatch's descendants` allows. A process works in a directory, and descends from a dispatch, as `R-STATE-17` and `R-STATE-29` define each. `R-STATE-12`, `R-STATE-13` and `R-STATE-19` apply to each process this row obliges Rigger to end as to one `R-STATE-17` obliges it to end. | the engine | the test suite | D40 |
 
 ### R-STATE-29 — A dispatch's descendants
 
@@ -1475,6 +1477,17 @@ Each row is one piece of work other than the dispatch whose process is the sign.
 | a dispatch Rigger would start in a later run, where a sign still stands once the start has tried again to end each process a sign names | in: not started, since the start starts no work |
 | a dispatch Rigger would start in a later run, where the start has shown every sign gone | out: started as any dispatch is |
 | `rigger plan` while a sign stands | out: `plan` reads no process table, so it lists cards a start held by a sign will not pull |
+
+### R-STATE-50 — How soon a cancelled claim's groups end
+
+The bound is the later of the times in the rows that apply. Each time counts only while the consumer's machine is awake. A dispatch's last confirmed contact with the Service is the last time its worker is shown to have reached the Service while the dispatch ran.
+
+| Where the worker running the claim's dispatch is | The groups have ended no later than | Scope |
+|---|---|---|
+| able or unable to reach the Temporal Service | the heartbeat interval in force for the dispatch, plus 60 seconds, after the cancel or terminate | in |
+| unable to reach the Temporal Service | the heartbeat timeout plus the heartbeat interval in force for the dispatch, plus 60 seconds, after the dispatch's last confirmed contact with the Service | in |
+| in a Rigger killed outright | — | out: `R-STATE-10` governs it |
+| on a machine asleep | — | out of each bound: no process of Rigger's runs while the machine sleeps, so time asleep counts toward neither bound |
 
 ## R-FAIL — infrastructure failure
 
@@ -1733,6 +1746,9 @@ Each case is `rigger init` given the `engineering` starter, in a repository alre
 | R-CONFIG-23 | `rigger run` and `rigger once` refuse to start, and exit non-zero, where `temporal.apiKeyEnv` names a variable that is set but empty. The refusal names `temporal.apiKeyEnv` and the variable. | the engine | the test suite | D40 |
 | R-CONFIG-24 | `rigger run` and `rigger once` refuse to start, and exit non-zero, where a file `temporal.tls` names cannot be read. The refusal names the key and the file, and never shows the file's contents. A relative path in `temporal.tls` is taken from the top level of the consumer's repository. | the engine | the test suite | D40 |
 | R-CONFIG-22 | Rigger refuses a configuration whose `temporal.address` names its host by an IP address while TLS is on, unless `temporal.tls` is an object that gives `serverName`. TLS is on where `temporal.tls` is `true` or an object, whatever else the object gives. The refusal names `temporal.address` and `temporal.tls.serverName`. | the config validator | the test suite | D40 |
+| R-CONFIG-10 | `temporal.heartbeat.timeout` is how long the Temporal Service lets a dispatch's heartbeat lapse before it counts the dispatch dead. It is a whole number of milliseconds from 10,000 to 86,400,000, and 60,000 where the configuration gives none. Rigger refuses a value outside that range, naming the key. | the config validator | the test suite | D40 |
+| R-CONFIG-11 | `temporal.heartbeat.interval` is the time between two heartbeats of a dispatch, as the Temporal Service observes them within the tolerance `D40` rule 6 states. It is a whole number of milliseconds from 1,000, and four fifths of the timeout, rounded down, where the configuration gives none. Rigger refuses a value below 1,000, naming the key. It refuses an interval at or above the timeout, naming both keys. | the engine, and the config validator | the test suite | D40 |
+| R-CONFIG-12 | Both heartbeat settings are live. Rigger reads them again as it decides each dispatch, so a change saved while `rigger run` runs applies without a restart. A change saved before that read applies to the dispatch, and one saved after it applies from the next dispatch Rigger decides. A dispatch keeps both values read for it, even where a worker starts it after a later change. | the engine | the test suite | D40 |
 
 ### R-CONFIG-6 — A config pin Rigger refuses
 

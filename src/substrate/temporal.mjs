@@ -1,6 +1,7 @@
 // ABOUTME: L0's Temporal adapter, the one module that reaches the Temporal Service: what the
 // `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection,
-// a worker with the identity it polls under, and whether the Service still awaits an activity.
+// a worker with the identity it polls under and its heartbeat throttle, whether the Service still
+// awaits an activity, and whether a worker's connection reaches the Service.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -10,6 +11,8 @@ import { rootCertificates } from 'node:tls';
 import { Connection } from '@temporalio/client';
 import { NativeConnection } from '@temporalio/worker';
 import { bundleWorkflowCode, Runtime, Worker } from '@temporalio/worker';
+
+import { LEAST_HEARTBEAT_INTERVAL } from '../config/validate.mjs';
 
 /** The files a `temporal.tls` object may name, each by the key naming it and what it holds. */
 const FILES = [['caFile', 'ca'], ['certFile', 'cert'], ['keyFile', 'key']];
@@ -111,10 +114,13 @@ export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha25
 
 /**
  * A worker polling `taskQueue` in `namespace` through `connection`, the worker's, that runs the
- * workflows `bundle` holds and `activities`, under the bundle's identity.
+ * workflows `bundle` holds and `activities`, under the bundle's identity. The SDK's heartbeat
+ * throttle, fixed at the worker's start, is the least interval the configuration admits, so it
+ * never holds back a heartbeat a dispatch's own timer sends (`D40` rule 6).
  */
 export const temporalWorker = (connection, { namespace, taskQueue, bundle, activities }) => Worker.create({
   connection, namespace, taskQueue, activities, workflowBundle: bundle, identity: workerIdentity(bundle),
+  maxHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL, defaultHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL,
 });
 
 /** How long a read of an activity's standing waits for the Service, in milliseconds. A judgment: a reachable Service answers in far less. */
@@ -141,5 +147,19 @@ export async function activityAwaited(connection, { namespace, workflowId, runId
     if (UNANSWERED.includes(failure.code)) return undefined;
     if (failure.code === NOT_FOUND) return false;
     throw failure;
+  }
+}
+
+/**
+ * Whether `connection`, a worker's, reaches the Service within `limit` milliseconds: true where its
+ * read of the Service's system information answers by then, a confirmed contact, and false where it
+ * fails or does not ("When a worker loses the Service"). `now` is the clock the deadline is set by.
+ */
+export async function serviceContact(connection, { limit, now = Date.now }) {
+  try {
+    await connection.withDeadline(now() + limit, () => connection.workflowService.getSystemInfo({}));
+    return true;
+  } catch {
+    return false;
   }
 }
