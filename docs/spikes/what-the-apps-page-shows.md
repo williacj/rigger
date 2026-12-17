@@ -50,12 +50,14 @@ whether `gate` or a ruleset uses the App (see "Scope edges, unproved").
 
 ## What would reverse each answer
 
-- **The list page:** an entry for an installed App, or for one never installed, that shows more than a picture, a name and
-  an "Edit" button; or a measurement that an entry's picture depends on whether the App is installed.
+- **The list page:** evidence that an entry on that page shows whether its App is installed. That could be a label,
+  count or control that an installed App's entry shows and a never-installed App's entry lacks, or the reverse. It could
+  also be a measurement that an entry's picture depends on whether the App is installed.
 - **The installations page:** an App with no installation whose page shows "Installed", or an installed one whose page
   shows "Install" beside the account it is installed on.
-- **"Not installed" is not "leftover":** a page that says whether a repository's ruleset or environment uses the App.
-  None was looked for.
+- **"Not installed" is not "leftover":** evidence that an App's installations page tells an unused App from one in use.
+  That could be a gate App that `gate` and the ruleset use and that was never installed, whose installations page differs
+  from I2. It could also be evidence that no such App can exist. Neither was measured.
 
 ## For #1759
 
@@ -107,7 +109,7 @@ clicked what was on the list". Two things departed from the card or the list:
 
 **Secrets.** The App's private key, client secret, webhook secret and JWTs were held only in the listener's memory.
 The code was too, apart from the owner's browser, which carried it to the listener. The browser's history may still hold
-it; it was spent at the exchange. A dry run with fake values leaked none of them (E4), and a
+it; it was spent at the exchange. A dry run with fake values leaked none of them (E1, repeated as E4, whose output is P1), and a
 search for credential shapes found none in the spike's records, report or drafts (E11, E12).
 
 **Leftover check (E9).** The listener, pid 54454, started at 03:03:45Z, listened on 127.0.0.1:47661 alone, and was ended by
@@ -115,4 +117,8 @@ that pid at 03:11:43Z. Its port refused a connection afterwards, and its control
 
 ## Private items
 
-None. No file was set aside under rule 7.
+| Id | Supports acceptance items |
+|---|---|
+| P1 | item 9 |
+
+No file was set aside under rule 7.

@@ -11,6 +11,9 @@ This file copies the archive's record, `~/rigger-spike-archive/1766/record.md` o
   at the UTC time its heading gives. Their headings and the sentence about images were reworded after they were recorded.
 - **Source text:** E10 and E12 hold every file the spike ran. E1 to E3 ran an earlier listener.mjs and dryrun.mjs. Before
   E4, the listener stopped sending `referrer-policy` from its form page, and the dry run gained the checks of that header.
+- **Held back from this copy:** E4's output, a repeated dry run, is private item P1, kept in the archive. It was moved
+  out of this copy after the owner's ruling
+  [1766#issuecomment-7807709112](https://github.com/williacj/rigger/issues/1766#issuecomment-7807709112).
 - **Run outside the recorder:** the four `gh issue comment` commands that posted the stated intents and the click list,
   which E5 reads back; reads of the repository and of earlier cards; and git, file edits and this repository's checks.
 
@@ -116,74 +119,7 @@ node dryrun.mjs <scratch>
 
 exit 0, ended 2026-12-17T03:03:25Z
 
-```text
--- listener 1: wrong state, then a good confirmation, then the deletion
-manifest: {"name":"rigger-1766-spike-1","url":"https://github.com/williacj/rigger","hook_attributes":{"url":"https://rigger-1766.invalid/hook","active":false},"redirect_url":"http://127.0.0.1:47661/created","public":false,"default_permissions":{"statuses":"write","metadata":"read"}}
-ok   GET /app before any App: {"error":"no App credentials held"}
-ok   /created: referrer-policy: "no-referrer"
-ok   wrong state: page: [400,"Spike 1766: stop here, this arrival was not accepted"]
-ok   /created: referrer-policy: "no-referrer"
-ok   no state: page: [400,"Spike 1766: stop here, this arrival was not accepted"]
-ok   after both: exchanges sent, phase: [0,"waiting"]
-ok   form page: referrer-policy: null
-ok   /created: referrer-policy: "no-referrer"
-ok   good confirmation: leaves the code address: [303,"/done"]
-ok   /done: referrer-policy: "no-referrer"
-ok   page the owner sees: "Spike 1766: the App was created"
-ok   status: ["exists",true,200,1234567,"rigger-1766-spike-1"]
-ok   /created: referrer-policy: "no-referrer"
-ok   same address loaded again: exchanges sent: 1
-ok   GET /app while it exists: [200,1234567,"rigger-1766-spike-1"]
-ok   GET /app after the deletion: [404,"Integration not found"]
-pid=31617 exited=2026-12-17T03:03:24Z
--- listener 2: a refused exchange
-ok   form page: referrer-policy: null
-ok   /created: referrer-policy: "no-referrer"
-ok   /done: referrer-policy: "no-referrer"
-ok   refused exchange: page: "Spike 1766: stop here"
-ok   refused exchange: phase, key held, exchanges sent: ["refused",false,2]
-pid=32340 exited=2026-12-17T03:03:25Z
--- fake values searched for: {"code":4,"state":2,"private key line":25,"client id":1,"client secret":1,"webhook secret":1,"owner field":3,"JWT":1}
-ok   control: the search finds a planted copy of each: 8
-ok   found in 15 files (spike, archive, scratch): {}
-ok   found in 29 pages, answers and own-process ps listings with environment: {}
--- the listener's log
-{"at":"2026-12-17T03:02:06.630Z","event":"started","pid":50620,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51664","api":"http://127.0.0.1:51664"}
-{"at":"2026-12-17T03:02:06.770Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
-{"at":"2026-12-17T03:02:06.776Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
-{"at":"2026-12-17T03:02:06.802Z","event":"form_page","browser":"other"}
-{"at":"2026-12-17T03:02:06.810Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
-{"at":"2026-12-17T03:02:06.910Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:02:06.810Z","status":201,"id":1234567,"slug":"rigger-1766-spike-1","key_held":true}
-{"at":"2026-12-17T03:02:06.915Z","event":"app_read","label":"after the exchange, attempt 1","method":"GET","path":"/app","started":"2026-12-17T03:02:06.912Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
-{"at":"2026-12-17T03:02:06.944Z","event":"callback","code_present":true,"state_matches":true,"accepted":false,"browser":"other"}
-{"at":"2026-12-17T03:02:06.966Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:02:06.965Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
-{"at":"2026-12-17T03:02:07.000Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:02:06.997Z","status":404,"message":"Integration not found"}
-{"at":"2026-12-17T03:02:07.180Z","event":"exit","pid":50620,"why":"SIGTERM"}
-{"at":"2026-12-17T03:02:07.498Z","event":"started","pid":52199,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51664","api":"http://127.0.0.1:51664"}
-{"at":"2026-12-17T03:02:07.535Z","event":"form_page","browser":"other"}
-{"at":"2026-12-17T03:02:07.540Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
-{"at":"2026-12-17T03:02:07.554Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:02:07.540Z","status":404,"message":"Not Found <removed>","key_held":false}
-{"at":"2026-12-17T03:02:07.633Z","event":"exit","pid":52199,"why":"SIGTERM"}
-{"at":"2026-12-17T03:02:36.402Z","event":"started","pid":90175,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:9","api":"http://127.0.0.1:9"}
-{"at":"2026-12-17T03:02:41.732Z","event":"exit","pid":90175,"why":"SIGTERM"}
-{"at":"2026-12-17T03:03:24.269Z","event":"started","pid":31617,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51804","api":"http://127.0.0.1:51804"}
-{"at":"2026-12-17T03:03:24.418Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
-{"at":"2026-12-17T03:03:24.427Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
-{"at":"2026-12-17T03:03:24.453Z","event":"form_page","browser":"other"}
-{"at":"2026-12-17T03:03:24.459Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
-{"at":"2026-12-17T03:03:24.561Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:03:24.459Z","status":201,"id":1234567,"slug":"rigger-1766-spike-1","key_held":true}
-{"at":"2026-12-17T03:03:24.567Z","event":"app_read","label":"after the exchange, attempt 1","method":"GET","path":"/app","started":"2026-12-17T03:03:24.562Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
-{"at":"2026-12-17T03:03:24.600Z","event":"callback","code_present":true,"state_matches":true,"accepted":false,"browser":"other"}
-{"at":"2026-12-17T03:03:24.632Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:03:24.629Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
-{"at":"2026-12-17T03:03:24.655Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:03:24.653Z","status":404,"message":"Integration not found"}
-{"at":"2026-12-17T03:03:24.697Z","event":"exit","pid":31617,"why":"SIGTERM"}
-{"at":"2026-12-17T03:03:25.109Z","event":"started","pid":32340,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51804","api":"http://127.0.0.1:51804"}
-{"at":"2026-12-17T03:03:25.179Z","event":"form_page","browser":"other"}
-{"at":"2026-12-17T03:03:25.187Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
-{"at":"2026-12-17T03:03:25.217Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:03:25.187Z","status":404,"message":"Not Found <removed>","key_held":false}
-{"at":"2026-12-17T03:03:25.294Z","event":"exit","pid":32340,"why":"SIGTERM"}
-DRY RUN PASSED
-```
+Output: private item P1, kept in the owner-held archive.
 
 ### E5, 2026-12-17T03:03:40Z
 
