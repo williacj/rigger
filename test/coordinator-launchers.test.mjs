@@ -36,6 +36,7 @@ import { dirname } from 'node:path';
 import { renameSync } from 'node:fs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { lstatSync, readlinkSync } from 'node:fs';
+import { cpSync, linkSync } from 'node:fs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const launcher = (name) => join(LAUNCHERS, name);
@@ -1482,6 +1483,8 @@ const NOT_LIVE = {
     detachedWorktreeAt(s.host.repo, other, 'HEAD');
     symlinkSync(other, s.worktree);
   },
+  "a copy of another card's checkout, its .git a hard link to that checkout's": (s) => copied(s, linkSync),
+  "a copy of another card's checkout, its .git a symbolic link to that checkout's": (s) => copied(s, symlinkSync),
   'a checkout on a local branch': (s) => worktreeAt(s.host.repo, s.worktree, 'local-work'),
   // git rev-parse --symbolic-full-name prints HEAD here too, as for a detached HEAD.
   'a checkout on a branch with no commit': (s) => gitIn(made(s), 'symbolic-ref', 'HEAD', 'refs/heads/unborn'),
@@ -1512,6 +1515,15 @@ const NOT_LIVE = {
     heldDetached(s);
   },
 };
+
+/** Copies another card's checkout onto the path, its `.git` made by `link` from that checkout's. */
+function copied(s, link) {
+  const other = detachedWorktreeAt(s.host.repo, join(dirname(s.worktree), '99-engineer-mini'), 'HEAD');
+  cpSync(other, s.worktree, { recursive: true, filter: (from) => from !== join(other, '.git') });
+  link(join(other, '.git'), join(s.worktree, '.git'));
+  assert.equal(gitIn(s.worktree, 'status', '--porcelain'), '', 'the copy is clean, so only the path can refuse it');
+  assert.doesNotMatch(worktreeList(s.host.repo), /12-engineer-mini$/m, 'git lists no worktree at the path');
+}
 
 /** Commits on the branch `worktree` has checked out. */
 const ownCommit = (worktree) => gitIn(worktree, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'commit', '-q', '--allow-empty', '-m', 'local work');
@@ -1544,7 +1556,7 @@ for (const args of [['sync', '12'], ['run', '12', '--', 'npm', 'test', '--', 'te
       const before = state();
       const result = s.mini(args);
       assert.notEqual(result.status, 0, `${label}: exit status`);
-      assert.equal(s.host.sshCalls().at(-1)?.[0], DESTINATION, `${label}: it reached the second host`);
+      assert.ok(s.host.sshCalls().at(-1)?.join(' ').includes(`sh -s -- ${args[0]} 12`), `${label}: it reached the second host`);
       assert.deepEqual(state(), before, `${label}: no npm ran, and no branch, checkout or file changed`);
       assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, `${label}: no slot run`);
     }

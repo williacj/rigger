@@ -69,10 +69,12 @@ shown="~/GitHub/rigger-worktrees/$card-engineer-mini"
 fail() { printf 'mini.sh: %s\n' "$*" >&2; exit 1; }
 # The mini worktree is the live checkout at its own path, detached, that holds no local branch.
 # git, asked there, must answer that the repository is ~/GitHub/rigger, and git's record of the
-# checkout it found must name this path's .git. The record matters because git searches upward, and
-# so answers for an enclosing checkout. The path itself is no symbolic link, through which git would
-# act on another checkout. Paths are compared as files (-ef), because git can spell one with other
-# letter case on a file system that ignores case; a record can be relative to its own directory.
+# checkout it found, the path of its .git, must be in this directory. The record matters because git
+# searches upward, and so answers for an enclosing checkout. The directories are compared, not their
+# .git files, since a copy's .git can be a link to another checkout's. The path itself is no symbolic
+# link, through which git would act on another checkout. Paths are compared by -ef, because git can
+# spell one with other letter case on a file system that ignores case; a record can be relative to
+# its own directory.
 # git prints HEAD for a detached HEAD, but also for one on a branch with no commit, so HEAD must name
 # a commit too. A rebase or bisect detaches HEAD, yet holds the branch it began on until it ends.
 present() {
@@ -80,7 +82,7 @@ present() {
     dir=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null) &&
     common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir) &&
     [ "$common" -ef "$repo/.git" ] &&
-    (cd "$dir" && [ "$(cat gitdir 2>/dev/null)" -ef "$wt/.git" ]) ||
+    (cd "$dir" && [ "$(dirname "$(cat gitdir 2>/dev/null)")" -ef "$wt" ]) ||
     fail "no mini worktree for card $card at $shown"
   [ "$(git -C "$wt" rev-parse --symbolic-full-name HEAD 2>/dev/null)" = HEAD ] &&
     git -C "$wt" rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null ||
