@@ -712,3 +712,11 @@ for p in "$@"; do echo "$(find "$p" -type f -exec cat {} + | grep -cE -e "$shape
 21f73cdce498223e04bd3b3c41ace25b31c8a2e5a5da2ec5beec0060cef73f81  secretscan.sh
 ./secretscan.sh:4:shapes='-----BEGIN [A-Z ]*KEY|eyJ[A-Za-z0-
 ```
+
+### Note, recorded 2026-12-17T04:27:08Z: how the four reads were captured, and the pictures in L1 and L2
+
+As the coordinator relayed it:
+
+- **Transcribed by the coordinator from images the owner supplied:** L1, L2, and the labels and buttons beside the account in I1 and I2. The images are not kept as records.
+- **Text the owner pasted:** the rest of I1 and I2.
+- **A correction to the relay of L1 and L2 recorded above,** which gave only "a picture" for each entry. In the image the two entries' pictures are different: each is a different blocky pattern in different colours.

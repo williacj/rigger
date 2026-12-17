@@ -1,4 +1,4 @@
-ABOUTME: Journal for spike #1766: GitHub's list of a user's Apps does not show whether an App is installed, and each App's
+ABOUTME: Journal for spike #1766: GitHub's list of a user's Apps does not say whether an App is installed, and each App's
 installations page does.
 
 # #1766 — What GitHub's Apps page shows of an installed App and of one never installed
@@ -8,7 +8,8 @@ The report is [`docs/spikes/what-the-apps-page-shows.md`](../spikes/what-the-app
 ## What we learned
 
 - **The list page does not say whether an App is installed.** The owner saw a picture, the name and an "Edit" button for
-  both the installed App and the one never installed.
+  both the installed App and the one never installed. The pictures differed too. Whether a picture relates to installation
+  was not measured.
 - **The App's installations page does.** `https://github.com/settings/apps/<slug>/installations` showed "Installed" beside
   the account for one, and an "Install" button for the other.
 - **Not installed does not mean unused.** A gate App in use that was never installed was not measured.

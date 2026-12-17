@@ -12,14 +12,16 @@ for two Apps on that account while both existed:
   never installed it.
 
 `E<n>` names an entry in the [command record](what-the-apps-page-shows/command-record.txt). L1, L2, I1 and I2 are
-**owner-reported**: the owner's reads as the coordinator relayed them, in the entry the record heads "Owner-reported, L1
-to I2". Everything else with an `E<n>` is a measurement by the spike.
+**owner-reported**, in the entry the record heads "Owner-reported, L1 to I2" and the two notes that correct it. The
+coordinator transcribed L1, L2, and the labels and buttons beside the account in I1 and I2, from images the owner
+supplied. The rest of I1 and I2 is text the owner pasted. The images are not kept as records.
+Everything else with an `E<n>` is a measurement by the spike.
 
 ## Answers
 
-**The list page does not tell the two Apps apart, beyond their names.** On `https://github.com/settings/apps`, each entry
-showed a picture, the App's name as a link, and an "Edit" button. Neither showed any text about an installation (L1,
-L2). The two pictures were not compared.
+**The list page does not say which of the two Apps is installed.** On `https://github.com/settings/apps`, each entry
+showed a picture, the App's name as a link, and an "Edit" button. The entries differed in the name and the picture, and
+neither said whether the App is installed (L1, L2). Whether a picture's pattern relates to installation was not measured.
 
 **Each App's installations page does.** At `https://github.com/settings/apps/<slug>/installations`, `rigger-gate` showed
 "Installed" beside the account, and the leftover App showed an "Install" button there (I1, I2). Both addresses opened
@@ -32,16 +34,15 @@ whether `gate` or a ruleset uses the App (see "Scope edges, unproved").
 
 | Cell | Text shown | Controls shown |
 |---|---|---|
-| L1, `rigger-gate` in the list | `rigger-gate`; no other text | a picture; the name, as a link; an "Edit" button |
-| L2, `rigger-1766-spike-1` in the list | `rigger-1766-spike-1`; no other text | a picture; the name, as a link; an "Edit" button |
+| L1, `rigger-gate` in the list | `rigger-gate`; no other text | a picture, a blocky pattern; the name, as a link; an "Edit" button |
+| L2, `rigger-1766-spike-1` in the list | `rigger-1766-spike-1`; no other text | a picture, a different blocky pattern in different colours; the name, as a link; an "Edit" button |
 
 | Cell | Installation shown | Wording |
 |---|---|---|
 | I1, `rigger-gate` | yes | "Install rigger-gate"; "Choose an account to install rigger-gate on:"; `@williacj williacj`; beside it, a greyed-out "Installed" label and a button with a gear icon |
 | I2, `rigger-1766-spike-1` | no | "Install rigger-1766-spike-1"; "Choose an account to install rigger-1766-spike-1 on:"; `@williacj williacj`; beside it, a green "Install" button |
 
-- **L1 against L2.** As reported, the entries differ in the name alone. Both have a picture, and whether the pictures
-  differ was not reported.
+- **L1 against L2.** The entries differ in the name and the picture. Nothing else in them was reported to differ.
 - **I1 against I2.** The pages differ in the name and in what stands beside the account. The heading starts with
   "Install" on both, so the heading does not tell them apart.
 - **The leftover App existed before the reads.** Its own `GET /app` returned 200 at 03:05:13Z (E7). The reads were recorded
@@ -50,7 +51,7 @@ whether `gate` or a ruleset uses the App (see "Scope edges, unproved").
 ## What would reverse each answer
 
 - **The list page:** an entry for an installed App, or for one never installed, that shows more than a picture, a name and
-  an "Edit" button; or a picture that differs by whether the App is installed.
+  an "Edit" button; or a measurement that an entry's picture depends on whether the App is installed.
 - **The installations page:** an App with no installation whose page shows "Installed", or an installed one whose page
   shows "Install" beside the account it is installed on.
 - **"Not installed" is not "leftover":** a page that says whether a repository's ruleset or environment uses the App.
@@ -58,7 +59,7 @@ whether `gate` or a ruleset uses the App (see "Scope edges, unproved").
 
 ## For #1759
 
-- **To tell the owner whether an App is installed, name its installations page.** The list page cannot show it. The
+- **To tell the owner whether an App is installed, name its installations page.** The list page did not say it. The
   address needs the App's slug.
 - **Do not treat the "Install" button as proof an App may be deleted.** The scope edges below include Apps that this page
   may show the same way and that are in use.
@@ -101,7 +102,8 @@ clicked what was on the list". Two things departed from the card or the list:
 
 - **Settings pages.** The owner also opened both Apps' settings pages. The list had them only as a fallback after a 404,
   and no 404 occurred. How the owner reached them was not reported. No finding rests on them.
-- **Images.** The owner supplied images to the coordinator in place of some typed reads. They are not kept as records.
+- **Images.** The owner supplied images to the coordinator in place of some typed reads. The paragraph above "Answers"
+  says which reads came from them.
 
 **Secrets.** The App's private key, client secret, webhook secret and JWTs were held only in the listener's memory.
 The code was too, apart from the owner's browser, which carried it to the listener. The browser's history may still hold
