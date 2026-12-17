@@ -5,17 +5,17 @@
 import { randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 
-import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, log } from '@temporalio/activity';
+import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, heartbeat, log } from '@temporalio/activity';
 
 import { CATEGORIES } from '../config/validate.mjs';
 import { EVENT_REFUSED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { CODES } from '../workflow/next-action.mjs';
-import { REVIEW_WITHHELD } from '../workflow/transitions.mjs';
+import { REVIEW_WITHHELD, unrecordedNamed } from '../workflow/transitions.mjs';
 
 /**
  * What every class shares: one attempt (`D40` rule 2), and a cancelled run that closes only once its
- * activity has settled, so a cancellation closes no run over a write in flight. Neither class
- * heartbeats, so a dead worker's activity is ended by its start-to-close timeout alone.
+ * activity has settled, so a cancellation closes no run over a write in flight. Neither Decide nor
+ * Writes heartbeats, so a dead worker's activity of theirs is ended by its start-to-close timeout alone.
  */
 const SETTLES = { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: Object.freeze({ maximumAttempts: 1 }) };
 
@@ -30,9 +30,19 @@ const SETTLES = { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: Object
 const DECIDE = Object.freeze({ ...SETTLES, startToCloseTimeout: 600_000 });
 const WRITES = Object.freeze({ ...SETTLES, startToCloseTimeout: 900_000 });
 
+/**
+ * The merge's limits. Its last read of mergeability may start a minute after its first
+ * (`R-SCHED-26`), and that read reads each commenter's permission in turn, a minute at most each:
+ * Codex r29 F1's trace on #1605 reaches its merge call about an hour in. Its start-to-close timeout is
+ * twice that, a judgment. It heartbeats, so the Service ends a dead worker's merge a heartbeat timeout
+ * after its last beat rather than hours on. It has no schedule-to-start or schedule-to-close timeout,
+ * because a merge queued on the one-slot `rigger-merge` worker may wait over an hour for the one before it.
+ */
+const MERGE = Object.freeze({ ...SETTLES, startToCloseTimeout: 7_200_000, heartbeatTimeout: 60_000 });
+
 /** The limits each activity is scheduled under, by its type name: the closed set of those names. */
 export const LIMITS = Object.freeze({
-  decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES,
+  decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES, merge: MERGE,
 });
 
 /**
@@ -56,7 +66,7 @@ const ENDED = 'ACTIVITY_ENDED';
  * and of what a write's result says came of it.
  */
 export const ACTIONS = Object.freeze(['dispatch', 'judge', 'continue', 'remove', 'move', 'return', 'merge', 'escalate', 'refuse', 'ignore', 'again', 'hold', 'stop', 'settled']);
-const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left'];
+const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left', 'merged', 'already merged', 'refused', 'not merged'];
 
 /**
  * How long before its start-to-close timeout an activity's last write reaches its own timeout. From
@@ -137,7 +147,7 @@ function storable(fields, columns) {
   const numbered = (value) => Number.isSafeInteger(value) && value > 0;
   const admits = {
     action: among(ACTIONS), following: among(ACTIONS), code: among(CODES), to: among(Object.keys(columns)),
-    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered,
+    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered, unknown: (value) => value === true,
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
@@ -146,6 +156,12 @@ function storable(fields, columns) {
   }
   return Object.fromEntries(held);
 }
+
+/** How many heartbeats a merge sends in each heartbeat timeout, so one late or lost beat leaves it standing. */
+const BEATS = 5;
+
+/** What `merge.end` names of L2's merge answer `answer`: its outcome, reason and context, as v0's lane names them. */
+const named = ({ outcome, reason, context }) => ({ outcome, ...(outcome === 'merged' ? {} : { reason: reason ?? (outcome === 'already merged' ? 'the forge held the pull request as merged already' : `the forge ${outcome} the merge call`) }), ...(context === undefined ? {} : { context }) });
 
 /**
  * The activities `LIMITS` names, for the engine's process. A workflow hands each a card's number, or
@@ -161,9 +177,10 @@ function storable(fields, columns) {
  *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
  * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
  *   with: `hold({ card, answer, notice })` and `follow({ issue, notice })`, answering what L2 did;
- * - `sink`, and `now` and `pause`, the clock.
+ * - `sink`, and `now`, `pause` and `timers`, the clock: `timers`, `schedule` and `cancel`, are
+ *   what a heartbeat waits on, and Node's own where none is given.
  */
-export function activities({ board, columns, facts, changes, send, awaited, maker, notices, sink, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }) }) {
+export function activities({ board, columns, facts, changes, send, awaited, maker, notices, sink, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
   /** L2's newest answer for each card, with the board item it was made from, the attempt it is of and the run that asked. */
   const answers = new Map();
@@ -326,6 +343,136 @@ export function activities({ board, columns, facts, changes, send, awaited, make
       held.merged = column !== undefined;
       return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
     },
+
+    /**
+     * Merges pull request `pull` at `head`, the target the card's merge claim pulled, as v0's lane
+     * does, short of the removal and settle that follow it. It records `merge.start`, then reads the
+     * card fresh and has L2 run its rule again. While L2 answers that the mergeability is unknown,
+     * it reads again 5 seconds on, until a read made a minute or more after the first
+     * (`R-SCHED-26`). It has L2 make the merge call only where L2 answers a merge of the target, and
+     * a call refused as unknown counts as such a read. It records `merge.end`, and answers its
+     * outcome, with `unknown` where the forge refused the merge because the mergeability was unknown.
+     * A merge that failed, or was made with its record refused, fails once `merge.end` is recorded.
+     * It heartbeats on its own timer throughout.
+     */
+    merge: async ({ card, pull, head }) => {
+      const record = (event, fields) => sink.emitter({ layer: 'L3', card }).emit(event, fields);
+      const refused = (sentence, refusal) => Object.assign(new Error(`${sentence}: ${refusal?.message}`, { cause: refusal }), { code: EVENT_REFUSED });
+      const target = { pull, head };
+      try {
+        record('merge.start', target);
+      } catch (refusal) {
+        throw refused(`card #${card}'s merge of pull request #${pull} was not started, because the event sink refused to record its start`, refusal);
+      }
+      const stop = beating();
+      let ended;
+      let answer;
+      let failure;
+      try {
+        ({ ended, answer, failure } = await merging(card, target));
+      } finally {
+        stop();
+      }
+      try {
+        record('merge.end', { ...target, ...ended });
+      } catch (refusal) {
+        throw refused(`card #${card}'s merge of pull request #${pull} ended ${ended.outcome}${failure === null ? '' : ` (${failure.message})`}, and the event sink refused to record its end`, refusal);
+      }
+      if (failure !== null) throw failure;
+      return { outcome: ended.outcome, unknown: answer?.unknownMergeability };
+    },
+  };
+
+  /** Heartbeats now and at every `BEATS`th of the activity's heartbeat timeout, until what it answers is called. */
+  const beating = () => {
+    const { heartbeatTimeoutMs } = activityInfo();
+    if (!(heartbeatTimeoutMs > 0)) return () => {};
+    let stop;
+    const beat = () => {
+      heartbeat();
+      stop = whenElapsed(heartbeatTimeoutMs / BEATS, beat, timers);
+    };
+    beat();
+    return () => stop();
+  };
+
+  /**
+   * The merge of `target` for card `card`, as v0's lane runs it: what `merge.end` names of it,
+   * `ended`; L2's answer to the merge call, `answer`, where it made one; and the failure to report,
+   * `failure`, or null.
+   */
+  const merging = async (card, target) => {
+    const l2 = guarded();
+    const began = now();
+    let answer;
+    let ended;
+    let failure;
+    let item;
+    let again;
+    let reads = 0;
+    let lastRead = began;
+    for (;;) {
+      ({ item, again, ended, failure } = await reread(card, target));
+      reads += 1;
+      lastRead = now();
+      if (again?.unknownMergeability && now() - began < 60_000) {
+        await pause(5_000);
+        continue;
+      }
+      if (ended !== undefined) break;
+      try {
+        const called = await l2.merge(item, { ...again, ...target });
+        if (called.unknownMergeability) {
+          reads += 1;
+          lastRead = now();
+        }
+        if (called.unknownMergeability && now() - began < 60_000) {
+          await pause(5_000);
+          continue;
+        }
+        answer = called;
+        ended = named(answer);
+      } catch (thrown) {
+        if (thrown.made) {
+          failure = new Error(`card #${card}'s merge of pull request #${target.pull} was made, and the event sink refused to record it: ${unrecordedNamed(thrown)}`, { cause: thrown });
+          ended = { ...named(thrown.made.answer), sha: thrown.made.answer.sha };
+        } else {
+          failure = new Error(`card #${card}'s merge of pull request #${target.pull} failed: ${thrown.message}`, { cause: thrown });
+          ended = { outcome: 'failed', reason: thrown.message };
+        }
+      }
+      break;
+    }
+    if (reads > 1) ended = { ...ended, reads, elapsedMs: lastRead - began };
+    return { ended, answer, failure };
+  };
+
+  /**
+   * Reads card `card` from the board again and has L2 run its rule again over it, as v0's lane does,
+   * answering the item read and L2's answer `again`. Where L2 answers other than a merge of `target`,
+   * it answers too what `merge.end` names, `ended`; and where the card could not be read again,
+   * `ended` names why and `failure` names the card.
+   */
+  const reread = async (card, target) => {
+    try {
+      const item = (await board.readItems()).find((each) => each.number === card);
+      if (item === undefined) throw new Error(`card #${card} is no longer on the board`);
+      const again = (await facts([item]))(item);
+      const unchanged = again.action === 'merge' && again.pull === target.pull && again.head === target.head;
+      const details = [];
+      if (again.pull !== undefined) details.push(`pull request #${again.pull}`);
+      if (again.head !== undefined) details.push(`head ${again.head}`);
+      if (again.to !== undefined) details.push(`to ${again.to}`);
+      if (again.category !== undefined) details.push(`category ${again.category}`);
+      if (again.judges !== undefined) details.push(`judges ${again.judges.map(({ role, facts: read }) => `${role} at ${read.head}`).join(', ')}`);
+      const reason = again.reason ?? (again.action === 'merge'
+        ? `L2 answered ${details.join(' at ')}, after the lane pulled pull request #${target.pull} at head ${target.head}`
+        : `L2 answered ${again.action}${details.length === 0 ? '' : `: ${details.join(', ')}`}`);
+      return { item, again, ...(unchanged ? {} : { ended: { outcome: 'not merged', action: again.action, reason } }), failure: null };
+    } catch (thrown) {
+      const failure = new Error(`card #${card} was not merged, because L2 could not run its rule again: ${thrown.message}`, { cause: thrown });
+      return { ended: { outcome: 'not merged', reason: thrown.message }, failure };
+    }
   };
   return Object.fromEntries(Object.keys(LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns))]));
 }

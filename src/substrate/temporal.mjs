@@ -1,6 +1,7 @@
 // ABOUTME: L0's Temporal adapter, the one module that reaches the Temporal Service: what the
 // `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection,
-// a worker with the identity it polls under, and whether the Service still awaits an activity.
+// a worker with the identity it polls under, the one-slot `rigger-merge` worker, and whether the
+// Service still awaits an activity.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -115,6 +116,16 @@ export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha25
  */
 export const temporalWorker = (connection, { namespace, taskQueue, bundle, activities }) => Worker.create({
   connection, namespace, taskQueue, activities, workflowBundle: bundle, identity: workerIdentity(bundle),
+});
+
+/**
+ * The `rigger-merge` worker, polling its own task queue in `namespace` through `connection`, the
+ * worker's: it runs the merge activity `activities` holds one at a time, so no two merges overlap
+ * (`R-SCHED-15`), and no workflow, under the identity of `bundle`, the workflow bundle the `rigger`
+ * worker beside it loads. `create` stands in for the SDK's own where a test hands one.
+ */
+export const mergeWorker = (connection, { namespace, bundle, activities, create = (options) => Worker.create(options) }) => create({
+  connection, namespace, taskQueue: 'rigger-merge', activities, identity: workerIdentity(bundle), maxConcurrentActivityTaskExecutions: 1,
 });
 
 /** How long a read of an activity's standing waits for the Service, in milliseconds. A judgment: a reachable Service answers in far less. */
