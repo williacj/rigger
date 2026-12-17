@@ -576,11 +576,24 @@ test('where only a gate run older than the matching one has a log that cannot be
 // Rigger's code.
 //
 // `gh run view <id> --log --json databaseId` prints only `{"databaseId":<id>}`, as `gh` 2.105.0 printed
-// for run 49964042253 on 2026-12-17, so a log read that asks for JSON never sees a marker block.
-test('where each gate run\'s log read also asks gh for JSON, the prompt\'s script finds no block in what gh prints', () => {
-  const { found } = searched('coord-judge-json-', ({ sha, label }) => [gateLog([ours(sha, label)])], ['--json', 'databaseId']);
+// for run 49964042253 on 2026-12-17, so a log read that asks for JSON never sees a marker block. It
+// printed the same with `--verbose`, `-v` or `--exit-status` before `--json`, and with each of those
+// alone it printed the same log as with none.
+test('where each gate run\'s log read also asks gh for JSON, the prompt\'s script finds no block in what gh prints, after an option with no value or not', () => {
+  const answers = ['', '--verbose', '-v', '--exit-status'].map((option, index) => {
+    const runs = ({ sha, label }) => [gateLog([ours(sha, label)])];
+    const kept = option && searched(`coord-judge-json-${index}-kept-`, runs, [option]);
+    const lost = searched(`coord-judge-json-${index}-`, runs, [option, '--json', 'databaseId'].filter(Boolean));
+    const block = kept && kept.found.stdout === `${markerLines(ours(kept.sha, kept.label)).join('\n')}\n`;
+    return [option, kept && kept.found.status, block, lost.found.status, lost.found.stdout];
+  });
 
-  assert.deepEqual([found.status, found.stdout], [3, ''], found.stderr);
+  assert.deepEqual(answers, [
+    ['', '', '', 3, ''],
+    ['--verbose', 0, true, 3, ''],
+    ['-v', 0, true, 3, ''],
+    ['--exit-status', 0, true, 3, ''],
+  ]);
 });
 
 // D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its

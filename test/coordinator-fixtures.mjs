@@ -44,20 +44,41 @@ printf '%s\\n' "$*" >> "$CODEX_STUB_DIR/sleeps"
 `;
 
 /**
+ * For each command in the table of `gh` 2.105.0 in `tools/coordinator/post-check.mjs`, each spelling
+ * of each of its options that takes no value, and under `''` each spelling that takes none in any
+ * command that has it.
+ */
+const SWITCHES = (() => {
+  const named = Object.entries(COMMANDS).map(([path, flags]) => [path, flags.split(' ').filter(Boolean).flatMap((spec) => {
+    const [long, short] = spec.replace('=', '').split('/');
+    return (short ? [`--${long}`, `-${short}`] : [`--${long}`]).map((name) => [name, !spec.endsWith('=')]);
+  })]);
+  const everywhere = new Map();
+  for (const [, names] of named) for (const [name, bare] of names) everywhere.set(name, (everywhere.get(name) ?? true) && bare);
+  return { ...Object.fromEntries(named.map(([path, names]) => [path, names.filter(([, bare]) => bare).map(([name]) => name)])),
+    '': [...everywhere].filter(([, bare]) => bare).map(([name]) => name) };
+})();
+
+/**
  * A `gh` command read from its arguments, `gh` itself left out: its `words` in order, which are the
  * noun, the verb and any operand, and its `options` as `[name, value]` pairs. As in `gh` 2.105.0, an
  * option stands anywhere, before the noun included, and takes its value after a space, after an
- * equals sign or, with a one-letter name, directly. The stub `gh` below runs this same function, so
- * it names nothing outside itself.
+ * equals sign or, with a one-letter name, directly. An option `SWITCHES` gives the command its words
+ * so far name, or any command where those name none yet, takes no value after a space. The stub `gh`
+ * below runs this same function, and defines `SWITCHES` too, so it names nothing else outside itself.
  */
-export function ghCommand(args) {
+export function ghCommand(args, switches = SWITCHES) {
   const words = [], options = [], left = [...args];
+  const bare = (name) => {
+    const path = [3, 2, 1].map((count) => words.slice(0, count).join(' ')).find((each) => words.length > 0 && Object.hasOwn(switches, each));
+    return (path === undefined ? switches[''] : switches[path]).includes(name);
+  };
   while (left.length > 0) {
     const arg = left.shift();
     const joined = /^(--[a-z][a-z-]*)=(.*)$/i.exec(arg) || /^(-[a-z])=?(.+)$/i.exec(arg);
     if (joined) options.push([joined[1], joined[2]]);
     else if (!/^--?[a-z]/i.test(arg)) words.push(arg);
-    else options.push([arg, arg === '--log' ? undefined : left.shift()]);
+    else options.push([arg, bare(arg) ? undefined : left.shift()]);
   }
   return { words, options };
 }
@@ -111,15 +132,18 @@ const RUN_OPTIONS = Object.fromEntries(['list', 'view'].map((verb) => [verb, Obj
  * with "cannot use `--jq` without specifying `--json`". `--log=false` printed the run's summary.
  * `--attempt 2` failed with "HTTP 404: Not Found". `--log-failed` beside `--log` failed with "specify only one
  * of --log or --log-failed", and alone printed nothing for a run with no failed step. `--web` beside `--log`
- * failed with "specify only one of --web or --log". `--job <id>` printed that job's log alone, and `--help`
- * the command's help. This stand-in answers the summary, `--job`, `--template` and any other `--jq` by
- * failing, so a script asking for them reads no log here.
+ * failed with "specify only one of --web or --log", and beside `--json` with "cannot use `--web` with
+ * `--json`". `--verbose`, `-v`, `--exit-status`, `--log=true` and a second `--log`, each before or after
+ * `--json`, left the JSON as it was. `--job <id>` printed that job's log alone, and `--help` the command's
+ * help. This stand-in answers the summary, `--job`, `--template` and any other `--jq` by failing, so a
+ * script asking for them reads no log here.
  */
 const GH = (node) => `#!${node}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const file = process.env.GH_FIXTURE;
 fs.appendFileSync(file + '.calls', args.join(' ') + '\\n');
+const SWITCHES = ${JSON.stringify(SWITCHES)};
 ${ghCommand}
 const command = ghCommand(args);
 if (command.words[0] === 'run') {
@@ -160,6 +184,7 @@ else if (noun === 'pr' && verb === 'view') {
   const on = (name) => given.has(name) && given.get(name) !== 'false';
   if (on('--help')) fail('this stand-in prints no help');
   if (on('--log') && on('--log-failed')) fail('specify only one of --log or --log-failed');
+  if (on('--web') && given.has('--json')) fail('cannot use \\x60--web\\x60 with \\x60--json\\x60');
   if (on('--web') && (on('--log') || on('--log-failed'))) fail('specify only one of --web or --log');
   for (const name of ['--jq', '--template']) if (given.has(name) && !given.has('--json')) fail('cannot use \\x60' + name + '\\x60 without specifying \\x60--json\\x60');
   const run = (world.runs || []).find((each) => String(each.databaseId) === subject);
