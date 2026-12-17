@@ -2267,9 +2267,21 @@ test('timer bound names the test in the record when its worker closes stderr and
   ]);
 });
 
+import { statSync } from 'node:fs';
+
 // A test file's process that exits 0 before the runner has a result for every test it selected
 // leaves Node's runner nothing to fail, so the suite itself must fail the run and name the file.
 const EARLY_END = /process ended before all its tests had reported/;
+
+/**
+ * The real path of every file that `line` names, whatever spelling names it. A name is any run of
+ * characters between whitespace and colons that is an existing file, read from where `npm test`
+ * ran, so a path that merely shares a fixture's prefix names nothing.
+ */
+function namedFiles(line) {
+  return [...new Set(line.split(/[\s:]+/).map((word) => resolve(word))
+    .filter((path) => statSync(path, { throwIfNoEntry: false })?.isFile()).map((path) => realpathSync.native(path)))];
+}
 
 const oneTurn = 'await new Promise((resolve) => setImmediate(resolve));';
 
@@ -2302,7 +2314,7 @@ function runFiles(t, files, options = []) {
     status: result.status,
     output,
     endedEarly: output.split('\n').filter((line) => EARLY_END.test(line)),
-    names: paths.map((path) => relative(process.cwd(), path)),
+    files: paths,
   };
 }
 
@@ -2328,7 +2340,7 @@ test('a test file whose process exits 0 before all its tests have reported fails
       const run = runFiles(t, { 'early.test.mjs': source });
       assert.notEqual(run.status, 0, `the run must exit nonzero\n${run.output}`);
       assert.equal(run.endedEarly.length, 1, `one line must say the process ended early\n${run.output}`);
-      assert.ok(run.endedEarly[0].includes(run.names[0]), `that line must name ${run.names[0]}\n${run.output}`);
+      assert.deepEqual(namedFiles(run.endedEarly[0]), [run.files[0]], `that line must name ${run.files[0]} and no other file\n${run.output}`);
     });
   }
 });
@@ -2367,6 +2379,5 @@ test('a run over a file that ends early and a file that does not names only the 
   const run = runFiles(t, { 'early.test.mjs': exitsInSecondOfThree('process.exit(0);'), 'whole.test.mjs': threePassing });
   assert.notEqual(run.status, 0, run.output);
   assert.equal(run.endedEarly.length, 1, run.output);
-  assert.ok(run.endedEarly[0].includes(run.names[0]), run.output);
-  assert.ok(!run.endedEarly[0].includes(run.names[1]), run.output);
+  assert.deepEqual(namedFiles(run.endedEarly[0]), [run.files[0]], `the line must name ${run.files[0]}, not ${run.files[1]}\n${run.output}`);
 });
