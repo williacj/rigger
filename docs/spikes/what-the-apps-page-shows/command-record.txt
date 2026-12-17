@@ -1,0 +1,714 @@
+ABOUTME: Published command record for spike #1766: each recorded command in order with its UTC time and output, the text of
+every file the spike ran, and the owner-reported entries.
+
+# Spike #1766 command record
+
+This file copies the archive's record, `~/rigger-spike-archive/1766/record.md` on the laptop.
+
+- **Replaced in this copy:** this session's scratch directory, in the commands of E1, E4, E5 and E11, is `<scratch>`.
+- **Replaced as it was captured:** the home directory is `<home>`.
+- **Written by hand:** each entry headed "Owner-reported" or "Note". It gives what the coordinator relayed from the owner,
+  at the UTC time its heading gives. Their headings and the sentence about images were reworded after they were recorded.
+- **Source text:** E10 and E12 hold every file the spike ran. E1 to E3 ran an earlier listener.mjs and dryrun.mjs. Before
+  E4, the listener stopped sending `referrer-policy` from its form page, and the dry run gained the checks of that header.
+- **Run outside the recorder:** the four `gh issue comment` commands that posted the stated intents and the click list,
+  which E5 reads back; reads of the repository and of earlier cards; and git, file edits and this repository's checks.
+
+## The record
+
+### E1, 2026-12-17T03:02:06Z
+
+Dry run against a local stand-in for GitHub with fake values
+
+```sh
+node dryrun.mjs '<scratch>'
+```
+
+exit 0, ended 2026-12-17T03:02:07Z
+
+```text
+-- listener 1: wrong state, then a good confirmation, then the deletion
+manifest: {"name":"rigger-1766-spike-1","url":"https://github.com/williacj/rigger","hook_attributes":{"url":"https://rigger-1766.invalid/hook","active":false},"redirect_url":"http://127.0.0.1:47661/created","public":false,"default_permissions":{"statuses":"write","metadata":"read"}}
+ok   GET /app before any App: {"error":"no App credentials held"}
+ok   wrong state: page: [400,"Spike 1766: stop here, this arrival was not accepted"]
+ok   no state: page: [400,"Spike 1766: stop here, this arrival was not accepted"]
+ok   after both: exchanges sent, phase: [0,"waiting"]
+ok   good confirmation: leaves the code address: [303,"/done"]
+ok   page the owner sees: "Spike 1766: the App was created"
+ok   status: ["exists",true,200,1234567,"rigger-1766-spike-1"]
+ok   same address loaded again: exchanges sent: 1
+ok   GET /app while it exists: [200,1234567,"rigger-1766-spike-1"]
+ok   GET /app after the deletion: [404,"Integration not found"]
+pid=50620 exited=2026-12-17T03:02:07Z
+-- listener 2: a refused exchange
+ok   refused exchange: page: "Spike 1766: stop here"
+ok   refused exchange: phase, key held, exchanges sent: ["refused",false,2]
+pid=52199 exited=2026-12-17T03:02:07Z
+-- fake values searched for: {"code":4,"state":2,"private key line":25,"client id":1,"client secret":1,"webhook secret":1,"owner field":3,"JWT":1}
+ok   control: the search finds a planted copy of each: 8
+ok   found in 10 files (spike, archive, scratch): {}
+ok   found in 29 pages, answers and own-process ps listings with environment: {}
+-- the listener's log
+{"at":"2026-12-17T03:02:06.630Z","event":"started","pid":50620,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51664","api":"http://127.0.0.1:51664"}
+{"at":"2026-12-17T03:02:06.770Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
+{"at":"2026-12-17T03:02:06.776Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
+{"at":"2026-12-17T03:02:06.802Z","event":"form_page","browser":"other"}
+{"at":"2026-12-17T03:02:06.810Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
+{"at":"2026-12-17T03:02:06.910Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:02:06.810Z","status":201,"id":1234567,"slug":"rigger-1766-spike-1","key_held":true}
+{"at":"2026-12-17T03:02:06.915Z","event":"app_read","label":"after the exchange, attempt 1","method":"GET","path":"/app","started":"2026-12-17T03:02:06.912Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
+{"at":"2026-12-17T03:02:06.944Z","event":"callback","code_present":true,"state_matches":true,"accepted":false,"browser":"other"}
+{"at":"2026-12-17T03:02:06.966Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:02:06.965Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
+{"at":"2026-12-17T03:02:07.000Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:02:06.997Z","status":404,"message":"Integration not found"}
+{"at":"2026-12-17T03:02:07.180Z","event":"exit","pid":50620,"why":"SIGTERM"}
+{"at":"2026-12-17T03:02:07.498Z","event":"started","pid":52199,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51664","api":"http://127.0.0.1:51664"}
+{"at":"2026-12-17T03:02:07.535Z","event":"form_page","browser":"other"}
+{"at":"2026-12-17T03:02:07.540Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
+{"at":"2026-12-17T03:02:07.554Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:02:07.540Z","status":404,"message":"Not Found <removed>","key_held":false}
+{"at":"2026-12-17T03:02:07.633Z","event":"exit","pid":52199,"why":"SIGTERM"}
+DRY RUN PASSED
+```
+
+### E2, 2026-12-17T03:02:36Z
+
+Dry mode: start a listener that has no stand-in, to see whether it outlives the shell that started it
+
+```sh
+./start.sh dry http://127.0.0.1:9
+```
+
+exit 0, ended 2026-12-17T03:02:36Z
+
+```text
+pid=90175 started=2026-12-17T03:02:36Z
+listener up
+```
+
+### E3, 2026-12-17T03:02:41Z
+
+Same listener from a later shell, then end it by its recorded pid
+
+```sh
+./ctl.sh status; ./stop.sh dry; [ -S ctl.sock ] && echo "socket left" || echo "socket gone"; cat "$HOME/rigger-spike-archive/1766/dry/pids.txt"; echo "listener.out bytes: $(wc -c < "$HOME/rigger-spike-archive/1766/dry/listener.out")"
+```
+
+exit 0, ended 2026-12-17T03:02:41Z
+
+```text
+{"pid":90175,"phase":"waiting","key_held":false}
+pid=90175 exited=2026-12-17T03:02:41Z
+socket gone
+pid=50620 started=2026-12-17T03:02:06Z
+pid=50620 exited=2026-12-17T03:02:07Z
+pid=52199 started=2026-12-17T03:02:07Z
+pid=52199 exited=2026-12-17T03:02:07Z
+pid=90175 started=2026-12-17T03:02:36Z
+pid=90175 exited=2026-12-17T03:02:41Z
+listener.out bytes:        0
+```
+
+### E4, 2026-12-17T03:03:23Z
+
+Dry run again, after the form page at / stopped sending referrer-policy: no-referrer
+
+```sh
+node dryrun.mjs <scratch>
+```
+
+exit 0, ended 2026-12-17T03:03:25Z
+
+```text
+-- listener 1: wrong state, then a good confirmation, then the deletion
+manifest: {"name":"rigger-1766-spike-1","url":"https://github.com/williacj/rigger","hook_attributes":{"url":"https://rigger-1766.invalid/hook","active":false},"redirect_url":"http://127.0.0.1:47661/created","public":false,"default_permissions":{"statuses":"write","metadata":"read"}}
+ok   GET /app before any App: {"error":"no App credentials held"}
+ok   /created: referrer-policy: "no-referrer"
+ok   wrong state: page: [400,"Spike 1766: stop here, this arrival was not accepted"]
+ok   /created: referrer-policy: "no-referrer"
+ok   no state: page: [400,"Spike 1766: stop here, this arrival was not accepted"]
+ok   after both: exchanges sent, phase: [0,"waiting"]
+ok   form page: referrer-policy: null
+ok   /created: referrer-policy: "no-referrer"
+ok   good confirmation: leaves the code address: [303,"/done"]
+ok   /done: referrer-policy: "no-referrer"
+ok   page the owner sees: "Spike 1766: the App was created"
+ok   status: ["exists",true,200,1234567,"rigger-1766-spike-1"]
+ok   /created: referrer-policy: "no-referrer"
+ok   same address loaded again: exchanges sent: 1
+ok   GET /app while it exists: [200,1234567,"rigger-1766-spike-1"]
+ok   GET /app after the deletion: [404,"Integration not found"]
+pid=31617 exited=2026-12-17T03:03:24Z
+-- listener 2: a refused exchange
+ok   form page: referrer-policy: null
+ok   /created: referrer-policy: "no-referrer"
+ok   /done: referrer-policy: "no-referrer"
+ok   refused exchange: page: "Spike 1766: stop here"
+ok   refused exchange: phase, key held, exchanges sent: ["refused",false,2]
+pid=32340 exited=2026-12-17T03:03:25Z
+-- fake values searched for: {"code":4,"state":2,"private key line":25,"client id":1,"client secret":1,"webhook secret":1,"owner field":3,"JWT":1}
+ok   control: the search finds a planted copy of each: 8
+ok   found in 15 files (spike, archive, scratch): {}
+ok   found in 29 pages, answers and own-process ps listings with environment: {}
+-- the listener's log
+{"at":"2026-12-17T03:02:06.630Z","event":"started","pid":50620,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51664","api":"http://127.0.0.1:51664"}
+{"at":"2026-12-17T03:02:06.770Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
+{"at":"2026-12-17T03:02:06.776Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
+{"at":"2026-12-17T03:02:06.802Z","event":"form_page","browser":"other"}
+{"at":"2026-12-17T03:02:06.810Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
+{"at":"2026-12-17T03:02:06.910Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:02:06.810Z","status":201,"id":1234567,"slug":"rigger-1766-spike-1","key_held":true}
+{"at":"2026-12-17T03:02:06.915Z","event":"app_read","label":"after the exchange, attempt 1","method":"GET","path":"/app","started":"2026-12-17T03:02:06.912Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
+{"at":"2026-12-17T03:02:06.944Z","event":"callback","code_present":true,"state_matches":true,"accepted":false,"browser":"other"}
+{"at":"2026-12-17T03:02:06.966Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:02:06.965Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
+{"at":"2026-12-17T03:02:07.000Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:02:06.997Z","status":404,"message":"Integration not found"}
+{"at":"2026-12-17T03:02:07.180Z","event":"exit","pid":50620,"why":"SIGTERM"}
+{"at":"2026-12-17T03:02:07.498Z","event":"started","pid":52199,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51664","api":"http://127.0.0.1:51664"}
+{"at":"2026-12-17T03:02:07.535Z","event":"form_page","browser":"other"}
+{"at":"2026-12-17T03:02:07.540Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
+{"at":"2026-12-17T03:02:07.554Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:02:07.540Z","status":404,"message":"Not Found <removed>","key_held":false}
+{"at":"2026-12-17T03:02:07.633Z","event":"exit","pid":52199,"why":"SIGTERM"}
+{"at":"2026-12-17T03:02:36.402Z","event":"started","pid":90175,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:9","api":"http://127.0.0.1:9"}
+{"at":"2026-12-17T03:02:41.732Z","event":"exit","pid":90175,"why":"SIGTERM"}
+{"at":"2026-12-17T03:03:24.269Z","event":"started","pid":31617,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51804","api":"http://127.0.0.1:51804"}
+{"at":"2026-12-17T03:03:24.418Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
+{"at":"2026-12-17T03:03:24.427Z","event":"callback","code_present":true,"state_matches":false,"accepted":false,"browser":"other"}
+{"at":"2026-12-17T03:03:24.453Z","event":"form_page","browser":"other"}
+{"at":"2026-12-17T03:03:24.459Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
+{"at":"2026-12-17T03:03:24.561Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:03:24.459Z","status":201,"id":1234567,"slug":"rigger-1766-spike-1","key_held":true}
+{"at":"2026-12-17T03:03:24.567Z","event":"app_read","label":"after the exchange, attempt 1","method":"GET","path":"/app","started":"2026-12-17T03:03:24.562Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
+{"at":"2026-12-17T03:03:24.600Z","event":"callback","code_present":true,"state_matches":true,"accepted":false,"browser":"other"}
+{"at":"2026-12-17T03:03:24.632Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:03:24.629Z","status":200,"id":1234567,"slug":"rigger-1766-spike-1"}
+{"at":"2026-12-17T03:03:24.655Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:03:24.653Z","status":404,"message":"Integration not found"}
+{"at":"2026-12-17T03:03:24.697Z","event":"exit","pid":31617,"why":"SIGTERM"}
+{"at":"2026-12-17T03:03:25.109Z","event":"started","pid":32340,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"http://127.0.0.1:51804","api":"http://127.0.0.1:51804"}
+{"at":"2026-12-17T03:03:25.179Z","event":"form_page","browser":"other"}
+{"at":"2026-12-17T03:03:25.187Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"other"}
+{"at":"2026-12-17T03:03:25.217Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:03:25.187Z","status":404,"message":"Not Found <removed>","key_held":false}
+{"at":"2026-12-17T03:03:25.294Z","event":"exit","pid":32340,"why":"SIGTERM"}
+DRY RUN PASSED
+```
+
+### E5, 2026-12-17T03:03:40Z
+
+Read back the three stated intents and the click list, posted with gh issue comment outside the recorder so that the pre-post check ran
+
+```sh
+./readback.sh <scratch>/drafts 7793514256=1-intent-confirmation 7793514656=2-intent-exchange 7793515007=3-intent-deletion 7793515373=4-click-list
+```
+
+exit 0, ended 2026-12-17T03:03:45Z
+
+```text
+7793514256 1-intent-confirmation equal created=2026-12-17T03:03:30Z updated=2026-12-17T03:03:30Z sha256=a534a19c2169c523cc73331f23cb31bb161dd1a97ae9ae49439d5bb312fb27e9
+7793514656 2-intent-exchange equal created=2026-12-17T03:03:32Z updated=2026-12-17T03:03:32Z sha256=5e309ce057e87e66bd2219952539976e797b83c50fdf3a58cde01d9e1fef5d1c
+7793515007 3-intent-deletion equal created=2026-12-17T03:03:33Z updated=2026-12-17T03:03:33Z sha256=cf4150b8285367174191166cf0bdb1a85d92317a584c09aa8f40dc3278b721f8
+7793515373 4-click-list equal created=2026-12-17T03:03:34Z updated=2026-12-17T03:03:34Z sha256=a1a49ecaf0bbad8ad5ae1edc21f7a9d413911e3ff5459f0fde9de9b5a144abea
+```
+
+### E6, 2026-12-17T03:03:45Z
+
+Start the live listener; read its status
+
+```sh
+./start.sh live; ./ctl.sh status; shasum -a 256 listener.mjs start.sh ctl.sh stop.sh
+```
+
+exit 0, ended 2026-12-17T03:03:45Z
+
+```text
+pid=54454 started=2026-12-17T03:03:45Z
+listener up
+{"pid":54454,"phase":"waiting","key_held":false}
+30e129851dbda7b31c1e0568da0e4af7da7b18ccc9a1fffd4322acc7cb963135  listener.mjs
+0e82af6266826da03ba7532614dcfcd62bd45e0cc9a18ae87d2a92e8b23e0dec  start.sh
+a20bed1a7a168abc2378fd7a53866f9bdd40752860180fd67fe6c6b09812fcd2  ctl.sh
+51ec16783ee5ce49837a8f814aa9cdeb7938349994054be477244a6d6a84b7b7  stop.sh
+```
+
+### Owner-reported, L1 to I2, recorded 2026-12-17T03:10:30Z
+
+Click-list steps 1 to 6, as the coordinator relayed them. The App was created at the first try.
+
+- **L1**, the `rigger-gate` entry, left to right: a picture; the name `rigger-gate`, as a link; an "Edit" button. No other text.
+- **L2**, the `rigger-1766-spike-1` entry, left to right: a picture; the name `rigger-1766-spike-1`, as a link; an "Edit" button. No other text.
+- **I1**, `rigger-gate`: heading "Install rigger-gate", then "Choose an account to install rigger-gate on:", then `@williacj`. Beside it, a greyed-out "Installed" label and a button with a gear icon. Installed: yes.
+- **I2**, `rigger-1766-spike-1`: heading "Install rigger-1766-spike-1", then "Choose an account to install rigger-1766-spike-1 on:", then `@williacj`. Beside it, a green "Install" button. Installed: no.
+
+Departures from the card and the click list:
+
+- The owner supplied images to the coordinator in place of some typed reads. They are not kept as records.
+- The owner also opened both Apps' settings pages. No finding rests on them.
+- How the owner reached the two installations pages, by the direct address or from the side menu: both direct addresses opened the pages, and the side menu was not needed ("yes it opened directly", owner-reported, recorded 2026-12-17T03:10:33Z in place of a pending mark).
+
+### E7, 2026-12-17T03:10:30Z
+
+After the owner's reads, before the deletion: the listener's status and its log so far
+
+```sh
+./ctl.sh status; cat "$HOME/rigger-spike-archive/1766/live/listener.log"
+```
+
+exit 0, ended 2026-12-17T03:10:30Z
+
+```text
+{"pid":54454,"phase":"exists","key_held":true,"status":200,"id":6260264,"slug":"rigger-1766-spike-1"}
+{"at":"2026-12-17T03:03:45.432Z","event":"started","pid":54454,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"https://github.com","api":"https://api.github.com"}
+{"at":"2026-12-17T03:04:49.343Z","event":"form_page","browser":"Edge 159"}
+{"at":"2026-12-17T03:05:12.279Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"Edge 159"}
+{"at":"2026-12-17T03:05:13.472Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:05:12.280Z","status":201,"id":6260264,"slug":"rigger-1766-spike-1","key_held":true}
+{"at":"2026-12-17T03:05:13.652Z","event":"app_read","label":"after the exchange, attempt 1","method":"GET","path":"/app","started":"2026-12-17T03:05:13.473Z","status":200,"id":6260264,"slug":"rigger-1766-spike-1"}
+{"at":"2026-12-17T03:06:38.398Z","event":"form_page","browser":"Edge 159"}
+```
+
+### E8, 2026-12-17T03:11:43Z
+
+After the owner's deletion: GET /app with the App's own JWT
+
+```sh
+./ctl.sh app
+```
+
+exit 0, ended 2026-12-17T03:11:43Z
+
+```text
+{"label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:11:43.149Z","status":404,"message":"Integration not found"}
+```
+
+### E9, 2026-12-17T03:11:43Z
+
+End the live listener by its recorded pid; leftover check; its whole log
+
+```sh
+./stop.sh live; [ -S ctl.sock ] && echo "socket present" || echo "socket gone"; curl -sS -o /dev/null http://127.0.0.1:47661/ ; echo "curl exit $? (7 is connection refused)"; cat "$HOME/rigger-spike-archive/1766/live/pids.txt"; cat "$HOME/rigger-spike-archive/1766/live/listener.log"; echo "listener.out bytes: $(wc -c < "$HOME/rigger-spike-archive/1766/live/listener.out")"
+```
+
+exit 0, ended 2026-12-17T03:11:43Z
+
+```text
+pid=54454 exited=2026-12-17T03:11:43Z
+socket gone
+curl: (7) Failed to connect to 127.0.0.1 port 47661 after 0 ms: Couldn't connect to server
+curl exit 7 (7 is connection refused)
+pid=54454 started=2026-12-17T03:03:45Z
+pid=54454 exited=2026-12-17T03:11:43Z
+{"at":"2026-12-17T03:03:45.432Z","event":"started","pid":54454,"node":"v26.13.0","bound":"127.0.0.1:47661","github":"https://github.com","api":"https://api.github.com"}
+{"at":"2026-12-17T03:04:49.343Z","event":"form_page","browser":"Edge 159"}
+{"at":"2026-12-17T03:05:12.279Z","event":"callback","code_present":true,"state_matches":true,"accepted":true,"browser":"Edge 159"}
+{"at":"2026-12-17T03:05:13.472Z","event":"exchange","method":"POST","path":"/app-manifests/<code>/conversions","started":"2026-12-17T03:05:12.280Z","status":201,"id":6260264,"slug":"rigger-1766-spike-1","key_held":true}
+{"at":"2026-12-17T03:05:13.652Z","event":"app_read","label":"after the exchange, attempt 1","method":"GET","path":"/app","started":"2026-12-17T03:05:13.473Z","status":200,"id":6260264,"slug":"rigger-1766-spike-1"}
+{"at":"2026-12-17T03:06:38.398Z","event":"form_page","browser":"Edge 159"}
+{"at":"2026-12-17T03:11:43.573Z","event":"app_read","label":"asked for","method":"GET","path":"/app","started":"2026-12-17T03:11:43.149Z","status":404,"message":"Integration not found"}
+{"at":"2026-12-17T03:11:43.644Z","event":"exit","pid":54454,"why":"SIGTERM"}
+listener.out bytes:        0
+```
+
+### E10, 2026-12-17T03:11:43Z
+
+Versions, and the source of every spike file
+
+```sh
+sw_vers; uname -m; node --version; gh --version | head -1; cat rec.sh start.sh ctl.sh stop.sh readback.sh listener.mjs dryrun.mjs; shasum -a 256 *.sh *.mjs
+```
+
+exit 0, ended 2026-12-17T03:11:43Z
+
+```text
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+arm64
+v26.13.0
+gh version 2.105.0 (2026-11-17)
+#!/bin/bash
+# ABOUTME: Spike #1766 recorder: runs the command on stdin in the spike directory and appends its text, UTC times, exit and
+# output to the owner-only archive record, with the home directory replaced as it is captured.
+set -u
+A="$HOME/rigger-spike-archive/1766"
+umask 077
+label="${1:?label}"; cmd="$(cat)"
+n=$(( $(cat "$A/.seq" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$A/.seq"
+start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+out="$(cd "$(dirname "$0")" && /bin/bash -c "$cmd" 2>&1)"; code=$?
+{ printf '\n### E%s, %s\n\n%s\n\n```sh\n%s\n```\n\nexit %s, ended %s\n\n```text\n%s\n```\n' "$n" "$start" "$label" "$cmd" "$code" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$out"; } |
+  sed "s#$HOME#<home>#g" | tee -a "$A/record.md"
+exit "$code"
+#!/bin/bash
+# ABOUTME: Spike #1766: starts the listener detached with an empty environment and records its pid and start time.
+# Usage: start.sh live | start.sh dry http://127.0.0.1:<port>
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd)"
+mode="${1:?live or dry}"
+case "$mode" in live) [ $# = 1 ] ;; dry) [ $# = 2 ] ;; *) false ;; esac || { echo "usage: start.sh live | dry <url>" >&2; exit 2; }
+A="$HOME/rigger-spike-archive/1766/$mode"
+umask 077; ulimit -c 0
+mkdir -p "$A"
+[ ! -S "$HERE/ctl.sock" ] || { echo "a listener's socket is already there" >&2; exit 1; }
+node="$(command -v node)"
+cd "$HERE"
+# --disable-sigusr1: no debugger can be opened on the process that holds the key.
+env -i nohup "$node" --disable-sigusr1 ./listener.mjs "$A/listener.log" ${2:+"$2"} >>"$A/listener.out" 2>&1 </dev/null &
+pid=$!
+disown "$pid"
+for _ in $(seq 50); do [ -S ctl.sock ] && break; /bin/sleep 0.1; done
+echo "pid=$pid started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$A/pids.txt"
+[ -S ctl.sock ] && echo "listener up" || { echo "listener did not start" >&2; exit 1; }
+#!/bin/bash
+# ABOUTME: Spike #1766: asks the running listener for status, manifest or app (a GET /app read), and prints its answer.
+cd "$(dirname "$0")" && curl -sS --unix-socket ctl.sock "http://ctl/${1:?status, manifest or app}"
+#!/bin/bash
+# ABOUTME: Spike #1766: ends the listener by the pid start.sh recorded last for that mode, if it is still the listener.
+set -u
+A="$HOME/rigger-spike-archive/1766/${1:?live or dry}"
+pid="$(sed -n 's/^pid=\([0-9]*\) started=.*/\1/p' "$A/pids.txt" | tail -1)"
+case "$(ps -o command= -p "$pid" 2>/dev/null)" in
+  *"./listener.mjs"*"/1766/$1/listener.log"*) kill -TERM "$pid"
+    for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; /bin/sleep 0.1; done
+    if kill -0 "$pid" 2>/dev/null; then echo "pid=$pid still running"; exit 1; fi
+    echo "pid=$pid exited=$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$A/pids.txt" ;;
+  *) echo "pid=$pid is not the listener; nothing ended" ;;
+esac
+#!/bin/bash
+# ABOUTME: Spike #1766: reads each posted comment back and compares it with its draft; arguments are the draft directory, then id=draft pairs.
+d="$1"; shift; bad=0
+for p in "$@"; do
+  id="${p%%=*}"; f="${p#*=}"
+  if [ "$(gh api "repos/williacj/rigger/issues/comments/$id" --jq .body | tr -d '\r')" = "$(cat "$d/$f.md")" ]; then r=equal; else r=DIFFERENT; bad=1; fi
+  echo "$id $f $r $(gh api "repos/williacj/rigger/issues/comments/$id" --jq '"created=\(.created_at) updated=\(.updated_at)"') sha256=$(shasum -a 256 < "$d/$f.md" | cut -c1-64)"
+done
+exit $bad
+// ABOUTME: Spike #1766 throwaway listener: serves the manifest form on 127.0.0.1, checks the state, exchanges the code once,
+// and reads GET /app with the App's own JWT. Secrets stay in this process; it prints only an allow-list of fields.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const HERE = path.dirname(new URL(import.meta.url).pathname);
+const CTL = path.join(HERE, 'ctl.sock');
+const HOST = '127.0.0.1';
+const PORT = 47661;
+const NAME = 'rigger-1766-spike-1';
+const LOG = process.argv[2];
+// Live runs talk to GitHub alone. A dry run names a stand-in, which must be on 127.0.0.1.
+const standIn = process.argv[3];
+if (standIn && !/^http:\/\/127\.0\.0\.1:\d+$/.test(standIn)) throw new Error('the stand-in must be on 127.0.0.1');
+const WEB = standIn ?? 'https://github.com';
+const API = standIn ?? 'https://api.github.com';
+const MANIFEST = {
+  name: NAME,
+  url: 'https://github.com/williacj/rigger',
+  hook_attributes: { url: 'https://rigger-1766.invalid/hook', active: false },
+  redirect_url: `http://${HOST}:${PORT}/created`,
+  public: false,
+  default_permissions: { statuses: 'write', metadata: 'read' },
+};
+
+const state = crypto.randomBytes(24).toString('hex');
+let phase = 'waiting'; // waiting, exchanging, exists, refused, unread
+let app = null; // { id, slug, pem }
+const secrets = new Set([state]);
+
+const scrub = (s) => { let out = String(s); for (const v of secrets) out = out.split(v).join('<removed>'); return out; };
+function log(event, fields = {}) {
+  const line = scrub(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
+  fs.appendFileSync(LOG, `${line}\n`, { mode: 0o600 });
+}
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+// The only facts of an answer that leave this process: status, id, slug and an error's message.
+function facts(status, body) {
+  const out = { status };
+  if (Number.isInteger(body?.id)) out.id = body.id;
+  if (typeof body?.slug === 'string' && /^[a-z0-9-]{1,60}$/.test(body.slug)) out.slug = body.slug;
+  if (status >= 400 && typeof body?.message === 'string') out.message = scrub(body.message).slice(0, 300);
+  return out;
+}
+async function call(method, url, headers = {}) {
+  try {
+    const r = await fetch(url, {
+      method, redirect: 'error', signal: AbortSignal.timeout(30000),
+      headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'rigger-spike', ...headers },
+    });
+    const text = await r.text();
+    try { return { status: r.status, body: JSON.parse(text) }; } catch { return { status: r.status, body: null }; }
+  } catch (e) { return { status: 0, failure: String(e?.cause?.code ?? e?.name ?? 'unknown') }; } // never the message: it can hold the URL
+}
+
+async function exchange(code) {
+  const started = new Date().toISOString();
+  const r = await call('POST', `${API}/app-manifests/${encodeURIComponent(code)}/conversions`);
+  for (const k of ['pem', 'client_secret', 'webhook_secret', 'client_id']) if (typeof r.body?.[k] === 'string' && r.body[k]) secrets.add(r.body[k]);
+  if (r.status === 201 && typeof r.body?.pem === 'string') app = { id: r.body.id, slug: r.body.slug, pem: r.body.pem };
+  log('exchange', { method: 'POST', path: '/app-manifests/<code>/conversions', started, ...facts(r.status, r.body), ...(r.failure && { failure: r.failure }), key_held: Boolean(app) });
+}
+async function readApp(label) {
+  if (!app) return { error: 'no App credentials held' };
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iat: now - 60, exp: now + 540, iss: String(app.id) })}`;
+  const jwt = `${unsigned}.${crypto.sign('RSA-SHA256', Buffer.from(unsigned), app.pem).toString('base64url')}`;
+  secrets.add(jwt);
+  const started = new Date().toISOString();
+  const r = await call('GET', `${API}/app`, { authorization: `Bearer ${jwt}` });
+  const out = { label, method: 'GET', path: '/app', started, ...facts(r.status, r.body), ...(r.failure && { failure: r.failure }) };
+  log('app_read', out);
+  return out;
+}
+
+const page = (title, text) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body><h1>${title}</h1>${text}</body></html>`;
+const PAGES = {
+  waiting: ['Spike 1766: nothing has happened yet', '<p>Go back to the click list.</p>'],
+  exchanging: ['Spike 1766: working', '<p>Reload this page in a few seconds.</p>'],
+  exists: ['Spike 1766: the App was created', '<p>Go on to the next step of the click list. Do not copy the address bar.</p>'],
+  refused: ['Spike 1766: stop here', '<p>GitHub did not complete the creation. Report this page\'s heading and stop. Do not copy the address bar.</p>'],
+  unread: ['Spike 1766: stop here, the App was created but not read', '<p>Report this page\'s heading and stop. Do not copy the address bar.</p>'],
+};
+const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
+function browserOf(ua = '') {
+  for (const [name, re] of [['Edge', /Edg\/(\d+)/], ['Firefox', /Firefox\/(\d+)/], ['Chrome', /Chrome\/(\d+)/], ['Safari', /Version\/(\d+).*Safari/]]) {
+    const m = re.exec(ua); if (m) return `${name} ${m[1]}`;
+  }
+  return 'other';
+}
+
+const web = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${HOST}:${PORT}`);
+  for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+  const send = (status, html) => { res.writeHead(status); res.end(html); };
+  if (req.method !== 'GET' || req.headers.host !== `${HOST}:${PORT}`) return send(404, '');
+  if (url.pathname === '/') {
+    log('form_page', { browser: browserOf(req.headers['user-agent']) });
+    // With no-referrer a browser posts the form with `Origin: null`, which GitHub was never seen to accept.
+    res.removeHeader('referrer-policy');
+    if (phase !== 'waiting') return send(200, page(...PAGES[phase]));
+    return send(200, page('Spike 1766: create the temporary App', `<form method="post" action="${WEB}/settings/apps/new?state=${state}">
+<input type="hidden" name="manifest" value="${esc(JSON.stringify(MANIFEST))}">
+<p><button type="submit" style="font-size:1.2em">Create ${NAME}</button></p></form>`));
+  }
+  if (url.pathname === '/done') return send(200, page(...PAGES[phase]));
+  if (url.pathname === '/created') {
+    const code = url.searchParams.get('code');
+    if (code) secrets.add(code);
+    const given = Buffer.from(url.searchParams.get('state') ?? '');
+    const matches = given.length === state.length && crypto.timingSafeEqual(given, Buffer.from(state));
+    const accepted = matches && Boolean(code) && phase === 'waiting';
+    log('callback', { code_present: Boolean(code), state_matches: matches, accepted, browser: browserOf(req.headers['user-agent']) });
+    if (!matches || !code) return send(400, page('Spike 1766: stop here, this arrival was not accepted', '<p>Report this page\'s heading and stop. Do not copy the address bar.</p>'));
+    if (accepted) {
+      phase = 'exchanging';
+      await exchange(code);
+      if (!app) phase = 'refused';
+      else {
+        let r;
+        for (let i = 1; i <= 5; i += 1) { // a new App may take a moment to answer
+          r = await readApp(`after the exchange, attempt ${i}`);
+          if (r.status === 200) break;
+          await new Promise((ok) => { setTimeout(ok, 1000); });
+        }
+        phase = r.status === 200 ? 'exists' : 'unread';
+      }
+    }
+    // Leave the address that holds the code.
+    res.writeHead(303, { ...headers, location: '/done' });
+    return res.end();
+  }
+  return send(404, '');
+});
+
+// The coordinator's side: an owner-only socket that takes no secret and returns only the same facts.
+const ctl = http.createServer(async (req, res) => {
+  const p = new URL(req.url, 'http://ctl').pathname;
+  let out;
+  if (p === '/status') out = { pid: process.pid, phase, key_held: Boolean(app), ...(app && facts(200, app)) };
+  else if (p === '/manifest') out = MANIFEST;
+  else if (p === '/app') out = await readApp('asked for');
+  else { res.writeHead(404); return res.end('unknown\n'); }
+  return res.end(`${scrub(JSON.stringify(out))}\n`);
+});
+
+const quit = (why, code) => { log('exit', { pid: process.pid, why }); try { fs.unlinkSync(CTL); } catch { /* not made yet */ } process.exit(code); };
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => quit(sig, 0));
+// Stay up, and name only the error's kind: a message or stack can hold a secret.
+for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e) => {
+  log('error', { kind: String(e?.code ?? e?.name ?? 'unknown') });
+  if (!web.listening || !ctl.listening) quit('start failed', 1);
+});
+
+process.umask(0o077);
+web.listen({ port: PORT, host: HOST }, () => {
+  try { fs.unlinkSync(CTL); } catch { /* none left over */ }
+  ctl.listen(CTL, () => log('started', { pid: process.pid, node: process.version, bound: `${HOST}:${PORT}`, github: WEB, api: API }));
+});
+// ABOUTME: Spike #1766 dry run: a local stand-in for GitHub with fake values held in memory, which drives the listener through
+// a wrong state, a good confirmation, a deletion and a refused exchange, then looks for every fake value wherever it could leak.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const HERE = path.dirname(new URL(import.meta.url).pathname);
+const ARCHIVE = path.join(os.homedir(), 'rigger-spike-archive', '1766');
+const SCRATCH = process.argv[2];
+const fakes = new Map(); // value -> what it is
+const seen = []; // everything the listener or its scripts gave out
+let refuse = false; let exchanges = 0; let exists = false; let key; let ok = true;
+const check = (what, got, want) => { const good = JSON.stringify(got) === JSON.stringify(want); ok &&= good; console.log(`${good ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}`); };
+const fake = (kind) => { const v = crypto.randomBytes(20).toString('hex'); fakes.set(v, kind); return v; };
+
+const standIn = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const json = (s, o) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+  let body = '';
+  req.on('data', (d) => { body += d; });
+  req.on('end', () => {
+    if (req.method === 'POST' && url.pathname === '/settings/apps/new') {
+      const m = JSON.parse(new URLSearchParams(body).get('manifest'));
+      res.writeHead(302, { location: `${m.redirect_url}?code=${fake('code')}&state=${url.searchParams.get('state')}` });
+      return res.end();
+    }
+    if (req.method === 'POST' && /^\/app-manifests\/[^/]+\/conversions$/.test(url.pathname)) {
+      exchanges += 1;
+      const code = url.pathname.split('/')[2];
+      // The refusal echoes the code, to show the listener removes it.
+      if (refuse || fakes.get(code) !== 'code') return json(404, { message: `Not Found ${code}`, status: '404' });
+      key = crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+      key.privateKey.split('\n').filter((l) => l && !l.startsWith('---')).forEach((l) => fakes.set(l, 'private key line'));
+      exists = true;
+      return json(201, { id: 1234567, slug: 'rigger-1766-spike-1', name: 'fake', client_id: fake('client id'), client_secret: fake('client secret'), webhook_secret: fake('webhook secret'), pem: key.privateKey, owner: { login: fake('owner field') } });
+    }
+    if (req.method === 'GET' && url.pathname === '/app') {
+      const jwt = (req.headers.authorization ?? '').replace('Bearer ', ''); fakes.set(jwt, 'JWT');
+      const [h, c, s] = jwt.split('.');
+      if (!crypto.verify('RSA-SHA256', Buffer.from(`${h}.${c}`), key.publicKey, Buffer.from(s, 'base64url'))) return json(401, { message: 'bad signature' });
+      return exists ? json(200, { id: 1234567, slug: 'rigger-1766-spike-1', owner: { login: fake('owner field') } }) : json(404, { message: 'Integration not found', status: '404' });
+    }
+    return json(500, { message: `unexpected ${req.method}` });
+  });
+});
+await new Promise((r) => { standIn.listen(0, '127.0.0.1', r); });
+const base = `http://127.0.0.1:${standIn.address().port}`;
+const run = (f, ...a) => new Promise((done, bad) => {
+  import('node:child_process').then(({ execFile }) => execFile(path.join(HERE, f), a, (e, o, er) => { seen.push(o + er); if (e) bad(new Error(`${f}: ${o}${er}`)); else done(o); }));
+});
+const get = async (u) => { const r = await fetch(u, { redirect: 'manual' }); const t = await r.text(); check(`${new URL(u).pathname}: referrer-policy`, r.headers.get('referrer-policy'), 'no-referrer'); const loc = r.headers.get('location'); seen.push(t, String(loc)); return { status: r.status, text: t, loc, h1: /<h1>(.*?)<\/h1>/.exec(t)?.[1] }; };
+const status = async () => JSON.parse(await run('ctl.sh', 'status'));
+const confirm = async () => { // what the browser does: load the form, post it, follow the redirect
+  const f = await fetch('http://127.0.0.1:47661/'); const t = await f.text();
+  check('form page: referrer-policy', f.headers.get('referrer-policy'), null);
+  const action = /action="([^"]+)"/.exec(t)[1];
+  fakes.set(/state=([0-9a-f]+)/.exec(action)[1], 'state');
+  const manifest = /name="manifest" value="([^"]+)"/.exec(t)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const r = await fetch(action, { method: 'POST', body: new URLSearchParams({ manifest }), redirect: 'manual' });
+  return r.headers.get('location');
+};
+const psOf = async () => { const { pid } = await status(); seen.push(execFileSync('ps', ['-ww', '-E', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })); };
+
+try {
+  console.log('-- listener 1: wrong state, then a good confirmation, then the deletion');
+  await run('start.sh', 'dry', base);
+  console.log(`manifest: ${(await run('ctl.sh', 'manifest')).trim()}`);
+  check('GET /app before any App', JSON.parse(await run('ctl.sh', 'app')), { error: 'no App credentials held' });
+  let r = await get(`http://127.0.0.1:47661/created?code=${fake('code')}&state=${'0'.repeat(48)}`);
+  check('wrong state: page', [r.status, r.h1], [400, 'Spike 1766: stop here, this arrival was not accepted']);
+  r = await get(`http://127.0.0.1:47661/created?code=${fake('code')}`);
+  check('no state: page', [r.status, r.h1], [400, 'Spike 1766: stop here, this arrival was not accepted']);
+  check('after both: exchanges sent, phase', [exchanges, (await status()).phase], [0, 'waiting']);
+  const back = await confirm();
+  r = await get(back);
+  check('good confirmation: leaves the code address', [r.status, r.loc], [303, '/done']);
+  r = await get('http://127.0.0.1:47661/done');
+  check('page the owner sees', r.h1, 'Spike 1766: the App was created');
+  const s = await status();
+  check('status', [s.phase, s.key_held, s.status, s.id, s.slug], ['exists', true, 200, 1234567, 'rigger-1766-spike-1']);
+  await get(back);
+  check('same address loaded again: exchanges sent', exchanges, 1);
+  let a = JSON.parse(await run('ctl.sh', 'app'));
+  check('GET /app while it exists', [a.status, a.id, a.slug], [200, 1234567, 'rigger-1766-spike-1']);
+  exists = false;
+  a = JSON.parse(await run('ctl.sh', 'app'));
+  check('GET /app after the deletion', [a.status, a.message], [404, 'Integration not found']);
+  await psOf();
+  console.log((await run('stop.sh', 'dry')).trim());
+
+  console.log('-- listener 2: a refused exchange');
+  refuse = true;
+  await run('start.sh', 'dry', base);
+  await get(await confirm());
+  r = await get('http://127.0.0.1:47661/done');
+  check('refused exchange: page', r.h1, 'Spike 1766: stop here');
+  const t = await status();
+  check('refused exchange: phase, key held, exchanges sent', [t.phase, t.key_held, exchanges], ['refused', false, 2]);
+  await psOf();
+  console.log((await run('stop.sh', 'dry')).trim());
+} catch (e) { ok = false; console.log(`FAIL ${e.message}`); try { await run('stop.sh', 'dry'); } catch { /* none up */ } }
+
+const filesUnder = (d) => fs.readdirSync(d, { withFileTypes: true, recursive: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
+const hits = (texts) => { const n = {}; for (const [v, kind] of fakes) for (const x of texts) if (x.includes(v)) n[kind] = (n[kind] ?? 0) + 1; return n; };
+const files = [HERE, ARCHIVE, SCRATCH].flatMap(filesUnder);
+const kinds = {}; for (const k of fakes.values()) kinds[k] = (kinds[k] ?? 0) + 1;
+console.log(`-- fake values searched for: ${JSON.stringify(kinds)}`);
+check('control: the search finds a planted copy of each', Object.keys(hits([[...fakes.keys()].join(' ')])).length, Object.keys(kinds).length);
+check(`found in ${files.length} files (spike, archive, scratch)`, hits(files.map((f) => fs.readFileSync(f, 'utf8'))), {});
+check(`found in ${seen.length} pages, answers and own-process ps listings with environment`, hits(seen), {});
+const l = fs.readFileSync(path.join(ARCHIVE, 'dry', 'listener.log'), 'utf8');
+console.log(`-- the listener's log\n${l.trim()}`);
+standIn.close(); standIn.closeAllConnections();
+console.log(ok ? 'DRY RUN PASSED' : 'DRY RUN FAILED');
+process.exitCode = ok ? 0 : 1;
+a20bed1a7a168abc2378fd7a53866f9bdd40752860180fd67fe6c6b09812fcd2  ctl.sh
+0b56719ed0376ec6b57db50c9cffee0a9eabce2845fc87f2d6ec435530ba3c54  readback.sh
+81288ee968ca43f7a899f9789355eba20b36d40874e92a5558dffd3bfa006745  rec.sh
+0e82af6266826da03ba7532614dcfcd62bd45e0cc9a18ae87d2a92e8b23e0dec  start.sh
+51ec16783ee5ce49837a8f814aa9cdeb7938349994054be477244a6d6a84b7b7  stop.sh
+03caa4efedb851cbdb2bb882d81231432c9d1f3ab05e7793aa87db8286ab13b8  dryrun.mjs
+30e129851dbda7b31c1e0568da0e4af7da7b18ccc9a1fffd4322acc7cb963135  listener.mjs
+```
+
+### Note, recorded 2026-12-17T03:12:41Z: the account line of I1 and I2
+
+On both installations pages the owner reported the account line as `@williacj williacj`. The coordinator's relay, recorded above, had shortened it to `@williacj`. Both words are the login.
+
+### Owner-reported, steps 8 and 10, recorded 2026-12-17T03:12:41Z
+
+Click-list steps 8 and 10, as the coordinator relayed them: "deleted it, only clicked what was on the list". Any message GitHub showed after the deletion: not reported.
+
+The coordinator's disclosure beside that statement: the owner had also opened both Apps' settings pages. The list had those pages only as a fallback after a 404, and no 404 occurred. How the owner reached them was not reported.
+
+### E11, 2026-12-17T03:12:41Z
+
+Count credential shapes in the archive, the spike's files, the drafts, the report and the journal entry
+
+```sh
+./secretscan.sh "$HOME/rigger-spike-archive/1766" . <scratch> ../../docs/spikes/what-the-apps-page-shows.md ../../docs/journal/2026-12-16-2115-1766-what-the-apps-page-shows.md
+```
+
+exit 0, ended 2026-12-17T03:12:41Z
+
+```text
+control, a made-up value of the client-secret shape: 1
+0 matching lines in 8 files: 1766
+1 matching lines in 8 files: .
+0 matching lines in 11 files: 1766-spike-engineer
+0 matching lines in 1 files: what-the-apps-page-shows.md
+0 matching lines in 1 files: 2026-12-16-2115-1766-what-the-apps-page-shows.md
+```
+
+### E12, 2026-12-17T03:13:06Z
+
+Source of secretscan.sh, whose own pattern text is the one matching line E11 counted in the spike's files
+
+```sh
+cat secretscan.sh; shasum -a 256 secretscan.sh; grep -nE "github_pat_" ./* 2>/dev/null | cut -c1-60
+```
+
+exit 0, ended 2026-12-17T03:13:06Z
+
+```text
+#!/bin/bash
+# ABOUTME: Spike #1766: counts credential shapes in the files under each directory or file given, never printing a match.
+cd "$(dirname "$0")"
+shapes='-----BEGIN [A-Z ]*KEY|eyJ[A-Za-z0-9_-]{10,}\.|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_|Iv[0-9]+[.a-zA-Z0-9]{14,}|[?&]code=[A-Za-z0-9]|(^|[^0-9a-f])[0-9a-f]{40}([^0-9a-f]|$)'
+echo "control, a made-up value of the client-secret shape: $(printf '%040d\n' 7 | grep -cE -e "$shapes")"
+for p in "$@"; do echo "$(find "$p" -type f -exec cat {} + | grep -cE -e "$shapes") matching lines in $(find "$p" -type f | wc -l | tr -d ' ') files: $(basename "$p")"; done
+21f73cdce498223e04bd3b3c41ace25b31c8a2e5a5da2ec5beec0060cef73f81  secretscan.sh
+./secretscan.sh:4:shapes='-----BEGIN [A-Z ]*KEY|eyJ[A-Za-z0-
+```
