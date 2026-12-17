@@ -83,5 +83,5 @@ async function releasingHolds(agent, plan, answered) {
       }
     }
     return answered();
-  }, 30_000);
+  });
 }

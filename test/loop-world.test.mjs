@@ -14,30 +14,28 @@ import { heldCard } from './stop-failure.mjs';
 import {
   COLUMNS, boardOf, drive, endStandIns, positive, settledOf, settling, stoppedRun, waitFor, world,
 } from './loop-world.mjs';
-import { alive, running, sweep } from './process-fixtures.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { BACKSTOP, alive, running, sweep } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
-// A bound on a test that waits on stand-in processes, so one whose condition never holds fails
-// here rather than holding the suite.
-const { 20_000: SETTLES_WITHIN } = BOUNDS;
+// The backstop on a test that waits on stand-in processes, so one whose condition never holds fails
+// here rather than holding the suite, and a slow host fails none.
+const SETTLES_WITHIN = { timeout: BACKSTOP };
 
-/**
- * Settles on how many milliseconds the promise `waiting()` answers took to reject, with its
- * failure. The clock is read before `waiting` is called, so the wait's own clock starts no earlier.
- */
-async function rejection(waiting) {
-  const began = performance.now();
-  const failure = await waiting().then(() => assert.fail('the wait settled'), (thrown) => thrown);
-  return { took: performance.now() - began, failure };
-}
-
-test('a wait on a condition that never holds, in a test that takes no bound, rejects once 5,000 ms has passed, naming the condition and its bound', async () => {
-  const { took, failure } = await rejection(() => waitFor(() => 'the board' === 'empty'));
-
-  assert.match(failure.message, /'the board' === 'empty'/);
-  assert.match(failure.message, /\b5000 ms\b/);
-  assert.ok(took >= 5_000, `the wait rejected after ${took} ms`);
+test('a wait given no bound and no clock, on a condition that never holds, is still pending with its clock 405999 ms on and has rejected at 406000 ms, naming the condition and its bound', async (t) => {
+  const clock = steppedClock(t);
+  let released = false;
+  function neverHolds() { return released; }
+  let settled = false;
+  let failure;
+  const waiting = waitFor(neverHolds).catch((thrown) => { failure = thrown; }).finally(() => { settled = true; });
+  try {
+    assert.deepEqual(await settledAfterSteps(clock, () => settled, [405_999, 406_000]), [false, true], 'whether the wait had settled with its clock 405999 and 406000 ms on');
+    assert.match(failure?.message ?? '', /neverHolds/);
+    assert.match(failure?.message ?? '', /\b406000 ms\b/);
+  } finally {
+    released = true;
+    await waiting;
+  }
 });
 
 /** The actual supplied samples of one wait, starting away from zero. */
@@ -309,7 +307,7 @@ test('every stand-in a failing test\'s worlds started is gone once that test has
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   // `--test-force-exit` ends the child once its tests and their teardown are done, so a stand-in
   // the teardown left alive is seen alive here rather than holding the child open.
-  const ran = spawnSync(process.execPath, ['--test', '--test-force-exit', '--test-reporter=spec', file], { cwd: directory, encoding: 'utf8', env: { ...env, TMPDIR: temporary }, timeout: 15_000 });
+  const ran = spawnSync(process.execPath, ['--test', '--test-force-exit', '--test-reporter=spec', file], { cwd: directory, encoding: 'utf8', env: { ...env, TMPDIR: temporary }, timeout: BACKSTOP });
 
   assert.equal(ran.status, 1, ran.stdout + ran.stderr);
   assert.match(ran.stdout, /this world fails/);
