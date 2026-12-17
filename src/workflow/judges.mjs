@@ -11,27 +11,28 @@ import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { GATE_CONTEXT, gateAnswer } from './gate.mjs';
 import { acceptanceDigest, evidenceDigest, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
-import { failed, kindOf, panelOf, selectedSteps, stepAnswer, tierOf } from './next-action.mjs';
-import { LINE_HELD } from './next-action.mjs';
-import { failedAttempt, recordingHalt } from './next-action.mjs';
+import { coded, failed, failedAttempt, kindOf, LINE_HELD, panelOf, recoded, recordingHalt, selectedSteps, stepAnswer, tierOf } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
 import { ruledAfterAnswer, ruledAfterExit } from './escalation.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
+
+/** Why judges of `roles` are dispatched, all but those of `withheld`. */
+const owing = (roles, withheld = []) => `these judges owe a marker at the head and acceptance: ${roles.join(', ')}${withheld.length === 0 ? '' : `; not dispatched: ${withheld.join(', ')}`}`;
 
 /** L2 fills the minted id before preparing the prompt the provider's adapter will receive. */
 export function preparedJudge(card, kinds, epicLabel, { judge, id }, options) {
   const full = dispatched(judge, id);
   const limit = ADAPTERS[judge.provider]?.promptLimit;
-  if (limit === undefined || Buffer.byteLength(full.instruction + full.evidence, 'utf8') <= limit) return { action: 'judge', judges: [full] };
+  if (limit === undefined || Buffer.byteLength(full.instruction + full.evidence, 'utf8') <= limit) return coded('judges-owed', { action: 'judge', judges: [full] }, owing([judge.role]));
   const paths = changedPaths(card.forge.diff.value);
   const diff = `Changed lines were omitted because the prompt exceeded the provider's limit of ${limit} UTF-8 bytes.\nChanged paths:\n${paths.map((path) => JSON.stringify(path)).join('\n')}`;
   const { judges, ...next } = judgeAnswer({ ...card, forge: { ...card.forge, diff: { status: 'fulfilled', value: diff } } }, kinds, epicLabel, options);
   const bounded = dispatched(judges.find((each) => each.role === judge.role), id);
-  if (Buffer.byteLength(bounded.instruction + bounded.evidence, 'utf8') > limit) return {
+  if (Buffer.byteLength(bounded.instruction + bounded.evidence, 'utf8') > limit) return coded('prompt-too-long', {
     action: 'escalate', category: 'ambiguous', raiser: 'loop', pull: judge.facts.pull, head: judge.facts.head, from: card.forge.stage,
     reason: `Judge ${judge.role}'s prompt still exceeds its provider's limit of ${limit} UTF-8 bytes with changed paths in place of changed lines.`,
-  };
-  return { ...next, judges: [bounded] };
+  });
+  return coded('judges-owed', { ...next, judges: [bounded] }, owing([judge.role]));
 }
 
 /** Git quotes control characters and UTF-8 bytes with C escapes; JSON does not read its octal escapes. */
@@ -108,7 +109,7 @@ function record(sink, card, name, fields, what, dispatch) {
 
 /** L2 records a started judge's failure after L3 obtains the settle read under its claim. */
 export function settledJudge(card, { judge, outcome, comments, record: history }, sink) {
-  if (comments.status !== 'fulfilled') return { action: 'ignore' };
+  if (comments.status !== 'fulfilled') return coded('judge-ended', { action: 'ignore' }, `judge ${judge.role}'s dispatch ended, and its pull request's comments could not be read: ${comments.reason?.message}`);
   const { role, facts: { pull, head, revision: digest } } = judge;
   const round = { card: card.number, pull, head, digest, count: acceptanceItems(card.body).length };
   const { governing } = readMarkers(comments.value, round);
@@ -126,10 +127,10 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
     const reset = history.value.findLastIndex((event) => event.event === 'review.escalate' || (event.event === 'marker.read' && event.role === role && event.head === head && event.digest === digest
       && event.provider === judge.provider && !event.edited && event.verdict !== null && event.reason === undefined));
     const failures = history.value.slice(reset + 1).filter((event) => event.event === 'judge.failed' && event.role === role && event.head === head && event.digest === digest);
-    if (failures.length > 0) return { action: 'escalate', category: 'ambiguous', raiser: 'loop', pull, head,
-      reason: `Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches ${failures.at(-1).dispatch} and ${outcome.dispatch}.` };
+    if (failures.length > 0) return coded('judge-failed-twice', { action: 'escalate', category: 'ambiguous', raiser: 'loop', pull, head,
+      reason: `Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches ${failures.at(-1).dispatch} and ${outcome.dispatch}.` });
   }
-  return { action: 'ignore' };
+  return coded('judge-ended', { action: 'ignore' }, `judge ${role}'s dispatch finished at head ${head}, ${readable ? 'its marker read' : 'owing its marker still'}`);
 }
 
 /**
@@ -175,28 +176,27 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
  * (the architect's ruling 2, P3). L2 keeps no memory, so it records the failure each time it is
  * handed it, and L3 hands a judge's outcomes to it once.
  */
-export function judgeAnswer(card, kinds, epicLabel, { roles = {}, provisioning = {}, sink, outcomes = {}, directories: reports = {} } = {}) {
+export function judgeAnswer(card, kinds, epicLabel, { roles = {}, provisioning = {}, sink, outcomes = {}, directories = {} } = {}) {
   const { kind, answer } = kindOf(card, kinds, epicLabel);
   if (answer !== undefined) return answer;
   const declared = kinds[kind];
   const decisions = panelDecisions(outcomes);
   if (decisions !== undefined) {
     const escalations = decisions.filter((answer) => answer.action === 'escalate');
-    if (escalations.length > 0) return { ...escalations[0], reason: escalations.map((answer) => answer.reason).join('\n') };
+    if (escalations.length > 0) return coded(escalations[0].code, { ...escalations[0], reason: escalations.map((answer) => answer.reason).join('\n') });
     const ended = decisions.find((answer) => answer.action === 'hold') ?? decisions.find((answer) => answer.action === 'stop');
     if (ended !== undefined) return ended;
     const withheld = [...new Set(decisions.flatMap((answer) => answer.withheld ?? []))];
-    return { action: 'ignore', ...(withheld.length === 0 ? {} : { withheld }) };
+    return coded('panel-ended', { action: 'ignore', ...(withheld.length === 0 ? {} : { withheld }) }, `every judge dispatched has ended${withheld.length === 0 ? '' : `, and none was dispatched for ${withheld.join(', ')}`}`);
   }
-  const directories = reports;
-  const firstFailures = Object.fromEntries(Object.entries(reports).filter(([, report]) => report?.firstFailure !== undefined).map(([role, report]) => [role, report.firstFailure]));
+  const firstFailures = Object.fromEntries(Object.entries(directories).filter(([, report]) => report?.firstFailure !== undefined).map(([role, report]) => [role, report.firstFailure]));
   const agents = declared.judges.map(judgeRole).filter((role) => role !== OWNER);
-  if (agents.length === 0) return { action: 'ignore' };
+  if (agents.length === 0) return coded('judges-settled', { action: 'ignore' }, 'the kind names no agent judge');
   const tiers = new Map(agents.map((role) => [role, tierOf(card, role, roles[role] ?? {}, 'judge')]));
   const panel = panelOf(card, declared, roles);
   const form = checkAcceptanceForm(card);
   const reasons = [...[...tiers.values()].map((tier) => tier.conflict), panel[0]?.conflict, form.admitted ? undefined : form.reason].filter((reason) => reason !== undefined);
-  if (reasons.length > 0) return { action: 'refuse', card: card.number, reason: reasons.join('; and ') };
+  if (reasons.length > 0) return coded(form.admitted || reasons.length > 1 ? 'role-conflict' : 'acceptance-form', { action: 'refuse', card: card.number, reason: reasons.join('; and ') });
   const pull = held(card, 'pull');
   const comments = held(card, 'comments');
   const items = acceptanceItems(card.body);
@@ -204,11 +204,11 @@ export function judgeAnswer(card, kinds, epicLabel, { roles = {}, provisioning =
   const { governing, markers } = readMarkers(comments, { card: card.number, pull: pull.number, head: pull.head, digest, count: items.length });
   const required = requiredOf(panel);
   const owed = agents.filter((role) => stateOf(governing.get(role), required.get(role)) === 'owed');
-  if (owed.length === 0) return { action: 'ignore' };
+  if (owed.length === 0) return coded('judges-settled', { action: 'ignore' }, `no judge of ${agents.join(', ')} owes a marker at head ${pull.head}`);
   if (card.forge.diff?.status !== 'fulfilled') {
     const reason = card.forge.diff?.reason?.message ?? `no outcome: ${JSON.stringify(card.forge.diff)}`;
     record(sink, card, 'diff.refused', { pull: pull.number, reason }, `pull request #${pull.number}'s diff was not served`);
-    return { action: 'ignore' };
+    return coded('diff-refused', { action: 'ignore' }, reason);
   }
   const earlier = markers.filter((marker) => agents.includes(marker.role) && marker.head !== pull.head).at(-1)?.head;
   const evidence = evidenceOf(card, pull, digest, card.forge.diff.value, earlier);
@@ -231,15 +231,16 @@ export function judgeAnswer(card, kinds, epicLabel, { roles = {}, provisioning =
     .map((role) => ({ ...judgeOf(role, roles[role] ?? {}, tiers.get(role).tier, required.get(role), pull, evidence, facts, items),
       ...(governing.has(role) ? { comment: governing.get(role).comment } : {}), steps: steps.map((name) => stepAnswer(name, provisioning)) }));
   const withholding = withheldRoles.length > 0 ? { withheld: withheldRoles } : {};
-  if (refusals.length > 0) return { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: refusals.join('\n'), pull: pull.number, head: pull.head, from: card.forge.stage, ...withholding };
-  if (Object.values(directories).some(({ reason }) => reason?.code === EVENT_REFUSED || reason?.startCause?.kind === 'event-unrecorded')) return { action: 'judge', kind, judges, halt: true, ...withholding };
+  if (refusals.length > 0) return coded('judge-refused', { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: refusals.join('\n'), pull: pull.number, head: pull.head, from: card.forge.stage, ...withholding });
+  if (Object.values(directories).some(({ reason }) => reason?.code === EVENT_REFUSED || reason?.startCause?.kind === 'event-unrecorded')) return coded('judges-owed', { action: 'judge', kind, judges, halt: true, ...withholding }, owing(owed, withheldRoles));
   const retry = owed.find((role) => judgeFailure(role, directories[role]) !== undefined);
   if (retry !== undefined) {
     const classified = (report) => ({ class: 'environment', ...judgeFailure(retry, report), ...(report?.dispatch === undefined ? {} : { dispatch: report.dispatch }) });
     const firstFailure = firstFailures[retry] === undefined ? undefined : classified(firstFailures[retry]);
-    return { ...failedAttempt(card, firstFailure === undefined ? 1 : 2, firstFailure, classified(directories[retry]), sink), role: retry, ...(firstFailure === undefined ? {} : { firstFailure }) };
+    const next = failedAttempt(card, firstFailure === undefined ? 1 : 2, firstFailure, classified(directories[retry]), sink);
+    return recoded(next, { ...next, role: retry, ...(firstFailure === undefined ? {} : { firstFailure }) });
   }
-  return { action: 'judge', kind, judges, ...withholding };
+  return coded('judges-owed', { action: 'judge', kind, judges, ...withholding }, owing(owed, withheldRoles));
 }
 
 /** The completed panel's L2 decisions, carried beside its per-role step outcomes. */
@@ -440,12 +441,12 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   if (answer !== undefined) return answer;
   const declared = kinds[kind];
   const panel = panelOf(card, declared, options.roles);
-  if (panel[0]?.conflict !== undefined) return { action: 'refuse', card: card.number, reason: panel[0].conflict };
+  if (panel[0]?.conflict !== undefined) return coded('role-conflict', { action: 'refuse', card: card.number, reason: panel[0].conflict });
   const required = requiredOf(panel);
   const agents = declared.judges.map(judgeRole).filter((role) => role !== OWNER);
   // In Review the owner's marker is never read, so a kind naming the owner alone reads no marker,
   // and moves to Owner once the forge facts every advance rests on are served.
-  if (agents.length === 0 && card.forge.stage === 'review') return advanced(card, { action: 'move', to: 'owner' });
+  if (agents.length === 0 && card.forge.stage === 'review') return advanced(card, coded('agents-sound', { action: 'move', to: 'owner' }, 'the kind names the owner alone as its judge'));
   // The pull request's number and head as L2's facts call read them from its line of work: only
   // a judge's evidence needs the merge base, which `judgeAnswer` reads.
   const [pull] = card.forge.open;
@@ -463,11 +464,11 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   agents.forEach((role, at) => { if (older.includes(role)) states[at] = 'revision'; });
   // An answered card's fault that must not merge ruled after the answer escalates in every column (`R-ESCALATE-6`).
   if (card.forge.stage === 'coding' && !(card.answered !== undefined && states.includes('critical'))) return codingAnswer(card, pull, states, agents.map((role) => governing.get(role)), items);
-  if (states.includes('critical')) return {
+  if (states.includes('critical')) return coded('critical', {
     action: 'escalate', category: 'critical', raiser: 'loop', pull: pull.number, head: pull.head,
     reason: agents.filter((role, at) => states[at] === 'critical')
       .map((role) => markerReason(governing.get(role).marker, items)).join('\n'),
-  };
+  });
   if (card.forge.stage === 'owner') {
     // In the owner's column, such a fault continues the card, its maker given each ruling it must
     // answer: the owner's own such fault too, at its full verdict, where its marker names no provider (`D24` rule 2).
@@ -478,7 +479,7 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
     if ((older.length > 0 || owner.length > 0) && uncovered !== undefined) return returned(card, pull, comments, governing.get(uncovered).marker);
     if (older.length > 0 || owner.length > 0) return continued(pull, [...agents.filter((role, at) => states[at] === 'revision'), ...owner].map((role) => governing.get(role)), items);
     // The owner's own fault that must not merge is escalated by `ownerAnswer` whatever its agent judges rule (`R-ESCALATE-6`).
-    if (!states.every((state) => state === 'sound') && ruling !== 'critical') return { action: 'move', to: 'review' };
+    if (!states.every((state) => state === 'sound') && ruling !== 'critical') return coded('agents-unsound', { action: 'move', to: 'review' }, agents.map((role, at) => `${role}: ${states[at]}`).join('; '));
     return ownerAnswer(card, panel, pull, comments, round, governing.get(OWNER), items);
   }
   if (states.includes('owed')) return judgeAnswer(card, kinds, epicLabel, options);
@@ -487,12 +488,12 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const revising = agents.filter((role, at) => states[at] === 'revision');
   const spent = revising.length > 0 ? roundsOf(comments, round, required, card.answered) : 0;
   const bound = declared.rounds ?? ROUNDS;
-  if (revising.length > 0 && spent >= bound) return {
+  if (revising.length > 0 && spent >= bound) return coded('rounds-spent', {
     action: 'escalate', category: 'ambiguous', raiser: 'loop', pull: pull.number, head: pull.head,
     reason: [`${spent} of ${bound} rounds spent.`, ...revising.map((role) => markerReason(governing.get(role).marker, items))].join('\n'),
-  };
+  });
   if (revising.length > 0) return continued(pull, revising.map((role) => governing.get(role)), items);
-  if (declared.judges.map(judgeRole).includes(OWNER)) return advanced(card, { action: 'move', to: 'owner' });
+  if (declared.judges.map(judgeRole).includes(OWNER)) return advanced(card, coded('agents-sound', { action: 'move', to: 'owner' }, `every agent judge is sound at head ${pull.head}: ${agents.join(', ')}`));
   return mergeAnswer(card, panel, pull, comments, round);
 }
 
@@ -525,9 +526,9 @@ function codingAnswer(card, pull, states, governing, items) {
   if (states.every((state) => state === 'sound')) {
     const mergeable = held(card, 'mergeable');
     if (mergeable === 'conflicting') return continued(pull, [], items, governing.map(({ comment }) => comment));
-    if (mergeable === 'unknown') return { action: 'ignore', reason: `the forge reads pull request #${pull.number}'s mergeability as unknown` };
+    if (mergeable === 'unknown') return coded('mergeability-unknown', { action: 'ignore', reason: `the forge reads pull request #${pull.number}'s mergeability as unknown` });
   }
-  return { action: 'refuse', card: card.number, reason: LINE_HELD(card.forge.line) };
+  return coded('line-held', { action: 'refuse', card: card.number, reason: LINE_HELD(card.forge.line) });
 }
 
 /**
@@ -541,20 +542,20 @@ function codingAnswer(card, pull, states, governing, items) {
  */
 function ownerAnswer(card, panel, pull, comments, round, owner, items) {
   const at = `at head ${pull.head}, acceptance digest ${round.digest}`;
-  if (owner === undefined) return { action: 'ignore', reason: `every agent judge is sound, and the owner has written no marker ${at}` };
+  if (owner === undefined) return coded('owner-owed', { action: 'ignore', reason: `every agent judge is sound, and the owner has written no marker ${at}` });
   if (namesProvider(owner)) {
-    return { action: 'ignore', reason: `the owner's marker ${at} names a provider, ${owner.marker.provider}, and the owner's names none` };
+    return coded('owner-owed', { action: 'ignore', reason: `the owner's marker ${at} names a provider, ${owner.marker.provider}, and the owner's names none` });
   }
   // The owner's marker carries no dispatch id, so it is ordered before an answer (`R-ESCALATE-34`).
   const state = stateOf(owner) === 'critical' && card.answered !== undefined && !ruledAfterAnswer(card.answered, owner.marker.dispatch) ? 'revision' : stateOf(owner);
   if (state === 'owed') {
     const why = owner.state === 'marker' ? 'edited' : `unreadable: ${owner.reason}`;
-    return { action: 'ignore', reason: `the owner's marker ${at} is ${why}` };
+    return coded('owner-owed', { action: 'ignore', reason: `the owner's marker ${at} is ${why}` });
   }
-  if (state === 'critical') return {
+  if (state === 'critical') return coded('critical', {
     action: 'escalate', category: 'critical', raiser: 'loop', pull: pull.number, head: pull.head,
     reason: markerReason(owner.marker, items),
-  };
+  });
   if (state === 'insufficient') return returned(card, pull, comments, owner.marker);
   if (state === 'revision') return continued(pull, [owner], items);
   return mergeAnswer(card, panel, pull, comments, round);
@@ -578,9 +579,9 @@ function returned(card, pull, comments, { role, head, digest, coverageReason }) 
   const comment = [first, '', `${role}'s reason: ${coverageReason}`, '', 'The acceptance returns to its author, who revises it. No judge rewrites it.', ''].join('\n');
   const same = (body) => String(body).replace(/\r\n/g, '\n').trimEnd() === comment.trimEnd();
   if (comments.some((each) => each.author !== null && WRITERS.includes(each.permission) && same(each.body))) {
-    return { action: 'ignore', reason: `pull request #${pull.number} already holds the comment returning the acceptance for ${role}'s marker at head ${head}, acceptance digest ${digest}` };
+    return coded('coverage-returned', { action: 'ignore', reason: `pull request #${pull.number} already holds the comment returning the acceptance for ${role}'s marker at head ${head}, acceptance digest ${digest}` });
   }
-  return { action: 'return', pull: pull.number, comment };
+  return coded('coverage-insufficient', { action: 'return', pull: pull.number, comment }, comment);
 }
 
 /** The rounds a kind gets where it declares none (`R-LOOP-9`). */
@@ -635,7 +636,8 @@ function continued(pull, markers, items, comments) {
     unmet: ruled.flatMap((ruling, at) => (ruling === 'unmet' ? [{ item: at + 1, text: items[at] }] : [])),
     ...(toSound === undefined ? {} : { toSound }),
   });
-  return { action: 'continue', pull: pull.number, head: pull.head, markers: markers.map(handedOf), ...(comments === undefined ? {} : { comments }) };
+  return coded(markers.length === 0 ? 'conflicting' : 'needs-revision', { action: 'continue', pull: pull.number, head: pull.head, markers: markers.map(handedOf), ...(comments === undefined ? {} : { comments }) },
+    markers.length === 0 ? `the forge reads pull request #${pull.number} as conflicting` : markers.map(({ marker }) => markerReason(marker, items)).join('\n'));
 }
 
 /** The actual reason and unmet acceptance text a governing marker contributes to an escalation. */
@@ -709,18 +711,18 @@ function mergeAnswer(card, panel, pull, comments, round) {
     const { governing } = readMarkers(comments, round);
     return continued(pull, [], [], panel.map(({ role }) => governing.get(role)?.comment).filter((id) => id !== undefined));
   }
-  if (mergeable !== 'mergeable') return { action: 'ignore', reason: `the forge reads pull request #${pull.number}'s mergeability as ${mergeable}`, ...(mergeable === 'unknown' ? { unknownMergeability: true } : {}) };
+  if (mergeable !== 'mergeable') return coded('mergeability-unknown', { action: 'ignore', reason: `the forge reads pull request #${pull.number}'s mergeability as ${mergeable}`, ...(mergeable === 'unknown' ? { unknownMergeability: true } : {}) });
   if (rules === null || states === null) {
     const { reason } = [card.forge.rules, card.forge.checks].find(({ status }) => status === 'rejected');
-    return { action: 'refuse', card: card.number, reason: `pull request #${pull.number} is not merged, because the forge offers this repository no effective rules for its base branch, so the checks they require are unavailable evidence: ${reason.message}` };
+    return coded('rules-unavailable', { action: 'refuse', card: card.number, reason: `pull request #${pull.number} is not merged, because the forge offers this repository no effective rules for its base branch, so the checks they require are unavailable evidence: ${reason.message}` });
   }
   const required = new Set(rules.map((rule) => rule.context).filter((context) => context !== GATE_CONTEXT));
   const checks = Object.fromEntries([...required].map((context) => [context, states[context] ?? { state: 'absent', creator: null }]));
   const gate = gateAnswer({ comments, ...round, judges: panel, checks });
   if (gate.admit) {
     const { governing } = readMarkers(comments, round);
-    return { action: 'merge', pull: pull.number, head: pull.head, digest: round.digest,
-      verdicts: panel.map(({ role }) => ({ role, verdict: governing.get(role).marker.verdict })) };
+    return coded('gate-admits', { action: 'merge', pull: pull.number, head: pull.head, digest: round.digest,
+      verdicts: panel.map(({ role }) => ({ role, verdict: governing.get(role).marker.verdict })) }, `the gate admits pull request #${pull.number} at head ${pull.head}`);
   }
-  return { action: 'ignore', reason: gate.refusals.map((refusal) => `${refusal.judge ?? refusal.check}: ${refusal.reason}`).join('; ') };
+  return coded('gate-refuses', { action: 'ignore', reason: gate.refusals.map((refusal) => `${refusal.judge ?? refusal.check}: ${refusal.reason}`).join('; ') });
 }

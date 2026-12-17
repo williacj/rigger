@@ -58,7 +58,8 @@
     "docs/spikes/macos-whole-tree-as-a-user.md": "strict",
     "docs/spikes/wait-for-close-engine-abort.md": "strict",
     "docs/spikes/one-off-runner-layouts.md": "strict",
-    "docs/spikes/app-owner-and-installation-read.md": "strict"
+    "docs/spikes/app-owner-and-installation-read.md": "strict",
+    "docs/spikes/what-the-apps-page-shows.md": "strict"
   },
   "exempt": {
     "paths": {

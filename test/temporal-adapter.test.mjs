@@ -7,6 +7,8 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 
+import { NativeConnection, Runtime } from '@temporalio/worker';
+
 import { clientConnection, connectionOptions, readCredentials, workerConnection } from '../src/substrate/temporal.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -134,4 +136,24 @@ test('in the API-key setup, the connection Rigger opens, client and worker alike
     assert.equal(handed[0].address, 'temporal.example:7233');
     assert.equal(Buffer.from(handed[0].tls.serverRootCACertificate).toString(), 'ca\n');
   }
+});
+
+// It declares no `// proves`: `R-SAFE-11` bounds whom Rigger calls and not what it sends, and no
+// other row states what the SDK tells the Service of the host. `ARCHITECTURE.md` does, in boundary
+// rule 2 and "The workers".
+test('the worker\'s connection opens under a runtime that sends the Service no worker heartbeat, which would name the host, and handles no signal, again once the SDK has remade it', async (t) => {
+  // The options as the SDK compiles them for its core: a heartbeat interval of null is none.
+  const options = () => {
+    const { shutdownSignals, runtimeOptions } = Runtime.instance().options;
+    return { shutdownSignals, heartbeat: runtimeOptions.workerHeartbeatIntervalMillis };
+  };
+  t.after(() => Runtime.instance().shutdown());
+  const seen = [];
+  t.mock.method(NativeConnection, 'connect', async () => { seen.push(options()); });
+  await workerConnection(LOCAL, {});
+  await workerConnection(LOCAL, {});
+  // The SDK shuts its runtime down with its last connection, and makes another at the next.
+  await Runtime.instance().shutdown();
+  await workerConnection(LOCAL, {});
+  assert.deepEqual(seen, Array(3).fill({ shutdownSignals: [], heartbeat: null }));
 });

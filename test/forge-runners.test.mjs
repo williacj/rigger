@@ -336,7 +336,8 @@ async function methodGhSends(gh, args, cwd = process.cwd()) {
     process.env.PATH = heldPath;
     proxy.close();
   }
-  assert.equal(seen.length, 1, `\`gh ${args.join(' ')}\` sent ${seen.length} requests`);
+  const named = seen.map(({ method, path }) => `${method} ${path}`).join('\n');
+  assert.equal(seen.length, 1, `\`gh ${args.join(' ')}\` sent ${seen.length} requests:\n${named}`);
   return seen[0];
 }
 
@@ -379,7 +380,8 @@ test('real gh refuses an ESC byte diff without the flag and readDiff preserves i
       read = await repositoryReads({ repo: 'williacj/rigger' }, { emitter: UNKILLED }).readDiff(301);
     }, 'the default transport must read the ESC diff through real gh');
     assert.deepEqual(Buffer.from(read), Buffer.from(served), 'real gh preserves every served byte, including ESC');
-    assert.equal(seen.length, 2, 'the proxy answered the base request and the adapter request');
+    const named = seen.map(({ method, path, accept }) => `${method} ${path} accept: ${accept}`).join('\n');
+    assert.equal(seen.length, 2, `the proxy should see the base request and the adapter request alone, and saw ${seen.length}:\n${named}`);
     for (const request of seen) {
       assert.deepEqual({ method: request.method, body: request.body, accept: request.accept }, {
         method: 'GET', body: '', accept: 'application/vnd.github.diff',
