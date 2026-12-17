@@ -474,9 +474,10 @@ const markerLines = ({ card, pull, head, digest, role, provider = 'codex' }) => 
  * prompt gives in the judge's clone, the stub `gh` answering the gate's runs `runs` builds from
  * the filled head and label, newest first. Every run is listed under main's commit, as a run a card
  * or comment event starts is. Answers the script's run, the rest of the prompt, the label, the
- * head, the listed runs' ids and each `gh run` call the script made, as `ghCommand` reads it.
+ * head, the listed runs' ids and each `gh run` call the script made, as `ghCommand` reads it. Each
+ * `gh` call holding the word `view` also carries `viewAlso`, where it is given.
  */
-function searched(prefix, runs) {
+function searched(prefix, runs, viewAlso = []) {
   const { w, bare, sha, root, logs } = setup(prefix);
   const launched = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
   assert.equal(launched.status, 0, launched.stderr);
@@ -491,7 +492,11 @@ function searched(prefix, runs) {
   const script = join(w.base, 'gate-marker.sh');
   const parts = promptParts(prompt);
   writeFileSync(script, parts.script);
-  const found = run(w, 'sh', [script], { cwd: join(root, 'judge-12-codex-r1', 'repo'), timeout: 180_000 });
+  const also = join(w.base, 'view-also');
+  mkdirSync(also);
+  writeFileSync(join(also, 'gh'), `#!/bin/sh\ncase " $* " in *" view "*) exec "${join(w.bin, 'gh')}" "$@" ${viewAlso.join(' ')} ;; esac\nexec "${join(w.bin, 'gh')}" "$@"\n`);
+  chmodSync(join(also, 'gh'), 0o755);
+  const found = run(w, 'sh', [script], { env: { PATH: `${also}:${w.env.PATH}` }, cwd: join(root, 'judge-12-codex-r1', 'repo'), timeout: 180_000 });
   const calls = ghCalls(w).map((call) => ghCommand(call.split(' '))).filter(({ words: [noun] }) => noun === 'run');
   return { found, rest: parts.rest, label, sha, ids: listed.map((each) => String(each.databaseId)), calls };
 }
@@ -564,6 +569,18 @@ test('where only a gate run older than the matching one has a log that cannot be
   const { found, sha, label } = searched('coord-judge-unread-older-', ({ sha, label }) => [gateLog([]), gateLog([ours(sha, label)]), null]);
 
   assert.deepEqual([found.status, found.stdout], [0, `${markerLines(ours(sha, label)).join('\n')}\n`], found.stderr);
+});
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+//
+// `gh run view <id> --log --json databaseId` prints only `{"databaseId":<id>}`, as `gh` 2.105.0 printed
+// for run 49964042253 on 2026-12-17, so a log read that asks for JSON never sees a marker block.
+test('where each gate run\'s log read also asks gh for JSON, the prompt\'s script finds no block in what gh prints', () => {
+  const { found } = searched('coord-judge-json-', ({ sha, label }) => [gateLog([ours(sha, label)])], ['--json', 'databaseId']);
+
+  assert.deepEqual([found.status, found.stdout], [3, ''], found.stderr);
 });
 
 // D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
