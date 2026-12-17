@@ -171,9 +171,10 @@ No live row holds these states fully. Each is the PM's to propose, and none chan
 - **The request to create the App is never sent**, as where the host has no `curl`. No App exists, and the
   run is not unsure.
 - **The receiver cannot listen**, so the run cannot ask.
-- **GitHub refuses the request to create the App.** `R-GATE-49` has the run name GitHub's reason. The
-  delta names the HTTP status as that reason, since GitHub's text could quote part of the code
-  (`R-GATE-44`). A row could say whether a status is enough.
+- **GitHub refuses the request to create the App with a reason the App side does not know.**
+  `R-GATE-49` has the run name GitHub's reason. The delta passes on a reason only where GitHub's
+  `message` equals one on a fixed list, since GitHub's text could quote part of the code (`R-GATE-44`).
+  Otherwise the run names the status alone. A row could say whether that is enough.
 - **The event sink refuses the `call.end` of an App call.** The delta has the run name the unrecorded event
   and go on. No row gives its exit status.
 
