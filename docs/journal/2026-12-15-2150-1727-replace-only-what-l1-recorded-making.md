@@ -208,14 +208,40 @@ refusal's message, exit status and standard error.
 | | `unlock`, `registration`, `rejectFailedChecks` | not asked: no tree here is locked, and escalation makes run real L0 | throws | none |
 | `readingAdapter` | `topLevel()`, `listing()`, `isWorktree(path)` | as above | `inProcessGit`'s own three, and no method that writes | `T` |
 | `gitStandIn`, the sweep's | `registered()`, :436 | every worktree's path, the repository's first, gone directories included | the same for the repository and the judge's two trees, with what a test adds | by reading, and `T` for the list it is drawn from |
-| | `topLevel()`, :455 | a repository's top; exit 128 `not a git repository` for none, an empty `.git` directory included; `invalid gitfile format` for a `.git` that is no gitfile; `not a git repository: (null)` for one naming nothing; `NOT_STARTED` from the process adapter for a directory it may not enter | the same (`onDisk`) | a throwaway copy of the file put each request of its whole run to real L0 as well: 23 default answers, 23 the same, `code` included |
-| | a test's own rejections of `topLevel()` | as above; L0 words a timeout and an exit at :512 and :513 | the same wording | the same run: 17 of 20 the same; the other three are the failure the test is about, a timeout and two diagnostics that only hold git's plain answer |
-| | a test's own rejections of `registered()` | the same two wordings | the same wording, for a timeout and an exit 128 whose line says the test made it | by reading |
+| | `topLevel()`, :455 | a repository's top; exit 128 `not a git repository` for none, an empty `.git` directory included; `invalid gitfile format` for a `.git` that is no gitfile; `not a git repository: (null)` for one naming nothing; `NOT_STARTED` from the process adapter for a directory it may not enter | the same (`onDisk`) | a throwaway copy of the file put each request of its whole run to real L0 as well: 29 requests, 9 in tests with no handler of their own and 14 a handler passed on, all 23 the same in every field |
+| | a test's own rejections of `topLevel()` | as above; a timeout and an exit at :512 and :513, each with `exit` and the whole `stderr` | the same wording and fields | the same run: 3 of the 6 the same; the other three are the failure the test is about, a timeout and two diagnostics that only hold git's plain answer |
+| | a test's own rejections of `registered()` | the same two, with the same fields | the same, the exit's line being what git says outside a repository | both caught from L0: message, `exit` and `stderr`, the timeout's with a command in git's place |
 | `gitFailingDetachedAdd` | `git worktree add --detach <path>` | in a directory git may not write in: exit 128, `could not create leading directories of '<path>/.git': Permission denied`, nothing left | the same; other calls reach real git | both through L0's `makeDetached`: same message, exit status and standard error |
-| `whileUnreadable` | L1's `lstatSync` of a tree's `.git` for its identity | below a directory of mode 000: Node's `EACCES` | the same | both caught: same message, `errno`, `code`, `syscall` and `path` |
+| `whileUnreadable` | L1's read of a tree's `.git` for its identity, in big integers: `lstatSync`, `statSync`, or `fstatSync` of a descriptor opened there | below a directory of mode 000, Node's `EACCES` for the first two; for a descriptor it cannot read, `EBADF` | the same; every other look at the path succeeds | each caught: same message, `errno`, `code`, `syscall` and, where it has one, `path` |
 | `refusing`, both files | `emit(event, fields)` | the real sink throws where it cannot append (`src/observation/sink.mjs`) | throws for the one named event; all else reaches the real sink | by reading |
 | the identity test's mocks | `lstatSync`, `statSync`, `fstatSync`, `readFileSync` | Node's answers | Node's own, with one field or the bytes changed for the one file | each row's control: the same make passes unaltered |
 | the exit test's mocks | `writeSync(2, …)` | the bytes written; `EPIPE` where the reader has gone | the same | `EPIPE` caught from Node |
+
+Every double in the changed test files that rejects, by
+`grep -nE 'Object.assign\(new Error|new Error\(' test/judge-*.mjs` read over those files: `inProcessGit`,
+`gitFailed`, `onDisk`, `unsearchable` and the exit test's `EPIPE` carry each own field the real failure
+carries, checked by running. `T` compares every field a refusal carries, not a chosen few. `refusing` throws
+a plain error where the real sink's failed append throws the file system's; L1 reads only its message and
+keeps it as the cause (by reading).
+
+### The comparison test declares no requirement
+
+`T` has no `// proves` line. Its assertions compare a test's double with L0. `R-WORK-20` to `R-WORK-23` say
+when Rigger replaces a judge's directory, and `R-WORK-67` what it does with one's leftovers. `T` asks L1
+neither. What calls for it is `D16` rule 2: code that carries a copy of an authority's answer, here git's,
+ties the copy to the authority with a test that asks it. A `// proves` line names requirements only, so it
+cannot name a decision. Leaving the line out needs the card author's admission, which has been asked for.
+`T`'s bounded mutations are the thirteen named below.
+
+### Git versions
+
+`T` ran on git 2.54.0. CI's `fast` job last ran 2.56.1, which I could not run here, so this part is from git's
+source at the two tags, `builtin/worktree.c`, `worktree.c`, `setup.c` and `upload-pack.c`. The messages `T`
+compares are the same in both: `invalid reference: %s`, `'%s' already exists`, `'%s' is not a working tree`,
+`'%s' is a main working tree`, and `not our ref %s`, whose start `T` leaves out. One line the sweep's stand-in
+gives has changed: a `.git` file that names no repository gets `not a git repository: (null)` from 2.54.0 and
+`gitfile does not point to a valid repository: <path>` from 2.56.1. No test compares that line with git, and
+each comment names the version. CI is where `T` first meets 2.56.1.
 
 ### Runs at `6a004392`
 

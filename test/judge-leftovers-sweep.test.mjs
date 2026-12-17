@@ -392,17 +392,22 @@ const gitStandIn = (answers = {}, trees = []) => ({ repository }) => ({
 });
 
 /**
- * A rejection of `topLevel()` at `path`, as L0's adapter words a git that exited with `how`, with
- * the `exit` and whole `stderr` it carries: `stderr` where given, and otherwise the line `how` names.
+ * What L0's adapter rejects with for a `git args` that ended as `how` says: `exited <status>: <line>`,
+ * or past its timeout. It carries git's `exit` and whole `stderr`, which is `stderr` where given and
+ * otherwise the line `how` names, or nothing. Both captured on 2026-12-16 through the adapter, with
+ * git 2.54.0 and with a command that printed nothing and that its timeout of 1500 ms ended, whose
+ * `exit` was 137.
  */
-const topLevelFailed = (how, stderr) => {
-  const [, exit, line] = /^exited (\d+): (.*)$/.exec(how) ?? [];
-  const error = new Error(`\`git rev-parse --path-format=absolute --show-toplevel\` ${how}`);
-  return exit === undefined ? error : Object.assign(error, { exit: Number(exit), stderr: stderr ?? `${line}\n` });
+const gitFailed = (args, how, stderr) => {
+  const [, exit = 137, line] = /^exited (\d+): (.*)$/.exec(how) ?? [];
+  return Object.assign(new Error(`\`git ${args}\` ${how}`), { exit: Number(exit), stderr: stderr ?? (line === undefined ? '' : `${line}\n`) });
 };
 
-/** A rejection of `registered()`, as L0's adapter words a git that exited with `how`. */
-const listFailed = (how) => new Error(`\`git worktree list --porcelain -z\` ${how}`);
+/** A rejection of `topLevel()`, as `gitFailed` says. */
+const topLevelFailed = (how, stderr) => gitFailed('rev-parse --path-format=absolute --show-toplevel', how, stderr);
+
+/** A rejection of `registered()`, as `gitFailed` says. */
+const listFailed = (how) => gitFailed('worktree list --porcelain -z', how);
 
 /** Git's answer at `path` with no repository there or above it, as L0's adapter words it. */
 const NOT_A_REPOSITORY = 'exited 128: fatal: not a git repository (or any of the parent directories): .git';
@@ -424,7 +429,7 @@ function onDisk(path) {
   try {
     accessSync(path, constants.X_OK);
   } catch (error) {
-    throw Object.assign(new Error(`the process adapter did not start git: its working directory ${path} cannot be used: ${error.message}`), { code: NOT_STARTED });
+    throw Object.assign(new Error(`the process adapter did not start git: its working directory ${path} cannot be used: ${error.message}`), { code: NOT_STARTED, startCause: { kind: 'directory-unusable' } });
   }
   const git = join(realpathSync.native(path), '.git'); // Git names the file by its real path.
   const held = statSync(git, { throwIfNoEntry: false });
@@ -465,7 +470,8 @@ test('L1 names main or head the judge changed even where git does not list the r
   rmdirSync(join(path, 'spacer'));
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
 
-  const left = await sweptAsking(listing, { registered: () => { throw listFailed('exited 128: fatal: the test makes git fail here'); } });
+  // What git answers where the repository L1 was handed is no longer one, captured as `gitFailed` says.
+  const left = await sweptAsking(listing, { registered: () => { throw listFailed(NOT_A_REPOSITORY); } });
 
   assert.equal(readFileSync(join(path, 'plain.txt'), 'utf8'), 'plain\n');
   assert.deepEqual(leftPaths(left), [{ path: join(path, 'head'), ...NAMED }, { path: join(path, 'plain.txt'), ...NAMED }]);

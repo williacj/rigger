@@ -856,14 +856,14 @@ test('the in-process git answers each request of L1\'s judge make and check as L
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
   const [main, head] = [here.main(), here.head];
-  /** What each of `REQUESTS` is answered through `git`, or is refused with, with its own temporary directory read as one name. */
+  /** What each of `REQUESTS` is answered through `git`, or is refused with, each field the refusal carries included, with its own temporary directory read as one name. */
   const answers = async (git, directory, repository) => {
     const base = realpathSync.native(directory);
     const root = join(base, 'trees');
     const given = { git, main, head, root, repository, at: (name) => join(root, 'judges', 'rigger-42', 'reviewer', name), aside: (name) => join(base, name) };
     const answered = {};
     for (const [name, ask] of REQUESTS) {
-      const outcome = await Promise.resolve().then(() => ask(given)).then((answer) => ({ answer }), ({ message, exit, stderr }) => ({ message, exit, stderr }));
+      const outcome = await Promise.resolve().then(() => ask(given)).then((answer) => ({ answer }), (error) => ({ message: error.message, ...error }));
       answered[name] = JSON.parse(JSON.stringify(outcome).replaceAll(JSON.stringify(base).slice(1, -1), '<base>'));
     }
     return answered;

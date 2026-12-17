@@ -2,7 +2,7 @@
 // git answered in process, a `workspace.making` written by hand, and records and trees L1 cannot read.
 
 import assert from 'node:assert/strict';
-import fs, { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -193,36 +193,52 @@ export function secondEngineRecord(directory) {
 export const pathOf = (at) => resolve(at instanceof URL ? fileURLToPath(at) : String(at));
 
 /**
- * What `lstat` answers for `path` where a directory above it may not be searched. Captured on
- * 2026-12-16 with Node v26.13.0 on macOS 27.2, as a user other than root, by `lstatSync(join(shut,
- * '.git'), { bigint: true })` with `shut` a directory of mode 000: this message, `errno`, `code`,
- * `syscall` and `path`.
+ * What `call`, `lstat` or `stat`, answers for `path` where a directory above it may not be searched.
+ * Captured on 2026-12-16 with Node v26.13.0 on macOS 27.2, as a user other than root, by `lstatSync` and
+ * `statSync`, both asking for big integers, of `.git` in a directory of mode 000: this message, `errno`,
+ * `code`, `syscall` and `path` each time.
  */
-const unsearchable = (path) => Object.assign(new Error(`EACCES: permission denied, lstat '${path}'`), { errno: -13, code: 'EACCES', syscall: 'lstat', path });
+const unsearchable = (call, path) => Object.assign(new Error(`EACCES: permission denied, ${call} '${path}'`), { errno: -13, code: 'EACCES', syscall: call, path });
+
+/** What `fstatSync`, which names no path, answers for a descriptor it cannot read: one already closed, captured as `unsearchable` says. */
+const badDescriptor = () => Object.assign(new Error('EBADF: bad file descriptor, fstat'), { errno: -9, code: 'EBADF', syscall: 'fstat' });
 
 /**
- * Answers what `act` does while L1's read of what identifies a tree, the `lstatSync` of a path ending
- * in `ending` that asks for big integers, fails as `unsearchable` records it, having checked that one
- * such read was made. L0's own look at the same path, which asks for none, still succeeds, so it is
- * L1's rule on a tree it cannot identify that answers, not an earlier failed check. Where `read` is
- * false it does not ask that one was, for an answer L1 owes before it identifies any tree.
+ * Answers what `act` does while L1's read of what identifies a tree fails for the path ending in
+ * `ending`, whichever call L1 reads it by: an `lstatSync`, a `statSync`, or an `fstatSync` of a
+ * descriptor opened there, each asking for big integers, as a read of nanoseconds must. It checks that
+ * one such read was made. Any other look at the path, L0's and the test's own among them, still
+ * succeeds, so it is L1's rule on a tree it cannot identify that answers, not an earlier failed check.
+ * Where `read` is false it does not ask that one was, for an answer L1 owes before it identifies any tree.
  */
 export async function whileUnreadable(t, ending, act, { read = true } = {}) {
-  const lstat = fs.lstatSync;
+  const { lstatSync: lstat, statSync: stat, fstatSync: fstat, openSync: open } = fs;
+  const opened = new Set();
   let refused = 0;
-  const mocked = t.mock.method(fs, 'lstatSync', (at, ...rest) => {
-    if (!pathOf(at).endsWith(ending) || rest[0]?.bigint !== true) return lstat(at, ...rest);
+  const failing = (look, there, failure) => (at, ...rest) => {
+    if (!there(at) || rest[0]?.bigint !== true) return look(at, ...rest);
     refused += 1;
-    throw unsearchable(pathOf(at));
-  });
+    throw failure(at);
+  };
+  const named = (at) => pathOf(at).endsWith(ending);
+  const mocks = [
+    t.mock.method(fs, 'lstatSync', failing(lstat, named, (at) => unsearchable('lstat', pathOf(at)))),
+    t.mock.method(fs, 'statSync', failing(stat, named, (at) => unsearchable('stat', pathOf(at)))),
+    t.mock.method(fs, 'fstatSync', failing(fstat, (fd) => opened.has(fd), badDescriptor)),
+    t.mock.method(fs, 'openSync', (at, ...rest) => {
+      const fd = open(at, ...rest);
+      opened[named(at) ? 'add' : 'delete'](fd);
+      return fd;
+    }),
+  ];
   syncBuiltinESMExports();
   let answer;
   try {
-    assert.throws(() => lstatSync(ending, { bigint: true }), { code: 'EACCES' }, 'the read was not made to fail');
+    for (const identify of [lstatSync, statSync]) assert.throws(() => identify(ending, { bigint: true }), { code: 'EACCES' }, 'the read was not made to fail');
     refused = 0;
     answer = await act();
   } finally {
-    mocked.mock.restore();
+    for (const { mock } of mocks) mock.restore();
     syncBuiltinESMExports();
   }
   if (read) assert.ok(refused > 0, `nothing read a path ending in ${ending}`);
