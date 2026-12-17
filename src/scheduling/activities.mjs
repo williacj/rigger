@@ -128,6 +128,14 @@ function leaving(name, original) {
   return failure;
 }
 
+/**
+ * Whether the worker has told the activity running now that the Service no longer awaits it: its
+ * cancellation signal aborted because the activity timed out, or because the Service no longer
+ * knows it. A cancel the run asked for is not one: the run waits it out
+ * (`WAIT_CANCELLATION_COMPLETED`). The SDK names the reason in the abort's message.
+ */
+const ended = () => cancellationSignal().aborted && ['TIMED_OUT', 'NOT_FOUND'].includes(reading(() => cancellationSignal().reason?.message, undefined));
+
 /** The wrapper at every activity's boundary: `act`, as activity `name`, whose every throw leaves as `leaving` says. */
 export const bounded = (name, act) => async (input) => {
   try {
@@ -223,16 +231,24 @@ export function activities({ board, columns, facts, changes, send, awaited, make
    * the Service's, its own first read is the earlier of the two, and the time is counted from that.
    * `MARGIN` says when a write can still pass the Service's deadline.
    *
-   * `last` is told how each forge call ended: its failure, or undefined.
+   * `last` is told how each forge call ended: its failure, or undefined. `started`, where it is
+   * given, is when the attempt started, and the time is counted from there instead. Where
+   * `confirmed` is set, as for an activity that heartbeats, no write starts unless the Service
+   * answers that it still awaits the activity, nor once the activity's cancellation says the Service
+   * no longer does: a heartbeat that stops reaching the Service ends the activity a heartbeat timeout
+   * later, and its run with it, whether this worker hears of it or not.
    */
-  const guarded = (last = () => {}) => {
+  const guarded = (last = () => {}, { started, confirmed = false } = {}) => {
     const { workflowExecution, activityId, startToCloseTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
-    const until = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
+    const until = (started ?? Math.min(currentAttemptScheduledTimestampMs, now())) + startToCloseTimeoutMs - MARGIN;
     const fenced = async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
       const standing = await awaited({ ...workflowExecution, activityId });
       const left = until - now();
-      if (standing === false || left <= 0) throw Object.assign(new Error(`${standing === false ? 'the Temporal Service no longer awaits this activity' : 'this activity has no time left for a write'}, so its write was not made`), { code: ENDED });
+      const why = standing === false || (confirmed && ended()) ? 'the Temporal Service no longer awaits this activity'
+        : confirmed && standing !== true ? 'the Temporal Service did not answer whether it still awaits this activity'
+          : left <= 0 ? 'this activity has no time left for a write' : undefined;
+      if (why !== undefined) throw Object.assign(new Error(`${why}, so its write was not made`), { code: ENDED });
       return send(command, args, { ...via, timeout: Math.min(via.timeout, left) });
     };
     return changes(async (...call) => {
@@ -402,7 +418,10 @@ export function activities({ board, columns, facts, changes, send, awaited, make
    * `failure`, or null.
    */
   const merging = async (card, target) => {
-    const l2 = guarded();
+    // A merge waits in the queue of its one-slot worker from when it is scheduled until the worker
+    // takes it, and the Service starts the attempt only then. So its time counts from this, its
+    // first clock read, and not from when it was scheduled.
+    const l2 = guarded(undefined, { started: now(), confirmed: true });
     const began = now();
     let answer;
     let ended;
