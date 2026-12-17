@@ -162,12 +162,8 @@ needs synchronization or ordered observation, never concatenation.
 
 ## A bug fix
 
-Reproduce the bug as a test first (`AGENTS.md`, "When you write code"), watch it fail for the
-reason you think it fails, and only then fix it. If the test passes before you touch the code,
-you have not reproduced the bug and you do not yet know what it is.
-
-Root cause only (`AGENTS.md`, "Any role"). Where a fix did not work, revert it before testing
-the next hypothesis.
+Apply "The loop" to the bug. Follow `AGENTS.md`'s root-cause rule and revert a failed fix
+before testing the next hypothesis.
 
 ## Never delete a failing test
 
@@ -181,14 +177,17 @@ claim must still be resolved; calling it redundant does not resolve it.
 
 ## No sleeps
 
-`AGENTS.md`, "When you write code", bars a sleep in a test. A sleep is either too short, and
-the test is flaky, or too long, and the suite is slow — and it is usually both on different
-machines. If a component needs the time, it takes a clock.
+`AGENTS.md`, "When you write code", bars sleeps in tests. Inject a clock for time decisions.
 
 Prefer fast and deterministic, and log clearly enough that the failure message alone says what
 broke.
 
 ## What a test declares
+
+On the line above each added host test, use `// host-test: wiring; [["test/file.test.mjs", "title"]]`.
+Name one reason, `wiring`, `OS behaviour` or `real deadline`. List bounded deterministic
+counterparts as JSON file-title pairs. If no decision applies, use `// host-test: OS behaviour; no decision`.
+To claim requirements on the same line, append the host part: `// proves R-GROUP-1 | host-test: OS behaviour; no decision`.
 
 Tests proving product requirements declare them. `docs/derived/test-matrix.md` is
 generated from declarations, never hand-edited (`D8`). New requirements need claiming tests

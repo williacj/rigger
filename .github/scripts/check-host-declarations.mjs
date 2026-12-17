@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { eventBase, gitFacts as listFacts } from './check-test-list-growth.mjs';
+import { hostTestListing, testRegistrationsIn } from '../../scripts/build-test-matrix.mjs';
 
 /**
  * The lister: a `node --test` reporter naming, one JSON line each, every test the run reports at
@@ -135,13 +136,89 @@ export function addedTimers({ base, head, facts, record }) {
  * list-growth check resolves for the event (D29 rule 11's base).
  */
 export function checkAddedTimers(context, facts, record) {
+  return compareForEvent(context, facts, (comparison) => addedTimers({ ...comparison, record }));
+}
+
+function compareForEvent(context, facts, compare) {
   try {
     const resolved = eventBase(context, facts);
     if (resolved.error) return { ok: false, errors: [resolved.error] };
     const base = facts.mergeBase(context.sha, resolved.base);
     if (!base) return { ok: false, errors: [`head ${context.sha} has no merge base with ${resolved.base}`] };
-    return addedTimers({ base, head: context.sha, facts, record });
+    return compare({ base, head: context.sha, facts });
   } catch (error) { return { ok: false, errors: [error.message] }; }
+}
+
+/** Consume one retained occurrence, where one remains. */
+function takeCount(tally, key) {
+  const remaining = tally.get(key) ?? 0;
+  if (remaining === 0) return false;
+  tally.set(key, remaining - 1);
+  return true;
+}
+
+/** Match unchanged calls first so inserting before a duplicate cannot hide the inserted test. */
+function addedRegistrations(before, after) {
+  const key = ({ call, title, declaration }) => JSON.stringify([title, call, declaration]);
+  const marked = ({ title, declaration }) => JSON.stringify([title, declaration]);
+  const exact = counts(before.map(key));
+  const titles = counts(before.map(({ title }) => title));
+  const declarations = counts(before.filter(({ declaration }) => declaration !== null).map(marked));
+  const unmatched = after.filter((test) => {
+    if (!takeCount(exact, key(test))) return true;
+    takeCount(titles, test.title);
+    if (test.declaration !== null) takeCount(declarations, marked(test));
+    return false;
+  });
+  // When a retained body was edited, match its declaration before falling back to title count.
+  const unpaired = unmatched.filter((test) => {
+    if (test.declaration === null || !takeCount(declarations, marked(test))) return true;
+    takeCount(titles, test.title);
+    return false;
+  });
+  // Match a declared occurrence before an undeclared same-title occurrence when neither
+  // has a stronger retained identity. Otherwise the insertion order can hide the new test.
+  const ambiguous = unpaired.filter((test) =>
+    test.declaration === null || !takeCount(titles, test.title));
+  return ambiguous.filter(({ title, declaration }) =>
+    title === null || declaration !== null || !takeCount(titles, title));
+}
+
+/** The declaration mode uses the same event comparison as the added-timer mode. */
+export function checkHostDeclarations(context, facts) {
+  return compareForEvent(context, facts, addedHostTests);
+}
+
+/** A new registration that the host tier can see owes a host declaration. */
+function addedHostTests({ base, head, facts }) {
+  const before = facts.atBase(base, hostTestListing);
+  const after = facts.atBase(head, hostTestListing);
+  const errors = [];
+  let converting;
+  const boundedTests = new Map();
+
+  function boundedCounterpart(file, title) {
+    converting ??= new Set(facts.readLists(head).converting);
+    if (after.has(file) || converting.has(file)) return false;
+    if (!boundedTests.has(file)) {
+      const source = facts.show(head, file);
+      const tests = source === null ? [] : testRegistrationsIn(source, file);
+      boundedTests.set(file, new Set(tests.map(({ title }) => title)));
+    }
+    return boundedTests.get(file).has(title);
+  }
+  for (const [file, tests] of after) {
+    for (const { title, declaration, line } of addedRegistrations(before.get(file) ?? [], tests)) {
+      if (title === null) errors.push(`${file}:${line}: added host test call has no readable title`);
+      else if (declaration === null) errors.push(`${file}: added host test ${JSON.stringify(title)} has no valid host declaration`);
+      else for (const [counterpart, name] of declaration) {
+        if (!boundedCounterpart(counterpart, name)) {
+          errors.push(`${file}: added host test ${JSON.stringify(title)} names no bounded counterpart ${counterpart}: ${JSON.stringify(name)}`);
+        }
+      }
+    }
+  }
+  return { ok: errors.length === 0, errors };
 }
 
 // How long one base run of one file may take (T18): four times the slowest base run measured. CI run
@@ -215,14 +292,34 @@ export function gitFacts(root = process.cwd(), { bound = BASE_RUN_BOUND_MS, exec
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const mode = process.argv[2];
+  const timer = mode === '--added-timer';
   try {
-    if (process.argv[2] !== '--added-timer') throw new Error('usage: check-host-declarations.mjs --added-timer');
-    if (!process.env.RIGGER_SUITE_TIMER_RECORD) throw new Error('RIGGER_SUITE_TIMER_RECORD names no record directory');
-    const result = checkAddedTimers({
-      eventName: process.env.GITHUB_EVENT_NAME, ref: process.env.GITHUB_REF,
-      sha: process.env.GITHUB_SHA, event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')),
-    }, gitFacts(), readRecord(process.env.RIGGER_SUITE_TIMER_RECORD));
+    if (mode !== undefined && !timer && mode !== '--committed') {
+      throw new Error('usage: check-host-declarations.mjs [--added-timer|--committed]');
+    }
+    if (timer && !process.env.RIGGER_SUITE_TIMER_RECORD) throw new Error('RIGGER_SUITE_TIMER_RECORD names no record directory');
+    const facts = gitFacts();
+    let result;
+    if (mode === '--committed') {
+      const { RIGGER_PREFLIGHT_BASE: base, RIGGER_PREFLIGHT_HEAD: head } = process.env;
+      for (const commit of [base, head]) {
+        if (!facts.present(commit)) throw new Error(`commit ${commit} is not present in the clone`);
+      }
+      result = addedHostTests({ base, head, facts });
+    } else {
+      const context = {
+        eventName: process.env.GITHUB_EVENT_NAME, ref: process.env.GITHUB_REF,
+        sha: process.env.GITHUB_SHA, event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')),
+      };
+      result = timer
+        ? checkAddedTimers(context, facts, readRecord(process.env.RIGGER_SUITE_TIMER_RECORD))
+        : checkHostDeclarations(context, facts);
+    }
     for (const error of result.errors) console.error(error);
     process.exitCode = result.ok ? 0 : 1;
-  } catch (error) { console.error('added-timer check failed: ' + error.message); process.exitCode = 1; }
+  } catch (error) {
+    console.error((timer ? 'added-timer' : 'host declaration') + ' check failed: ' + error.message);
+    process.exitCode = 1;
+  }
 }

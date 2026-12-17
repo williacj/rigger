@@ -1235,3 +1235,26 @@ test('the exact 1MiB list boundary is accepted and one further byte with ENOBUFS
   assert.match(rowFor(report.document, 'R-ONE-1'), /\*\*host\*\*/);
   refusesHostResult({ ...validHostResult, stdout: stdout + 'x', error: Object.assign(new Error('spawnSync sh ENOBUFS'), { code: 'ENOBUFS' }) }, /1048576 byte output limit/);
 });
+
+test('matrix check refuses a host declaration above a non-registration, naming its file and line', () => {
+  const dir = hostFixture();
+  writeFileSync(join(dir, 'test/a.test.mjs'), lines(
+    "import { before } from 'node:test';",
+    '// host-test: wiring; no decision',
+    "before('set up the fixture', () => {});",
+    '',
+  ));
+  assert.throws(() => generate(dir, { spawn: () => validHostResult }), /test\/a\.test\.mjs line 2:.*stands above no top-level test/);
+});
+
+test('matrix check keeps the requirement claim when the same line declares host wiring', () => {
+  const dir = hostFixture();
+  writeFileSync(join(dir, 'test/a.test.mjs'), lines(
+    IMPORT,
+    '// proves R-ONE-1 | host-test: wiring; [["test/b.test.mjs", "the portable requirement"]]',
+    "test('the host requirement', () => {});",
+    '',
+  ));
+  const report = generate(dir, { spawn: () => validHostResult });
+  assert.equal(rowFor(report.document, 'R-ONE-1'), '| R-ONE-1 | `test/a.test.mjs` **host** the host requirement |');
+});
