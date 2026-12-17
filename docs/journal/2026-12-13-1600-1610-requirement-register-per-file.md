@@ -479,3 +479,165 @@ Node v26.13.0: `tests 6820`, `pass 6818`, `fail 0`, `cancelled 0`, `todo 2`, exi
 |---|---|---|
 | W1 | drops the width comparison, `widths[0] === widths[1] && ` | `killed` at `4a296362`, anchor found once, file restored to its preimage: `a requirement file holding no row table fails, naming the file` fails with `no finding for 3 table lines` |
 
+## At the merge with main that holds the copies
+
+#1749 put 200 of the requirement files on `main` as copies that bound nothing (PV-U59), and other
+pull requests then changed the register. Commit `e2326f10` merges `main` at `c46405f8`. It writes
+every requirement file again from `main`'s `docs/spec/requirements.md`, and deletes the one copy
+whose row `main` has since withdrawn, `R-GATE-77`. `R-SAFE-2`, also withdrawn, has no file. The
+matrix is regenerated. No script or test of this card changed.
+
+Every figure in this section is at `e2326f10` against its merge base `c46405f8`, and replaces the
+figures above for items 1 to 15. Commands ran through the mini's suite slot, on macOS arm64 with
+Node v26.13.0, the seeded ones in a scratch clone of `e2326f10` and each restored before the next.
+This entry's own commit changes only this file.
+
+The diff from the merge base is 207 files, of which 171 are under `docs/spec/requirements/`.
+
+**Item 1.**
+
+```text
+$ node verify.mjs c46405f8 e2326f10
+base rows: 523; lead rows: 362; head files: 362; extra: []; missing: []
+362 of 362 identical
+exit=0
+```
+
+**Items 2 to 4.** `node pinned.mjs c46405f8 e2326f10` prints `identical, line breaks aside` for 17
+of the 18 pinned files. The other is `AGENTS.md`, which differs at the one sentence PV-U53 changed
+(item 13).
+
+**Item 5.** The search under "Item 5" prints the same hits. Links, now counting the two that
+"Links in the guide and the reference" added for `R-LOOP-30` and `R-WORK-57`:
+
+```text
+id links targeting the file holding the id: 75 other: 0
+```
+
+**Item 6.** `SELF_HOSTING_COMMIT` is still `1f3175411699244b137582e266606992c2eed599`.
+
+```text
+$ node selfhost.mjs <pinned check> AGENTS.md add-R-CARD-99.diff change-R-CARD-2.diff change-preamble.diff
+add-R-CARD-99.diff: {"touched":["docs/spec/requirements/"]}
+change-R-CARD-2.diff: {"touched":["docs/spec/requirements/"]}
+change-preamble.diff: {"touched":["docs/spec/requirements.md"]}
+exit=0
+```
+
+**Item 7.** `npm run -s check:ids`, one defect at a time. Each run also printed
+`1  findings, across the ids docs/spec allocates`. Each line below ends, in the run, with the
+check's statement of the file form, except the first.
+
+| Seeded defect | Output | Exit |
+|---|---|---|
+| a row `R-CARD-1` appended to `R-CARD-2.md` | `R-CARD-1 is allocated 2 times: docs/spec/requirements/R-CARD-1.md, docs/spec/requirements/R-CARD-2.md` | 1 |
+| `R-CARD-2.md`'s first id changed to `R-CARD-98` | `docs/spec/requirements/R-CARD-2.md opens with R-CARD-98, not the id R-CARD-2.md is named for` | 1 |
+| a table headed `id` holding `R-CARD-97` appended to the preamble | `docs/spec/requirements.md holds the row R-CARD-97, and the register's preamble holds none` | 1 |
+| `R-CARD-2.md` without its row table | `docs/spec/requirements/R-CARD-2.md holds no row table` | 1 |
+| `extra.md` holding a row `R-CARD-96` | `docs/spec/requirements/extra.md is not named R-GROUP-#.md` | 1 |
+| `R-CARD-2.md`'s delimiter cut to four cells | `docs/spec/requirements/R-CARD-2.md holds no row table` | 1 |
+| the delimiter widened to six cells | `docs/spec/requirements/R-CARD-2.md holds no row table` | 1 |
+| the delimiter `---, ---, xxx, ---, ---`, with its closing pipe | `docs/spec/requirements/R-CARD-2.md holds no row table` | 1 |
+| the delimiter removed | `docs/spec/requirements/R-CARD-2.md holds no row table` | 1 |
+
+**Item 8.** `doc-references.json` holds `"docs/spec/requirements.md": "strict"` and
+`"docs/spec/requirements/": "strict"`. Each line seeded in `R-CARD-2.md` alone:
+
+```text
+$ npm run -s check:references   # `See ARCHITECTURE.md:233 for it.`
+docs/spec/requirements/R-CARD-2.md:7  [strict]  hand-typed pointer `ARCHITECTURE.md:233`
+     1  pointers, across the documents doc-references.json names
+exit=1
+$ npm run -s check:paths        # ``Read `docs/spec/no-such-file.md` first.``
+docs/spec/requirements/R-CARD-2.md:7  no such path `docs/spec/no-such-file.md`
+     1  missing paths, across the documents doc-references.json names
+exit=1
+```
+
+**Item 9.**
+
+```text
+$ node matrix-pairs.mjs c46405f8 e2326f10
+base ids: 523; head ids: 523; differing pairs: 0 []; extra at head: []; host-only lists equal: true
+exit=0
+$ npm run -s matrix
+225 of 523 requirements have no test.
+f35b4148904feef8a493b7d432b482e929738b9dff51507b77e74a414546734d  docs/derived/test-matrix.md
+$ NODE_OPTIONS="--import reverse.mjs" npm run -s matrix
+reverse.mjs: directory listings reversed
+225 of 523 requirements have no test.
+f35b4148904feef8a493b7d432b482e929738b9dff51507b77e74a414546734d  docs/derived/test-matrix.md
+```
+
+**Item 10.** `npm run -s check:card -- card-body.md` printed the same at `c46405f8` and `e2326f10`:
+
+```text
+line 6  R-CARD-999 is new, and has no claiming test or exception on any line naming it
+1 findings
+exit=1
+```
+
+**Item 11.** The scope warnings also match across the two layouts, as under "Scope warnings across
+the layouts".
+
+```text
+# at c46405f8
+$ node scripts/absorption-check.mjs '755c809^:ARCHITECTURE.md' docs/spec/requirements.md
+8 source clauses, 523 destination rows
+# at e2326f10
+$ node scripts/absorption-check.mjs '755c809^:ARCHITECTURE.md' docs/spec/requirements/
+8 source clauses, 523 destination rows
+```
+
+**Item 12.** The branches are made as under "Item 12", from `e2326f10`.
+
+```text
+$ git diff --stat e2326f10 one
+ docs/spec/requirements/R-WORK-99.md | 5 +++++
+$ git diff --stat e2326f10 two
+ docs/spec/requirements/R-WORK-2.md  | 2 +-
+ docs/spec/requirements/R-WORK-98.md | 5 +++++
+$ git merge-tree --write-tree --name-only one two
+4e787775ee44e81b27edbd5c28de24a786dbe30c
+exit=0
+```
+
+**Item 13.** `npm test` ran in the commit hook of `e2326f10`, on the tree it committed. Each command
+exited 0.
+
+| Command | Summary line |
+|---|---|
+| `npm test` | `tests 6882`, `pass 6880`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 2` |
+| `npm run budget:instructions` | `15264  live words, against a budget of 15300` |
+| `npm run lint:spec-style` | `0  findings, against the rules .claude/skills/spec-style/SKILL.md states` |
+| `npm run check:references` | `0  pointers, across the documents doc-references.json names` |
+| `npm run check:paths` | `0  missing paths, across the documents doc-references.json names` |
+| `npm run check:ids` | `0  findings, across the ids docs/spec allocates` |
+| `npm run matrix:check` | `225 of 523 requirements have no test.` |
+
+The affected host files, `sh test/suite.sh --host test/build-test-matrix-host.test.mjs
+test/in-process-fixtures-host.test.mjs`: `tests 41`, `pass 41`, `fail 0`, exit 0.
+
+**Item 14.** `git diff c46405f8 e2326f10 -- test/` changes the nine files "Item 14" names and no
+other, and adds and deletes none.
+
+**Item 15.** Each receipt is `npm run mutation:receipt` at `e2326f10`, with its anchor found once and
+the file restored. `R1` stands where `M3` stood: the no-table refusal is now a line of its own, so
+`M3`'s mutation of the first-row line no longer reaches it.
+
+| Mutation | Status | What the mutant run reported |
+|---|---|---|
+| M1 | `killed` | `a requirement id two requirement files hold fails, naming both files`: `false !== true` |
+| M2, `if (ids[0] !== id) return` to `if (false) return` | `killed` | `a requirement file whose first row names another id fails, naming the file`: `false !== true` |
+| M4 | `killed` | `a file in docs/spec/requirements/ not named for a requirement id fails, naming the file`: `false !== true` |
+| M5 | `killed` | `a requirement row in docs/spec/requirements.md fails, naming that file`: `false !== true` |
+| M8 | `killed` | `the allocated ids are the rows of every file under docs/spec/requirements/, continuation rows included`: `R-CARD-2` reported new |
+| M9 | `killed` | the same test: `R-CARD-1` reported new |
+| A1 | `killed` | `a scope word a row tied for the closest matches adds is reported whatever order the rows are read in`: `[]` where `['beyond']` was expected |
+| X1 | `killed` | `this repository holds a matrix that is current, and nothing else under docs/derived`: the committed matrix is not what the tests say |
+| X2 | `killed` | `every run prints how many requirements no test claims`: `0 of 1 requirements have no test.` |
+| X3 | `killed` | the matrix reads `R-WORK-63` as in neither register |
+| R1 | `killed` | `a requirement file holding no row table fails, naming the file`: `no finding for 2 table lines` |
+| R2 | `killed` | both duplicate diagnostics fail their deep equality |
+| R3 | `survived` | both duplicate diagnostics pass, as a comparison free of order should |
+| W1 | `killed` | `a requirement file holding no row table fails, naming the file`: `no finding for 3 table lines` |
