@@ -1,6 +1,6 @@
-// ABOUTME: L3's Temporal activities: `decide`, which reads a card and answers L2's next action, and
-// the Writes activities; each class's limits; and the wrapper at every activity's boundary, which
-// keeps what an activity threw on the host.
+// ABOUTME: L3's Temporal activities: `decide`, which reads a card and answers L2's next action, the
+// Writes activities, and the merge; each class's limits; and the wrapper at every activity's
+// boundary, which keeps what an activity threw on the host.
 
 import { randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';

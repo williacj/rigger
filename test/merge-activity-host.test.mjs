@@ -121,6 +121,9 @@ function held() {
   return { release: gate.resolve, reached: reached.promise, hold: () => { reached.resolve(); return gate.promise; } };
 }
 
+/** Whether the merge reached its head check, held at `gate`, before `handle`'s run closed: a merge with no head check to hold ends its run instead. */
+const reachedBeforeClose = (gate, handle) => Promise.race([gate.reached.then(() => true), handle.result().then(() => false, () => false)]);
+
 /** The merge world on this file's Service, whose merge holds its head check at `gate`, and a promise of that merge's end in the worker. */
 function holdingWorld(gate) {
   const settled = Promise.withResolvers();
@@ -143,7 +146,7 @@ test('a run cancelled during its merge\'s head check closes only once the merge 
   const { here, merge } = holdingWorld(gate);
   await working('cancelled', merge, async () => {
     const { handle, event } = await started('cancelled', merging());
-    await gate.reached;
+    assert.ok(await reachedBeforeClose(gate, handle), 'the merge reached its head check while its run was open');
     assert.deepEqual(here.calls.filter(mergeCall), [], 'the merge call has not begun');
     // The CLI is the second client.
     temporalCli(temporal.address, namespace, 'workflow', 'cancel', '--workflow-id', handle.workflowId);
@@ -164,8 +167,8 @@ test('a merge whose head check is held past its start-to-close timeout makes no 
   const { here, merge, settled } = holdingWorld(gate);
   await working('timed-out', merge, async () => {
     // The CLI starts the run, so the test reaches the Service from a process of its own.
-    const { event } = startedByCli('timed-out', merging({ startToCloseTimeout: WRITABLE }));
-    await gate.reached;
+    const { handle, event } = startedByCli('timed-out', merging({ startToCloseTimeout: WRITABLE }));
+    assert.ok(await reachedBeforeClose(gate, handle), 'the merge reached its head check while its run was open');
     const { limit } = await timedOut(event, START_TO_CLOSE, ({ startToCloseTimeout }) => startToCloseTimeout);
     assert.equal(limit, WRITABLE);
     const { failure } = await event('workflowExecutionFailedEventAttributes');
