@@ -1904,9 +1904,8 @@ GitHub's own page is the one place the owner confirms.
 
 **The receiver.** It listens on `127.0.0.1` alone, on a port the operating system picks. The page is
 at `http://127.0.0.1:<port>/`, and the confirmation comes back to
-`http://127.0.0.1:<port>/confirmed`. The first spike measured that form and an `http://localhost` one
-accepted, and an `http://[::1]` one refused (R1 to R3). A listener makes no call, so `R-SAFE-11` does
-not bear on it.
+`http://127.0.0.1:<port>/confirmed`. The first spike's recommendation for `redirect_url` rests on
+that form (its R1 to R3). A listener makes no call, so `R-SAFE-11` does not bear on it.
 
 It tells this run's confirmation by its `state`, 32 random bytes `node:crypto` draws for the run. It
 checks each request a browser sends:
@@ -1935,9 +1934,14 @@ in its output, which is when it asks, and then has the opener open it. The reque
 browser's own.
 
 On macOS the opener runs `/usr/bin/open` with that address through L0's process adapter, for at most
-10 seconds. On any other host it opens nothing, and answers that it could not. It answers the same
-where `open` does not start, exits non-zero or reaches that bound. The verb then does what `R-GATE-57`
-gives. An exit of 0 shows that macOS took the address, not that a page showed, so the run names the
+10 seconds. On any other host it opens nothing, and answers that it could not. On macOS it answers the
+same in each of these cases:
+
+- `open` does not start;
+- `open` exits non-zero;
+- `open` reaches that bound.
+
+Wherever the opener answers that it could not, the verb does what `R-GATE-57` gives. An exit of 0 shows that macOS took the address, not that a page showed, so the run names the
 address in either case (`R-GATE-49`).
 
 L0's containment ends the process group of the command it ran, and nothing outside it ("Failure
@@ -1969,8 +1973,11 @@ requests, it admits nothing:
 - It sends no body and no file, follows no redirect, and sends each request once.
 - A refusal names the kind of request, and none of its values.
 
-An answer is one `curl` received whole, exiting 0, with its HTTP status. Where `curl` started and exits
-otherwise, or its timeout ends it, there is no answer.
+The runner has `curl` write the HTTP status after the body. Where that status is one GitHub sent,
+the call has an answer with that status, whatever `curl`'s exit. The answer's body is whole only where
+`curl` exits 0. Where `curl` reports no status, as `000`, or its timeout ends it, there is no answer. A
+201 whose body was cut short printed its status and exited 18, in this card's measurement
+(#1763's journal entry).
 
 **What the request to create the App hands the verb.** The terms are those of
 `### R-GATE-106 — The states setup-gate meets`:
@@ -1978,13 +1985,15 @@ otherwise, or its timeout ends it, there is no answer.
 | The request | What the App side hands the verb |
 |---|---|
 | Confirmed, the answer holding the App | Its id, its slug, its owner's login and kind, and its private key |
-| Confirmed, the answer lacking any of those, or holding a key that does not load | That GitHub created an App, and those of the id, slug and owner it could read. No key |
-| Refused | The status and GitHub's `message`, which it leaves out where it holds the code |
+| Confirmed, the answer's body cut short, lacking any of those, or holding a key that does not load | That GitHub created an App, and those of the id, slug and owner it could read. No key |
+| Refused | The status, as GitHub's reason, and no text from the answer |
 | Unconfirmed | The status, or that no answer came |
 | Never sent, as where `curl` is not on the host | That nothing was sent, and why |
 
 The App side waits for that answer for L0's forge timeout of 60 seconds, or for what is left of
-`R-GATE-49`'s hour where that is less. That it is enough is a judgment. Its premise is that GitHub's REST
+`R-GATE-49`'s hour where that is less. The run names a refusal's status as GitHub's reason (`R-GATE-49`).
+GitHub's `message` could quote part of the code, so no text of the answer reaches the verb. That a status
+names the reason is a judgment. That it is enough is a judgment. Its premise is that GitHub's REST
 documentation says GitHub ends a request it has processed for more than 10 seconds.
 
 While the request awaits its answer, the verb sends nothing else (`R-GATE-83`). It keeps the answer beside
@@ -2020,18 +2029,26 @@ begins. GitHub's answer sorts so:
 | A 200 whose `app_id` is the App the run created | The App installed on the configured repository |
 | A 404 | No installation |
 | Any other 4xx, or a 5xx | A read the forge refused |
-| None: no whole answer came, or the read reached its timeout | A read the forge refused |
-| Anything else, as a redirect or a 200 naming no such App | No installation |
+| None: `curl` reported no status, or the read reached its timeout | A read the forge refused |
+| Anything else, as a redirect, or a 200 whose body is cut short or names no such App | No installation |
 
 A refused read stops the run unsure (`R-GATE-87`). Each read has L0's forge timeout of 60 seconds, or what
 is left of the hour where that is less. So a read unanswered at that timeout is refused, though the hour
 has not passed.
 
 The verb sends the next read 10 seconds after the last one's answer, and starts none in the hour's last
-10 seconds. It sends none after a read shows the App installed. So at most 10 seconds pass from one answer to the next read. At most 20 pass from the last
-answer to the hour's end.
+10 seconds. It sends none after a read shows the App installed. A read is in flight for at most 60
+seconds, its timeout. So the wait leaves these gaps:
 
-Both figures are judgments, with these premises:
+| Gap | Idle, with no read in flight | Whole, counting the read in flight |
+|---|---|---|
+| From one read's start to the next | at most 10 seconds, from the first read's answer | at most 70 seconds |
+| From the last read's start to the hour's end | at most 20 seconds, from its answer | at most 80 seconds |
+
+GitHub ends a request after 10 seconds, so a read is usually answered within that. Then the whole gaps
+are at most 20 and 30 seconds. That is a judgment, unmeasured for this read.
+
+The figures are judgments, with these premises:
 
 - The second spike's owner took under three minutes to install the App, so 10 seconds is a small part of
   the wait.
@@ -2057,11 +2074,14 @@ or output of a command the run started.
 | The signed token | The App side, its runner, the process adapter, then `curl`'s standard input | The App side drops it as the read settles, and hands it to no other module |
 
 None of the five enters a command line, an environment variable, an event, a failure's message or a file.
-The App side builds each failure itself, from the kind of request and `curl`'s exit status, and never
-quotes `curl`'s output.
+The App side builds each failure itself, from the kind of request, `curl`'s exit status and GitHub's HTTP
+status. It quotes neither `curl`'s output nor any text of GitHub's answer.
 
-**The pages the run names.** The App side composes each from the App's slug, and its owner's login and
-kind:
+**The pages the run names.** The App side composes the pages for installing and deleting the App from
+the App's slug, and its owner's login and kind, as GitHub's answer gives them. It composes the page
+listing the account's Apps from the repository's owner: the login the config names, and the kind
+`readVisibility` answered before the run asked. A run names that page before an App is known
+(`R-GATE-102`), and where its request to create the App stays unconfirmed.
 
 | Page | For a user's account | For an organization's account |
 |---|---|---|
@@ -3515,7 +3535,9 @@ it to `gh` on standard input alone, never in an argument or a variable. A failur
 names a request by its arguments, which hold no key.
 
 **The App side's calls.** The request that creates the gate App, and each read of its installation,
-records one `call.end` with `system` `forge` and `side` `app`, and no other event. `curl` exits 0 on
+records one `call.end` with `system` `forge` and `side` `app`. The App side records no other event. The
+process adapter still records its own events for the call's group, as for any call, such as a survivor
+or the group killed at its timeout. `curl` exits 0 on
 any HTTP status, so an answer such as a 404 records `ok`. A `curl` that exits non-zero records
 `failed`, and one its timeout ended records `timed-out`. Each call's command line is
 `curl -q --config -` alone, so a record of a process L0's kill ended names no credential.

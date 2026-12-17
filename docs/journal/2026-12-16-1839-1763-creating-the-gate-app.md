@@ -21,7 +21,8 @@ decision file, since each is a placement within that section.
   - a refused connection printed status 000 and exited 7;
   - an unknown option exited 26, and `curl`'s message quoted that option's name.
 
-  So the App side takes an answer only where `curl` exits 0, and quotes none of `curl`'s output.
+  So the App side takes the status `curl` writes as the answer's, treats a body as whole only where
+  `curl` exits 0, and quotes none of `curl`'s output.
 - **`open` and its group.** On the same host, `/usr/bin/open` started an application made for the
   measurement. It exited 0 in 61 ms. After its group was killed, the application ran on, with parent 1
   and a group of its own. Given an address no application opens, `open` exited 1. No browser was opened.
@@ -64,7 +65,7 @@ run that writes the settings is #1764's. A row marked "output" needs no structur
 | `R-GATE-91` | Output, from the answers the App side and the settings-write side hand the verb |
 | `R-GATE-92`, continued by `R-GATE-96` to `R-GATE-98` | Provisions and "L0's call events", which #1764 brings into line |
 | `R-GATE-101`, continued by `R-GATE-103` to `R-GATE-105` | Creating, "Before the run asks" for who owns the repository, and "Opening the browser" for the order |
-| `R-GATE-102` | Creating, "The pages the run names" |
+| `R-GATE-102` | Creating, "The pages the run names": the list of the account's Apps, composed from the repository's owner the run read before it asked |
 | `R-GATE-106` | "Boundary rules", rule 2, the settings-write side; Provisions |
 | `R-GATE-107`, continued by `R-GATE-66`, `R-GATE-68`, `R-GATE-99` | Creating, the whole section |
 | `R-GATE-108`, continued by `R-GATE-109` to `R-GATE-112` | Creating, "Waiting for the installation"; "Before the run asks" for `R-GATE-110` |
@@ -163,13 +164,16 @@ From `docs/spikes/app-owner-and-installation-read.md`, "Scope edges, unproved":
 
 ## Rows the delta implies
 
-No live row holds these states. Each is the PM's to propose, and none changes a live row:
+No live row holds these states fully. Each is the PM's to propose, and none changes a live row:
 
 - **GitHub confirms the App's creation with an answer the run cannot use**, lacking the id, the slug, the
   owner or a key that loads. `R-GATE-86` gives part of it, and no row says what the run names.
 - **The request to create the App is never sent**, as where the host has no `curl`. No App exists, and the
   run is not unsure.
 - **The receiver cannot listen**, so the run cannot ask.
+- **GitHub refuses the request to create the App.** `R-GATE-49` has the run name GitHub's reason. The
+  delta names the HTTP status as that reason, since GitHub's text could quote part of the code
+  (`R-GATE-44`). A row could say whether a status is enough.
 - **The event sink refuses the `call.end` of an App call.** The delta has the run name the unrecorded event
   and go on. No row gives its exit status.
 
