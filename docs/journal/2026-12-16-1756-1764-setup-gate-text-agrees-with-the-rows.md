@@ -19,13 +19,13 @@ is the numbered list there under "Before its first write".
 | Row | The passage that carries it |
 |---|---|
 | a checkout holding nothing kept, never or lost | the evidence list, second bullet |
-| a ruleset inherited from the organization or enterprise, holding the verb's name | the evidence list, fourth bullet |
+| a ruleset inherited from the organization or enterprise, holding the verb's name | the evidence list, fourth bullet, which refers to the table's rows citing `R-GATE-71` |
 | a private repository holding a policy with the verb's name | the evidence list, fourth and last bullets |
 | a private repository holding a policy the run can show it wrote, drifted | the evidence list, last bullet |
-| the renamed ruleset in the out-of-scope row | the evidence list, fifth bullet, and the paragraph on an event never recorded |
-| several refusals in one run (precedence rule 2) | the paragraph after the read order beginning "A refusal past step 1". The rule is now number 3 of the order in `### R-GATE-106 — The states setup-gate meets` |
+| the renamed ruleset in the out-of-scope row | the evidence list, fourth bullet, and the paragraph on an event never recorded |
+| several refusals in one run (precedence rule 2) | the read order, step 7, for each policy's detail read on its own, and the paragraph after the read order beginning "A refusal past step 1". The rule is now number 3 of the order in `### R-GATE-106 — The states setup-gate meets` |
 | a no-App-id run meeting a row citing `R-GATE-71` | none here: #1763 places the App's creation and the reads before the browser opens |
-| a creation the forge accepted and the run could not keep | "L0's call events", for the creating run; "What the owner provisions", the paragraph on an event never recorded, for a later run |
+| a creation the forge accepted and the run could not keep | "L0's call events", which cites `R-GATE-92` for the creating run's report and exit; "What the owner provisions", the paragraph on an event never recorded, for a later run |
 | the second table, read before the first write | the paragraph after the read order beginning "The verb then makes the ownership tests" |
 
 ## Rows of #1652's journal, "Rows that need a read before a write"
@@ -75,6 +75,10 @@ later write, that is earlier than the row needs.
 - **The settings-write side sorts each write's answer, and the verb acts on the sort.** What a status
   means is the forge's, which L0 holds. Stopping unsure is the verb's. A second write side needing
   the same sort would move it to a module the sides share.
+- **Each event policy's detail read on its own.** `readEventPolicies` fails whole on one refused
+  detail, so a run could not name a conflict in another policy it could read. `setup-gate` reads the
+  list and each detail separately, and `readEventPolicies` composes the same reads for `doctor`. A
+  forge read answering every policy's conditions in one request would reverse it.
 - **`init` decides between `R-INIT-20` and `R-INIT-21` from the config validator's answer.**
   `consumerConfig` reads and does not validate. A `consumerConfig` that validated would reverse it.
 

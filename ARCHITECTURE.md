@@ -1770,14 +1770,16 @@ that the rules require it, and, in the App's place, that its pin matches the var
 `setup-gate` and `doctor`'s gate line read the gate's settings through one module, the read side's
 `repositoryReads` in `src/substrate/forge/read.mjs`. `setup-gate` also reads there the rulesets,
 classic branch protection and Actions event policies it did not write, to find a conflict
-(`R-GATE-28`, `R-GATE-29`, `R-GATE-34`). The read side admits no write, so no read `setup-gate`
-makes can change any of them.
+(`R-GATE-28`, `R-GATE-29`, `R-GATE-34`). `readEventPolicies` answers `doctor` all or nothing, so
+`setup-gate` reads the event policies' list and each detail through reads of the side of their own.
+`readEventPolicies` composes those same two reads. The read side admits no write, so no read
+`setup-gate` makes can change any of them.
 
 `setup-gate` finds a rule's conflict through the read that keeps each rule's source (boundary
-rule 2), never through `readEffectiveRules`. A rule is the verb's own only where its ruleset's id
-is one a `settings.created` event names. Every other rule is not, whether its ruleset is the repository's own or
-inherited, or it is classic branch protection. So a rule an inherited ruleset holds is judged
-under `R-GATE-34`, whatever pin it shares with the verb's own ruleset.
+rule 2), never through `readEffectiveRules`. A rule is the verb's own only where its ruleset's id is
+one a `settings.created` event names. Every other rule is not, whether its ruleset is the
+repository's own or inherited, or it is classic branch protection. So a rule an inherited ruleset
+holds is judged under `R-GATE-34`, whatever pin it shares with the verb's own ruleset.
 
 The two callers share reads and predicates, and each draws its own conclusion. They share:
 
@@ -1788,9 +1790,10 @@ The two callers share reads and predicates, and each draws its own conclusion. T
 
 `setup-gate` imports those from `src/cli/doctor.mjs`, as `setup-board` imports `sharedWith`. Its
 conflict test lives in `src/cli/setup-gate.mjs`, and follows `### R-GATE-29 — Conflicts with the
-gate`. In a public repository, where `covers` answers anything but no, the policy may cover the
-workflow, so a lacking event makes it a conflict. There `doctor` reports a pattern it did not judge. A rule pinned to no
-integration is no conflict for the verb, where `doctor` fails the line on one.
+gate`. For an active policy of the repository's own in a public repository, where `covers` answers
+anything but no, the policy may cover the workflow, so a lacking event makes it a conflict. There
+`doctor` reports a pattern it did not judge. A rule pinned to no integration is no conflict for the
+verb, where `doctor` fails the line on one.
 
 The settings-write side cannot tell a ruleset or an event policy the verb wrote from one it did
 not, and neither can the forge. `setup-gate` therefore holds `R-GATE-28` itself, on this evidence.
@@ -1802,13 +1805,16 @@ A refusal here is one of those "Before its first write" below has the run name:
 - The verb reads an absent stream, or one holding no `settings.created` event, as nothing kept. That
   is no refusal. A stream that exists and cannot be read is one.
 - The verb changes a ruleset or a policy only by an id such an event names.
-- The verb gives what it creates a name it fixes. A ruleset of the repository's own that holds that
-  name, and whose id no event names, is a refusal. In a public repository, so is an event policy of
-  the repository's own that holds its name, and whose id no event names. An inherited ruleset is no
-  refusal for its name.
-- A ruleset of the repository's own, active or not, that requires "rigger/gate", and whose id no
-  event names, is a refusal. So a ruleset the verb wrote from another checkout, renamed since, is
-  not duplicated while it still requires "rigger/gate".
+- The verb gives what it creates a name it fixes. Its ownership tests are the rows of the second
+  table of `### R-GATE-106 — The states setup-gate meets` that cite `R-GATE-71`, made in
+  `src/cli/setup-gate.mjs`. Each turns only on what steps 3, 4, 6 and 7 below read:
+  - the object's source, the repository's own or inherited;
+  - the repository's visibility;
+  - whether an event names the object's id;
+  - the name the object holds, and, for a ruleset, whether it requires "rigger/gate".
+
+  So an inherited ruleset is no refusal for its name. A ruleset the verb wrote from another
+  checkout, renamed since, is not duplicated while it still requires "rigger/gate".
 - In a private repository the verb creates and changes no event policy, whatever an event names, and
   refuses on none.
 
@@ -1834,7 +1840,9 @@ has also lost what the tests above look for, the later run may create a second.
    is a refusal (`R-GATE-79`).
 6. The repository's own rulesets, those it inherits, and classic branch protection on the default
    branch.
-7. In a public repository, the repository's own Actions event policies.
+7. In a public repository, the repository's own Actions event policies: their list, then each
+   one's detail as a read of its own. A refused detail is a refused read of that policy alone. The
+   verb goes on to the next, and keeps each detail it read for the tests.
 
 The verb then makes the ownership tests above, and the conflict test, on those answers. So a ruleset
 or policy the run itself creates is never one it refuses on.
@@ -3300,10 +3308,9 @@ names a request by its arguments, which hold no key.
 Beside `call.end`, the settings-write side records one `settings.created` for each ruleset or
 event policy the forge answers it created. It holds `kind`, `ruleset` or `policy`, and `id`, the
 id the forge answered, and no other field. Where the sink refuses it, the side's failure is marked
-`made`, as for any write side, and the verb names the unrecorded event. The verb also names the
-ruleset or policy, and says it could not keep the fact that it created it. It says that a later run
-cannot show `rigger setup-gate` wrote it, and exits non-zero (`R-GATE-92`). "What the owner
-provisions" sets out what a later run does with it.
+`made`, as for any write side, and carries the unrecorded event. The verb names that event, and
+then reports and exits as `R-GATE-92` gives. "What the owner provisions" sets out what a later run
+does with that ruleset or policy.
 
 The outcome takes three values, and two of them count as a fault:
 
