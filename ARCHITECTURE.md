@@ -1852,9 +1852,8 @@ or policy the run itself creates is never one it refuses on.
 
 A refusal past step 1 ends none of this early. The verb goes on to each later read and test that the
 refusal does not prevent, as a refused config prevents the reads of the repository it would name. It
-reports no refusal until then. It names each one it found, reads the forge refused among them, as the
-order in `### R-GATE-106 — The states setup-gate meets` has it. A run that found one writes no
-setting and exits non-zero.
+reports no refusal until then. It then reports each one it found, reads the forge refused among
+them, as rule 3 of the order in `### R-GATE-106 — The states setup-gate meets` gives.
 
 **What each write answers.** The settings-write side hands the verb one of four answers to each
 write, sorted as `### R-GATE-106 — The states setup-gate meets` defines a confirmed, a refused and an
@@ -1872,8 +1871,8 @@ failure carries that answer beside the unrecorded events ("L0's call events").
 
 The verb goes on after a confirmed or a refused write, and stops unsure after an unconfirmed one
 (`R-GATE-88`). It awaits each request before it sends a write, and sends nothing else while a write
-awaits its answer (`R-GATE-83`). Once it stops unsure, for either reason `R-GATE-82` gives, it sends
-no further request (`R-GATE-84`).
+awaits its answer (`R-GATE-83`). Where it stops unsure, for either reason `R-GATE-82` gives, it does
+what `R-GATE-84` gives.
 
 In this repository the owner also provisions three pieces that are no part of the gate:
 
