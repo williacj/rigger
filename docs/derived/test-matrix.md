@@ -347,7 +347,7 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-96 | **gap** |
 | R-GATE-97 | **gap** |
 | R-GATE-98 | **gap** |
-| R-GATE-107 | **gap** |
+| R-GATE-119 | **gap** |
 | R-GATE-66 | **gap** |
 | R-GATE-99 | **gap** |
 | R-GATE-68 | **gap** |
