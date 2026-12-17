@@ -26,7 +26,11 @@ const { 60_000: SETTLES_WITHIN } = BOUNDS;
 /** The heartbeat timeout a test sets where it waits for the Service to end a merge, in milliseconds. */
 const SHORT = 4_000;
 
-/** A start-to-close timeout that leaves the merge time to write in, so that only its passing stops the write. */
+/**
+ * A start-to-close timeout for a merge held past it. Its write fence closes the merge's writes its
+ * margin before this passes, so the time half of the fence may stop the write alone, whatever the
+ * Service answers.
+ */
 const WRITABLE = 20_000;
 
 /**
@@ -160,7 +164,7 @@ test('a run cancelled during its merge\'s head check closes only once the merge 
   }, gate.release);
 });
 
-// Host reason: wiring; the guard asks the real Service of a run its merge's start-to-close timeout closed.
+// Host reason: wiring; the real Service closes a run on its merge's start-to-close timeout while the merge's worker lives on, and the merge's write fence, by its time or by the Service's answer, keeps it from writing after.
 // Ordinary decision counterpart: test/activities.test.mjs :: no forge write starts once the Service no longer awaits the activity or its time is up, and one that starts is bounded by that time.
 test('a merge whose head check is held past its start-to-close timeout makes no forge write once its run has closed, its worker alive', SETTLES_WITHIN, async () => {
   const gate = held();
