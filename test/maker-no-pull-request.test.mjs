@@ -57,6 +57,16 @@ function holding(world, pull) {
 /** Whether `args`, a `gh` request, is L2's read of the pull requests from card 10's line of work. */
 const pullRead = (args) => args.some((arg) => arg.includes(`pullRequests(headRefName: "${LINE}"`));
 
+/**
+ * What `gh api` answers where the forge responds HTTP 502 with an empty body that is not JSON, read
+ * from gh's source at tag v2.105.0 (commit e1219499a578b69e3437adaa31cd60614e23c802), not captured:
+ * `processResponse` in pkg/cmd/api/api.go copies the empty body to stdout, writes `gh: HTTP 502` to
+ * stderr and returns `cmdutil.SilentError`, which `Main` in internal/ghcmd/cmd.go exits 1 for. The
+ * older answers N7 and the refused-comment test give keep this exit and stdout; their stderr text
+ * after `gh: HTTP 502` is scripted, a marker those tests look for, and gh writes no such text.
+ */
+const BAD_GATEWAY = { status: 1, stdout: '', stderr: 'gh: HTTP 502\n' };
+
 /** Has `world`'s forge answer each `gh` request as `answer(args, forge)` says, `forge` answering as the fake does. */
 function answering(world, answer) {
   const forge = world.store.answer.bind(world.store);
@@ -210,6 +220,7 @@ test('N7: where L2\'s read of the card\'s pull requests fails after the exit, th
     left = tipIn(cwd);
     exited = true;
   } });
+  // BAD_GATEWAY's answer, but for the scripted text after `gh: HTTP 502`; BAD_GATEWAY names gh's source.
   answering(world, async (args, forge) => (exited && pullRead(args) ? { status: 1, stdout: '', stderr: 'gh: HTTP 502: the forge is unavailable' } : forge()));
 
   await world.start();
@@ -360,6 +371,7 @@ test('the verb\'s hand-over line for an R-LOOP-21 escalation names Rigger as rai
 // proves R-LOOP-21
 test('where the escalation\'s comment is refused, the verb\'s hand-over line for the card names Rigger as raising it, its category and its reason, and no acceptance item', async (t) => {
   const world = makerWorld(t, { beforeMaker: ({ cwd }) => commitIn(cwd, 'unsaid') });
+  // BAD_GATEWAY's answer, but for the scripted text after `gh: HTTP 502`; BAD_GATEWAY names gh's source.
   answering(world, async (args, forge) => (args.includes(`repos/acme/widgets/issues/${CARD}/comments`) && args.includes('POST')
     ? { status: 1, stdout: '', stderr: 'gh: HTTP 502: the forge is unavailable' } : forge()));
 
@@ -490,6 +502,9 @@ function loopEscalation(maker, ran) {
   return `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\n${workLines(maker, ran).join('\n')}\n`;
 }
 
+/** A statement that something could not be read, in any of the ways English commonly says it. */
+const NOT_READ = /\b(?:could not|couldn't|cannot|can't|(?:was|is) unable to|failed to)\s+(?:be\s+)?read\b/i;
+
 /** Asserts `text` holds each of `notes`' references, its node id, author and time, in their order. */
 function namesNotes(text, notes, where) {
   for (const { id, author, createdAt } of notes) for (const part of [id, author.login, createdAt]) assert.ok(text.includes(part), `${where} names ${part}: ${text}`);
@@ -531,7 +546,11 @@ async function noteCases(t, maker) {
     assert.equal(read.category, 'ambiguous');
     assert.doesNotMatch(read.reason, /^(?:Pull request|Head|Line of work|Workspace):/m);
     namesNotes(read.reason, named, 'the reason read back');
-    assert.match(read.reason, /(?:could not|cannot) (?:be )?read\b.*\bnote/i, 'the comment says the note was not read');
+    for (const { id } of named) {
+      const said = read.reason.split('\n').find((line) => line.includes(id));
+      assert.match(said, NOT_READ, `the line naming ${id} says Rigger could not read it`);
+      assert.match(said, /\bmaker's escalation note\b/i, `the line naming ${id} says what it was not read as`);
+    }
   });
 }
 
@@ -551,8 +570,8 @@ test('where the read of the card\'s issue comments fails after a maker exits 0, 
     let exited = false;
     const beforeMaker = ({ world: here }) => {
       exited = true;
-      answering(here, async (args, forge) => (args.some((arg) => arg.includes(`issue(number: ${CARD}) { comments(`))
-        ? { status: 1, stdout: '', stderr: 'gh: HTTP 502: the forge is unavailable' } : forge()));
+      // The issue's comment read, however its query is spaced: GraphQL gives whitespace no meaning.
+      answering(here, async (args, forge) => (args.some((arg) => arg.replace(/\s+/g, '').includes(`issue(number:${CARD}){comments(`)) ? BAD_GATEWAY : forge()));
     };
     const world = maker === 'fresh' ? makerWorld(t, { beforeMaker }) : continuingWorld(t, { beforeMaker }).world;
 
@@ -560,7 +579,7 @@ test('where the read of the card\'s issue comments fails after a maker exits 0, 
 
     assert.ok(exited, 'the maker ran');
     assert.notEqual(answer.code, 0, answer.text);
-    assert.match(answer.text, new RegExp(`issue #?${CARD}'s comments.*HTTP 502: the forge is unavailable`));
+    assert.match(answer.text, new RegExp(`issue #?${CARD}'s comments.*${BAD_GATEWAY.stderr.trim()}`));
     assert.deepEqual((await cardOf(world)).comments, []);
     assert.equal(world.events().some(({ event }) => event === 'review.escalate'), false);
   });
