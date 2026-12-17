@@ -354,13 +354,20 @@ async function unregistered({ path, there, repository, adapter }) {
     try {
       tree = realpathSync.native(listed);
     } catch (error) {
-      if (error.code === 'ENOENT') continue;
+      if (LEADS_NOWHERE.includes(error.code)) continue;
       throw new Error(`${path} may lie in or hold the worktree git lists at ${listed}, which L1 could not resolve, so L1 leaves it as it is: ${error.message}`, { cause: error });
     }
     if (underOrAt(real, tree)) throw replacementRefused(`${path} lies in ${listed}, a worktree git registers for the repository at ${repository}, so L1 makes and removes nothing there`, 'R-WORK-29');
     if (there && underOrAt(tree, real)) throw replacementRefused(`${path} holds ${listed}, a worktree git registers for the repository at ${repository}, so L1 leaves it as it is`, 'R-WORK-29');
   }
 }
+
+/**
+ * The failures to resolve a path that say it leads nowhere: gone, a loop of links, or a path
+ * through a file. A worktree git lists at such a path lies nowhere (the architect's ninth ruling on
+ * #1727).
+ */
+const LEADS_NOWHERE = ['ENOENT', 'ELOOP', 'ENOTDIR'];
 
 /**
  * The real path of `path`, or, where nothing is there, its nearest existing parent's joined to
@@ -889,9 +896,11 @@ function checkoutIn(path) {
  * since L1 cannot tell what is there.
  *
  * A path git lists that L1 cannot resolve, as a tree made a link to itself, hides none of these
- * answers and never lets the directory pass (the architect's eighth ruling on #1727). It is taken by
- * where it stands, and where nothing else answers, its failed read is thrown. Where a person locked
- * it, `blocksDone` is set on any refusal, since L1 cannot tell that it lies outside the directory.
+ * answers (the architect's eighth and ninth rulings on #1727). It is taken by where it stands. One
+ * that leads nowhere, as `LEADS_NOWHERE` says, is another worktree where it stands inside the
+ * directory, and otherwise lies nowhere. Any other, where nothing else answers, has its failed read
+ * thrown, and where a person locked it, `blocksDone` is set on any refusal, since L1 cannot tell
+ * where it lies.
  *
  * Every path is compared by the file system's own real path, `realpath(3)`, on both sides, since
  * git keeps the spelling a worktree was added through and a volume that folds case answers to
@@ -899,8 +908,9 @@ function checkoutIn(path) {
  */
 export async function judgeChecked({ adapter, path, repository, only, record: readRecord }) {
   const personLocked = (record) => record.locked !== undefined && record.locked !== ADDING;
+  const unplaced = (record) => record.unread !== undefined && !LEADS_NOWHERE.includes(record.unread.code);
   let listed = [];
-  const leaves = (why, blocksDone = listed.some((record) => record.unread && personLocked(record))) => Object.assign(replacementRefused(`${path} ${why}, so L1 leaves it as it is`), { blocksDone });
+  const leaves = (why, blocksDone = listed.some((record) => unplaced(record) && personLocked(record))) => Object.assign(replacementRefused(`${path} ${why}, so L1 leaves it as it is`), { blocksDone });
   const there = lstatOrAbsent(path);
   if (there !== undefined && !there.isDirectory()) throw leaves('is not a directory');
   const own = readOr(`${path} cannot be read at ${path}`, () => nearestReal(path));
@@ -946,12 +956,12 @@ export async function judgeChecked({ adapter, path, repository, only, record: re
     lockOf(await registrationOf(tree));
     trees.push(tree);
   }
-  for (const record of listed.filter((each) => !each.unread && inside(each.real) && !trees.includes(each.real))) {
+  for (const record of listed.filter((each) => !unplaced(each) && inside(each.real) && !trees.includes(each.real))) {
     if (present(record.real)) throw leaves(`holds another worktree of the repository, at ${record.at}`);
     lockOf(record);
   }
   if (only !== undefined && names.length > 0) shownMade({ path, real: own, names, record: readRecord, leaves });
-  const hidden = listed.find((record) => record.unread);
+  const hidden = listed.find(unplaced);
   if (hidden) readOr(`${path} cannot be read at ${hidden.at}`, () => { throw hidden.unread; });
   return { real: own, present: there !== undefined, trees, unlocking };
 }
@@ -1258,16 +1268,16 @@ function writable(path) {
  * was handed, so two spellings of one directory would compare as two.
  *
  * A worktree reached only through a symbolic link inside the workspace lies where the link points,
- * and a registration whose directory is gone, `ENOENT`, has no real path and lies nowhere. Any
- * other failure to resolve it, such as a directory on the way that cannot be searched, fails the
- * attempt naming the path, since L1 cannot tell that it lies outside.
+ * and a registration whose path leads nowhere, as `LEADS_NOWHERE` says, has no real path and lies
+ * nowhere. Any other failure to resolve it, such as a directory on the way that cannot be searched,
+ * fails the attempt naming the path, since L1 cannot tell that it lies outside.
  */
 function within(path, real, listed) {
   let there;
   try {
     there = realpathSync.native(listed);
   } catch (error) {
-    if (error.code === 'ENOENT') return false;
+    if (LEADS_NOWHERE.includes(error.code)) return false;
     throw new Error(`${path} may hold the worktree git lists at ${listed}, which L1 could not resolve, so L1 leaves it as it is: ${error.message}`, { cause: error });
   }
   return there !== real && underOrAt(there, real);

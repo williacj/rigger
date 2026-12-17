@@ -26,21 +26,42 @@ function replaced(repository, at) {
   writeFileSync(join(added(repository, at), 'sentinel'), 'the judge\'s\n');
 }
 
-/** A worktree git lists in `aside`, whose path no read can resolve, and that path. */
-export function unresolvedElsewhere(repository, aside) {
+/** A worktree git lists in `aside` whose path leads nowhere, a link to itself, and that path, locked first with the reason `locked` where one is given. */
+export function linkedElsewhere(repository, aside, locked) {
   const at = added(repository, join(aside, 'elsewhere'));
+  if (locked !== undefined) lockWorktreeAt(repository, at, locked);
   linkedInPlace(at);
   return at;
 }
 
 /**
+ * A worktree git lists in `aside` whose path cannot be resolved, since the directory it lies in
+ * cannot be searched, and that path, locked first with the reason `locked` where one is given.
+ */
+export function unsearchableElsewhere(repository, aside, locked) {
+  const at = added(repository, join(aside, 'shut', 'elsewhere'));
+  if (locked !== undefined) lockWorktreeAt(repository, at, locked);
+  chmodSync(join(aside, 'shut'), 0o444);
+  return at;
+}
+
+/** Cell U1 of #1727: `head` a link to itself. */
+export const HEAD_LINKED = ['head linked to itself', 'head', ({ head }) => linkedInPlace(head)];
+
+/** Cell U4a of #1727: `head` a worktree the judge re-added, beside a worktree elsewhere that is a link to itself. */
+export const HEAD_BESIDE_LINK = ['head replaced, beside a worktree elsewhere linked to itself', 'head', ({ repository, head, aside }) => {
+  replaced(repository, head);
+  linkedElsewhere(repository, aside);
+}];
+
+/**
  * Each way a judge changes its directory, holding `main` and `head`, so that a path git lists cannot be
  * resolved: what it is, the tree a refusal names, and `arrange`, handed the `repository`, the trees `main`
  * and `head`, and `aside`, a directory outside the judge's. The classes are those of the architect's
- * eighth ruling on #1727, "Other paths in the class".
+ * eighth ruling on #1727, "Other paths in the class", with the ninth's split of a worktree elsewhere.
  */
 export const UNRESOLVED = [
-  ['head linked to itself', 'head', ({ head }) => linkedInPlace(head)],
+  HEAD_LINKED,
   ['main linked to itself', 'main', ({ main }) => linkedInPlace(main)],
   ['main and head each linked to the other', 'head', ({ main, head }) => { linkedInPlace(main, head); linkedInPlace(head, main); }],
   ['head linked into a directory that cannot be searched', 'head', ({ head, aside }) => {
@@ -56,6 +77,9 @@ export const UNRESOLVED = [
     rmSync(head, { recursive: true });
     writeFileSync(head, 'the judge\'s\n');
   }],
+  ['a worktree git lists inside main, linked to itself', join('main', 'inner'), ({ repository, main }) => {
+    linkedInPlace(added(repository, join(main, 'inner')));
+  }],
   ['head linked to itself, where git lists a worktree that was inside it', 'head', ({ repository, head }) => {
     added(repository, join(head, 'inner'));
     linkedInPlace(head);
@@ -65,9 +89,14 @@ export const UNRESOLVED = [
     rmSync(added(repository, join(head, 'shut', 'inner')), { recursive: true });
     chmodSync(join(head, 'shut'), 0o444);
   }],
-  ['head replaced, beside a worktree elsewhere', 'head', ({ repository, head, aside }) => {
+  HEAD_BESIDE_LINK,
+  ['head linked to itself, beside a worktree elsewhere linked to itself that a person locked', 'head', ({ repository, head, aside }) => {
+    linkedElsewhere(repository, aside, 'kept by a person');
+    linkedInPlace(head);
+  }],
+  ['head replaced, beside a worktree elsewhere that cannot be searched', 'head', ({ repository, head, aside }) => {
     replaced(repository, head);
-    unresolvedElsewhere(repository, aside);
+    unsearchableElsewhere(repository, aside);
   }],
 ];
 
@@ -77,8 +106,8 @@ export const UNRESOLVED_LOCKED = [
     lockWorktreeAt(repository, head, 'kept by a person');
     linkedInPlace(head);
   }],
-  ['head linked to itself, beside a worktree elsewhere a person locked', 'head', ({ repository, head, aside }) => {
-    lockWorktreeAt(repository, unresolvedElsewhere(repository, aside), 'kept by a person');
+  ['head linked to itself, beside a worktree elsewhere that cannot be searched and a person locked', 'head', ({ repository, head, aside }) => {
+    unsearchableElsewhere(repository, aside, 'kept by a person');
     linkedInPlace(head);
   }],
 ];
