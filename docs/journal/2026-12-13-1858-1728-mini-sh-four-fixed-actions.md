@@ -1,7 +1,7 @@
 ABOUTME: Card #1728: tools/coordinator/mini.sh, four fixed actions on the second host behind one
 allow rule; how its tests are built, what rounds 1 to 3 of #1737,
-its restricted fix, its last fix, the removal of its wording checks, and the round-6 and round-7
-fixes changed, and the runs that prove it.
+its restricted fix, its last fix, the removal of its wording checks, and the round-6, round-7 and
+round-8 fixes changed, and the runs that prove it.
 
 # mini.sh: four fixed actions on the second host
 
@@ -80,7 +80,7 @@ The empty-directory case now tells it apart, because git accepts an empty direct
 
 ## Round 3's runs
 
-"Round 7 (PV-U70)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+"Round 8 (PV-U75)" at the end holds the final code's runs. Every run in this section is round 3's, on macOS arm64 27.2.1 with Node v26.13.0, at code commit
 `22d42dfa42ad74e05b6150006304c48f9d11e59f`. The commit that added this section, `82f9a97f`, changed only this
 journal entry, so `git diff --name-only 22d42dfa 82f9a97f` lists only this file, and the three code
 files are these blobs at both:
@@ -595,7 +595,7 @@ above stand: neither that test nor `mini.sh` has changed since.
 
 The round-7 reviewer found a fault in `mini.sh` at `3c5aff4e`, under item 22: `present()` accepted a
 checkout on a local branch, so `sync` moved that branch, `run` started in it and `remove` deleted the
-checkout. This fix changes `mini.sh`, so item 28's real-host proof is owed at the new head.
+checkout. This fix changed `mini.sh`, and the coordinator ran item 28's real-host proof at `fc07d7a5`.
 
 ### The definition against `present()`
 
@@ -654,9 +654,8 @@ tools/coordinator/mini.sh` finds the check run first by `sync`, `run` and `remov
 ### Runs
 
 These ran on macOS arm64 27.2.1 with Node v26.13.0, at code commit
-`bc1a986d9d03058519861a47a5b13ee566f3c8ec`. The commit that adds this section changes only this
-journal entry, so `git diff --name-only bc1a986d HEAD` lists only this file, and the head has the
-same three blobs:
+`bc1a986d9d03058519861a47a5b13ee566f3c8ec`. The commit that added this section, `fc07d7a5`, changed
+only this journal entry, so it had the same three blobs:
 
 | Blob | Path |
 |---|---|
@@ -711,3 +710,99 @@ and 3 survived. `p10` to `p12` drop the check from one action, and only that act
 
 `remove` without `present()` survived at `36575b48`, when git refused every state the test made. It no
 longer does.
+
+## Round 8 (PV-U75)
+
+The round-8 reviewer found a fault in `mini.sh` at `fc07d7a5`, under item 22. `present()` compared
+git's record with the path's `.git` as files. A copy of another card's checkout whose `.git` was a hard
+or symbolic link to that checkout's is one file by that test, so the copy passed. This fix changes
+`mini.sh`, so item 28's real-host proof is owed at the new head.
+
+**The check now.** git's record for a worktree is the path of its `.git`. The directory holding that path
+must be the requested directory itself, compared with `-ef`:
+
+```
+(cd "$dir" && [ "$(dirname "$(cat gitdir 2>/dev/null)")" -ef "$wt" ])
+```
+
+- A copy fails it whatever its `.git` is, because the record names the registered directory.
+- Another letter case still passes. On this case-insensitive disk, with git's record spelled `second-home` and `HOME` spelled `SECOND-HOME`, `sync` and `remove` each exited 0.
+- A record relative to its own directory still passes, in its own test.
+
+**The reviewer's non-blocking point** is a one-line change. The absent-worktree cases checked only the
+last ssh call's destination, which the setup's own `worktree` call could supply. They now check that the last
+call carries the action under test.
+
+### Red before the fix
+
+`NOT_LIVE` gains the two link kinds. Against `fc07d7a5`'s `mini.sh` (blob `bb2fdd77`): 3 tests, 1 pass,
+2 fail, exit 1. `sync` and `run` each stopped at the hard link's exit status. A temporary copy that
+printed every state gave the same result for both link kinds, and every older state was refused with
+nothing changed:
+
+| Action | Hard or symbolic link, before | Now |
+|---|---|---|
+| `sync` | 0: the other checkout's `HEAD` moved, and files changed | 1, nothing changed |
+| `run` | 0: a run started in the copy | 1, nothing changed |
+| `remove` | 1, nothing changed: git itself refuses the copy | 1, nothing changed |
+
+The reviewer's reproduction script, run as it stands, printed the reviewer's table before the fix. After it, all nine
+lines show exit 1, `"moved":false`, an empty status, `"slot":false` and no npm call.
+
+### Class search
+
+`rg -n ' -ef ' tools/coordinator/mini.sh` finds two comparisons: the repository's `.git` directory,
+and the one fixed here. `rg -n 'present$' tools/coordinator/mini.sh` finds the check run first by `sync`, `run` and
+`remove`.
+
+### Runs
+
+These ran on macOS arm64 27.2.1 with Node v26.13.0, at code commit
+`87d92895824bcc4359b89f6b7882ebdc82e7498c`. The commit that adds this section changes only this
+journal entry, so `git diff --name-only 87d92895 HEAD` lists only this file, and the head has the
+same three blobs:
+
+| Blob | Path |
+|---|---|
+| `2ad80b7ad239816815732fe2cc119031c4003eb1` | `tools/coordinator/mini.sh` |
+| `1741aeb39f8b8a64511b8505575cf5c9591c821c` | `test/coordinator-launchers.test.mjs` |
+| `a4f071e61676fd51125b1672512a7093dae558d3` | `test/coordinator-fixtures.mjs` |
+
+`npm test`, exit 0. The commit hook's own run just before it had the same counts:
+
+```
+ℹ tests 6813
+ℹ suites 0
+ℹ pass 6811
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 543053.056542
+```
+
+`npm run test:host -- test/coordinator-launchers.test.mjs`, exit 0:
+
+```
+ℹ tests 65
+ℹ suites 0
+ℹ pass 65
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 128699.134583
+```
+
+### Mutation receipts
+
+63 receipts ran at `87d92895`, with the guards listed under "Round 3's mutation receipts": 60 killed
+and 3 survived. Two are new:
+
+| # | Mutation | Result |
+|---|---|---|
+| p13 | the record compared with the path's `.git` as files, as before | killed, `sync` and `run` : the hard-linked copy |
+| p14 | `mini.sh` stops before ssh, for any action but `worktree`, once ssh has been called | killed, all three actions : it reached the second host |
+
+The other 61 are round 7's, with the same results: `p02` and `p09` mutate the new comparison, the rest
+of the `p`, `m`, `k` and `e` mutations were killed, and `s10`, `s11` and `d01` survived, as they must.
