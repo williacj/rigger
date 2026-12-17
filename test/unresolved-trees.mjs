@@ -100,7 +100,12 @@ export const UNRESOLVED = [
   }],
 ];
 
-/** The two changes of that class that go with a person's lock, as `UNRESOLVED` holds them: `head`'s own, and one on a worktree elsewhere. */
+/**
+ * The changes of that class that go with a person's lock, as `UNRESOLVED` holds them: `head`'s own;
+ * one on a worktree elsewhere that cannot be searched; and one on a worktree elsewhere replaced with
+ * a link into a directory that cannot be searched, whose own path L1 can read while its real path it
+ * cannot, cell U8 of #1727 (the architect's tenth ruling).
+ */
 export const UNRESOLVED_LOCKED = [
   ['head locked by a person and linked to itself', 'head', ({ repository, head }) => {
     lockWorktreeAt(repository, head, 'kept by a person');
@@ -108,6 +113,12 @@ export const UNRESOLVED_LOCKED = [
   }],
   ['head linked to itself, beside a worktree elsewhere that cannot be searched and a person locked', 'head', ({ repository, head, aside }) => {
     unsearchableElsewhere(repository, aside, 'kept by a person');
+    linkedInPlace(head);
+  }],
+  ['head linked to itself, beside a worktree elsewhere a person locked and replaced with a link into a directory that cannot be searched', 'head', ({ repository, head, aside }) => {
+    const at = linkedElsewhere(repository, aside, 'kept by a person');
+    mkdirSync(join(aside, 'shut'), { mode: 0o444 });
+    linkedInPlace(at, join(aside, 'shut', 'tree'));
     linkedInPlace(head);
   }],
 ];

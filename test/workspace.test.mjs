@@ -2826,7 +2826,7 @@ const UNSHOWN = [
   { row: 'R8, a plain file beside the trees', named: 'notes', arrange: (here, judge) => writeFileSync(join(judge.path, 'notes'), 'the judge\'s\n') },
 ];
 
-const [HEAD_LOCKED, ELSEWHERE_LOCKED] = UNRESOLVED_LOCKED;
+const [HEAD_LOCKED, ELSEWHERE_LOCKED, LINKED_OUT_LOCKED] = UNRESOLVED_LOCKED;
 
 /** One pull of `built`, made while the reviewer's tree `unread` cannot be read, as `whileUnreadable` takes `options`, where it names one. */
 const pulledWith = (t, built, unread, options) => {
@@ -2998,12 +2998,13 @@ const OTHERS = [
 ];
 
 // proves R-WORK-35
-test('the removal of a merged card changes nothing in a judge\'s directory and keeps the card where it is, where git lists a worktree elsewhere under a directory that cannot be searched, and either the trees are as L1 made them, or a person locked that worktree, or the judge re-added head and the card has another directory', async (t) => {
+test('the removal of a merged card changes nothing in a judge\'s directory and keeps the card where it is, where git lists a worktree elsewhere whose path cannot be resolved for a directory that cannot be searched, and either the trees are as L1 made them, or a person locked that worktree, or the judge re-added head and the card has another directory', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const [, , besideShut] = UNRESOLVED.find(([change]) => change === 'head replaced, beside a worktree elsewhere that cannot be searched');
   const cells = [
     ['trees as L1 made them', (here) => unsearchableElsewhere(here.repository, asideIn(here))],
     [ELSEWHERE_LOCKED[0], (here, judge) => { ELSEWHERE_LOCKED[2]({ repository: here.repository, head: judge.head, aside: asideIn(here) }); return judge.head; }],
+    [LINKED_OUT_LOCKED[0], (here, judge) => { LINKED_OUT_LOCKED[2]({ repository: here.repository, head: judge.head, aside: asideIn(here) }); return judge.head; }],
     ...OTHERS.map(([other, make]) => [`head re-added beside that worktree, and ${other}`, async (here, judge) => {
       const path = await make(here);
       besideShut({ repository: here.repository, head: judge.head, aside: asideIn(here) });
