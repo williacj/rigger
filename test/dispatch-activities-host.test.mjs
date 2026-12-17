@@ -270,7 +270,7 @@ test('E3 to E6: a dispatch cut off from the Service, by a relay refusing or hold
 
 // Host reason: a real deadline; the Service's heartbeat timeout ends a dispatch its worker cannot reach, stops or loses.
 // Ordinary decision counterpart: test/dispatch-activities.test.mjs :: each Dispatch activity is scheduled with one attempt and a cancellation that waits for it, a dispatch under the heartbeat timeout `decide` read and a start-to-close past its step's or role's, and group ending under a start-to-close past 60 seconds alone.
-test('E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat timeout within that timeout of the cut, the stop or the kill, and the worker that comes back leaves no process of its groups within its bound', SETTLES_WITHIN, async (t) => {
+test('E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat timeout no later than that timeout, the interval and 60 seconds after its last contact, and the worker that comes back leaves no process of its groups within its bound', SETTLES_WITHIN, async (t) => {
   for (const row of ['E7', 'E8', 'SIGKILL']) {
     const here = await scene(t, row.toLowerCase(), { relay: row === 'E7' });
     const { event } = await started(here.options.taskQueue, stepping());
@@ -282,11 +282,14 @@ test('E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat
     if (row === 'E8') here.child.kill('SIGSTOP');
     if (row === 'SIGKILL') here.child.kill('SIGKILL');
     const ended = await heartbeatTimedOut(event, 'dispatchStep');
-    assert.ok(ended.at - at <= HEARTBEAT.timeout, `${row}: the Service ended the dispatch ${Math.round(ended.at - at)} ms after it, within the heartbeat timeout`);
+    // Row E7's bound, counted from the last contact the worker recorded before the cut, the stop or the kill.
+    const contact = lastContact(here.contacts, at);
+    const [took, bound] = [Math.round(ended.at - contact), HEARTBEAT.timeout + HEARTBEAT.interval + ENDING];
+    process.stderr.write(`# ${JSON.stringify({ row: `${row} end`, took, bound })}\n`);
+    assert.ok(took <= bound, `${row}: the Service ended the dispatch ${took} ms after its last contact, past the bound of ${bound} ms`);
     if (row === 'SIGKILL') continue;
     // Cut off or stopped for longer than the timeout, then back.
     await elapsed(row.toLowerCase(), HEARTBEAT.timeout);
-    const contact = lastContact(here.contacts, at);
     const back = Date.now();
     if (row === 'E7') here.relay.pass();
     if (row === 'E8') here.child.kill('SIGCONT');

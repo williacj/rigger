@@ -41,27 +41,52 @@ socket resumed, E5 and E6 measure what they describe.
 ## Measured times
 
 Measured with `node --test --test-concurrency=1 --test-global-setup=test/temporal-dev-server.mjs
-test/dispatch-activities-host.test.mjs` on macOS at this card's head, heartbeat timeout 10,000 ms
-and interval 1,000 ms. "Took" counts from the row's own start: the end request for E1 to E6, last
-contact for E7, the continue for E8, the signal for E9. Each row's bound counts from the same
-point. Linux behaviour rests on CI.
+test/dispatch-activities-host.test.mjs`, run through the suite slot on macOS on 2026-12-17, with
+the heartbeat timeout 10,000 ms and the interval 1,000 ms. Linux behaviour rests on CI.
+
+"Took" counts from the row's own start:
+- the end request, for E1 to E6;
+- the last contact, for E7;
+- the continue, for E8;
+- the signal, for E9.
+
+Each row's bound counts from the same point.
 
 | Row | Took (ms) | Bound (ms) |
 |---|---|---|
-| E1 | 1,183 | 61,000 |
-| E2 | 1,190 | 61,000 |
-| E3 | 9,995 | 70,795 |
-| E4 | 9,999 | 70,806 |
-| E5 | 9,235 | 70,000 |
-| E6 | 9,234 | 70,000 |
-| E7 | 20,023 | 71,000 |
-| E8 | 224 | 61,000 |
-| E9 | 427 | 55,000 |
+| E1 | 1,113 | 61,000 |
+| E2 | 1,117 | 61,000 |
+| E3 | 9,941 | 70,811 |
+| E4 | 9,950 | 70,817 |
+| E5 | 9,127 | 69,999 |
+| E6 | 9,142 | 69,999 |
+| E7 | 20,021 | 71,000 |
+| E8 | 156 | 61,000 |
+| E9 | 278 | 55,000 |
 
-W1's groups took 13,207 ms to end from the cancel and W2's 23,171 ms, each past the 10,000 ms
-heartbeat timeout, and each run closed only after the last process had ended. The heartbeats' mean
-gap was 4,000 ms for an interval of 4,000, 2,001 ms for 2,000 after the change, and 3,999 ms for the
-dispatch queued before the change, whose `decide` read 4,000.
+**The Service's end of the dispatch** is checked against row E7's bound: the heartbeat timeout, plus
+the interval, plus 60 s. The bound counts from the dispatch's last contact with the Service that
+the worker recorded before the cut, the stop or the kill. In each case the run's history gives the
+timeout type as heartbeat.
+
+| Case | End after last contact (ms) | Bound (ms) |
+|---|---|---|
+| E7, the relay refusing | 10,006 | 71,000 |
+| E8, `SIGSTOP` | 10,007 | 71,000 |
+| `SIGKILL` | 10,007 | 71,000 |
+
+The item first counted this end from the cut, with the heartbeat timeout as its bound. Under that
+count, two runs through the slot measured 9,989 to 9,992 ms. One run outside the slot, on a host
+loaded by other work, measured 10,854 ms and failed. That is why the card's author revised the
+item.
+
+W1's groups took 13,254 ms to end from the cancel, and W2's took 22,197 ms. Each is past the
+10,000 ms heartbeat timeout, and each run closed only after the last process had ended.
+
+The heartbeats' mean gap was:
+- 4,000 ms for an interval of 4,000;
+- 2,000 ms for 2,000, after the change;
+- 4,000 ms for the dispatch queued before the change, whose `decide` read 4,000.
 
 ## Departures from the card
 
