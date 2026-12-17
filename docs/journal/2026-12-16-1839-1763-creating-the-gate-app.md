@@ -39,9 +39,9 @@ run that writes the settings is #1764's. A row marked "output" needs no structur
 |---|---|
 | `R-GATE-40`, `R-GATE-41`, `R-GATE-42` | Creating, "What the browser asks GitHub for" |
 | `R-GATE-43` | No structure: the verb takes no key file where it is given no App id |
-| `R-GATE-44`, `R-GATE-45` | Creating, "Where each secret goes" and "The tool"; "L0's call events". #1756 proves them |
+| `R-GATE-44`, `R-GATE-45` | Creating, "Where each secret goes", "The tool" and "A refusal's reason"; "L0's call events". #1756 proves them |
 | `R-GATE-46` | Creating, "From the answer to the first setting" and "The pages the run names" |
-| `R-GATE-49` | Creating, "The receiver", "Opening the browser", and "What the request to create the App hands the verb" |
+| `R-GATE-49` | Creating, "The receiver", "Opening the browser", "Each call's deadline", "What the request to create the App hands the verb" and "A refusal's reason" |
 | `R-GATE-50` | Creating, "The receiver" |
 | `R-GATE-52`, continued by `R-GATE-58`, `R-GATE-59` | Creating, "Before the run asks" |
 | `R-GATE-53` | Creating, "From the answer to the first setting" |
@@ -61,7 +61,7 @@ run that writes the settings is #1764's. A row marked "output" needs no structur
 | `R-GATE-83`, `R-GATE-84` | Creating, "What the request to create the App hands the verb"; #1764 for a setting's write |
 | `R-GATE-85`, continued by `R-GATE-89`, `R-GATE-93` to `R-GATE-95` | Creating, "The pages the run names" |
 | `R-GATE-86` | Output |
-| `R-GATE-90` | Creating, "What the browser asks GitHub for" and "From the answer to the first setting" |
+| `R-GATE-90` | Creating, "What the browser asks GitHub for", "From the answer to the first setting" and "The owner's kind" |
 | `R-GATE-91` | Output, from the answers the App side and the settings-write side hand the verb |
 | `R-GATE-92`, continued by `R-GATE-96` to `R-GATE-98` | Provisions and "L0's call events", which #1764 brings into line |
 | `R-GATE-101`, continued by `R-GATE-103` to `R-GATE-105` | Creating, "Before the run asks" for who owns the repository, and "Opening the browser" for the order |
@@ -70,7 +70,7 @@ run that writes the settings is #1764's. A row marked "output" needs no structur
 | `R-GATE-107`, continued by `R-GATE-66`, `R-GATE-68`, `R-GATE-99` | Creating, the whole section |
 | `R-GATE-108`, continued by `R-GATE-109` to `R-GATE-112` | Creating, "Waiting for the installation"; "Before the run asks" for `R-GATE-110` |
 | `R-GATE-113` | Creating, "Waiting for the installation" and "The pages the run names" |
-| `R-GATE-114` | Creating, "Waiting for the installation" and "The App's token" |
+| `R-GATE-114` | Creating, "Each call's deadline", "Waiting for the installation" and "The App's token" |
 | `R-GATE-115`, `R-GATE-116` | Creating, the table of answers under "Waiting for the installation" |
 | `R-GATE-117` | Creating, "Waiting for the installation" |
 | `R-GATE-118` | Output |
@@ -89,7 +89,7 @@ Its tests prove the contracts `ARCHITECTURE.md` states.
 | C1. The settings-write side and its runner, standard input through `throughL0`, `settings.created`, the read of the repository's own rulesets, and the read of a branch's rules with their sources | L0 | `src/substrate/forge/settings-write.mjs`, `src/substrate/forge/runners.mjs`, `src/substrate/forge/read.mjs`, `test/` | — | none | 250 |
 | C2. The two tests that answer descent | L1 | `src/execution/run.mjs`, `test/` | — | none | 50 |
 | C3. The verb given an App id and key file, its help line, and `README.md`'s line for it | the CLI | `src/cli/setup-gate.mjs`, `src/cli/verbs.mjs`, `src/cli/doctor.mjs`, `README.md`, `test/` | C1, C2 | `R-GATE-55`, `R-GATE-56`, `R-GATE-71`, `R-GATE-74`, `R-GATE-76`, `R-GATE-79`, `R-GATE-81`, `R-GATE-82`, `R-GATE-83`, `R-GATE-84`, `R-GATE-87`, `R-GATE-88` for a setting's write, `R-GATE-91`, `R-GATE-92`, `R-GATE-96` to `R-GATE-98`, `R-GATE-106`; and `R-GATE-11` to `R-GATE-15`, `R-GATE-18` to `R-GATE-21`, `R-GATE-23` to `R-GATE-25`, `R-GATE-28` to `R-GATE-35`, `R-GATE-37` | 260 |
-| C4. The App side and its runner: the manifest, the request that creates the App, the signed token, the read of the installation, and the pages' addresses | L0 | `src/substrate/forge/app.mjs`, `src/substrate/forge/runners.mjs`, `test/` | C1, for standard input | none | 110 |
+| C4. The App side and its runner: the manifest, the request that creates the App, each call's deadline on the verb's clock, the signed token, the read of the installation, the owner's kind through `read.mjs`'s exported mapping, and the pages' addresses | L0 | `src/substrate/forge/app.mjs`, `src/substrate/forge/runners.mjs`, `src/substrate/forge/read.mjs`, `test/` | C1, for standard input | none | 110 |
 | C5. The receiver and the browser's opener | L0 | `src/substrate/confirmation.mjs`, `src/substrate/browser.mjs`, `test/` | — | none | 75 |
 | C6. The verb given no App id: it keeps an App, or asks, creates one, names it and makes its settings hold. `README.md` gains `curl` as a prerequisite and as a tool Rigger makes network calls through | the CLI | `src/cli/setup-gate.mjs`, `src/cli/verbs.mjs`, `README.md`, `test/` | C3, C4, C5 | `R-GATE-40` to `R-GATE-43`, `R-GATE-46`, `R-GATE-49`, `R-GATE-50`, `R-GATE-52` to `R-GATE-54`, `R-GATE-57` to `R-GATE-66`, `R-GATE-68`, `R-GATE-69`, `R-GATE-80`, `R-GATE-85`, `R-GATE-86`, `R-GATE-88` for the request to create the App, `R-GATE-89`, `R-GATE-90`, `R-GATE-93` to `R-GATE-95`, `R-GATE-99`, `R-GATE-101` to `R-GATE-105`, `R-GATE-107` | 110 |
 | C7. The wait for the installation, and the `README.md` line `docs/journal/2026-12-16-1021-1643-waiting-for-the-installation.md` pins | the CLI | `src/cli/setup-gate.mjs`, `README.md`, `test/` | C6 | `R-GATE-107`'s fourth table, `R-GATE-108` to `R-GATE-118` | 50 |
@@ -171,10 +171,10 @@ No live row holds these states fully. Each is the PM's to propose, and none chan
 - **The request to create the App is never sent**, as where the host has no `curl`. No App exists, and the
   run is not unsure.
 - **The receiver cannot listen**, so the run cannot ask.
-- **GitHub refuses the request to create the App with a reason the App side does not know.**
-  `R-GATE-49` has the run name GitHub's reason. The delta passes on a reason only where GitHub's
-  `message` equals one on a fixed list, since GitHub's text could quote part of the code (`R-GATE-44`).
-  Otherwise the run names the status alone. A row could say whether that is enough.
+- **GitHub refuses the request to create the App with a reason that quotes the code.** `R-GATE-107`'s
+  refusal row has the run name GitHub's reason, and `R-GATE-44` has it write no part of the code. Both
+  cannot hold for such a reason. The delta withholds it, names the status, and says why. A row could
+  settle which governs.
 - **The event sink refuses the `call.end` of an App call.** The delta has the run name the unrecorded event
   and go on. No row gives its exit status.
 

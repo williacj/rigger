@@ -1981,11 +1981,22 @@ requests, it admits nothing:
 - It sends no body and no file, follows no redirect, and sends each request once.
 - A refusal names the kind of request, and none of its values.
 
+**Each call's deadline.** The App side gives each call a deadline. It falls 60 seconds after the call
+starts, L0's forge timeout, or at the end of the hour the verb is timing where that is sooner. That hour
+is `R-GATE-49`'s for the request to create the App, and `R-GATE-114`'s for a read of the installation.
+The verb hands the App side the clock it times the hour by. The App side reads the call's start and the
+moment the process adapter hands it the call's result on that clock. It passes L0 the time left to the
+deadline as the call's timeout.
+
+The App side decides the deadline without L0's `timedOut`. L0 reports a timeout only where its kill
+ended the command. A command that exits on its own after L0's timer fired comes back with its exit, its
+status, and `timedOut` false.
+
 The runner has `curl` write the HTTP status after the body. The App side reads each call by these rules,
 in order:
 
-1. Where L0's timeout has fired for the call, the call has no answer, whatever the process returns
-   afterwards.
+1. Where the process adapter hands the App side the call's result at or after the call's deadline, the
+   call has no answer, whatever its exit and status.
 2. Where `curl` reports no status, as `000`, the call has no answer.
 3. Otherwise the call has an answer with that status. The answer is whole only where `curl` exits 0.
 
@@ -1997,44 +2008,60 @@ journal entry).
 
 | The request | What the App side hands the verb |
 |---|---|
-| Confirmed, the answer holding the App | Its id, its slug, its owner's login and kind, and its private key |
+| Confirmed, the answer holding the App | Its id, its slug, its owner's login, its owner's kind in `readVisibility`'s terms, and its private key |
 | Confirmed, the answer not whole | That GitHub created an App. No key |
 | Confirmed, the answer whole and lacking the id, the slug, the owner or the key | That GitHub created an App, and those of the id, slug and owner it could read. No key |
 | Confirmed, the answer whole and holding a key that does not load | That GitHub created an App, with its id, slug and owner. No key |
-| Refused | The status, and GitHub's reason where the App side knows it, as below. No text from the answer |
+| Refused | The status, and GitHub's reason where it can be shown, as below. No other text from the answer |
 | Unconfirmed | The status, or that no answer came |
 | Never sent, as where `curl` is not on the host | That nothing was sent, and why |
 
-The App side waits for that answer for L0's forge timeout of 60 seconds, or for what is left of
-`R-GATE-49`'s hour where that is less. That the time is enough is a judgment. Its premise is that GitHub's
-REST documentation says GitHub ends a request it has processed for more than 10 seconds.
+The App side waits for that answer until the call's deadline. That 60 seconds is enough is a judgment.
+Its premise is that GitHub's REST documentation says GitHub ends a request it has processed for more than 10 seconds.
 
-**A refusal's reason.** GitHub's `message` could quote part of the code, so the App side passes on no
-text of the answer. It holds a fixed list of the reasons it knows, each a `message` GitHub sends. Where
-the answer's `message` equals one exactly, the App side hands on its own copy of that reason, beside the
-status. Otherwise it hands on the status alone, and says GitHub gave a reason it does not show. The list
-holds `Not Found`, which GitHub answered to a code already spent (the first spike, E3). Which other
-reasons GitHub gives is unmeasured.
+**A refusal's reason.** A refused request created no App, so its answer carries no key, webhook secret or
+client secret. Its `message` could still quote the code. The App side hands on that `message` as GitHub's
+reason, beside the status, where all of these hold:
+
+- the answer is whole, and its `message` is a string;
+- the `message` holds no run of 4 or more characters of the code, compared ignoring case;
+- the `message` holds no control character, and is at most 200 characters long.
+
+Otherwise the App side hands on the status alone. It says GitHub gave a reason the run withholds because
+the reason could quote the code (`R-GATE-44`). Both figures are judgments:
+
+- **Runs of 4 characters.** Its premise: a shorter run of the code turns up by chance in ordinary words,
+  and a reason holding one shows nothing of which code was sent.
+- **200 characters.** Its premise: GitHub's reason to a code already spent was `Not Found` (the first
+  spike, E3), and a reason far longer is more likely to quote the request than to name a cause.
 
 While the request awaits its answer, the verb sends nothing else (`R-GATE-83`). It keeps the answer beside
 those to its writes, for what `R-GATE-84` has a run that stops unsure list.
 
-On the second row the run names what it was handed, and the page listing the account's Apps. It writes
-no setting, says the App remains and that a later run does not keep it, and exits non-zero. On the last
-row it creates no App, writes no setting, names why, and exits non-zero. No live row names either state.
+On the second, third and fourth rows the run names what it was handed. Where it was handed the App's slug
+and owner, it names the page where that owner deletes the App, and otherwise the page listing the
+account's Apps. It writes no setting, says the App remains and that a later run does not keep it, and
+exits non-zero. On the last row it creates no App, writes no setting, names why, and exits non-zero. No live row names either state.
 
 Where the sink refuses an event of either call, the App side still reads the call's result. It hands the
 verb the same answer, with the unrecorded events beside it, and the verb names them and goes on. It
 hands on no failure carrying the call's result, since that result can hold the App's secrets.
 
-**From the answer to the first setting.** The verb takes the App's owner from GitHub's answer, with no
-further request. The second spike measured that object in the answer for a user (U1). The run then keeps
+**From the answer to the first setting.** Only the table's first row reaches this order. The verb takes
+the App's owner from GitHub's answer, with no further request. The second spike measured that object in the answer for a user (U1). The run then keeps
 this order:
 
 1. It names the App, and the page where that App's owner deletes it (`R-GATE-46`).
-2. It compares the answer's owner with the owner in the config's repository, ignoring case, and with the
-   kind `readVisibility` answered. Where either differs, it does what `R-GATE-90` gives.
+2. It compares the owner's login with the owner in the config's repository, ignoring case. It compares the
+   owner's kind with the kind `readVisibility` answered. Where either differs, it does what `R-GATE-90`
+   gives.
 3. It sends its first write of a setting ("What the owner provisions").
+
+**The owner's kind.** GitHub's answer gives the kind as `User` or `Organization`, and `readVisibility`
+gives it as `user` or `organization`. `src/substrate/forge/read.mjs` exports the one mapping between
+them, and the App side imports it. The App side hands the verb the kind in `readVisibility`'s terms. An
+answer whose owner is `User` thus matches a repository `readVisibility` answered as owned by a `user`,
+and passes the second step. A kind outside the two is an owner the answer lacks, on the third row.
 
 Of the two credentials, it writes the key first where `gate` already holds `GATE_APP_PRIVATE_KEY`, and
 the App's id first where it does not. It sends the second only once the forge confirms the first. So no
@@ -2054,9 +2081,9 @@ begins. GitHub's answer sorts so:
 
 An answer that is not whole never shows the App installed.
 
-A refused read stops the run unsure (`R-GATE-87`). Each read has L0's forge timeout of 60 seconds, or what
-is left of the hour where that is less. So a read unanswered at that timeout is refused, though the hour has not
-passed.
+A refused read stops the run unsure (`R-GATE-87`). Each read has its deadline, by "Each call's deadline".
+So a read unanswered at 60 seconds is refused, though the hour has not passed. A read still outstanding
+as the hour passes is refused, whatever its command returns afterwards (`R-GATE-107`).
 
 The verb waits 10 seconds after one read's answer before it starts the next read. It starts no read in
 the hour's last 10 seconds. It sends none after a read shows the App installed. Both figures are
@@ -3549,7 +3576,8 @@ names a request by its arguments, which hold no key.
 records one `call.end` with `system` `forge` and `side` `app`. The App side records no other event. The
 process adapter still records its own events for the call's group, as for any call, such as a survivor
 or the group killed at its timeout. The `outcome` follows `curl`'s exit alone, apart from how the App
-side reads GitHub's answer. A `curl` that exits 0 records `ok`, and it does so on a whole answer of any
+side reads GitHub's answer and from each call's deadline. A call whose result comes after its deadline
+can record `ok`, while the App side reads it as no answer. A `curl` that exits 0 records `ok`, and it does so on a whole answer of any
 HTTP status, a 404 included. One that exits non-zero records `failed`, a cut-short answer included, and
 one its timeout ended records `timed-out`. Each call's command line is
 `curl -q --config -` alone, so a record of a process L0's kill ended names no credential.
