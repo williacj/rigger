@@ -34,7 +34,7 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
 
 | Layer | Decides | Never decides | Emits, in part | Changed by | Lives in |
 |---|---|---|---|---|---|
-| **L0 Substrate** | How to talk to one external system: the forge (board, issues, PRs, CI through `gh`), git, the OS process model, each agent CLI, the Temporal Service. Retries, timeouts, containment mechanics, and which of its own git operations on one repository run one at a time. | Anything about cards or work. L0 does not know what a card is. | Each forge and git call's latency and outcome, process spawn and exit, survivors killed by name and command line | Engineer cards, within the L0 budget | `src/substrate/` |
+| **L0 Substrate** | How to talk to one external system: the forge (board, issues, PRs, CI through `gh`, and the gate App's creation and installation through `curl`), git, the OS process model, each agent CLI, the Temporal Service, the owner's browser. Retries, timeouts, containment mechanics, and which of its own git operations on one repository run one at a time. | Anything about cards or work. L0 does not know what a card is. | Each forge and git call's latency and outcome, process spawn and exit, survivors killed by name and command line | Engineer cards, within the L0 budget | `src/substrate/` |
 | **L1 Execution** | How to run one dispatch in one workspace: isolation, lifetime, result as exit code plus captured output. Making the workspace an attempt at a card runs in. | Whether to run it, or what the result means | Dispatch start, end, duration, exit, timeout, and the workspace each runs in. A workspace made or removed. | Engineer cards, within the L1 budget | `src/execution/` |
 | **L2 Workflow** | The next action for a card from its stage and observable facts, including which kind selects a ready card and the provider each role's dispatch runs on, and whether its acceptance passes the form check. Every change to a card's column; the review loop; the gate rule, and whether a card's pull request merges; escalation routing; whether a failure is the work's, or the environment's, card-local or `out`. Which provisioning steps a card runs, whether a step's failure stops its attempt, and whether a failed attempt is tried again. The card a clock trigger's due firing opens, and whether an earlier firing's card exists. | Which card is next; what good means | Card transitions with cause, verdicts, loop rounds, escalations by category, provisioning failures and attempts, by class | Spec rows, ratified by the owner | `src/workflow/` |
 | **L3 Scheduling** | Pull order by priority; concurrency; claims taken synchronously before any await; the repo lane, which runs the merges L2 decides one at a time. Admission, which is whether any card may be pulled; the hold that closes admission; the three trigger kinds, and when each clock trigger is armed and due. The halt on starts while the sink refuses an event, which is not the admission hold. The stop on a sign of an earlier dispatch's process, which is neither. When Rigger reads the forge again for a write it has not yet shown, and when it stops. On Temporal, how a claim carries out L2's next actions, as the card workflow and its activities. | What a card requires or whether it passed | Triggers by kind and target, queue depth, in-flight count, wait, lock contention, throughput, admission holds and their reason, clock triggers' armings and each firing's outcome | Spec rows and config | `src/scheduling/` |
@@ -69,7 +69,7 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
    `src/substrate/worktrees.mjs`, makes and removes workspaces and reads that tip, and only L1
    reaches it. L0's forge adapter gives L3 the board's items and L2
    a card's facts. It carries L2's column changes back to the board, and no
-   other layer changes a card's column. The forge adapter has five sides. Each sends only through
+   other layer changes a card's column. The forge adapter has six sides. Each sends only through
    its own runner, which refuses any request outside its side:
 
    - The read side changes nothing on the forge, and any layer or verb may use it. One of its
@@ -108,8 +108,21 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
      protection. For each ruleset or policy it creates, it records `settings.created` in L0's
      family, naming the kind and the id the forge answered. Only the CLI's `setup-gate` verb
      reaches it. No layer imports it, so nothing that dispatches a role reaches it.
+   - The App side, `src/substrate/forge/app.mjs`, sends the requests the gate App's creation needs
+     ("Creating the gate App"). It sends them with `curl`, and every other side sends with `gh`. It
+     admits these two requests, and its runner refuses any other:
+     - one `POST` to `https://api.github.com/app-manifests/<code>/conversions`, which asks GitHub
+       to create the App from a confirmation's code;
+     - a `GET` of `https://api.github.com/repos/<owner>/<name>/installation`, for the repository
+       the config names, carrying a token signed with the App's key.
 
-   Beside the forge adapter's five sides, L0 has a push side, `src/substrate/data-ref.mjs`. It
+     Only the CLI's `setup-gate` verb reaches it, and no layer imports it.
+
+   Two more L0 modules serve that verb alone, and no layer imports either.
+   `src/substrate/confirmation.mjs` receives the browser's confirmation, and
+   `src/substrate/browser.mjs` opens the owner's browser ("Creating the gate App").
+
+   Beside the forge adapter's six sides, L0 has a push side, `src/substrate/data-ref.mjs`. It
    admits one write: setting the data ref, `refs/rigger/events` on `origin`, to a commit holding
    the whole stream. Only L5 reaches it. It is no part of `src/substrate/forge/read.mjs`, and it
    sends through no forge runner. L3 has L5 push at each drain trigger, and L5 gives L3 each push
@@ -186,7 +199,10 @@ Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settl
    refuses it with a failure it builds itself. Plain data is null, a boolean, a finite number, a
    string, or a list or plain object of those, holding no accessor. The entry points, by layer:
 
-   - **L0.** The forge adapter, for every answer `gh` gives on any of its sides. The process
+   - **L0.** The forge adapter, for every answer `gh` gives on any of its sides. Its App side,
+     `src/substrate/forge/app.mjs`, for GitHub's answer to the request that creates the gate App,
+     and for its answer to each read of that App's installation.
+     `src/substrate/confirmation.mjs`, for each request a browser sends it. The process
      adapter, for each command's exit code and output, and for its reads of the process table.
      The workspace adapter and the push side, for what git answers. `src/substrate/launchd.mjs`,
      for the loaded job, and `src/substrate/systemd.mjs`, for the loaded unit. Each provider adapter, for the agent file it reads and what its CLI
@@ -253,7 +269,9 @@ which is none of the eight layers. It reaches three layers:
 - L1, first, which answers whether its own process descends from a dispatch ("Signs of an earlier
   dispatch's process");
 - L0's forge adapter: its settings-write side to write the gate's settings, and its read side for
-  every read of the forge;
+  every read of the forge made with the owner's own `gh`;
+- L0, in a run that creates the gate App: the forge adapter's App side, the receiver of the browser's
+  confirmation, and the browser's opener ("Creating the gate App");
 - L5's reader, for the `settings.created` events that show which ruleset and policy it wrote.
 
 ```mermaid
@@ -293,6 +311,9 @@ flowchart TB
   SG -->|the gate's settings, through the settings-write side| L0
   L0 -->|rulesets, branch protection, event policies and the gate's settings, through the read side| SG
   L5 -->|settings.created events, read back| SG
+  SG -->|the confirmation's code and the reads of the installation, through the App side| L0
+  SG -->|the page to serve, through the receiver, and its address, through the opener| L0
+  L0 -->|the confirmation, the App GitHub created, and whether a read shows it installed| SG
 ```
 
 ## Scenario binding
@@ -1706,7 +1727,8 @@ Its steps run in this order:
 With no pull request open, the script rules on none and the workflow posts nothing. With several
 open, the workflow posts on each one's head the state of that pull request's own run.
 
-The App's private key and its minted token reach only the mint and post steps of each posting job.
+On the forge, the App's private key and its minted token reach only the mint and post steps of each
+posting job.
 Two jobs post: the gate workflow's, and this repository's own `self-hosting` check's. No step of
 either posting job runs an action, so no code but the workflow's own runs in a job the key reaches.
 
@@ -1745,7 +1767,8 @@ personal account owns.
 The forge-side pieces other than the workflow are forge settings the owner provisions, as the
 ruleset is (`D23`):
 
-- the gate App, holding Commit statuses (write) and Metadata (read), and its installation;
+- the gate App, holding Commit statuses (write) and Metadata (read), unless `rigger setup-gate`
+  creates it ("Creating the gate App"), and its installation;
 - the `gate` environment, with a deployment-branch policy admitting only the default branch, and
   `can_admins_bypass: false`;
 - the variable `GATE_APP_ID` and the secret `GATE_APP_PRIVATE_KEY`, both in that environment;
@@ -1820,6 +1843,245 @@ In this repository the owner also provisions three pieces that are no part of th
 - the variable `RELEASE_APP_ID` and the secret `RELEASE_APP_PRIVATE_KEY`, both in that environment.
 
 `doctor` reads none of the three.
+
+### Creating the gate App
+
+`rigger setup-gate`, given no App id, creates the gate App where `R-GATE-107` has it, and waits for the
+owner to install it where `R-GATE-108` has it. This section places that path. What a run does in each
+state is in `### R-GATE-107 — Creating the gate App`.
+
+Four modules carry it, besides those "What the owner provisions" names:
+
+| Module | Where it lives | What it does |
+|---|---|---|
+| `src/cli/setup-gate.mjs` | the CLI | The order of the run, both of its waits, its output, and its exit status |
+| `src/substrate/confirmation.mjs` | L0 | Receives the browser's confirmation: serves the page that asks GitHub for the App, and checks what the browser brings back |
+| `src/substrate/browser.mjs` | L0 | Opens the owner's browser at that page |
+| `src/substrate/forge/app.mjs` | L0, the forge adapter's App side | Composes what the browser asks GitHub for. Asks GitHub to create the App, signs the App's token, and reads the App's installation. Composes the address of each GitHub page the run names |
+
+Both spikes cited below measured a user-owned App on one macOS host. "Unmeasured" here means that
+neither measured it: `docs/spikes/app-manifest-flow-on-loopback.md`, the first spike, and
+`docs/spikes/app-owner-and-installation-read.md`, the second.
+
+**Before the run asks.** The run makes these reads before it starts the receiver, opens a browser, asks
+the owner to confirm or writes a setting. A refusal any of them leads to therefore comes before the
+question (`R-GATE-80`).
+
+| What is read | Through | What it decides here |
+|---|---|---|
+| Whether the run's process descends from a dispatch | L1, as "Signs of an earlier dispatch's process" places it | `R-GATE-76` |
+| The config | `consumerConfig` | `R-GATE-23` |
+| The repository's visibility, and whether a user or an organization owns it | the read side's `readVisibility`, which answers both | The address the page sends to; `R-GATE-105`; `R-GATE-110`; which event policy rows apply |
+| Whether `gate` holds `GATE_APP_ID` as decimal digits, and holds `GATE_APP_PRIVATE_KEY` | the read side's `readEnvironmentVariable` and `readEnvironmentSecret`, the second by name alone | `R-GATE-52` |
+| The default branch, and the gate's workflow on it | the read side | `R-GATE-79` |
+| The repository's own and inherited rulesets, classic branch protection, and Actions event policies | the read side | `R-GATE-29`, `R-GATE-71`, `R-GATE-79` |
+| The rest of what `gate` holds: the environment and its deployment-branch policy | the read side | `R-GATE-79` |
+| What earlier runs kept of what they wrote | L5's reader | `R-GATE-71` |
+
+The run judges conflicts then with no App id, as `### R-GATE-107 — Creating the gate App` reads a
+pinned rule in a run that creates the App. A run that keeps an App (`R-GATE-60`) goes on as one
+given that App id, without writing the secret, and uses none of what follows. A run that asks makes
+no read of the forge between asking the owner and sending the request that creates the App.
+
+**What the browser asks GitHub for.** The App side composes the manifest, GitHub's word for the
+description of an App it is asked to create. It holds these fields:
+
+- a `name`, which the owner can edit on GitHub's page, and the repository's page as `url`;
+- `default_permissions` as `R-GATE-40` has them, and no events;
+- `public` false (`R-GATE-41`);
+- `hook_attributes` with `active` false and a `url` under `.invalid` (`R-GATE-42`). GitHub refused a
+  manifest with no such `url`, and accepted one it cannot reach (the first spike, R1);
+- `redirect_url`, the receiver's address for the confirmation.
+
+The receiver serves a page holding that manifest in a form with one button. The form posts it, with the
+run's `state`, to the address for the repository's owner:
+
+- a user: `https://github.com/settings/apps/new`, which both spikes used;
+- an organization: `https://github.com/organizations/<organization>/settings/apps/new`, as GitHub's
+  "Registering a GitHub App from a manifest" gives it. It is unmeasured.
+
+GitHub's own page is the one place the owner confirms.
+
+**The receiver.** It listens on `127.0.0.1` alone, on a port the operating system picks. The page is
+at `http://127.0.0.1:<port>/`, and the confirmation comes back to
+`http://127.0.0.1:<port>/confirmed`. The first spike measured that form and an `http://localhost` one
+accepted, and an `http://[::1]` one refused (R1 to R3). A listener makes no call, so `R-SAFE-11` does
+not bear on it.
+
+It tells this run's confirmation by its `state`, 32 random bytes `node:crypto` draws for the run. It
+checks each request a browser sends:
+
+- A request whose `Host` is not `127.0.0.1:<port>`, or for any other path, gets an error and no page. It
+  is no confirmation.
+- A request to the confirmation path is this run's only where it is a `GET` carrying one `state` equal
+  to the run's, and one `code` made of ASCII letters, digits, `-` and `_`.
+- Any other request to that path is a confirmation the run refuses. The receiver hands the verb the
+  reason, and neither the code nor the `state` it carried. The verb names it, and goes on waiting
+  (`R-GATE-50`).
+
+It starts after the reads above, before the run names the address. It stops, closing every connection it
+holds, at the first of these:
+
+- it has accepted the run's own confirmation and answered that request, so no second one can arrive;
+- `R-GATE-49`'s hour has passed, which the verb times from asking;
+- the run exits for any other reason, where the verb stops it on each path it returns through;
+- the run ends by a fault or a signal. The listener is in the run's own process, so it ends with it.
+
+Where the receiver cannot listen, the run asks for nothing, writes no setting, names why, and exits
+non-zero.
+
+**Opening the browser.** The verb first says what `R-GATE-101` has it say. It names the page's address
+in its output, which is when it asks, and then has the opener open it. The requests that follow are the
+browser's own.
+
+On macOS the opener runs `/usr/bin/open` with that address through L0's process adapter, for at most
+10 seconds. On any other host it opens nothing, and answers that it could not. It answers the same
+where `open` does not start, exits non-zero or reaches that bound. The verb then does what `R-GATE-57`
+gives. An exit of 0 shows that macOS took the address, not that a page showed, so the run names the
+address in either case (`R-GATE-49`).
+
+L0's containment ends the process group of the command it ran, and nothing outside it ("Failure
+model"). On macOS, `open` asks the system to start the application, which is then in a group of its own.
+The architect measured that on macOS 27.2.1 on 2026-12-16, with an application made for the measurement:
+its parent was process 1, and it ran on after `open`'s group was killed. No browser was opened to
+measure it. On Linux and WSL2, whether a browser stays in its opener's group is unmeasured.
+
+**A browser on another host.** The address names the loopback of the host the browser runs on. So an
+owner at another host, as over SSH, can confirm only where that host's `127.0.0.1` at the same port
+number reaches the run's. `ssh -L <port>:127.0.0.1:<port>` is one way to make it so. The number must
+match, because the manifest's `redirect_url` holds it and the receiver checks `Host` for it. That route
+is unmeasured, and so is a Windows browser reaching a run in WSL2. An owner who cannot use it has the
+other route `R-GATE-57` names.
+
+**The tool.** The App side sends both its requests with the host's `curl`, through `throughL0` and L0's
+process adapter. `R-SAFE-11` admits it because the owner gave Rigger `curl` for these two requests and no
+other (1763#issuecomment-7790539164). `gh api` takes a path and a header as arguments, and L0 records a
+process its kill ended by its command line.
+
+Every one of these calls runs `curl -q --config -`. The runner composes the rest as `curl` configuration
+on standard input: the address, the method, the headers and the output form. On macOS with `curl` 8.7.1,
+the owner's ruling records `ps` showing those three arguments alone.
+
+The runner takes the kind of request and its values, never arguments. Beyond boundary rule 2's two
+requests, it admits nothing:
+
+- It refuses a code, owner, repository name or token holding a character that could end a quoted value.
+- It sends no body and no file, follows no redirect, and sends each request once.
+- A refusal names the kind of request, and none of its values.
+
+An answer is one `curl` received whole, exiting 0, with its HTTP status. Where `curl` started and exits
+otherwise, or its timeout ends it, there is no answer.
+
+**What the request to create the App hands the verb.** The terms are those of
+`### R-GATE-106 — The states setup-gate meets`:
+
+| The request | What the App side hands the verb |
+|---|---|
+| Confirmed, the answer holding the App | Its id, its slug, its owner's login and kind, and its private key |
+| Confirmed, the answer lacking any of those, or holding a key that does not load | That GitHub created an App, and those of the id, slug and owner it could read. No key |
+| Refused | The status and GitHub's `message`, which it leaves out where it holds the code |
+| Unconfirmed | The status, or that no answer came |
+| Never sent, as where `curl` is not on the host | That nothing was sent, and why |
+
+The App side waits for that answer for L0's forge timeout of 60 seconds, or for what is left of
+`R-GATE-49`'s hour where that is less. That it is enough is a judgment. Its premise is that GitHub's REST
+documentation says GitHub ends a request it has processed for more than 10 seconds.
+
+While the request awaits its answer, the verb sends nothing else (`R-GATE-83`). It keeps the answer beside
+those to its writes, for what `R-GATE-84` has a run that stops unsure list.
+
+On the second row the run names what it was handed, and the page listing the account's Apps. It writes
+no setting, says the App remains and that a later run does not keep it, and exits non-zero. On the last
+row it creates no App, writes no setting, names why, and exits non-zero. No live row names either state.
+
+Where the sink refuses an event of either call, the App side still reads the call's result. It hands the
+verb the same answer, with the unrecorded events beside it, and the verb names them and goes on. It
+hands on no failure carrying the call's result, since that result can hold the App's secrets.
+
+**From the answer to the first setting.** The verb takes the App's owner from GitHub's answer, with no
+further request. The second spike measured that object in the answer for a user (U1). The run then keeps
+this order:
+
+1. It names the App, and the page where that App's owner deletes it (`R-GATE-46`).
+2. It compares the answer's owner with the owner in the config's repository, ignoring case, and with the
+   kind `readVisibility` answered. Where either differs, it does what `R-GATE-90` gives.
+3. It sends its first write of a setting ("What the owner provisions").
+
+Of the two credentials, it writes the key first where `gate` already holds `GATE_APP_PRIVATE_KEY`, and
+the App's id first where it does not. It sends the second only once the forge confirms the first. So no
+old credential stands beside a new one for another App (`R-GATE-53`).
+
+**Waiting for the installation.** Only a waiting run reads the installation (`R-GATE-117`), through the
+App side. The verb names the page (`R-GATE-113`), times the hour, and sends its first read as the wait
+begins. GitHub's answer sorts so:
+
+| The answer | What it shows |
+|---|---|
+| A 200 whose `app_id` is the App the run created | The App installed on the configured repository |
+| A 404 | No installation |
+| Any other 4xx, or a 5xx | A read the forge refused |
+| None: no whole answer came, or the read reached its timeout | A read the forge refused |
+| Anything else, as a redirect or a 200 naming no such App | No installation |
+
+A refused read stops the run unsure (`R-GATE-87`). Each read has L0's forge timeout of 60 seconds, or what
+is left of the hour where that is less. So a read unanswered at that timeout is refused, though the hour
+has not passed.
+
+The verb sends the next read 10 seconds after the last one's answer, and starts none in the hour's last
+10 seconds. It sends none after a read shows the App installed. So at most 10 seconds pass from one answer to the next read. At most 20 pass from the last
+answer to the hour's end.
+
+Both figures are judgments, with these premises:
+
+- The second spike's owner took under three minutes to install the App, so 10 seconds is a small part of
+  the wait.
+- The gap holds the wait to 360 reads at most. What limit GitHub sets on requests made with an App's
+  signed token is unmeasured.
+- GitHub ends a request after 10 seconds, so a read started before the last 10 seconds is usually
+  answered by the hour.
+
+**The App's token.** The App side signs a token with the App's key for each read, just before it sends it.
+It is signed as the second spike's was: issued 60 seconds in the past, and expiring 540 seconds after
+it is signed. A read lasts 60 seconds at most, so no read of the hour carries an expired token. That
+holds where the host's clock is right. A clock more than 60 seconds ahead of GitHub's, or 480 behind,
+could have GitHub refuse the read.
+
+**Where each secret goes.** Each passes in memory, inside the run's process, and over the standard input
+or output of a command the run started.
+
+| Secret | Which modules hold it, in order | When it is dropped |
+|---|---|---|
+| The confirmation's code | The receiver, the verb, the App side, its runner, the process adapter, then `curl`'s standard input | The verb drops it once the App side answers |
+| The private key | `curl`'s standard output, the process adapter, the runner and the App side, then the verb. The verb hands it to the settings-write side, which puts it on `gh`'s standard input (boundary rule 2), and to the App side for each read | The verb drops it when the wait ends, or at the run's exit where the run does not wait |
+| The webhook secret and the client secret | `curl`'s standard output, the process adapter, the runner and the App side | The App side drops both as it reads the answer, and hands neither on |
+| The signed token | The App side, its runner, the process adapter, then `curl`'s standard input | The App side drops it as the read settles, and hands it to no other module |
+
+None of the five enters a command line, an environment variable, an event, a failure's message or a file.
+The App side builds each failure itself, from the kind of request and `curl`'s exit status, and never
+quotes `curl`'s output.
+
+**The pages the run names.** The App side composes each from the App's slug, and its owner's login and
+kind:
+
+| Page | For a user's account | For an organization's account |
+|---|---|---|
+| Installing the App (`R-GATE-85`, `R-GATE-113`) | `https://github.com/apps/<slug>/installations/new`, measured by both spikes | The same form, unmeasured |
+| Deleting it (`R-GATE-46`) | `https://github.com/settings/apps/<slug>/advanced`, measured by both spikes | `https://github.com/organizations/<organization>/settings/apps/<slug>/advanced`, unmeasured |
+| Listing the account's Apps (`R-GATE-102`, for a user alone; the unconfirmed request in `### R-GATE-107 — Creating the gate App`, for either) | `https://github.com/settings/apps`. The first spike's owner opened it once the Apps were gone. That it lists an App that exists is unmeasured | `https://github.com/organizations/<organization>/settings/apps`, unmeasured |
+
+**What would reverse each choice:**
+
+| Choice | What would reverse it |
+|---|---|
+| The receiver on `127.0.0.1`, at a port the system picks | GitHub refusing such a `redirect_url`, or a browser the owner uses that does not follow a redirect there |
+| `state` as the test of the run's own confirmation | GitHub returning a confirmation without the `state` it was sent |
+| `/usr/bin/open`, on macOS alone | A browser found ended with `open`'s group. A measurement on Linux or WSL2 of an opener whose browser outlives its group would add that host |
+| `curl` for both requests, configured on standard input | `gh` taking a request's path and headers on standard input, or a supported host on which `curl`'s command line shows them |
+| One App side for both requests, apart from the settings-write side | A second verb or a layer needing either request, or the App's own credentials writing a setting |
+| The order of the two credentials' writes | The forge taking both in one request |
+| A token signed for each read | GitHub limiting how many tokens an App signs |
+| 10 seconds between reads, and none in the last 10 | GitHub refusing a waiting run's reads for their rate, or runs stopping unsure on a read in flight at the hour |
+| 60 seconds for the request that creates the App | A creation GitHub answers later than that |
 
 ### Promotion on a release
 
@@ -3227,10 +3489,11 @@ naming. It adds no lock. It places no recovery machinery in L1, since the reader
 ### L0's call events
 
 L0 records one `call.end` as each forge call and each git call ends. A forge call is a `gh`
-command, and a git call is a `git` command, each run through L0's process adapter. Two paths emit
+command, or a `curl` command the App side sends. A git call is a `git` command. Each runs through
+L0's process adapter. Two paths emit
 it, and no other:
 
-- **Forge:** `src/substrate/forge/runners.mjs`'s `throughL0`, the one spawn all five runners send
+- **Forge:** `src/substrate/forge/runners.mjs`'s `throughL0`, the one spawn all six runners send
   through.
 - **Git:** `src/substrate/worktrees.mjs`'s `call`, the one path every git call in that module takes.
   `answer` and `fetched` reach it through `call`, so neither emits one of its own.
@@ -3240,7 +3503,7 @@ The emitting layer gives `call.end` these fields:
 | Field | What it holds | Absent from the line |
 |---|---|---|
 | `system` | `forge` or `git` | Never |
-| `side` | The runner that sent a forge call: `read`, `schema-write`, `item-write`, `repository-write` or `settings-write` | On a git call |
+| `side` | The runner that sent a forge call: `read`, `schema-write`, `item-write`, `repository-write`, `settings-write` or `app` | On a git call |
 | `operation` | A git call's subcommand, its first argument after any `-C` and the path that names | On a forge call |
 | `ms` | The milliseconds from L0 handing the command to the process adapter until the call settles or rejects | Never |
 | `outcome` | How the call ended: `ok`, `failed` or `timed-out` | Never |
@@ -3250,6 +3513,12 @@ holds none of a call's arguments or input. L0 records a process its kill ended b
 ("Failure model"), so the key never enters a command line. The settings-write side's runner hands
 it to `gh` on standard input alone, never in an argument or a variable. A failure that side reports
 names a request by its arguments, which hold no key.
+
+**The App side's calls.** The request that creates the gate App, and each read of its installation,
+records one `call.end` with `system` `forge` and `side` `app`, and no other event. `curl` exits 0 on
+any HTTP status, so an answer such as a 404 records `ok`. A `curl` that exits non-zero records
+`failed`, and one its timeout ended records `timed-out`. Each call's command line is
+`curl -q --config -` alone, so a record of a process L0's kill ended names no credential.
 
 Beside `call.end`, the settings-write side records one `settings.created` for each ruleset or
 event policy the forge answers it created. It holds `kind`, `ruleset` or `policy`, and `id`, the
@@ -3307,7 +3576,7 @@ never names a state directory. So that sink holds every `call.end`, never refuse
 them to standard error when it ends. The gate's standard output and exit status carry its ruling,
 so a call event never changes the gate's ruling.
 
-Three kinds of call record no `call.end`:
+Four kinds of call record no `call.end`:
 
 - **A git call through `src/cli/doctor.mjs`'s `asked`.** That is an engine verb's guard (`settled`,
   through `sourceTreeGuard`), `once`'s read of the main working tree, `init`'s git calls, and
@@ -3320,10 +3589,12 @@ Three kinds of call record no `call.end`:
 - **An agent CLI's probe outside a dispatch**, as the Codex adapter's skill probe. Its failure
   already reaches L2 as `judge.withheld` or `attempt.failed`, whose reason names the probe. So the
   fault rate gains no third system, and the first reversal below excludes the probe by name.
+- **The command that opens the owner's browser**, in `src/substrate/browser.mjs`. It is no forge or
+  git call, and the verb tells the owner where it failed (`R-GATE-57`).
 
 Any other end of a call on the two emitting paths takes the table's row for the ending it shares. A
 rejection the table names nowhere, as the process adapter's refusal of a call given no emitter, is
-the caller's defect and records nothing. A `gh` or `git` command run on any path other than
+the caller's defect and records nothing. A `gh`, `git` or `curl` command run on any path other than
 `throughL0`, `call` or `asked` records no `call.end` until a delta here places it.
 
 Any one of these would reverse the placement:
@@ -3985,21 +4256,31 @@ The forge adapter's settings-write side counts against L0's row, as every side o
 adapter does. The `setup-gate` verb counts against the CLI and config row, and the two tests that
 answer descent count against L1's.
 
+The App side, `src/substrate/forge/app.mjs`, the receiver, `src/substrate/confirmation.mjs`, and the
+opener, `src/substrate/browser.mjs`, count against L0's row. The order of a run that creates the gate
+App, its waits and its output are the verb's, in `src/cli/setup-gate.mjs`, so they count against the
+CLI and config row.
+
 | Budget | Production lines |
 |---|---|
-| L0 | 3,620 |
-| L1 | 1,400 |
+| L0 | 3,960 |
+| L1 | 1,430 |
 | L2 | 1,800 |
-| The gate | 100 |
+| The gate | 50 |
 | L3 | 2,000 |
-| L5 | 600 |
+| L5 | 550 |
 | L6 | 110 |
-| CLI and config | 2,370 |
-| **Package** | **12,000** |
+| CLI and config | 2,830 |
+| **Package** | **12,730** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
-moves are judgments, and the package total is unchanged.
+moves are judgments, and that move left the package total unchanged.
+
+`rigger setup-gate` raises L0's row by 340, L1's by 30 and the CLI and config row by 460. The gate's
+row and L5's each give 50 they do not spend, and the package total rises by 730. The sizes are
+judgments. Their premise is the estimate in card 1763's journal entry, beside the lines measured there.
+L0's and L3's rows keep what the re-platform moved to them, since its cards are still landing.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.
