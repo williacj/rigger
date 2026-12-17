@@ -2019,21 +2019,16 @@ journal entry).
 The App side waits for that answer until the call's deadline. That 60 seconds is enough is a judgment.
 Its premise is that GitHub's REST documentation says GitHub ends a request it has processed for more than 10 seconds.
 
-**A refusal's reason.** A refused request created no App, so its answer carries no key, webhook secret or
-client secret. Its `message` could still quote the code. The App side hands on that `message` as GitHub's
-reason, beside the status, where all of these hold:
+**A refusal's reason.** The App side holds a fixed list of the reasons it recognises, each a `message`
+GitHub sends, in `src/substrate/forge/app.mjs`. Where the refused answer is whole and its `message` equals
+one entry exactly, the App side hands on its own copy of that entry, beside the status. For any other
+answer it hands on the status alone, and says it withholds GitHub's reason, because the reason could carry
+part of a secret `R-GATE-44` names. It never hands on GitHub's own text. This follows `R-GATE-107`'s
+refusal row as #1777 amends it, which is pending.
 
-- the answer is whole, and its `message` is a string;
-- the `message` holds no run of 4 or more characters of the code, compared ignoring case;
-- the `message` holds no control character, and is at most 200 characters long.
-
-Otherwise the App side hands on the status alone. It says GitHub gave a reason the run withholds because
-the reason could quote the code (`R-GATE-44`). Both figures are judgments:
-
-- **Runs of 4 characters.** Its premise: a shorter run of the code turns up by chance in ordinary words,
-  and a reason holding one shows nothing of which code was sent.
-- **200 characters.** Its premise: GitHub's reason to a code already spent was `Not Found` (the first
-  spike, E3), and a reason far longer is more likely to quote the request than to name a cause.
+The list's contents are a judgment. It holds `Not Found` alone. Its premise: that is the one reason
+measured, which GitHub answered to a code already spent (the first spike, E3), and it names a cause
+without quoting the request.
 
 While the request awaits its answer, the verb sends nothing else (`R-GATE-83`). It keeps the answer beside
 those to its writes, for what `R-GATE-84` has a run that stops unsure list.

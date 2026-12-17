@@ -171,10 +171,9 @@ No live row holds these states fully. Each is the PM's to propose, and none chan
 - **The request to create the App is never sent**, as where the host has no `curl`. No App exists, and the
   run is not unsure.
 - **The receiver cannot listen**, so the run cannot ask.
-- **GitHub refuses the request to create the App with a reason that quotes the code.** `R-GATE-107`'s
-  refusal row has the run name GitHub's reason, and `R-GATE-44` has it write no part of the code. Both
-  cannot hold for such a reason. The delta withholds it, names the status, and says why. A row could
-  settle which governs.
+- **GitHub refuses the request to create the App with a reason Rigger does not recognise.** The owner
+  ruled that secrecy wins (1763#issuecomment-7820261584), and #1777 amends `R-GATE-107`'s refusal row to
+  match. The delta follows that amendment.
 - **The event sink refuses the `call.end` of an App call.** The delta has the run name the unrecorded event
   and go on. No row gives its exit status.
 
