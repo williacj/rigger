@@ -11,7 +11,8 @@ then fails the run with one line per file whose worker exited 0 still holding a 
 npm test: <file>: its process ended before all its tests had reported
 ```
 
-The code is commit `d046b050`. This entry's own commit changes only this file. Every run below
+The code is commit `d046b050`, and `4e9402f3` after round 1's judging, which changed only the
+new tests ("Round 2" below). The commits after `4e9402f3` change only this file. Every run below
 is on macOS 27.2.1, arm64, Node v26.13.0, and every suite run went through
 `tools/coordinator/suite-slot.sh`. Paths under a temporary directory are shown as `<tmp>`, and
 fixture files outside the checkout as `<scratch>`.
@@ -303,3 +304,111 @@ At `d046b050`, on the second Mac (macOS 27.2.1, arm64, Node v26.13.0):
 
 Neither run printed an early-end line, so no test file on `main` ends early in either tier. The
 host tier holds 17 more tests than the baseline: the three added here and their 14 subtests.
+
+## Round 2
+
+The architect judged round 1 at `1b0129ba` and found item 9 unmet. The X cases and the two-file
+test decided which file the line named by a substring of its relative spelling. So a line naming
+`early.test.mjs.other.test.mjs`, a file never given, passed. A line naming the same fixture by
+its absolute path failed, although it names the same file.
+
+`4e9402f3` changes only those assertions in `test/suite-tiers.test.mjs`, by adding lines.
+`namedFiles` takes every run of characters between whitespace and colons in the line, resolves
+it from where `npm test` ran, keeps those that are existing files, and returns their real paths.
+- Each X case requires exactly the early fixture's real path.
+- The two-file test requires exactly the early fixture's, which also excludes the completed one.
+
+`git grep -n -F 'endedEarly[0].includes(' -- test` now finds nothing. No other test checks the
+line. The guard and `test/suite.sh` are unchanged, so the pins in `ci.yml` still hold.
+
+### Receipts at `4e9402f3`
+
+Both use the architect's command: `npm run mutation:receipt -- --source test/suite-guard.cjs
+--anchor 'writeFileSync(marker, file);' --count 1 --replacement <below> --test
+test/suite-tiers.test.mjs --test-name-pattern 'process exits 0 before|names only the first'
+--timeout 300`. For each, the anchor was found once as expected, the diff shows the replacement,
+the unmutated run passed all 11 tests, and the file's hash after the run equals its preimage,
+`b0dc7740...9169`.
+
+**A longer path sharing the prefix:** `writeFileSync(marker, file + '.other.test.mjs');`. Status
+`killed`. The mutant run exited 1, and every selected test failed on the new assertion:
+
+```
+fail  X1: process.exit(0) in the second of three tests | that line must name <tmp>/.../rigger-early-end-Bg94bc/early.test.mjs and no other file
+...
+fail  X9: process.exit(0) in a file-level after hook behind a failed test | that line must name <tmp>/.../rigger-early-end-49gRPq/early.test.mjs and no other file
+fail  a test file whose process exits 0 before all its tests have reported fails the suite, which names it | '9 subtests failed'
+fail  a run over a file that ends early and a file that does not names only the first | the line must name <tmp>/.../rigger-early-end-ajscIi/early.test.mjs, not <tmp>/.../rigger-early-end-ajscIi/whole.test.mjs
+```
+
+X2 to X8 failed the same way.
+
+**The same file by its absolute path:** `writeFileSync(marker,
+require('node:path').resolve(file));`. Status `survived`, as it should. The mutant run exited 0,
+and all 11 tests passed.
+
+### Runs at `4e9402f3`
+
+`npm run test:host -- --test-name-pattern='process exits 0 before|runs to its end is not
+called|names only the first' test/suite-tiers.test.mjs` exited 0. X1 to X9, C1 to C4, the
+failing-test file and the two-file test all passed:
+
+```
+ℹ tests 17
+ℹ pass 17
+ℹ fail 0
+```
+
+With `test/suite.sh` and `test/suite-guard.cjs` checked out from the merge base `c46405f8`, the
+same command exited 1. Each of X1 to X9 failed on `the run must exit nonzero`, and the two-file
+test failed on its own first assertion that the run exits nonzero:
+
+```
+  ✖ X1: process.exit(0) in the second of three tests (871.991375ms)
+  ✖ X2: process.exit(0) in a second subtest (815.46175ms)
+  ✖ X3: process.exit(0) as the file loads (799.664208ms)
+  ✖ X4: process.exit(0) in a file-level before hook (796.330292ms)
+  ✖ X5: process.exit(0) in a file-level after hook (798.449625ms)
+  ✖ X6: process.exit(0) in a microtask a throwing test queued (801.482042ms)
+  ✖ X7: process.reallyExit(0) in the second of three tests (821.670666ms)
+  ✖ X8: process.exit() with no code in the second of three tests (802.466292ms)
+  ✖ X9: process.exit(0) in a file-level after hook behind a failed test (792.727041ms)
+✖ a run over a file that ends early and a file that does not names only the first (824.013208ms)
+ℹ tests 17
+ℹ pass 6
+ℹ fail 11
+```
+
+Nine of the failures were `AssertionError [ERR_ASSERTION]: the run must exit nonzero`. Both files
+were checked out from `4e9402f3` again, and `git status` was clean.
+
+The converting-list and host-list edits above ran at `d046b050`. Their result depends only on
+`test/suite.sh` and `test/suite-guard.cjs`, which are byte-identical at `4e9402f3`.
+
+On this laptop, macOS 27.2.1, arm64, Node v26.13.0, at `4e9402f3`:
+
+`npm test` exited 0:
+
+```
+ℹ tests 6875
+ℹ suites 0
+ℹ pass 6873
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+```
+
+`npm run test:host` exited 0:
+
+```
+ℹ tests 3139
+ℹ suites 0
+ℹ pass 3035
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 104
+ℹ todo 0
+```
+
+Neither run printed an early-end line.
