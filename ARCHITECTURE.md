@@ -1789,11 +1789,14 @@ The two callers share reads and predicates, and each draws its own conclusion. T
 - the events the gate's workflow declares, and the test of which of them a policy's rule lacks.
 
 `setup-gate` imports those from `src/cli/doctor.mjs`, as `setup-board` imports `sharedWith`. Its
-conflict test lives in `src/cli/setup-gate.mjs`, and follows `### R-GATE-29 — Conflicts with the
-gate`. For an active policy of the repository's own in a public repository, where `covers` answers
-anything but no, the policy may cover the workflow, so a lacking event makes it a conflict. There
-`doctor` reports a pattern it did not judge. A rule pinned to no integration is no conflict for the
-verb, where `doctor` fails the line on one.
+conflict test lives in `src/cli/setup-gate.mjs`. It hands those predicates only the rulesets, branch
+protection and policies the verb cannot show it wrote. Which of those conflict is
+`### R-GATE-29 — Conflicts with the gate`'s, under `R-GATE-34` and `R-GATE-35`. Where that table
+and `doctor`'s line differ, as over a pattern `covers` did not judge, the verb follows the table.
+
+A policy the verb can show it wrote is no conflict. In a public repository, where it no longer holds
+what the run makes hold, the second table of `### R-GATE-106 — The states setup-gate meets` has the
+verb restore it, in the row for that case.
 
 The settings-write side cannot tell a ruleset or an event policy the verb wrote from one it did
 not, and neither can the forge. `setup-gate` therefore holds `R-GATE-28` itself, on this evidence.

@@ -39,7 +39,7 @@ later write, that is earlier than the row needs.
 | `R-GATE-19` | the read order, step 5 |
 | `R-GATE-37`; `R-GATE-14` | the read order, step 4: the default branch's name |
 | `R-GATE-15`; a private repository, and a public one under an organization's policy | the read order, step 4: the visibility |
-| `R-GATE-35`; an event policy holding a conflict | the read order, steps 4, 5 and 7, in the journal's order |
+| `R-GATE-35`; an event policy holding a conflict | the read order, steps 4, 5 and 7, in the journal's order; the paragraph placing the conflict test, which refers to `### R-GATE-29 — Conflicts with the gate` for which policies conflict |
 | `R-GATE-29`, `R-GATE-34`; a ruleset or branch protection holding a conflict | the read order, step 6 |
 | `R-GATE-71`; the second states table | the read order, steps 3, 6 and 7 |
 | `R-GATE-28`, `R-GATE-14`, `R-GATE-74`; its own ruleset, not holding what the run makes hold | the read order, step 3; the evidence list, third bullet |
