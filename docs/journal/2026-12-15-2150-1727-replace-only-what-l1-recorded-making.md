@@ -56,8 +56,8 @@ the old one had. `git worktree add` writes the `.git` file anew, so that time mo
 - Named by the card, "Tests that hand over what was kept": the seven tests that used `kept`. Each is
   handed the `workspace.made` L1's own make recorded before the judge's change, so their directories
   have the real layout, `judges/<topic>/<role>`. The git
-  stand-in (`listingTrees`) answers that the trees present are detached, unlocked worktrees, so only
-  the record can refuse.
+  stand-in (`readingAdapter`) answers as git does for what is there, where the judge's `head` is a
+  detached, unlocked worktree too, so only the record can refuse.
 - Reached by `D33` rule 3.3, found by running the host file at the first commit: "once a judge's
   dispatch left evidence and a file and they were removed …" and "… and failed …" in
   `test/judge-leftovers.test.mjs`. Each makes the directory twice, and the make was handed no record:
@@ -139,7 +139,102 @@ read that says why it failed (`readOr`), and `nearestReal`, `lstatOrAbsent` and 
 their bodies were written out again. A failed real path in `judgeChecked` can now name the entry
 where it named that entry's parent, as the ruling notes.
 
-## Runs at the final code commit
+## Round 2: doubles that answered otherwise than L0
+
+Both judges asked for revision at `2af78b00`, on tests and helpers only, and no line of `src/` changes
+in this round. Each finding, the search of `test/` for its class, and what changed:
+
+1. **The setup adapter answered otherwise than L0.** It left the branch out of `fetchMainLine`'s answer,
+   took a branch's name for a commit and added into a full directory.
+   `git grep -nE 'fetchMainLine:|holdsAfterFetch:|makeDetached:' -- 'test/*.mjs'` hits one definition,
+   `inProcessGit` in `test/judge-record.mjs`, which replaces it.
+2. **The sweep's read helper left the repository's own worktree off git's list** (the reviewer's F2).
+   `git grep -nE 'listing: |listingTrees|registered: async|inProcessWorktrees' -- 'test/*.mjs'` had two
+   more instances beside `listingTrees`: the sweep stand-in's `registered`, which answered no worktree
+   at all by default, and the hand-built `.git` files of the tests #1704 wrote. `readingAdapter` now
+   picks its three reads from the model, the sweep stand-in lists the repository and the judge's trees,
+   and the judge's replacement is made through the model.
+3. **The exit test's refusal did not come from the record** (F1). The directory's own name held a
+   newline, and L0 answers that such a path is no worktree. The newline and tab are now in the name of
+   a link the root is configured through. Git's answers pass, and only the record refuses: with
+   `shownMade` skipped the test fails (probe `R-exit`).
+4. **A second sink refusal in the H6 row.** `git grep -nE 'the record is full|const refusing(Made)? = ' --
+   test/workspace.test.mjs` also returned two older copies of it, in "an unrecordable removal event …"
+   and "a refused workspace.left record …". All three now use the file's own `refusing`, and no
+   assertion changes. The two other inline refusals in that file refuse one path's event or for a time,
+   and the one in `test/judge-directory.test.mjs` acts as an event is taken, which `refusing` does not do.
+5. **The unreadable tree's error had no source.** `git grep -nE "code: 'E[A-Z]+'" -- 'test/judge-*.mjs'`:
+   the two made-up errors, this one and the exit test's `EPIPE`, now hold the message, `errno`, `code`,
+   `syscall` and `path` captured from Node, and the comment at each gives the capture. Beyond the
+   architect's search, which returned one line, the same pattern finds errors with made-up wording in
+   `test/judge-start-source.test.mjs` and `test/judge-start-verb.mjs`. Neither file is this card's.
+6. **The identity test compared a path as a string.** `git grep -nE '\bat === |asked !== path' --
+   'test/judge-*.mjs'`: no mock decides by a path's spelling now. The identity test tells the file by its
+   device and inode; the others read the path in any form Node takes (`pathOf`). The same holds for
+   `gitFailingDetachedAdd`, which read its arguments by position and now finds them in any order.
+
+The hand-written `workspace.making` and `workspace.made` events are now written through a real sink
+(`recordOf`). Running the sweep's stand-in beside L0 found three canned git answers in #1704's tests that
+git does not give there: an unreadable working directory where `.git` is an ordinary file, a gitfile named
+by the path asked and not by its real path, and "not a git repository" inside a `.git` directory of mode
+000, where L0 starts no git. Two now take the stand-in's default and one names the real path. What the
+tests assert does not change.
+
+### Open: a `head` linked to itself, while git still lists it
+
+The truthful list showed that L1 reads the real path of every path git lists before it looks at the
+directory's entries, and a link to itself has none. The base refuses the next make there after a judge's
+normal end, and this branch fails it as `WORKSPACE_NOT_MADE`. Item 27 does not allow that difference. It
+is open on the card (PV-K73 on #1542), and no test here covers it yet. The test of that link has git
+forget `head` first.
+
+### Every double, beside what it stands for
+
+Lines are in `src/substrate/worktrees.mjs`. "Compared" says how the two were run side by side: the test
+"the in-process git answers each request of L1's judge make and check as L0's adapter does on real git"
+(`T`) puts 45 requests to both in one order, refusals included, and compares each answer, or each
+refusal's message, exit status and standard error.
+
+| Double | Request | L0's answer and refusals | The double's | Compared |
+|---|---|---|---|---|
+| `inProcessGit` | `topLevel()`, :455 | the real path of the worktree's top | the same | `T` |
+| | `fetchMainLine()`, :191 | `{ branch, commit }` | the same | `T` |
+| | `holdsAfterFetch(commit)`, :328 | `{ held: true }`; not held, with why, for a branch's name, an abbreviation, capitals, or a commit `origin` lacks | the same | `T`, the last from `not our ref` on, since git words its start by version |
+| | `listing()`, :428 | the repository's own worktree first, then linked ones by path, each with path, branch, detachment and lock, gone directories included | the same; no lock | `T` |
+| | `isWorktree(path)`, :373 | yes for a linked worktree, through a link to it or moved away; no for nothing there, the repository, a directory above, a plain directory, a `.git` file naming no registration, a link to nothing or to itself, or a newline in the real path | the same | `T` |
+| | `makeDetached(path, commit)`, :305 | prunes, adds and writes the `.git` file, with a number where the name is taken, also in an empty directory or through a link; exit 128 for a commit it lacks, a full directory, a file, a worktree, or a link to nothing or to itself | the same | `T` |
+| | `remove(path)`, :348 | removes it with what it holds; forgets one whose directory is gone; exit 128 for an unlisted path or the repository | the same; stops the test where another tree stands at a listed path, which no test asks | `T` |
+| | `prune()`, :441 | forgets registrations whose directories are gone | the same | `T` |
+| | `unlock`, `registration`, `rejectFailedChecks` | not asked: no tree here is locked, and escalation makes run real L0 | throws | none |
+| `readingAdapter` | `topLevel()`, `listing()`, `isWorktree(path)` | as above | `inProcessGit`'s own three, and no method that writes | `T` |
+| `gitStandIn`, the sweep's | `registered()`, :436 | every worktree's path, the repository's first, gone directories included | the same for the repository and the judge's two trees, with what a test adds | by reading, and `T` for the list it is drawn from |
+| | `topLevel()`, :455 | a repository's top; exit 128 `not a git repository` for none, an empty `.git` directory included; `invalid gitfile format` for a `.git` that is no gitfile; `not a git repository: (null)` for one naming nothing; `NOT_STARTED` from the process adapter for a directory it may not enter | the same (`onDisk`) | a throwaway copy of the file put each request of its whole run to real L0 as well: 23 default answers, 23 the same, `code` included |
+| | a test's own rejections of `topLevel()` | as above; L0 words a timeout and an exit at :512 and :513 | the same wording | the same run: 17 of 20 the same; the other three are the failure the test is about, a timeout and two diagnostics that only hold git's plain answer |
+| | a test's own rejections of `registered()` | the same two wordings | the same wording, for a timeout and an exit 128 whose line says the test made it | by reading |
+| `gitFailingDetachedAdd` | `git worktree add --detach <path>` | in a directory git may not write in: exit 128, `could not create leading directories of '<path>/.git': Permission denied`, nothing left | the same; other calls reach real git | both through L0's `makeDetached`: same message, exit status and standard error |
+| `whileUnreadable` | L1's `lstatSync` of a tree's `.git` for its identity | below a directory of mode 000: Node's `EACCES` | the same | both caught: same message, `errno`, `code`, `syscall` and `path` |
+| `refusing`, both files | `emit(event, fields)` | the real sink throws where it cannot append (`src/observation/sink.mjs`) | throws for the one named event; all else reaches the real sink | by reading |
+| the identity test's mocks | `lstatSync`, `statSync`, `fstatSync`, `readFileSync` | Node's answers | Node's own, with one field or the bytes changed for the one file | each row's control: the same make passes unaltered |
+| the exit test's mocks | `writeSync(2, …)` | the bytes written; `EPIPE` where the reader has gone | the same | `EPIPE` caught from Node |
+
+### Runs at `6a004392`
+
+With `6a004392d6fe8383f0c6658a7501b5846a27a0f0` checked out, on macOS arm64 27.2.1. The source change the
+open case needs is not in it, so the final commit needs its own runs, the whole host tier included.
+
+- `npm test`: exit 0; `ℹ tests 7006`, `ℹ pass 7004`, `ℹ fail 0`, `ℹ skipped 0`, `ℹ todo 2`.
+- `npm run test:host -- test/judge-leftovers.test.mjs`: exit 0; `ℹ tests 56`, `ℹ pass 56`, `ℹ fail 0`.
+- `npm run preflight -- 1727`: exit 0, every check passed.
+- `npm run proof:diff` for each of the five test files in "Proof reports": exit 0.
+- `npm run mutation:receipt`: M1 to M24 and N1 to N20 below are killed again. So is each change in both
+  round-2 verdicts that should fail a test.
+- Changes that must leave the tests green, and do: the digest in another encoding, the refusal in other
+  words, and L1's reads of a tree handed a `Buffer` path. The last failed the identity test before.
+- Thirteen changes to `inProcessGit`, each one answer or refusal made unlike L0's (no branch, a branch's
+  name taken as a commit, an add into a full directory, no repository in the list and so on), are each
+  killed by `T`.
+
+## Runs at round 1's final code commit
 
 Each with `d93ed61a73b1d21ce22292bc009a3c57d4d7cb75` checked out, on macOS arm64 27.2.1, with an empty
 `git status --porcelain` before and after:
