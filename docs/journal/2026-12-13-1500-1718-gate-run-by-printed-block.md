@@ -128,6 +128,61 @@ round's:
   `test/coordinator-launchers.test.mjs`. Lines 82 and 121 compare a command's path. Line 198 pins
   #1570's sentence introducing the label. None chooses a gate run, so none is an instance.
 
+## The fifth round's finding
+
+Both judges held every item met at `fc949678`. Both ruled that it needs revision for one fault, in tests
+only, which the fourth round's fix caused. The owner allowed this one fix and a narrow recheck: PV-U76, https://github.com/williacj/rigger/issues/1542#issuecomment-7808340228.
+
+The stub `gh` took every option in the table for `run view`, but printed the whole log whenever it saw
+`--log`. `gh run view <id> -R williacj/rigger --log --json databaseId` prints only `{"databaseId":<id>}`. So
+a script whose log read also asked for JSON, and could never see a marker block, still passed every test.
+
+Real `gh` 2.105.0 was asked, read-only, on 2026-12-17, for gate run 49964042253, whose log holds a marker
+block, with `--log` and each option the table gives `run view`:
+
+| Option beside `--log` | What `gh` printed | Exit |
+|---|---|---|
+| none, `--log=true`, `--attempt 1`, `-a 1`, `--exit-status`, `--exit-status=false`, `--verbose`, `-v` | the same log, byte for byte | 0 |
+| `--json databaseId` | `{"databaseId":49964042253}` | 0 |
+| `--json databaseId,createdAt` | one line of JSON with both fields, keys sorted | 0 |
+| `--json databaseId --jq .databaseId`, and with `-q` | `49964042253` | 0 |
+| `--json databaseId --template '{{.databaseId}}'` | `4.9964042253e+10` | 0 |
+| `--jq .` or `-t x` without `--json` | nothing; "cannot use `--jq` without specifying `--json`", and the same for `--template` | 1 |
+| `--log=false`, with no other `--log` | the run's summary, no log | 0 |
+| `--attempt 2` | nothing; "failed to get run: HTTP 404: Not Found" | 1 |
+| `--log-failed` | nothing; "specify only one of --log or --log-failed" | 1 |
+| `--log-failed` alone | nothing, for a run with no failed step | 0 |
+| `--web` or `-w` | nothing; "specify only one of --web or --log" | 1 |
+| `--job <id>`, `-j <id>` | that job's log alone | 0 |
+| `--help` | the command's help | 0 |
+
+The stub now answers each as the table says, and fails on the four it does not model: the summary, `--job`,
+`--template`, and a `--jq` other than `.<field>`. A script asking for any of those reads no log here, so no
+test credits it. It still refuses an option the table lacks. Its sources are
+written beside it in `test/coordinator-fixtures.mjs`. A new test runs the prompt's script with each log
+read given `--json databaseId`, and requires exit 3 with nothing printed.
+
+`run list` is not an instance. The stub ignores its `--jq`, `--template` and filters other than
+`--commit`, `--event` and `--branch`, but the option test fails any listing the prompt gives or its script
+runs that carries an option other than `-R`, `--workflow`, `--limit` and `--json`.
+
+Fault classes searched over the whole head at `35c0a835`. The first two are the fifth round's, as the architect and the
+reviewer gave them:
+
+- `git grep -nE 'RUN_OPTIONS|command.options.find|args.includes\(.--log.\)' HEAD -- test` hits
+  `test/coordinator-fixtures.mjs:80`, the table, `:103`, its comment, `:126`, where the stub reads it, and
+  `:127`, the refusal. No line decides on `--log` alone.
+- `git grep -nE "RUN_OPTIONS|verb === 'view'.*includes\\('--log'\\)" HEAD -- test` hits `:80`, `:103` and `:126`.
+- The fourth round's two: `:128`, the refusal, and `:135`, the repository check that stood on `main`.
+- The third round's two: `test/coordinator-launchers.test.mjs:446`, `:493` and `:500`, and
+  `test/coordinator-fixtures.mjs:151` with `test/coordinator-launchers.test.mjs:439` and `:500`. Each reads
+  words `ghCommand` has already read.
+- The second round's: `args.indexOf(name)` and the `flag` calls hit lines 133, 141, 149, 152, 154 and 156,
+  which answer `run list`, `pr view` and `pr list` as before. The searches for an `sh` block, for
+  `runListOptions`, for prose about the gate's log and for prompt tests that follow wording hit what they hit at
+  `8f787dd5`, at new line numbers: the option test at `:592` and `:596`, the prompt's lines 53 and 63, and
+  lines 82, 121 and 198.
+
 ## What a judge reads
 
 The card was revised after the first round. A judge now rules on two things by reading the prompt:
@@ -154,6 +209,7 @@ gained `run list` and `run view --log`, with its sources named where it is defin
 | "where a gate run newer than the matching one has a log that cannot be read, … prints no block" | 4, 5 | an older block returned as the newest |
 | "where only a gate run older than the matching one has a log that cannot be read, … prints the matching block" | 4 | a block withheld over a run that cannot hold a newer one |
 | "every gh run list command the prompt gives or its script runs carries no option but …" | 3 | a filter in the script or in any command in the prose, prefixed or not |
+| "where each gate run's log read also asks gh for JSON, the prompt's script finds no block in what gh prints" | 5 | a stub that prints a log where `gh` prints JSON |
 
 Red before the code:
 
@@ -173,12 +229,15 @@ Red before the code:
   in the prompt's example, the option test passed, which it should not.
 - With the script's `gh run view` at `9dbb7dd4` changed to `--repo williacj/rigger`, as both judges gave it, the
   absence test failed after "run 900000's log cannot be read": actual 2, expected 3.
+- With `--json databaseId` appended to the script's `gh run view`, as both judges gave it, the receipt at
+  `fc949678` survived: 6 of 6 passed unmutated, mutated and restored. The JSON test failed against the stub at
+  `fc949678`: actual `[0, <the block>]`, expected `[3, '']`. It passed against the stub here.
 
 ## Mutation receipts
 
 Each is `npm run mutation:receipt -- --source tools/coordinator/codex-judge-prompt.md --test
 test/coordinator-launchers.test.mjs --timeout 600 --test-name-pattern <p> --anchor=<a> --count <n>
---replacement=<r>` at `8f787dd564dd1821dc72831cbcc283d027553914`. In each, the anchor was found as often as
+--replacement=<r>` at `35c0a83599889ee9ad6f17caefd8e64b7d907c10`. In each, the anchor was found as often as
 expected, the control and restored runs passed, every aimed test reached a verdict, and the file was restored
 to its first bytes with a clean status.
 
@@ -266,6 +325,37 @@ The controls:
 | `run list` with `--repo v` or `--repo=v` | killed, both: the option test, actual `['--repo', 'williacj/rigger']`, expected `[]` |
 | `run list` with `-R=v` or `-Rv` | passed, both: the option test |
 
+The judges' probe, `--json databaseId` appended to the script's `gh run view`, at this commit with their
+test-name pattern: killed. 2 of 6 passed mutated: the choice test exited 3 where 0 was expected, and the
+three unreadable-log tests exited 3 where 2 or 0 was expected.
+
+Each option the table gives `run view`, in the script's log read, with all six gate-run tests aimed.
+"Killed" names the first failing test's message. "Survived" is 6 of 6 unmutated, mutated and restored:
+
+| Receipt | The script's log read | Result |
+|---|---|---|
+| `selector-json` | `--log --json databaseId` | killed: the choice test, "no rigger/gate run prints a marker block …", `3 !== 0` |
+| `selector-json-two` | `--log --json databaseId,createdAt` | killed: the same |
+| `selector-json-jq` | `--log --json databaseId --jq .databaseId` | killed: the same |
+| `selector-json-q` | `--log --json databaseId -q .databaseId` | killed: the same |
+| `selector-log-failed-alone` | `--log-failed` in place of `--log` | killed: the same |
+| `selector-json-template` | `--log --json databaseId --template "{{.databaseId}}"` | killed: the choice test, "run 900000's log cannot be read", `2 !== 0` |
+| `selector-jq-alone` | `--log --jq .` | killed: the same |
+| `selector-log-false` | `--log=false` in place of `--log` | killed: the same |
+| `selector-log-failed-beside` | `--log --log-failed` | killed: the same |
+| `selector-web` | `--log --web` | killed: the same |
+| `selector-job` | `--log --job 1` | killed: the same |
+| `selector-attempt-2` | `--log --attempt 2` | killed: the same |
+| `selector-help` | `--log --help` | killed: the same |
+| `same-log-true` | `--log=true` in place of `--log` | survived |
+| `same-attempt-1` | `--log --attempt 1` | survived |
+| `same-a-1` | `--log -a 1` | survived |
+| `same-exit-status` | `--log --exit-status` | survived |
+| `same-verbose` | `--log --verbose` | survived |
+| `same-v` | `--log -v` | survived |
+
+Every receipt in the tables above was run again at this commit, and each gave the result it records.
+
 ## Real-host proof, read-only
 
 Pull request #1733 closes card #1718. Its head when the proof ran was
@@ -323,11 +413,12 @@ read, which the script no longer does.
 
 ## Runs at the final code commit
 
-Both ran at `8f787dd564dd1821dc72831cbcc283d027553914`, which holds main at `40446d5a`, on macOS arm64
+Both ran at `35c0a83599889ee9ad6f17caefd8e64b7d907c10`, which holds main at `40446d5a`, on macOS arm64
 (`Darwin arm64`) 27.2.1 with Node v26.13.0. Every commit after it changes only this file: `git diff
---name-only 8f787dd5 HEAD` names nothing else.
+--name-only 35c0a835 HEAD` names nothing else.
 
-`npm test`, as that commit's hook, one-minute load 5.91 at the start and 8.48 at the end, exit 0:
+`npm test`, as that commit's hook, one-minute load 2.95 at the start and 4.22 at the end, exit 0. The new
+test is in the host file, so this count is unchanged:
 
 ```
 ℹ tests 6868
@@ -337,25 +428,25 @@ Both ran at `8f787dd564dd1821dc72831cbcc283d027553914`, which holds main at `404
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 2
-ℹ duration_ms 579336.1855
+ℹ duration_ms 523675.142167
 ```
 
-`npm run test:host -- test/coordinator-launchers.test.mjs`, load 8.48 to 4.54, exit 0:
+`npm run test:host -- test/coordinator-launchers.test.mjs`, load 4.22 to 2.65, exit 0:
 
 ```
-ℹ tests 46
+ℹ tests 47
 ℹ suites 0
-ℹ pass 46
+ℹ pass 47
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 93565.997209
+ℹ duration_ms 91382.35075
 ```
 
 The hooks of the branch's earlier commits since the first round also passed: `d87865d5`, `tests 6727`,
 `pass 6725`, `fail 0`, `todo 2`; and `f259bcb9`, `1e216fb7`, `f666b049`, `82a9876b`, `169b49ef`,
-`0ae290f0`, `dd14d10b`, `f487228e`, `efd17f4c`, `f854dafc` and `9dbb7dd4`, each `tests 6868`, `pass 6866`, `fail 0`, `todo 2`.
+`0ae290f0`, `dd14d10b`, `f487228e`, `efd17f4c`, `f854dafc`, `9dbb7dd4`, `8f787dd5` and `fc949678`, each `tests 6868`, `pass 6866`, `fail 0`, `todo 2`.
 
 ## Refused commits
 
