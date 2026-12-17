@@ -93,6 +93,12 @@ async function started(taskQueue, steps, options = {}) {
   return { handle, event: historyOf(taskQueue, handle.firstExecutionRunId) };
 }
 
+/** Starts the test-only workflow `workflowId` over `steps` on `taskQueue` from the `temporal` CLI, a client in a process of its own. */
+function startedByCli(workflowId, steps, taskQueue = workflowId) {
+  temporalCli(temporal.address, namespace, 'workflow', 'start', '--type', 'inTurn', '--task-queue', taskQueue, '--workflow-id', workflowId, '--input', JSON.stringify(steps));
+  return { handle: new Client({ connection, namespace }).workflow.getHandle(workflowId), event: historyOf(workflowId, undefined) };
+}
+
 /** Waits `ms` by the Service's own clock: for it to end a run no worker takes, at that run's timeout. */
 async function elapsed(named, ms) {
   const { event } = await started(`${named}-clock`, [], { workflowRunTimeout: ms });
@@ -157,7 +163,8 @@ test('a merge whose head check is held past its start-to-close timeout makes no 
   const gate = held();
   const { here, merge, settled } = holdingWorld(gate);
   await working('timed-out', merge, async () => {
-    const { event } = await started('timed-out', merging({ startToCloseTimeout: WRITABLE }));
+    // The CLI starts the run, so the test reaches the Service from a process of its own.
+    const { event } = startedByCli('timed-out', merging({ startToCloseTimeout: WRITABLE }));
     await gate.reached;
     const { limit } = await timedOut(event, START_TO_CLOSE, ({ startToCloseTimeout }) => startToCloseTimeout);
     assert.equal(limit, WRITABLE);
@@ -215,7 +222,8 @@ test('two merges started at once on the `rigger-merge` worker run one after the 
   await working('serial', merge, async () => {
     const one = await started('serial-1', merging(), { taskQueue: 'serial' });
     await gate.reached;
-    const two = await started('serial-2', merging(), { taskQueue: 'serial' });
+    // The CLI starts the second merge: a second client, in a process of its own.
+    const two = startedByCli('serial-2', merging(), 'serial');
     await two.event('activityTaskScheduledEventAttributes');
     // A worker with a second slot would take the second merge within this time.
     await elapsed('serial', RUNNING_FOR);
