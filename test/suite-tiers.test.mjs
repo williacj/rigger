@@ -188,6 +188,7 @@ expectedLists.host.push('test/release-workflow.test.mjs');
 expectedLists.host.push('test/suite-test-bound.test.mjs');
 expectedLists.host.push('test/gh-contract-host.test.mjs');
 expectedLists.host.push('test/judge-leftovers.test.mjs');
+expectedLists.host.push('test/file-end-report-host.test.mjs');
 expectedLists.host.sort();
 expectedLists.awaiting.push('test/claude-folder-live.test.mjs');
 expectedLists.awaiting.sort();
