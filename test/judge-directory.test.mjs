@@ -17,6 +17,7 @@ import { roleDispatch } from '../src/execution/role.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { WORKSPACE_REFUSED } from '../src/execution/workspace.mjs';
 import { workspaces } from '../src/substrate/worktrees.mjs';
+import { UNRESOLVED, UNRESOLVED_LOCKED, unresolvedElsewhere } from './unresolved-trees.mjs';
 import { lstatSync, rmdirSync } from 'node:fs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { ownerWrites } from './card-local-world.mjs';
@@ -599,6 +600,49 @@ test('the next make of a judge\'s directory is refused, naming the tree or entry
       else await whileUnreadable(each, `/reviewer/${unread}/.git`, refuse);
     });
   }
+});
+
+/** The directory `aside` in `here`'s scratch directory, outside its root, made. */
+function asideIn(here) {
+  const aside = join(here.directory, 'aside');
+  mkdirSync(aside);
+  return aside;
+}
+
+// proves R-WORK-20, R-WORK-21, R-WORK-67
+test('the next make of a judge\'s directory is refused, naming the tree the judge changed, starts no judge command and changes nothing there, where git lists a worktree whose path cannot be resolved, after an end that named what was left and after one that recorded nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  for (const [change, named, arrange] of [...UNRESOLVED, ...UNRESOLVED_LOCKED]) {
+    for (const ended of ['recorded', 'killed']) {
+      await t.test(`${change}, its end ${ended}`, async (each) => {
+        const here = world(each);
+        const made = await here.make();
+        arrange({ repository: here.repository, main: made.main, head: made.head, aside: asideIn(here) });
+        if (ended === 'recorded') {
+          const left = { path: join(here.path, named), card: 42, role: 'reviewer', reason: `${named} was changed by the judge, so L1 keeps it as it is` };
+          here.sink.emitter({ layer: 'L1', card: 42, dispatch: 'd-judge' }).emit('dispatch.end', { judgeLeft: [left] });
+        }
+        await refusedMake(here, join(here.path, named));
+      });
+    }
+  }
+});
+
+// proves R-WORK-20
+test('the next make of a judge\'s directory whose trees are as L1 made them fails, starts no judge command and changes nothing there, where git lists a worktree elsewhere whose path cannot be resolved', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  await here.make();
+  const elsewhere = unresolvedElsewhere(here.repository, asideIn(here));
+  const before = unchanged(here, here.path);
+
+  const pulled = await judged(here);
+
+  assert.equal(pulled.made.status, 'rejected', 'L1 made the judge\'s directory');
+  assert.equal(pulled.made.reason.code, WORKSPACE_NOT_MADE, pulled.made.reason.stack);
+  assert.ok(pulled.made.reason.message.includes(elsewhere), pulled.made.reason.message);
+  assert.equal(pulled.started, 0);
+  assert.deepEqual(unchanged(here, here.path), before);
 });
 
 // proves R-ESCALATE-12

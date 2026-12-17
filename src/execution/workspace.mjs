@@ -364,14 +364,16 @@ async function unregistered({ path, there, repository, adapter }) {
 
 /**
  * The real path of `path`, or, where nothing is there, its nearest existing parent's joined to
- * the rest of it. Any failure but absence throws, so L1 cannot take an unreadable path for absent.
+ * the rest of it. Any failure but absence throws, so L1 cannot take an unreadable path for absent,
+ * unless `unread` is given: it is handed each such failure, and the path is taken by where it stands.
  */
-function nearestReal(path) {
+function nearestReal(path, unread = (error) => { throw error; }) {
   try {
     return realpathSync.native(path);
   } catch (error) {
-    if (error.code !== 'ENOENT' || dirname(path) === path) throw error;
-    return join(nearestReal(dirname(path)), basename(path));
+    if (dirname(path) === path) throw error;
+    if (error.code !== 'ENOENT') unread(error);
+    return join(nearestReal(dirname(path), unread), basename(path));
   }
 }
 
@@ -886,20 +888,29 @@ function checkoutIn(path) {
  * Anything else fails naming the path, as does a path whose real path or contents L1 cannot read,
  * since L1 cannot tell what is there.
  *
+ * A path git lists that L1 cannot resolve, as a tree made a link to itself, hides none of these
+ * answers and never lets the directory pass (the architect's eighth ruling on #1727). It is taken by
+ * where it stands, and where nothing else answers, its failed read is thrown. Where a person locked
+ * it, `blocksDone` is set on any refusal, since L1 cannot tell that it lies outside the directory.
+ *
  * Every path is compared by the file system's own real path, `realpath(3)`, on both sides, since
  * git keeps the spelling a worktree was added through and a volume that folds case answers to
  * either.
  */
 export async function judgeChecked({ adapter, path, repository, only, record: readRecord }) {
-  const leaves = (why, blocksDone = false) => Object.assign(replacementRefused(`${path} ${why}, so L1 leaves it as it is`), { blocksDone });
-  const real = (at) => readOr(`${path} cannot be read at ${at}`, () => nearestReal(at));
+  const personLocked = (record) => record.locked !== undefined && record.locked !== ADDING;
+  let listed = [];
+  const leaves = (why, blocksDone = listed.some((record) => record.unread && personLocked(record))) => Object.assign(replacementRefused(`${path} ${why}, so L1 leaves it as it is`), { blocksDone });
   const there = lstatOrAbsent(path);
   if (there !== undefined && !there.isDirectory()) throw leaves('is not a directory');
-  const own = real(path);
+  const own = readOr(`${path} cannot be read at ${path}`, () => nearestReal(path));
   const names = there === undefined ? [] : readOr(`${path} cannot be read`, () => readdirSync(own)).sort();
   const inside = (at) => at !== own && underOrAt(at, own);
   const handed = realpathSync.native(await adapter.topLevel());
-  const listed = (await adapter.listing()).map((record) => ({ ...record, real: real(record.at) }));
+  listed = (await adapter.listing()).map((record) => {
+    let unread;
+    return { ...record, real: nearestReal(record.at, (error) => { unread ??= error; }), unread };
+  });
   const trees = [];
   const unlocking = [];
   const locked = (record) => leaves(`holds ${record.at}, a worktree of the repository locked with the reason ${JSON.stringify(record.locked)}`, true);
@@ -918,7 +929,7 @@ export async function judgeChecked({ adapter, path, repository, only, record: re
     if (!record.detached) throw leaves(`holds ${tree}, a worktree of the repository on the branch ${record.branch}, not at a detached commit`);
     return record;
   };
-  const held = listed.find((record) => (record.real === own || inside(record.real)) && record.locked !== undefined && record.locked !== ADDING);
+  const held = listed.find((record) => (record.real === own || inside(record.real)) && personLocked(record));
   if (held !== undefined) throw locked(held);
   // A judge's directory holds only the worktrees L1 makes there, so anything else there stays, a
   // worktree a judge added among them included (`R-WORK-67`).
@@ -935,11 +946,13 @@ export async function judgeChecked({ adapter, path, repository, only, record: re
     lockOf(await registrationOf(tree));
     trees.push(tree);
   }
-  for (const record of listed.filter((each) => inside(each.real) && !trees.includes(each.real))) {
+  for (const record of listed.filter((each) => !each.unread && inside(each.real) && !trees.includes(each.real))) {
     if (present(record.real)) throw leaves(`holds another worktree of the repository, at ${record.at}`);
     lockOf(record);
   }
   if (only !== undefined && names.length > 0) shownMade({ path, real: own, names, record: readRecord, leaves });
+  const hidden = listed.find((record) => record.unread);
+  if (hidden) readOr(`${path} cannot be read at ${hidden.at}`, () => { throw hidden.unread; });
   return { real: own, present: there !== undefined, trees, unlocking };
 }
 

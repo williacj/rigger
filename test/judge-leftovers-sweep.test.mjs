@@ -905,6 +905,22 @@ test('L1 keeps a directory replaced while git is asked about it, and names it, w
   assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'swapped.txt')), JSON.stringify(left));
 });
 
+/**
+ * Asserts that L1 refuses the judge's directory `judge`, as `madeByL1` answers it, whose `head` is a
+ * symbolic link, naming `head` as no worktree, while git still lists `head` and once git has forgotten
+ * it, and that neither refusal changes `unchanged`, the snapshot of its root.
+ */
+async function refusesListedAndForgotten({ root, path, made, maker }, unchanged) {
+  const head = join(realpathSync.native(path), 'head');
+  for (const listed of [true, false]) {
+    if (!listed) await maker.git.prune();
+    assert.equal((await maker.git.listing()).some(({ at }) => at === head), listed);
+    await assert.rejects(judgeChecked({ adapter: readingAdapter(maker.git), path, repository: maker.repository, only: ['main', 'head'], record: () => [made] }),
+      (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${head}, which is not a worktree of the repository`), `head listed: ${listed}`);
+    assert.deepEqual(snapshot(root), unchanged, 'the refusal changed the directory');
+  }
+}
+
 // proves R-WORK-67
 test('L1 names main or head where the judge changed it, reads nothing inside it, and removes the plain file beside it', async (t) => {
   const { path } = judgeDirectory(t);
@@ -939,9 +955,7 @@ test('L1 names main or head where the judge changed it, reads nothing inside it,
   assert.deepEqual(leftPaths(kept), [{ path: at, ...NAMED }]);
   assert.equal(readlinkSync(at), join(dangling.root, 'missing'));
   assert.deepEqual(snapshot(dangling.root), linked, 'the sweep changed the directory');
-  await assert.rejects(judgeChecked({ adapter: readingAdapter(dangling.maker.git), path: dangling.path, repository: dangling.maker.repository, only: ['main', 'head'], record: () => [dangling.made] }),
-    (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${join(realpathSync.native(dangling.path), 'head')}, which is not a worktree of the repository`));
-  assert.deepEqual(snapshot(dangling.root), linked, 'the refusal changed the directory');
+  await refusesListedAndForgotten(dangling, linked);
   // So is a head the judge replaced with a symbolic link to itself, whose real path no read finds.
   const looped = await madeByL1(t);
   const listed = listJudgeDirectory(looped.path);
@@ -954,10 +968,7 @@ test('L1 names main or head where the judge changed it, reads nothing inside it,
   await assert.doesNotReject(async () => { held = await sweptAsking(listed); });
   assert.deepEqual(leftPaths(held), [{ path: loop, ...NAMED }]);
   assert.deepEqual(snapshot(looped.root), looping, 'the sweep changed the directory');
-  await looped.maker.git.prune(); // Git forgets head's registration, whose directory is gone.
-  await assert.rejects(judgeChecked({ adapter: readingAdapter(looped.maker.git), path: looped.path, repository: looped.maker.repository, only: ['main', 'head'], record: () => [looped.made] }),
-    (failure) => failure.code === 'REPLACEMENT_REFUSED' && failure.message.includes(`holds ${join(realpathSync.native(looped.path), 'head')}, which is not a worktree of the repository`));
-  assert.deepEqual(snapshot(looped.root), looping, 'the refusal changed the directory');
+  await refusesListedAndForgotten(looped, looping);
 });
 
 test('the shared escape writes each control character, and the line and paragraph separators, as an escape, and leaves other text as it is', () => {

@@ -180,13 +180,44 @@ by the path asked and not by its real path, and "not a git repository" inside a 
 000, where L0 starts no git. Two now take the stand-in's default and one names the real path. What the
 tests assert does not change.
 
-### Open: a `head` linked to itself, while git still lists it
+### A listed path L1 cannot resolve
 
-The truthful list showed that L1 reads the real path of every path git lists before it looks at the
-directory's entries, and a link to itself has none. The base refuses the next make there after a judge's
-normal end, and this branch fails it as `WORKSPACE_NOT_MADE`. Item 27 does not allow that difference. It
-is open on the card (PV-K73 on #1542), and no test here covers it yet. The test of that link has git
-forget `head` first.
+The truthful list showed that L1 read the real path of every path git lists before it looked at the
+directory's entries. A `head` linked to itself has none, so the next make failed as `WORKSPACE_NOT_MADE`
+where the base, after a judge's normal end, refuses it. The architect's eighth ruling (issue #1727, comment
+7795141093) settles it, and the card's cells U1 to U6 state it.
+
+`judgeChecked` now takes such a path by where it stands, the real path of its nearest parent that resolves,
+joined to the rest. `nearestReal` hands it each failed read instead of throwing. The checks then answer in
+their order, and where none does, the failed read is thrown as before. Where a person locked such a path, any
+refusal keeps a merged card where it is. `present` is not asked of such a path inside the directory, since it
+could not answer.
+
+The tests were written first. At `a95839f14054d884dbbc8f295f441a287170430f` with them added, 35 of 51
+failed, each because L1 failed where it must refuse, but for one test that named a constant its file does not
+import. The ways a judge leaves such a path, in
+`test/unresolved-trees.mjs`, are the classes of the ruling's "Other paths in the class". Each is made after an
+end that recorded what was left and after one that recorded nothing, and is removed with a merged card's
+directories. An escalation directory goes through the same check: with `head` linked to itself, its next make
+is refused, and a merged card's removal leaves and names it and passes.
+
+### Open: the same `head`, with a scratch directory beside it
+
+The first removal fails, and the card stays for one more pull, where the judge's role also has a scratch
+directory. The scratch removal has its own check, `unregistered`, which stops at any listed path it cannot
+resolve, and this card does not change it. Whether cells U1 and U4 cover it is with the architect. The steps,
+on real git 2.54.0:
+
+1. Make a repository with one commit on `main`, and clone it, so the clone's `origin` is the first.
+2. Through `makeJudgeDirectory`, make card 42's directory for `reviewer` under a root, at the clone's `HEAD`.
+3. Through `makeScratch`, make `reviewer`'s scratch directory at base `<root>/scratch/rigger-42`.
+4. Delete `head` and put there a symbolic link to its own path. `git worktree list` still names it.
+5. Call `removeCardDirectories` for card 42 twice, with the same record.
+
+The first call rejects, with `<root>/scratch/rigger-42/reviewer may lie in or hold the worktree git lists at
+<root>/judges/rigger-42/reviewer/head, which L1 could not resolve, so L1 leaves it as it is: ELOOP: too many
+symbolic links encountered`. The second passes, since the first pruned the registration, and removes the
+scratch directory. Without step 3 the first call passes.
 
 ### Every double, beside what it stands for
 
@@ -245,8 +276,8 @@ each comment names the version. CI is where `T` first meets 2.56.1.
 
 ### Runs at `6a004392`
 
-With `6a004392d6fe8383f0c6658a7501b5846a27a0f0` checked out, on macOS arm64 27.2.1. The source change the
-open case needs is not in it, so the final commit needs its own runs, the whole host tier included.
+With `6a004392d6fe8383f0c6658a7501b5846a27a0f0` checked out, on macOS arm64 27.2.1. The source change
+for a listed path L1 cannot resolve is not in it, so the final commit has its own runs.
 
 - `npm test`: exit 0; `ℹ tests 7006`, `ℹ pass 7004`, `ℹ fail 0`, `ℹ skipped 0`, `ℹ todo 2`.
 - `npm run test:host -- test/judge-leftovers.test.mjs`: exit 0; `ℹ tests 56`, `ℹ pass 56`, `ℹ fail 0`.
