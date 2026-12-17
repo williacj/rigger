@@ -641,3 +641,12 @@ the file restored. `R1` stands where `M3` stood: the no-table refusal is now a l
 | R2 | `killed` | both duplicate diagnostics fail their deep equality |
 | R3 | `survived` | both duplicate diagnostics pass, as a comparison free of order should |
 | W1 | `killed` | `a requirement file holding no row table fails, naming the file`: `no finding for 3 table lines` |
+
+## A conflict-only merge after the judges' verdicts
+
+Commit `fc8c6680` merges `main` at `a0f668f3`. Only `docs/derived/test-matrix.md` conflicted, and
+`npm run matrix` on the merged tree resolved it; every other file is the plain auto-merge. `main`
+changed nothing under `docs/spec/` since `c46405f8`, so no requirement file changes. The commit
+hook ran `npm test` through the laptop's suite slot, on macOS arm64 with Node v26.13.0:
+`tests 6911`, `pass 6909`, `fail 0`, `cancelled 0`, `todo 2`, exit 0. `npm run matrix:check` then
+printed `225 of 523 requirements have no test.`, exit 0.
