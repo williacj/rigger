@@ -307,3 +307,12 @@ export function cliNamespaceId(namespace, address) {
   if (ran.status !== 0) throw new Error(`the temporal CLI read no Namespace ${namespace} at ${address}: ${ran.stderr}`);
   return JSON.parse(ran.stdout).namespaceInfo.id;
 }
+
+/** What the `temporal` CLI answers `args` with at `address`, in `namespace`: a client of its own, in a process of its own. */
+export function temporalCli(address, namespace, ...args) {
+  const ran = spawnSync(temporalOnPath(), [...args, '--address', address, '--namespace', namespace], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: temporaryDirectory('rigger-temporal-cli-home-') },
+  });
+  if (ran.status !== 0) throw new Error(`temporal ${args.join(' ')} failed: ${ran.stderr}`);
+  return ran.stdout;
+}

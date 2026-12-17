@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
+import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /**
@@ -1669,4 +1670,14 @@ test('rule 11: a module outside src/observation/ importing src/substrate/data-re
 
 test('rule 11: a module under src/observation/ importing src/substrate/data-ref.mjs is not reported', () => {
   assert.deepEqual(messages({ ...PUSH_SIDE, 'src/observation/push.mjs': "import { pushStream } from '../substrate/data-ref.mjs';\nexport const push = pushStream;" }), []);
+});
+
+// Boundary rule 2, with the import card #1747 names for L3's activity boundary.
+test('the activity boundary naming the Temporal activity package by any import but its one reviewed line, or another module by that line, is reported', () => {
+  const reported = (file, source) => boundaryReport(new Map(sourceTree()).set(file, source)).violations.filter((violation) => violation.file === file);
+  const source = sourceTree().get(TEMPORAL_ACTIVITIES.file);
+  assert.ok(source.includes(TEMPORAL_ACTIVITIES.text));
+  assert.deepEqual(reported(TEMPORAL_ACTIVITIES.file, source), []);
+  for (const text of UNREVIEWED_ACTIVITY) assert.notDeepEqual(reported(TEMPORAL_ACTIVITIES.file, source.replace(TEMPORAL_ACTIVITIES.text, text)), [], text);
+  assert.notDeepEqual(reported('src/scheduling/other.mjs', `${TEMPORAL_ACTIVITIES.text}\nexport const logged = log;\n`), []);
 });
