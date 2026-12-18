@@ -1907,9 +1907,9 @@ In this repository the owner also provisions three pieces that are no part of th
 
 ### Creating the gate App
 
-`rigger setup-gate`, given no App id, creates the gate App where `R-GATE-107` has it, and waits for the
+`rigger setup-gate`, given no App id, creates the gate App where `R-GATE-119` has it, and waits for the
 owner to install it where `R-GATE-108` has it. This section places that path. What a run does in each
-state is in `### R-GATE-107 — Creating the gate App`.
+state is in `### R-GATE-119 — Creating the gate App`.
 
 Four modules carry it, besides those "What the owner provisions" names:
 
@@ -1940,7 +1940,7 @@ question (`R-GATE-80`).
 | The rest of what `gate` holds: the environment and its deployment-branch policy | the read side | `R-GATE-79` |
 | What earlier runs kept of what they wrote | L5's reader | `R-GATE-71` |
 
-The run judges conflicts then with no App id, as `### R-GATE-107 — Creating the gate App` reads a
+The run judges conflicts then with no App id, as `### R-GATE-119 — Creating the gate App` reads a
 pinned rule in a run that creates the App. A run that keeps an App (`R-GATE-60`) goes on as one
 given that App id, without writing the secret, and uses none of what follows. A run that asks makes
 no read of the forge between asking the owner and sending the request that creates the App.
@@ -2084,8 +2084,8 @@ Its premise is that GitHub's REST documentation says GitHub ends a request it ha
 GitHub sends, in `src/substrate/forge/app.mjs`. Where the refused answer is whole and its `message` equals
 one entry exactly, the App side hands on its own copy of that entry, beside the status. For any other
 answer it hands on the status alone, and says it withholds GitHub's reason, because the reason could carry
-part of a secret `R-GATE-44` names. It never hands on GitHub's own text. This follows `R-GATE-107`'s
-refusal row as #1777 amends it, which is pending.
+part of a secret `R-GATE-44` names. It never hands on GitHub's own text. This follows `R-GATE-119`'s
+refusal row.
 
 The list's contents are a judgment. It holds `Not Found` alone. Its premise: that is the one reason
 measured, which GitHub answered to a code already spent (the first spike, E3), and it names a cause
@@ -2139,7 +2139,7 @@ An answer that is not whole never shows the App installed.
 
 A refused read stops the run unsure (`R-GATE-87`). Each read has its deadline, by "Each call's deadline".
 So a read unanswered at 60 seconds is refused, though the hour has not passed. A read still outstanding
-as the hour passes is refused, whatever its command returns afterwards (`R-GATE-107`).
+as the hour passes is refused, whatever its command returns afterwards (`R-GATE-119`).
 
 The verb waits 10 seconds after one read's answer before it starts the next read. It starts no read in
 the hour's last 10 seconds. It sends none after a read shows the App installed. Both figures are
@@ -2181,7 +2181,7 @@ listing the account's Apps from the repository's owner: the login the config nam
 |---|---|---|
 | Installing the App (`R-GATE-85`, `R-GATE-113`) | `https://github.com/apps/<slug>/installations/new`, measured by both spikes | The same form, unmeasured |
 | Deleting it (`R-GATE-46`) | `https://github.com/settings/apps/<slug>/advanced`, measured by both spikes | `https://github.com/organizations/<organization>/settings/apps/<slug>/advanced`, unmeasured |
-| Listing the account's Apps (`R-GATE-102`, for a user alone; the unconfirmed request in `### R-GATE-107 — Creating the gate App`, for either) | `https://github.com/settings/apps`. The first spike's owner opened it once the Apps were gone. That it lists an App that exists is unmeasured | `https://github.com/organizations/<organization>/settings/apps`, unmeasured |
+| Listing the account's Apps (`R-GATE-102`, for a user alone; the unconfirmed request in `### R-GATE-119 — Creating the gate App`, for either) | `https://github.com/settings/apps`. The first spike's owner opened it once the Apps were gone. That it lists an App that exists is unmeasured | `https://github.com/organizations/<organization>/settings/apps`, unmeasured |
 
 **What would reverse each choice:**
 

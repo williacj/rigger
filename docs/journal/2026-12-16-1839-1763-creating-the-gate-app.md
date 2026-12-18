@@ -67,7 +67,7 @@ run that writes the settings is #1764's. A row marked "output" needs no structur
 | `R-GATE-101`, continued by `R-GATE-103` to `R-GATE-105` | Creating, "Before the run asks" for who owns the repository, and "Opening the browser" for the order |
 | `R-GATE-102` | Creating, "The pages the run names": the list of the account's Apps, composed from the repository's owner the run read before it asked |
 | `R-GATE-106` | "Boundary rules", rule 2, the settings-write side; Provisions |
-| `R-GATE-107`, continued by `R-GATE-66`, `R-GATE-68`, `R-GATE-99` | Creating, the whole section |
+| `R-GATE-119`, continued by `R-GATE-66`, `R-GATE-68`, `R-GATE-99` | Creating, the whole section |
 | `R-GATE-108`, continued by `R-GATE-109` to `R-GATE-112` | Creating, "Waiting for the installation"; "Before the run asks" for `R-GATE-110` |
 | `R-GATE-113` | Creating, "Waiting for the installation" and "The pages the run names" |
 | `R-GATE-114` | Creating, "Each call's deadline", "Waiting for the installation" and "The App's token" |
@@ -91,8 +91,8 @@ Its tests prove the contracts `ARCHITECTURE.md` states.
 | C3. The verb given an App id and key file, its help line, and `README.md`'s line for it | the CLI | `src/cli/setup-gate.mjs`, `src/cli/verbs.mjs`, `src/cli/doctor.mjs`, `README.md`, `test/` | C1, C2 | `R-GATE-55`, `R-GATE-56`, `R-GATE-71`, `R-GATE-74`, `R-GATE-76`, `R-GATE-79`, `R-GATE-81`, `R-GATE-82`, `R-GATE-83`, `R-GATE-84`, `R-GATE-87`, `R-GATE-88` for a setting's write, `R-GATE-91`, `R-GATE-92`, `R-GATE-96` to `R-GATE-98`, `R-GATE-106`; and `R-GATE-11` to `R-GATE-15`, `R-GATE-18` to `R-GATE-21`, `R-GATE-23` to `R-GATE-25`, `R-GATE-28` to `R-GATE-35`, `R-GATE-37` | 260 |
 | C4. The App side and its runner: the manifest, the request that creates the App, each call's deadline on the verb's clock, the signed token, the read of the installation, the owner's kind through `read.mjs`'s exported mapping, and the pages' addresses | L0 | `src/substrate/forge/app.mjs`, `src/substrate/forge/runners.mjs`, `src/substrate/forge/read.mjs`, `test/` | C1, for standard input | none | 110 |
 | C5. The receiver and the browser's opener | L0 | `src/substrate/confirmation.mjs`, `src/substrate/browser.mjs`, `test/` | — | none | 75 |
-| C6. The verb given no App id: it keeps an App, or asks, creates one, names it and makes its settings hold. `README.md` gains `curl` as a prerequisite and as a tool Rigger makes network calls through | the CLI | `src/cli/setup-gate.mjs`, `src/cli/verbs.mjs`, `README.md`, `test/` | C3, C4, C5 | `R-GATE-40` to `R-GATE-43`, `R-GATE-46`, `R-GATE-49`, `R-GATE-50`, `R-GATE-52` to `R-GATE-54`, `R-GATE-57` to `R-GATE-66`, `R-GATE-68`, `R-GATE-69`, `R-GATE-80`, `R-GATE-85`, `R-GATE-86`, `R-GATE-88` for the request to create the App, `R-GATE-89`, `R-GATE-90`, `R-GATE-93` to `R-GATE-95`, `R-GATE-99`, `R-GATE-101` to `R-GATE-105`, `R-GATE-107` | 110 |
-| C7. The wait for the installation, and the `README.md` line `docs/journal/2026-12-16-1021-1643-waiting-for-the-installation.md` pins | the CLI | `src/cli/setup-gate.mjs`, `README.md`, `test/` | C6 | `R-GATE-107`'s fourth table, `R-GATE-108` to `R-GATE-118` | 50 |
+| C6. The verb given no App id: it keeps an App, or asks, creates one, names it and makes its settings hold. `README.md` gains `curl` as a prerequisite and as a tool Rigger makes network calls through | the CLI | `src/cli/setup-gate.mjs`, `src/cli/verbs.mjs`, `README.md`, `test/` | C3, C4, C5 | `R-GATE-40` to `R-GATE-43`, `R-GATE-46`, `R-GATE-49`, `R-GATE-50`, `R-GATE-52` to `R-GATE-54`, `R-GATE-57` to `R-GATE-66`, `R-GATE-68`, `R-GATE-69`, `R-GATE-80`, `R-GATE-85`, `R-GATE-86`, `R-GATE-88` for the request to create the App, `R-GATE-89`, `R-GATE-90`, `R-GATE-93` to `R-GATE-95`, `R-GATE-99`, `R-GATE-101` to `R-GATE-105`, `R-GATE-119` | 110 |
+| C7. The wait for the installation, and the `README.md` line `docs/journal/2026-12-16-1021-1643-waiting-for-the-installation.md` pins | the CLI | `src/cli/setup-gate.mjs`, `README.md`, `test/` | C6 | `R-GATE-119`'s fourth table, `R-GATE-108` to `R-GATE-118` | 50 |
 
 #1585's three cards stand, as C1, C2 and C3, each with the ids and text #1764 brings up to date. None
 was filed. C3's `README.md` line is the one for a run given an App id alone, and C7's replaces it.
@@ -172,8 +172,8 @@ No live row holds these states fully. Each is the PM's to propose, and none chan
   run is not unsure.
 - **The receiver cannot listen**, so the run cannot ask.
 - **GitHub refuses the request to create the App with a reason Rigger does not recognise.** The owner
-  ruled that secrecy wins (1763#issuecomment-7820261584), and #1777 amends `R-GATE-107`'s refusal row to
-  match. The delta follows that amendment.
+  ruled that secrecy wins (1763#issuecomment-7820261584), and `R-GATE-119`'s refusal row, from #1777,
+  matches it. The delta follows that amendment.
 - **The event sink refuses the `call.end` of an App call.** The delta has the run name the unrecorded event
   and go on. No row gives its exit status.
 
