@@ -505,6 +505,22 @@ function loopEscalation(maker, ran) {
 /** A statement that something could not be read, in any of the ways English commonly says it. */
 const NOT_READ = /\b(?:could not|couldn't|cannot|can't|(?:was|is) unable to|failed to)\s+(?:be\s+)?read\b/i;
 
+/**
+ * What `reason` says of each of `notes`: the sentences from the one naming its node id up to the one
+ * naming the next note's, however they are wrapped, with the note's id, author and time taken out, so
+ * an author's login is never read as the explanation.
+ */
+function explanations(reason, notes) {
+  const sentences = reason.split(/(?<=[.!?])\s+/);
+  const naming = (id) => sentences.findIndex((sentence) => sentence.includes(id));
+  return notes.map(({ id, author, createdAt }) => {
+    const start = naming(id);
+    const next = notes.map((other) => naming(other.id)).filter((at) => at > start);
+    return sentences.slice(start, next.length === 0 ? sentences.length : Math.min(...next)).join(' ')
+      .replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
+  });
+}
+
 /** Asserts `text` holds each of `notes`' references, its node id, author and time, in their order. */
 function namesNotes(text, notes, where) {
   for (const { id, author, createdAt } of notes) for (const part of [id, author.login, createdAt]) assert.ok(text.includes(part), `${where} names ${part}: ${text}`);
@@ -546,10 +562,11 @@ async function noteCases(t, maker) {
     assert.equal(read.category, 'ambiguous');
     assert.doesNotMatch(read.reason, /^(?:Pull request|Head|Line of work|Workspace):/m);
     namesNotes(read.reason, named, 'the reason read back');
-    for (const { id } of named) {
-      const said = read.reason.split('\n').find((line) => line.includes(id));
-      assert.match(said, NOT_READ, `the line naming ${id} says Rigger could not read it`);
-      assert.match(said, /\bmaker's escalation note\b/i, `the line naming ${id} says what it was not read as`);
+    for (const [n, said] of explanations(read.reason, named).entries()) {
+      const { id } = named[n];
+      assert.match(said, NOT_READ, `what Rigger says of ${id} is that it could not read it: ${said}`);
+      assert.match(said, /\bescalation\s+note\b/i, `what Rigger says of ${id} names an escalation note: ${said}`);
+      assert.match(said, /\bmaker\b/i, `what Rigger says of ${id} gives the note to the maker: ${said}`);
     }
   });
 }
