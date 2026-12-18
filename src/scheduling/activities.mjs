@@ -439,6 +439,8 @@ export function activities({ board, columns, facts, changes, send, awaited, make
         continue;
       }
       if (ended !== undefined) break;
+      // A merge claim runs no `decide` first, so this read is the answer its run's settle carries out.
+      keep(card, item, again);
       try {
         const called = await l2.merge(item, { ...again, ...target });
         if (called.unknownMergeability) {

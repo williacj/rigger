@@ -212,3 +212,22 @@ test('a merge makes no forge write while the Service does not answer whether it 
     assert.equal(here.events().find(({ event }) => event === 'merge.end')?.outcome, 'failed', `${path}: the merge's end is recorded`);
   }
 });
+
+// ARCHITECTURE.md, "The card workflow": a merge claim runs no `decide` before its merge, so the
+// merge's own fresh read is the answer its settle carries out, in the run that asked for it alone.
+test('a merge keeps the item and answer it merged on for its run, so that run\'s settle of it moves the card to Done, and another run\'s has nothing to carry out', async () => {
+  const SETTLE = { startToCloseTimeoutMs: LIMITS.settleMerge.startToCloseTimeout, currentAttemptScheduledTimestampMs: NOW };
+  const run = (runId) => ({ workflowExecution: { workflowId: 'card-12', runId } });
+  const [, second] = CASES;
+  const { mergeableFrom, commenters, permission, head } = second;
+  const { clock, here } = caseWorld({ mergeableFrom, commenters, permission, head });
+  const merging = new MockActivityEnvironment({ ...run('first'), activityId: 'merge', startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
+  const result = await driven(clock, merging.run(here.acts.merge, TARGET));
+  assert.deepEqual(result, { outcome: 'merged' });
+  const elsewhere = new MockActivityEnvironment({ ...run('second'), activityId: 'settle', ...SETTLE });
+  await assert.rejects(elsewhere.run(here.acts.settleMerge, { ...TARGET, ...result }), { type: FAILURE_TYPES.failed }, 'another run\'s settle');
+  assert.deepEqual(here.moves(), [], 'another run moves nothing');
+  const settling = new MockActivityEnvironment({ ...run('first'), activityId: 'settle', ...SETTLE });
+  assert.deepEqual(await settling.run(here.acts.settleMerge, { ...TARGET, ...result }), { outcome: 'moved', to: 'done' });
+  assert.deepEqual(here.moves(), ['Done']);
+});
