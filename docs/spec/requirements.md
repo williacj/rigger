@@ -179,9 +179,9 @@ opens. In this table, that name is the trigger's author setting.
 | R-SCHED-142 | Only GitHub's "blocked by" relationship on a card counts as that card's dependency. Each issue that relationship names is one of the card's blockers. Its cases are in `### R-SCHED-142 — What counts as a card's dependency`. | the engine | the test suite | |
 | R-SCHED-143 | A blocker holds a card while it is open, or while it is closed for any reason other than completed, and the card is blocked while one does. Rigger never pulls or claims a card in Ready while a blocker holds it, as Rigger's last read of that card's blockers before the claim found them. Its states are in `### R-SCHED-143 — A card and its blockers`. | the engine | the test suite | |
 | R-SCHED-144 | A blocked card keeps no other card from being pulled. Rigger passes over it and pulls the next card in `R-SCHED-1`'s priority order that it would claim. | the engine | the test suite | |
-| R-SCHED-145 | `rigger plan` reports a blocked card in Ready as blocked, never as refused, and names each blocker that holds it. This holds wherever no row that refuses the card, escalates it, or has `rigger plan` report nothing for it reaches the card. Its edges beside other rows are in `### R-SCHED-145 — A blocked card that another row also reaches`. | the engine | the test suite | |
+| R-SCHED-145 | Where no other row of this register reaches a blocked card in Ready, `rigger plan` reports it as blocked, never as refused, and names each blocker that holds it. Being blocked is never a reason `rigger plan` reports a card as refused. Where another row also reaches the card, `### R-SCHED-145 — A blocked card that another row also reaches` states which row governs and what `rigger plan` reports. | the engine | the test suite | |
 | R-SCHED-146 | Rigger never escalates a card for being blocked, in any category. It moves, labels and comments on nothing for a blocker holding the card. | the engine | the test suite | |
-| R-SCHED-147 | While a declared clock trigger keeps `rigger run` up and that run holds no claim, Rigger pulls a card in Ready no later than `R-SCHED-29`'s bound after the card's release. A card's release is the moment the last blocker holding it stops holding it, as follows. For a blocker closed as completed, it is the time the forge shows for that close. For a relationship removed, it is the first read of the card's blockers that finds it gone. A poll whose read of the card's blockers fails claims nothing, and the bound then runs from the next poll whose reads succeed. The cards it binds are in `### R-SCHED-147 — The released cards a clock-held run pulls`. | the engine | the test suite | |
+| R-SCHED-147 | While a declared clock trigger keeps `rigger run` up and that run holds no claim, Rigger pulls a card in Ready no later than `R-SCHED-29`'s bound after the card's release. A card's release is the moment the last blocker holding it stops holding it, as follows. For a blocker closed as completed, it is the time the forge shows for that close. For a relationship removed, it is the first read of the card's blockers that finds it gone. A poll whose read of the card's blockers fails claims nothing, and the bound then runs from the next poll whose reads succeed. Where the card's start under `R-SCHED-29` falls after its release, `R-SCHED-29` binds the card instead. The cards it binds are in `### R-SCHED-147 — The released cards a clock-held run pulls`. | the engine | the test suite | |
 | R-SCHED-148 | A blocked card never keeps a run with no clock trigger declared from ending. Where every card a pull would otherwise claim is blocked, `rigger once`, and `rigger run` with no clock trigger declared, end as they do when the board drains. | the engine | the test suite | |
 | R-SCHED-28 | While a clock trigger is declared, `rigger run` does not end when the board drains. | the engine | the test suite | |
 | R-SCHED-29 | While a declared clock trigger keeps `rigger run` up and that run holds no claim, Rigger pulls a card in Ready no later than the bound after the card's start. A card's start is the later of when it enters Ready and when `R-SCHED-63` last ended a skip of it. The bound is the poll interval the consumer declares, plus one pull's reads of the board. A poll whose reads fail claims nothing, and the bound then runs from the next poll whose reads succeed. The cards it binds are in `### R-SCHED-29 — The Ready cards a clock-held run pulls`. | the engine | the test suite | |
@@ -394,7 +394,7 @@ In this table, "a read" is a read of the board that Rigger begins.
 | a sub-issue or a parent issue of the card | no | in |
 | prose in the card's body, such as "Blocked on #N" | no | in |
 | a label on the card, whatever it names | no | in |
-| an issue the card blocks | no: the card holds that issue back, and that issue never holds the card | in |
+| an issue the card blocks | no: that relationship alone never makes the issue the card's blocker. Where GitHub also records the issue as blocking the card, as in a cycle or a card blocking itself, that record makes it one | in |
 
 ### R-SCHED-143 — A card and its blockers
 
@@ -425,19 +425,25 @@ another column.
 
 ### R-SCHED-145 — A blocked card that another row also reaches
 
-Each row is a blocked card in Ready that another row of this register also reaches. A row that has
-`rigger plan` report the card as escalated, or report nothing, governs alone. A row that refuses
-the card governs what Rigger does with it. `rigger plan` then reports the card both as refused,
-with that row's reason, and as blocked, naming each blocker. Being blocked is no refusal reason, so
-the cells of `### R-SCHED-44 — A card in Ready carrying a hand label` that name no other reason
-hold as they stand.
+Each row is a blocked card in Ready that another row of this register also reaches. Which rows
+govern is decided in this order, and the first step that reaches the card decides it:
+
+1. Where one of the first three rows reaches the card, the first of them that does governs alone.
+   `rigger plan` reports the card as that row states.
+2. Where the card carries a hand label, the fourth row governs, beside the last two rows where
+   they reach it. `rigger plan` reports the card as each of those rows states.
+3. Otherwise, each other row that reaches the card governs as it does without the blocker.
+   `rigger plan` reports the card as each of those rows states.
+
+Being blocked is no refusal reason, so the cells of `### R-SCHED-44 — A card in Ready carrying a
+hand label` that name no other reason hold as they stand.
 
 | The card also | The row that governs | What `rigger plan` reports | Scope |
 |---|---|---|---|
 | carries the status label (`R-SCHED-27`) | `R-SCHED-27` | nothing | in |
 | carries the escalation label (`R-ESCALATE-10`) | `R-ESCALATE-10` | the card as escalated, never as refused or blocked | in |
 | carries the epic label, or no kind of work selects it (`R-SCHED-11`) | `R-SCHED-11` | nothing | in |
-| carries a hand label (`R-SCHED-44` to `R-SCHED-47`) | `R-SCHED-44` to `R-SCHED-47` | both: refused, naming each hand label, and blocked, naming each blocker | in |
+| carries a hand label (`R-SCHED-44` to `R-SCHED-47`) | `R-SCHED-44` to `R-SCHED-47` | both: refused, naming each hand label it carries and no other reason, and blocked, naming each blocker | in |
 | has no acceptance, or one that only restates its title (`R-CARD-7`, `R-CARD-8`) | `R-CARD-7` or `R-CARD-8` | both: refused for its acceptance, and blocked, naming each blocker | in |
 | is selected by two or more kinds of work (`R-SCHED-12`) | `R-SCHED-12` | both: refused, naming each kind, and blocked, naming each blocker | in |
 | carries labels selecting different tiers or providers for its maker (`R-LOOP-13`, `R-LOOP-16`) | `R-LOOP-13` or `R-LOOP-16` | both: refused, naming the role and each label, and blocked, naming each blocker | in |
@@ -450,8 +456,8 @@ hold as they stand.
 Each row of this table is one state of the card and of the run. A card is in scope only where it
 is in Ready at its release, and its state matches the in-scope row at every moment from its release
 until its bound ends. A state matching an out-of-scope row at any moment in that span takes the
-card out of scope. A card that enters Ready after its release is outside this table, and
-`R-SCHED-29` binds it from when it enters Ready.
+card out of scope. A card whose start under `R-SCHED-29` falls after its release is outside this
+table, and `R-SCHED-29` binds it from that start, as `R-SCHED-29` defines it.
 
 | A blocker holds the card | A pull would claim the card | `R-SCHED-63` keeps the card skipped | Admission | A slot | Scope |
 |---|---|---|---|---|---|

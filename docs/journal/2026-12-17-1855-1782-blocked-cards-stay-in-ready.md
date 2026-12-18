@@ -23,7 +23,7 @@ and above found only `R-SCHED-141`).
 | `R-SCHED-142` | only "blocked by" counts as a dependency; its table is the card's "What counts as a dependency" | 2 |
 | `R-SCHED-143` | what holds a card, and never pulling or claiming a held card in Ready, as the last read before the claim found its blockers; its table is the card's "States the proposal covers" | 1, 6 to 10 |
 | `R-SCHED-144` | a blocked card holds back no other card's pull | 3 |
-| `R-SCHED-145` | `rigger plan` reports a blocked card as blocked, never as refused, naming each blocker; its table is the card's "A blocked card that another row also reaches" | 4, 14 |
+| `R-SCHED-145` | `rigger plan` reports a blocked card no other row reaches as blocked, never as refused, naming each blocker; its table is the card's "A blocked card that another row also reaches", with the order of precedence below | 4, 14 |
 | `R-SCHED-146` | nothing is escalated, labelled, commented on or moved for being blocked | 5 |
 | `R-SCHED-147` | the bound on pulling a card after its release, in a clock-held run | 11 |
 | `R-SCHED-148` | a blocked card keeps no run with no clock trigger declared from ending | 13 |
@@ -48,10 +48,12 @@ the end of its bound. A blocked card is one a pull would not claim, so any span 
 moment matches that table's first out-of-scope row. `R-SCHED-44`'s table already places a card no
 pull would claim outside that bound without amending `R-SCHED-29`, and this delta does the same.
 
-`R-SCHED-147` binds the case `R-SCHED-29` leaves out: a card in Ready at its release. Its span
-starts at the release, so no blocked moment precedes it. A card that enters Ready after its release
-has no blocked moment in its `R-SCHED-29` span, so `R-SCHED-29` binds it, and `R-SCHED-147`'s table
-says so. `R-SCHED-147` reuses `R-SCHED-29`'s bound and its rule for a poll whose reads fail, so the
+`R-SCHED-147` binds the case `R-SCHED-29` leaves out: a card whose start under `R-SCHED-29`, the
+later of entering Ready and the end of its last skip, precedes its release. Its span starts at the
+release, so no blocked moment falls inside it. Where that start falls after the release, as for a
+card that enters Ready, or whose skip ends, once released, the `R-SCHED-29` span holds no blocked
+moment. `R-SCHED-29` then binds the card from that start, and `R-SCHED-147`'s row and table say
+so. `R-SCHED-147` reuses `R-SCHED-29`'s bound and its rule for a poll whose reads fail, so the
 two bounds cannot disagree.
 
 One reading this rests on, and the owner's marker ratifies it with the rows. A pull now reads each Ready
@@ -78,10 +80,10 @@ so none is withdrawn.
 
 | Id | The observable behaviour |
 |---|---|
-| `R-SCHED-142` | A Ready card whose only link to an open issue is a sub-issue, parent, body mention, label or a "blocking" relationship is pulled. The same card with that issue recorded as "blocked by" is not |
+| `R-SCHED-142` | A Ready card whose only link to an open issue is a sub-issue, parent, body mention, label or a "blocking" relationship is pulled. The same card with that issue recorded as "blocked by" is not. Two open cards each recorded as blocking the other are both held, and so is a card recorded as blocking itself |
 | `R-SCHED-143` | A Ready card with an open blocker, or one closed as not planned, as a duplicate or with no reason, is neither pulled nor claimed. With every blocker closed as completed, or its relationship removed, it is pulled. A blocker added after the last read and before the claim leaves that pull's claim standing. A refused or failed read leaves the card unpulled at that pull only, with no escalation and admission unchanged. A claimed card, or an unclaimed one outside Ready, whose blocker opens, continues to its end, merge included |
 | `R-SCHED-144` | With a blocked card ranked above an unblocked one and one slot free, the pull claims the unblocked card |
-| `R-SCHED-145` | `rigger plan` lists a blocked card as blocked, naming each blocker (as `owner/repo#n` in another repository, with its close reason where closed), and never as refused. For each row of its table, `plan` reports what that row's cell states |
+| `R-SCHED-145` | `rigger plan` lists a blocked card as blocked, naming each blocker (as `owner/repo#n` in another repository, with its close reason where closed), and never as refused. For each row of its table, `plan` reports what that row's cell states. A blocked card in Ready carrying the escalation label and selected by no kind is reported as escalated only. One carrying a hand label and no acceptance is refused naming only its hand labels, and reported blocked |
 | `R-SCHED-146` | Across pulls of a blocked card, Rigger writes no escalation, label, comment or column change for it |
 | `R-SCHED-147` | Under a clock-held run with an injected clock, a Ready card whose last blocker closes as completed is pulled no later than the poll interval plus one pull's reads after the close time the forge shows. For a removed relationship, the bound runs from the first read that finds it gone |
 | `R-SCHED-148` | A `rigger run` with no clock trigger declared, and a `rigger once`, whose Ready column holds only blocked cards end as they end on an empty board |
@@ -90,18 +92,43 @@ so none is withdrawn.
 
 | Behaviour | Result | Row it leaves out of scope |
 |---|---|---|
-| whether the forge records a relationship being removed | stays unmeasured. A read-only scan of the REST timeline of every issue numbered 1400 to 1782 on `williacj/rigger`, on 2026-12-18 UTC, matched events naming "block": 6 `blocked_by_added`, 6 `blocking_added`, and nothing else. No relationship there was removed, so the scan cannot say whether a removal is recorded, and measuring it needs a write this card does not make | none: `R-SCHED-147` counts a removal from the first read that finds it gone, so no row needs a removal record |
+| whether the forge records a relationship being removed | stays unmeasured. A read-only scan of the REST timeline of every issue numbered 1400 to 1782 on `williacj/rigger`, on 2026-12-18 UTC, matched events naming "block": 6 `blocked_by_added`, 6 `blocking_added`, and nothing else. The scan observed no removal event. It cannot tell whether no relationship was removed or a removal left no event, so it says nothing about whether a removal is recorded. Measuring it needs a write this card does not make | none: `R-SCHED-147` counts a removal from the first read that finds it gone, so no row needs a removal record |
 | how a blocker in a repository the reader cannot see appears | stays unmeasured. Measuring it needs a blocker set in a repository the reader lacks access to, and this session made no such repository | the `R-SCHED-143` row for a blocker the forge does not report, out of scope with its reason. Where the forge refuses the read instead, the row for a refused or failed read governs |
 
 ## The plan verb's line
 
-README's `plan` line reads "show what the next run would pull, and what it refuses, though no sign
-that would stop that run". `R-SCHED-145` has `plan` also report blocked cards, which the line does
-not name. The line the rows imply is in the pull request body, and `README.md` is unchanged.
+`README.md`'s `plan` line at `8f60134f` reads:
+
+> show what the next run would pull, and what it refuses, though no sign that would stop that run
+
+`R-SCHED-145` and `R-SCHED-143` have `plan` also report each blocked card, naming each blocker, and
+each card whose blockers could not be read. The line names neither, so the wording the rows imply
+is:
+
+> show what the next run would pull, what it refuses, and what it holds back for a blocker, though no sign that would stop that run
+
+`README.md` must change to carry it: the verb list is the CLI contract (`AGENTS.md`, "What binds"),
+and the line as it stands names no blocked card. That change is left to the owner, since this
+card's "Lands in" excludes `README.md`, and this card leaves `README.md` unchanged.
+
+## Round 1
+
+The three judges ruled needs revision at `7154dd78` (1787#issuecomment-7837748543,
+1787#issuecomment-7838647142, 1787#issuecomment-7841357859). The PM then revised item 19, and the
+card's acceptance digest is now `b583ccd6`. Each finding and its fix:
+
+| Finding | Fix |
+|---|---|
+| An issue the card blocks was never its blocker, so a cycle or a card blocking itself contradicted the cycle row | `R-SCHED-142`'s table now excludes only what the outgoing relationship alone establishes. An incoming "blocked by" the forge also records still makes the issue a blocker |
+| Two rows of `R-SCHED-145`'s table each governed alone for an escalated card no kind selects | the table's lead now orders the rows: the first of status label, escalation label and epic or no kind governs alone, as `R-SCHED-44`'s table orders them, so `R-ESCALATE-10`'s report stands. A hand label then governs beside the skip and admission rows, and its cell keeps `R-SCHED-44`'s "no other reason". Every other row governs as it does without the blocker |
+| `R-SCHED-145`'s lead row packed three exceptions into one sentence (spec-style rule 4) | the row states the plain case, and the table's numbered order carries the conditions |
+| `R-SCHED-147` started `R-SCHED-29`'s bound when the card enters Ready, dropping the later end of a skip | `R-SCHED-147` and its table now defer to `R-SCHED-29`'s own start wherever it falls after the release |
+| The journal said no relationship was removed | it now says only what the scan observed |
+| Item 19, revised | "The plan verb's line" quotes the implied wording and says `README.md` must change, which is left to the owner |
 
 ## Checks at the head
 
-Run on the laptop in this worktree, 2026-12-17:
+Run on the laptop in this worktree on 2026-12-17, and again after the round 1 fixes on 2026-12-18, with the same results:
 
 | Command | Result |
 |---|---|
