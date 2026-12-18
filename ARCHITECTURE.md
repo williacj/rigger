@@ -625,7 +625,7 @@ the dispatch, the marker's instruction and the gate all take their provider from
 
 ### The starters `init` writes
 
-A starter is a set of templates `init` forks, with the starter config it writes (`R-INIT-1`). The
+A starter is a set of templates `init` forks, with the starter config it writes (`R-INIT-22`). The
 core is the set `init` forks where it is given no starter, and a consumer cannot name it as one.
 `engineering` is the one starter `init` offers. The templates are L4's, shipped under `templates/`;
 which of them each set holds is the CLI's.
@@ -645,8 +645,8 @@ Forge adapter row states. No entry names the launchd template or the systemd uni
 
 **Where each starter config is held.** The core's starter config, which `init` writes with no
 starter named, is `templates/core.config.mjs`. The `engineering` starter's is
-`templates/rigger.config.mjs`. `init` writes the one its entry names as `rigger.config.mjs`
-(`R-INIT-9`).
+`templates/rigger.config.mjs`. In a repository holding no `rigger.config.mjs`, `init` writes the one
+its entry names under that name (`R-INIT-22`, `R-INIT-24`).
 
 **Who reads `--starter`.** The CLI reads it, which is none of the eight layers: `init`, in
 `src/cli/init.mjs`, is the entry point boundary rule 4 names for its arguments. `init` checks the
@@ -654,10 +654,10 @@ name against the starters its entries declare, before it spawns or writes anythi
 `R-INIT-14` holds what follows for a name it does not offer. The core's entry answers to no name,
 so `--starter` never selects it.
 
-**Reading the config already there.** In `R-INIT-13`'s case, `init --starter engineering` in a
-repository where an earlier `init` wrote the core, `init` compares the roles that row names.
-`R-INIT-13` does not decide what `init --starter engineering` does over a config a person wrote,
-and this document does not decide it either.
+**Reading the config already there.** In `R-INIT-19`'s case, `init` reads the config in force,
+whatever wrote it, and hands it to the config validator. The validator's answer decides between
+`R-INIT-20`, where `init` compares the roles that row names, and `R-INIT-21`. A config `init` could
+not read is `R-INIT-21`'s as well.
 
 - **The config compared.** `init` reads the config in force through `consumerConfig`, the config's
   one entry point under boundary rule 4. `consumerConfig` follows a config pin, and refuses one,
@@ -1757,10 +1757,10 @@ ruleset is (`D23`):
 Of the gate's forge-side pieces, `init` forks only the workflow, and no forge setting, whichever
 starter it is given.
 
-`rigger setup-gate` writes each setting `R-GATE-10` names, through L0's settings-write side
-(boundary rule 2). `R-GATE-55` names the steps it leaves to the owner. In this repository the owner
-also provisions what no row has the verb write: the `self-hosting` and `check (26)` contexts, and
-the event policy's coverage of `.github/workflows/self-hosting.yml`.
+`rigger setup-gate` makes the settings `R-GATE-106` names hold, through L0's settings-write side
+(boundary rule 2). In a run given an App id, `R-GATE-55` names the steps it leaves to the owner. In
+this repository the owner also provisions what no row has the verb write: the `self-hosting` and
+`check (26)` contexts, and the event policy's coverage of `.github/workflows/self-hosting.yml`.
 
 `doctor` reads each of those settings through L0's read side but the App and its installation,
 which a user's token cannot read (#659). Of the required contexts it checks only `rigger/gate`:
@@ -1770,14 +1770,16 @@ that the rules require it, and, in the App's place, that its pin matches the var
 `setup-gate` and `doctor`'s gate line read the gate's settings through one module, the read side's
 `repositoryReads` in `src/substrate/forge/read.mjs`. `setup-gate` also reads there the rulesets,
 classic branch protection and Actions event policies it did not write, to find a conflict
-(`R-GATE-28`, `R-GATE-29`, `R-GATE-34`). The read side admits no write, so no read `setup-gate`
-makes can change any of them.
+(`R-GATE-28`, `R-GATE-29`, `R-GATE-34`). `readEventPolicies` answers `doctor` all or nothing, so
+`setup-gate` reads the event policies' list and each detail through reads of the side of their own.
+`readEventPolicies` composes those same two reads. The read side admits no write, so no read
+`setup-gate` makes can change any of them.
 
 `setup-gate` finds a rule's conflict through the read that keeps each rule's source (boundary
-rule 2), never through `readEffectiveRules`. A rule is the verb's own only where its ruleset's id
-is one the verb wrote. Every other rule is not, whether its ruleset is the repository's own or
-inherited, or it is classic branch protection. So a rule an inherited ruleset holds is judged
-under `R-GATE-34`, whatever pin it shares with the verb's own ruleset.
+rule 2), never through `readEffectiveRules`. A rule is the verb's own only where its ruleset's id is
+one a `settings.created` event names. Every other rule is not, whether its ruleset is the
+repository's own or inherited, or it is classic branch protection. So a rule an inherited ruleset
+holds is judged under `R-GATE-34`, whatever pin it shares with the verb's own ruleset.
 
 The two callers share reads and predicates, and each draws its own conclusion. They share:
 
@@ -1787,31 +1789,90 @@ The two callers share reads and predicates, and each draws its own conclusion. T
 - the events the gate's workflow declares, and the test of which of them a policy's rule lacks.
 
 `setup-gate` imports those from `src/cli/doctor.mjs`, as `setup-board` imports `sharedWith`. Its
-conflict test lives in `src/cli/setup-gate.mjs`, and follows `### R-GATE-29 — Conflicts with the
-gate`. Where `covers` answers anything but no, the policy may cover the workflow, so a lacking
-event makes it a conflict. There `doctor` reports a pattern it did not judge. A rule pinned to no
-integration is no conflict for the verb, where `doctor` fails the line on one.
+conflict test lives in `src/cli/setup-gate.mjs`. It hands those predicates only the rulesets, branch
+protection and policies the verb cannot show it wrote. Which of those conflict is
+`### R-GATE-29 — Conflicts with the gate`'s, under `R-GATE-34` and `R-GATE-35`. Where that table
+and `doctor`'s line differ, as over a pattern `covers` did not judge, the verb follows the table.
+
+A policy the verb can show it wrote is no conflict. In a public repository, where it no longer holds
+what the run makes hold, the second table of `### R-GATE-106 — The states setup-gate meets` has the
+verb restore it, in the row for that case.
 
 The settings-write side cannot tell a ruleset or an event policy the verb wrote from one it did
-not, and neither can the forge. `setup-gate` therefore holds `R-GATE-28` itself, on this evidence:
+not, and neither can the forge. `setup-gate` therefore holds `R-GATE-28` itself, on this evidence.
+A refusal here is one of those "Before its first write" below has the run name:
 
 - A ruleset or policy is the verb's own only where a `settings.created` event in the state
   directory's stream names its id. L5's reader, `readEvents` in `src/observation/sink.mjs`, reads
   those events back.
+- The verb reads an absent stream, or one holding no `settings.created` event, as nothing kept. That
+  is no refusal. A stream that exists and cannot be read is one.
 - The verb changes a ruleset or a policy only by an id such an event names.
-- The verb gives what it creates a name it fixes. A ruleset or policy holding that name, whose id
-  no event names, is neither changed nor duplicated. The run writes no setting, names it and why,
-  and exits non-zero.
-- The verb creates no ruleset where a ruleset of the repository's own, active or not, already
-  requires "rigger/gate" and no event names its id. The run writes no setting, names that ruleset
-  and why, and exits non-zero. So a ruleset the verb wrote from another checkout, renamed since,
-  is never duplicated.
-- Where the verb cannot read the stream, the run writes no setting, names the stream and why, and
-  exits non-zero.
+- The verb gives what it creates a name it fixes. Its ownership tests are the rows of the second
+  table of `### R-GATE-106 — The states setup-gate meets` that cite `R-GATE-71`, made in
+  `src/cli/setup-gate.mjs`. Each turns only on what steps 3, 4, 6 and 7 below read:
+  - the object's source, the repository's own or inherited;
+  - the repository's visibility;
+  - whether an event names the object's id;
+  - the name the object holds, and, for a ruleset, whether it requires "rigger/gate".
+
+  So an inherited ruleset is no refusal for its name. A ruleset the verb wrote from another
+  checkout, renamed since, is not duplicated while it still requires "rigger/gate".
+- In a private repository the verb creates and changes no event policy, whatever an event names, and
+  refuses on none.
 
 The stream holds the events of the checkout the verb ran in, so a run from another checkout finds
 its earlier ruleset only by that name or by the context it requires, and refuses there. What would
 reverse each: the forge answering which tool or App wrote a ruleset or a policy.
+
+A ruleset or policy the verb created, whose `settings.created` event was never recorded, is to a
+later run one whose id no event names. The later run does with it what the second table of
+`### R-GATE-106 — The states setup-gate meets` gives for one it cannot show the verb wrote. Where it
+has also lost what the tests above look for, the later run may create a second.
+
+**Before its first write.** The verb makes these reads in this order, before its first write as
+`### R-GATE-106 — The states setup-gate meets` defines it:
+
+1. L1's answer on descent ("Signs of an earlier dispatch's process"). Where it has the verb refuse,
+   the run names that alone and makes no further read.
+2. The inputs `R-GATE-23` covers: the config, and the App id and key file where the run was given
+   them.
+3. The stream, for what earlier runs kept.
+4. The default branch's name, and the repository's visibility.
+5. The gate's workflow on the default branch, and the events it declares. Finding no workflow there
+   is a refusal (`R-GATE-79`).
+6. The repository's own rulesets, those it inherits, and classic branch protection on the default
+   branch.
+7. In a public repository, the repository's own Actions event policies: their list, then each
+   one's detail as a read of its own. A refused detail is a refused read of that policy alone. The
+   verb goes on to the next, and keeps each detail it read for the tests.
+
+The verb then makes the ownership tests above, and the conflict test, on those answers. So a ruleset
+or policy the run itself creates is never one it refuses on.
+
+A refusal past step 1 ends none of this early. The verb goes on to each later read and test that the
+refusal does not prevent, as a refused config prevents the reads of the repository it would name. It
+reports no refusal until then. It then reports each one it found, reads the forge refused among
+them, as rule 3 of the order in `### R-GATE-106 — The states setup-gate meets` gives.
+
+**What each write answers.** The settings-write side hands the verb one of four answers to each
+write, sorted as `### R-GATE-106 — The states setup-gate meets` defines a confirmed, a refused and an
+unconfirmed write:
+
+| What came back | What the side hands the verb |
+|---|---|
+| A success status | Confirmed, with the forge's answer, which for a ruleset or policy it created holds the id |
+| A 4xx status | Refused, with the status and the forge's reason |
+| Any other status | Unconfirmed, with that status |
+| No status before L0's timeout ended the call, or before the call ended by itself | Unconfirmed, with no answer |
+
+Where the sink refuses an event of the call, the side sorts the call's result the same way, and its
+failure carries that answer beside the unrecorded events ("L0's call events").
+
+The verb goes on after a confirmed or a refused write, and stops unsure after an unconfirmed one
+(`R-GATE-88`). It awaits each request before it sends a write, and sends nothing else while a write
+awaits its answer (`R-GATE-83`). Where it stops unsure, for either reason `R-GATE-82` gives, it does
+what `R-GATE-84` gives.
 
 In this repository the owner also provisions three pieces that are no part of the gate:
 
@@ -2911,40 +2972,35 @@ nothing, and so does a signal's answer. A read that lists no process at the pid 
 whether or not a start time was recorded. Where the read lists a live process at the pid, and no
 start time was recorded or the read gives none, L0 cannot tell, and the sign stands.
 
-**Whether the CLI's own process descends from a dispatch.** `R-GATE-22` has `setup-gate` refuse
-in a process descended from a dispatch, as `R-STATE-29` defines descent. L1 answers it, in
-`src/execution/run.mjs`, from two tests. The verb asks before it reads or writes anything, and
-refuses where either holds:
+**Whether the CLI's own process descends from a dispatch.** `R-GATE-76` has `setup-gate` refuse
+in each case `### R-GATE-76 — The dispatch descendants setup-gate refuses` marks in scope. L1 answers
+it, in `src/execution/run.mjs`, from two tests. The verb asks before it reads or writes anything,
+and refuses where either holds:
 
 1. **The variable.** At the one point above, `dispatch` sets `RIGGER_DISPATCH` in the environment
    of every dispatch's command, holding the dispatch's id. A process inherits its parent's
    environment, so a descendant carries it after its parent exits, in whatever group or directory
-   it runs. One function in the module answers whether an environment carries it.
-2. **The record.** The verb's process, or one of its ancestors, is in a dispatch's group or tracked
-   set that a record of process groups names. L1 reads that from one whole-table read L0's process
-   adapter makes, walking the parent of each process from the verb's own. It reads the record in the
-   state directory of each working tree git lists for the repository the verb runs in. Every
-   workspace L1 makes is a linked worktree of the repository the engine works, so the engine's
-   record is among them.
+   it runs. One function in the module answers whether an environment holds a dispatch's mark, as
+   that heading defines one.
+2. **The record.** The verb's process, or one of its live ancestors, is in a dispatch's group or
+   tracked set that a record of process groups names, in an entry marked `settled` or not. L1 reads
+   that from one whole-table read L0's process adapter makes, walking the parent of each process
+   from the verb's own. It reads the record in the state directory of each working tree git lists
+   for the repository the verb runs in. Every workspace L1 makes is a linked worktree of the
+   repository the engine works, so the engine's record is among them.
 
-The variable covers a descendant whose ancestors have exited, and the record covers one whose
-environment was replaced. The first row of `### R-STATE-29 — A dispatch's descendants` puts in
-scope a descendant a read showed. The tracker adds such a process to its dispatch's tracked set,
-so the record names it once L1 has written it, whatever its environment. One module writes the
-variable and reads both, so the tests cannot drift from what L1 records.
+The variable covers a descendant whose ancestors have exited. The record covers one whose environment
+was replaced, where it places that process or a live ancestor of it. The first row of
+`### R-STATE-29 — A dispatch's descendants` puts in scope a descendant a read showed. The tracker
+adds such a process to its dispatch's tracked set, so the record names it once L1 has written it,
+whatever its environment. One module writes the variable and reads both, so the tests cannot drift
+from what L1 records.
 
-A descendant whose environment was replaced escapes both in either of these cases:
+A descendant whose environment was replaced, and that the record places neither itself nor through a
+live ancestor, escapes both tests. `### R-GATE-76 — The dispatch descendants setup-gate refuses`
+marks each such case out of scope.
 
-- no record the verb reads places it, or an ancestor, in a group or tracked set, as for a process
-  no read showed;
-- a read showed it, L1's write of it into the record failed, and its parent has exited, so L1's
-  memory alone holds it and no ancestor is recorded;
-- the verb runs in a repository whose working trees hold no record of the dispatching engine.
-
-The check therefore does not cover every descendant `### R-STATE-29 — A dispatch's descendants`
-puts in scope. The second case is in that table's first row, and the check misses it.
-
-The dispatched agent can write the settings through `gh` regardless (`R-GATE-22`).
+The dispatched agent can write the settings through `gh` regardless (`R-GATE-76`).
 
 That each provider's CLI passes the variable to the commands its agent runs is an assumption. A
 command run through either shipped adapter that does not see it falsifies the assumption. The
@@ -2960,8 +3016,8 @@ record still covers that agent's commands while they run in a recorded group or 
 - **An entry marked `settled` reaped for its signs alone:** a process found working in a settled
   dispatch's directory at a later start that no sign named.
 - **The variable and the record as the answer to descent:** a run of `setup-gate` by a descendant
-  of a dispatch, of a kind `### R-STATE-29 — A dispatch's descendants` puts in scope, that the
-  verb did not refuse.
+  of a dispatch, in a case `### R-GATE-76 — The dispatch descendants setup-gate refuses` marks in
+  scope, that the verb did not refuse.
 
 ### Redo on Temporal
 
@@ -3254,8 +3310,9 @@ names a request by its arguments, which hold no key.
 Beside `call.end`, the settings-write side records one `settings.created` for each ruleset or
 event policy the forge answers it created. It holds `kind`, `ruleset` or `policy`, and `id`, the
 id the forge answered, and no other field. Where the sink refuses it, the side's failure is marked
-`made`, as for any write side, and the verb names the unrecorded event. The next run finds that
-ruleset or policy by its name alone, and refuses, as "What the owner provisions" sets out.
+`made`, as for any write side, and carries the unrecorded event. The verb names that event, and
+then reports and exits as `R-GATE-92` gives. "What the owner provisions" sets out what a later run
+does with that ruleset or policy.
 
 The outcome takes three values, and two of them count as a fault:
 
