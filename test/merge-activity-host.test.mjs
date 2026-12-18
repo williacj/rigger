@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@temporalio/client';
 
 import { LIMITS } from '../src/scheduling/activities.mjs';
-import { activityAwaited, clientConnection, mergeWorker, temporalWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
+import { activityBeat, clientConnection, mergeWorker, temporalWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
 import { headCheck, mergeCall, mergeWorld, TARGET } from './merge-world.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
@@ -133,7 +133,7 @@ function holdingWorld(gate) {
   const settled = Promise.withResolvers();
   const here = mergeWorld({
     now: Date.now,
-    awaited: (activity) => activityAwaited(connection, { namespace, ...activity }),
+    beaten: (activity) => activityBeat(connection, { namespace, ...activity }),
     before: (call) => (headCheck(call) ? gate.hold() : undefined),
   });
   const merge = async (input) => {
@@ -183,6 +183,46 @@ test('a merge whose head check is held past its start-to-close timeout makes no 
   }, gate.release);
 });
 
+/**
+ * The heartbeat timeout a test sets where the merge's write is in flight when the Service ends the
+ * merge, in milliseconds: long enough that the merge's write fence still admits a write once the
+ * merge starts, and short enough that the test waits for the Service briefly.
+ */
+const IN_FLIGHT = 30_000;
+
+/** A forge call ended at its `timeout`, as L0 ends one: the forge makes nothing of it. */
+const endedAtTimeout = ({ timeout }) => new Promise((_, reject) => { setTimeout(() => reject(new Error(`the call ran past its timeout of ${timeout} ms, and L0 ended it`)), timeout).unref(); });
+
+// Host reason: a real deadline; the real Service ends a merge whose heartbeats stop reaching it, and closes its run, while its merge call is in flight in a worker that lives on.
+// Ordinary decision counterpart: test/merge-activity.test.mjs :: a merge's write ends, by its own timeout, before the Service's heartbeat timeout counted from the last heartbeat the Service holds, and none starts once too little of that is left.
+test('a merge whose heartbeats stop reaching the Service while its merge call is held has that call ended before its run closes, and the forge merges nothing after', SETTLES_WITHIN, async () => {
+  const gate = held();
+  const settled = Promise.withResolvers();
+  const here = mergeWorld({
+    now: Date.now,
+    // The merge's first heartbeat reaches the Service, and its timer sends no other.
+    timers: { schedule: () => ({}), cancel: () => {} },
+    beaten: (activity) => activityBeat(connection, { namespace, ...activity }),
+    before: (call) => (mergeCall(call) ? Promise.race([gate.hold(), endedAtTimeout(call)]) : undefined),
+  });
+  const merge = async (input) => {
+    try { return await here.acts.merge(input); }
+    finally { settled.resolve(); }
+  };
+  await working('in-flight', merge, async () => {
+    // The CLI starts the run, so the test reaches the Service from a process of its own.
+    const { handle } = startedByCli('in-flight', merging({ heartbeatTimeout: IN_FLIGHT }));
+    assert.ok(await reachedBeforeClose(gate, handle), 'the merge call began while its run was open');
+    // The merge call is held until the run has closed, however it closed.
+    await handle.result().catch(() => {});
+    gate.release();
+    await settled.promise;
+    const [put] = here.calls.filter(mergeCall);
+    assert.ok(put.timeout < IN_FLIGHT, `the merge call's timeout of ${put.timeout} ms`);
+    assert.notEqual(here.held().repository.pullRequests[0].merged, true, 'no merge after the run closed');
+  }, gate.release);
+});
+
 // Host reason: a real deadline; the Service's own heartbeat timer ends the merge of a process SIGKILL ended.
 // Ordinary decision counterpart: test/merge-activity.test.mjs :: a merge is scheduled for one attempt under its start-to-close and heartbeat timeouts and a cancellation that waits for it, with no schedule-to-start or schedule-to-close timeout, so a merge may queue for another's hour.
 test('the Service ends a killed worker\'s merge within its heartbeat timeout of the kill', SETTLES_WITHIN, async () => {
@@ -211,12 +251,12 @@ test('the Service ends a killed worker\'s merge within its heartbeat timeout of 
 });
 
 // Host reason: wiring; the Service hands the one-slot `rigger-merge` worker a second merge only once its first has ended.
-// Ordinary decision counterpart: test/merge-activity.test.mjs :: the `rigger-merge` worker polls its own task queue, runs one activity at a time, and runs no workflow, under the identity of the bundle it is handed.
+// Ordinary decision counterpart: test/merge-activity.test.mjs :: the `rigger-merge` worker polls its own task queue, runs one activity at a time, sends each heartbeat to the Service within a second of the last, and runs no workflow, under the identity of the bundle it is handed.
 // proves R-SCHED-15
 test('two merges started at once on the `rigger-merge` worker run one after the other: the second begins only once the first has ended', SETTLES_WITHIN, async () => {
   const gate = held();
   const first = holdingWorld(gate);
-  const second = mergeWorld({ now: Date.now, awaited: (activity) => activityAwaited(connection, { namespace, ...activity }) });
+  const second = mergeWorld({ now: Date.now, beaten: (activity) => activityBeat(connection, { namespace, ...activity }) });
   const runs = [];
   let taken = 0;
   const merge = async (input) => {

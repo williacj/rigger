@@ -5,7 +5,7 @@
 
 import { fileURLToPath } from 'node:url';
 
-import { activityAwaited, clientConnection, mergeWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
+import { activityBeat, clientConnection, mergeWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
 import { headCheck, mergeWorld } from './merge-world.mjs';
 
 if (process.argv[2] !== undefined) {
@@ -14,7 +14,7 @@ if (process.argv[2] !== undefined) {
   const client = await clientConnection(temporal, {});
   const { acts } = mergeWorld({
     now: Date.now,
-    awaited: (activity) => activityAwaited(client, { namespace, ...activity }),
+    beaten: (activity) => activityBeat(client, { namespace, ...activity }),
     before: async (call) => {
       if (!headCheck(call)) return;
       process.stdout.write('holding\n');

@@ -35,10 +35,13 @@ const WRITES = Object.freeze({ ...SETTLES, startToCloseTimeout: 900_000 });
  * (`R-SCHED-26`), and that read reads each commenter's permission in turn, a minute at most each:
  * Codex r29 F1's trace on #1605 reaches its merge call about an hour in. Its start-to-close timeout is
  * twice that, a judgment. It heartbeats, so the Service ends a dead worker's merge a heartbeat timeout
- * after its last beat rather than hours on. It has no schedule-to-start or schedule-to-close timeout,
- * because a merge queued on the one-slot `rigger-merge` worker may wait over an hour for the one before it.
+ * after its last beat rather than hours on. Its write must end before that (`guarded`), so the
+ * heartbeat timeout holds a forge call's whole timeout, the write fence's margin, the time between
+ * two heartbeats, the worker's second before sending one, and a read of the Service: 107 seconds,
+ * which two minutes holds. It has no schedule-to-start or schedule-to-close timeout, because a merge
+ * queued on the one-slot `rigger-merge` worker may wait over an hour for the one before it.
  */
-const MERGE = Object.freeze({ ...SETTLES, startToCloseTimeout: 7_200_000, heartbeatTimeout: 60_000 });
+const MERGE = Object.freeze({ ...SETTLES, startToCloseTimeout: 7_200_000, heartbeatTimeout: 120_000 });
 
 /** The limits each activity is scheduled under, by its type name: the closed set of those names. */
 export const LIMITS = Object.freeze({
@@ -181,6 +184,8 @@ const named = ({ outcome, reason, context }) => ({ outcome, ...(outcome === 'mer
  *   and `send`, the forge runners' spawn;
  * - `awaited({ workflowId, runId, activityId })`, whether the Service still awaits that activity, as
  *   L0's `activityAwaited` answers it;
+ * - `beaten({ workflowId, runId, activityId })`, the details of the last heartbeat of that activity
+ *   the Service holds, as L0's `activityBeat` answers it;
  * - `maker(card)`, what the card's maker left: L1's `outcome`, its `dispatch` id, the `tip` L1 read
  *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
  * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
@@ -188,7 +193,7 @@ const named = ({ outcome, reason, context }) => ({ outcome, ...(outcome === 'mer
  * - `sink`, and `now`, `pause` and `timers`, the clock: `timers`, `schedule` and `cancel`, are
  *   what a heartbeat waits on, and Node's own where none is given.
  */
-export function activities({ board, columns, facts, changes, send, awaited, maker, notices, sink, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
+export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, sink, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
   /** L2's newest answer for each card, with the board item it was made from, the attempt it is of and the run that asked. */
   const answers = new Map();
@@ -234,20 +239,27 @@ export function activities({ board, columns, facts, changes, send, awaited, make
    * `last` is told how each forge call ended: its failure, or undefined. `started`, where it is
    * given, is when the attempt started, and the time is counted from there instead. Where
    * `confirmed` is set, as for an activity that heartbeats, no write starts unless the Service
-   * answers that it still awaits the activity, nor once the activity's cancellation says the Service
-   * no longer does: a heartbeat that stops reaching the Service ends the activity a heartbeat timeout
-   * later, and its run with it, whether this worker hears of it or not.
+   * answers that it still awaits the activity and holds a heartbeat of it, nor once the activity's
+   * cancellation says the Service no longer does. A heartbeat that stops reaching the Service ends
+   * the activity a heartbeat timeout after the last that did, and its run with it, whether this
+   * worker hears of it or not. Each heartbeat carries when this host sent it, and the Service holds
+   * it no earlier, so the write is given no more time than is left of the heartbeat timeout from
+   * then, short of `MARGIN`, as it is of the start-to-close timeout.
    */
   const guarded = (last = () => {}, { started, confirmed = false } = {}) => {
-    const { workflowExecution, activityId, startToCloseTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
+    const { workflowExecution, activityId, startToCloseTimeoutMs, heartbeatTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
     const until = (started ?? Math.min(currentAttemptScheduledTimestampMs, now())) + startToCloseTimeoutMs - MARGIN;
     const fenced = async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
-      const standing = await awaited({ ...workflowExecution, activityId });
-      const left = until - now();
+      const activity = { ...workflowExecution, activityId };
+      const beat = confirmed ? await beaten(activity) : undefined;
+      const standing = confirmed ? (beat === false || beat === undefined ? beat : true) : await awaited(activity);
+      const sent = beat?.sent;
+      const left = Math.min(until, confirmed ? sent + heartbeatTimeoutMs - MARGIN : Infinity) - now();
       const why = standing === false || (confirmed && ended()) ? 'the Temporal Service no longer awaits this activity'
         : confirmed && standing !== true ? 'the Temporal Service did not answer whether it still awaits this activity'
-          : left <= 0 ? 'this activity has no time left for a write' : undefined;
+          : confirmed && typeof sent !== 'number' ? 'the Temporal Service holds no heartbeat of this activity'
+            : left <= 0 ? 'this activity has no time left for a write' : undefined;
       if (why !== undefined) throw Object.assign(new Error(`${why}, so its write was not made`), { code: ENDED });
       return send(command, args, { ...via, timeout: Math.min(via.timeout, left) });
     };
@@ -405,7 +417,7 @@ export function activities({ board, columns, facts, changes, send, awaited, make
     if (!(heartbeatTimeoutMs > 0)) return () => {};
     let stop;
     const beat = () => {
-      heartbeat();
+      heartbeat({ sent: now() });
       stop = whenElapsed(heartbeatTimeoutMs / BEATS, beat, timers);
     };
     beat();
