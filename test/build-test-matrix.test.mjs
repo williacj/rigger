@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -250,7 +251,7 @@ test('a requirement dimensions table adds no matrix row and leaves every require
     '',
   );
   const dir = fixture({
-    'docs/spec/requirements.md': requirements,
+    'docs/spec/requirements/R-ONE-1.md': requirements,
     'docs/spec/requirements-retired.md': retiredOf(),
     'test/first.test.mjs': proving('// proves R-ONE-1', 'the first thing holds'),
   });
@@ -492,7 +493,7 @@ test('a declaration is read out of every file the test runner runs, wherever it 
   // every JavaScript file under a directory named `test`. A scan reading less than the runner
   // runs drops a claim a real test made, and lets a claim that cannot be true through with it.
   const dir = fixture({
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite'], ['R-ONE-2', 'the gate']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite'], ['R-ONE-2', 'the gate']),
     'docs/spec/requirements-retired.md': retiredOf(),
     'src/beside-the-code.test.mjs': proving('// proves R-ONE-1', 'the first thing holds'),
     'test/helpers.mjs': proving('// proves R-ONE-2', 'the second thing holds'),
@@ -515,7 +516,7 @@ test('a declaration in a package the runner never runs is left where it lies', (
   // `node --test` does not descend into `node_modules`, and CI has one. A claim found there
   // would be a claim about somebody else's tests, and a bogus id there would red this build.
   const dir = fixture({
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite']),
     'docs/spec/requirements-retired.md': retiredOf(),
     'node_modules/somebody-else/first.test.mjs': proving('// proves R-OTHER-9', 'their test'),
   });
@@ -528,7 +529,7 @@ test('a declaration in a package the runner never runs is left where it lies', (
 
 test('a run reads the register and the tests off disk, and counts what no test claims', () => {
   const dir = fixture({
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite'], ['R-ONE-2', 'the gate']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite'], ['R-ONE-2', 'the gate']),
     'docs/spec/requirements-retired.md': retiredOf(),
     'test/first.test.mjs': proving('// proves R-ONE-1', 'the first thing holds'),
   });
@@ -546,7 +547,7 @@ test('a run reads the register and the tests off disk, and counts what no test c
 
 test('a test declaring a requirement that does not exist is refused, naming the id', () => {
   const dir = fixture({
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite']),
     'docs/spec/requirements-retired.md': retiredOf(),
     'test/first.test.mjs': proving('// proves R-ONE-2', 'the first thing holds'),
   });
@@ -562,7 +563,7 @@ test('a test declaring a withdrawn requirement is refused, and told that it is w
   // The retired register keeps a withdrawn id allocated, so the id resolves. What it no longer
   // does is bind, and a test claiming to prove it claims something the register does not say.
   const dir = fixture({
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite']),
     'docs/spec/requirements-retired.md': retiredOf('R-ONE-2'),
     'test/first.test.mjs': proving('// proves R-ONE-2', 'the first thing holds'),
   });
@@ -583,7 +584,7 @@ test('a claim that cannot be true is refused in a file that carries a comment op
   // file whose fixtures quote a comment opener. The scan lost the declaration, so the run wrote
   // a matrix and exited 0 over a claim that could not be true.
   const dir = fixture({
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite']),
     'docs/spec/requirements-retired.md': retiredOf(),
     'test/first.test.mjs': lines(
       'const source = [\'const s = "/*";\', \'const a = 1;\'].join(String.fromCharCode(10));',
@@ -603,7 +604,7 @@ test('a run refuses to write a matrix over a claim that cannot be true', () => {
   // The exit code is what fails the build, and a matrix written from a claim the register does
   // not recognise would record that claim as evidence.
   const dir = fixture({
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite']),
     'docs/spec/requirements-retired.md': retiredOf(),
     'test/first.test.mjs': proving('// proves R-ONE-2', 'the first thing holds'),
   });
@@ -620,7 +621,13 @@ test('the committed matrix holds the ids the register holds, in the order it hol
   // so a reader that quietly dropped a group — a table it failed to recognise, say — would not
   // be agreeing with itself here.
   const ids = (text) => [...text.matchAll(/^\| (R-[A-Z]+-\d+) \|/gm)].map(([, id]) => id);
-  const registered = ids(readFileSync(join(root, 'docs', 'spec', 'requirements.md'), 'utf8'));
+  // The order is the register's preamble's: its groups table's order, then the number in each id.
+  const groups = [...readFileSync(join(root, 'docs', 'spec', 'requirements.md'), 'utf8').matchAll(/^\| `(R-[A-Z]+)` \|/gm)]
+    .map(([, group]) => group);
+  const place = (id) => [groups.indexOf(id.replace(/-\d+$/, '')), Number(id.replace(/^.*-/, ''))];
+  const registered = readdirSync(join(root, 'docs', 'spec', 'requirements'))
+    .flatMap((name) => ids(readFileSync(join(root, 'docs', 'spec', 'requirements', name), 'utf8')))
+    .sort((a, b) => place(a)[0] - place(b)[0] || place(a)[1] - place(b)[1]);
   const matrix = readFileSync(join(root, 'docs', 'derived', 'test-matrix.md'), 'utf8');
 
   assert.ok(registered.length > 0, 'the register states no requirements to match against');
@@ -635,7 +642,7 @@ test('no run writes a matrix naming a test the runner never runs', () => {
   // it — so long as no document names the test.
   for (const [shape, source] of Object.entries(NEVER_RUN)) {
     const dir = fixture({
-      'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite']),
+      'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite']),
       'docs/spec/requirements-retired.md': retiredOf(),
       'test/first.test.mjs': source,
     });
@@ -688,7 +695,7 @@ test('every run prints how many requirements no test claims', () => {
  */
 function everyShape(sources) {
   const files = {
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite']),
     'docs/spec/requirements-retired.md': retiredOf(),
   };
   const paths = sources.map((source, at) => {
@@ -1078,7 +1085,7 @@ test('no run writes a matrix over a call the runner reaches through a decoy', ()
   // module whose string export name is spelled `node:test`, and a test file importing its default
   // through that name. The runner loads both cleanly and registers nothing.
   const dir = fixture({
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite']),
     'docs/spec/requirements-retired.md': retiredOf(),
     'test/decoy.mjs': lines(
       'const nothing = () => {};',
@@ -1143,7 +1150,7 @@ test('the host-only heading names exactly requirements with no portable claim', 
 /** Literal filesystem and spawn-result fixtures for the finite host-list contract. */
 function hostFixture(includeSuite = true) {
   return fixture({
-    'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite'], ['R-ONE-2', 'the test suite']),
+    'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite'], ['R-ONE-2', 'the test suite']),
     'docs/spec/requirements-retired.md': retiredOf(),
     'test/a.test.mjs': proving('// proves R-ONE-1', 'the host requirement'),
     'test/b.test.mjs': proving('// proves R-ONE-2', 'the portable requirement'),
@@ -1167,7 +1174,9 @@ test('a valid list read uses the repository cwd and selected direct-process limi
 });
 
 // Measured with the base generator at a848408; complete golden bytes remain in the retained baseline.
-const baseNoHostSHA256 = 'a851897b749db04b07cf87f83c7ab98a91f5a217c6b0a01bafecd42b8f58a5ea';
+// Those bytes name the register as `docs/spec/requirements/`; naming it `docs/spec/requirements.md`
+// instead gives a851897b749db04b07cf87f83c7ab98a91f5a217c6b0a01bafecd42b8f58a5ea, the base's digest.
+const baseNoHostSHA256 = 'fff76b4da2b42a5ec03632ef6da67bd01ad10427ca757db2adb2779c8f95dbd7';
 test('a repository without the suite retains base bytes and starts no list command', () => {
   const report = check(hostFixture(false), { spawn: () => assert.fail('a consumer without a suite started a process') });
   assert.equal(createHash('sha256').update(report.document).digest('hex'), baseNoHostSHA256);

@@ -6,7 +6,7 @@ point a consumer has, the failure model, and the CI-enforced budgets.
 Read this before changing anything. It fixes boundaries, contracts and budgets, and the few
 internals a boundary depends on. It is not a design document for any one module.
 
-`docs/spec/requirements.md` says what must be true of Rigger. This document is the structure that
+`docs/spec/requirements/` says what must be true of Rigger. This document is the structure that
 satisfies it, and it is one structure among the several that could. Where the two disagree, the
 requirement is right and this document is wrong. What must be true is therefore stated there and
 never repeated here; what follows is how it is met.
