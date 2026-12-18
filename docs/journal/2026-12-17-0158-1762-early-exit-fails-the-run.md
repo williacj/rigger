@@ -12,7 +12,9 @@ npm test: <file>: its process ended before all its tests had reported
 ```
 
 The code is commit `d046b050`, and `4e9402f3` after round 1's judging, which changed only the
-new tests ("Round 2" below). The commits after `4e9402f3` change only this file. Every run below
+new tests ("Round 2" below). `a9a1ad84` then merged `main` and re-pinned the merged
+`test/suite.sh` ("The merge with main" below). The commits after `a9a1ad84` change only this
+file. Every run below
 is on macOS 27.2.1, arm64, Node v26.13.0, and every suite run went through
 `tools/coordinator/suite-slot.sh`. Paths under a temporary directory are shown as `<tmp>`, and
 fixture files outside the checkout as `<scratch>`.
@@ -412,3 +414,62 @@ On this laptop, macOS 27.2.1, arm64, Node v26.13.0, at `4e9402f3`:
 ```
 
 Neither run printed an early-end line.
+
+## The merge with main
+
+`main` had moved on: `1eddd505` added `test/activities-host.test.mjs` to `host_tests` and
+re-pinned `test/suite.sh`. `a9a1ad84` merges `origin/main` without rebasing, and Git merged
+`test/suite.sh` and `test/suite-tiers.test.mjs` cleanly. The only conflict was the
+`test/suite.sh` pin in `.github/workflows/ci.yml`. It now holds the merged file's SHA-256, and
+the guard keeps this card's pin. `shasum -a 256` at `a9a1ad84`:
+
+```
+c9bb64ea7382cb51aa7307555c7e636b5434ca0b1116109862326793f695dc87  test/suite.sh
+b0dc77406a515521d11ec805a30bf2e2fb6323a495d794302229fa0109309169  test/suite-guard.cjs
+```
+
+The first try at the merge commit ran its hook's `npm test` while the laptop slept, and failed.
+Tests that spanned the sleep hit the per-test bound. `test/activities.test.mjs`, new on `main`,
+failed to load: this worktree's dependencies predated `@temporalio/testing`, which `main` added.
+That file's process exited nonzero, so it got no early-end line, as intended. After `npm ci`,
+the commit's hook passed. All of the runs below are on this laptop, macOS 27.2.1, arm64, Node
+v26.13.0, at `a9a1ad84`.
+
+`npm test` exited 0:
+
+```
+ℹ tests 6904
+ℹ suites 0
+ℹ pass 6902
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+```
+
+`npm run test:host -- test/suite-tiers.test.mjs test/activities-host.test.mjs` exited 0:
+
+```
+ℹ tests 574
+ℹ suites 0
+ℹ pass 574
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+```
+
+`npm run test:host` exited 0:
+
+```
+ℹ tests 3168
+ℹ suites 0
+ℹ pass 3064
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 104
+ℹ todo 0
+```
+
+None of the three runs printed an early-end line, so no test file on the merged `main` ends
+early in either tier.
