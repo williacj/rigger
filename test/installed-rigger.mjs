@@ -24,8 +24,8 @@ function ran(command, cwd) {
 /**
  * The checkout at `root` packed into a tarball and installed from it, both under `into`, a
  * directory outside the checkout (`R-SAFE-5`: Rigger never runs from its own source tree).
- * Offline, so the install reaches no network. The package's runtime dependencies are the two
- * Temporal SDK packages, so the install takes each package it needs at the version and integrity
+ * Offline, so the install reaches no network. The package's runtime dependencies are the three
+ * Temporal SDK packages `package.json` names, so the install takes each package it needs at the version and integrity
  * `root`'s lockfile records, from the account's npm cache, where installing `root` put them.
  *
  * It returns `consumer`, the directory the package was installed into; `rigger`, the installed
