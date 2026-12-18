@@ -345,7 +345,7 @@ export function atExit(step) {
  * one that landed between the spawn and the install would leave the new group running, unkilled
  * and unrecorded.
  */
-const installed = new WeakSet();
+const installed = new WeakMap();
 
 /**
  * Installs the exit cleanup, once: on `exit`, and ahead of every other listener on every signal in
@@ -355,7 +355,8 @@ const installed = new WeakSet();
 function installCleanup(host) {
   const { ending } = host;
   if (installed.has(ending)) return;
-  installed.add(ending);
+  const onSignal = receiveSignal.bind(null, host);
+  installed.set(ending, onSignal);
   if (ending === realHost.ending) process.on('exit', cleanup.bind(null, ending));
   else ending.on('exit', cleanup.bind(null, ending));
   for (const name of HANDLED) ending.prependListener(name, onSignal);
@@ -371,23 +372,25 @@ function installCleanup(host) {
     ending.prependListener(name, onSignal);
     ending.removeListener(name, onSignal);
   }
+}
 
-  /**
-   * On signal `name`, cleans up first, and then leaves the process to end as it would have with no
-   * cleanup. So it takes itself off the signal before any other listener runs: they then find only
-   * each other, as they would have. Where none is left, Node gives the signal its default action
-   * again, and raising it ends the process by it. Where one is left, the process ends as that
-   * listener has it, and a process it keeps running has the cleanup back on the signal a turn later.
-   *
-   * It runs ahead of every other listener, so a `once` listener that has not yet run is still
-   * counted, and no listener can end the process before the cleanup has run.
-   */
-  function onSignal(name) {
-    cleanup(ending);
-    ending.removeListener(name, onSignal);
-    if (ending.listenerCount(name) === 0) host.signal(host.pid(), name);
-    else setImmediate(() => ending.listeners(name).includes(onSignal) || ending.prependListener(name, onSignal));
-  }
+/**
+ * On signal `name`, cleans up first, and then leaves the process to end as it would have with no
+ * cleanup. So it takes itself off the signal before any other listener runs: they then find only
+ * each other, as they would have. Where none is left, Node gives the signal its default action
+ * again, and raising it ends the process by it. Where one is left, the process ends as that
+ * listener has it, and a process it keeps running has the cleanup back on the signal a turn later.
+ *
+ * It runs ahead of every other listener, so a `once` listener that has not yet run is still
+ * counted, and no listener can end the process before the cleanup has run.
+ */
+function receiveSignal(host, name) {
+  const { ending } = host;
+  const onSignal = installed.get(ending);
+  cleanup(ending);
+  ending.removeListener(name, onSignal);
+  if (ending.listenerCount(name) === 0) host.signal(host.pid(), name);
+  else setImmediate(() => ending.listeners(name).includes(onSignal) || ending.prependListener(name, onSignal));
 }
 
 /**

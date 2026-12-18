@@ -290,6 +290,11 @@ test('working directory census preserves the matching, nested, unrelated and cal
   const native = rows(realHost);
   assert.deepEqual(native, table.map(row => `p${row.pid}\nu${uid}\nfcwd\nn${row.cwd}`).sort());
   assert.deepEqual(rows(host), native);
+  const missing = [...args];
+  missing[missing.indexOf('-p') + 1] = '999999999';
+  const absent = census(realHost, missing, realHost.lsof);
+  assert.deepEqual(absent, [1, '']);
+  assert.deepEqual(census(host, missing, host.lsof), absent);
 });
 
 // Host reason: OS behaviour.
@@ -308,9 +313,14 @@ test('native ps exposes the detached group, start, full command and truncated ke
   assert.equal(status, 0);
   assert.match(stamp.trim(), /^[A-Z][a-z]{2} [A-Z][a-z]{2} +\d+ \d\d:\d\d:\d\d \d{4}$/);
   const name = process.platform === 'linux' ? 'abcdefghijklmno' : 'abcdefghijklmnop';
+  const [pidStatus, pidText] = census(realHost, [...one, 'pid=']);
+  assert.equal(pidStatus, 0);
+  assert.equal(pidText.trim(), String(pid));
+  const padding = pidText.match(/^ */)[0];
   const { host } = fakeHost({ table: [{
-    pid, group: pid, ppid: process.pid, command: program, name, started: stamp.trim(),
+    pid, group: pid, ppid: process.pid, command: program, name, padding, started: stamp.trim(),
   }] });
+  assert.deepEqual(census(host, [...one, 'pid=']), [pidStatus, pidText]);
   function fields(source, args) {
     const [code, text] = census(source, args);
     assert.equal(code, 0);
@@ -337,4 +347,103 @@ test('real git and tar leave no group after the program succeeds', async () => {
     const after = census(realHost, ['-g', String(group), '-o', 'pid=,stat=']);
     assert.deepEqual(after, [1, ''], command + ' group after exit');
   }
+});
+
+// Host reason: real deadline; a FIFO without a writer cannot complete its open before the synchronous timeout.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: synchronous reads charge elapsed time and distinguish failure, signal and budget exhaustion
+test('the synchronous read deadline returns a timeout error and the requested signal', () => {
+  const fifo = join(temporaryDirectory('host-sync-'), 'blocked');
+  const made = realHost.spawnSync('/usr/bin/mkfifo', [fifo], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  assert.ok(statSync(fifo).isFIFO());
+  function read(host) {
+    const { status, signal, error, stdout, stderr } = host.spawnSync('/bin/cat', [fifo], {
+      encoding: 'utf8', timeout: 100, killSignal: 'SIGKILL',
+    });
+    return [status, signal, error?.code, stdout, stderr];
+  }
+  const native = read(realHost);
+  assert.deepEqual(native, [null, 'SIGKILL', 'ETIMEDOUT', '', '']);
+  assert.deepEqual(read(fakeHost({ reads: [{ elapsed: 101 }] }).host), native);
+});
+
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: signals address a member or group without proving disappearance
+test('a member can leave a group whose leader is reaped while a zombie remains visible', { timeout: 30000 }, async t => {
+  // The parent holds its children on private pipes. Closing the controller input also
+  // releases every child on failure. Only the parent reaps its own children.
+  const source = `
+    use strict;
+    use POSIX qw(setpgid);
+    $| = 1;
+    my @gates;
+    sub member {
+      my ($group) = @_;
+      pipe(my $r, my $w) or die $!;
+      my $pid = fork();
+      die $! unless defined $pid;
+      if (!$pid) {
+        close $w;
+        close $_ for @gates;
+        read($r, my $byte, 1);
+        exit 0;
+      }
+      close $r;
+      push @gates, $w;
+      setpgid($pid, $group) == 0 or die $!;
+      return $pid;
+    }
+    my $leader = member(0);
+    my $leaving = member($leader);
+    my $zombie = member($leader);
+    setpgid($leaving, $leaving) == 0 or die $!;
+    close $gates[0];
+    waitpid($leader, 0) == $leader or die $!;
+    close $gates[2];
+    print "$leader $leaving $zombie\\n";
+    scalar <STDIN>;
+    close $gates[1];
+    waitpid($leaving, 0);
+    waitpid($zombie, 0);
+  `;
+  const parent = realHost.spawn('/usr/bin/perl', ['-e', source]);
+  const closed = once(parent, 'close');
+  t.after(async () => {
+    parent.stdin.end();
+    await closed;
+  });
+  const [bytes] = await Promise.race([once(parent.stdout, 'data'), closed.then(() => assert.fail('fixture exited before reporting its members'))]);
+  const [leader, leaving, zombie] = bytes.toString().trim().split(' ').map(Number);
+  assert.ok([leader, leaving, zombie].every(pid => Number.isInteger(pid) && pid > 0));
+  const { host } = fakeHost({ table: [
+    { pid: leaving, group: leaving, state: 'S' },
+    { pid: zombie, group: leader, state: 'Z', denyGroup: process.platform === 'darwin' },
+  ] });
+  const args = ['-g', String(leader), '-o', 'pid=,stat='];
+  function members(source) {
+    const [status, text] = census(source, args);
+    assert.equal(status, 0);
+    return text.trim().split('\n').map(line => {
+      const [pid, state] = line.trim().split(/\s+/);
+      return [Number(pid), state[0]];
+    });
+  }
+  await until(() => members(realHost).some(([pid, state]) => pid === zombie && state === 'Z'), t);
+  assert.deepEqual(members(realHost), [[zombie, 'Z']]);
+  assert.deepEqual(members(host), members(realHost));
+  assert.equal(failureCode(() => realHost.signal(leader, 0)), 'ESRCH');
+  assert.equal(failureCode(() => host.signal(leader, 0)), 'ESRCH');
+  function probe(source, target) {
+    try { return source.signal(target, 0); } catch (error) { return error.code; }
+  }
+  const presence = source => [-leader, zombie, -leaving, leaving].map(target => probe(source, target));
+  const native = presence(realHost);
+  assert.deepEqual(native, [process.platform === 'darwin' ? 'EPERM' : true, true, true, true]);
+  assert.deepEqual(presence(host), native);
+  for (const target of [-leaving, leaving]) {
+    assert.equal(realHost.signal(target, 0), true);
+    assert.equal(host.signal(target, 0), true);
+  }
+  parent.stdin.end();
+  assert.deepEqual(await closed, [0, null]);
 });

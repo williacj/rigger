@@ -33,17 +33,14 @@ test('two hosts sharing an ending source install cleanup once there and nowhere 
   const names = ['exit', ...HANDLED];
   const counts = (source) => names.map(name => source.listenerCount(name));
   const before = counts(process);
-  const ending = new EventEmitter();
-  const signals = [];
-  for (let i = 0; i < 2; i++) {
-    const host = {
-      ...realHost, ending, pid: () => 17,
-      signal: (target, name) => signals.push([target, name]),
-      spawn() { throw Object.assign(new Error('scripted argument limit'), { code: 'E2BIG' }); },
-    };
+  const paths = new Map([['/', { directory: true, executable: true, dev: 1n, ino: 2n }]]);
+  const fixture = fakeHost({ paths, starts: [{ throws: 'E2BIG' }, { throws: 'E2BIG' }] });
+  const { ending } = fixture.host;
+  const { signals } = fixture;
+  for (const host of [fixture.host, { ...fixture.host }]) {
     await assert.rejects(runCommand({
       command: 'controlled', args: [], cwd: '/', env: {}, timeout: 7, host, emitter: { emit() {} },
-    }), /scripted argument limit/);
+    }), /E2BIG|argument list too long/);
   }
   assert.deepEqual(counts(process), before);
   assert.deepEqual(counts(ending), names.map(() => 1));
@@ -61,7 +58,7 @@ async function isolatedEndings(secondPid) {
   const events = [];
   atExit(() => events.push('real exit'));
   function running(pid) {
-    const ending = new EventEmitter();
+    const { ending } = fakeHost().host;
     const child = Object.assign(new EventEmitter(), {
       pid, exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
     });
@@ -317,6 +314,8 @@ test('signals address a member or group without proving disappearance', () => {
   assert.throws(() => host.signal(40, 0), { code: 'ESRCH' });
   table[0].state = 'Z';
   assert.equal(census(), '41 Z\n');
+  table[0].denyGroup = true;
+  assert.throws(() => host.signal(-40, 0), { code: 'EPERM' });
   assert.equal(host.signal(41, 0), true);
   table.splice(table.findIndex(row => row.pid === 41), 1);
   assert.equal(census(), '');

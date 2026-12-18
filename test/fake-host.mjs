@@ -35,7 +35,7 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
     const plan = commands.shift() ?? unexpected();
     // The OS and Node decide whether startup fails immediately or asynchronously.
     // A real E2BIG depends on both the environment and the platform argument limit.
-    const failure = code => Object.assign(new Error(command), { code });
+    const failure = code => Object.assign(new Error('spawn ' + command + ' ' + code), { code });
     if (plan.throws) throw failure(plan.throws);
     const child = Object.assign(new EventEmitter(), {
       exitCode: null, signalCode: null,
@@ -75,10 +75,12 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
   const stopped = new Map();
   function signal(target, name) {
     signals.push([target, name]);
+    // A self-signal records the re-raise without ending the test runner.
+    if (target === pid) return true;
     const members = table.filter(row => target < 0 ? row.group === -target : row.pid === target);
     if (!members.length) throw failed('ESRCH');
     // EPERM is scripted. A real kernel checks credentials at delivery time.
-    if (members.every(row => row.denied)) throw failed('EPERM');
+    if (members.every(row => row.denied || (target < 0 && row.denyGroup))) throw failed('EPERM');
     for (const row of members) {
       if (row.denied || row.state === 'Z') continue;
       if (name === 'SIGSTOP' && row.state !== 'T') {
