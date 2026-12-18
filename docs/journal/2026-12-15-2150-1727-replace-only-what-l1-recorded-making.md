@@ -142,7 +142,7 @@ where it named that entry's parent, as the ruling notes.
 ## Round 2: doubles that answered otherwise than L0
 
 Both judges asked for revision at `2af78b00`, on tests and helpers only, and no line of `src/` changes
-in this round. Each finding, the search of `test/` for its class, and what changed:
+for their findings. The architect's eighth and ninth rulings, below, change it. Each finding, the search of `test/` for its class, and what changed:
 
 1. **The setup adapter answered otherwise than L0.** It left the branch out of `fetchMainLine`'s answer,
    took a branch's name for a commit and added into a full directory.
@@ -201,12 +201,13 @@ end that recorded what was left and after one that recorded nothing, and is remo
 directories. An escalation directory goes through the same check: with `head` linked to itself, its next make
 is refused, and a merged card's removal leaves and names it and passes.
 
-### Open: the same `head`, with a scratch directory beside it
+### A listed path that leads nowhere
 
-The first removal fails, and the card stays for one more pull, where the judge's role also has a scratch
-directory. The scratch removal has its own check, `unregistered`, which stops at any listed path it cannot
-resolve, and this card does not change it. Whether cells U1 and U4 cover it is with the architect. The steps,
-on real git 2.54.0:
+With `head` linked to itself, the first removal failed, and the card stayed for one more pull, wherever
+the card also had a scratch directory, a workspace or a second judge's directory. Each has its own
+check, `unregistered`, `within` or `judgeChecked`, and each stopped at the path it could not resolve. A
+second judge's directory and a scratch directory could not be made beside it either. The steps, on real
+git 2.54.0:
 
 1. Make a repository with one commit on `main`, and clone it, so the clone's `origin` is the first.
 2. Through `makeJudgeDirectory`, make card 42's directory for `reviewer` under a root, at the clone's `HEAD`.
@@ -214,10 +215,47 @@ on real git 2.54.0:
 4. Delete `head` and put there a symbolic link to its own path. `git worktree list` still names it.
 5. Call `removeCardDirectories` for card 42 twice, with the same record.
 
-The first call rejects, with `<root>/scratch/rigger-42/reviewer may lie in or hold the worktree git lists at
-<root>/judges/rigger-42/reviewer/head, which L1 could not resolve, so L1 leaves it as it is: ELOOP: too many
-symbolic links encountered`. The second passes, since the first pruned the registration, and removes the
-scratch directory. Without step 3 the first call passes.
+The first call rejected through `unregistered` with `ELOOP`; the second passed. Without step 3 the
+first call passed.
+
+The architect's ninth ruling (issue #1727, comment 7796045887) chose the whole removal: a listed path
+whose resolution gives `ENOENT`, `ELOOP` or `ENOTDIR` lies nowhere, as a gone one does. The card's cells
+U4a, U4b and U7 and its items 8, 9, 17 and 19 to 22 state it. In `src/execution/workspace.mjs`:
+
+- `LEADS_NOWHERE` holds the three codes. `unregistered` and `within` skip such a path, as they skipped
+  `ENOENT` alone.
+- In `judgeChecked`, `unplaced` is a path that failed in any other way. Such a path alone is thrown
+  where nothing else answers, and only its person's lock keeps a merged card.
+- A path that leads nowhere and stands inside the judge's directory is another worktree there, and is
+  refused. The new row "a worktree git lists inside main, linked to itself" is the case no other check
+  answers: `main`'s identity does not change.
+
+The tests came first. With them added over `948dd0d5`, `node --test` counted 18 of 117 targeted tests
+failing, as it counts subtests and their parents, each a make or a removal rejected through one of the
+three checks. The inner row and a row of a locked link elsewhere, added next, failed on that commit's
+source in all six of their subtests: the inner path failed the make and the removal where they must
+refuse, and the lock kept the card. After the change the 117 pass, and so do the 54 that hold those
+rows. U5 and U6 now put the worktree
+elsewhere under a directory that cannot be searched, since a link to itself there is cell U7, which
+the ninth ruling makes and removes.
+
+### Cell U8: a person's lock that only the clause answers
+
+Two probes survived at `26c4ee3e`: the default `blocksDone` set to `false` (U-lock-W), and an unread
+record's place moved to `<path>-elsewhere` (U-place-W). The architect's tenth ruling (issue #1727, comment
+7810600056) found both clauses live:
+
+- The removal's later loop over locked registrations also holds U5, since its `lstat` of a locked path
+  under a directory that cannot be searched fails. The clause alone decides where the locked path's own
+  `lstat` succeeds and its real path cannot be read: a worktree elsewhere a person locked and then
+  replaced with a link into a directory that cannot be searched. The card calls this cell U8.
+- The `-elsewhere` place stays inside the judge's directory, so that mutant is equivalent. It is
+  replaced by one that places an unread record outside every directory (U-outside-W and receipt N22).
+
+U8's two cells are new rows: `UNRESOLVED_LOCKED`'s third, refused at the make naming `head`, and a cell
+of the removal test in which the card stays. With the clause intact all 63 tests matched by `keeps the
+card where it is, where git lists|whose path cannot be resolved` pass; with `blocksDone = false` two fail,
+U8's removal cell and its parent. No line of `src/` changed.
 
 ### Every double, beside what it stands for
 
@@ -261,8 +299,8 @@ keeps it as the cause (by reading).
 when Rigger replaces a judge's directory, and `R-WORK-67` what it does with one's leftovers. `T` asks L1
 neither. What calls for it is `D16` rule 2: code that carries a copy of an authority's answer, here git's,
 ties the copy to the authority with a test that asks it. A `// proves` line names requirements only, so it
-cannot name a decision. Leaving the line out needs the card author's admission, which has been asked for.
-`T`'s bounded mutations are the thirteen named below.
+cannot name a decision. The card's item 29 admits `T` alone without the line. The PM's receipt it names is
+under "Runs at the final code commit", and `T`'s bounded mutations are the thirteen named below.
 
 ### Git versions
 
@@ -290,6 +328,455 @@ for a listed path L1 cannot resolve is not in it, so the final commit has its ow
 - Thirteen changes to `inProcessGit`, each one answer or refusal made unlike L0's (no branch, a branch's
   name taken as a commit, an add into a full directory, no repository in the list and so on), are each
   killed by `T`.
+
+## Runs at the final code commit
+
+The code is `f0459530463b31619265802fa8648d0b80b87869` (tree `25c81ead0ac8387c894497626bb9ef5bb7e743a7`), on
+macOS arm64 27.2.1, base `3d83405e`. Its commits were then rewritten to another author, each with the same
+tree, as the last section says. The runs from the commit through M12 and the probes ran on one host, and the
+rest on a second. Each ran in a clean tree with `f0459530` checked out.
+
+- The commit's own hook, `npm test`: `ℹ tests 7091`, `ℹ pass 7089`, `ℹ fail 0`, `ℹ skipped 0`, `ℹ todo 2`.
+- `npm test`: `npm-test-exit=0`; `ℹ tests 7091`, `ℹ pass 7089`, `ℹ fail 0`, `ℹ skipped 0`, `ℹ todo 2`.
+- `npm run test:host -- test/judge-leftovers.test.mjs`, the one host file this card changes:
+  `host-file-exit=0`; `ℹ tests 56`, `ℹ pass 56`, `ℹ fail 0`, `ℹ skipped 0`.
+- `npm run preflight -- 1727`: `preflight-exit=0`, every check passed.
+- `npm run test:host`, the whole tier: exit 1. Quoted whole, as the run printed it:
+
+  ```
+  head=f0459530463b31619265802fa8648d0b80b87869
+  host-exit=1
+  ℹ tests 3125
+  ℹ pass 3020
+  ℹ fail 0
+  ℹ cancelled 1
+  ℹ skipped 104
+  ℹ todo 0
+  ✖ failing tests:
+
+  test at test/read-deadline.test.mjs:47:1
+  ✖ a timed-out read settles while the descendant still holds its output open (28050.732125ms)
+    'test timed out after 20000ms'
+  ```
+
+  The one test that did not pass was cancelled at its 20-second bound, and I hold that this card is not
+  its cause. `test/read-deadline.test.mjs` and the substrate it drives, `src/substrate/process.mjs` and
+  `src/substrate/host.mjs`, are not in this card's diff. Of what it imports, only
+  `test/process-fixtures.mjs` changed, by one added export, `gitFailingDetachedAdd`, which this test does
+  not call; `src/execution/run.mjs` changed only in a doc comment. The same test passed in the whole tier
+  at `d93ed61a` and at `26c4ee3e`, on the other host. #1309 is the open card for this file's timing under
+  load. No isolated rerun of the file was made: the laptop's suite-slot queue held it for hours without
+  running it, so the run was dropped.
+- `npm run mutation:receipt`: M1 to M24 and N1 to N22 each report `"head": "f0459530…"`,
+  `"mutated": true` and `"status": "killed"`, every run with `"timedOut": false`.
+- The round's probes, 123 changes in all: 110 are killed. The 13 that survive are the ones expected to:
+  P6, P76 and P84; A-paths, A-readpath, A-encoding and A-encoding-S; and E-unread, E-stat and E-fstat
+  against both J and W. U-lock-W and U-outside-W are among the killed.
+
+`git diff f0459530 <head>` changes only `docs/journal/`, so each run above stands for the head.
+
+N21 and N22 are item 20's two receipts:
+
+| Receipt | What the mutant does | What fails |
+|---|---|---|
+| N21 | U-lock-W: the default `blocksDone` is `false` | U8's removal cell, "head linked to itself, beside a worktree elsewhere a person locked and replaced with a link into a directory that cannot be searched": `the card moved past a check L1 could not make` |
+| N22 | U-outside-W: an unread record is placed outside every directory | U3's cell, "head locked by a person and linked to itself": `the card moved past a person's lock` |
+
+Each receipt below is quoted whole, apart from two fields. `readBack` is the whole source file it read back,
+which `restoration`'s three equal hashes already stand for. Each run's standard output and error are given
+by their size and `sha256`, not their text. `<tree>` stands for the evidence worktree's path.
+
+N21:
+
+```json
+{
+  "tool": "mutation:receipt",
+  "head": "f0459530463b31619265802fa8648d0b80b87869",
+  "base": "3d83405e708b084e7e7d9a9f04524ba97be4ed6d",
+  "dependencyChanges": [],
+  "mutated": true,
+  "status": "killed",
+  "anchor": {
+    "text": "blocksDone = listed.some((record) => unplaced(record) && personLocked(record))",
+    "expected": 1,
+    "found": 1
+  },
+  "restoration": {
+    "preimageHash": "ff16e58b586e55f3af6ae707d3c572f39f13cd61a0ef1f2053db0f4f84a57eed",
+    "beforeRunHash": "ff16e58b586e55f3af6ae707d3c572f39f13cd61a0ef1f2053db0f4f84a57eed",
+    "afterRunHash": "ff16e58b586e55f3af6ae707d3c572f39f13cd61a0ef1f2053db0f4f84a57eed",
+    "status": ""
+  },
+  "diff": "diff --git a/src/execution/workspace.mjs b/src/execution/workspace.mjs\nindex 141a4395..80d59a73 100644\n--- a/src/execution/workspace.mjs\n+++ b/src/execution/workspace.mjs\n@@ -910,7 +910,7 @@ export async function judgeChecked({ adapter, path, repository, only, record: re\n   const personLocked = (record) => record.locked !== undefined && record.locked !== ADDING;\n   const unplaced = (record) => record.unread !== undefined && !LEADS_NOWHERE.includes(record.unread.code);\n   let listed = [];\n-  const leaves = (why, blocksDone = listed.some((record) => unplaced(record) && personLocked(record))) => Object.assign(replacementRefused(`${path} ${why}, so L1 leaves it as it is`), { blocksDone });\n+  const leaves = (why, blocksDone = false) => Object.assign(replacementRefused(`${path} ${why}, so L1 leaves it as it is`), { blocksDone });\n   const there = lstatOrAbsent(path);\n   if (there !== undefined && !there.isDirectory()) throw leaves('is not a directory');\n   const own = readOr(`${path} cannot be read at ${path}`, () => nearestReal(path));\n",
+  "unmutated": {
+    "exit": 0,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 26973,
+      "sha256": "0005623936cbef2acc82a87f738297b96f28512d215d0794eacd53706371d870",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=keeps the card where it is, where git lists|replaced with a link into a directory",
+      "test/workspace.test.mjs"
+    ],
+    "count": 7,
+    "failed": []
+  },
+  "mutant": {
+    "exit": 1,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 30733,
+      "sha256": "b22f3ff18f091ecf7934b8523936872af359b4cc22642ccd814a4f1af3d74800",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=keeps the card where it is, where git lists|replaced with a link into a directory",
+      "test/workspace.test.mjs"
+    ],
+    "count": 7,
+    "failed": [
+      "head linked to itself, beside a worktree elsewhere a person locked and replaced with a link into a directory that cannot be searched",
+      "the removal of a merged card changes nothing in a judge's directory and keeps the card where it is, where git lists a worktree elsewhere whose path cannot be resolved for a directory that cannot be searched, and either the trees are as L1 made them, or a person locked that worktree, or the judge re-added head and the card has another directory"
+    ]
+  },
+  "restored": {
+    "exit": 0,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 26981,
+      "sha256": "3c3f2b0e63a9ec6ef127a1f8b3fcb13eb8e85132b39a0dde6a715152b5b1ffd6",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=keeps the card where it is, where git lists|replaced with a link into a directory",
+      "test/workspace.test.mjs"
+    ],
+    "count": 7,
+    "failed": []
+  },
+  "failures": [
+    {
+      "name": "head linked to itself, beside a worktree elsewhere a person locked and replaced with a link into a directory that cannot be searched",
+      "kind": "assertion",
+      "error": {
+        "name": "AssertionError",
+        "code": "ERR_ASSERTION",
+        "message": "the card moved past a check L1 could not make\n+ actual - expected\n\n+ 'fulfilled'\n- 'rejected'\n"
+      }
+    },
+    {
+      "name": "the removal of a merged card changes nothing in a judge's directory and keeps the card where it is, where git lists a worktree elsewhere whose path cannot be resolved for a directory that cannot be searched, and either the trees are as L1 made them, or a person locked that worktree, or the judge re-added head and the card has another directory",
+      "kind": "not an assertion",
+      "error": {
+        "name": "string",
+        "message": "'1 subtest failed'"
+      }
+    }
+  ]
+}
+```
+
+N22:
+
+```json
+{
+  "tool": "mutation:receipt",
+  "head": "f0459530463b31619265802fa8648d0b80b87869",
+  "base": "3d83405e708b084e7e7d9a9f04524ba97be4ed6d",
+  "dependencyChanges": [],
+  "mutated": true,
+  "status": "killed",
+  "anchor": {
+    "text": "real: nearestReal(record.at, (error) => { unread ??= error; }), unread };",
+    "expected": 1,
+    "found": 1
+  },
+  "restoration": {
+    "preimageHash": "ff16e58b586e55f3af6ae707d3c572f39f13cd61a0ef1f2053db0f4f84a57eed",
+    "beforeRunHash": "ff16e58b586e55f3af6ae707d3c572f39f13cd61a0ef1f2053db0f4f84a57eed",
+    "afterRunHash": "ff16e58b586e55f3af6ae707d3c572f39f13cd61a0ef1f2053db0f4f84a57eed",
+    "status": ""
+  },
+  "diff": "diff --git a/src/execution/workspace.mjs b/src/execution/workspace.mjs\nindex 141a4395..a2e6c138 100644\n--- a/src/execution/workspace.mjs\n+++ b/src/execution/workspace.mjs\n@@ -919,7 +919,7 @@ export async function judgeChecked({ adapter, path, repository, only, record: re\n   const handed = realpathSync.native(await adapter.topLevel());\n   listed = (await adapter.listing()).map((record) => {\n     let unread;\n-    return { ...record, real: nearestReal(record.at, (error) => { unread ??= error; }), unread };\n+    return { ...record, real: nearestReal(record.at, (error) => { unread ??= error; }), unread, ...(unread && { real: '/rigger-outside-every-directory' }) };\n   });\n   const trees = [];\n   const unlocking = [];\n",
+  "unmutated": {
+    "exit": 0,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 43018,
+      "sha256": "297b4bc895918716f58de57565b506c9dddb58e2121c44139c1f3abb051de10d",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=a worktree a person locked keeps|head locked by a person and linked to itself",
+      "test/workspace.test.mjs"
+    ],
+    "count": 15,
+    "failed": []
+  },
+  "mutant": {
+    "exit": 1,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 46702,
+      "sha256": "b11aaf5f9c79c74f86fe8234772b58933af9318989ee3f1dee773eee5c586d8b",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=a worktree a person locked keeps|head locked by a person and linked to itself",
+      "test/workspace.test.mjs"
+    ],
+    "count": 15,
+    "failed": [
+      "head locked by a person and linked to itself",
+      "a worktree a person locked keeps a merged card where it is, its directory left as it is and named, whatever else L1 would refuse there"
+    ]
+  },
+  "restored": {
+    "exit": 0,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 43016,
+      "sha256": "67c9a6c73ae42193542d182178bffb27f7e9581195f95b8f75eea9018fd74e2c",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=a worktree a person locked keeps|head locked by a person and linked to itself",
+      "test/workspace.test.mjs"
+    ],
+    "count": 15,
+    "failed": []
+  },
+  "failures": [
+    {
+      "name": "head locked by a person and linked to itself",
+      "kind": "assertion",
+      "error": {
+        "name": "AssertionError",
+        "code": "ERR_ASSERTION",
+        "message": "the card moved past a person's lock\n+ actual - expected\n\n+ 'fulfilled'\n- 'rejected'\n"
+      }
+    },
+    {
+      "name": "a worktree a person locked keeps a merged card where it is, its directory left as it is and named, whatever else L1 would refuse there",
+      "kind": "not an assertion",
+      "error": {
+        "name": "string",
+        "message": "'1 subtest failed'"
+      }
+    }
+  ]
+}
+```
+
+The PM's receipt, for item 29: an add over a directory that holds a file passes in `inProcessGit` where L0
+refuses it, and `T` fails.
+
+```json
+{
+  "tool": "mutation:receipt",
+  "head": "f0459530463b31619265802fa8648d0b80b87869",
+  "base": "3d83405e708b084e7e7d9a9f04524ba97be4ed6d",
+  "dependencyChanges": [],
+  "mutated": true,
+  "status": "killed",
+  "anchor": {
+    "text": "if (there !== undefined && !empty) throw",
+    "expected": 1,
+    "found": 1
+  },
+  "restoration": {
+    "preimageHash": "0d87a24a8af4fa2787d671c6f62524ff7cff48272542d5a15bf5e9b703cdcd93",
+    "beforeRunHash": "0d87a24a8af4fa2787d671c6f62524ff7cff48272542d5a15bf5e9b703cdcd93",
+    "afterRunHash": "0d87a24a8af4fa2787d671c6f62524ff7cff48272542d5a15bf5e9b703cdcd93",
+    "status": ""
+  },
+  "diff": "diff --git a/test/judge-record.mjs b/test/judge-record.mjs\nindex cafbe3bf..6601584b 100644\n--- a/test/judge-record.mjs\n+++ b/test/judge-record.mjs\n@@ -85,7 +85,7 @@ export function inProcessGit(repository, { main, head } = COMMITS) {\n       if (![main, head].includes(commit)) throw refused(args, `fatal: invalid reference: ${commit}`);\n       const there = disk.lstatSync(path, { throwIfNoEntry: false });\n       const empty = disk.existsSync(path) && disk.statSync(path).isDirectory() && disk.readdirSync(path).length === 0;\n-      if (there !== undefined && !empty) throw refused(args, `fatal: '${path}' already exists`);\n+      if (there !== undefined && !empty && !there.isDirectory()) throw refused(args, `fatal: '${path}' already exists`);\n       mkdirSync(path, { recursive: true });\n       const name = admin(path);\n       writeFileSync(join(path, '.git'), `gitdir: ${name}\\n`);\n",
+  "unmutated": {
+    "exit": 0,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 4895,
+      "sha256": "a6383c94b706a53006d2f16291b135690dd48a317cb76179b286067bad16856c",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=the in-process git answers each request",
+      "test/judge-directory.test.mjs"
+    ],
+    "count": 1,
+    "failed": []
+  },
+  "mutant": {
+    "exit": 1,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 63554,
+      "sha256": "8d024a1bb0f7e48310059a6c7a576be6741a106bf9e997f0d079aa39afab0c9c",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=the in-process git answers each request",
+      "test/judge-directory.test.mjs"
+    ],
+    "count": 1,
+    "failed": [
+      "the in-process git answers each request of L1's judge make and check as L0's adapter does on real git"
+    ]
+  },
+  "restored": {
+    "exit": 0,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 4895,
+      "sha256": "a0b8bfb5a840712907777b86301d8a8a2ace6be3ab58686ab94663d56c03e0f9",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=the in-process git answers each request",
+      "test/judge-directory.test.mjs"
+    ],
+    "count": 1,
+    "failed": []
+  },
+  "failures": [
+    {
+      "name": "the in-process git answers each request of L1's judge make and check as L0's adapter does on real git",
+      "kind": "assertion",
+      "error": {
+        "name": "AssertionError",
+        "code": "ERR_ASSERTION",
+        "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n... Skipped lines\n\n  {\n    \"a branch's name\": {\n      answer: {\n        held: false,\n        why: 'git does not read main as a full object name'\n...\n        {\n+         at: '<base>/full',\n+         detached: true\n+       },\n+       {\n          at: '<base>/other/head',\n          detached: true\n        },\n        {\n          at: '<base>/trees/judges/rigger-42/reviewer/main',\n...\n    'a second worktree of one name': {\n+     answer: 'gitdir: <base>/repository/.git/worktrees/head2\\n'\n-     answer: 'gitdir: <base>/repository/.git/worktrees/head1\\n'\n    },\n    'an abbreviation': {\n      answer: {\n        held: false,\n        why: 'git does not read a32b33b4777a as a full object name'\n...\n    'an add of main': {},\n+   'an add over a directory holding a file, at a commit it holds': {},\n-   'an add over a directory holding a file, at a commit it holds': {\n-     exit: 128,\n-     message: \"`git worktree add --quiet --detach <base>/full a32b33b4777aa6348863837fd46acb7944b32599` exited 128: fatal: '<base>/full' already exists\",\n-     stderr: \"fatal: '<base>/full' already exists\\n\"\n-   },\n    'an add over a file': {\n      exit: 128,\n      message: \"`git worktree add --quiet --detach <base>/full/file a32b33b4777aa6348863837fd46acb7944b32599` exited 128: fatal: '<base>/full/file' already exists\",\n      stderr: \"fatal: '<base>/full/file' already exists\\n\"\n    },\n...\n    },\n+   'an add over a worktree': {},\n-   'an add over a worktree': {\n-     exit: 128,\n-     message: \"`git worktree add --quiet --detach <base>/trees/judges/rigger-42/reviewer/head a32b33b4777aa6348863837fd46acb7944b32599` exited 128: fatal: '<base>/trees/judges/rigger-42/reviewer/head' already exists\",\n-     stderr: \"fatal: '<base>/trees/judges/rigger-42/reviewer/head' already exists\\n\"\n-   },\n    'an add over an empty directory': {},\n    'an add over that link': {\n      exit: 128,\n      message: \"`git worktree add --quiet --detach <base>/trees/judges/rigger-42/reviewer/head a32b33b4777aa6348863837fd46acb7944b32599` exited 128: fatal: '<base>/trees/judges/rigger-42/reviewer/head' already exists\",\n      stderr: \"fatal: '<base>/trees/judges/rigger-42/reviewer/head' already exists\\n\"\n...\n        {\n+         at: '<base>/full',\n+         detached: true\n+       },\n+       {\n          at: '<base>/other/head',\n          detached: true\n        },\n        {\n          at: '<base>/trees/judges/rigger-42/reviewer/head',\n...\n        {\n+         at: '<base>/full',\n+         detached: true\n+       },\n+       {\n          at: '<base>/other/head',\n          detached: true\n        },\n        {\n          at: '<base>/trees/judges/rigger-42/reviewer/head',\n...\n        {\n+         at: '<base>/full',\n+         detached: true\n+       },\n+       {\n          at: '<base>/other/head',\n          detached: true\n        },\n        {\n          at: '<base>/trees/judges/rigger-42/reviewer/head',\n...\n        {\n+         at: '<base>/trees/judges/rigger-42/reviewer/head',\n+         detached: true\n+       },\n+       {\n          at: '<base>/trees/judges/rigger-42/reviewer/main',\n          detached: true\n        }\n      ]\n    },\n...\n          {\n+           at: '<base>/full',\n+           detached: true\n+         },\n+         {\n            at: '<base>/other/head',\n            detached: true\n          },\n          {\n            at: '<base>/trees/judges/rigger-42/reviewer/main',\n...\n          {\n+           at: '<base>/full',\n+           detached: true\n+         },\n+         {\n            at: '<base>/other/head',\n            detached: true\n          },\n          {\n            at: '<base>/trees/judges/rigger-42/reviewer/main',\n...\n        {\n+         at: '<base>/full',\n+         detached: true\n+       },\n+       {\n          at: '<base>/other/head',\n          detached: true\n        },\n        {\n          at: '<base>/trees/judges/rigger-42/reviewer/head',\n...\n        {\n+         at: '<base>/trees/judges/rigger-42/reviewer/head',\n+         detached: true\n+       },\n+       {\n          at: '<base>/trees/judges/rigger-42/reviewer/main',\n          detached: true\n        }\n      ]\n    },\n"
+      }
+    }
+  ]
+}
+```
+
+`npm run proof:diff -- <file> --timeout 1500` at `f0459530`, base `3d83405e`, exit 0 for each, every test
+passing at the head:
+
+| File | proves | passes at the base | no verdict at the base |
+|---|---|---|---|
+| `test/judge-directory.test.mjs` | 61 | 63 | 6 |
+| `test/workspace.test.mjs` | 73 | 185 | 7 |
+| `test/judge-made-trees.test.mjs` | 0 | 0 | 7 |
+| `test/judge-leftovers-sweep.test.mjs` | 0 | 32 | 10 |
+| `test/judge-leftovers.test.mjs` | 4 | 52 | 0 |
+
+`T` passes at the base and proves nothing new there, as a test that declares no requirement may.
+
+## The commits rewritten to another author
+
+The six commits after `2af78b00`, which was already pushed, were made again with the laptop's author
+and committer and nothing else changed. `git rebase --exec` amended each with `--no-edit --author=…` and with
+`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` set from `git config`
+in its environment, with no change to the configuration and no hook skipped. Each amend's own hook ran
+`npm test`, with `ℹ fail 0` every time, the last `ℹ tests 7091`, `ℹ pass 7089`, `ℹ todo 2`. Each author date
+is the original's. `git rev-parse <commit>^{tree}` gives each new commit the tree of the old one:
+
+| Before | After | Tree, the same in both |
+|---|---|---|
+| `6a004392d6fe8383f0c6658a7501b5846a27a0f0` | `9fcf46fcf6210191342f678f7f42f5ab9c59ce2d` | `57b4d77a2eeb01d61b13b160db3900b04a032de9` |
+| `2800991ccb9cdd435404f56473af0f7938ab65a1` | `2c8b69b8c04f395431b8cd2bea0b8341a4ce3474` | `c2b5d278d4a5b1259427a4bcd2f1ca2f789869a6` |
+| `a95839f14054d884dbbc8f295f441a287170430f` | `13ce3beff8289749d6222848f75653b04c540476` | `c6143dc9b4b3730a88a45253c4620a951f4531c3` |
+| `948dd0d57a26dd5f6d18b7b2e06f5c4be24a64da` | `24d7dd5ad773a48e03e1fdc9c44402f3cc2bf472` | `e075f28c819049273bb9cf7fb62482dce5c0a177` |
+| `26c4ee3e442f411cb29f6a15f4750eb065e2d2ea` | `1c56d65d43ecd8562df42c18b5b3d4df5e7fa566` | `c18e78a6de7f4a4d1bf76353e13c204b0cad3bf8` |
+| `f0459530463b31619265802fa8648d0b80b87869` | `f5c343a311a72d7e402e28676e5c91c112eac9bd` | `25c81ead0ac8387c894497626bb9ef5bb7e743a7` |
+
+So the runs above, named by the old commit, ran on the trees the branch now holds, and `f0459530`'s runs
+are `f5c343a3`'s.
 
 ## Runs at round 1's final code commit
 
