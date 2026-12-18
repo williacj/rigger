@@ -20,6 +20,7 @@ unset NODE_TEST_CONTEXT
 # These three lists implement the file placements in #816, Part 2. The last two shrink as
 # their cards convert and split tests. An entry must name the file that still exists.
 host_tests='
+test/activities-host.test.mjs
 test/build-test-matrix-host.test.mjs
 test/call-events.test.mjs
 test/check-host-declarations-host.test.mjs
