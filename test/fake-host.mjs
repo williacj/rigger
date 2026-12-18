@@ -1,0 +1,215 @@
+// ABOUTME: Provides a controllable host for process adapter tests.
+
+import { EventEmitter } from 'node:events';
+import { symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { temporaryDirectory } from './temporary-directory.mjs';
+import { PassThrough } from 'node:stream';
+import { realHost } from '../src/substrate/host.mjs';
+import { manualClock } from './clock-report-world.mjs';
+
+function unexpected() {
+  throw new Error('unscripted host operation');
+}
+
+export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], reads = [], table = [] } = {}) {
+  const timer = manualClock(0);
+  const { schedule, cancel, pending } = timer;
+  let blocked = 0;
+  const now = () => timer.now() + blocked;
+  const advance = at => timer.advance(at - blocked);
+  const pause = delay => new Promise(resolve => schedule(resolve, delay));
+  // A scripted replacement may reuse an inode immediately. Real filesystems decide when to reuse it.
+  function realpath(path) {
+    const target = paths.get(path)?.target ?? path;
+    if (!paths.has(target)) throw Object.assign(new Error(path), { code: 'ENOENT' });
+    return target;
+  }
+  const commands = [...starts];
+  const children = [];
+  function spawn(command, args, options) {
+    if (command === 'git' || command === 'tar') {
+      if (args.length !== 1 || args[0] !== '--version') unexpected();
+      return realHost.spawn(command, args, programOptions());
+    }
+    const plan = commands.shift() ?? unexpected();
+    // The OS and Node decide whether startup fails immediately or asynchronously.
+    // A real E2BIG depends on both the environment and the platform argument limit.
+    const failure = code => Object.assign(new Error(command), { code });
+    if (plan.throws) throw failure(plan.throws);
+    const child = Object.assign(new EventEmitter(), {
+      exitCode: null, signalCode: null,
+      stdin: options?.stdio?.[0] === 'ignore' ? null : new PassThrough(),
+      stdout: new PassThrough(), stderr: new PassThrough(),
+    });
+    if (plan.error) {
+      queueMicrotask(() => child.emit('error', failure(plan.error)));
+    } else {
+      child.pid = plan.pid;
+      children.push(child);
+    }
+    return child;
+  }
+
+  function exit(child, status, signal = null) {
+    child.exitCode = status;
+    child.signalCode = signal;
+    child.emit('exit', status, signal);
+  }
+
+  function close(child) {
+    let remaining = 2;
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.once('close', () => {
+        if (--remaining === 0) child.emit('close', child.exitCode, child.signalCode);
+      });
+      stream.end();
+    }
+  }
+
+  // Scripted reads may be truncated or stalled. Native tools choose their own
+  // buffering and may finish before a caller can interrupt the read.
+  const answers = [...reads];
+  const killedReads = [];
+  const signals = [];
+  const stopped = new Map();
+  function signal(target, name) {
+    signals.push([target, name]);
+    const members = table.filter(row => target < 0 ? row.group === -target : row.pid === target);
+    if (!members.length) throw failed('ESRCH');
+    // EPERM is scripted. A real kernel checks credentials at delivery time.
+    if (members.every(row => row.denied)) throw failed('EPERM');
+    for (const row of members) {
+      if (row.denied || row.state === 'Z') continue;
+      if (name === 'SIGSTOP' && row.state !== 'T') {
+        stopped.set(row, row.state);
+        row.state = 'T';
+      }
+      if (name === 'SIGCONT' && stopped.has(row)) {
+        row.state = stopped.get(row);
+        stopped.delete(row);
+      }
+      // Delivery, exit and reaping can be separated by arbitrary native scheduling.
+      // A lingering member remains visible until the fixture changes its state.
+      if (name === 'SIGKILL' && !row.linger) {
+        table.splice(table.indexOf(row), 1);
+        const child = children.find(each => each.pid === row.pid && each.exitCode === null && each.signalCode === null);
+        if (child) queueMicrotask(() => {
+          exit(child, null, name);
+          close(child);
+        });
+      }
+    }
+    return true;
+  }
+
+  function next(tool, args) {
+    if (answers.length) return answers.shift();
+    const option = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+    const pids = option('-p')?.split(',').map(Number);
+    const group = option('-g');
+    const selected = table.filter(row => (!pids || pids.includes(row.pid)) &&
+      (group === undefined || row.group === Number(group)));
+    let lines;
+    if (tool === realHost.lsof && option('-F') === 'pun') {
+      // Foreign UIDs can be scripted even where the real user's lsof cannot see them.
+      lines = selected.filter(row => row.cwd !== undefined && (!option('-u') || Number(option('-u')) === (row.uid ?? uid)))
+        .map(row => `p${row.pid}\nu${row.uid ?? uid}\nfcwd\nn${row.cwd}`);
+    } else if (tool === realHost.ps && option('-o')) {
+      const columns = option('-o').split(',');
+      lines = selected.map(row => {
+        // Scripted names and commands are already as truncated as the fixture needs.
+        // Native width and kernel name limits vary by platform.
+        const fields = {
+          'pid=': (row.padding ?? '') + row.pid, 'ppid=': row.ppid, 'pgid=': row.group,
+          'stat=': row.state, 'xstat=': row.xstat ?? '0', 'lstart=': row.started,
+          'command=': row.command, 'ucomm=': row.name,
+        };
+        return columns.map(column => fields[column] ?? unexpected()).join(' ');
+      });
+    } else unexpected();
+    return lines.length ? { stdout: lines.join('\n') + '\n' } : { status: 1 };
+  }
+  const failed = code => Object.assign(new Error(String(code)), { code });
+
+  function execFile(tool, args, options, done) {
+    const { stdout = '', stderr = '', status = 0, stalled, elapsed = 0 } = next(tool, args);
+    let settled = false;
+    function finish(error) {
+      if (settled) return;
+      settled = true;
+      done(error, stdout, stderr);
+    }
+    const read = {
+      stdout: new PassThrough(), stderr: new PassThrough(),
+      kill(name) {
+        if (settled) return false;
+        killedReads.push(name);
+        queueMicrotask(() => finish(Object.assign(failed(null), { signal: name, killed: true })));
+        return true;
+      },
+    };
+    if (!stalled) {
+      const answer = () => finish(status === 0 ? null : failed(status));
+      if (elapsed) schedule(answer, elapsed);
+      else queueMicrotask(answer);
+    }
+    return read;
+  }
+
+  function spawnSync(tool, args, { timeout, killSignal = 'SIGTERM' } = {}) {
+    const { status = 0, stdout = '', stderr = '', signal = null, error, elapsed = 0 } = next(tool, args);
+    if (timeout > 0 && elapsed >= timeout) {
+      blocked += timeout;
+      return { status: null, signal: killSignal, error: failed('ETIMEDOUT'), stdout: '', stderr: '' };
+    }
+    blocked += elapsed;
+    if (error) return { status: null, signal: null, error: failed(error) };
+    return { status: signal ? null : status, signal, stdout, stderr };
+  }
+
+  const host = {
+    ps: realHost.ps,
+    lsof: realHost.lsof,
+    spawn,
+    spawnSync,
+    execFile,
+    killChild: (child, name) => child.kill(name),
+    signal,
+    stat(path, { bigint = false } = {}) {
+      const { dev, ino, directory } = paths.get(realpath(path));
+      const value = bigint ? BigInt : Number;
+      return { dev: value(dev), ino: value(ino), isDirectory: () => directory === true };
+    },
+    realpath,
+    access(path) {
+      if (!paths.get(realpath(path)).executable) throw Object.assign(new Error(path), { code: 'EACCES' });
+    },
+    uid: () => uid,
+    pid: () => pid,
+    ending: new EventEmitter(),
+    clock: { now, pause, schedule, cancel },
+  };
+  return { host, advance, exit, close, killedReads, pending, signals, children };
+}
+
+function programOptions() {
+  const path = temporaryDirectory('host-tools-');
+  for (const name of ['git', 'tar']) symlinkSync('/usr/bin/' + name, join(path, name));
+  return {
+    detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH: path, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  };
+}
+
+export async function nativeProgram(host, command) {
+  const child = host.spawn(command, ['--version'], host === realHost ? programOptions() : undefined);
+  const output = [];
+  child.stdout.on('data', bytes => output.push(bytes));
+  const status = await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', resolve);
+  });
+  if (status !== 0) throw new Error(command + ' failed with status ' + status);
+  return { group: child.pid, output: Buffer.concat(output).toString() };
+}
