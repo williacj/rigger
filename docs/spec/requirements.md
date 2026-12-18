@@ -176,6 +176,13 @@ opens. In this table, that name is the trigger's author setting.
 | R-SCHED-52 | Rigger refuses a configuration that declares an empty list of hand labels, and the refusal names the declaration of hand labels. | the config validator | the test suite | |
 | R-SCHED-53 | Rigger refuses a configuration that declares as a hand label a label Rigger fixes, or the epic label, in any letter case. The refusal names the hand label and the label it equals. | the config validator | the test suite | |
 | R-SCHED-54 | Rigger refuses a configuration in which a kind of work selects by a hand label, in any letter case, and the refusal names the kind and the label. | the config validator | the test suite | |
+| R-SCHED-142 | Only GitHub's "blocked by" relationship on a card counts as that card's dependency. Each issue that relationship names is one of the card's blockers. Its cases are in `### R-SCHED-142 — What counts as a card's dependency`. | the engine | the test suite | |
+| R-SCHED-143 | A blocker holds a card while it is open, or while it is closed for any reason other than completed, and the card is blocked while one does. Rigger never pulls or claims a card in Ready while a blocker holds it, as Rigger's last read of that card's blockers before the claim found them. Its states are in `### R-SCHED-143 — A card and its blockers`. | the engine | the test suite | |
+| R-SCHED-144 | A blocked card keeps no other card from being pulled. Rigger passes over it and pulls the next card in `R-SCHED-1`'s priority order that it would claim. | the engine | the test suite | |
+| R-SCHED-145 | `rigger plan` reports a blocked card in Ready as blocked, never as refused, and names each blocker that holds it. This holds wherever no row that refuses the card, escalates it, or has `rigger plan` report nothing for it reaches the card. Its edges beside other rows are in `### R-SCHED-145 — A blocked card that another row also reaches`. | the engine | the test suite | |
+| R-SCHED-146 | Rigger never escalates a card for being blocked, in any category. It moves, labels and comments on nothing for a blocker holding the card. | the engine | the test suite | |
+| R-SCHED-147 | While a declared clock trigger keeps `rigger run` up and that run holds no claim, Rigger pulls a card in Ready no later than `R-SCHED-29`'s bound after the card's release. A card's release is the moment the last blocker holding it stops holding it, as follows. For a blocker closed as completed, it is the time the forge shows for that close. For a relationship removed, it is the first read of the card's blockers that finds it gone. A poll whose read of the card's blockers fails claims nothing, and the bound then runs from the next poll whose reads succeed. The cards it binds are in `### R-SCHED-147 — The released cards a clock-held run pulls`. | the engine | the test suite | |
+| R-SCHED-148 | A blocked card never keeps a run with no clock trigger declared from ending. Where every card a pull would otherwise claim is blocked, `rigger once`, and `rigger run` with no clock trigger declared, end as they do when the board drains. | the engine | the test suite | |
 | R-SCHED-28 | While a clock trigger is declared, `rigger run` does not end when the board drains. | the engine | the test suite | |
 | R-SCHED-29 | While a declared clock trigger keeps `rigger run` up and that run holds no claim, Rigger pulls a card in Ready no later than the bound after the card's start. A card's start is the later of when it enters Ready and when `R-SCHED-63` last ended a skip of it. The bound is the poll interval the consumer declares, plus one pull's reads of the board. A poll whose reads fail claims nothing, and the bound then runs from the next poll whose reads succeed. The cards it binds are in `### R-SCHED-29 — The Ready cards a clock-held run pulls`. | the engine | the test suite | |
 | R-SCHED-56 | A card waits on its checks where every configured judge has returned a sound verdict at its pull request's head, against its current acceptance, and not every one of the consumer's own checks at that head has passed. A check's states are in `### R-SCHED-56 — The state of a consumer check`. | the engine | the test suite | |
@@ -378,6 +385,82 @@ In this table, "a read" is a read of the board that Rigger begins.
 | claimed before the first read that found its hand label, with an attempt running | any | that attempt runs to its end, its steps and its maker included; Rigger's next action after it follows the rows above | in |
 | carrying no hand label at a read, because a person removed the label or the configuration stopped declaring it | any | Rigger answers it as any other card from that read on, and pulls it from Ready as any other card | in |
 | a label added or removed after Rigger's last read | any | — | out: Rigger answers the card from the last read it made, and the next read finds the change |
+
+### R-SCHED-142 — What counts as a card's dependency
+
+| What the forge or the card holds | Counts as the card's dependency | Scope |
+|---|---|---|
+| GitHub's "blocked by" relationship on the card | yes: each issue it names is a blocker | in |
+| a sub-issue or a parent issue of the card | no | in |
+| prose in the card's body, such as "Blocked on #N" | no | in |
+| a label on the card, whatever it names | no | in |
+| an issue the card blocks | no: the card holds that issue back, and that issue never holds the card | in |
+
+### R-SCHED-143 — A card and its blockers
+
+In this table, "a read" is a read of the card's blockers that Rigger begins. "The last read" is
+the last such read before a pull decides on the card. Each row is a card in Ready unless it names
+another column.
+
+| The card, and its blockers | What follows | Scope |
+|---|---|---|
+| no blocker recorded | Rigger pulls it as it pulls any card | in |
+| every blocker closed as completed | Rigger pulls it as it pulls any card | in |
+| a blocker open, in the card's repository | not pulled; `rigger plan` reports the card as blocked, naming the blocker | in |
+| a blocker open, in another repository Rigger's credentials can read | not pulled; `rigger plan` reports the card as blocked, naming the blocker as `owner/repo#n` | in |
+| a blocker closed as not planned or as a duplicate | not pulled; `rigger plan` reports the card as blocked, naming the blocker and the close reason the forge shows on it | in |
+| a blocker closed with no close reason | not pulled, since only a close as completed releases the card; `rigger plan` reports the card as blocked, naming the blocker and that it closed with no reason | in |
+| a blocker closed and then reopened, before the last read | not pulled, as for any open blocker | in |
+| a blocker closed as not planned, then reopened and closed as completed | released at its close as completed; Rigger pulls the card as any card once no other blocker holds it | in |
+| the relationship removed while its blocker is still open | released; Rigger pulls the card as any card once no other blocker holds it | in |
+| a blocker added or reopened after the last read and before the claim | — | out: Rigger answers the card from the last read, and the next read finds the change. A claim made on that read runs on, as the row for a blocker after the claim states |
+| the forge refuses or fails the read of the card's blockers | not pulled at that pull only; Rigger escalates nothing and leaves admission as it is; `rigger plan` reports that the card's blockers could not be read, naming the card | in |
+| a blocker the forge does not report to Rigger's credentials at all | — | out: no read Rigger makes shows such a blocker, so Rigger answers the card as if it had none. Where the forge refuses the read instead, the row for a refused or failed read governs |
+| the card and its blocker block each other, or the card blocks itself | not pulled; `rigger plan` reports each card as blocked, and Rigger breaks no cycle. The outcome is the same whether or not the forge lets a card block itself | in |
+| a blocked card ranks above a card no blocker holds | Rigger pulls the card no blocker holds, under `R-SCHED-144` | in |
+| a blocked card, when a run with no clock trigger declared has no other card to pull | the card keeps neither `rigger run` nor `rigger once` from ending as they do when the board drains, under `R-SCHED-148` | in |
+| a blocked card in a clock-held run, whose last blocker holding it stops holding it | Rigger pulls the card within `R-SCHED-147`'s bound | in |
+| a card Rigger claimed, and a blocker added or reopened after the claim | the claim runs on to its end, merge included; a blocker gates only the pull from Ready | in |
+| a card outside Ready that Rigger has not claimed, such as after a restart (`R-SCHED-16`), with a blocker that holds it | Rigger answers it as any card in its column, and the card continues; a blocker gates only the pull from Ready | in |
+
+### R-SCHED-145 — A blocked card that another row also reaches
+
+Each row is a blocked card in Ready that another row of this register also reaches. A row that has
+`rigger plan` report the card as escalated, or report nothing, governs alone. A row that refuses
+the card governs what Rigger does with it. `rigger plan` then reports the card both as refused,
+with that row's reason, and as blocked, naming each blocker. Being blocked is no refusal reason, so
+the cells of `### R-SCHED-44 — A card in Ready carrying a hand label` that name no other reason
+hold as they stand.
+
+| The card also | The row that governs | What `rigger plan` reports | Scope |
+|---|---|---|---|
+| carries the status label (`R-SCHED-27`) | `R-SCHED-27` | nothing | in |
+| carries the escalation label (`R-ESCALATE-10`) | `R-ESCALATE-10` | the card as escalated, never as refused or blocked | in |
+| carries the epic label, or no kind of work selects it (`R-SCHED-11`) | `R-SCHED-11` | nothing | in |
+| carries a hand label (`R-SCHED-44` to `R-SCHED-47`) | `R-SCHED-44` to `R-SCHED-47` | both: refused, naming each hand label, and blocked, naming each blocker | in |
+| has no acceptance, or one that only restates its title (`R-CARD-7`, `R-CARD-8`) | `R-CARD-7` or `R-CARD-8` | both: refused for its acceptance, and blocked, naming each blocker | in |
+| is selected by two or more kinds of work (`R-SCHED-12`) | `R-SCHED-12` | both: refused, naming each kind, and blocked, naming each blocker | in |
+| carries labels selecting different tiers or providers for its maker (`R-LOOP-13`, `R-LOOP-16`) | `R-LOOP-13` or `R-LOOP-16` | both: refused, naming the role and each label, and blocked, naming each blocker | in |
+| has its line of work, or a merged pull request from it, on the forge (`R-WORK-55`) | `R-WORK-55`, as it governs without the blocker; being blocked adds no escalation | both: refused, naming what the forge holds, and blocked, naming each blocker | in |
+| is set aside by a clock-held run (`R-SCHED-63`) | both: the run never claims the card | blocked, naming each blocker | in |
+| is in Ready while admission is closed, or its record cannot be read (`R-SCHED-3`, `R-SCHED-18`) | `R-SCHED-3`, beside `R-SCHED-18` for what the next run would pull | blocked, naming each blocker, in every state of admission | in |
+
+### R-SCHED-147 — The released cards a clock-held run pulls
+
+Each row of this table is one state of the card and of the run. A card is in scope only where it
+is in Ready at its release, and its state matches the in-scope row at every moment from its release
+until its bound ends. A state matching an out-of-scope row at any moment in that span takes the
+card out of scope. A card that enters Ready after its release is outside this table, and
+`R-SCHED-29` binds it from when it enters Ready.
+
+| A blocker holds the card | A pull would claim the card | `R-SCHED-63` keeps the card skipped | Admission | A slot | Scope |
+|---|---|---|---|---|---|
+| no | yes | no | open | free | in |
+| yes | any | any | any | any | out: `R-SCHED-143` governs it, and the card's next release starts a new span |
+| no | no | any | any | any | out: the row that keeps a pull from claiming it governs it |
+| no | yes | yes | any | any | out: `R-SCHED-63` governs it |
+| no | yes | no | closed | any | out: `R-SCHED-3` governs it |
+| no | yes | no | open | none free | out |
 
 ### R-SCHED-56 — The state of a consumer check
 

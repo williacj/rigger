@@ -87,6 +87,13 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-52 | `test/hand-label.test.mjs` a config declaring an empty list of hand labels is refused, naming the hand-label declaration |
 | R-SCHED-53 | `test/hand-label.test.mjs` a config declaring as a hand label a label Rigger fixes, or the epic label, in any letter case, is refused, naming both labels |
 | R-SCHED-54 | `test/hand-label.test.mjs` a config in which a kind selects by a hand label, in any letter case, is refused, naming the kind and the label |
+| R-SCHED-142 | **gap** |
+| R-SCHED-143 | **gap** |
+| R-SCHED-144 | **gap** |
+| R-SCHED-145 | **gap** |
+| R-SCHED-146 | **gap** |
+| R-SCHED-147 | **gap** |
+| R-SCHED-148 | **gap** |
 | R-SCHED-28 | `test/loop-host.test.mjs` **host** L17: the run bin stays up past the drain and polls while a trigger is declared, and exits 143 at SIGTERM with its hand-overs whole<br>`test/loop.test.mjs` L1: run stays up past the drain while a report trigger is declared, recording one drain for the idle period<br>`test/loop.test.mjs` L2a: a clock declaring only card-shaped triggers keeps run up before its first occurrence<br>`test/loop.test.mjs` L14: a drain that reads admission closed writes each card that settled beside the closers, and a stop answers their status<br>`test/loop.test.mjs` L14: at a drain the run verb writes each card that settled since the previous drain, and does not exit |
 | R-SCHED-29 | `test/loop.test.mjs` L4: an idle poll claims a card that entered Ready no later than the poll interval after it did<br>`test/loop.test.mjs` L11: a poll whose read fails claims nothing, hands its failure over once, and the next poll on schedule claims the card<br>`test/loop.test.mjs` L12: a poll whose trigger event the sink refuses claims no Ready card, and the next poll claims it |
 | R-SCHED-56 | **gap** |
