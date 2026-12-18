@@ -381,6 +381,12 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-104 | **gap** |
 | R-GATE-105 | **gap** |
 | R-GATE-102 | **gap** |
+| R-GATE-120 | **gap** |
+| R-GATE-121 | **gap** |
+| R-GATE-122 | **gap** |
+| R-GATE-123 | **gap** |
+| R-GATE-124 | **gap** |
+| R-GATE-125 | **gap** |
 | R-GATE-108 | **gap** |
 | R-GATE-109 | **gap** |
 | R-GATE-110 | **gap** |
