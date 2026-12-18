@@ -131,33 +131,49 @@ function mostHeld(events) {
 /** Four ready cards L2 would dispatch, oldest first #10, #20, #30, #40. */
 const FOUR_READY = { items: [card(30, 'Ready'), card(10, 'Ready'), card(40, 'Ready'), card(20, 'Ready')] };
 
-test('run, given N 1 and four pullable cards, drains all four into the coding column', async () => {
-  const ran = run(FOUR_READY, { concurrency: 1 });
+for (const concurrency of [1, 3]) {
+  test(`run, given N ${concurrency} and four pullable cards`, async (t) => {
+    const ran = run(FOUR_READY, { concurrency });
 
-  assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.err);
-});
+    await t.test('drains all four into the coding column', async () => {
+      assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.err);
+    });
+    await t.test('exits non-zero', () => {
+      assert.notEqual(ran.code, 0, ran.out);
+    });
+    await t.test('names all four claimed cards', () => {
+      for (const claimed of [10, 20, 30, 40]) assert.match(ran.err, new RegExp(`claimed #${claimed}\\b`), ran.err);
+    });
+    await t.test('the recorded pulls and releases reach a peak of N held claims', () => {
+      assert.equal(mostHeld(eventsOf(ran)), concurrency, ran.err);
+    });
 
-test('run, given N 1 and four pullable cards, exits non-zero naming all four claimed cards', () => {
-  const ran = run(FOUR_READY, { concurrency: 1 });
+    if (concurrency !== 3) return;
 
-  assert.notEqual(ran.code, 0, ran.out);
-  assert.match(ran.err, /claimed #10\b/, ran.err);
-  for (const other of [20, 30, 40]) assert.match(ran.err, new RegExp(`claimed #${other}\\b`), ran.err);
-});
-
-test('run, given N 3 and four pullable cards, drains all four into the coding column', async () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
-
-  assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.err);
-});
-
-test('run, given N 3 and four pullable cards, exits non-zero naming all four claimed cards', () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
-
-  assert.notEqual(ran.code, 0, ran.out);
-  for (const claimed of [10, 20, 30]) assert.match(ran.err, new RegExp(`claimed #${claimed}\\b`), ran.err);
-  assert.match(ran.err, /claimed #40\b/, ran.err);
-});
+    await t.test('the agent CLI runs once per claimed card with its engineer', () => {
+      assert.deepEqual(ran.agentRuns().map((args) => /\/rigger-(\d+)\/\.claude\/agents\/engineer\.md$/.exec(args)?.[1]).sort(), ['10', '20', '30', '40']);
+    });
+    await t.test('the run recorded events', () => {
+      assert.ok(eventsOf(ran).length > 0, 'the run recorded events');
+    });
+    await t.test('each L1 dispatch belongs to a selected step or the maker', () => {
+      const events = eventsOf(ran);
+      assert.deepEqual(events.filter((event) => event.layer === 'L1' && event.dispatch !== undefined && !events.some((named) => named.layer === 'L3' && named.event === 'dispatch' && named.dispatch === event.dispatch && (typeof named.step === 'string' || (named.role === 'engineer' && named.tier === 'standard')))), []);
+    });
+    await t.test('each claimed card has one L2 transition from ready into coding', () => {
+      // By card: L3 moves the cards it claims at once, so each move's event is recorded as it ends.
+      assert.deepEqual(transitionsIn(eventsOf(ran)).sort((one, other) => one.card - other.card), [
+        { card: 10, from: 'ready', to: 'coding' },
+        { card: 20, from: 'ready', to: 'coding' },
+        { card: 30, from: 'ready', to: 'coding' },
+        { card: 40, from: 'ready', to: 'coding' },
+      ], ran.err);
+    });
+    await t.test('the state directory holds the event stream, group record and output', () => {
+      assert.deepEqual(readdirSync(join(ran.consumer, '.rigger')).sort(), ['events.jsonl', 'groups.json', 'output']);
+    });
+  });
+}
 
 /** Two ready cards L2 would dispatch, oldest first #10, #20. */
 const TWO_READY = { items: [card(20, 'Ready'), card(10, 'Ready')] };
@@ -258,38 +274,6 @@ test('run, given a ready card L2 refuses, names the card and the reason', () => 
   assert.match(line, /missing acceptance/, ran.err);
 });
 
-test('run dispatches each card\'s selected steps and its maker: the agent CLI runs once per claimed card, and every L1 dispatch event is a step\'s or the maker\'s', async () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
-
-  assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.err);
-  assert.deepEqual(ran.agentRuns().map((args) => /\/rigger-(\d+)\/\.claude\/agents\/engineer\.md$/.exec(args)?.[1]).sort(), ['10', '20', '30', '40']);
-  const events = eventsOf(ran);
-  assert.ok(events.length > 0, 'the run recorded events');
-  assert.deepEqual(events.filter((event) => event.layer === 'L1' && event.dispatch !== undefined && !events.some((named) => named.layer === 'L3' && named.event === 'dispatch' && named.dispatch === event.dispatch && (typeof named.step === 'string' || (named.role === 'engineer' && named.tier === 'standard')))), []);
-});
-
-test('run never holds more claims than N, as derived from the events it wrote', () => {
-  // Four pullable cards under N 3 and under N 1: the pulls and releases L3 recorded, replayed in
-  // order, never hold more slots than the N each config declares.
-  const three = run(FOUR_READY, { concurrency: 3 });
-  const one = run(FOUR_READY, { concurrency: 1 });
-
-  assert.equal(mostHeld(eventsOf(three)), 3, three.err);
-  assert.equal(mostHeld(eventsOf(one)), 1, one.err);
-});
-
-test('each card run claims from the ready column has one L2 transition event from ready into coding', () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
-
-  // By card: L3 moves the cards it claims at once, so each move's event is recorded as it ends.
-  assert.deepEqual(transitionsIn(eventsOf(ran)).sort((one, other) => one.card - other.card), [
-    { card: 10, from: 'ready', to: 'coding' },
-    { card: 20, from: 'ready', to: 'coding' },
-    { card: 30, from: 'ready', to: 'coding' },
-    { card: 40, from: 'ready', to: 'coding' },
-  ], ran.err);
-});
-
 /** No ready card, and one unclaimed card in coding and one in review that L2 would dispatch, under N 3. */
 const REDOS_ONLY = { items: [card(50, 'Coding'), card(60, 'Review')] };
 
@@ -317,13 +301,6 @@ test('run, given N 3, no ready card, and an unclaimed coding card and an unclaim
   for (const redo of [50, 60]) assert.ok(events.some((event) => event.layer === 'L3' && event.event === 'pull' && event.card === redo), JSON.stringify(events));
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event === 'transition').map(({ card, from, to }) => ({ card, from, to })), [{ card: 60, from: 'review', to: 'coding' }]);
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event !== 'transition').map(({ event, card }) => ({ event, card })).sort((one, other) => one.card - other.card), [{ event: 'review.escalate', card: 50 }, { event: 'acceptance.history', card: 60 }, { event: 'review.escalate', card: 60 }]);
-});
-
-test('after run exits, the state directory holds the event stream and L1\'s record of process groups', () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
-
-  assert.match(ran.err, /claimed #10\b/, ran.err);
-  assert.deepEqual(readdirSync(join(ran.consumer, '.rigger')).sort(), ['events.jsonl', 'groups.json', 'output']);
 });
 
 test('given a board with no ready card, a second run claims the cards the first left in the coding column', async () => {

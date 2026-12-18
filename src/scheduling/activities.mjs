@@ -1,0 +1,331 @@
+// ABOUTME: L3's Temporal activities: `decide`, which reads a card and answers L2's next action, and
+// the Writes activities; each class's limits; and the wrapper at every activity's boundary, which
+// keeps what an activity threw on the host.
+
+import { randomUUID } from 'node:crypto';
+import { inspect } from 'node:util';
+
+import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, log } from '@temporalio/activity';
+
+import { CATEGORIES } from '../config/validate.mjs';
+import { EVENT_REFUSED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
+import { CODES } from '../workflow/next-action.mjs';
+import { REVIEW_WITHHELD } from '../workflow/transitions.mjs';
+
+/**
+ * What every class shares: one attempt (`D40` rule 2), and a cancelled run that closes only once its
+ * activity has settled, so a cancellation closes no run over a write in flight. Neither class
+ * heartbeats, so a dead worker's activity is ended by its start-to-close timeout alone.
+ */
+const SETTLES = { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: Object.freeze({ maximumAttempts: 1 }) };
+
+/**
+ * Each class's limits, as a workflow schedules its activities, in milliseconds. `decide` reads the
+ * forge, a minute at most a call (`FORGE_TIMEOUT`), and about ten calls one after another. The
+ * longest Writes activity is the maker's settle, whose last re-read starts up to a minute and one
+ * slow read after its first; with every forge call at its own bound, one whose head stays stale
+ * ends 725 seconds in, which a quarter of an hour holds. A longer limit would hold a dead worker's claim longer.
+ * An activity that finds its limit passed starts no further write (`guarded`), and the claim is redone.
+ */
+const DECIDE = Object.freeze({ ...SETTLES, startToCloseTimeout: 600_000 });
+const WRITES = Object.freeze({ ...SETTLES, startToCloseTimeout: 900_000 });
+
+/** The limits each activity is scheduled under, by its type name: the closed set of those names. */
+export const LIMITS = Object.freeze({
+  decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES,
+});
+
+/**
+ * The closed set of types a failure leaves an activity with:
+ *
+ * - `ended`: the Service no longer awaited the activity, or its time was up, so a write was not made.
+ * - `unrecorded`: the sink refused an event of these alone: one L0 records of a command, such as
+ *   `call.end`; one whose refusal L2 marks as a halt, such as `attempt.failed` or
+ *   `acceptance.history`; L3's `decide.answered`; or one a notice is answered as `unrecorded` for.
+ * - `unread`: L2 could not read whether a failed maker left work, which v0 sets the card aside for.
+ * - `failed`: anything else, a refused `transition`, `review.escalate` or `notice.failed` among it,
+ *   none of which v0's loop stops for.
+ */
+export const FAILURE_TYPES = Object.freeze({ unrecorded: 'event-refused', ended: 'activity-ended', unread: 'maker-work-unreadable', failed: 'activity-failed' });
+
+/** The code of a write refused because the Service no longer awaits its activity, or its time is up. */
+const ENDED = 'ACTIVITY_ENDED';
+
+/**
+ * The closed sets of the actions L2 answers for a card, a removal's following action among them,
+ * and of what a write's result says came of it.
+ */
+export const ACTIONS = Object.freeze(['dispatch', 'judge', 'continue', 'remove', 'move', 'return', 'merge', 'escalate', 'refuse', 'ignore', 'again', 'hold', 'stop', 'settled']);
+const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left'];
+
+/**
+ * How long before its start-to-close timeout an activity's last write reaches its own timeout. From
+ * there L0's read bounds let it take one `READ_TIMEOUT` for its census and two for the read before
+ * its kill. The second is for L0's pauses. A timer that fires late, clocks that differ or a process
+ * that outlives its kill can still carry a write past the Service's deadline. `ARCHITECTURE.md`,
+ * "Releasing a claim", has the card's next claim wait for that write.
+ */
+const MARGIN = 3 * READ_TIMEOUT + 1_000;
+
+/** The type `original` leaves its activity with, from it or any cause of it, however its thrower made it. */
+function typeOf(original) {
+  if (original?.makerWork === 'unreadable') return FAILURE_TYPES.unread;
+  let failure = original;
+  for (let depth = 0; depth < 20 && failure instanceof Error; depth += 1, failure = failure.cause) {
+    if (failure.code === ENDED) return FAILURE_TYPES.ended;
+    if (failure.code === EVENT_REFUSED || failure.halt === true) return FAILURE_TYPES.unrecorded;
+  }
+  return FAILURE_TYPES.failed;
+}
+
+/** What `read` answers, or `otherwise` where it throws: reading a thrown value runs code its thrower supplied. */
+const reading = (read, otherwise) => {
+  try {
+    return read();
+  } catch {
+    return otherwise;
+  }
+};
+
+/**
+ * Whether `thrown` is what the SDK's worker takes for a cancellation once the activity's signal is
+ * aborted: its own `CancelledFailure`, or an `AbortError`, as its `isAbortError` tells one. The SDK
+ * exports that only from a path it marks internal.
+ */
+const cancels = (thrown) => thrown instanceof CancelledFailure || (typeof thrown === 'object' && thrown !== null && thrown.name === 'AbortError'
+  && typeof thrown.message === 'string' && (thrown.stack == null || typeof thrown.stack === 'string'));
+
+/**
+ * What leaves activity `name` where it threw `original`: the activity's cancellation, or a failure
+ * Temporal does not retry. Neither holds anything of `original`, which goes to the worker's log on
+ * the host under the log id the failure names, nor a stack trace, which would name paths on the host.
+ * The log entry is one string, because the SDK's logger cuts long text in what it is handed beside it,
+ * and it gives the message apart, because `inspect` shows an error by its stack, which need not hold it.
+ */
+function leaving(name, original) {
+  let failure;
+  if (cancellationSignal().aborted && reading(() => cancels(original), false)) {
+    failure = new CancelledFailure(`activity ${name} was cancelled`);
+  } else {
+    const id = `log-${randomUUID()}`;
+    const type = reading(() => typeOf(original), FAILURE_TYPES.failed);
+    const message = reading(() => `${original.message ?? ''}`, '');
+    const inspected = reading(() => inspect(original, { maxStringLength: Infinity }), `a thrown ${typeof original}`);
+    reading(() => log.error(`activity ${name} failed (${id}): ${message}\n${inspected}`));
+    failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}`, type, nonRetryable: true });
+  }
+  failure.stack = undefined;
+  return failure;
+}
+
+/** The wrapper at every activity's boundary: `act`, as activity `name`, whose every throw leaves as `leaving` says. */
+export const bounded = (name, act) => async (input) => {
+  try {
+    return await act(input);
+  } catch (original) {
+    throw leaving(name, original);
+  }
+};
+
+/**
+ * The fields of `fields` that hold a value, each checked to be a value the Service may store
+ * (`ARCHITECTURE.md`, boundary rule 2): a string of its closed set, a commit's SHA or a number. No
+ * check converts the value it reads, so a value of another type that reads as one is refused.
+ */
+function storable(fields, columns) {
+  const among = (set) => (value) => set.includes(value);
+  const numbered = (value) => Number.isSafeInteger(value) && value > 0;
+  const admits = {
+    action: among(ACTIONS), following: among(ACTIONS), code: among(CODES), to: among(Object.keys(columns)),
+    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered,
+    head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
+  };
+  const held = Object.entries(fields).filter(([, value]) => value !== undefined);
+  for (const [field, value] of held) {
+    if (!admits[field](value)) throw new Error(`an activity's result holds ${JSON.stringify(value)} as ${field}, which the Service may not store`);
+  }
+  return Object.fromEntries(held);
+}
+
+/**
+ * The activities `LIMITS` names, for the engine's process. A workflow hands each a card's number, or
+ * ids and enums beside it, and is answered with the like. L2's whole answer stays here, for the
+ * write that carries it out in the same run; a write that finds none fails, and the claim is redone.
+ *
+ * - `board`, L0's board reads, `columns`, the config's columns by key, and `facts`, L2's facts call;
+ * - `changes(send)`, L2's column changes sending every forge call through the `send` it is handed,
+ *   and `send`, the forge runners' spawn;
+ * - `awaited({ workflowId, runId, activityId })`, whether the Service still awaits that activity, as
+ *   L0's `activityAwaited` answers it;
+ * - `maker(card)`, what the card's maker left: L1's `outcome`, its `dispatch` id, the `tip` L1 read
+ *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
+ * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
+ *   with: `hold({ card, answer, notice })` and `follow({ issue, notice })`, answering what L2 did;
+ * - `sink`, and `now` and `pause`, the clock.
+ */
+export function activities({ board, columns, facts, changes, send, awaited, maker, notices, sink, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }) }) {
+  if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
+  /** L2's newest answer for each card, with the board item it was made from, the attempt it is of and the run that asked. */
+  const answers = new Map();
+  const keep = (card, item, answer, attempt = answers.get(card)?.attempt) => answers.set(card, { run: activityInfo().workflowExecution.runId, item, answer, attempt });
+  /**
+   * The attempt `answer` is of, `item` being the card it was made from and `held` what this run kept
+   * before it. As v0's `attempt` has it (`loop.mjs`), the answer that began an attempt says how its
+   * maker is settled, and its card is the one settled, whatever its steps' and its maker's answers
+   * say. Another try at it, L2's `again`, keeps both, its maker's settle behind it or not. Any other
+   * answer ends it, as a settle not followed by one does.
+   */
+  const attemptOf = (item, answer, held) => {
+    if (answer.action === 'continue') return { item, continuing: true, startHead: answer.head, rulings: answer.markers ?? [], settled: false };
+    if (held?.attempt !== undefined && answer.action === 'again') return { ...held.attempt, settled: false };
+    if (answer.action !== 'dispatch') return undefined;
+    return held?.attempt?.settled === false ? held.attempt : { item, continuing: answer.from !== undefined, rulings: [], settled: false };
+  };
+  const kept = (card) => {
+    const held = answers.get(card);
+    if (held?.run !== activityInfo().workflowExecution.runId) throw new Error(`card #${card} has no answer of L2's from this run, so there is nothing to carry out`);
+    return held;
+  };
+  const itemOf = async (card) => {
+    const item = (await board.readItems()).find((each) => each.number === card);
+    if (item === undefined) throw new Error(`card #${card} is not on the board`);
+    return item;
+  };
+  const keyOf = (column) => Object.keys(columns).find((key) => columns[key] === column);
+
+  /**
+   * L2's column changes for the activity running now, whose every forge write first asks whether the
+   * Service still awaits the activity. Once it answers that it does not, whatever ended the run, or
+   * the activity's time is up by this host's clock, no write starts. One that starts is given no
+   * more than that time. Where the Service does not answer, the activity carries on within its time
+   * ("The Service unreachable").
+   *
+   * The Service counts that time from when it started the attempt, which this code may run long
+   * after. It scheduled the attempt no later than that, so the time is counted from there, whether or
+   * not the Service answers; what the attempt waited comes off it. Where this host's clock is behind
+   * the Service's, its own first read is the earlier of the two, and the time is counted from that.
+   * `MARGIN` says when a write can still pass the Service's deadline.
+   *
+   * `last` is told how each forge call ended: its failure, or undefined.
+   */
+  const guarded = (last = () => {}) => {
+    const { workflowExecution, activityId, startToCloseTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
+    const until = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
+    const fenced = async (command, args, via) => {
+      if (via.side === 'read') return send(command, args, via);
+      const standing = await awaited({ ...workflowExecution, activityId });
+      const left = until - now();
+      if (standing === false || left <= 0) throw Object.assign(new Error(`${standing === false ? 'the Temporal Service no longer awaits this activity' : 'this activity has no time left for a write'}, so its write was not made`), { code: ENDED });
+      return send(command, args, { ...via, timeout: Math.min(via.timeout, left) });
+    };
+    return changes(async (...call) => {
+      const [outcome] = await Promise.allSettled([fenced(...call)]);
+      last(outcome.reason);
+      if (outcome.status === 'rejected') throw outcome.reason;
+      return outcome.value;
+    });
+  };
+
+  /**
+   * What came of the notice `make` has the engine make with L2's function. L2 answers a step that
+   * failed in text alone, so the failure of the forge call it stopped at is the cause here.
+   */
+  const noticed = async (make) => {
+    let cause;
+    const answer = await make(guarded((failure) => { cause = failure; }).notice);
+    const unrecorded = [answer?.unrecorded, answer?.failed?.unrecorded].some((events) => events?.length > 0);
+    if (answer?.failed !== undefined || unrecorded) throw Object.assign(new Error('L2\'s notice was not made whole', { cause }), { answer, ...(unrecorded ? { code: EVENT_REFUSED } : {}) });
+    return { outcome: answer?.closed ? 'closed' : answer?.issue === undefined ? 'gone' : 'placed', issue: answer?.issue };
+  };
+
+  const acts = {
+    /** Reads `card` and its facts, answers L2's next action for it, and records why in full. */
+    decide: async ({ card }) => {
+      const item = await itemOf(card);
+      const answer = (await facts([item]))(item);
+      const next = answer.action === 'remove' ? answer.following : answer;
+      const result = storable({ action: answer.action, code: answer.code ?? null, following: answer === next ? undefined : next.action, pull: next.pull, head: next.head, to: next.to, category: next.category }, columns);
+      if (typeof answer.why !== 'string' || answer.why === '') throw new Error(`L2 answered card #${card} without saying why`);
+      try {
+        sink.emitter({ layer: 'L3', card }).emit('decide.answered', { ...result, reason: answer.why });
+      } catch (refusal) {
+        throw Object.assign(new Error(`card #${card} was decided, and the event sink refused to record it`, { cause: refusal }), { code: EVENT_REFUSED });
+      }
+      const held = answers.get(card);
+      keep(card, item, next, attemptOf(item, next, held?.run === activityInfo().workflowExecution.runId ? held : undefined));
+      return result;
+    },
+
+    /** Makes the column change the card's answer asks: its claim's, or, for a `move`, the one it names. v0's loop makes none for another answer. */
+    changeColumn: async ({ card }) => {
+      const { item, answer } = kept(card);
+      if (!['dispatch', 'judge', 'continue', 'move'].includes(answer.action)) throw new Error(`card #${card} was answered ${answer.action}, which makes no column change`);
+      const column = answer.action === 'move' ? await guarded().moved(item, answer) : await guarded().claimed(item, answer);
+      return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
+    },
+
+    /** Follows the notice on status issue `issue`. */
+    statusNotice: async ({ issue }) => noticed((notice) => notices.follow({ issue, notice })),
+
+    /** Makes the notice of the hold the card was answered. */
+    holdNotice: async ({ card }) => { const { answer } = kept(card); return noticed((notice) => notices.hold({ card, answer, notice })); },
+
+    /** Writes the card's escalation: its route to the role it goes to, or the owner's. */
+    escalate: async ({ card }) => {
+      const { item, answer } = kept(card);
+      const l2 = guarded();
+      const routed = (answer.destination ?? 'owner') === 'owner' ? answer : await l2.routed(item, answer);
+      keep(card, item, routed);
+      if (routed.action === 'dispatch') return { outcome: 'routed' };
+      return { outcome: 'moved', to: keyOf(await l2.escalated(item, routed)) };
+    },
+
+    /**
+     * Has L2 settle the card's maker. After a maker that continued the card's work and exited 0, a
+     * stale head is read again every 5 seconds until a read that starts a minute after the first.
+     */
+    settleMaker: async ({ card }) => {
+      const { attempt } = kept(card);
+      if (attempt === undefined) throw new Error(`card #${card} has no attempt of this run's to settle`);
+      const { item, continuing, startHead, rulings } = attempt;
+      attempt.settled = true;
+      const { outcome, dispatch, tip, tipFailure, workspace, noClock } = maker(card);
+      const l2 = guarded();
+      const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
+      const started = now();
+      let settled;
+      try {
+        for (let reads = 1; ; reads += 1) {
+          const elapsedMs = now() - started;
+          settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace } : {
+            startHead, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, last: elapsedMs >= 60_000, reads, elapsedMs }) });
+          if (!settled?.waiting) break;
+          await pause(5_000);
+        }
+      } catch (failure) {
+        if (failure?.code === REVIEW_WITHHELD) return { outcome: 'withheld' };
+        throw failure;
+      }
+      if (settled?.action === 'escalate') keep(card, item, settled);
+      if (settled?.action !== undefined) return { outcome: settled.action, category: settled.category };
+      if (settled?.open === undefined) return { outcome: 'left' };
+      return { outcome: 'review', pull: settled.open[0].number, head: settled.open[0].head };
+    },
+
+    /**
+     * Has L2 settle the merge of pull request `pull`, which ended `outcome`, `unknown` where the
+     * forge could not say whether it conflicts. As v0's lane does, it settles the card the merge was
+     * answered for, not a later read of it: GitHub or a person may have moved the card since, and
+     * the move to Done is the record of the merge. A settle that moved the card is made once a run.
+     */
+    settleMerge: async ({ card, pull, outcome, unknown = false }) => {
+      const held = kept(card);
+      if (held.answer.action !== 'merge') throw new Error(`card #${card} was answered ${held.answer.action}, so there is no merge to settle`);
+      if (held.merged) return { outcome: 'kept' };
+      const column = await guarded().mergeEnded(held.item, { pull }, { outcome, unknownMergeability: unknown });
+      held.merged = column !== undefined;
+      return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
+    },
+  };
+  return Object.fromEntries(Object.keys(LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns))]));
+}

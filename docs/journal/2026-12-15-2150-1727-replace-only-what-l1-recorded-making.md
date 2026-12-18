@@ -881,3 +881,7 @@ The other seven are parents of tables, whose own failure is only `subtestsFailed
 carry the verdicts. The new tests and rows that pass at the base hold behaviour the base already had
 and this card must keep: a directory L1 made is made again or removed, a person's lock holds, an entry
 L1 does not make is refused. M8, M10, M12, M13 and M18 to M24 show that those tests can fail.
+
+## Main merged in
+
+`origin/main` at `6a4811c7` was merged into the branch after `24b109bf`; the one conflict, `docs/derived/test-matrix.md`, was regenerated with `npm run matrix`.
