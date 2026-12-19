@@ -143,22 +143,40 @@ function installers(path, text) {
   const remaining = new Set(specialized.filter(([file]) => path === 'test/' + file));
   const unknown = [];
   const literal = (node) => ['claude', 'codex'].includes(node?.value) && node.value;
-  function visit(node, owner, bindings, loop) {
+  function shadow(pattern, bindings) {
+    if (!pattern) return;
+    switch (pattern.type) {
+      case 'Identifier': bindings.delete(pattern.name); break;
+      case 'AssignmentPattern': shadow(pattern.left, bindings); break;
+      case 'RestElement': shadow(pattern.argument, bindings); break;
+      case 'ArrayPattern':
+        for (const element of pattern.elements) shadow(element, bindings);
+        break;
+      case 'ObjectPattern':
+        for (const property of pattern.properties) shadow(property.value ?? property, bindings);
+        break;
+    }
+  }
+  function visit(node, owner, bindings) {
     if (!node?.type) return;
-    if (node.params) {
+    if (node.params || node.param) {
       bindings = new Map(bindings);
-      for (const param of node.params) bindings.delete(param.name);
+      for (const param of node.params ?? [node.param]) shadow(param, bindings);
     }
     if (node.type === 'FunctionDeclaration') owner = node.id?.name;
     if (node.type === 'VariableDeclarator' && node.init?.type === 'ArrowFunctionExpression') owner = node.id.name;
-    if (node.type === 'ForOfStatement' && node.right.type === 'ArrayExpression'
-        && node.right.elements.map(literal).join(',') === 'claude,codex') {
-      loop = node.left.declarations?.[0].id.name ?? node.left.name;
+    if (node.type === 'ForOfStatement' || node.type === 'ForInStatement') {
+      const variable = node.left.declarations?.[0].id ?? node.left;
+      const finite = node.type === 'ForOfStatement' && node.right.type === 'ArrayExpression'
+        && node.right.elements.map(literal).join(',') === 'claude,codex';
+      bindings = new Map(bindings);
+      shadow(variable, bindings);
+      if (finite && variable.type === 'Identifier') bindings.set(variable.name, { basename: 'claude,codex' });
     }
     const joined = (value) => {
       if (value?.type !== 'CallExpression' || value.callee.name !== 'join') return;
       const last = value.arguments.at(-1);
-      return loop && last?.name === loop ? 'claude,codex' : literal(last);
+      return literal(last) || (last?.type === 'Identifier' && bindings.get(last.name)?.basename);
     };
     // An earlier function declaration can close over a later local const.
     let statements;
@@ -166,7 +184,7 @@ function installers(path, text) {
     if (node.type === 'ForStatement' && node.init) statements = [node.init];
     if (node.type === 'SwitchStatement') {
       // The discriminant runs outside the shared lexical scope of the cases.
-      visit(node.discriminant, owner, bindings, loop);
+      visit(node.discriminant, owner, bindings);
       statements = node.cases.flatMap((branch) => branch.consequent);
     }
     if (statements) {
@@ -175,7 +193,10 @@ function installers(path, text) {
         const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
         if (declaration?.type !== 'VariableDeclaration') continue;
         for (const { id, init } of declaration.declarations) {
-          bindings.set(id.name, declaration.kind === 'const' && joined(init));
+          shadow(id, bindings);
+          if (id.type === 'Identifier' && declaration.kind === 'const') {
+            bindings.set(id.name, { destination: joined(init) });
+          }
         }
       }
     }
@@ -184,7 +205,7 @@ function installers(path, text) {
       const call = node.callee;
       const method = call.object?.name === 'fs' && call.property?.name === 'writeFileSync' ? 'fs.writeFileSync' : call.name;
       if (method === 'test') owner = first?.value;
-      const destination = (arg) => joined(arg) || (arg?.type === 'Identifier' && bindings.get(arg.name));
+      const destination = (arg) => joined(arg) || (arg?.type === 'Identifier' && bindings.get(arg.name)?.destination);
       let name;
       if (method === 'fixture') name = literal(second);
       if (method === 'renameSync') name = literal(second) || destination(second);
@@ -198,8 +219,8 @@ function installers(path, text) {
     const children = node.type === 'SwitchStatement' ? node.cases : Object.values(node);
     for (const child of children) {
       if (Array.isArray(child)) {
-        for (const item of child) visit(item, owner, bindings, loop);
-      } else if (child?.type) visit(child, owner, bindings, loop);
+        for (const item of child) visit(item, owner, bindings);
+      } else if (child?.type) visit(child, owner, bindings);
     }
   }
   visit(parse(text, { ecmaVersion: 'latest', sourceType: path.endsWith('.cjs') ? 'script' : 'module', locations: true }), '', new Map());
@@ -249,6 +270,25 @@ test('agent installers resolve loop and switch destinations only inside their sc
       executable(dst, body);
   }
   executable(dst, body);`), ['test/scopes.mjs:2', 'test/scopes.mjs:9']);
+});
+
+test('finite provider loops retain outer names and respect local shadowing', () => {
+  const path = 'test/nested.mjs';
+  assert.deepEqual(installers(path, `for (const outer of ['claude', 'codex']) {
+    for (const inner of ['claude', 'codex']) {
+      writeFileSync(join(dir, outer), body);
+      const dst = join(dir, inner);
+      executable(dst, body);
+    }
+    { const outer = 'gh'; executable(join(dir, outer), body); }
+    for (const outer of ['gh']) executable(join(dir, outer), body);
+    function other(outer) { executable(join(dir, outer), body); }
+    try {} catch (outer) { executable(join(dir, outer), body); }
+    executable(join(dir, outer), body);
+    function defaulted(outer = 'gh') { executable(join(dir, outer), body); }
+    { const { name: outer } = other; executable(join(dir, outer), body); }
+    { const [outer] = other; executable(join(dir, outer), body); }
+  }`), [3, 5, 11].map((line) => path + ':' + line));
 });
 
 test('tracked agent installers belong to the shared fake or a named specialized constructor', () => {
