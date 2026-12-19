@@ -3,7 +3,7 @@
 // sent through the settings-write runner and its answer sorted. Only the CLI's setup-gate verb reaches it.
 
 import { EVENT_REFUSED } from '../process.mjs';
-import { firstLine, GATE_APP_ID, GATE_APP_PRIVATE_KEY, settingsRequest, settingsWriteRunner } from './runners.mjs';
+import { GATE_APP_ID, GATE_APP_PRIVATE_KEY, settingsRequest, settingsWriteRunner } from './runners.mjs';
 
 /**
  * The status `gh` printed for a request that failed, by how each command prints one: `gh api` as
@@ -11,23 +11,26 @@ import { firstLine, GATE_APP_ID, GATE_APP_PRIVATE_KEY, settingsRequest, settings
  * (gh 2.105.0, `pkg/cmd/secret/set/set.go`, and go-gh 2.17.0, `pkg/api/errors.go`).
  */
 const API_STATUS = /\(HTTP (\d{3})\)/;
-const KEY_READ_STATUS = /^failed to fetch public key: HTTP (\d{3})\b/m;
-const SECRET_STATUS = /^failed to set secret "[^"\n]*": HTTP (\d{3})\b/m;
+const KEY_READ_STATUS = /^failed to fetch public key: HTTP (\d{3})\b/;
+const SECRET_STATUS = /^failed to set secret "[^"\n]*": HTTP (\d{3})\b/;
 
 /**
  * How a write that did not succeed is sorted ("What the owner provisions", "What each write
- * answers"): refused on a 4xx, with the status and the forge's reason; unconfirmed on any other
- * status; and unconfirmed with no answer where L0's timeout ended the call or `gh` showed no
- * status for the write. `gh secret set` sends no write where its read of the public key fails, so
- * a status for that read is a refusal whatever it is.
+ * answers"), by the status `gh` printed, whether or not L0's timeout then ended the call: refused
+ * on a 4xx, with the status and the forge's reason; unconfirmed on any other status; and
+ * unconfirmed with no answer where `gh` showed no status for the write. `gh secret set` sends no
+ * write where its read of the public key fails, so a status for that read is a refusal whatever it is.
  */
 function unsuccessful(said, secret) {
-  if (said.timedOut) return { outcome: 'unconfirmed' };
-  const keyRead = secret ? KEY_READ_STATUS.exec(said.stderr) : null;
-  if (keyRead) return { outcome: 'refused', status: Number(keyRead[1]), reason: firstLine(said) };
-  const status = Number((secret ? SECRET_STATUS : API_STATUS).exec(said.stderr)?.[1]);
+  const printed = (pattern) => {
+    const line = said.stderr.split('\n').find((each) => pattern.test(each));
+    return line === undefined ? {} : { status: Number(pattern.exec(line)[1]), reason: line };
+  };
+  const keyRead = secret ? printed(KEY_READ_STATUS) : {};
+  if (keyRead.status) return { outcome: 'refused', ...keyRead };
+  const { status, reason } = printed(secret ? SECRET_STATUS : API_STATUS);
   if (!status) return { outcome: 'unconfirmed' };
-  return status >= 400 && status < 500 ? { outcome: 'refused', status, reason: firstLine(said) } : { outcome: 'unconfirmed', status };
+  return status >= 400 && status < 500 ? { outcome: 'refused', status, reason } : { outcome: 'unconfirmed', status };
 }
 
 /**

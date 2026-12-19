@@ -568,12 +568,25 @@ function unsettled(args, repo, input) {
   return !write[2] || write[2](sent) ? null : `a write whose body ${method === 'PUT' ? 'does not carry can_admins_bypass false' : `names no variable but ${GATE_APP_ID}`}`;
 }
 
+/** The methods a refused `gh api` request is named by. */
+const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+/**
+ * A refused request as the settings-write runner names it: its `gh` command and, for `gh api`, its
+ * method, each only where it is one this side knows. Any other argument can carry the key, so none is named.
+ */
+const commandOf = ([subcommand, next, flag, method]) => {
+  if (subcommand === 'api') return `\`${FORGE} api${flag === '-X' && METHODS.includes(method) ? ` -X ${method}` : ''}\``;
+  return subcommand === 'secret' ? `\`${FORGE} secret${next === 'set' ? ' set' : ''}\`` : `a ${FORGE} command`;
+};
+
 /**
  * Sends one write of the gate's settings to `repo`, the repository the side was built for, with
- * `input` as its standard input, and refuses any other request, naming its kind and never its input.
+ * `input` as its standard input, and refuses any other request, naming its kind and its command,
+ * never an argument the key could be in, nor its input.
  */
 export async function settingsWriteRunner(args, { repo, input, send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {
   const kind = unsettled(args, repo, input);
-  if (kind) refuse('settings-write', `${kind}, ${spelled(args)}`);
+  if (kind) refuse('settings-write', `${kind}, ${commandOf(args)}`);
   return send(FORGE, args, { emitter, timeout, side: 'settings-write', input });
 }

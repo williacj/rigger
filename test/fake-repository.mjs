@@ -197,7 +197,7 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
       if (!policy) throw new Error(`the fake repository holds no Actions event policy ${id}, so readEventPolicy has nothing to read`);
       return policy;
     },
-    /** No ruleset of its own, as the executable fake answers its rulesets list. */
+    /** No ruleset of its own, as the executable fake answers its rulesets list where none is seeded. */
     readRulesets: async () => [],
     /** Each effective rule as a rule of its own ruleset, numbered from 1 in order; the fake models no classic protection here. */
     readBranchRules: async () => (rules ?? []).map(({ context, integration_id: pin = null }, index) => ({ source: 'ruleset', ruleset: index + 1, sourceType: 'Repository', checks: [{ context, integrationId: pin }] })),

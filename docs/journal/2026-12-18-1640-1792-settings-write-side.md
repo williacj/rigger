@@ -19,7 +19,12 @@ C3. Done means every acceptance item met at the head and `npm test` exiting 0 th
 | Where the sink refuses a call's `call.end` and the call created a ruleset or policy, the side still records `settings.created`, so the id is kept where the sink will take it | none: a lost id costs a later run its ownership test |
 | `readEventPolicies` keeps its own name in its failures and composes `readEventPolicyList` and `readEventPolicy`, so `doctor` reads as before | `doctor` taking a refused detail as one policy unread, which would let it call the two reads itself |
 | The rulesets read lists with `includes_parents=false` and reads each ruleset's detail, since only the detail answers its rules | a list answer that holds each ruleset's rules |
-| The branch-rules read takes any 404 for classic protection as its absence (`### R-GATE-106 — The states setup-gate meets`) | a 404 there that means something other than no protection |
+| The branch-rules read takes only `gh: Branch not protected (HTTP 404)` for classic protection as its absence (`### R-GATE-106 — The states setup-gate meets`), as `readEffectiveRules` does; any other 404 refuses the read | a forge that answers the protection's absence in other words |
+| A status `gh` printed is kept where L0's timeout then ended the call: the write is sorted by that status, its reason the line that holds it. Only a call with no status is unconfirmed with no answer | none: the process adapter keeps a killed group's output, and Table A's timeout row is for no status |
+| The runner's refusal names the request's kind and its `gh` command, with `gh api`'s method, and no other argument, since any other argument can carry the key | a refusal that needs the path to be acted on, which would need a path the key cannot be in |
+| Classic protection's checks keep their pins, `-1` read as any App's, as `readEffectiveRules` reads it, and each of its `contexts` its `checks` do not name is a check with no pin | a protection answer whose `contexts` and `checks` disagree otherwise |
+| `readEventPolicyList` and `readEventPolicy` refuse a policy listed with no source type, and a detail with no `conditions` or no `rules`. `readEventPolicies` keeps `doctor`'s merge-base reading, leaving out the first and taking the others as none | `doctor` wanting the same checks, which is `doctor`'s card's to decide |
+| The branch-rules read refuses a listed rule with no type, rather than leaving it out | none |
 
 ## Measured
 
@@ -38,8 +43,30 @@ C3. Done means every acceptance item met at the head and `npm test` exiting 0 th
   /repos/{owner}/{repo}/actions/policies` creates one and answers 201 with its `id`, and `PUT
   /repos/{owner}/{repo}/actions/policies/{policy_id}` changes one.
 - **Budget.** `npm run budget:package`, summed by directory: `src/substrate/` holds 3,350 lines at
-  `fe3d23d7` and 3,539 at this card's head, 189 more, against #1763's estimate of 250. The package
-  holds 11,457 production lines against 12,730.
+  `fe3d23d7` and 3,559 at this card's head, 209 more, against #1763's estimate of 250. The package
+  holds 11,477 production lines against 12,730.
+
+## Round 2: the tests' doubles and changes under `D33` rule 3
+
+- **The reads' tests run over the fake gh.** The first round's reads tests answered from a path table
+  of their own, which the reviewer found a fake not shared (the `tdd` skill's class 3), so
+  `R-CARD-42` makes `test/settings-reads.test.mjs` this card's own. `test/fake-gh.mjs` now answers
+  seeded `rulesets`, each ruleset's detail, seeded `policies` and scripted `policyFailures`, and the
+  test answers by path only what the fake gh does not model: an answer lacking a field, a refusal
+  of a read the fake never refuses, and a call L0's timeout ended.
+- **`test/fake-gh.mjs`'s existing lines.** `D33` rule 3 reaches the fixture that test loads. The
+  policy list and detail handlers changed to answer a seed. Unseeded, they answer as at the merge
+  base, `actionsPolicy` alone and a 404 for any other id, and every test loading the fake gh
+  passes at this head.
+- **The ruleset detail is a command the fake gh answers.** So the contract case "a ruleset in
+  detail, with its rules, by the ID its list answers" and the in-process case `F1-67` cover it, and
+  `test/forge-read.test.mjs`'s full read reads one ruleset's detail. The fake repository the
+  contract reads holds one ruleset of the live form, with no pin.
+- **One test serves Table A's and Table S's malformed-creation rows.** The Table S test that
+  repeated the Table A test's inputs and empty-event check is removed (`D33` rule 3, condition 2).
+  The behaviour it checked, no `settings.created` for such a success, is checked by "Table A and
+  Table S: a success to a creation whose answer lacks the id or is not JSON is refused at entry,
+  naming the write, with no settings.created".
 
 ## Left for later cards
 

@@ -136,6 +136,8 @@ const secretFailed = (line) => said(1, '', `${line}\n`);
 const KEY_URL = `https://api.github.com/repos/${REPO}/environments/gate/secrets/public-key`;
 const SECRET_URL = `https://api.github.com/repos/${REPO}/environments/gate/secrets/GATE_APP_PRIVATE_KEY`;
 const TIMED_OUT = { status: 143, timedOut: true, timeout: 60_000, stdout: '', stderr: '' };
+/** `answer`, which gh printed, in a call L0's timeout then ended: what gh printed is kept, as the process adapter keeps a killed group's output. */
+const thenTimedOut = (answer) => ({ ...answer, status: 143, timedOut: true });
 
 /** A rejection of the process adapter, as `runCommand` builds one: its `code`, and the raw result where the call ran. */
 const adapterFailure = (code, result) => Object.assign(new Error(`fixture: ${code}`), { code, ...(result && { result, unrecorded: [{ event: 'call.end', system: 'forge', side: 'settings-write', ms: 1, outcome: result.exit === 0 ? 'ok' : 'failed', cause: new Error('fixture refuses call.end') }] }) });
@@ -144,11 +146,12 @@ const raw = ({ status, timedOut, stdout, stderr }) => ({ exit: status, timedOut,
 // Breaks caught: an environment request that leaves can_admins_bypass out, or sends it true.
 test('every environment request the settings-write side sends carries can_admins_bypass false', async () => {
   for (const policy of [undefined, null, { protected_branches: false, custom_branch_policies: true }]) {
+    const mode = JSON.stringify(policy) ?? 'no mode';
     const send = recording(() => answered({ name: 'gate' }));
     await sideWith(send).writeEnvironment(policy);
     const environmentRequests = send.sent.filter(({ args }) => /\/environments\/gate$/.test(args[1]));
-    assert.equal(environmentRequests.length, 1, JSON.stringify(policy));
-    assert.equal(JSON.parse(environmentRequests[0].input).can_admins_bypass, false, JSON.stringify(policy));
+    assert.equal(environmentRequests.length, 1, mode);
+    assert.equal(JSON.parse(environmentRequests[0].input).can_admins_bypass, false, mode);
   }
 });
 
@@ -184,7 +187,8 @@ test('Table A: a success status is confirmed with the forge\'s answer, which hol
   assert.deepEqual((await driven((side) => side.updateVariable('101'), () => said(0))).value, { outcome: 'confirmed', answer: null });
 });
 
-test('Table A: a success to a creation whose answer lacks the id or is not JSON is refused at entry, naming the write, with no settings.created', async () => {
+// Table A's and Table S's rows for such a success, which one test serves.
+test('Table A and Table S: a success to a creation whose answer lacks the id or is not JSON is refused at entry, naming the write, with no settings.created', async () => {
   for (const [call, name, stdout] of [[createRuleset, 'createRuleset', '{"name":"rigger gate"}'], [createPolicy, 'createPolicy', '{"id":"12"}'], [createRuleset, 'createRuleset', 'Created']]) {
     const { error, events } = await driven(call, () => said(0, stdout));
     assert.match(error?.message ?? '', new RegExp(`^${name} on acme/widgets: the forge made the write, and gh answered no`), stdout);
@@ -212,14 +216,18 @@ test('Table A: gh secret set whose read of the public key was refused is refused
 
 test('Table A: a 4xx status is refused, with the status and the forge\'s reason', async () => {
   for (const status of [403, 422]) {
-    const { value } = await driven(createRuleset, () => printed(status, 'Validation Failed'));
-    assert.deepEqual(value, { outcome: 'refused', status, reason: `gh: Validation Failed (HTTP ${status})` });
+    for (const answer of [printed(status, 'Validation Failed'), thenTimedOut(printed(status, 'Validation Failed'))]) {
+      const { value } = await driven(createRuleset, () => answer);
+      assert.deepEqual(value, { outcome: 'refused', status, reason: `gh: Validation Failed (HTTP ${status})` }, `${status}, timed out: ${answer.timedOut}`);
+    }
   }
 });
 
 test('Table A: any other status, 3xx and 5xx included, is unconfirmed with that status', async () => {
   for (const status of [304, 500, 502]) {
-    assert.deepEqual((await driven(createPolicy, () => printed(status, 'Server Error'))).value, { outcome: 'unconfirmed', status }, String(status));
+    for (const answer of [printed(status, 'Server Error'), thenTimedOut(printed(status, 'Server Error'))]) {
+      assert.deepEqual((await driven(createPolicy, () => answer)).value, { outcome: 'unconfirmed', status }, `${status}, timed out: ${answer.timedOut}`);
+    }
   }
 });
 
@@ -241,19 +249,41 @@ test('Table A: a command that never started rejects with the process adapter\'s 
   assert.equal(error, failure);
 });
 
+// Breaks caught: a sort, a mark or a cause lost where the sink refused an event of the call, for any
+// row above, the secret's and a malformed creation's among them.
 test('Table A: a row with the sink refusing an event of the call carries its sort on the EVENT_REFUSED failure, marked made where the forge made the write', async () => {
-  for (const [answer, sort, made] of [
-    [answered({ id: 41 }), { outcome: 'confirmed', answer: { id: 41 } }, { answer: { id: 41 } }],
-    [printed(422, 'Validation Failed'), { outcome: 'refused', status: 422, reason: 'gh: Validation Failed (HTTP 422)' }, undefined],
-    [printed(502, 'Bad Gateway'), { outcome: 'unconfirmed', status: 502 }, undefined],
-    [TIMED_OUT, { outcome: 'unconfirmed' }, undefined],
+  const keyRead = `failed to fetch public key: HTTP 404: Not Found (${KEY_URL})`;
+  const secretRefused = `failed to set secret "GATE_APP_PRIVATE_KEY": HTTP 422: Bad Request (${SECRET_URL})`;
+  for (const [row, call, answer, sort, made] of [
+    ['a confirmed creation', createRuleset, answered({ id: 41 }), { outcome: 'confirmed', answer: { id: 41 } }, { answer: { id: 41 } }],
+    ['a 4xx', createRuleset, printed(422, 'Validation Failed'), { outcome: 'refused', status: 422, reason: 'gh: Validation Failed (HTTP 422)' }, undefined],
+    ['a 4xx L0\'s timeout then ended', createRuleset, thenTimedOut(printed(403, 'Forbidden')), { outcome: 'refused', status: 403, reason: 'gh: Forbidden (HTTP 403)' }, undefined],
+    ['another status', createRuleset, printed(502, 'Bad Gateway'), { outcome: 'unconfirmed', status: 502 }, undefined],
+    ['no status by the timeout', createRuleset, TIMED_OUT, { outcome: 'unconfirmed' }, undefined],
+    ['the secret confirmed', writeKey, said(0), { outcome: 'confirmed', answer: null }, { answer: null }],
+    ['the secret refused', writeKey, secretFailed(secretRefused), { outcome: 'refused', status: 422, reason: secretRefused }, undefined],
+    ['the secret\'s key read refused', writeKey, secretFailed(keyRead), { outcome: 'refused', status: 404, reason: keyRead }, undefined],
+    ['the secret ended with no status', writeKey, said(1, '', 'error connecting to api.github.com\n'), { outcome: 'unconfirmed' }, undefined],
   ]) {
-    const { error } = await driven(createRuleset, () => { throw adapterFailure(EVENT_REFUSED, raw(answer)); });
-    assert.equal(error?.code, EVENT_REFUSED);
-    assert.deepEqual(error.answer, sort);
-    assert.deepEqual(error.made, made);
-    assert.ok(error.unrecorded.some(({ event }) => event === 'call.end'));
+    const { error } = await driven(call, () => { throw adapterFailure(EVENT_REFUSED, raw(answer)); });
+    assert.equal(error?.code, EVENT_REFUSED, row);
+    assert.deepEqual(error.answer, sort, row);
+    assert.deepEqual(error.made, made, row);
+    assert.ok(error.unrecorded.some(({ event }) => event === 'call.end'), row);
   }
+  for (const [stdout, made] of [['{"name":"rigger gate"}', { answer: { name: 'rigger gate' } }], ['Created', { answer: null }]]) {
+    const { error, events } = await driven(createRuleset, () => { throw adapterFailure(EVENT_REFUSED, raw(said(0, stdout))); });
+    assert.equal(error?.code, EVENT_REFUSED, stdout);
+    assert.match(error.message, /^createRuleset on acme\/widgets: the forge made the write, and gh answered no/, stdout);
+    assert.deepEqual(error.made, made, stdout);
+    assert.deepEqual(events, [], stdout);
+  }
+  const notStarted = adapterFailure(NOT_STARTED);
+  const unstarted = Object.assign(new Error('the sink refused L0\'s call.end', { cause: notStarted }), { code: EVENT_REFUSED, result: undefined, unrecorded: [{ event: 'call.end', cause: new Error('fixture refuses call.end') }] });
+  const { error } = await driven(createRuleset, () => { throw unstarted; });
+  assert.equal(error, unstarted, 'a command that never started keeps its failure');
+  assert.equal(error.cause.code, NOT_STARTED);
+  assert.deepEqual([error.answer, error.made], [undefined, undefined]);
 });
 
 /** Every write the side sends, each called on a value it writes. */
@@ -295,12 +325,6 @@ test('Table S: a refused or unconfirmed creation records no settings.created', a
   }
 });
 
-test('Table S: a success to a creation whose answer lacks the id or is not JSON records no settings.created', async () => {
-  for (const stdout of ['{"name":"rigger gate"}', 'Created']) {
-    assert.deepEqual((await driven(createRuleset, () => said(0, stdout))).events, []);
-  }
-});
-
 test('Table S: any other write records no settings.created', async () => {
   for (const [name, call] of Object.entries(WRITES).filter(([name]) => !['createRuleset', 'createPolicy', 'changeRuleset', 'changePolicy'].includes(name))) {
     const { value, events } = await driven(call, () => answered({ id: 5, name: 'gate' }));
@@ -339,7 +363,17 @@ test('the side\'s failures and answers for a refused write of GATE_APP_PRIVATE_K
     assert.equal(error.code, EVENT_REFUSED);
     assert.deepEqual(leaked(error), []);
   }
-  const runnerRefusal = await settingsWriteRunner(['secret', 'set', 'GATE_APP_PRIVATE_KEY', '--env', 'release', '--repo', REPO], { repo: REPO, input: text, send: recording() }).catch((error) => error);
-  assert.match(runnerRefusal.message, /refuses/);
-  assert.deepEqual(leaked(runnerRefusal), []);
+  for (const [args, input] of [
+    [['secret', 'set', 'GATE_APP_PRIVATE_KEY', '--env', 'release', '--repo', REPO], text],
+    [['secret', 'set', 'GATE_APP_PRIVATE_KEY', '--env', 'gate', '--repo', REPO, '--body', text]],
+    [['secret', 'set', 'GATE_APP_PRIVATE_KEY', '--env', 'gate', '--repo', REPO, '--body', lines[0]]],
+    [['secret', 'set', lines[0], '--env', 'gate', '--repo', REPO], text],
+    [['api', `repos/${REPO}/environments/gate/secrets/GATE_APP_PRIVATE_KEY`, '-X', 'PUT', '-f', `encrypted_value=${lines[0]}`]],
+  ]) {
+    const send = recording();
+    const runnerRefusal = await settingsWriteRunner(args, { repo: REPO, input, send }).catch((error) => error);
+    assert.match(runnerRefusal.message, /^the settings-write runner refuses /, args[0]);
+    assert.deepEqual(leaked(runnerRefusal), [], `${runnerRefusal.message}`.slice(0, 80));
+    assert.deepEqual(send.sent, []);
+  }
 });

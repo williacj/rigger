@@ -553,6 +553,13 @@ export const GH_CASES = [
     },
   },
   {
+    name: 'a ruleset in detail, with its rules, by the ID its list answers',
+    run: async (ask, target) => {
+      const [listed] = printed(await ask(restGet(target, 'rulesets?includes_parents=false&per_page=100&page=1')), list(rest({ id: num }), { min: 1 }));
+      printed(await ask(restGet(target, `rulesets/${listed.id}`)), rest({ id: exactly(listed.id), name: str, enforcement: str, rules: list(rest({ type: str }), { min: 1 }) }));
+    },
+  },
+  {
     name: 'the classic protection of a branch that has none',
     run: async (ask, target) => {
       const answer = await ask(restGet(target, 'branches/main/protection'));
