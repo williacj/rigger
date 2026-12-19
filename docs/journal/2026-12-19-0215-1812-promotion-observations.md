@@ -74,3 +74,24 @@ The median fell by 53.204059 seconds (17.31% of the base median). All six runs
 reported zero failures, skips, cancellations and TODOs. Three additional successful
 runs overlapped CI and were excluded, one on the base and two on the grouped file.
 One further base attempt was deferred before launch.
+
+## Failure reporting
+
+The grouped file measured above belongs to commit `48846a8d`. At that commit
+the paired mutation receipt reported a killed mutant, but the check for two
+separate lines failed. The earlier probe had only checked for both labels.
+The failure message joined them with a literal backslash and n. The corrected
+separator puts each observation on its own line. The receipt expectation stays
+unchanged.
+
+## Timings after the separator correction
+
+On 2026-12-19 the same command, timing script and Mac measured the corrected
+test file blob `59bd444858599d524fef0b298dda28046bfecaf8`. Excluding queue
+wait, the three uncontended runs took 249.637540, 252.565334 and 254.553671
+seconds. The median was 252.565334 seconds, 17.81% below the base median of
+307.279449 seconds.
+
+Each run passed 39 tests with zero failures, cancellations or skips. Two more
+successful runs overlapped GitHub Actions and were excluded. One attempt was
+deferred before launch.

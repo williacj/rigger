@@ -350,7 +350,7 @@ function checkPromotion(checks) {
       failures.push(label);
     }
   });
-  if (failures.length) assert.fail(failures.join('\\n'));
+  if (failures.length) assert.fail(failures.join('\n'));
 }
 
 // A published release with both pins behind.
