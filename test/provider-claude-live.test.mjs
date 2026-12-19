@@ -11,6 +11,7 @@ import { AGENT, SERVER, SESSION, callsOf, forgetting, pastRefusing, transcriptsO
 import { ownerClaudeEnvironment } from './claude-live.mjs';
 import { onPath } from './on-path.mjs';
 import { assertDelivered, liveMaker, MAKER_SESSION } from './maker-git-live.mjs';
+import { liveMarkSeen } from './maker-git-live.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { chmodSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter } from 'node:path';
@@ -713,4 +714,14 @@ test('M8-29 harness: no credential fails before a session starts or evidence is 
   }), /no credential.*CLAUDE_CODE_OAUTH_TOKEN/i);
   assert.equal(started, false, 'no session may start without the explicit credential');
   assert.equal(existsSync(fixture.retained), false, 'no evidence directory may be made without a credential');
+});
+
+// Host reason: wiring; the installed Claude Code CLI decides whether the commands its agent runs inherit the dispatch's environment.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: every command dispatch starts has RIGGER_DISPATCH in its environment, holding that dispatch's id, in a workspace or not
+test('a command a live Claude Code agent runs in a dispatch sees RIGGER_DISPATCH holding that dispatch\'s id', { skip, timeout: 2 * MAKER_SESSION }, async (t) => {
+  const { id, result, seen } = await liveMarkSeen(t, 'claude');
+  t.diagnostic(`c1793-live claude dispatch ${id}; the command recorded ${JSON.stringify(seen)}`);
+  assert.equal(result.exit, 0, result.stderr.toString('utf8'));
+  assert.ok(seen !== undefined, 'the agent ran no command that recorded the variable');
+  assert.equal(seen.variable, id, 'the command the agent ran did not see its dispatch\'s id');
 });
