@@ -495,7 +495,14 @@ The quote gives, in log order:
 2. The load failure of `test/activities.test.mjs`.
 3. The whole failure list.
 
-The worktree is shown as `<worktree>` and the temporary directory as `<tmp>`.
+The quote stands for each private detail with a placeholder:
+- `<worktree>` for the worktree.
+- `<tmp>` for the temporary directory.
+- `<pid>` for a process id.
+- `<addr>` for a local socket's protocol, address and port.
+- `<prefix>` for where Node is installed.
+
+Lines holding only whitespace are shown empty. The rest of the text is as the run printed it.
 
 ````
 deterministic tier: test/acceptance-merge.test.mjs: once leaves the pull unmerged when a sound judge counts too few items cannot arm setTimeout with delay 300000
@@ -598,9 +605,9 @@ test at test/acceptance-merge.test.mjs:73:1
 test at test/acceptance-merge.test.mjs:82:1
 ✖ once leaves the pull unmerged when a sound judge counts too few items (685.574875ms)
   AssertionError [ERR_ASSERTION]: rigger once: deterministic tier: test/acceptance-merge.test.mjs: once leaves the pull unmerged when a sound judge counts too few items cannot arm setTimeout with delay 300000
-  
+
   1 !== 0
-  
+
       at judged (file://<worktree>/test/acceptance-merge.test.mjs:62:12)
       at async TestContext.<anonymous> (file://<worktree>/test/acceptance-merge.test.mjs:83:17)
       at async Test.run (node:internal/test_runner/test:1409:7)
@@ -628,7 +635,7 @@ test at test/answered-escalation.test.mjs:213:1
 test at test/answered-escalation.test.mjs:320:11
 ✖ fresh, then continuing (3159.687875ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /This is a continuing attempt on its open pull request/. Input:
-  
+
   'Rigger dispatched this session, unattended, as the maker for card #10.\n' +
     "This workspace is on the card's line of work, the branch `rigger-10`.\n" +
     'Once your work meets every acceptance item below, open a pull request from `rigger-10`.\n' +
@@ -654,7 +661,7 @@ test at test/answered-escalation.test.mjs:320:11
     '\n' +
     'Acceptance:\n' +
     '- The widget turns blue when pressed.\n'
-  
+
       at TestContext.<anonymous> (file://<worktree>/test/answered-escalation.test.mjs:329:12)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
@@ -680,9 +687,9 @@ test at test/answered-escalation.test.mjs:319:1
 test at test/answered-escalation.test.mjs:402:1
 ✖ an answer given or edited after a maker's composition read is not given to that maker, and the next maker is given it as its own composition read holds it (3622.508792ms)
   AssertionError [ERR_ASSERTION]: a fresh maker, then a continuing one
-  
+
   1 !== 2
-  
+
       at TestContext.<anonymous> (file://<worktree>/test/answered-escalation.test.mjs:424:10)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
@@ -707,9 +714,9 @@ test at test/answered-escalation.test.mjs:538:15
   AssertionError [ERR_ASSERTION]: no dispatch id, needs revision: the maker continued the card: rigger once: continued #10 on pull request #101 at 28cf501ac0c4730526d4aae82896aecc05883ee1; its maker exited 0 and pull request #101 is open from rigger-10, so the card is in review, in its workspace, <tmp>/rigger-suite.qSTXpK/rigger-optional-config-JgtGSm/widgets-worktrees/rigger-10
   rigger once: card #10's judge `reviewer` exited 0
   rigger once: card #10's judge `owner` judges last, once every agent judge is satisfied, and Rigger never dispatches it
-  
+
   2 !== 1
-  
+
       at TestContext.<anonymous> (file://<worktree>/test/answered-escalation.test.mjs:543:16)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async TestContext.<anonymous> (file://<worktree>/test/answered-escalation.test.mjs:538:7)
@@ -736,9 +743,9 @@ test at test/answered-escalation.test.mjs:560:13
   AssertionError [ERR_ASSERTION]: review, an agent judge: the maker continued the card: rigger once: continued #10 on pull request #101 at fc32c727e768fb2911a37a74c1cbb1f9c870de5b; its maker exited 0 and pull request #101 is open from rigger-10, so the card is in review, in its workspace, <tmp>/rigger-suite.qSTXpK/rigger-optional-config-cnpviS/widgets-worktrees/rigger-10
   rigger once: card #10's judge `reviewer` exited 0
   rigger once: card #10's judge `owner` judges last, once every agent judge is satisfied, and Rigger never dispatches it
-  
+
   2 !== 1
-  
+
       at TestContext.<anonymous> (file://<worktree>/test/answered-escalation.test.mjs:565:14)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async TestContext.<anonymous> (file://<worktree>/test/answered-escalation.test.mjs:560:5)
@@ -777,9 +784,9 @@ test at test/answered-escalation.test.mjs:733:11
   AssertionError [ERR_ASSERTION]: rigger once: continued #10 on pull request #101 at 0a1b046ecd3d2fc06463f33b8fb7503ad80a13ee; its maker exited 0 and pull request #101 is open from rigger-10, so the card is in review, in its workspace, <tmp>/rigger-suite.qSTXpK/rigger-optional-config-KSZqUg/widgets-worktrees/rigger-10
   rigger once: card #10's judge `reviewer` exited 0
   rigger once: card #10's judge `owner` judges last, once every agent judge is satisfied, and Rigger never dispatches it
-  
+
   0 !== 1
-  
+
       at TestContext.<anonymous> (file://<worktree>/test/answered-escalation.test.mjs:738:12)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async TestContext.<anonymous> (file://<worktree>/test/answered-escalation.test.mjs:733:3)
@@ -812,9 +819,9 @@ test at test/answered-escalation.test.mjs:780:1
 test at test/answered-escalation.test.mjs:811:11
 ✖ the label changes read (1166.375917ms)
   AssertionError [ERR_ASSERTION]: dispatched as at the merge base
-  
+
   0 !== 1
-  
+
       at TestContext.<anonymous> (file://<worktree>/test/answered-escalation.test.mjs:817:12)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
@@ -1418,10 +1425,10 @@ test at test/fake-gh.test.mjs:500:1
     location: '<worktree>/test/forge-runners.test.mjs:680:1'
     failureType: 'testCodeFailure'
     error: |-
-      
+
       > @williacj/rigger@0.1.0 test:host
       > sh test/suite.sh --host --test-reporter=tap --test-name-pattern=the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body test/forge-runners.test.mjs
-      
+
       macos-27.2.1-arm64-node26
       TAP version 13
       # Subtest: the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body
@@ -1433,8 +1440,8 @@ test at test/fake-gh.test.mjs:500:1
         failureType: 'testCodeFailure'
         error: |-
           gh api rate_limit -F a=b: Command failed: <tmp>/rigger-suite.qSTXpK/rigger-gh-cell-T1olIM/real/gh api rate_limit -F a=b
-          read tcp 127.0.0.1:65515->127.0.0.1:65514: read: connection reset by peer
-          
+          read <addr>-><addr>: read: connection reset by peer
+
         code: 'ERR_TEST_FAILURE'
         stack: |-
           file://<worktree>/test/forge-runners.test.mjs:331:27
@@ -1456,10 +1463,10 @@ test at test/fake-gh.test.mjs:500:1
       # duration_ms 925057.959333
       temporal dev server: did not start: the `temporal` CLI is not on PATH, so no Temporal dev server can start for this test (https://docs.temporal.io/cli)
       test/suite.sh: line 435: ls: command not found
-      
+
       + actual - expected
-      
-      + Error: Command failed: /opt/homebrew/Cellar/node/26.13.0_2/bin/node /opt/homebrew/lib/node_modules/npm/bin/npm-cli.js run test:host -- --test-reporter=tap --test-name-pattern=the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body test/forge-runners.test.mjs
+
+      + Error: Command failed: <prefix>/Cellar/node/26.13.0_2/bin/node <prefix>/lib/node_modules/npm/bin/npm-cli.js run test:host -- --test-reporter=tap --test-name-pattern=the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body test/forge-runners.test.mjs
       + temporal dev server: did not start: the `temporal` CLI is not on PATH, so no Temporal dev server can start for this test (https://docs.temporal.io/cli)
       + test/suite.sh: line 435: ls: command not found
       + 
@@ -1469,25 +1476,25 @@ test at test/fake-gh.test.mjs:500:1
       +     at ChildProcess.emit (node:events:514:20)
       +     at maybeClose (node:internal/child_process:1156:16)
       +     at ChildProcess._handle.onexit (node:internal/child_process:334:5) {
-      +   cmd: '/opt/homebrew/Cellar/node/26.13.0_2/bin/node /opt/homebrew/lib/node_modules/npm/bin/npm-cli.js run test:host -- --test-reporter=tap --test-name-pattern=the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body test/forge-runners.test.mjs',
+      +   cmd: '<prefix>/Cellar/node/26.13.0_2/bin/node <prefix>/lib/node_modules/npm/bin/npm-cli.js run test:host -- --test-reporter=tap --test-name-pattern=the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body test/forge-runners.test.mjs',
       +   code: 1,
       +   killed: false,
       +   signal: null
       + }
       - null
-      
+
     code: 'ERR_ASSERTION'
     name: 'AssertionError'
     expected: ~
     actual:
       killed: false
       signal: ~
-      cmd: '/opt/homebrew/Cellar/node/26.13.0_2/bin/node /opt/homebrew/lib/node_modules/npm/bin/npm-cli.js run test:host -- --test-reporter=tap --test-name-pattern=the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body test/forge-runners.test.mjs'
+      cmd: '<prefix>/Cellar/node/26.13.0_2/bin/node <prefix>/lib/node_modules/npm/bin/npm-cli.js run test:host -- --test-reporter=tap --test-name-pattern=the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body test/forge-runners.test.mjs'
     error: |-
-      Command failed: /opt/homebrew/Cellar/node/26.13.0_2/bin/node /opt/homebrew/lib/node_modules/npm/bin/npm-cli.js run test:host -- --test-reporter=tap --test-name-pattern=the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body test/forge-runners.test.mjs
+      Command failed: <prefix>/Cellar/node/26.13.0_2/bin/node <prefix>/lib/node_modules/npm/bin/npm-cli.js run test:host -- --test-reporter=tap --test-name-pattern=the read runner admits a `gh api <path>` form only where gh itself sends it as a GET with no body test/forge-runners.test.mjs
       temporal dev server: did not start: the `temporal` CLI is not on PATH, so no Temporal dev server can start for this test (https://docs.temporal.io/cli)
       test/suite.sh: line 435: ls: command not found
-      
+
     code: 1
     stack: |-
       genericNodeError (node:internal/errors:999:15)
@@ -1866,9 +1873,9 @@ test at test/fake-gh.test.mjs:500:1
   # skipped 0
   # todo 0
   # duration_ms 7561412.702666
-  (node:44760) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+  (node:<pid>) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
   (Use `node --trace-deprecation ...` to show where the warning was created)
-  
+
       at commandsIssuedBy (file://<worktree>/test/fake-gh.test.mjs:451:10)
       at Array.flatMap (<anonymous>)
       at TestContext.<anonymous> (file://<worktree>/test/fake-gh.test.mjs:507:40)
@@ -2029,7 +2036,7 @@ test at test/forge-contract.test.mjs:363:1
 test at test/gate-check.test.mjs:497:1
 ✖ the gate rule gives the same answer for every mapped workflow event and actor with admitting and refusing markers (4980954.342125ms)
   AssertionError [ERR_ASSERTION]: admitting, pull_request_target.synchronize, rigger-gate[bot]: # rigger/gate on pull request #12
-  
+
   head: cccccccccccccccccccccccccccccccccccccccc
   base: main
   config: `rigger.config.mjs` on the default branch, main at 6a87a32f6ac03f40b77f281fb8b12c55a6301cce
@@ -2041,12 +2048,12 @@ test at test/gate-check.test.mjs:497:1
   {"ts":"2026-12-18T06:25:28.726Z","run":"3dbeb4f7-8afb-4bf7-b981-a5793d5b65b6","layer":"L0","event":"call.end","system":"forge","side":"read","ms":257.124584,"outcome":"ok"}
   {"ts":"2026-12-18T06:25:28.945Z","run":"3dbeb4f7-8afb-4bf7-b981-a5793d5b65b6","layer":"L0","event":"call.end","system":"forge","side":"read","ms":213.7433749999999,"outcome":"ok"}
   {"ts":"2026-12-18T06:25:29.167Z","run":"3dbeb4f7-8afb-4bf7-b981-a5793d5b65b6","layer":"L0","event":"call.end","system":"forge","side":"read","ms":220.274042,"outcome":"ok"}
-  {"ts":"2026-12-18T06:40:45.923Z","run":"3dbeb4f7-8afb-4bf7-b981-a5793d5b65b6","layer":"L0","event":"timeout.killed","pid":20526,"name":"node","cmd":"/opt/homebrew/Cellar/node/26.13.0_2/bin/node <tmp>/rigger-suite.qSTXpK/rigger-gate-gh-tY17NN/gh api repos/williacj/rigger/collaborators/judge/permission -X GET"}
+  {"ts":"2026-12-18T06:40:45.923Z","run":"3dbeb4f7-8afb-4bf7-b981-a5793d5b65b6","layer":"L0","event":"timeout.killed","pid":"<pid>","name":"node","cmd":"<prefix>/Cellar/node/26.13.0_2/bin/node <tmp>/rigger-suite.qSTXpK/rigger-gate-gh-tY17NN/gh api repos/williacj/rigger/collaborators/judge/permission -X GET"}
   {"ts":"2026-12-18T06:40:45.923Z","run":"3dbeb4f7-8afb-4bf7-b981-a5793d5b65b6","layer":"L0","event":"call.end","system":"forge","side":"read","ms":916752.664958,"outcome":"timed-out"}
-  
-  
+
+
   1 !== 0
-  
+
       at TestContext.<anonymous> (file://<worktree>/test/gate-check.test.mjs:567:14)
       at Test.runInAsyncScope (node:async_hooks:226:14)
       at Test.run (node:internal/test_runner/test:1402:25)
@@ -2096,7 +2103,7 @@ test at test/hand-label.test.mjs:557:13
 ✖ its judges (4772.990875ms)
   AssertionError [ERR_ASSERTION]: its judges: the hand-labelled card is answered as the other
   + actual - expected
-  
+
     {
       column: 'Review',
       merged: false,
@@ -2108,7 +2115,7 @@ test at test/hand-label.test.mjs:557:13
   -     "rigger once: card #10's judge `reviewer` exited 0\n" +
         "rigger once: card #10's judge `owner` judges last, once every agent judge is satisfied, and Rigger never dispatches it"
     }
-  
+
       at TestContext.<anonymous> (file://<worktree>/test/hand-label.test.mjs:565:14)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async TestContext.<anonymous> (file://<worktree>/test/hand-label.test.mjs:557:5)
@@ -2328,10 +2335,10 @@ test at test/mixed-judges.test.mjs:192:1
 test at test/once.test.mjs:136:1
 ✖ once sends a maker escalation to the owner where the config has no escalate key or none for its category, recording the owner as its destination (487241.283625ms)
   AssertionError [ERR_ASSERTION]: no escalate key: rigger once: card #10's move from ready to coding (Coding) was refused: moveItem on board 3 failed: gh ran past its timeout of 60000 ms, and L0 ended it
-  
-  
+
+
   1 !== 0
-  
+
       at TestContext.<anonymous> (file://<worktree>/test/once.test.mjs:144:12)
       at Test.runInAsyncScope (node:async_hooks:226:14)
       at Test.run (node:internal/test_runner/test:1402:25)
@@ -2439,6 +2446,30 @@ The hook of `8df8fb75` ran `npm test`, which exited 0 with no early-end line:
 ℹ skipped 0
 ℹ todo 0
 ```
+
+### The whole host tier at `8df8fb75`
+
+The unfiltered `npm run test:host` ran at `8df8fb75`, the code commit, through the slot under
+`caffeinate`. It ran on this laptop, macOS 27.2.1, arm64, Node v26.13.0. It exited 0, and no
+early-end line appeared:
+
+```
+ℹ tests 3169
+ℹ suites 0
+ℹ pass 3065
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 104
+ℹ todo 0
+```
+
+Only the journal separates `8df8fb75` from this entry's last commit:
+`git diff --name-only 8df8fb75 HEAD -- . ':!docs/journal'` prints nothing.
+
+The quoted failure log above holds no process id or socket address. The round-3 judges' probe
+for those, a `git grep -nE` over `docs/journal/*-1762-*` at `HEAD`, prints nothing. It searches
+for a TCP read error's text, a Node warning's `(node:` prefix followed by digits, and a `"pid":`
+key followed by digits. Its pattern is not written here, because this file would then match it.
 
 ### Receipts at `8df8fb75`
 
