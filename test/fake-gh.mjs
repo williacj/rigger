@@ -84,6 +84,7 @@ function pathShapeOf(path) {
   if (/^issues\/\d+\/events\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/issues/_/events?per_page=100&page=_';
   if (/^collaborators\/[^/]+\/permission$/.test(tail)) return 'repos/_/_/collaborators/_/permission';
   if (/^actions\/policies\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/actions/policies?per_page=100&page=_';
+  if (/^rulesets\?includes_parents=false&per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/rulesets?includes_parents=false&per_page=100&page=_';
   if (tail.startsWith('compare/') && tail.includes('...')) return 'repos/_/_/compare/_..._';
   return `repos/_/_/${tail.split('/').map((segment) => (/^\d+$/.test(segment) ? '_' : segment)).join('/')}`;
 }
@@ -848,6 +849,14 @@ const COMMANDS = {
     const [, sha, endpoint] = path.split('/');
     const pageNumber = Number(new URLSearchParams(endpoint.split('?')[1]).get('page'));
     return JSON.stringify((state.repository?.statuses?.[sha] ?? []).slice((pageNumber - 1) * 100, pageNumber * 100));
+  },
+  // The repository's own rulesets, listed without their rules, as gh 2.105.0 printed this
+  // repository's on 2026-12-18.
+  // Where real gh can differ (D29 rule 12.5): every fake repository holds no ruleset of its own, and
+  // answers `[]`; the contract ties a listed ruleset's form for the live repository.
+  [commandOf(['api', 'repos/_/_/rulesets?includes_parents=false&per_page=100&page=_', '-X', 'GET'])]: async (board, state, args) => {
+    pathIn(state, args);
+    return JSON.stringify([]);
   },
   // Where real gh can differ (D29 rule 12.5): each rule is the test's seed, and a scripted `ruleFailures`
   // refusal is untied; the contract ties a rule's type.

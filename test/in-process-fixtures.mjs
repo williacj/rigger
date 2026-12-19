@@ -575,6 +575,20 @@ export const FORGE_MANIFEST = {
    "after": "unchanged"
   },
   {
+   "id": "F1-66",
+   "key": 66,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets?includes_parents=false&per_page=100&page=1",
+    "-X",
+    "GET"
+   ],
+   "status": 0,
+   "stdout": "[]",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
    "id": "F1-60",
    "key": 60,
    "args": [

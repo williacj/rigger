@@ -1273,6 +1273,10 @@ const REPOSITORY_READS = {
   readNewestNumber: { call: (reads) => reads.readNewestNumber(), names: 'the newest issue or pull request' },
   readVisibility: { call: (reads) => reads.readVisibility(), names: 'the visibility' },
   readEventPolicies: { call: (reads) => reads.readEventPolicies(), names: 'the Actions event policies' },
+  readEventPolicyList: { call: (reads) => reads.readEventPolicyList(), names: 'the Actions event policies' },
+  readEventPolicy: { call: (reads) => reads.readEventPolicy(12504), names: 'the Actions event policy 12504' },
+  readRulesets: { call: (reads) => reads.readRulesets(), names: 'the rulesets' },
+  readBranchRules: { call: (reads) => reads.readBranchRules('main'), names: 'the rules for branch main' },
 };
 
 test('the table of repository reads names every read the repository side offers', () => {
@@ -1333,6 +1337,7 @@ test('every request a full repository read issues reaches the spawn through the 
     'repos/williacj/rigger/issues/214/events?per_page=100&page=1': '[]',
     'repos/williacj/rigger/actions/policies?per_page=100&page=1': readFileSync(join(FIXTURES, 'rigger-actions-policies-2026-11-09.json'), 'utf8'),
     'repos/williacj/rigger/actions/policies/12504': readFileSync(join(FIXTURES, 'rigger-actions-policy-2026-11-09.json'), 'utf8'),
+    'repos/williacj/rigger/rulesets?includes_parents=false&per_page=100&page=1': [],
     visibility: JSON.parse(readFileSync(join(FIXTURES, 'rigger-visibility-2026-11-09.json'), 'utf8')).data,
     'default branch': { repository: { defaultBranchRef: { name: 'main', target: { oid: head } } } },
     'pull request': { repository: { pullRequest: pullNode({ number: 12 }) } },

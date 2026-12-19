@@ -547,6 +547,12 @@ export const GH_CASES = [
     },
   },
   {
+    name: "the repository's own rulesets, listed without their rules",
+    run: async (ask, target) => {
+      printed(await ask(restGet(target, 'rulesets?includes_parents=false&per_page=100&page=1')), list(rest({ id: num, name: str, enforcement: str, source_type: exactly('Repository') })));
+    },
+  },
+  {
     name: 'the classic protection of a branch that has none',
     run: async (ask, target) => {
       const answer = await ask(restGet(target, 'branches/main/protection'));
