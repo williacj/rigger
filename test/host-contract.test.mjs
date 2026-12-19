@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { realHost } from '../src/substrate/host.mjs';
+import { repositoryAt } from './git-repository.mjs';
 import { fakeHost, nativeProgram } from './fake-host.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -340,10 +341,12 @@ test('native ps exposes the detached group, start, full command and truncated ke
 // Host reason: OS behaviour.
 // Ordinary decision counterpart: test/fake-host.test.mjs :: real git and tar finish with an empty controlled group census
 test('real git and tar leave no group after the program succeeds', async () => {
-  for (const command of ['git', 'tar']) {
-    const { group, output } = await nativeProgram(realHost, command);
+  const cwd = repositoryAt(temporaryDirectory('native-git-'), { witness: 'committed here' });
+  for (const [command, args] of [['git'], ['tar'], ['git', ['show', 'HEAD:witness']]]) {
+    const { group, output } = await nativeProgram(realHost, command, args, cwd);
     assert.ok(Number.isInteger(group) && group > 0);
-    assert.match(output, command === 'git' ? /^git version / : /tar/i);
+    if (args) assert.equal(output, 'committed here');
+    else assert.match(output, command === 'git' ? /^git version / : /tar/i);
     const after = census(realHost, ['-g', String(group), '-o', 'pid=,stat=']);
     assert.deepEqual(after, [1, ''], command + ' group after exit');
   }

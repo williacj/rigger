@@ -29,8 +29,8 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
   const children = [];
   function spawn(command, args, options) {
     if (command === 'git' || command === 'tar') {
-      if (args.length !== 1 || args[0] !== '--version') unexpected();
-      return realHost.spawn(command, args, programOptions());
+      if (command === 'tar' && (args.length !== 1 || args[0] !== '--version')) unexpected();
+      return realHost.spawn(command, args, programOptions(options));
     }
     const plan = commands.shift() ?? unexpected();
     // The OS and Node decide whether startup fails immediately or asynchronously.
@@ -195,17 +195,19 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
   return { host, advance, exit, close, killedReads, pending, signals, children };
 }
 
-function programOptions() {
+// Keep the workspace and pipes from L0. Neither the caller's PATH nor its Git configuration
+// may reach the real programs under the controlled host.
+function programOptions({ cwd, stdio = ['ignore', 'pipe', 'pipe'] } = {}) {
   const path = temporaryDirectory('host-tools-');
   for (const name of ['git', 'tar']) symlinkSync('/usr/bin/' + name, join(path, name));
   return {
-    detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd, detached: true, stdio,
     env: { PATH: path, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
   };
 }
 
-export async function nativeProgram(host, command) {
-  const child = host.spawn(command, ['--version'], host === realHost ? programOptions() : undefined);
+export async function nativeProgram(host, command, args = ['--version'], cwd) {
+  const child = host.spawn(command, args, host === realHost ? programOptions({ cwd }) : { cwd });
   const output = [];
   child.stdout.on('data', bytes => output.push(bytes));
   const status = await new Promise((resolve, reject) => {

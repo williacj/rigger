@@ -1,11 +1,13 @@
 // ABOUTME: Exercises the process adapter with controlled host answers and ending sources.
 
 import { test } from 'node:test';
+import { temporaryDirectory } from './temporary-directory.mjs';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { realHost } from '../src/substrate/host.mjs';
 import { PassThrough } from 'node:stream';
 import { manualClock } from './clock-report-world.mjs';
+import { repositoryAt } from './git-repository.mjs';
 import { fakeHost, nativeProgram } from './fake-host.mjs';
 import { TIMER_MAX, whenElapsed, HANDLED, atExit, containNow, killRecordedGroup, runCommand } from '../src/substrate/process.mjs';
 
@@ -521,10 +523,12 @@ test('synchronous containment passes only the remaining census budget to its nex
 });
 
 test('real git and tar finish with an empty controlled group census', async () => {
-  for (const command of ['git', 'tar']) {
+  const cwd = repositoryAt(temporaryDirectory('native-git-'), { witness: 'committed here' });
+  for (const [command, args] of [['git'], ['tar'], ['git', ['show', 'HEAD:witness']]]) {
     const { host } = fakeHost();
-    const { group, output } = await nativeProgram(host, command);
-    assert.match(output, command === 'git' ? /^git version / : /tar/i);
+    const { group, output } = await nativeProgram(host, command, args, cwd);
+    if (args) assert.equal(output, 'committed here');
+    else assert.match(output, command === 'git' ? /^git version / : /tar/i);
     const answer = host.spawnSync(host.ps, ['-g', String(group), '-o', 'pid=,stat=']);
     assert.deepEqual([answer.status, answer.stdout, answer.stderr], [1, '', '']);
   }
