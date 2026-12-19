@@ -111,3 +111,147 @@ test('1437: each provider declares its prompt limit in bytes or explicitly decla
   assert.equal(Object.hasOwn(ADAPTERS.claude, 'promptLimit'), true, 'Claude explicitly declares no measured bound');
   assert.equal(ADAPTERS.claude.promptLimit, undefined);
 });
+
+import { parse } from 'acorn';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { gitIn } from './git-repository.mjs';
+
+// Each exception names one constructor in one file. Count occurrences so a second
+// installation in that constructor also needs classification.
+const specialized = [
+  ['coordinator-fixtures.mjs', 'world', 'executable', 'codex'],
+  ['environment-retry.test.mjs', 'a maker command that never starts records two L1 ends and a clean second workspace', 'writeFileSync', 'claude'],
+  ['escalation-once-host.test.mjs', 'world', 'writeFileSync', 'claude'],
+  ['guard-probe-kill.test.mjs', 'claude', 'fixture', 'claude'],
+  ['guard-probe-kill.test.mjs', 'claudeHanging', 'fixture', 'claude'],
+  ['judge-start-verb.mjs', 'judgeVerbWorld', 'fixture', 'codex'],
+  ['loop.test.mjs', 'a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED defers without charging a host attempt', 'fs.writeFileSync', 'codex'],
+  ['judge-head-cleanup.test.mjs', 'failedSession', 'writeFileSync', 'claude'],
+  ['maker-dispatch.test.mjs', 'accountAgent', 'writeFileSync', 'claude,codex'],
+  ['provider-claude-live.test.mjs', 'claudeAfterPush', 'writeFileSync', 'claude'],
+  ['provider-codex-host.test.mjs', 'given a Codex role dispatch through L1, a file the session writes under its TMPDIR lands in the role\'s temporary directory (O93)', 'writeFileSync', 'codex'],
+  ['once.test.mjs', 'installAgentCli', 'writeFileSync', 'claude'],
+  ['run.test.mjs', 'installAgentCli', 'writeFileSync', 'claude'],
+  ['run.test.mjs', 'afterAgentRun', 'writeFileSync', 'claude'],
+  ['run.test.mjs', 'afterRole', 'writeFileSync', 'claude'],
+  ['verb-forge-kill.test.mjs', 'hanging', 'fixture', 'claude'],
+  ['worktree-root-inside.test.mjs', 'installAgentCli', 'writeFileSync', 'claude'],
+];
+
+function installers(path, text) {
+  const remaining = new Set(specialized.filter(([file]) => path === 'test/' + file));
+  const unknown = [];
+  const literal = (node) => ['claude', 'codex'].includes(node?.value) && node.value;
+  function visit(node, owner, bindings, loop) {
+    if (!node?.type) return;
+    if (node.params) {
+      bindings = new Map(bindings);
+      for (const param of node.params) bindings.delete(param.name);
+    }
+    if (node.type === 'FunctionDeclaration') owner = node.id?.name;
+    if (node.type === 'VariableDeclarator' && node.init?.type === 'ArrowFunctionExpression') owner = node.id.name;
+    if (node.type === 'ForOfStatement' && node.right.type === 'ArrayExpression'
+        && node.right.elements.map(literal).join(',') === 'claude,codex') {
+      loop = node.left.declarations?.[0].id.name ?? node.left.name;
+    }
+    const joined = (value) => {
+      if (value?.type !== 'CallExpression' || value.callee.name !== 'join') return;
+      const last = value.arguments.at(-1);
+      return loop && last?.name === loop ? 'claude,codex' : literal(last);
+    };
+    // An earlier function declaration can close over a later local const.
+    if (node.type === 'Program' || node.type === 'BlockStatement') {
+      bindings = new Map(bindings);
+      for (const statement of node.body) {
+        const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
+        if (declaration?.type !== 'VariableDeclaration') continue;
+        for (const { id, init } of declaration.declarations) {
+          bindings.set(id.name, declaration.kind === 'const' && joined(init));
+        }
+      }
+    }
+    if (node.type === 'CallExpression') {
+      const [first, second] = node.arguments;
+      const call = node.callee;
+      const method = call.object?.name === 'fs' && call.property?.name === 'writeFileSync' ? 'fs.writeFileSync' : call.name;
+      if (method === 'test') owner = first?.value;
+      const destination = (arg) => joined(arg) || (arg?.type === 'Identifier' && bindings.get(arg.name));
+      let name;
+      if (method === 'fixture') name = literal(second);
+      if (method === 'renameSync') name = literal(second) || destination(second);
+      if (['executable', 'writeFileSync', 'fs.writeFileSync'].includes(method)) name = destination(first);
+      if (name && path !== 'test/fake-agent.mjs') {
+        const match = [...remaining].find(([, site, sink, agent]) =>
+          owner === site && method === sink && name === agent);
+        if (!remaining.delete(match)) unknown.push(path + ':' + node.loc.start.line);
+      }
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) {
+        for (const item of child) visit(item, owner, bindings, loop);
+      } else if (child?.type) visit(child, owner, bindings, loop);
+    }
+  }
+  visit(parse(text, { ecmaVersion: 'latest', sourceType: path.endsWith('.cjs') ? 'script' : 'module', locations: true }), '', new Map());
+  return unknown;
+}
+
+test('agent installers distinguish unknown destinations from the named constructors', () => {
+  const path = 'test/unknown.mjs';
+  const literal = "\nwriteFileSync(join(bin, 'claude'), body);";
+  assert.deepEqual(installers(path, literal), ['test/unknown.mjs:2']);
+  assert.deepEqual(installers(path, `for (const name of ['claude', 'codex']) {
+    const destination = join(bin, name);
+    fs.writeFileSync(destination, body);
+  }`), ['test/unknown.mjs:3']);
+  assert.deepEqual(installers('test/fake-agent.mjs', literal), []);
+  const specialized = "function world() { executable(join(bin, 'codex'), CODEX); }";
+  assert.deepEqual(installers('test/coordinator-fixtures.mjs', specialized), []);
+  assert.deepEqual(installers(path, specialized), ['test/unknown.mjs:1']);
+  assert.deepEqual(installers('test/coordinator-fixtures.mjs', specialized.replace('world', 'other')), ['test/coordinator-fixtures.mjs:1']);
+  assert.deepEqual(installers(path, `fixture(dir, 'claude', script);
+    renameSync(from, 'codex');
+    const target = join(dir, 'codex');
+    renameSync(from, target);
+    executable(join(dir, 'gh'), code);`), [1, 2, 4].map((line) => path + ':' + line));
+});
+
+test('agent installers resolve local bindings before use and respect parameter shadowing', () => {
+  const path = 'test/closures.mjs';
+  assert.deepEqual(installers(path, `function install() { writeFileSync(target, body); }
+    const target = join(dir, 'claude');
+    install();`), ['test/closures.mjs:1']);
+  assert.deepEqual(installers(path, `const target = join(dir, 'claude');
+    function other(target) { writeFileSync(target, body); }
+    const put = (target) => executable(target, body);`), []);
+});
+
+test('tracked agent installers belong to the shared fake or a named specialized constructor', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const paths = gitIn(root, 'ls-files', '-z', '--', 'test').split('\0')
+    .filter((path) => !path.startsWith('test/fixtures/') && /\.[cm]?js$/.test(path));
+  assert.ok(paths.includes('test/stub-claude.mjs'));
+  assert.deepEqual(paths.flatMap((path) => installers(path, readFileSync(join(root, path), 'utf8'))), []);
+});
+
+import { controlledLayout, refuseNativeSpawns } from './provider-codex-fixtures.mjs';
+import { checkAuthentication, checkSession } from './fake-agent.mjs';
+
+test('C1 Claude auth reports the signed-in and signed-out boolean and exit', () =>
+  checkAuthentication(ADAPTERS.claude));
+
+test('C2 Claude streams initialization and a terminal result', () =>
+  checkSession(ADAPTERS.claude));
+
+test('X1 Codex login reports signed-in and signed-out words and exits', () =>
+  checkAuthentication(ADAPTERS.codex));
+
+function controlledSession(t, probeOnly) {
+  refuseNativeSpawns(t);
+  return checkSession(ADAPTERS.codex, { controlled: controlledLayout(t), probeOnly });
+}
+
+test('X2 Codex emits a thread and an agent message', (t) => controlledSession(t, false));
+
+test('X3 Codex advertises both skills and disables only the external fixture', (t) => controlledSession(t, true));

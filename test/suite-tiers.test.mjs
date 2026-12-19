@@ -182,6 +182,7 @@ expectedLists.host.push('test/loop-host.test.mjs');
 expectedLists.host.push('test/in-process-fixtures-host.test.mjs');
 expectedLists.host.push('test/check-host-declarations-host.test.mjs');
 expectedLists.host.push('test/provider-codex-host.test.mjs');
+expectedLists.host.push('test/provider-contract-live.test.mjs');
 expectedLists.host.push('test/temporal-connection-host.test.mjs');
 expectedLists.host.push('test/temporal-dev-server-host.test.mjs');
 expectedLists.host.push('test/release-workflow.test.mjs');
