@@ -502,6 +502,30 @@ export function gitUnansweredAdd(directory, branch, times) {
   ].join('\n'));
 }
 
+/**
+ * A `git` stand-in in `directory` that fails each `git worktree add --detach` of a path whose last
+ * segment is `tree`, in whatever order it names them, having changed nothing, and hands every other
+ * call to the real git. Its answer is git's own where it may not write in the directory the worktree
+ * goes in: `git worktree add --quiet --detach <path> HEAD` under a parent of mode 555, captured with
+ * git 2.54.0 on macOS 27.2 on 2026-12-16 under `LC_ALL=C`, exited 128, left nothing at the path and
+ * wrote this line, naming the path it was given.
+ */
+export function gitFailingDetachedAdd(directory, tree) {
+  return fixture(directory, 'git', [
+    'detached= path=',
+    'for each in "$@"; do',
+    `  case "$each" in --detach | -d) detached=1 ;; */'${tree}') path=$each ;; esac`,
+    'done',
+    'case " $* " in *" worktree add "*)',
+    '  if [ -n "$detached" ] && [ -n "$path" ]; then',
+    '    echo "fatal: could not create leading directories of \'$path/.git\': Permission denied" >&2',
+    '    exit 128',
+    '  fi ;;',
+    'esac',
+    `exec '${GIT}' "$@"`,
+  ].join('\n'));
+}
+
 /** Lets the first `times` replace-rule git checks of `branch` fail, then delegates to real git. */
 export function gitUnansweredWorktreeCheck(directory, branch, times) {
   writeFileSync(join(directory, 'unanswered-branch'), branch);

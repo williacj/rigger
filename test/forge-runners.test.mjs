@@ -357,17 +357,19 @@ test('real gh refuses an ESC byte diff without the flag and readDiff preserves i
       response.end(served);
     });
   });
+  const home = temporaryDirectory('rigger-gh-diff-');
   await new Promise((listening) => proxy.listen(0, '127.0.0.1', listening));
-  const environment = {
-    PATH: `${dirname(gh)}${delimiter}${process.env.PATH}`,
-    GH_CONFIG_DIR: temporaryDirectory('rigger-gh-diff-'),
-    GH_HOST: 'github.localhost', GH_ENTERPRISE_TOKEN: 'not-a-token', GH_TOKEN: 'not-a-token',
-    GITHUB_TOKEN: 'not-a-token', GITHUB_ENTERPRISE_TOKEN: 'not-a-token', GH_NO_UPDATE_NOTIFIER: '1',
-    HTTP_PROXY: `http://127.0.0.1:${proxy.address().port}`, HTTPS_PROXY: `http://127.0.0.1:${proxy.address().port}`, NO_PROXY: '',
-  };
-  const held = Object.fromEntries(Object.keys(environment).map((name) => [name, process.env[name]]));
-  Object.assign(process.env, environment);
+  const held = process.env;
   try {
+    // An agent marker makes gh probe event subscriptions after a successful pull read.
+    // Give both invocations only the environment of this diff probe.
+    process.env = {
+      PATH: `${dirname(gh)}${delimiter}${held.PATH}`,
+      HOME: home, GH_CONFIG_DIR: join(home, 'config'), XDG_CACHE_HOME: join(home, 'cache'),
+      GH_HOST: 'github.localhost', GH_ENTERPRISE_TOKEN: 'not-a-token', GH_TOKEN: 'not-a-token',
+      GITHUB_TOKEN: 'not-a-token', GITHUB_ENTERPRISE_TOKEN: 'not-a-token', GH_NO_UPDATE_NOTIFIER: '1',
+      HTTP_PROXY: `http://127.0.0.1:${proxy.address().port}`, HTTPS_PROXY: `http://127.0.0.1:${proxy.address().port}`, NO_PROXY: '',
+    };
     const base = await new Promise((done) => execFile(gh,
       ['api', 'repos/williacj/rigger/pulls/301', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff'],
       { env: { ...process.env } }, (error, stdout, stderr) => done({ exit: error?.code ?? 0, stdout, stderr })));
@@ -375,6 +377,7 @@ test('real gh refuses an ESC byte diff without the flag and readDiff preserves i
     assert.notEqual(base.exit, 0, 'the unflagged raw ESC diff is refused by real gh');
     assert.equal(base.stdout, '');
     assert.match(base.stderr, /terminal escape sequences/);
+    assert.equal(seen.length, 1, 'only the unflagged diff request reached the proxy');
     let read;
     await assert.doesNotReject(async () => {
       read = await repositoryReads({ repo: 'williacj/rigger' }, { emitter: UNKILLED }).readDiff(301);
@@ -389,10 +392,7 @@ test('real gh refuses an ESC byte diff without the flag and readDiff preserves i
       assert.ok(request.path.endsWith('/repos/williacj/rigger/pulls/301'), request.path);
     }
   } finally {
-    for (const [name, value] of Object.entries(held)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+    process.env = held;
     await new Promise((closed) => proxy.close(closed));
   }
 });

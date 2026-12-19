@@ -628,3 +628,22 @@ test('an agent file whose real path lies outside the directory, inside Rigger\'s
   const escaping = join(repo.directory, '..', '..', 'elsewhere.md');
   await assert.rejects(invoked(repo, { agent: escaping }), (failure) => failure.message.includes(escaping));
 });
+
+test('the Claude reader classifies only a boolean loggedIn field', () => {
+  // Claude Code 2.1.281, `claude auth status --json`, as recorded in test/doctor.test.mjs.
+  // Vary exit status and authMethod independently to contradict the stated boolean.
+  const read = (stdout, status) => claude.signedIn({ stdout, status, stderr: '' });
+  const signedIn = '{"loggedIn":true,"authMethod":"claude.ai"}';
+  const signedOut = '{"loggedIn":false,"authMethod":"none"}';
+  for (const status of [0, 1]) {
+    assert.equal(read(signedIn, status), true);
+    assert.equal(read(signedOut, status), false);
+  }
+  assert.equal(read('{"loggedIn":true,"authMethod":"none"}', 0), true);
+  assert.equal(read('{"loggedIn":false,"authMethod":"claude.ai"}', 1), false);
+
+  for (const stdout of ['{"loggedIn":"false"}', '{"loggedIn":"true"}', '{"loggedIn":null}',
+    '{"authMethod":"none"}', 'null', '{']) {
+    assert.equal(read(stdout, 0), undefined, stdout);
+  }
+});
