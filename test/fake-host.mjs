@@ -12,7 +12,12 @@ function unexpected() {
   throw new Error('unscripted host operation');
 }
 
-export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], reads = [], table = [] } = {}) {
+// Reproduce the native observations cited below with npm run test:host -- test/host-contract.test.mjs.
+// The named cases run the actual host operations alongside these answers.
+export function fakeHost({
+  uid = 501, pid = 17, paths = new Map(), starts = [], reads = [], table = [], implicitDescriptor = true,
+} = {}) {
+  // The scheduled kill case checks cancellation. The fixture chooses when time advances.
   const timer = manualClock(0);
   const { schedule, cancel, pending } = timer;
   let blocked = 0;
@@ -20,6 +25,7 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
   const advance = at => timer.advance(at - blocked);
   const pause = delay => new Promise(resolve => schedule(resolve, delay));
   // A scripted replacement may reuse an inode immediately. Real filesystems decide when to reuse it.
+  // The physical aliases case checks native realpath, missing paths and inode identity.
   function realpath(path) {
     const target = paths.get(path)?.target ?? path;
     if (!paths.has(target)) throw Object.assign(new Error(path), { code: 'ENOENT' });
@@ -27,6 +33,7 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
   }
   const commands = [...starts];
   const children = [];
+  // The spawned child and missing and non-executable command cases observe Node spawn events.
   function spawn(command, args, options) {
     if (command === 'git' || command === 'tar') {
       if (command === 'tar' && (args.length !== 1 || args[0] !== '--version')) unexpected();
@@ -73,6 +80,7 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
   const killedReads = [];
   const signals = [];
   const stopped = new Map();
+  // The stopped child case observes signal 0, ESRCH and stop/continue. The member case covers zombies.
   function signal(target, name) {
     signals.push([target, name]);
     // A self-signal records the re-raise without ending the test runner.
@@ -113,11 +121,14 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
     const selected = table.filter(row => (!pids || pids.includes(row.pid)) &&
       (group === undefined || row.group === Number(group)));
     let lines;
+    // The working directory census case runs lsof -F pun with and without matching pids.
+    // Its -F pufn control identifies the descriptor some versions include implicitly.
     if (tool === realHost.lsof && option('-F') === 'pun') {
       // Foreign UIDs can be scripted even where the real user's lsof cannot see them.
       lines = selected.filter(row => row.cwd !== undefined && (!option('-u') || Number(option('-u')) === (row.uid ?? uid)))
-        .map(row => `p${row.pid}\nu${row.uid ?? uid}\nfcwd\nn${row.cwd}`);
+        .map(row => `p${row.pid}\nu${row.uid ?? uid}\n${implicitDescriptor ? 'fcwd\n' : ''}n${row.cwd}`);
     } else if (tool === realHost.ps && option('-o')) {
+      // The native ps case observes these columns on a detached process.
       const columns = option('-o').split(',');
       lines = selected.map(row => {
         // Scripted names and commands are already as truncated as the fixture needs.
@@ -134,6 +145,7 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
   }
   const failed = code => Object.assign(new Error(String(code)), { code });
 
+  // The asynchronous row and scheduled kill cases observe callback values and cancellation.
   function execFile(tool, args, options, done) {
     const { stdout = '', stderr = '', status = 0, stalled, elapsed = 0 } = next(tool, args);
     let settled = false;
@@ -159,6 +171,7 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
     return read;
   }
 
+  // The synchronous child and synchronous read deadline cases check spawnSync including ETIMEDOUT.
   function spawnSync(tool, args, { timeout, killSignal = 'SIGTERM' } = {}) {
     const { status = 0, stdout = '', stderr = '', signal = null, error, elapsed = 0 } = next(tool, args);
     if (timeout > 0 && elapsed >= timeout) {
@@ -178,6 +191,7 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
     execFile,
     killChild: (child, name) => child.kill(name),
     signal,
+    // The physical aliases case checks bigint stats and access denial (EACCES).
     stat(path, { bigint = false } = {}) {
       const { dev, ino, directory } = paths.get(realpath(path));
       const value = bigint ? BigInt : Number;
@@ -187,6 +201,7 @@ export function fakeHost({ uid = 501, pid = 17, paths = new Map(), starts = [], 
     access(path) {
       if (!paths.get(realpath(path)).executable) throw Object.assign(new Error(path), { code: 'EACCES' });
     },
+    // The configured host case checks the uid and pid of the caller.
     uid: () => uid,
     pid: () => pid,
     ending: new EventEmitter(),

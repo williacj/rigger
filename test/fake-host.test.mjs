@@ -11,6 +11,7 @@ import { repositoryAt } from './git-repository.mjs';
 import { fakeHost, nativeProgram } from './fake-host.mjs';
 import { TIMER_MAX, whenElapsed, HANDLED, atExit, containNow, killRecordedGroup, runCommand } from '../src/substrate/process.mjs';
 
+// proves R-STATE-9, R-STATE-17
 test('the process adapter refuses a missing ending source before any host operation', async () => {
   for (const invoke of [
     host => containNow(17, { host, readTimeout: 7 }),
@@ -29,14 +30,24 @@ test('the process adapter refuses a missing ending source before any host operat
     await assert.rejects(Promise.resolve().then(() => invoke(host)), { name: 'TypeError', message: /ending/ });
     assert.deepEqual(calls, []);
   }
+  // With the source present the same boundary must allow a group and reap it on exit.
+  const table = [{ pid: 41, group: 41, state: 'S' }];
+  const { host, child, result } = controlledCommand({ table });
+  assert.equal(child.signalCode, null);
+  host.ending.emit('exit', 0);
+  assert.deepEqual(table, []);
+  await result;
+  assert.equal(child.signalCode, 'SIGKILL');
 });
 
+// proves R-STATE-9, R-STATE-17
 test('two hosts sharing an ending source install cleanup once there and nowhere on the real process', async () => {
   const names = ['exit', ...HANDLED];
   const counts = (source) => names.map(name => source.listenerCount(name));
   const before = counts(process);
   const paths = new Map([['/', { directory: true, executable: true, dev: 1n, ino: 2n }]]);
-  const fixture = fakeHost({ paths, starts: [{ throws: 'E2BIG' }, { throws: 'E2BIG' }] });
+  const table = [{ pid: 41, group: 41, state: 'S' }];
+  const fixture = fakeHost({ paths, table, starts: [{ throws: 'E2BIG' }, { throws: 'E2BIG' }, { pid: 41 }] });
   const { ending } = fixture.host;
   const { signals } = fixture;
   for (const host of [fixture.host, { ...fixture.host }]) {
@@ -46,17 +57,27 @@ test('two hosts sharing an ending source install cleanup once there and nowhere 
   }
   assert.deepEqual(counts(process), before);
   assert.deepEqual(counts(ending), names.map(() => 1));
+  const result = runCommand({
+    command: 'controlled', args: [], cwd: '/', env: {}, timeout: 7, host: { ...fixture.host }, emitter: { emit() {} },
+  });
+  assert.equal(fixture.children[0].signalCode, null);
   ending.emit('SIGTERM', 'SIGTERM');
-  assert.deepEqual(signals, [[17, 'SIGTERM']]);
+  assert.deepEqual(table, []);
+  assert.deepEqual(signals.filter(([target]) => target === 17), [[17, 'SIGTERM']]);
+  assert.deepEqual(signals.at(-1), [17, 'SIGTERM']);
+  await result;
+  assert.equal(fixture.children[0].signalCode, 'SIGKILL');
 });
 
 // proves R-STATE-9, R-STATE-17
 test('ending a host kills only its pending read and group before its caller step', async () => {
-  await isolatedEndings(42);
-  await isolatedEndings(41);
+  for (const pid of [42, 41]) {
+    await isolatedEndings(pid, 'exit');
+    await isolatedEndings(pid, 'SIGTERM');
+  }
 });
 
-async function isolatedEndings(secondPid) {
+async function isolatedEndings(secondPid, event) {
   const events = [];
   atExit(() => events.push('real exit'));
   function running(pid) {
@@ -67,7 +88,7 @@ async function isolatedEndings(secondPid) {
     const read = {};
     let finishRead;
     const host = {
-      ...realHost, ending, clock: { ...manualClock(0), pause: assert.fail },
+      ...realHost, ending, pid: () => 17, clock: { ...manualClock(0), pause: assert.fail },
       spawn: () => child,
       execFile(_ps, _args, _options, done) {
         finishRead = done;
@@ -81,6 +102,7 @@ async function isolatedEndings(secondPid) {
       // A failed census still requires a group kill. No real group is signalled.
       spawnSync: () => ({ status: 2, stdout: '', stderr: 'scripted census failure' }),
       signal(target, name) {
+        if (target === 17) return events.push([target, name]);
         if (child.signalCode) throw Object.assign(new Error('absent'), { code: 'ESRCH' });
         if (name === 0) return;
         events.push([target, name]);
@@ -103,12 +125,14 @@ async function isolatedEndings(secondPid) {
   const first = running(41);
   const second = running(secondPid);
   const expected = pid => [[pid, 'read', 'SIGKILL'], [-pid, 'SIGKILL'], [pid, 'caller']];
-  first.ending.emit('exit', 0);
-  assert.deepEqual(events, expected(41));
+  first.ending.emit(event, event === 'exit' ? 0 : event);
+  const firstEvents = expected(41);
+  if (event !== 'exit') firstEvents.push([17, event]);
+  assert.deepEqual(events, firstEvents);
   assert.equal(first.child.signalCode, 'SIGKILL');
   assert.equal(second.child.signalCode, null);
   second.ending.emit('exit', 0);
-  assert.deepEqual(events, [...expected(41), ...expected(secondPid)]);
+  assert.deepEqual(events, [...firstEvents, ...expected(secondPid)]);
   await Promise.all([first.command, first.pending, second.command, second.pending]);
 }
 
@@ -276,9 +300,10 @@ test('synchronous reads charge elapsed time and distinguish failure, signal and 
   assert.equal(host.clock.now(), 8);
 });
 
+// proves R-STATE-11
 test('a stalled identity read is killed only at its deadline and a completed read cancels the timer', async () => {
   for (const stalled of [true, false]) {
-    const { host, advance, killedReads, pending } = fakeHost({ reads: [stalled ? { stalled } : { status: 2, stderr: 'bad field' }] });
+    const { host, advance, killedReads, pending, signals } = fakeHost({ reads: [stalled ? { stalled } : { status: 2, stderr: 'bad field' }] });
     const result = killRecordedGroup({ group: 41, started: 0, host, readTimeout: 7, emitter: { emit() {} } });
     const checked = assert.rejects(result, stalled ? { code: 'ETIMEDOUT' } : /bad field/);
     if (!stalled) await checked;
@@ -288,6 +313,7 @@ test('a stalled identity read is killed only at its deadline and a completed rea
     await advance(7);
     await checked;
     assert.deepEqual(killedReads, stalled ? ['SIGKILL'] : []);
+    assert.deepEqual(signals, [], 'an unconfirmed recorded group must not be signalled');
     assert.equal(pending(), 0);
   }
 });
@@ -349,6 +375,15 @@ test('working directory rows include caller, nested and unrelated paths and dist
   assert.equal(list('17,42,43,44').stdout, 'p17\nu501\nfcwd\nn/work\np42\nu501\nfcwd\nn/work/sub\np43\nu501\nfcwd\nn/other\np44\nu502\nfcwd\nn/work\n');
   assert.equal(list('42').stdout, 'p42\nu501\nfcwd\nn/work/sub\n');
   assert.equal(list('45').status, 1);
+});
+
+test('lsof without implicit descriptors lists only the requested pid, uid and name', () => {
+  const { host } = fakeHost({ implicitDescriptor: false, table: [
+    { pid: 42, uid: 501, cwd: '/work/sub' }, { pid: 43, uid: 502, cwd: '/other' },
+  ] });
+  const answer = host.spawnSync(host.lsof, ['-a', '-d', 'cwd', '-p', '42,43', '-F', 'pun']);
+  assert.equal(answer.status, 0);
+  assert.equal(answer.stdout, 'p42\nu501\nn/work/sub\np43\nu502\nn/other\n');
 });
 
 function controlledCommand({ input, table = [] } = {}) {
