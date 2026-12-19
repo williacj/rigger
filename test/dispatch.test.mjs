@@ -820,12 +820,14 @@ test('given a dispatch through L1 whose command starts a child that never exits 
 
 /**
  * A host whose group start-time reads, `ps -g`, fail once `failing.reads` is above zero, one read
- * for each, as a read that exits 2 fails; every other call is the real host's. Its clock's `pause`
+ * for each, as a read that exits 2 fails. Where `failing.slow` is set, the next such read answers
+ * that many milliseconds late, and sets `failing.answered` as it answers. Every other call is the
+ * real host's. Its clock's `pause`
  * moves its `now` on at once, where `skipping` is set, so a test reaches a deadline without
  * waiting for it.
  */
 function failingStartReads({ skipping = false } = {}) {
-  const failing = { reads: 0 };
+  const failing = { reads: 0, slow: 0, answered: false };
   let skew = 0;
   const clock = skipping ? { ...realHost.clock, now: () => Date.now() + skew, pause: async (ms) => { skew += ms; } } : realHost.clock;
   const host = {
@@ -835,6 +837,14 @@ function failingStartReads({ skipping = false } = {}) {
       if (failing.reads > 0 && args[1] === '-g' && args.at(-1) === 'pid=,stat=,lstart=') {
         failing.reads -= 1;
         return realHost.execFile('/bin/sh', ['-c', 'exit 2'], options, callback);
+      }
+      if (failing.slow > 0 && args[1] === '-g' && args.at(-1) === 'pid=,stat=,lstart=') {
+        const slow = failing.slow;
+        failing.slow = 0;
+        return realHost.execFile('/bin/sh', ['-c', `/bin/sleep ${slow / 1000}; exec "$0" "$@"`, file, ...args], options, (...answer) => {
+          failing.answered = true;
+          callback(...answer);
+        });
       }
       return realHost.execFile(file, args, options, callback);
     },
@@ -948,4 +958,19 @@ test('a dispatch stopped whose kill the sink refuses rejects as a refused event 
   assert.equal(value, undefined, 'it settled as though every kill were recorded');
   assert.equal(reason.code, EVENT_REFUSED);
   assert.match(reason.message, /recorded\.killed/, 'it names the unrecorded kill');
+});
+
+test('a dispatch stopped settles only once its stop\'s ending has, even where its command exits first', SETTLES_WITHIN, async (t) => {
+  const directory = scratch(t);
+  const { host, failing } = failingStartReads();
+  const stopping = new AbortController();
+  const settled = dispatchIn(directory, { id: 'd-awaited', card: 1599, command: holdingCommand(directory), stopping: stopping.signal, host });
+  await until(() => existsSync(join(directory, 'group')) && readGroups(stateOf(directory)).length === 1, t);
+  failing.slow = 3_000;
+  stopping.abort();
+  writeFileSync(join(directory, 'release'), '');
+
+  await settled;
+
+  assert.equal(failing.answered, true, 'it settled while its stop\'s read of the group was unanswered');
 });
