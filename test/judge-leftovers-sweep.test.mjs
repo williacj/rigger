@@ -53,6 +53,12 @@ function snapshot(path, prefix = '') {
   return [head, ...readdirSync(join(path, prefix)).sort().flatMap((name) => snapshot(path, join(prefix, name)))];
 }
 
+/** The device and inode of what is at `at`, read without following a link, as `dev:ino`. */
+function identity(at) {
+  const held = lstatSync(at, { bigint: true });
+  return `${held.dev}:${held.ino}`;
+}
+
 // proves R-WORK-67
 test('L1 removes a path the listing did not hold, at any depth, and one the listing held at another inode', (t) => {
   const { path } = judgeDirectory(t);
@@ -63,9 +69,11 @@ test('L1 removes a path the listing did not hold, at any depth, and one the list
   mkdirSync(join(path, 'evidence', 'deeper'), { recursive: true });
   writeFileSync(join(path, 'evidence', 'deeper', 'findings.md'), 'new\n');
   writeFileSync(join(path, 'already', 'new.txt'), 'new\n');
-  rmSync(join(path, 'replaced.txt'));
-  mkdirSync(join(path, 'spacer'));
+  const original = identity(join(path, 'replaced.txt'));
+  // The original stays live, aside, so its replacement cannot take its inode.
+  renameSync(join(path, 'replaced.txt'), join(dirname(path), 'replaced-aside.txt'));
   writeFileSync(join(path, 'replaced.txt'), 'a new file at a listed path\n');
+  assert.notEqual(identity(join(path, 'replaced.txt')), original, 'the replacement replaced.txt has the original\'s device and inode');
 
   const left = swept(listing);
 
@@ -464,11 +472,12 @@ test('L1 keeps every leftover, and names each, nested ones included, where git d
 test('L1 names main or head the judge changed even where git does not list the repository\'s worktrees', async (t) => {
   const { path } = judgeDirectory(t);
   const listing = listJudgeDirectory(path);
-  rmSync(join(path, 'head'), { recursive: true });
-  mkdirSync(join(path, 'spacer'));
+  const original = identity(join(path, 'head'));
+  // The original stays live, aside, so its replacement cannot take its inode.
+  renameSync(join(path, 'head'), join(dirname(path), 'head-aside'));
   mkdirSync(join(path, 'head'));
   writeFileSync(join(path, 'head', '.git'), 'gitdir: /elsewhere\n');
-  rmdirSync(join(path, 'spacer'));
+  assert.notEqual(identity(join(path, 'head')), original, 'the replacement head has the original\'s device and inode');
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
 
   // What git answers where the repository L1 was handed is no longer one, captured as `gitFailed` says.
@@ -649,11 +658,12 @@ test('L1 keeps a directory that becomes a checkout while git is asked, with what
 test('L1 keeps every leftover, and names it with main, where the judge changed main, through which git is asked', async (t) => {
   const { path } = judgeDirectory(t);
   const listing = listJudgeDirectory(path);
-  rmSync(join(path, 'main'), { recursive: true });
-  mkdirSync(join(path, 'spacer'));
+  const original = identity(join(path, 'main'));
+  // The original stays live, aside, so its replacement cannot take its inode.
+  renameSync(join(path, 'main'), join(dirname(path), 'main-aside'));
   mkdirSync(join(path, 'main'));
   writeFileSync(join(path, 'main', '.git'), 'gitdir: /elsewhere\n');
-  rmdirSync(join(path, 'spacer'));
+  assert.notEqual(identity(join(path, 'main')), original, 'the replacement main has the original\'s device and inode');
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
 
   const left = await sweptAsking(listing);
@@ -714,16 +724,21 @@ test('L1 keeps a leftover whose device or inode changes while git is asked, and 
   const listing = listJudgeDirectory(path);
   writeFileSync(join(path, 'notes.txt'), 'the judge\'s\n');
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
+  const identities = {};
 
   const left = await sweptAsking(listing, {
     registered: () => {
-      rmSync(join(path, 'notes.txt'));
-      writeFileSync(join(path, 'spacer'), 'holds the old inode number\n');
+      identities.original = identity(join(path, 'notes.txt'));
+      // The original stays live, aside, so its replacement cannot take its inode.
+      renameSync(join(path, 'notes.txt'), join(dirname(path), 'notes-aside.txt'));
       writeFileSync(join(path, 'notes.txt'), 'written while git was asked\n');
+      identities.replacement = identity(join(path, 'notes.txt'));
       return [];
     },
   });
 
+  assert.ok(identities.original !== undefined && identities.original !== identities.replacement, JSON.stringify(identities));
+  assert.ok(existsSync(join(path, 'notes.txt')), 'L1 removed the replacement notes.txt');
   assert.equal(readFileSync(join(path, 'notes.txt'), 'utf8'), 'written while git was asked\n');
   assert.equal(existsSync(join(path, 'plain.txt')), false);
   assert.ok(leftPaths(left).some(({ path: at }) => at === join(path, 'notes.txt')), JSON.stringify(left));
@@ -803,10 +818,6 @@ test('L1 keeps a file in a directory already in the judge\'s directory that was 
   writeFileSync(join(path, 'existing', 'note.txt'), 'note\n');
   mkdirSync(join(path, 'zz'));
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
-  const identity = (at) => {
-    const held = lstatSync(at, { bigint: true });
-    return `${held.dev}:${held.ino}`;
-  };
   const aside = join(dirname(path), 'existing-aside');
   const identities = {};
 
@@ -863,10 +874,6 @@ test('L1 keeps a directory replaced while git is asked about it, and names it, w
     return held;
   });
   syncBuiltinESMExports();
-  const identity = (at) => {
-    const held = lstatSync(at, { bigint: true });
-    return `${held.dev}:${held.ino}`;
-  };
   const identities = {};
 
   // Git is asked about evidence first and later after it; evidence is replaced while git is asked
@@ -926,12 +933,13 @@ async function refusesListedAndForgotten({ root, path, made, maker }, unchanged)
 test('L1 names main or head where the judge changed it, reads nothing inside it, and removes the plain file beside it', async (t) => {
   const { path } = judgeDirectory(t);
   const listing = listJudgeDirectory(path);
-  rmSync(join(path, 'head'), { recursive: true });
-  mkdirSync(join(path, 'spacer'));
+  const original = identity(join(path, 'head'));
+  // The original stays live, aside, so its replacement cannot take its inode.
+  renameSync(join(path, 'head'), join(dirname(path), 'head-aside'));
   mkdirSync(join(path, 'head'));
   writeFileSync(join(path, 'head', '.git'), 'gitdir: /elsewhere\n');
+  assert.notEqual(identity(join(path, 'head')), original, 'the replacement head has the original\'s device and inode');
   writeFileSync(join(path, 'head', 'judge-only.txt'), 'the judge\'s\n');
-  rmdirSync(join(path, 'spacer'));
   writeFileSync(join(path, 'plain.txt'), 'plain\n');
   const trees = () => ['main', 'head'].map((tree) => snapshot(join(path, tree)));
   const unswept = trees();
