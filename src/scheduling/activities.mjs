@@ -12,9 +12,10 @@ import { CATEGORIES, stepTimeout } from '../config/validate.mjs';
 import { SIGN_STOPPED } from '../execution/groups.mjs';
 import { keepOutput } from '../execution/kept-output.mjs';
 import { roleDispatch } from '../execution/role.mjs';
-import { dispatch as dispatchOnL1, endRecordedGroups } from '../execution/run.mjs';
+import { dispatch as dispatchOnL1, earlierAttemptsEnded, endRecordedGroups } from '../execution/run.mjs';
 import { stepDispatch } from '../execution/step.mjs';
 import { EVENT_REFUSED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
+import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { CODES } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD } from '../workflow/transitions.mjs';
 
@@ -233,20 +234,27 @@ function longestTimeout(answer) {
 export function activities({ board, columns, facts, changes, send, awaited, maker, notices, sink, readHeartbeat, answers = new Map(), now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }) }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
   if (typeof readHeartbeat !== 'function') throw new Error(`L3 was handed no read of the live heartbeat settings, so it could not decide a dispatch: readHeartbeat is ${typeof readHeartbeat}`);
-  const keep = (card, item, answer, attempt = answers.get(card)?.attempt, decided = {}) => answers.set(card, { run: activityInfo().workflowExecution.runId, item, answer, attempt, ...decided });
+  /** This run's own entry for `card`, or undefined where another run made it. */
+  const ours = (card) => {
+    const held = answers.get(card);
+    return held?.run === activityInfo().workflowExecution.runId ? held : undefined;
+  };
+  // An answer that begins no attempt stays in the one this run is in, and never takes an earlier run's.
+  const keep = (card, item, answer, attempt = ours(card)?.attempt, decided = {}) => answers.set(card, { run: activityInfo().workflowExecution.runId, item, answer, attempt, ...decided });
   /**
    * The attempt `answer` is of, `item` being the card it was made from and `held` what this run kept
    * before it. As v0's `attempt` has it (`loop.mjs`), the answer that began an attempt says how its
    * maker is settled, and its card is the one settled, whatever its steps' and its maker's answers
    * say. Another try at it, L2's `again`, keeps both, its maker's settle behind it or not. Any other
-   * answer ends it, as a settle not followed by one does.
+   * answer ends it, as a settle not followed by one does. Its workspace is made from `startsFrom`,
+   * as v0's loop makes it: a continuing answer's head, an answered card's `from`, or none, fresh.
    */
   const attemptOf = (item, answer, held) => {
     const next = { id: randomUUID(), number: (held?.attempt?.number ?? 0) + 1 };
-    if (answer.action === 'continue') return { item, continuing: true, startHead: answer.head, rulings: answer.markers ?? [], settled: false, ...next };
+    if (answer.action === 'continue') return { item, continuing: true, startHead: answer.head, startsFrom: answer.head, rulings: answer.markers ?? [], settled: false, ...next };
     if (held?.attempt !== undefined && answer.action === 'again') return { ...held.attempt, settled: false, workspace: undefined, ...next };
     if (answer.action !== 'dispatch') return undefined;
-    return held?.attempt?.settled === false ? held.attempt : { item, continuing: answer.from !== undefined, rulings: [], settled: false, ...next };
+    return held?.attempt?.settled === false ? held.attempt : { item, continuing: answer.from !== undefined, startsFrom: answer.from, rulings: [], settled: false, ...next };
   };
   const kept = (card) => keptIn(answers, card);
   const itemOf = async (card) => {
@@ -305,7 +313,8 @@ export function activities({ board, columns, facts, changes, send, awaited, make
     /** Reads `card` and its facts, answers L2's next action for it, and records why in full. */
     decide: async ({ card }) => {
       const item = await itemOf(card);
-      const answer = (await facts([item]))(item);
+      const answering = await facts([item]);
+      const answer = answering(item);
       const next = answer.action === 'remove' ? answer.following : answer;
       // The live heartbeat settings are read once for a dispatch, as it is answered ("Live settings").
       const timeout = longestTimeout(next);
@@ -318,11 +327,12 @@ export function activities({ board, columns, facts, changes, send, awaited, make
       } catch (refusal) {
         throw Object.assign(new Error(`card #${card} was decided, and the event sink refused to record it`, { cause: refusal }), { code: EVENT_REFUSED });
       }
-      const held = answers.get(card);
-      const ours = held?.run === activityInfo().workflowExecution.runId ? held : undefined;
-      const attempt = attemptOf(item, next, ours);
-      const judged = (ours?.judged ?? 0) + (next.action === 'judge' ? 1 : 0);
-      keep(card, item, next, attempt, { judged, round: next.action === 'judge' ? judged : attempt?.number });
+      const own = ours(card);
+      const attempt = attemptOf(item, next, own);
+      const judged = (own?.judged ?? 0) + (next.action === 'judge' ? 1 : 0);
+      // L2 is asked again from the same read to prepare a judge's dispatch, as v0's loop asks it.
+      const ask = (options) => answering(item, [], options);
+      keep(card, item, next, attempt, { judged, round: next.action === 'judge' ? judged : attempt?.number, ask });
       return result;
     },
 
@@ -423,10 +433,16 @@ export function activities({ board, columns, facts, changes, send, awaited, make
  * card `item`, which a step in the attempt's workspace prepares for, since L3 reads no kind.
  * `contact(within)` is L0's read of the Service on the worker's connection. `now` and
  * `after(delay, done)`, which answers a cancel, are its clock; `after` calls `done` in the activity's
- * context, as a timer does, since the SDK's heartbeat reads it. `dispatch` and `role` are L1's
- * `dispatch` and `roleDispatch` unless a test gives its own.
+ * context, as a timer does, since the SDK's heartbeat reads it. `dispatch`, `role` and `endEarlier`
+ * are L1's `dispatch`, `roleDispatch` and `earlierAttemptsEnded` unless a test gives its own.
+ *
+ * A workspace, a judge's directory and a role's preparation each start only once `endEarlier` has
+ * ended what an earlier attempt left, as L1's `dispatch` does before its command (`R-STATE-51`). A
+ * role is handed L2's instruction for the id L3 records: the maker's with its escalation naming it,
+ * a judge's as L2 prepares it, its marker naming it. L1's output is kept under that id whenever L1
+ * settles with it, a cancelled dispatch's included (`R-RECORD-19`).
  */
-export function dispatchActivities({ answers, columns, state, sink, environment, workspace, judgeDirectory, removeDirectories, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
+export function dispatchActivities({ answers, columns, state, sink, environment, workspace, judgeDirectory, removeDirectories, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
   const kept = (card) => keptIn(answers, card);
   const judgeOf = (held, role) => {
     const judge = held.answer.action === 'judge' ? held.answer.judges?.find((each) => each.role === role) : undefined;
@@ -440,6 +456,19 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
   };
   /** The attempt a dispatch of `held` is of: the one `decide` began, or the run, for a judge's. */
   const attemptKey = (held) => held.attempt?.id ?? held.run;
+  /** Has L1 end what an earlier attempt at the card of `held` left, before `what` starts anything (`R-STATE-51`). */
+  const earlierEnded = (held, fields) => endEarlier({ ...fields, card: held.item.number, attemptId: attemptKey(held), directory: state, sink, host, readTimeout });
+  /**
+   * The answer judge `judge` of `held` is dispatched with as `id`: L2's, prepared for that id as v0's
+   * loop asks it, its prompt within its provider's limit. An answer that dispatches no such judge,
+   * such as an escalation for a prompt still too long, starts nothing, and is thrown naming it.
+   */
+  const preparedJudge = (held, judge, id) => {
+    const ready = held.ask({ judgeDispatch: { judge: judgeOf(held, judge), id } });
+    const named = ready?.action === 'judge' ? ready.judges?.find((each) => each.role === judge) : undefined;
+    if (named === undefined) throw new Error(`card #${held.item.number}'s judge ${judge} was not dispatched, because L2 answered ${ready?.action}${ready?.reason === undefined ? '' : `: ${ready.reason}`}`);
+    return named;
+  };
 
   /**
    * Runs `run(stopping)`, L1's dispatch, heartbeating `details` every `interval` milliseconds while
@@ -500,11 +529,16 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
     prepareWorkspace: async ({ card, judge }) => {
       const held = kept(card);
       if (judge !== undefined) {
-        held.directories = { ...held.directories, [judge]: await judgeDirectory(card, judge, judgeOf(held, judge).facts.head) };
+        const { head } = judgeOf(held, judge).facts;
+        await earlierEnded(held, { what: `judge ${judge}'s directory for card #${card}` });
+        const made = await judgeDirectory(card, judge, head);
+        // Judges' directories are made at once; each is added to the map as it stands once made.
+        held.directories = { ...held.directories, [judge]: made };
         return { outcome: 'made' };
       }
       if (held.attempt === undefined) throw new Error(`card #${card} has no attempt of this run's to make a workspace for`);
-      held.attempt.workspace = await workspace(card, held.attempt.continuing ? held.attempt.startHead : undefined);
+      await earlierEnded(held, { what: `card #${card}'s workspace` });
+      held.attempt.workspace = await workspace(card, held.attempt.startsFrom);
       return { outcome: 'made' };
     },
 
@@ -531,18 +565,24 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
     /** Dispatches the maker `decide` answered, or judge `judge`, as v0's loop does. */
     dispatchRole: async ({ card, judge, interval }) => {
       const held = kept(card);
-      const answer = judge === undefined ? held.answer.maker : judgeOf(held, judge);
-      if (answer === undefined) throw new Error(`card #${card} was answered ${held.answer.action}, which names no maker`);
+      if (judge === undefined && held.answer.maker === undefined) throw new Error(`card #${card} was answered ${held.answer.action}, which names no maker`);
       const place = made(held, judge);
       const id = `d-${randomUUID()}`;
+      // The role is handed L2's instruction for the id L3 records: a maker's escalation, a judge's marker.
+      const answer = judge === undefined ? dispatchedEscalation(held.answer.maker, id) : preparedJudge(held, judge, id);
       started(card, id, { role: answer.role, tier: answer.tier, ...(judge === undefined ? { attempt: held.attempt.number } : {}) }, `role \`${answer.role}\``);
       const directories = judge === undefined ? { cwd: place.path, directory: place.path, reach: [], maker: true } : { cwd: place.main, directory: place.path, reach: [place.head], judge: true };
       const outcome = await beating({ role: answer.role, round: held.round }, interval, async (stopping) => {
+        // L1 ends what an earlier attempt left before the role's preparation starts anything (`R-STATE-51`).
+        await earlierEnded(held, { id });
         const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink, id, card });
-        return dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink, host, readTimeout, ...handed });
+        const [settled] = await Promise.allSettled([dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink, host, readTimeout, ...handed })]);
+        // Both streams are kept under the dispatch's id whenever L1 settled with them, a cancelled dispatch's too.
+        const result = settled.status === 'fulfilled' ? settled.value : settled.reason?.result;
+        if (result !== undefined) keepOutput({ directory: state, id, card, sink, result });
+        if (settled.status === 'rejected') throw settled.reason;
+        return settled.value;
       });
-      const result = outcome.status === 'fulfilled' ? outcome.value : outcome.reason?.result;
-      if (result !== undefined) keepOutput({ directory: state, id, card, sink, result });
       held.outcomes = [...(held.outcomes ?? []), { ...outcome, dispatch: id }];
       return { outcome: 'ran' };
     },

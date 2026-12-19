@@ -29,7 +29,8 @@ export const NOW = 1_797_328_800_000;
 /**
  * The activities over card `CARD`, standing in the column `stage` keys with `labels` and `body`, in
  * a config naming `handLabels`, beside the board items `beside`, and a repository seeded with `repository`. L2's next action answers for it
- * under `kinds`, `escalate` and `handed`, what L3 hands L2 beside the card, and `answer` stands in
+ * under `kinds`, `escalate` and `handed`, what L3 hands L2 beside the card, with the options L3 asks
+ * it under, such as a judge's dispatch to prepare, and `answer` stands in
  * for that answer only where a test states one. The clock stands still at `NOW` unless `now` gives
  * another, and nothing waits unless `pause` says how, so no test reads the host's clock by default.
  * `before(call)` is awaited before each forge call is answered, so a test holds or times it: `call`
@@ -70,7 +71,7 @@ export function activitiesWorld({ stage = 'ready', labels = ['type:change'], bod
     board: readSide(board, { send, emitter: sink.emitter({ layer: 'L0' }) }),
     columns: config.board.columns,
     facts: answer === undefined
-      ? factsCall({ config, reads, decide: (item) => nextAction(item, config.kinds, config.epicLabel, { roles: config.roles, sink, ...handed }) })
+      ? factsCall({ config, reads, decide: (item, outcomes, options = {}) => nextAction(item, config.kinds, config.epicLabel, { roles: config.roles, sink, ...handed, ...options }) })
       : async () => () => answer,
     changes: (through) => columnChanges({ config, sink, send: through }),
     send, sink, now, readHeartbeat, answers, awaited: async () => true, pause: async () => { throw new Error('this world waits only as its test says'); }, ...given,

@@ -39,6 +39,11 @@ test('each read takes the heartbeat values from the config file as it is then, w
   writeFileSync(join(target, 'rigger.config.mjs'), 'export default {;\n');
   assert.deepEqual(await live.read(), { timeout: 40_000, interval: 3_000 }, 'a file that cannot be read keeps the last valid pair too');
   assert.equal(live.refusals().length, 1, `one refusal, the file's: ${live.refusals().join('; ')}`);
+  // A module with no default export gives no config, which the start's validation refuses, so it
+  // is refused whole and not read as a heartbeat removed.
+  writeFileSync(join(target, 'rigger.config.mjs'), 'export const temporal = 1;\n');
+  assert.deepEqual(await live.read(), { timeout: 40_000, interval: 3_000 }, 'a file with no default export keeps the last valid pair');
+  assert.equal(live.refusals().length, 1, `one refusal, the export's: ${live.refusals().join('; ')}`);
   save(target, { timeout: 15_000 });
   assert.deepEqual(await live.read(), { timeout: 15_000, interval: 12_000 }, 'a valid change after a refusal is read');
   assert.deepEqual(live.refusals(), [], 'and nothing is refused');

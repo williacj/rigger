@@ -362,64 +362,105 @@ test('W3 and W4: a run cancelled during a workspace preparation or removal close
 // Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a dispatch names its attempt to L1: the judges of one run the same one, and a later run's judge or an attempt's maker another.
 // proves R-STATE-51
 test('a card\'s second attempt starts no process until the first attempt\'s process in its group, the one outside it working in its directory, and the one descended from it outside both, have all ended', SETTLES_WITHIN, async (t) => {
-  const first = await scene(t, 'first-attempt');
-  await started('first-attempt', stepping());
-  const pids = await ready(t, first.workspace, first.state);
-  first.child.kill('SIGKILL');
-  await once(first.child, 'exit');
-  assert.ok([pids.member, pids.working, pids.descendant].every(alive), 'the first attempt\'s three processes outlive its engine');
-  mkdirSync(join(first.root, 'second'));
-  const second = fixture(join(first.root, 'second'), 'command', [
-    `for pid in ${pids.member} ${pids.working} ${pids.descendant}; do kill -0 $pid 2>/dev/null && echo $pid >> "$here/alive-at-start"; done`,
-    ': > "$here/started"',
-  ].join('\n'));
-  const worker = startWorker(t, { ...first.options, taskQueue: 'second-attempt', world: stepWorld(second), slowKill: SLOW_KILL });
-  await worker.says('polling');
-  const { event } = await started('second-attempt', stepping());
-  assert.ok(await event('workflowExecutionCompletedEventAttributes'), 'the second attempt\'s step ran');
-  assert.ok(existsSync(join(first.root, 'second', 'started')), 'the second attempt started its step');
-  assert.equal(existsSync(join(first.root, 'second', 'alive-at-start')), false, `none of the three ran as it started: ${existsSync(join(first.root, 'second', 'alive-at-start')) ? readFileSync(join(first.root, 'second', 'alive-at-start'), 'utf8') : ''}`);
+  for (const how of ['a step', 'a role']) {
+    const first = await scene(t, how === 'a step' ? 'first-attempt' : 'first-attempt-role');
+    await started(first.options.taskQueue, stepping());
+    const pids = await ready(t, first.workspace, first.state);
+    first.child.kill('SIGKILL');
+    await once(first.child, 'exit');
+    const living = () => [pids.member, pids.working, pids.descendant].filter(alive);
+    assert.equal(living().length, 3, `${how}: the first attempt's three processes outlive its engine`);
+    const second = join(first.root, 'second');
+    mkdirSync(second);
+    const command = fixture(second, 'command', [
+      `for pid in ${pids.member} ${pids.working} ${pids.descendant}; do kill -0 $pid 2>/dev/null && echo $pid >> "$here/alive-at-start"; done`,
+      ': > "$here/started"',
+    ].join('\n'));
+    if (how === 'a step') {
+      const worker = startWorker(t, { ...first.options, taskQueue: 'second-attempt', world: stepWorld(command), slowKill: SLOW_KILL });
+      await worker.says('polling');
+      const { event } = await started('second-attempt', stepping());
+      assert.ok(await event('workflowExecutionCompletedEventAttributes'), 'the second attempt\'s step ran');
+    } else {
+      // The second attempt's maker, in process: its workspace and its role's preparation are the
+      // first things it starts, and each reads which of the three still run as it starts.
+      const before = {};
+      const maker = { role: 'engineer', agent: '.claude/agents/engineer.md', timeout: 600_000, instruction: 'dispatch: <the dispatch id>' };
+      const here = activitiesWorld({
+        facts: async () => () => ({ action: 'dispatch', code: 'work-owed', why: 'a maker is owed', maker }), now: Date.now,
+        dispatching: {
+          state: first.state, now: Date.now, contact: async () => true,
+          workspace: async () => { before.workspace = living(); return { path: second }; },
+          role: async ({ cwd }) => { before.role = living(); return { command, args: [], cwd, workspace: cwd, env: {}, timeout: 600_000 }; },
+        },
+      });
+      const env = new MockActivityEnvironment({ heartbeatTimeoutMs: HEARTBEAT.timeout });
+      assert.equal((await env.run(here.acts.decide, { card: CARD })).action, 'dispatch');
+      await env.run(here.dispatches.prepareWorkspace, { card: CARD });
+      assert.deepEqual(await env.run(here.dispatches.dispatchRole, { card: CARD, interval: HEARTBEAT.interval }), { outcome: 'ran' });
+      assert.deepEqual(before, { workspace: [], role: [] }, `${how}: none of the three ran as its workspace and its role's preparation started`);
+    }
+    assert.ok(existsSync(join(second, 'started')), `${how}: the second attempt started`);
+    assert.equal(existsSync(join(second, 'alive-at-start')), false, `${how}: none of the three ran as it started: ${existsSync(join(second, 'alive-at-start')) ? readFileSync(join(second, 'alive-at-start'), 'utf8') : ''}`);
+  }
 });
 
 // Host reason: wiring; two real judge dispatches of one attempt, each with its own real group.
 // Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a dispatch names its attempt to L1: the judges of one run the same one, and a later run's judge or an attempt's maker another.
-test('a judge\'s dispatch starting while another judge of the same card runs in the same attempt ends no process of that other dispatch', SETTLES_WITHIN, async (t) => {
+test('a judge\'s dispatch starting while another judge of the same card runs in the same attempt ends no process of that other dispatch, and a later run\'s judges on the same worker start only once an earlier run\'s maker has ended', SETTLES_WITHIN, async (t) => {
   const root = realpathSync.native(temporaryDirectory('rigger-dispatch-judges-'));
   const state = join(root, 'state');
   mkdirSync(state);
-  const pidsOf = {};
-  const directory = (judge) => {
-    const path = join(root, judge);
+  const place = (name, script) => {
+    const path = join(root, name);
     mkdirSync(path, { recursive: true });
-    fixture(path, 'command', judge === 'reviewer' ? LEAVING : 'exit 0');
+    fixture(path, 'command', script);
     return path;
   };
   const head = 'a'.repeat(40);
+  const role = (name) => ({ role: name, agent: `.claude/agents/${name}.md`, timeout: 600_000, instruction: 'dispatch: <the dispatch id>' });
+  let said = { action: 'dispatch', code: 'work-owed', why: 'a maker is owed', maker: role('engineer') };
+  let earlier = [];
   const here = activitiesWorld({
-    kinds: { change: { ...KINDS.change, provisioning: [] } }, stage: 'review',
-    repository: { branches: ['rigger-12'], rules: { main: [] }, mergeable: { 21: 'MERGEABLE' }, pullRequests: [{ number: 21, head: 'rigger-12', sha: head, mergeBase: 'd'.repeat(40) }] },
-    handed: { roles: { reviewer: { agent: '.claude/agents/reviewer.md', timeout: 600_000 }, architect: { agent: '.claude/agents/architect.md', timeout: 600_000 } } },
-    now: Date.now,
+    facts: async () => () => said, now: Date.now,
     dispatching: {
-      state, now: Date.now,
-      judgeDirectory: async (card, judge) => { const path = directory(judge); return { path, main: path, head: path }; },
+      state, now: Date.now, contact: async () => true,
+      workspace: async () => ({ path: place('maker', LEAVING) }),
+      judgeDirectory: async (card, judge) => {
+        const path = place(judge, judge === 'reviewer'
+          ? [`for pid in ${earlier.join(' ')}; do kill -0 $pid 2>/dev/null && echo $pid >> "$here/alive-at-start"; done`, LEAVING].join('\n')
+          : ': > "$here/started"');
+        return { path, main: path, head: path };
+      },
       role: async ({ cwd }) => ({ command: join(cwd, 'command'), args: [], cwd, workspace: cwd, env: {}, timeout: 600_000 }),
-      contact: async () => true,
     },
   });
-  const context = () => new MockActivityEnvironment({ heartbeatTimeoutMs: HEARTBEAT.timeout });
-  const reviewer = context();
-  const answered = await reviewer.run(here.acts.decide, { card: CARD });
-  assert.equal(answered.action, 'judge');
-  for (const judge of ['reviewer', 'architect']) await reviewer.run(here.dispatches.prepareWorkspace, { card: CARD, judge });
-  const running = reviewer.run(here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: HEARTBEAT.interval }).catch((failure) => failure);
-  t.after(() => { for (const pid of left(join(root, 'reviewer'))) if (alive(pid)) process.kill(pid, 'SIGKILL'); });
-  Object.assign(pidsOf, await ready(t, join(root, 'reviewer'), state));
+  const inRun = (runId) => new MockActivityEnvironment({ heartbeatTimeoutMs: HEARTBEAT.timeout, workflowExecution: { workflowId: 'card-12', runId } });
+  t.after(() => { for (const name of ['maker', 'reviewer']) for (const pid of left(join(root, name))) if (alive(pid)) process.kill(pid, 'SIGKILL'); });
+
+  // An earlier run's maker, whose processes still run when a later run on the same worker judges the card.
+  const making = inRun('an-earlier-run');
+  assert.equal((await making.run(here.acts.decide, { card: CARD })).action, 'dispatch');
+  await making.run(here.dispatches.prepareWorkspace, { card: CARD });
+  const made = making.run(here.dispatches.dispatchRole, { card: CARD, interval: HEARTBEAT.interval }).catch((failure) => failure);
+  earlier = Object.values(await ready(t, join(root, 'maker'), state));
+
+  said = { action: 'judge', code: 'judges-owed', why: 'a review is owed', judges: ['reviewer', 'architect'].map((name) => ({ ...role(name), facts: { pull: 21, head }, steps: [] })) };
+  const judging = inRun('a-later-run');
+  assert.equal((await judging.run(here.acts.decide, { card: CARD })).action, 'judge');
+  // The panel's directories are made at once, as v0 makes them.
+  assert.deepEqual(await Promise.all(['reviewer', 'architect'].map((judge) => inRun('a-later-run').run(here.dispatches.prepareWorkspace, { card: CARD, judge }))), [{ outcome: 'made' }, { outcome: 'made' }]);
+  assert.deepEqual(earlier.filter(alive), [], 'the earlier run\'s maker\'s processes have ended before the judges start');
+  await made;
+  const running = judging.run(here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: HEARTBEAT.interval }).catch((failure) => failure);
+  const reviewer = await ready(t, join(root, 'reviewer'), state);
+  assert.equal(existsSync(join(root, 'reviewer', 'alive-at-start')), false, 'none of them ran as the reviewer started');
   const reviewing = readGroups(state);
-  assert.deepEqual(await context().run(here.dispatches.dispatchRole, { card: CARD, judge: 'architect', interval: HEARTBEAT.interval }), { outcome: 'ran' });
-  assert.ok(Object.values(pidsOf).every(alive), 'every process of the running judge\'s dispatch still runs');
+  assert.deepEqual(await inRun('a-later-run').run(here.dispatches.dispatchRole, { card: CARD, judge: 'architect', interval: HEARTBEAT.interval }), { outcome: 'ran' });
+  assert.ok(existsSync(join(root, 'architect', 'started')), 'the architect ran from its own directory');
+  assert.ok(Object.values(reviewer).every(alive), 'every process of the running judge\'s dispatch still runs');
   assert.deepEqual(readGroups(state).filter(({ group }) => reviewing.some((entry) => entry.group === group)).map(({ group, dispatch }) => ({ group, dispatch })), reviewing.map(({ group, dispatch }) => ({ group, dispatch })), 'and its entry stands');
-  reviewer.cancel();
+  judging.cancel();
   await running;
 });
 

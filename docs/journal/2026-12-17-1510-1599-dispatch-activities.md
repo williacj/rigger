@@ -41,7 +41,7 @@ socket resumed, E5 and E6 measure what they describe.
 ## Measured times
 
 Measured with `node --test --test-concurrency=1 --test-global-setup=test/temporal-dev-server.mjs
-test/dispatch-activities-host.test.mjs`, run through the suite slot on macOS on 2026-12-17, with
+test/dispatch-activities-host.test.mjs`, run through the suite slot on macOS on 2026-12-19, at the head after round 1 of review, with
 the heartbeat timeout 10,000 ms and the interval 1,000 ms. Linux behaviour rests on CI.
 
 "Took" counts from the row's own start:
@@ -54,15 +54,15 @@ Each row's bound counts from the same point.
 
 | Row | Took (ms) | Bound (ms) |
 |---|---|---|
-| E1 | 1,113 | 61,000 |
-| E2 | 1,117 | 61,000 |
-| E3 | 9,941 | 70,811 |
-| E4 | 9,950 | 70,817 |
-| E5 | 9,127 | 69,999 |
-| E6 | 9,142 | 69,999 |
-| E7 | 20,021 | 71,000 |
-| E8 | 156 | 61,000 |
-| E9 | 278 | 55,000 |
+| E1 | 1,129 | 61,000 |
+| E2 | 1,133 | 61,000 |
+| E3 | 9,961 | 70,808 |
+| E4 | 9,969 | 70,814 |
+| E5 | 9,152 | 69,998 |
+| E6 | 9,153 | 69,998 |
+| E7 | 20,022 | 71,000 |
+| E8 | 145 | 61,000 |
+| E9 | 323 | 55,000 |
 
 **The Service's end of the dispatch** is checked against row E7's bound: the heartbeat timeout, plus
 the interval, plus 60 s. The bound counts from the dispatch's last contact with the Service that
@@ -71,29 +71,28 @@ timeout type as heartbeat.
 
 | Case | End after last contact (ms) | Bound (ms) |
 |---|---|---|
-| E7, the relay refusing | 10,006 | 71,000 |
-| E8, `SIGSTOP` | 10,007 | 71,000 |
-| `SIGKILL` | 10,007 | 71,000 |
+| E7, the relay refusing | 10,010 | 71,000 |
+| E8, `SIGSTOP` | 10,009 | 71,000 |
+| `SIGKILL` | 10,010 | 71,000 |
 
 The item first counted this end from the cut, with the heartbeat timeout as its bound. Under that
 count, two runs through the slot measured 9,989 to 9,992 ms. One run outside the slot, on a host
 loaded by other work, measured 10,854 ms and failed. That is why the card's author revised the
 item.
 
-W1's groups took 13,254 ms to end from the cancel, and W2's took 22,197 ms. Each is past the
+W1's groups took 13,134 ms to end from the cancel, and W2's took 22,248 ms. Each is past the
 10,000 ms heartbeat timeout, and each run closed only after the last process had ended.
 
 The heartbeats' mean gap was:
 - 4,000 ms for an interval of 4,000;
-- 2,000 ms for 2,000, after the change;
+- 2,001 ms for 2,000, after the change;
 - 4,000 ms for the dispatch queued before the change, whose `decide` read 4,000.
 
 ## Departures from the card
 
-- `ARCHITECTURE.md`'s Dispatch row splits the card's replacement text into two sentences at "and
-  group ending. Group ending has L1 end ...". As one sentence the cell is 43 words, and
-  `npm run lint:spec-style` (run by `npm test`) refuses a sentence over its ceiling. The words are
-  the card's, from its own "The Dispatch class" paragraph.
+- `ARCHITECTURE.md`'s Dispatch row first split the card's replacement text into two sentences,
+  because the spec-style lint refuses the one 43-word sentence. The card's author has since revised
+  the card's text to those two sentences, so the row now holds the card's words exactly.
 - `src/substrate/process.mjs` is not changed (above).
 - Under `D33` rule 3.3, three existing tests change because the card's code makes them fail at the
   head otherwise, none weakened:
@@ -107,3 +106,46 @@ The heartbeats' mean gap was:
 - `test/activities-world.mjs`, the world card 3a's tests load, takes a heartbeat read and builds the
   Dispatch activities beside the others (`D33` rule 3, helper); `test/activity-workflow.mjs` is
   extended as the card's "The test-only workflow" asks.
+
+## Round 1 of review
+
+Both judges ruled needs revision at 1ea3dd62. Each finding was wrong behaviour, and each now has a
+failing test written first, then its fix.
+
+- **Judges' directories made at once.** Two preparations each copied the directory map before
+  awaiting L1, so the last to finish dropped the first. Each now adds its directory to the map as
+  the map stands once L1 has made it.
+- **The instruction a role is handed.**
+  - The maker is now handed L2's instruction with its escalation naming the dispatch id
+    (`dispatchedEscalation`).
+  - A judge is now handed L2's answer prepared for that id (`preparedJudge`, through the same facts
+    read `decide` made), which keeps the prompt-limit decision.
+  - An answer that dispatches no such judge, such as the escalation for a prompt still too long,
+    starts nothing and is thrown naming L2's answer. What the workflow does with that answer is not
+    this card's to decide.
+- **Output kept on a cancel.** The streams are now kept inside the dispatch, as soon as L1 settles,
+  so a cancelled dispatch keeps them too.
+- **What an earlier attempt left (`R-STATE-51`).** The fault class is "a process of a later attempt
+  starts before L1 has ended the earlier attempt's".
+  - Searching the Dispatch activities for each L1 preparation call found three instances: the
+    attempt's workspace, a judge's directory and a role's preparation. Each now waits for L1 to end
+    the earlier attempt's groups first, through L1's `earlierAttemptsEnded`, now exported.
+  - A worker that ran an earlier run's maker and then a later run's judge gave both one attempt id,
+    because the answer map's default carried an earlier run's attempt into a later run. An attempt
+    is now carried only within its own run.
+- **An answered card's starting head (`R-WORK-66`).** The workspace is now made from
+  `startsFrom`: a continuing answer's head, or an answered card's `from`, kept through a retry, as
+  v0's loop makes it. `startHead` stays the continuing head alone, which the maker's settle reads,
+  as in v0.
+- **The live re-read.** The thread now validates the configuration in effect itself. A file with no
+  default export is refused as the start's validation refuses it, and the last accepted pair stays.
+  Recording the refusal is #1602's.
+
+The host judge test now has an earlier run's maker running on the same worker. It makes the later
+run's two judge directories at once, and shows the maker's processes gone before either judge
+starts. It also shows the architect running from its own directory. The second-attempt test gains a
+role case, whose workspace and role preparation each see none of the first attempt's processes.
+
+`test/network-boundary.test.mjs` changes one more row under `D33` rule 3.3: `earlierAttemptsEnded`'s
+declaration, now exported and naming what starts nothing. `test/activities-world.mjs` hands L2 the
+options L3 asks it under.

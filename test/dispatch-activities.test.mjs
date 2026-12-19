@@ -4,6 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
@@ -45,9 +47,9 @@ const JUDGE_DIRECTORY = { path: '/judges/rigger-12/reviewer', main: '/judges/rig
  * The activities over `world`, with L1's directories made as `WORKSPACE` and `JUDGE_DIRECTORY`, a
  * provider adapter answering a command, the Service reached unless `contact` says otherwise, a clock
  * the test moves, whose calls run in the context they were scheduled from as a timer's do, and L1's `dispatch` recording what it is handed and settling as `settle` says: at
- * once, exit 0, unless it says otherwise.
+ * once, exit 0, unless it says otherwise. `given` replaces any of L1's handles.
  */
-function dispatching(world, { read = READ, contact = async () => true, settle = async () => ({ exit: 0, stdout: Buffer.from(''), stderr: Buffer.from('') }) } = {}) {
+function dispatching(world, { read = READ, contact = async () => true, settle = async () => ({ exit: 0, stdout: Buffer.from(''), stderr: Buffer.from('') }), given = {} } = {}) {
   const clock = manualClock(NOW);
   const handed = [];
   const here = activitiesWorld({ ...world, now: clock.now, readHeartbeat: async () => read, dispatching: {
@@ -55,6 +57,7 @@ function dispatching(world, { read = READ, contact = async () => true, settle = 
     role: async ({ answer, cwd }) => ({ command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout }),
     dispatch: (options) => { handed.push(options); return settle(options); },
     contact, now: clock.now, after: (delay, done) => { const timer = clock.schedule(AsyncResource.bind(done), delay); return () => clock.cancel(timer); },
+    ...given,
   } });
   return { here, handed, clock };
 }
@@ -112,7 +115,7 @@ test('a dispatch heartbeats `role` and `round` alone: the role it runs, or the r
   }
 });
 
-/** L1's dispatch as `dispatching` hands it a test's `settle`: it settles once the test releases it, and says when it was asked to stop. */
+/** L1's dispatch as `dispatching` hands it a test's `settle`: it settles once the test releases it, with the output given, and says when it was asked to stop. */
 function heldDispatch() {
   const release = Promise.withResolvers();
   const asked = Promise.withResolvers();
@@ -120,7 +123,7 @@ function heldDispatch() {
     options.stopping.addEventListener('abort', () => asked.resolve(), { once: true });
     return release.promise;
   };
-  return { settle, asked: asked.promise, release: () => release.resolve({ exit: 137, stdout: Buffer.from(''), stderr: Buffer.from('') }) };
+  return { settle, asked: asked.promise, release: (stdout = '', stderr = '') => release.resolve({ exit: 137, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) }) };
 }
 
 /** Moves `clock` on by `ms`, a turn at a time, as the timers it holds come due. */
@@ -131,9 +134,9 @@ async function advance(t, clock, ms, step = 500) {
   }
 }
 
-test('a cancelled dispatch has L1 end its group at once, heartbeats on while L1 ends it, and leaves as the cancellation only once L1 has settled', async (t) => {
+test('a cancelled dispatch has L1 end its group at once, heartbeats on while L1 ends it, keeps the output L1 settled with, and leaves as the cancellation only once L1 has settled', async (t) => {
   const held = heldDispatch();
-  const { here, clock } = dispatching(MAKER, { settle: held.settle });
+  const { here, clock, handed } = dispatching(MAKER, { settle: held.settle });
   const { env, beats } = context();
   await env.run(here.acts.decide, { card: CARD });
   await env.run(here.dispatches.prepareWorkspace, { card: CARD });
@@ -146,9 +149,11 @@ test('a cancelled dispatch has L1 end its group at once, heartbeats on while L1 
   await advance(t, clock, 3 * READ.interval);
   assert.equal(settled, undefined, 'it waits for L1 to settle');
   assert.equal(beats.length, 7, 'and heartbeats on meanwhile, so the Service does not time out an end it waits for');
-  held.release();
+  held.release('partial', 'diagnostic');
   await running;
   assert.equal(settled.reason?.name, 'CancelledFailure', `it leaves as the cancellation: ${settled.reason ?? JSON.stringify(settled.value)}`);
+  const kept = (stream) => readFileSync(join(here.directory, 'state', 'output', handed[0].id, stream), 'utf8');
+  assert.deepEqual([kept('stdout'), kept('stderr')], ['partial', 'diagnostic'], 'both streams L1 settled with are kept under the dispatch\'s id');
   const before = beats.length;
   await advance(t, clock, 3 * READ.interval);
   assert.equal(beats.length, before, 'and heartbeats no more');
@@ -235,8 +240,22 @@ test('a dispatch names its attempt to L1: the judges of one run the same one, an
   await first.env.run(maker.here.dispatches.prepareWorkspace, { card: CARD });
   await first.env.run(maker.here.dispatches.dispatchRole, { card: CARD, interval: READ.interval });
   attempts.maker = maker.handed.at(-1).attemptId;
+  let said = { action: 'dispatch', code: 'work-owed', why: 'a maker is owed', maker: { ...HANDED.roles.engineer, role: 'engineer', instruction: 'dispatch: <the dispatch id>' } };
+  const across = dispatching({ facts: async () => () => said });
+  const earlier = context();
+  await earlier.env.run(across.here.acts.decide, { card: CARD });
+  await earlier.env.run(across.here.dispatches.prepareWorkspace, { card: CARD });
+  await earlier.env.run(across.here.dispatches.dispatchRole, { card: CARD, interval: READ.interval });
+  said = { action: 'judge', code: 'judges-owed', why: 'a review is owed', judges: [{ ...HANDED.roles.reviewer, role: 'reviewer', facts: { head: HEAD }, steps: [], instruction: 'dispatch: <the dispatch id>' }] };
+  const after = new MockActivityEnvironment({ heartbeatTimeoutMs: READ.timeout, workflowExecution: { workflowId: 'card-12', runId: 'a-run-after-the-maker' } });
+  await after.run(across.here.acts.decide, { card: CARD });
+  await after.run(across.here.dispatches.prepareWorkspace, { card: CARD, judge: 'reviewer' });
+  await after.run(across.here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: READ.interval });
+  attempts.earlierMaker = across.handed[0].attemptId;
+  attempts.laterJudge = across.handed[1].attemptId;
   assert.equal(typeof attempts.first, 'string');
   assert.equal(attempts.second, attempts.first, 'two judges of one run are of one attempt');
+  assert.notEqual(attempts.laterJudge, attempts.earlierMaker, 'a later run\'s judge on the same worker is not of an earlier run\'s attempt');
   assert.notEqual(attempts.later, attempts.first, 'a later run\'s judge is of another');
   assert.ok(![attempts.first, attempts.later].includes(attempts.maker), 'and an attempt\'s maker of its own');
 });
@@ -258,5 +277,83 @@ test('each dispatch records L3\'s `dispatch` event as v0\'s loop words it: a ste
     assert.deepEqual(recorded, fields, what);
     assert.equal(card, CARD, what);
     assert.equal(dispatch, handed[0].id, `${what}: under the id L1 was handed`);
+  }
+});
+
+test('judges whose directories are made at once each keep their own, and each runs from it', async () => {
+  const kinds = { change: { ...KINDS.change, judges: ['reviewer', 'architect', 'owner'] } };
+  const handedRoles = { ...HANDED, roles: { ...HANDED.roles, architect: { agent: '.claude/agents/architect.md', timeout: ROLE } } };
+  const ran = {};
+  const { here, handed } = dispatching({ ...JUDGES, kinds, handed: handedRoles }, { given: {
+    judgeDirectory: async (card, judge) => { await Promise.resolve(); return { ...JUDGE_DIRECTORY, path: `/judges/${judge}`, main: `/judges/${judge}/main`, head: `/judges/${judge}/head` }; },
+    role: async ({ answer, cwd }) => { ran[answer.role] = cwd; return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout }; },
+  } });
+  assert.equal((await context().env.run(here.acts.decide, { card: CARD })).action, 'judge');
+  const judges = ['reviewer', 'architect'];
+  assert.deepEqual(await Promise.all(judges.map((judge) => context().env.run(here.dispatches.prepareWorkspace, { card: CARD, judge }))), [{ outcome: 'made' }, { outcome: 'made' }]);
+  assert.deepEqual(await Promise.all(judges.map((judge) => context().env.run(here.dispatches.dispatchRole, { card: CARD, judge, interval: READ.interval }))), [{ outcome: 'ran' }, { outcome: 'ran' }]);
+  assert.deepEqual(ran, { reviewer: '/judges/reviewer/main', architect: '/judges/architect/main' }, 'each judge runs from its own directory');
+  assert.equal(handed.length, 2);
+});
+
+test('a role is handed L2\'s instruction for the id L3 records its dispatch under: a maker\'s escalation and a judge\'s marker each name it', async () => {
+  for (const [what, world, input] of [['a maker', MAKER, {}], ['a judge', JUDGES, { judge: 'reviewer' }]]) {
+    const instructions = [];
+    const { here, handed } = dispatching(world, { given: {
+      role: async ({ answer, cwd, id }) => { instructions.push({ instruction: answer.instruction, id }); return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout }; },
+    } });
+    const { env } = context();
+    await env.run(here.acts.decide, { card: CARD });
+    await env.run(here.dispatches.prepareWorkspace, { card: CARD, ...input });
+    await env.run(here.dispatches.dispatchRole, { card: CARD, ...input, interval: READ.interval });
+    assert.equal(instructions.length, 1, what);
+    const [{ instruction, id }] = instructions;
+    assert.equal(id, handed[0].id, `${what}: the id L1 was handed`);
+    assert.equal(id, here.events().find(({ event, layer }) => event === 'dispatch' && layer === 'L3').dispatch, `${what}: the id L3 recorded`);
+    assert.ok(instruction.includes(`dispatch: ${id}`), `${what}: its instruction names the dispatch: ${instruction}`);
+    assert.equal(instruction.includes('<the dispatch id>'), false, `${what}: and leaves no slot unfilled`);
+  }
+});
+
+test('an attempt\'s workspace, a judge\'s directory and a role\'s preparation each start only once L1 has ended what an earlier attempt at the card left', async () => {
+  for (const [what, world, input] of [['a maker', MAKER, {}], ['a judge', JUDGES, { judge: 'reviewer' }]]) {
+    const order = [];
+    const { here, handed } = dispatching(world, { given: {
+      endEarlier: async ({ card, attemptId }) => { order.push(['ended', card, attemptId]); },
+      workspace: async () => { order.push(['workspace']); return WORKSPACE; },
+      judgeDirectory: async () => { order.push(['directory']); return JUDGE_DIRECTORY; },
+      role: async ({ answer, cwd }) => { order.push(['role']); return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout }; },
+    } });
+    const { env } = context();
+    await env.run(here.acts.decide, { card: CARD });
+    await env.run(here.dispatches.prepareWorkspace, { card: CARD, ...input });
+    await env.run(here.dispatches.dispatchRole, { card: CARD, ...input, interval: READ.interval });
+    const ended = ['ended', CARD, handed[0].attemptId];
+    assert.deepEqual(order, [ended, [input.judge === undefined ? 'workspace' : 'directory'], ended, ['role']], what);
+  }
+});
+
+test('an attempt\'s workspace is made from the head an answered or continuing attempt starts from, again for a retry of it, and from none for a fresh one', async () => {
+  const fresh = { action: 'dispatch', code: 'work-owed', why: 'an attempt is owed' };
+  const answered = { ...fresh, from: HEAD, head: HEAD };
+  const continuing = { action: 'continue', code: 'needs-revision', why: 'revise it', pull: 21, head: HEAD, markers: [] };
+  const again = { action: 'again', code: 'attempt-again', why: 'make it again' };
+  for (const [what, answers, expected] of [
+    ['a fresh attempt', [fresh], [undefined]],
+    ['an answered card continuing from its line of work', [answered], [HEAD]],
+    ['a continuing attempt', [continuing], [HEAD]],
+    ['an answered card\'s attempt made again', [answered, again], [HEAD, HEAD]],
+    ['a fresh attempt made again', [fresh, again], [undefined, undefined]],
+  ]) {
+    const heads = [];
+    let said;
+    const { here } = dispatching({ facts: async () => () => said }, { given: { workspace: async (card, head) => { heads.push(head); return WORKSPACE; } } });
+    const { env } = context();
+    for (const answer of answers) {
+      said = answer;
+      await env.run(here.acts.decide, { card: CARD });
+      await env.run(here.dispatches.prepareWorkspace, { card: CARD });
+    }
+    assert.deepEqual(heads, expected, what);
   }
 });

@@ -623,13 +623,16 @@ export async function endRecordedGroups({ directory, sink, host, readTimeout, en
   if (failures.length > 0) throw Object.assign(new Error(failures.join('\n')), signs.length > 0 ? { signs } : {});
 }
 
-/** Has what an earlier attempt at `card` than `attemptId` left ended, as `dispatch` says, or rejects naming dispatch `id`. */
-async function earlierAttemptsEnded({ id, card, attemptId, directory, sink, host, readTimeout }) {
+/**
+ * Has what an earlier attempt at `card` than `attemptId` left ended, as `dispatch` says, or rejects
+ * naming `what`, which starts nothing until it has: dispatch `id`, or what L3 prepares for one.
+ */
+export async function earlierAttemptsEnded({ id, what = `dispatch ${id}`, card, attemptId, directory, sink, host, readTimeout }) {
   try {
     await endRecordedGroups({ directory, sink, host, readTimeout, ends: (entry) => entry.card === card && entry.attemptId !== attemptId });
   } catch (failure) {
     if (failure.signs !== undefined) throw signFailure(failure.signs);
-    throw startFailure(Object.assign(new Error(`dispatch ${id} started nothing, because what an earlier attempt at card #${card} left was not shown ended: ${failure.message}`, { cause: failure }), { code: NOT_STARTED }), 'earlier-attempt');
+    throw startFailure(Object.assign(new Error(`${what} started nothing, because what an earlier attempt at card #${card} left was not shown ended: ${failure.message}`, { cause: failure }), { code: NOT_STARTED }), 'earlier-attempt');
   }
 }
 
