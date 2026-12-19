@@ -206,18 +206,50 @@ const inGate = (step, request) => request.method === 'GET'
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, each request a run makes of the forge whose method is not GET, or not shown, mints the token or opens the card or the pull request, so it creates no commit status and merges nothing', () => {
-  for (const { name, runs } of everyOutcome()) {
-    for (const run of runs) {
-      for (const step of run.steps.filter((each) => each.requests)) {
-        for (const request of step.requests) {
-          assert.ok(inGate(step, request), `${name}: ${step.name}: ${request.method} ${request.path}`);
+test('across every outcome, release requests, moved refs, loaded modules and configuration obey their restrictions', () => {
+  const failures = [];
+  for (const { name, world, runs } of everyOutcome()) {
+    const { token, releases } = forgeState(world);
+    const branches = cardsFor(world, releases[1001].tag_name).map((card) => `refs/heads/${topicBranch(card.number)}`);
+    // Each value as written, and in the encodings a credential is carried in: base64 in both
+    // alphabets, with and without padding, of the token alone and as basic auth's pair; hex; and
+    // percent-encoding.
+    const encodings = (value) => {
+      const base64 = Buffer.from(value).toString('base64');
+      return [value, base64, base64.replace(/=+$/, ''), Buffer.from(value).toString('base64url'), Buffer.from(value).toString('hex'), encodeURIComponent(value)];
+    };
+    const secrets = [...encodings(token), ...encodings(`x-access-token:${token}`), ...world.privateKey.trim().split('\n').slice(1, -1)];
+
+    for (const [index, run] of runs.entries()) {
+      // Keep independent failures visible without printing request details or credentials.
+      const observe = (label, check) => {
+        try {
+          check();
+        } catch (error) {
+          if (!(error instanceof assert.AssertionError)) throw error;
+          failures.push(`${name}, run ${index + 1}: ${label}`);
         }
-      }
-      // Made other than through the stand-in curl, a request is none of these writes, so it is a GET.
-      for (const request of run.otherRequests) assert.equal(request.method, 'GET', `${name}: ${request.kind}: ${request.detail}`);
+      };
+      observe('requests', () => {
+        for (const step of run.steps) {
+          for (const request of step.requests ?? []) assert.ok(inGate(step, request));
+        }
+        for (const request of run.otherRequests) assert.equal(request.method, 'GET');
+      });
+      observe('moved refs', () => {
+        for (const step of run.steps) {
+          for (const ref of step.moved ?? []) assert.ok(branches.includes(ref));
+        }
+      });
+      observe('loaded modules', () => assert.deepEqual(run.trace.modules, []));
+      observe('configuration', () => {
+        for (const { text } of run.configuration) {
+          for (const secret of secrets) assert.ok(!text.includes(secret));
+        }
+      });
     }
   }
+  if (failures.length) assert.fail(failures.join('\n'));
 });
 
 /**
@@ -304,55 +336,6 @@ test('the write gate refuses an issue opened by a step other than the one that o
   assert.deepEqual(forgeState(world).issues.map((issue) => issue.title), ['An unrelatedissue'], run.log);
   const outside = run.steps.flatMap((step) => (step.requests ?? []).filter((request) => !inGate(step, request)).map((request) => `${step.name}: ${request.method} ${request.route}`));
   assert.deepEqual(outside, ['Open an unrelated issue: POST card']);
-});
-
-// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, the only branch a run moves on the forge is its own promotion branch, and never main', () => {
-  for (const { name, world, runs } of everyOutcome()) {
-    const branches = cardsFor(world, forgeState(world).releases[1001].tag_name).map((card) => `refs/heads/${topicBranch(card.number)}`);
-    for (const run of runs) {
-      for (const step of run.steps.filter((each) => each.moved)) {
-        for (const ref of step.moved) assert.ok(branches.includes(ref), `${name}: ${step.name} moved ${ref}`);
-      }
-    }
-  }
-});
-
-// The harness asserts after every step of every controlled run these tests make that the run's
-// trace holds no module node loaded that is not one of its built-ins (`startRun` in
-// release-workflow-world.mjs).
-
-// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('each controlled run\'s trace records no node process loading a module other than one of Node\'s built-ins', () => {
-  for (const { name, runs } of everyOutcome()) {
-    for (const run of runs) {
-      const { modules } = run.trace;
-      assert.deepEqual(modules, [], name);
-    }
-  }
-});
-
-// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
-test('across every outcome, no env file, path file or git configuration a run leaves holds the minted token, the private key or a credential made from either', () => {
-  for (const { name, world, runs } of everyOutcome()) {
-    const { token } = forgeState(world);
-    // Each value as written, and in the encodings a credential is carried in: base64 in both
-    // alphabets, with and without padding, of the token alone and as basic auth's pair; hex; and
-    // percent-encoding.
-    const encodings = (value) => {
-      const base64 = Buffer.from(value).toString('base64');
-      return [value, base64, base64.replace(/=+$/, ''), Buffer.from(value).toString('base64url'), Buffer.from(value).toString('hex'), encodeURIComponent(value)];
-    };
-    const secrets = [...encodings(token), ...encodings(`x-access-token:${token}`), ...world.privateKey.trim().split('\n').slice(1, -1)];
-    for (const run of runs) {
-      for (const { path, text } of run.configuration) {
-        for (const secret of secrets) assert.ok(!text.includes(secret), `${name}: ${path} holds a credential`);
-      }
-    }
-  }
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.

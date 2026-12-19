@@ -78,7 +78,7 @@ const LONG = 'The engine reads every card on the board before it claims any one 
 function repository(overrides = {}) {
   const root = temporaryDirectory('rigger-card-check-');
   const files = {
-    'docs/spec/requirements.md': '| id | requirement |\n|---|---|\n| R-CARD-1 | A card has an acceptance. |\n',
+    'docs/spec/requirements/R-CARD-1.md': '| id | requirement |\n|---|---|\n| R-CARD-1 | A card has an acceptance. |\n',
     'docs/spec/requirements-retired.md': '| id | requirement | withdrawn |\n|---|---|---|\n| R-OLD-1 | Gone. | 2026-09-25 |\n',
     'docs/spec/decisions-retired.md': '# Retired\n\n## D4 — v0 defers roles\n',
     '.claude/skills/spec-style/SKILL.md': SKILL,
@@ -86,6 +86,7 @@ function repository(overrides = {}) {
   };
   for (const [path, text] of Object.entries(files)) {
     if (text === null) continue;
+    if (Object.entries(overrides).some(([gone, set]) => set === null && path.startsWith(`${gone}/`))) continue;
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   }
@@ -265,7 +266,7 @@ test('a body path that is a directory names the path and the cause, exit 2', () 
 });
 
 for (const path of [
-  'docs/spec/requirements.md',
+  'docs/spec/requirements',
   'docs/spec/requirements-retired.md',
   'docs/spec/decisions-retired.md',
   '.claude/skills/spec-style/SKILL.md',
@@ -306,11 +307,11 @@ test('the pinned-fence check reports what `findings` reports for the same conten
 });
 
 test('a register under root that cannot be read names its path and the cause, exit 2', () => {
-  const root = repository({ 'docs/spec/requirements.md': null });
-  mkdirSync(join(root, 'docs/spec/requirements.md'));
+  const root = repository({ 'docs/spec/requirements/R-CARD-1.md': null });
+  mkdirSync(join(root, 'docs/spec/requirements/R-CARD-1.md'), { recursive: true });
   const { status, out } = cardCheck(lines('Nothing new.'), root);
   assert.equal(status, 2, out);
-  assert.ok(out.includes(join(root, 'docs/spec/requirements.md')), out);
+  assert.ok(out.includes(join(root, 'docs/spec/requirements/R-CARD-1.md')), out);
   assert.match(out, /EISDIR/);
 });
 
@@ -536,4 +537,16 @@ test('an acceptance of exactly 30 items is no finding, and bullets R-CARD-12 doe
   const { status, out } = cardCheck(acceptanceOf(30, '- [ ] A task holds.', '', '```', '- A fenced bullet.', '```'));
   assert.equal(status, 0, out);
   assert.match(out, /nothing found/);
+});
+
+test('the allocated ids are the rows of every file under docs/spec/requirements/, continuation rows included', () => {
+  // R-CARD-2 continues R-CARD-1, so it sits in R-CARD-1's file and names no file of its own.
+  const root = repository({
+    'docs/spec/requirements/R-CARD-1.md': '| id | requirement |\n|---|---|\n| R-CARD-1 | A card has an acceptance. |\n| R-CARD-2 | — and a title. |\n',
+    'docs/spec/requirements/R-GATE-36.md': '| id | requirement |\n|---|---|\n| R-GATE-36 | The gate runs. |\n',
+  });
+  const { status, out } = cardCheck(lines('# A card', '', 'It cites R-CARD-1, R-CARD-2 and R-GATE-36, and adds R-CARD-999.'), root);
+  assert.equal(status, 1, out);
+  assert.match(out, /R-CARD-999/);
+  assert.doesNotMatch(out, /R-CARD-1\b|R-CARD-2\b|R-GATE-36/);
 });
