@@ -1,0 +1,74 @@
+ABOUTME: Records how card 1792 built L0's settings-write side, its runner and answers, `settings.created`, and the reads `rigger setup-gate` makes before its first write: the choices, what reverses each, and what was measured.
+
+# The settings-write side and the reads before setup-gate's first write
+
+Card 1792 (C1 of the setup-gate change cards) builds the forge side `rigger setup-gate` writes the
+gate's settings through, and the reads it makes before its first write. No verb calls either until
+C3. Done means every acceptance item met at the head and `npm test` exiting 0 there.
+
+## The choices, and what would reverse each
+
+| Choice | What would reverse it |
+|---|---|
+| Every `gh api` write sends its JSON body on standard input, as `gh api --input -`, and the runner reads that body before it sends: `can_admins_bypass` false on the environment's `PUT`, and the name `GATE_APP_ID` on each variable write | a body `gh`'s `-f` and `-F` fields can carry whole, ruleset rules included, which would let the runner read every value from the arguments |
+| The secret's command is `gh secret set GATE_APP_PRIVATE_KEY --env gate --repo <owner/name>`. The `--repo` binds the write to the repository the side was built for, rather than the one `gh` infers from the checkout | none while Table W refuses a write to another repository |
+| The variable is two writes, a creation and an update, and the verb chooses between them from its read of `GATE_APP_ID` | a single forge request that creates or updates an environment variable |
+| An "environment request" is the `PUT` on `environments/gate`. A deployment-branch policy's request carries its own body, `name` and `type`, without `can_admins_bypass` | a reading of "Boundary rules", rule 2, that counts the policy endpoints as environment requests |
+| A status `gh secret set` prints for its read of the public key is a refusal whatever the status, because no write was sent. A failure of that read with no status is sorted as a command that ended with no status, unconfirmed | a `gh` that sends the write before it has the key |
+| A success to any write whose answer is not JSON is refused at entry and marked `made`, as Table A has it for a creation, because "Boundary rules", rule 4 checks every answer `gh` gives | a forge write that answers a success with text that is not JSON |
+| Where the sink refuses a call's `call.end` and the call created a ruleset or policy, the side still records `settings.created`, so the id is kept where the sink will take it | none: a lost id costs a later run its ownership test |
+| `readEventPolicies` keeps its own name in its failures and composes `readEventPolicyList` and `readEventPolicy`, so `doctor` reads as before | `doctor` taking a refused detail as one policy unread, which would let it call the two reads itself |
+| The rulesets read lists with `includes_parents=false` and reads each ruleset's detail, since only the detail answers its rules | a list answer that holds each ruleset's rules |
+| The branch-rules read takes only `gh: Branch not protected (HTTP 404)` for classic protection as its absence (`### R-GATE-106 — The states setup-gate meets`), as `readEffectiveRules` does; any other 404 refuses the read | a forge that answers the protection's absence in other words |
+| A status `gh` printed is kept where L0's timeout then ended the call: the write is sorted by that status, its reason the line that holds it. Only a call with no status is unconfirmed with no answer | none: the process adapter keeps a killed group's output, and Table A's timeout row is for no status |
+| The runner's refusal names the request's kind and its `gh` command, with `gh api`'s method, and no other argument, since any other argument can carry the key | a refusal that needs the path to be acted on, which would need a path the key cannot be in |
+| Classic protection's checks keep their pins, `-1` read as any App's, as `readEffectiveRules` reads it, and each of its `contexts` its `checks` do not name is a check with no pin | a protection answer whose `contexts` and `checks` disagree otherwise |
+| `readEventPolicyList` and `readEventPolicy` refuse a policy listed with no source type, and a detail with no `conditions` or no `rules`. `readEventPolicies` keeps `doctor`'s merge-base reading, leaving out the first and taking the others as none | `doctor` wanting the same checks, which is `doctor`'s card's to decide |
+| The branch-rules read refuses a listed rule with no type, rather than leaving it out | none |
+
+## Measured
+
+- **The rulesets list holds no rules.** `gh api 'repos/williacj/rigger/rulesets?includes_parents=false&per_page=100&page=1' -X GET`
+  with gh 2.105.0 on 2026-12-18 answered one ruleset with `id`, `name`, `source_type` and
+  `enforcement`, and no `rules`. `rulesets/<id>` answered its `rules`.
+- **A branch's rules carry their source.** `gh api 'repos/williacj/rigger/rules/branches/main?per_page=100&page=1' -X GET`
+  on the same date answered each rule with `ruleset_id` and `ruleset_source_type`, as #1585's journal
+  measured.
+- **`gh secret set`'s failures**, read in gh's source at v2.105.0, not observed: a failed read of
+  the public key returns `failed to fetch public key: %w`, and a failed write
+  `failed to set secret %q: %w` (`pkg/cmd/secret/set/set.go`). Each wraps go-gh v2.17.0's HTTP
+  error, `HTTP %d: %s (%s)` (`pkg/api/errors.go`). With no `--body` and no terminal, it reads the
+  value from standard input. No write was made to observe them.
+- **The Actions policy writes**, read in GitHub's REST documentation on 2026-12-18: `POST
+  /repos/{owner}/{repo}/actions/policies` creates one and answers 201 with its `id`, and `PUT
+  /repos/{owner}/{repo}/actions/policies/{policy_id}` changes one.
+- **Budget.** `npm run budget:package`, summed by directory: `src/substrate/` holds 3,350 lines at
+  `fe3d23d7` and 3,559 at this card's head, 209 more, against #1763's estimate of 250. The package
+  holds 11,477 production lines against 12,730.
+
+## Round 2: the tests' doubles and changes under `D33` rule 3
+
+- **The reads' tests run over the fake gh.** The first round's reads tests answered from a path table
+  of their own, which the reviewer found a fake not shared (the `tdd` skill's class 3), so
+  `R-CARD-42` makes `test/settings-reads.test.mjs` this card's own. `test/fake-gh.mjs` now answers
+  seeded `rulesets`, each ruleset's detail, seeded `policies` and scripted `policyFailures`, and the
+  test answers by path only what the fake gh does not model: an answer lacking a field, a refusal
+  of a read the fake never refuses, and a call L0's timeout ended.
+- **`test/fake-gh.mjs`'s existing lines.** `D33` rule 3 reaches the fixture that test loads. The
+  policy list and detail handlers changed to answer a seed. Unseeded, they answer as at the merge
+  base, `actionsPolicy` alone and a 404 for any other id, and every test loading the fake gh
+  passes at this head.
+- **The ruleset detail is a command the fake gh answers.** So the contract case "a ruleset in
+  detail, with its rules, by the ID its list answers" and the in-process case `F1-67` cover it, and
+  `test/forge-read.test.mjs`'s full read reads one ruleset's detail. The fake repository the
+  contract reads holds one ruleset of the live form, with no pin.
+- **One test serves Table A's and Table S's malformed-creation rows.** The Table S test that
+  repeated the Table A test's inputs and empty-event check is removed (`D33` rule 3, condition 2).
+  The behaviour it checked, no `settings.created` for such a success, is checked by "Table A and
+  Table S: a success to a creation whose answer lacks the id or is not JSON is refused at entry,
+  naming the write, with no settings.created".
+
+## Left for later cards
+
+Each `R-GATE` row speaks of a run of the verb, so this card claims none (#1763's journal). C3 calls
+the side and the reads. C7's owner run proves the writes on a real host.
