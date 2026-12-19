@@ -26,7 +26,7 @@ The run reads App ids alone, so whether an App is installed decides no row. The 
 |---|---|---|---|---|
 | asks | absent | gives the advice. It says it read no `GATE_APP_ID`, and names each pin it read or says it read none | `R-GATE-120`, `R-GATE-121`, `R-GATE-122`, `R-GATE-124` | in |
 | asks | decimal digits | gives the advice. It names that value and each pin it read | `R-GATE-120`, `R-GATE-121`, `R-GATE-122`, `R-GATE-124` | in |
-| asks | not decimal digits, an empty value included | none. It says `GATE_APP_ID` holds no App id it can compare. Where it creates an App, it names that App as `R-GATE-46` has it, and adds no advice | `R-GATE-125`, `R-GATE-46` | in |
+| asks | not decimal digits, an empty value included | none. It says `GATE_APP_ID` holds no App id it can compare. Where its output names an App it created, it names it as `R-GATE-46` has it, and adds no advice. A creation interrupted before that leaves the App unnamed, as `### R-GATE-119 — Creating the gate App` has it | `R-GATE-125`, `R-GATE-46` | in |
 | keeps an App | decimal digits, as `R-GATE-58` has it | none. It does not say that earlier Apps may exist | `R-GATE-52`, `R-GATE-60`, `R-GATE-104` | in |
 | exits without asking, as where `R-GATE-79` or `R-GATE-80` has it refuse | any | none. It does not say that earlier Apps may exist | `R-GATE-80`, `R-GATE-104` | in |
 | a run given an App id | any | none: `R-GATE-103` does not hold, so `R-GATE-101` does not reach it | `R-GATE-103` | in |

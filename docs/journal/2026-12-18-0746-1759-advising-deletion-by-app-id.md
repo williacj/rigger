@@ -62,8 +62,9 @@ ruled to keep this, "Keep the advice (draft)" (1759#issuecomment-7858509379).
 
 **A `GATE_APP_ID` that is not decimal digits stops the advice for the whole run.** That value cannot
 be compared with a page's "App ID", and nothing here says what it names. `R-GATE-125` has the run
-advise deleting no App before it exits or ends. Where it then creates an App, it names that App as
-`R-GATE-46` has it, and adds no advice.
+advise deleting no App before it exits or ends. Where its output names an App it created, it names it
+as `R-GATE-46` has it, and adds no advice. A creation interrupted before that leaves the App unnamed,
+as `### R-GATE-119 — Creating the gate App` has it.
 
 **Another repository is the owner's to check.** The run reads one repository. `R-GATE-124` has it say
 so, and that its advice does not cover an App another repository's `gate` uses.
