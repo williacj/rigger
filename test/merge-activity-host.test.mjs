@@ -194,7 +194,7 @@ const IN_FLIGHT = 30_000;
 const endedAtTimeout = ({ timeout }) => new Promise((_, reject) => { setTimeout(() => reject(new Error(`the call ran past its timeout of ${timeout} ms, and L0 ended it`)), timeout).unref(); });
 
 // Host reason: a real deadline; the real Service ends a merge whose heartbeats stop reaching it, and closes its run, while its merge call is in flight in a worker that lives on.
-// Ordinary decision counterpart: test/merge-activity.test.mjs :: a merge's write ends, by its own timeout, before the Service's heartbeat timeout counted from the last heartbeat the Service holds, and none starts once too little of that is left.
+// Ordinary decision counterpart: test/merge-activity.test.mjs :: a merge's write ends, by its own timeout, before the Service's start-to-close timeout counted from when it started the attempt and its heartbeat timeout counted from the last heartbeat it holds, whatever the two clocks read, and none starts once too little of either is left.
 test('a merge whose heartbeats stop reaching the Service while its merge call is held has that call ended before its run closes, and the forge merges nothing after', SETTLES_WITHIN, async () => {
   const gate = held();
   const settled = Promise.withResolvers();
@@ -220,6 +220,42 @@ test('a merge whose heartbeats stop reaching the Service while its merge call is
     assert.notEqual(here.held().repository.pullRequests[0].merged, true, 'no merge after the run closed');
     const [put] = here.calls.filter(mergeCall);
     assert.ok(put.timeout < IN_FLIGHT, `the merge call's timeout of ${put.timeout} ms`);
+  }, gate.release);
+});
+
+/**
+ * A start-to-close timeout for a merge whose code begins late, and how late, in milliseconds: the
+ * Service has started the attempt, and the worker runs the merge's code only `LATE` on, as a worker
+ * busy or paused does. Late enough that what is left is short of the write fence's margin.
+ */
+const LATE_LIMIT = 25_000;
+const LATE = 21_000;
+
+// Host reason: a real deadline; the real Service counts a merge's start-to-close timeout from when it started the attempt, before the worker's code began, and closes the run at it while the merge's worker lives on.
+// Ordinary decision counterpart: test/merge-activity.test.mjs :: a merge's write ends, by its own timeout, before the Service's start-to-close timeout counted from when it started the attempt and its heartbeat timeout counted from the last heartbeat it holds, whatever the two clocks read, and none starts once too little of either is left.
+test('a merge whose code begins late in its attempt makes no forge write the Service\'s start-to-close timeout outlives, and the forge merges nothing after its run closes', SETTLES_WITHIN, async () => {
+  const gate = held();
+  const settled = Promise.withResolvers();
+  const here = mergeWorld({
+    now: Date.now,
+    beaten: (activity) => activityBeat(connection, { namespace, ...activity }),
+    before: (call) => (mergeCall(call) ? Promise.race([gate.hold(), endedAtTimeout(call)]) : undefined),
+  });
+  const merge = async (input) => {
+    try {
+      // Waits by the Service's own clock before the merge's code begins.
+      await elapsed('late-entry', LATE);
+      return await here.acts.merge(input);
+    } finally { settled.resolve(); }
+  };
+  await working('late', merge, async () => {
+    // The CLI starts the run, so the test reaches the Service from a process of its own.
+    const { handle } = startedByCli('late', merging({ startToCloseTimeout: LATE_LIMIT }));
+    // A merge call that began is held until the run has closed, however it closed.
+    await handle.result().catch(() => {});
+    gate.release();
+    await settled.promise;
+    assert.notEqual(here.held().repository.pullRequests[0].merged, true, 'no merge after the run closed');
   }, gate.release);
 });
 

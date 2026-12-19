@@ -153,19 +153,24 @@ export async function activityAwaited(connection, activity) {
 }
 
 /**
- * The last heartbeat the Service holds of activity `activityId` of run `runId` of `workflowId`, read
- * through `connection`, the client's: its first detail, null where it holds none or one that is not
- * JSON; false where the Service no longer awaits the activity, and undefined where it did not
- * answer, as `activityAwaited`. The SDK's default converter writes a detail that is an object as
- * JSON, its encoding named `json/plain`.
+ * The Service's record of activity `activityId` of run `runId` of `workflowId`, read through
+ * `connection`, the client's: `details`, the first detail of the last heartbeat it holds, null where
+ * it holds none or one that is not JSON; `heartbeatAt`, when it holds that heartbeat from; and
+ * `startedAt`, when it started the attempt; both in milliseconds on the Service's clock, and
+ * undefined where it gives none. False where the Service no longer awaits the activity, and
+ * undefined where it did not answer, as `activityAwaited`. The SDK's default converter writes a
+ * detail that is an object as JSON, its encoding named `json/plain`.
  */
 export async function activityBeat(connection, activity) {
   const pending = await pendingOf(connection, activity);
   if (pending === undefined || pending === false) return pending;
   const [payload] = pending.heartbeatDetails?.payloads ?? [];
-  if (Buffer.from(payload?.metadata?.encoding ?? []).toString('utf8') !== 'json/plain') return null;
-  return JSON.parse(Buffer.from(payload.data).toString('utf8'));
+  const json = Buffer.from(payload?.metadata?.encoding ?? []).toString('utf8') === 'json/plain';
+  return { details: json ? JSON.parse(Buffer.from(payload.data).toString('utf8')) : null, heartbeatAt: millisecondsOf(pending.lastHeartbeatTime), startedAt: millisecondsOf(pending.lastStartedTime) };
 }
+
+/** A protobuf `Timestamp` in milliseconds, or undefined where there is none. */
+const millisecondsOf = (time) => (time?.seconds === undefined || time?.seconds === null ? undefined : Number(time.seconds) * 1_000 + (time.nanos ?? 0) / 1e6);
 
 /** The Service's record of the activity while it awaits it, false where it does not, and undefined where it did not answer. */
 async function pendingOf(connection, { namespace, workflowId, runId, activityId, now = Date.now }) {

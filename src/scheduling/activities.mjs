@@ -184,8 +184,9 @@ const named = ({ outcome, reason, context }) => ({ outcome, ...(outcome === 'mer
  *   and `send`, the forge runners' spawn;
  * - `awaited({ workflowId, runId, activityId })`, whether the Service still awaits that activity, as
  *   L0's `activityAwaited` answers it;
- * - `beaten({ workflowId, runId, activityId })`, the details of the last heartbeat of that activity
- *   the Service holds, as L0's `activityBeat` answers it;
+ * - `beaten({ workflowId, runId, activityId })`, the Service's record of that activity: the details
+ *   of the last heartbeat it holds, when it holds it from, and when it started the attempt, as L0's
+ *   `activityBeat` answers it;
  * - `maker(card)`, what the card's maker left: L1's `outcome`, its `dispatch` id, the `tip` L1 read
  *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
  * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
@@ -236,29 +237,41 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * the Service's, its own first read is the earlier of the two, and the time is counted from that.
    * `MARGIN` says when a write can still pass the Service's deadline.
    *
-   * `last` is told how each forge call ended: its failure, or undefined. `started`, where it is
-   * given, is when the attempt started, and the time is counted from there instead. Where
-   * `confirmed` is set, as for an activity that heartbeats, no write starts unless the Service
-   * answers that it still awaits the activity and holds a heartbeat of it, nor once the activity's
-   * cancellation says the Service no longer does. A heartbeat that stops reaching the Service ends
-   * the activity a heartbeat timeout after the last that did, and its run with it, whether this
-   * worker hears of it or not. Each heartbeat carries when this host sent it, and the Service holds
-   * it no earlier, so the write is given no more time than is left of the heartbeat timeout from
-   * then, short of `MARGIN`, as it is of the start-to-close timeout.
+   * `last` is told how each forge call ended: its failure, or undefined.
+   *
+   * Where `confirmed` is set, as for an activity that heartbeats, every deadline is the Service's
+   * own, read just before the write, and none is a time this worker picks. No write starts unless
+   * the Service answers that it still awaits the activity and holds a heartbeat of it, nor once the
+   * activity's cancellation says the Service no longer does. The Service ends the activity at its
+   * start-to-close timeout counted from when the Service started the attempt, which excludes the
+   * time it waited in its queue and includes any before this code ran, and at its heartbeat timeout
+   * counted from the last heartbeat it holds. Each heartbeat carries when this host sent it, and the
+   * Service holds it no earlier, so the heartbeat's deadline is on this host's clock as it stands.
+   * The attempt's start is on the Service's clock: the Service's time for that same heartbeat, less
+   * when this host sent it, is at least how far the Service's clock runs ahead of this host's, so
+   * the start taken back by that much is no later, on this host's clock, than the Service's own. The
+   * write is given no more than what is left of the earlier deadline, short of `MARGIN`.
    */
-  const guarded = (last = () => {}, { started, confirmed = false } = {}) => {
+  const guarded = (last = () => {}, { confirmed = false } = {}) => {
     const { workflowExecution, activityId, startToCloseTimeoutMs, heartbeatTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
-    const until = (started ?? Math.min(currentAttemptScheduledTimestampMs, now())) + startToCloseTimeoutMs - MARGIN;
+    const until = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
+    /** When the Service ends the activity, on this host's clock, as `beat`, its record of the activity, gives it. */
+    const ending = (beat) => {
+      const sent = beat.details?.sent;
+      if (typeof sent !== 'number' || typeof beat.heartbeatAt !== 'number' || typeof beat.startedAt !== 'number') return undefined;
+      const started = beat.startedAt - (beat.heartbeatAt - sent);
+      return Math.min(started + startToCloseTimeoutMs, sent + heartbeatTimeoutMs) - MARGIN;
+    };
     const fenced = async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
       const activity = { ...workflowExecution, activityId };
       const beat = confirmed ? await beaten(activity) : undefined;
       const standing = confirmed ? (beat === false || beat === undefined ? beat : true) : await awaited(activity);
-      const sent = beat?.sent;
-      const left = Math.min(until, confirmed ? sent + heartbeatTimeoutMs - MARGIN : Infinity) - now();
+      const ends = standing === true && confirmed ? ending(beat) : until;
+      const left = ends - now();
       const why = standing === false || (confirmed && ended()) ? 'the Temporal Service no longer awaits this activity'
         : confirmed && standing !== true ? 'the Temporal Service did not answer whether it still awaits this activity'
-          : confirmed && typeof sent !== 'number' ? 'the Temporal Service holds no heartbeat of this activity'
+          : ends === undefined ? 'the Temporal Service holds no heartbeat of this activity'
             : left <= 0 ? 'this activity has no time left for a write' : undefined;
       if (why !== undefined) throw Object.assign(new Error(`${why}, so its write was not made`), { code: ENDED });
       return send(command, args, { ...via, timeout: Math.min(via.timeout, left) });
@@ -430,10 +443,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * `failure`, or null.
    */
   const merging = async (card, target) => {
-    // A merge waits in the queue of its one-slot worker from when it is scheduled until the worker
-    // takes it, and the Service starts the attempt only then. So its time counts from this, its
-    // first clock read, and not from when it was scheduled.
-    const l2 = guarded(undefined, { started: now(), confirmed: true });
+    const l2 = guarded(undefined, { confirmed: true });
     const began = now();
     let answer;
     let ended;

@@ -123,7 +123,7 @@ function caseWorld({ mergeableFrom, commenters, permission, head, headUnknown = 
   const clock = steppedClock(NOW);
   let last = false;
   const here = mergeWorld({
-    beaten: async () => ({ sent: clock.now() }),
+    beaten: async () => ({ details: { sent: clock.now() }, heartbeatAt: clock.now(), startedAt: NOW }),
     ...given, mergeable: 'UNKNOWN', commenters, now: clock.now, pause: clock.after, timers: { schedule: clock.schedule, cancel: clock.cancel },
     before: async (call) => {
       if (boardRead(call) && !last && clock.now() - NOW >= mergeableFrom) {
@@ -146,7 +146,7 @@ test('each case of rule (a) merges the target its claim pulled, or is refused as
   for (const { name, result, end, took, waited = 0, ...timed } of CASES) {
     // The Service holds each heartbeat as the merge sends it.
     let holds = null;
-    const { clock, here } = caseWorld({ ...timed, beaten: async () => holds });
+    const { clock, here } = caseWorld({ ...timed, beaten: async () => holds && { details: holds, heartbeatAt: holds.sent, startedAt: NOW } });
     // The attempt starts at `NOW`, when the worker takes it.
     const env = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW - waited });
     const beats = [];
@@ -207,7 +207,7 @@ test('a merge makes no forge write while the Service does not answer whether it 
   const [first, second] = CASES;
   for (const [path, world, cancelling] of [
     ['the Service unanswered throughout the first case', { ...first, beaten: async () => undefined }, undefined],
-    ['the Service holding no heartbeat of the merge throughout the first case', { ...first, beaten: async () => null }, undefined],
+    ['the Service holding no heartbeat of the merge throughout the first case', { ...first, beaten: async () => ({ details: null, heartbeatAt: undefined, startedAt: NOW }) }, undefined],
     ['the activity timed out during the head check of the second case', second, 'TIMED_OUT'],
   ]) {
     const { mergeableFrom, commenters, permission, head, beaten } = world;
@@ -239,28 +239,50 @@ test('a merge keeps the item and answer it merged on for its run, so that run\'s
   assert.deepEqual(here.moves(), ['Done']);
 });
 
-// Rule (b), with the worker's heartbeats cut off after its first: the Service ends the merge a
-// heartbeat timeout after the last heartbeat it holds, and the merge's write must end before that.
-test('a merge\'s write ends, by its own timeout, before the Service\'s heartbeat timeout counted from the last heartbeat the Service holds, and none starts once too little of that is left', async () => {
+// Rule (b), with the merge late or cut off: the Service ends the merge at its start-to-close timeout
+// counted from when the Service started the attempt, and at its heartbeat timeout counted from the
+// last heartbeat the Service holds, and the merge's write must end before both. `entered` is how
+// long after the Service started the attempt the merge's code began, `head` how long its merge
+// call's head check takes, `fresh` whether the Service holds each heartbeat as it is sent or only the
+// first, and `skew` how far the Service's clock runs ahead of this host's.
+test('a merge\'s write ends, by its own timeout, before the Service\'s start-to-close timeout counted from when it started the attempt and its heartbeat timeout counted from the last heartbeat it holds, whatever the two clocks read, and none starts once too little of either is left', async () => {
   const [, second] = CASES;
   const { mergeableFrom, commenters, permission } = second;
-  const limit = LIMITS.merge.heartbeatTimeout;
-  for (const head of [limit / 2, limit - 10_000]) {
-    // The Service holds the merge's first heartbeat, sent as it started, and none after.
-    const { clock, here } = caseWorld({ mergeableFrom, commenters, permission, head, beaten: async () => ({ sent: NOW }) });
-    const env = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: limit, currentAttemptScheduledTimestampMs: NOW });
+  const { startToCloseTimeout: limit, heartbeatTimeout: beatLimit } = LIMITS.merge;
+  const cases = [
+    { name: 'heartbeats lost after the first, the write a minute in', entered: 0, head: beatLimit / 2, fresh: false, skew: 0, made: true },
+    { name: 'heartbeats lost after the first, the write too late for them', entered: 0, head: beatLimit - 10_000, fresh: false, skew: 0, made: false },
+    { name: 'entered 40 s before the start-to-close timeout', entered: limit - 40_000, head: 0, fresh: true, skew: 0, made: true },
+    { name: 'the same, the Service\'s clock a minute ahead', entered: limit - 40_000, head: 0, fresh: true, skew: 60_000, made: true },
+    { name: 'the same, the Service\'s clock a minute behind', entered: limit - 40_000, head: 0, fresh: true, skew: -60_000, made: true },
+    { name: 'entered 10 s before the start-to-close timeout', entered: limit - 10_000, head: 0, fresh: true, skew: 0, made: false },
+  ];
+  const timeouts = {};
+  for (const { name, entered, head, fresh, skew, made } of cases) {
+    // The merge's code begins at `NOW`, on this host's clock; the Service started the attempt `entered` before.
+    const startedAt = NOW - entered;
+    let held = null;
+    const { clock, here } = caseWorld({
+      mergeableFrom, commenters, permission, head,
+      beaten: async () => held && { details: held, heartbeatAt: held.sent + skew, startedAt: startedAt + skew },
+    });
+    const env = new MockActivityEnvironment({ startToCloseTimeoutMs: limit, heartbeatTimeoutMs: beatLimit, currentAttemptScheduledTimestampMs: startedAt + skew });
+    env.on('heartbeat', (details) => { if (fresh || held === null) held = details; });
     const running = driven(clock, env.run(here.acts.merge, TARGET));
-    if (head === limit / 2) {
-      assert.deepEqual(await running, { outcome: 'merged' }, `${head} ms: the merge made`);
-      const writes = here.writes();
-      assert.equal(writes.length, 1, `${head} ms: one write`);
-      const [put] = writes;
-      assert.ok(mergeCall(put), `${head} ms: the merge call`);
-      assert.ok(put.timeout < FORGE_TIMEOUT, `${head} ms: a timeout of ${put.timeout} ms, short of the forge's own`);
-      assert.ok(put.started + put.timeout < NOW + limit, `${head} ms: the write ends ${NOW + limit - put.started - put.timeout} ms before the Service ends the merge`);
-    } else {
-      await assert.rejects(running, { type: FAILURE_TYPES.ended }, `${head} ms`);
-      assert.deepEqual(here.writes(), [], `${head} ms: no forge write`);
+    if (!made) {
+      await assert.rejects(running, { type: FAILURE_TYPES.ended }, name);
+      assert.deepEqual(here.writes(), [], `${name}: no forge write`);
+      continue;
     }
+    assert.deepEqual(await running, { outcome: 'merged' }, `${name}: the merge made`);
+    const [put, ...more] = here.writes();
+    assert.ok(mergeCall(put) && more.length === 0, `${name}: the merge call alone`);
+    // The Service's deadlines, on this host's clock: the heartbeat it holds was sent at `held.sent`.
+    const closes = Math.min(startedAt + limit, held.sent + beatLimit);
+    assert.ok(put.timeout < FORGE_TIMEOUT, `${name}: a timeout of ${put.timeout} ms, short of the forge's own`);
+    assert.ok(put.started + put.timeout < closes, `${name}: the write ends ${closes - put.started - put.timeout} ms before the Service ends the merge`);
+    timeouts[name] = put.timeout;
   }
+  const skewed = Object.entries(timeouts).filter(([name]) => name.startsWith('entered 40 s') || name.startsWith('the same')).map(([, timeout]) => timeout);
+  assert.deepEqual(new Set(skewed).size, 1, `the Service's clock moves no write's timeout: ${skewed.join(', ')}`);
 });
