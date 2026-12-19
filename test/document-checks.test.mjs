@@ -42,7 +42,7 @@ function repositoryOf(defect = {}) {
     'README.md': ['# Rigger', '', 'The engine runs the loop.'],
     'ARCHITECTURE.md': ['# Architecture', '', 'Eight layers, each with one job.'],
     'AGENTS.md': ['# Rules', '', 'Read `README.md` before you start.', defect.paths ?? ''],
-    'docs/spec/requirements.md': [
+    'docs/spec/requirements/R-CARD-1.md': [
       '# Requirements',
       '',
       '| id | requirement | made true by | checked by | from |',
