@@ -40,7 +40,7 @@ final verdict.
 
 **3. Find the documents that own what changed.** For every changed behaviour, name the document
 that owns it, and read them in the order `AGENTS.md`'s "What binds" table sets — the README's
-CLI contract, then `docs/spec/requirements.md`, then `ARCHITECTURE.md`, then
+CLI contract, then `docs/spec/requirements/`, then `ARCHITECTURE.md`, then
 `docs/spec/decisions/`. That order is the argument; reordering it costs you. While building
 v0, and where the repository defines it, `docs/v0-build-plan.md` carries this work's milestone
 and its exit conditions; read those too.
@@ -150,7 +150,7 @@ Everything above points at something that binds: a requirement row, an `ARCHITEC
 an `AGENTS.md` rule. **Nothing in this section does.** None of it is a requirement, none of it
 carries an id, and none of it is Rigger's to enforce. It is the ordinary engineering reading that
 catches a defect violating no named rule — a wrong boundary value breaks nothing in
-`docs/spec/requirements.md` and still ships a bug.
+`docs/spec/requirements/` and still ships a bug.
 
 Because none of it binds, the bar for filing from it is higher rather than lower. **A concern
 here becomes a finding only where you can show an actual failure path or a violated rule.** Show

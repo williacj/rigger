@@ -13,6 +13,9 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 
 const repository = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** Each finding with the paths naming it sorted, so a comparison holds them as a multiset. */
+const unordered = (findings) => findings.map((found) => (found.rows ? { ...found, rows: [...found.rows].sort() } : found));
+
 test('an id is what sits in the first column of a table the register headed `id`', () => {
   const document = [
     '| id | decision | status |',
@@ -53,7 +56,7 @@ test('an id named in a section heading is not a second allocation of it', () => 
 /** A repository whose register holds the given files, each keyed by its name under docs/spec. */
 function register(files) {
   const root = temporaryDirectory('rigger-ids-');
-  mkdirSync(join(root, 'docs', 'spec'), { recursive: true });
+  mkdirSync(join(root, 'docs', 'spec', 'requirements'), { recursive: true });
   for (const [name, rows] of Object.entries(files)) {
     const header = name.startsWith('decisions') ? '| id | decision | status |' : '| id | requirement |';
     writeFileSync(join(root, 'docs', 'spec', name), [header, '|---|---|', ...rows, ''].join('\n'));
@@ -75,19 +78,20 @@ test('a requirement id counts across the live register and the retired one toget
   // A retired id stays allocated, so reallocating one is a duplicate even though the two rows
   // never sit in the same file.
   const root = register({
-    'requirements.md': ['| R-CARD-1 | A card states its acceptance. |'],
+    'requirements/R-CARD-1.md': ['| R-CARD-1 | A card states its acceptance. |'],
     'requirements-retired.md': ['| R-CARD-1 | A card stated its acceptance. |'],
   });
 
-  assert.deepEqual(check(root).findings, [
-    { id: 'R-CARD-1', rows: ['docs/spec/requirements-retired.md', 'docs/spec/requirements.md'] },
+  // Compared as a multiset: the register prescribes no order between the two paths.
+  assert.deepEqual(unordered(check(root).findings), [
+    { id: 'R-CARD-1', rows: ['docs/spec/requirements-retired.md', 'docs/spec/requirements/R-CARD-1.md'] },
   ]);
 });
 
 test('an id allocated once in each register is no duplicate', () => {
   const root = register({
     'decisions.md': ['| D1 | Redo over resume | Ratified |'],
-    'requirements.md': ['| R-CARD-1 | A card states its acceptance. |'],
+    'requirements/R-CARD-1.md': ['| R-CARD-1 | A card states its acceptance. |'],
     'requirements-retired.md': ['| R-CARD-2 | A card stated something else. |'],
   });
   assert.deepEqual(check(root).findings, []);
@@ -156,4 +160,63 @@ test('the check names a misnamed decision file, and the heading it holds, in wha
   // Each checked apart: the card names what the line holds, not the order it holds them in.
   assert.match(lines[0], /docs\/spec\/decisions\/D5\.md/);
   assert.match(lines[0], /## D99 —/);
+});
+
+/**
+ * A repository whose requirements sit one lead row to a file under docs/spec/requirements/, each
+ * keyed by its file name and holding the rows given under the register's header row.
+ */
+function requirementFiles(files) {
+  const root = register({});
+  mkdirSync(join(root, 'docs', 'spec', 'requirements'), { recursive: true });
+  for (const [name, rows] of Object.entries(files)) {
+    const table = rows === null ? [] : ['| id | requirement | made true by | checked by | from |', '|---|---|---|---|---|', ...rows];
+    writeFileSync(join(root, 'docs', 'spec', 'requirements', name), ['ABOUTME: A requirement.', '', ...table, ''].join('\n'));
+  }
+  return root;
+}
+
+const row = (id) => `| ${id} | A condition. | the engine | the test suite | D2 |`;
+
+test('a requirement id two requirement files hold fails, naming both files', () => {
+  const read = check(requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')], 'R-CARD-2.md': [row('R-CARD-2'), row('R-CARD-1')] }));
+  assert.equal(read.failing, true);
+  assert.deepEqual(unordered(read.findings), [
+    { id: 'R-CARD-1', rows: ['docs/spec/requirements/R-CARD-1.md', 'docs/spec/requirements/R-CARD-2.md'] },
+  ]);
+});
+
+test('a requirement file whose first row names another id fails, naming the file', () => {
+  const read = check(requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')], 'R-CARD-2.md': [row('R-CARD-98')] }));
+  assert.equal(read.failing, true);
+  assert.deepEqual(read.findings.map((found) => found.path), ['docs/spec/requirements/R-CARD-2.md']);
+});
+
+test('a requirement file holding no row table fails, naming the file', () => {
+  // A header and a row with no delimiter line between them render as text, not as a table, and
+  // so do a header and a delimiter of a different width.
+  const header = '| id | requirement | made true by | checked by | from |';
+  for (const lines of [[], [header, row('R-CARD-2')], [header, '|---|---|---|---|', row('R-CARD-2')]]) {
+    const root = requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')] });
+    writeFileSync(join(root, 'docs', 'spec', 'requirements', 'R-CARD-2.md'), ['ABOUTME: A requirement.', '', ...lines, ''].join('\n'));
+    const read = check(root);
+    assert.equal(read.failing, true, `no finding for ${lines.length} table lines`);
+    assert.deepEqual(read.findings.map((found) => found.path), ['docs/spec/requirements/R-CARD-2.md']);
+  }
+});
+
+test('a file in docs/spec/requirements/ not named for a requirement id fails, naming the file', () => {
+  // The file opens with the id its name gives, so only the form of the name is wrong.
+  const read = check(requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')], 'notes.md': [row('notes')] }));
+  assert.equal(read.failing, true);
+  assert.deepEqual(read.findings.map((found) => found.path), ['docs/spec/requirements/notes.md']);
+});
+
+test('a requirement row in docs/spec/requirements.md fails, naming that file', () => {
+  // The register's file keeps only its preamble. A row there is a requirement no file allocates.
+  const root = requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')] });
+  writeFileSync(join(root, 'docs', 'spec', 'requirements.md'), '# Requirements\n\nThe rules.\n\n| id |\n|---|\n| R-CARD-97 |\n');
+  const read = check(root);
+  assert.equal(read.failing, true);
+  assert.deepEqual(read.findings.map((found) => found.path), ['docs/spec/requirements.md']);
 });

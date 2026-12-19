@@ -111,12 +111,36 @@ test('once, given N 3 and two ready cards L2 would dispatch and none in coding o
   assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Ready' }, ran.err);
 });
 
-test('once names the card it claimed, its workspace and its maker\'s outcome', () => {
-  const ran = once({ items: [card(10, 'Ready')] });
+// The first selected test owns the temporary directories. Read before teardown and
+// deliver any read failure to the observation that needs it.
+async function capture(read) {
+  try {
+    const value = await read();
+    return () => value;
+  } catch (error) {
+    return () => { throw error; };
+  }
+}
+
+function sharedOnce(start, reads = {}) {
+  let result;
+  async function collect() {
+    const ran = start();
+    const snapshot = { code: ran.code, out: ran.out, err: ran.err, model: await capture(ran.model) };
+    for (const [name, read] of Object.entries(reads)) snapshot[name] = await capture(() => read(ran));
+    return snapshot;
+  }
+  return () => result ??= collect();
+}
+
+const readyMaker = sharedOnce(() => once({ items: [card(10, 'Ready')] }), { workspace: (ran) => realpathSync(ran.consumer), events: eventsOf });
+
+test('once names the card it claimed, its workspace and its maker\'s outcome', async () => {
+  const ran = await readyMaker();
 
   const line = ran.err.split('\n').find((held) => /#10\b/.test(held));
   assert.ok(line, ran.err);
-  assert.ok(line.includes(join(dirname(realpathSync(ran.consumer)), 'widgets-worktrees', 'rigger-10')), line);
+  assert.ok(line.includes(join(dirname(ran.workspace()), 'widgets-worktrees', 'rigger-10')), line);
   assert.match(line, /; Rigger escalated it as ambiguous: card #10's maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10, in its workspace, /, line);
 });
 
@@ -153,23 +177,25 @@ test('once sends a maker escalation to the owner where the config has no escalat
 });
 
 test('once exits non-zero when the card\'s maker opened no pull request', async () => {
-  const ran = once({ items: [card(10, 'Ready')] });
+  const ran = await readyMaker();
 
   assert.deepEqual(await columnsOf(ran), { 10: 'Coding' }, ran.err);
   assert.notEqual(ran.code, 0, ran.out);
 });
 
+const noPull = sharedOnce(() => once({ items: [card(18, 'Backlog'), card(19, 'Done')] }));
+
 test('once over a board with no pullable card claims nothing, and prints that no card was pullable', async () => {
   // #18 sits in Backlog and #19 in Done, so neither is offered to L2.
-  const ran = once({ items: [card(18, 'Backlog'), card(19, 'Done')] });
+  const ran = await noPull();
 
   assert.match(ran.out, /no card was pullable/, ran.err);
   assert.deepEqual(await columnsOf(ran), { 18: 'Backlog', 19: 'Done' });
   assert.deepEqual((await ran.model()).writes(), []);
 });
 
-test('once over a board with no pullable card exits 0', () => {
-  const ran = once({ items: [card(18, 'Backlog'), card(19, 'Done')] });
+test('once over a board with no pullable card exits 0', async () => {
+  const ran = await noPull();
 
   assert.equal(ran.code, 0, ran.err);
 });
@@ -213,15 +239,17 @@ test('once under unreadable admission names every path and cause, keeps L2 refus
   assert.deepEqual(ran.agentRuns(), []);
 });
 
+const refusedCard = sharedOnce(() => once({ items: [REFUSED, card(12, 'Ready')] }));
+
 test('once, given a ready card L2 refuses, leaves it in the ready column', async () => {
-  const ran = once({ items: [REFUSED, card(12, 'Ready')] });
+  const ran = await refusedCard();
 
   assert.deepEqual(await columnsOf(ran), { 11: 'Ready', 12: 'Coding' }, ran.err);
 });
 
 // proves R-CARD-7
-test('once, given a ready card L2 refuses, names the card and the reason', () => {
-  const ran = once({ items: [REFUSED, card(12, 'Ready')] });
+test('once, given a ready card L2 refuses, names the card and the reason', async () => {
+  const ran = await refusedCard();
 
   const line = ran.err.split('\n').find((held) => /#11\b/.test(held));
   assert.ok(line, ran.err);
@@ -249,10 +277,10 @@ test('once dispatches the card\'s selected steps and its maker: the agent CLI ru
 });
 
 test('after once claims a card from the ready column, the state directory\'s event stream holds an L3 event and an L2 transition event', async () => {
-  const ran = once({ items: [card(10, 'Ready')] });
+  const ran = await readyMaker();
 
   assert.deepEqual(await columnsOf(ran), { 10: 'Coding' }, ran.err);
-  const events = eventsOf(ran);
+  const events = ran.events();
   assert.ok(events.some((event) => event.layer === 'L3'), JSON.stringify(events));
   assert.ok(events.some((event) => event.layer === 'L2' && event.event === 'transition'), JSON.stringify(events));
 });
@@ -424,8 +452,10 @@ for (const { action, ruling, merged, board, seedExtra, record, extraEnv, error }
 /** One unclaimed card in review that L2 would dispatch, and one in ready, under N 3. */
 const REDO_AND_READY = { items: [card(30, 'Ready'), card(40, 'Review')] };
 
-test('once, given N 3, an unclaimed review card L2 would dispatch and a ready card L2 would dispatch, claims the review card', () => {
-  const ran = once(REDO_AND_READY);
+const reviewFirst = sharedOnce(() => once(REDO_AND_READY), { events: eventsOf });
+
+test('once, given N 3, an unclaimed review card L2 would dispatch and a ready card L2 would dispatch, claims the review card', async () => {
+  const ran = await reviewFirst();
 
   assert.match(ran.err, /claimed #40\b/, ran.err);
   assert.doesNotMatch(ran.err, /#30\b/, ran.err);
@@ -433,18 +463,18 @@ test('once, given N 3, an unclaimed review card L2 would dispatch and a ready ca
 });
 
 test('once, given N 3, an unclaimed review card L2 would dispatch and a ready card L2 would dispatch, the forge holding nothing for either, moves the review card to coding and leaves the ready card unmoved in the fake board\'s write record', async () => {
-  const ran = once(REDO_AND_READY);
+  const ran = await reviewFirst();
 
   assert.match(ran.err, /claimed #40\b/, ran.err);
   assert.deepEqual(await movesOf(ran), [['item-2', 'Coding']]);
   assert.deepEqual(await columnsOf(ran), { 30: 'Ready', 40: 'Coding' });
 });
 
-test('once, given N 3, an unclaimed review card L2 would dispatch and a ready card L2 would dispatch, the forge holding nothing for either, records one L2 transition event in the state directory\'s stream, for the review card, from review to coding', () => {
-  const ran = once(REDO_AND_READY);
+test('once, given N 3, an unclaimed review card L2 would dispatch and a ready card L2 would dispatch, the forge holding nothing for either, records one L2 transition event in the state directory\'s stream, for the review card, from review to coding', async () => {
+  const ran = await reviewFirst();
 
   assert.match(ran.err, /claimed #40\b/, ran.err);
-  const events = eventsOf(ran);
+  const events = ran.events();
   assert.ok(events.some((event) => event.layer === 'L3' && event.event === 'pull' && event.card === 40), JSON.stringify(events));
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event === 'transition').map(({ event, card, from, to }) => ({ event, card, from, to })), [{ event: 'transition', card: 40, from: 'review', to: 'coding' }]);
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event !== 'transition').map(({ event, card }) => ({ event, card })), [{ event: 'acceptance.history', card: 40 }, { event: 'review.escalate', card: 40 }]);
@@ -477,15 +507,17 @@ test('once run against the source tree it is running from exits non-zero, names 
 // The halt: with the record refusing, `once` starts nothing and says loudly what went unrecorded
 // (`ARCHITECTURE.md`, "Failure model").
 
-test('given an event stream that refuses every append from the start, once exits non-zero', () => {
-  const ran = once({ items: [card(10, 'Ready'), card(20, 'Ready')] }, { record: 'refusing' });
+const refusedStream = sharedOnce(() => once({ items: [card(10, 'Ready'), card(20, 'Ready')] }, { record: 'refusing' }));
+
+test('given an event stream that refuses every append from the start, once exits non-zero', async () => {
+  const ran = await refusedStream();
 
   assert.notEqual(ran.code, 0, ran.out);
 });
 
 // proves R-RECORD-9
 test('given an event stream that refuses every append from the start, once leaves every card in the ready column', async () => {
-  const ran = once({ items: [card(10, 'Ready'), card(20, 'Ready')] }, { record: 'refusing' });
+  const ran = await refusedStream();
 
   assert.deepEqual(await columnsOf(ran), { 10: 'Ready', 20: 'Ready' }, ran.err);
   assert.deepEqual(await movesOf(ran), []);
@@ -506,8 +538,10 @@ test('given an event stream that refuses every append after the board read, once
   assert.match(line, /EISDIR/, 'the sink\'s own error is named');
 });
 
+const refusedTransition = sharedOnce(() => once({ items: [card(10, 'Ready')] }, { record: 'refusing-after-move' }));
+
 test('given the board takes a claim move and the sink then refuses its transition event, once exits non-zero', async () => {
-  const ran = once({ items: [card(10, 'Ready')] }, { record: 'refusing-after-move' });
+  const ran = await refusedTransition();
 
   assert.deepEqual(await columnsOf(ran), { 10: 'Coding' }, 'the board took the move');
   assert.notEqual(ran.code, 0, ran.out);
@@ -515,7 +549,7 @@ test('given the board takes a claim move and the sink then refuses its transitio
 
 // proves R-RECORD-9
 test('given the board takes a claim move and the sink then refuses its transition event, once names the card, the column left, the column entered, and says the move went unrecorded', async () => {
-  const ran = once({ items: [card(10, 'Ready')] }, { record: 'refusing-after-move' });
+  const ran = await refusedTransition();
 
   assert.deepEqual(await columnsOf(ran), { 10: 'Coding' }, 'the board took the move');
   const line = ran.err.split('\n').find((held) => /#10\b/.test(held));
