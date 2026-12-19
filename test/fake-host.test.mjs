@@ -487,6 +487,7 @@ test('a short identity read and its pause consume the next read’s budget', asy
   await advance(7);
   await checked;
   assert.deepEqual(killedReads, ['SIGKILL']);
+  assert.deepEqual(signals, [[-41, 0]], 'the timed-out identity check must leave the group untouched');
   assert.equal(pending(), 0);
 });
 
