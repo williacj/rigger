@@ -175,17 +175,42 @@ for (const concurrency of [1, 3]) {
   });
 }
 
+// The first selected observation owns the temporary directories. Snapshot reads before
+// its teardown, but surface a failed read only in observations that need it.
+function sharedRun(start, reads = {}) {
+  let result;
+  async function collect() {
+    const ran = await start();
+    const snapshot = { code: ran.code, out: ran.out, err: ran.err };
+    for (const [name, read] of Object.entries(reads)) {
+      try {
+        const value = await read(ran);
+        snapshot[name] = () => value;
+      } catch (error) {
+        snapshot[name] = () => { throw error; };
+      }
+    }
+    return snapshot;
+  }
+  return () => result ??= collect();
+}
+
+const boardModel = (ran) => ran.model();
+
 /** Two ready cards L2 would dispatch, oldest first #10, #20. */
 const TWO_READY = { items: [card(20, 'Ready'), card(10, 'Ready')] };
+const twoReady = sharedRun(() => run(TWO_READY, { concurrency: 3 }), {
+  model: boardModel, workspace: (ran) => realpathSync(ran.consumer),
+});
 
 test('run, given N 3 and two pullable cards, claims both', async () => {
-  const ran = run(TWO_READY, { concurrency: 3 });
+  const ran = await twoReady();
 
   assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding' }, ran.err);
 });
 
-test('run, given N 3 and two pullable cards, exits non-zero naming both', () => {
-  const ran = run(TWO_READY, { concurrency: 3 });
+test('run, given N 3 and two pullable cards, exits non-zero naming both', async () => {
+  const ran = await twoReady();
 
   assert.notEqual(ran.code, 0, ran.out);
   assert.match(ran.err, /claimed #10\b/, ran.err);
@@ -194,28 +219,29 @@ test('run, given N 3 and two pullable cards, exits non-zero naming both', () => 
 
 /** No pullable card: #18 sits in Backlog and #19 in Done, so neither is offered to L2. */
 const NONE_PULLABLE = { items: [card(18, 'Backlog'), card(19, 'Done')] };
+const noPull = sharedRun(() => run(NONE_PULLABLE, { concurrency: 3 }), { model: boardModel });
 
 test('run over a board with no pullable card claims nothing, and prints that no card was pullable', async () => {
-  const ran = run(NONE_PULLABLE, { concurrency: 3 });
+  const ran = await noPull();
 
   assert.match(ran.out, /no card was pullable/, ran.err);
   assert.deepEqual(await columnsOf(ran), { 18: 'Backlog', 19: 'Done' });
   assert.deepEqual((await ran.model()).writes(), []);
 });
 
-test('run over a board with no pullable card exits 0', () => {
-  const ran = run(NONE_PULLABLE, { concurrency: 3 });
+test('run over a board with no pullable card exits 0', async () => {
+  const ran = await noPull();
 
   assert.equal(ran.code, 0, ran.err);
 });
 
-test('run names each claimed card, its workspace and its maker\'s outcome', () => {
-  const ran = run(TWO_READY, { concurrency: 3 });
+test('run names each claimed card, its workspace and its maker\'s outcome', async () => {
+  const ran = await twoReady();
 
   for (const claimed of [10, 20]) {
     const line = ran.err.split('\n').find((held) => new RegExp(`#${claimed}\\b`).test(held));
     assert.ok(line, ran.err);
-    assert.ok(line.includes(join(dirname(realpathSync(ran.consumer)), 'widgets-worktrees', `rigger-${claimed}`)), line);
+    assert.ok(line.includes(join(dirname(ran.workspace()), 'widgets-worktrees', `rigger-${claimed}`)), line);
     assert.match(line, new RegExp(`; Rigger escalated it as ambiguous: card #${claimed}'s maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-${claimed}, in its workspace, `), ran.err);
   }
 });
@@ -259,15 +285,17 @@ test('run under unreadable admission names every path and cause, keeps L2 refusa
   assert.deepEqual(await columnsOf(ran), { 11: 'Ready', 12: 'Coding' });
 });
 
+const refusal = sharedRun(() => run({ items: [REFUSED, card(12, 'Ready')] }, { concurrency: 3 }), { model: boardModel });
+
 test('run, given a ready card L2 refuses, leaves it in the ready column', async () => {
-  const ran = run({ items: [REFUSED, card(12, 'Ready')] }, { concurrency: 3 });
+  const ran = await refusal();
 
   assert.deepEqual(await columnsOf(ran), { 11: 'Ready', 12: 'Coding' }, ran.err);
 });
 
 // proves R-CARD-7
-test('run, given a ready card L2 refuses, names the card and the reason', () => {
-  const ran = run({ items: [REFUSED, card(12, 'Ready')] }, { concurrency: 3 });
+test('run, given a ready card L2 refuses, names the card and the reason', async () => {
+  const ran = await refusal();
 
   const line = ran.err.split('\n').find((held) => /#11\b/.test(held));
   assert.ok(line, ran.err);
@@ -276,9 +304,10 @@ test('run, given a ready card L2 refuses, names the card and the reason', () => 
 
 /** No ready card, and one unclaimed card in coding and one in review that L2 would dispatch, under N 3. */
 const REDOS_ONLY = { items: [card(50, 'Coding'), card(60, 'Review')] };
+const redos = sharedRun(() => run(REDOS_ONLY, { concurrency: 3 }), { model: boardModel, events: eventsOf });
 
-test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, claims both', () => {
-  const ran = run(REDOS_ONLY, { concurrency: 3 });
+test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, claims both', async () => {
+  const ran = await redos();
 
   assert.match(ran.err, /claimed #50\b/, ran.err);
   assert.match(ran.err, /claimed #60\b/, ran.err);
@@ -286,30 +315,34 @@ test('run, given N 3, no ready card, and an unclaimed coding card and an unclaim
 });
 
 test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, the forge holding nothing for either, moves the review card to coding and leaves the coding card unmoved in the fake board\'s write record', async () => {
-  const ran = run(REDOS_ONLY, { concurrency: 3 });
+  const ran = await redos();
 
   assert.match(ran.err, /claimed #50\b/, ran.err);
   assert.deepEqual(await movesOf(ran), [['item-2', 'Coding']]);
   assert.deepEqual(await columnsOf(ran), { 50: 'Coding', 60: 'Coding' });
 });
 
-test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, the forge holding nothing for either, records one L2 transition event in the state directory\'s stream, for #60, from review to coding', () => {
-  const ran = run(REDOS_ONLY, { concurrency: 3 });
+test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, the forge holding nothing for either, records one L2 transition event in the state directory\'s stream, for #60, from review to coding', async () => {
+  const ran = await redos();
 
   assert.match(ran.err, /claimed #50\b/, ran.err);
-  const events = eventsOf(ran);
+  const events = ran.events();
   for (const redo of [50, 60]) assert.ok(events.some((event) => event.layer === 'L3' && event.event === 'pull' && event.card === redo), JSON.stringify(events));
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event === 'transition').map(({ card, from, to }) => ({ card, from, to })), [{ card: 60, from: 'review', to: 'coding' }]);
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event !== 'transition').map(({ event, card }) => ({ event, card })).sort((one, other) => one.card - other.card), [{ event: 'review.escalate', card: 50 }, { event: 'acceptance.history', card: 60 }, { event: 'review.escalate', card: 60 }]);
 });
 
-test('given a board with no ready card, a second run claims the cards the first left in the coding column', async () => {
-  // The first run claims #10 and #20 from Ready and leaves them in Coding, in memory only, so
-  // the second reads a board with no Ready card and two unclaimed Coding cards L2 would dispatch.
+const replay = sharedRun(async () => {
   const first = run(TWO_READY, { concurrency: 3 });
   assert.deepEqual(await columnsOf(first), { 10: 'Coding', 20: 'Coding' }, first.err);
+  const before = transitionsIn(eventsOf(first));
+  assert.equal(before.length, 2, JSON.stringify(before));
 
-  const second = first.again();
+  return { ...first.again(), before };
+}, { model: boardModel, before: (ran) => ran.before, events: eventsOf });
+
+test('given a board with no ready card, a second run claims the cards the first left in the coding column', async () => {
+  const second = await replay();
 
   assert.match(second.err, /claimed #10\b/, second.err);
   assert.match(second.err, /claimed #20\b/, second.err);
@@ -317,15 +350,10 @@ test('given a board with no ready card, a second run claims the cards the first 
 });
 
 test('given a board with no ready card, a second run writes no L2 transition event for the cards the first left in the coding column', async () => {
-  const first = run(TWO_READY, { concurrency: 3 });
-  assert.deepEqual(await columnsOf(first), { 10: 'Coding', 20: 'Coding' }, first.err);
-  const before = transitionsIn(eventsOf(first));
-  assert.equal(before.length, 2, JSON.stringify(before));
-
-  const second = first.again();
+  const second = await replay();
 
   assert.match(second.err, /claimed #10\b/, second.err);
-  assert.deepEqual(transitionsIn(eventsOf(second)), before);
+  assert.deepEqual(transitionsIn(second.events()), second.before());
   // By item: L3 moves the cards it claims at once, so the board takes the moves in either order.
   assert.deepEqual((await movesOf(second)).sort(([one], [other]) => one.localeCompare(other)), [['item-1', 'Coding'], ['item-2', 'Coding']]);
 });

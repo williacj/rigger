@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 import template from '../templates/rigger.config.mjs';
 import { once as onceVerb } from '../src/cli/once.mjs';
-import { readEvents } from '../src/observation/sink.mjs';
+import { openSink, readEvents } from '../src/observation/sink.mjs';
+import { startRecorded } from './judge-record.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { installFakeGh, installGhRefusingStreamAfterMove, seedRepository } from './fake-gh.mjs';
 import { headIn, markerComment } from './fake-repository.mjs';
@@ -357,6 +358,7 @@ test('once removes a person-merged card’s real worktrees and scratch before mo
       worktreeAt(consumer, workspace, 'rigger-10');
       detachedWorktreeAt(consumer, join(judge, 'main'), 'HEAD');
       detachedWorktreeAt(consumer, join(judge, 'head'), 'HEAD');
+      startRecorded(openSink({ directory: join(consumer, '.rigger'), run: 'r-earlier', now: Date.now }), judge, 10);
       paths = { workspace, judge, scratch };
     },
   });
