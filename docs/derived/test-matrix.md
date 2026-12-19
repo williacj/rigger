@@ -176,6 +176,13 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-130 | **gap** |
 | R-SCHED-131 | **gap** |
 | R-SCHED-141 | **gap** |
+| R-SCHED-142 | **gap** |
+| R-SCHED-143 | **gap** |
+| R-SCHED-144 | **gap** |
+| R-SCHED-145 | **gap** |
+| R-SCHED-146 | **gap** |
+| R-SCHED-147 | **gap** |
+| R-SCHED-148 | **gap** |
 | R-WORK-2 | `test/once.test.mjs` while a card's maker runs, the fake board's write record shows no move of that card by anything but L2, and the stand-in's run writes nothing to the board |
 | R-WORK-3 | `test/workspace.test.mjs` given an absolute root R and the topic rigger-{number}, the workspace L1 makes for card 42 lies at the real path of R/rigger-42<br>`test/workspace.test.mjs` given an absolute root R and the topic rigger-{number}, the workspace L1 makes for card 42 has the branch rigger-42 checked out<br>`test/workspace.test.mjs` given two attempts at card 42 made one after another, both workspaces lie at one real path and check out one branch<br>`test/workspace.test.mjs` given card 42 and card 43 under one topic, their workspaces are two different children of the root's real path, checking out two different branches<br>`test/workspace.test.mjs` given a root spelled in another case than its directory on disk, on a volume that folds case, a second make of card 42 under that same spelling removes the first workspace and makes card 42's workspace again, on rigger-42, at the main line's commit<br>`test/workspace.test.mjs` given a root whose directory on disk is spelled Worktrees, on a volume that folds case, a first make of card 42 under the spelling worktrees and a second under WORKTREES replace the workspace, on rigger-42, at the main line's commit |
 | R-WORK-4 | `test/launchd-host.test.mjs` **host** L1 and L2 launchd starts the shipped job once while its instance runs across three StartInterval periods, and again no earlier than that instance exits<br>`test/launchd-host.test.mjs` **host** L3 a second bootstrap of the loaded shipped job is refused |
