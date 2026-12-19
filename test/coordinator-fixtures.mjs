@@ -13,6 +13,7 @@ import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { cloneInto } from './git-repository.mjs';
 import { GIT, fixture } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { COMMANDS } from '../tools/coordinator/post-check.mjs';
 
 /** The checkout these tests run in, and the tooling directory in it. */
 export const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,18 +46,115 @@ printf '%s\\n' "$*" >> "$CODEX_STUB_DIR/sleeps"
 `;
 
 /**
+ * For each command in the table of `gh` 2.105.0 in `tools/coordinator/post-check.mjs`, each spelling
+ * of each of its options that takes no value, and under `''` each spelling that takes none in any
+ * command that has it.
+ */
+const SWITCHES = (() => {
+  const named = Object.entries(COMMANDS).map(([path, flags]) => [path, flags.split(' ').filter(Boolean).flatMap((spec) => {
+    const [long, short] = spec.replace('=', '').split('/');
+    return (short ? [`--${long}`, `-${short}`] : [`--${long}`]).map((name) => [name, !spec.endsWith('=')]);
+  })]);
+  const everywhere = new Map();
+  for (const [, names] of named) for (const [name, bare] of names) everywhere.set(name, (everywhere.get(name) ?? true) && bare);
+  return { ...Object.fromEntries(named.map(([path, names]) => [path, names.filter(([, bare]) => bare).map(([name]) => name)])),
+    '': [...everywhere].filter(([, bare]) => bare).map(([name]) => name) };
+})();
+
+/**
+ * A `gh` command read from its arguments, `gh` itself left out: its `words` in order, which are the
+ * noun, the verb and any operand, and its `options` as `[name, value]` pairs. As in `gh` 2.105.0, an
+ * option stands anywhere, before the noun included, and takes its value after a space, after an
+ * equals sign or, with a one-letter name, directly. An option `SWITCHES` gives the command its words
+ * so far name, or any command where those name none yet, takes no value after a space. The stub `gh`
+ * below runs this same function, and defines `SWITCHES` too, so it names nothing else outside itself.
+ */
+export function ghCommand(args, switches = SWITCHES) {
+  const words = [], options = [], left = [...args];
+  const bare = (name) => {
+    const path = [3, 2, 1].map((count) => words.slice(0, count).join(' ')).find((each) => words.length > 0 && Object.hasOwn(switches, each));
+    return (path === undefined ? switches[''] : switches[path]).includes(name);
+  };
+  while (left.length > 0) {
+    const arg = left.shift();
+    const joined = /^(--[a-z][a-z-]*)=(.*)$/i.exec(arg) || /^(-[a-z])=?(.+)$/i.exec(arg);
+    if (joined) options.push([joined[1], joined[2]]);
+    else if (!/^--?[a-z]/i.test(arg)) words.push(arg);
+    else options.push([arg, bare(arg) ? undefined : left.shift()]);
+  }
+  return { words, options };
+}
+
+/**
+ * Each `gh` command written in `text`, a script or prose, as `ghCommand` reads it. As in a shell, a
+ * backslash ending a line joins the next line to it; a command runs to a backtick, a pipe, a
+ * semicolon, an ampersand or the line's end.
+ */
+export function ghCommandsIn(text) {
+  const joined = text.replace(/\\\r?\n/g, '');
+  return [...joined.matchAll(/\bgh(?=\s)/g)].map(({ index }) => /^gh([^`|;&\n]*)/.exec(joined.slice(index))[1])
+    .map((rest) => ghCommand(rest.replace(/["']/g, '').split(/\s+/).filter(Boolean)));
+}
+
+/**
+ * Every option `gh` 2.105.0 has for `run list` and for `run view`, in each spelling its name has, with
+ * the one name the stand-in below reads it by: its long name, except `-R` for `--repo`.
+ */
+const RUN_OPTIONS = Object.fromEntries(['list', 'view'].map((verb) => [verb, Object.fromEntries(COMMANDS[`run ${verb}`].split(' ')
+  .flatMap((spec) => {
+    const [long, short] = spec.replace('=', '').split('/');
+    const name = long === 'repo' ? '-R' : `--${long}`;
+    return short ? [[`--${long}`, name], [`-${short}`, name]] : [[`--${long}`, name]];
+  }))]));
+
+/**
  * A `gh` stand-in answering from the JSON file `$GH_FIXTURE`, in the shapes the real `gh` prints
  * for these calls: `pr view <n> --json headRefOid -q .headRefOid` prints the sha, `pr view <n>
  * --json state --jq .state` prints OPEN, MERGED or CLOSED, `issue view <n> --json body -q .body`
  * prints the body, and `pr list --head <branch> --state all --json number,state` prints a JSON
  * array, newest first and no longer than `--limit` (30 where it is not given), as `gh` cuts it. A repository other than the fixture's, or a pull request it does not hold, fails as `gh`
  * fails. Every call is appended to `$GH_FIXTURE.calls`. A number in `hang` never answers.
+ *
+ * The workflow runs in `runs`, newest first, answer as `gh` 2.105.0 answered for
+ * `.github/workflows/rigger-gate.yml` on 2026-12-13: `run list --workflow rigger-gate.yml --json
+ * <fields>` prints a JSON array of objects holding those fields, newest first and no longer than
+ * `--limit` (20 where it is not given), kept to the runs whose `headSha`, `event` or `headBranch`
+ * equals the `--commit`, `--event` or `--branch` given, as `gh run list --help` documents those
+ * filters; and `run view <id> --log` prints each of the run's `log` lines, in the
+ * `<job>\t<step>\t<timestamp> <line>` form it printed for run 48989722771. A run whose `log` is
+ * null is still in progress, and fails as `gh run view 49171618467 --log` failed on 2026-12-13.
+ * A `run` command is read by `ghCommand`, each option by the one name `RUN_OPTIONS` gives it. An
+ * option `gh` does not have for that command, by the table in `tools/coordinator/post-check.mjs`, fails as
+ * `gh` fails on it.
+ *
+ * `run view <id>` with `--log` answers each option as `gh` 2.105.0 did for run 49964042253 on 2026-12-17,
+ * whose log holds a marker block. `--log=true`, `--attempt 1`, `--exit-status` and `--verbose` printed the
+ * same log. `--json <fields>` printed one line of JSON holding those fields, keys sorted, and no log;
+ * `--jq .<field>` beside it printed that field's value, and `--jq` or `--template` without `--json` failed
+ * with "cannot use `--jq` without specifying `--json`". `--log=false` printed the run's summary.
+ * `--attempt 2` failed with "HTTP 404: Not Found". `--log-failed` beside `--log` failed with "specify only one
+ * of --log or --log-failed", and alone printed nothing for a run with no failed step. `--web` beside `--log`
+ * failed with "specify only one of --web or --log", and beside `--json` with "cannot use `--web` with
+ * `--json`". `--verbose`, `-v`, `--exit-status`, `--log=true` and a second `--log`, each before or after
+ * `--json`, left the JSON as it was. `--job <id>` printed that job's log alone, and `--help` the command's
+ * help. This stand-in answers the summary, `--job`, `--template` and any other `--jq` by failing, so a
+ * script asking for them reads no log here.
  */
 const GH = (node) => `#!${node}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const file = process.env.GH_FIXTURE;
 fs.appendFileSync(file + '.calls', args.join(' ') + '\\n');
+const SWITCHES = ${JSON.stringify(SWITCHES)};
+${ghCommand}
+const command = ghCommand(args);
+if (command.words[0] === 'run') {
+  const known = ${JSON.stringify(RUN_OPTIONS)}[command.words[1]] || {};
+  const unknown = command.options.find(([name]) => !Object.hasOwn(known, name));
+  if (unknown) { process.stderr.write('unknown flag: ' + unknown[0] + '\\n'); process.exit(1); }
+  command.options = command.options.map(([name, value]) => [known[name], value]);
+  args.splice(0, args.length, ...command.words, ...command.options.flat());
+}
 const world = JSON.parse(fs.readFileSync(file, 'utf8'));
 const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const fail = (message) => { process.stderr.write(message + '\\n'); process.exit(1); };
@@ -76,6 +174,37 @@ else if (noun === 'pr' && verb === 'view') {
     .map(([number, pr]) => ({ number: Number(number), state: pr.state }))
     .sort((a, b) => b.number - a.number).slice(0, Number(flag('--limit') ?? 30));
   process.stdout.write(JSON.stringify(list) + '\\n');
+} else if (noun === 'run' && verb === 'list') {
+  if (!['rigger-gate.yml', 'rigger-gate'].includes(flag('--workflow'))) fail('could not find any workflows named ' + flag('--workflow'));
+  const filters = [['--commit', 'headSha'], ['--event', 'event'], ['--branch', 'headBranch']];
+  const fields = (flag('--json') || '').split(',');
+  const list = (world.runs || []).filter((run) => filters.every(([name, key]) => flag(name) === undefined || run[key] === flag(name)))
+    .slice(0, Number(flag('--limit') ?? 20)).map((run) => Object.fromEntries(fields.map((field) => [field, run[field]])));
+  process.stdout.write(JSON.stringify(list, null, 2) + '\\n');
+} else if (noun === 'run' && verb === 'view') {
+  const given = new Map(command.options);
+  const on = (name) => given.has(name) && given.get(name) !== 'false';
+  if (on('--help')) fail('this stand-in prints no help');
+  if (on('--log') && on('--log-failed')) fail('specify only one of --log or --log-failed');
+  if (on('--web') && given.has('--json')) fail('cannot use \\x60--web\\x60 with \\x60--json\\x60');
+  if (on('--web') && (on('--log') || on('--log-failed'))) fail('specify only one of --web or --log');
+  for (const name of ['--jq', '--template']) if (given.has(name) && !given.has('--json')) fail('cannot use \\x60' + name + '\\x60 without specifying \\x60--json\\x60');
+  const run = (world.runs || []).find((each) => String(each.databaseId) === subject);
+  if (!run) fail('could not find any workflow run with ID ' + subject);
+  if (given.has('--attempt') && given.get('--attempt') !== '1') fail('failed to get run: HTTP 404: Not Found');
+  if (given.has('--json')) {
+    const fields = Object.fromEntries(given.get('--json').split(',').sort().map((field) => [field, run[field]]));
+    if (given.has('--template')) fail('this stand-in runs no --template');
+    if (!given.has('--jq')) process.stdout.write(JSON.stringify(fields) + '\\n');
+    else if (/^\\.[A-Za-z]+$/.test(given.get('--jq'))) process.stdout.write(String(fields[given.get('--jq').slice(1)]) + '\\n');
+    else fail('this stand-in reads no --jq but .<field>');
+  } else if (given.has('--job')) fail('this stand-in holds no job ' + given.get('--job'));
+  else if (on('--log-failed')) process.exit(0);
+  else if (!on('--log')) fail('this stand-in prints no summary of run ' + subject);
+  else {
+    if (run.log === null) fail('run ' + subject + ' is still in progress; logs will be available when it is complete');
+    for (const line of run.log) process.stdout.write('Rule and post\\tRun the gate check on each pull request\\t' + run.createdAt.replace('.000Z', '.1503844Z') + ' ' + line + '\\n');
+  }
 } else fail('unknown command ' + args.join(' '));
 `;
 

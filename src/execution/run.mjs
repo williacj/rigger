@@ -352,9 +352,9 @@ import { changedTreesKept } from './workspace.mjs';
  * What card `card`'s judge `role` left in its directory `workspace`, named on Rigger's exit, with
  * `why` it exited then: the directory, kept as it is, since the exit cannot wait on git, and each of
  * `main` and `head` the judge changed since `listing`, that dispatch's own listing, read them, with
- * its device and inode, so the next make refuses it while it is still that one (`R-WORK-20`,
- * `changedTreesKept`). The same entries go to standard error (`printLeft`) and back to the caller
- * for the event record.
+ * its device and inode (`changedTreesKept`). The next make refuses such a tree from the event
+ * record of the directory's make, not from these entries (`R-WORK-20`, `judgeChecked`). The same
+ * entries go to standard error (`printLeft`) and back to the caller for the event record.
  */
 export function keptOnExit(workspace, card, role, listing, why) {
   const left = [retained(workspace, card, role, why), ...changedTreesKept(listing, { card, role })];

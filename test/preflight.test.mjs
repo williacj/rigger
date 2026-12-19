@@ -751,7 +751,7 @@ function matrixFixture() {
   f.source = "import { test } from 'node:test';\n// proves R-EXAMPLE-1\ntest('historical D713 title', () => {});\n";
   writeFileSync(f.bodyFile, '- **Lands in:** `test/`, `docs/`\n');
   commit(f, {
-    'docs/spec/requirements.md': '| id | checked by |\n|---|---|\n| R-EXAMPLE-1 | the test suite |\n',
+    'docs/spec/requirements/R-EXAMPLE-1.md': '| id | checked by |\n|---|---|\n| R-EXAMPLE-1 | the test suite |\n',
     [f.testPath]: f.source,
   });
   generate(f.root, { write: true });
