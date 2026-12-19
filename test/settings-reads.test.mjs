@@ -143,7 +143,7 @@ test('readEventPolicies answers doctor as at the merge base, on a list with no r
   await assert.rejects(refused.reads.readEventPolicies(), /^Error: readEventPolicies on board 6 failed: reading the Actions event policies in acme\/widgets, policy 1, gh: Not Found \(HTTP 404\)$/);
   const { rules, ...ruleless } = policy(1);
   const lenient = forge({}, { [policyPage(1)]: ok({ total_count: 2, policies: [{ id: 1, source_type: 'Repository' }, { id: 5 }] }), 'actions/policies/1': ok(ruleless) });
-  assert.deepEqual(await lenient.reads.readEventPolicies(), [{ id: 1, name: 'policy 1', enforcement: 'active', workflowPath: { include: ['.github/workflows/rigger-gate.yml'], exclude: [] }, events: [] }]);
+  assert.deepEqual(await lenient.reads.readEventPolicies().catch((error) => error.message), [{ id: 1, name: 'policy 1', enforcement: 'active', workflowPath: { include: ['.github/workflows/rigger-gate.yml'], exclude: [] }, events: [] }]);
 });
 
 /** Each read Table R names, called, with its first request's path and what its refusal names. */
