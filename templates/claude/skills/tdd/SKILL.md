@@ -207,7 +207,7 @@ A declaration is a `// proves R-GROUP-#` comment on the line directly above the 
 for, naming as many ids as that test proves, separated by commas. Where the repository defines
 them, `npm run matrix` rebuilds the matrix and `npm run matrix:check` refuses a stale one, so work
 regenerates and commits it with its declarations. A declaration naming an id
-`docs/spec/requirements.md` does not hold is refused by name, and so is one standing above no
+`docs/spec/requirements/` does not hold is refused by name, and so is one standing above no
 test — a call that is commented out is not a test.
 
 Where the repository defines it, the block comment above `declarationsIn` in
