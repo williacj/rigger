@@ -82,3 +82,41 @@ actual: false, expected: true
 The restored run reported one test, passed, exit 0, and the source's hash before the run and after
 it matched its preimage. With both inode clauses gone, L1 compares only the device, which the
 replacement shares, so it removes the replacement, and the test's own assertion says so.
+
+## Round 1
+
+Both judges asked that the three tests replacing `main` or `head` share that setup. Commit
+`30859d96` moves it into one helper, `replaceTree(path, tree)`, which keeps the original's identity,
+moves it aside, makes a new directory holding a `.git` file, and asserts the identities differ.
+Each test keeps its own sweep and outcome checks. The architect's probe,
+`git grep -n -E "const original = identity\(join\(path, '(main|head)'\)\);" HEAD -- test`, finds
+nothing at that commit and exits 1.
+
+The commit hook's `npm test` on `30859d96` exited 0. Its summary, whole:
+
+```text
+ℹ tests 7135
+ℹ suites 0
+ℹ pass 7133
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 535526.685833
+```
+
+The same mutation receipt, rerun at head `30859d96` with the same anchor and replacement, read
+`status: killed`, anchor expected 1 and found 1, and the same diff as above. The unmutated run
+reported one test, passed, exit 0. The mutant run reported one test, exit 1, no file verdicts, and
+this one failure:
+
+```text
+name: L1 keeps a leftover whose device or inode changes while git is asked, and names it, while it removes the plain file beside it
+kind: assertion
+AssertionError [ERR_ASSERTION]: L1 removed the replacement notes.txt
+    at TestContext.<anonymous> (test/judge-leftovers-sweep.test.mjs:744:10)
+actual: false, expected: true
+```
+
+The restored run reported one test, passed, exit 0, and the source's hash before the run and after
+it matched its preimage.
