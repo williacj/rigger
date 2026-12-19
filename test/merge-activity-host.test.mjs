@@ -217,9 +217,9 @@ test('a merge whose heartbeats stop reaching the Service while its merge call is
     await handle.result().catch(() => {});
     gate.release();
     await settled.promise;
+    assert.notEqual(here.held().repository.pullRequests[0].merged, true, 'no merge after the run closed');
     const [put] = here.calls.filter(mergeCall);
     assert.ok(put.timeout < IN_FLIGHT, `the merge call's timeout of ${put.timeout} ms`);
-    assert.notEqual(here.held().repository.pullRequests[0].merged, true, 'no merge after the run closed');
   }, gate.release);
 });
 
