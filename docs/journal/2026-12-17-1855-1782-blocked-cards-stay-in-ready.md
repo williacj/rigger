@@ -38,8 +38,9 @@ No row names an endpoint, field, query or module. The close reasons appear as th
 on an issue: completed, not planned, duplicate, or none. `owner/repo#n` is how `rigger plan` names
 a blocker in another repository, which is output, not mechanism.
 
-The copies under `docs/spec/requirements/` are left as they are. They bind nothing until #1732
-merges, and #1732 writes every requirement file again from `main`'s register.
+At `c05e2ca9` the copies under `docs/spec/requirements/` were left as they were, since they bound
+nothing until #1732 merged. Since the merge with `main` below, each new row lives in its own file
+there.
 
 ## R-SCHED-29 is unchanged
 
@@ -125,6 +126,38 @@ card's acceptance digest is now `b583ccd6`. Each finding and its fix:
 | `R-SCHED-147` started `R-SCHED-29`'s bound when the card enters Ready, dropping the later end of a skip | `R-SCHED-147` and its table now defer to `R-SCHED-29`'s own start wherever it falls after the release |
 | The journal said no relationship was removed | it now says only what the scan observed |
 | Item 19, revised | "The plan verb's line" quotes the implied wording and says `README.md` must change, which is left to the owner |
+
+## The merge with main that holds one file per requirement
+
+After the three round 2 judges ruled sound at `c05e2ca9`, this branch merged `origin/main` at
+`0c0342f7`, without rebasing. #1732 had merged there at `391146e6`, moving the register to one file
+per requirement under `docs/spec/requirements/`. `docs/spec/requirements.md` now holds the
+preamble and the groups, and the merge takes it exactly as `main` has it.
+
+The register preamble on `main` puts a row whose cell does not open with `—` in its own file,
+`docs/spec/requirements/R-GROUP-#.md`, with its dimensions table directly after its row table. None
+of the seven rows opens with `—`, so each heads its own file. Each file follows the layout of the
+files #1732's generator wrote, such as `R-SCHED-44.md`: the `ABOUTME:` line, a blank line, the row
+table's header and delimiter, the row, then a blank line and the row's dimensions table where it
+has one. `R-SCHED-142`, `-143`, `-145` and `-147` carry a table; `-144`, `-146` and `-148` do not.
+
+No row's text changed. A script on the laptop on 2026-12-18 took, for each id, the row line and its
+`### R-SCHED-# — ` section from `c05e2ca9:docs/spec/requirements.md`, and the same from the new
+file. It compared the two byte for byte and printed the first 12 hex digits of each SHA-256:
+
+| Id | At `c05e2ca9` | In its file | Result |
+|---|---|---|---|
+| `R-SCHED-142` | `baa290390179` | `baa290390179` | identical |
+| `R-SCHED-143` | `63adba9945cd` | `63adba9945cd` | identical |
+| `R-SCHED-144` | `627a4fdcd722` | `627a4fdcd722` | identical |
+| `R-SCHED-145` | `8c09ec2579ad` | `8c09ec2579ad` | identical |
+| `R-SCHED-146` | `e1df39bf908a` | `e1df39bf908a` | identical |
+| `R-SCHED-147` | `cc842b6d7c92` | `cc842b6d7c92` | identical |
+| `R-SCHED-148` | `8b826f82d1c9` | `8b826f82d1c9` | identical |
+
+`npm run matrix` regenerated `docs/derived/test-matrix.md`, which again lists the seven ids as
+gaps. At the merge, `check:ids`, `check:references` and `lint:spec-style` each report 0, and
+`matrix:check` and `preflight -- 1782` each exit 0.
 
 ## Checks at the head
 

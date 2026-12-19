@@ -62,31 +62,6 @@ function consumer(t, items = [card(10, 'Ready')]) {
 }
 
 // proves R-FAIL-8
-test('rigger run, on a card whose workspace is not made the same way on both attempts, links one hold closer, records one admission.close event, and ends the card held', (t) => {
-  const here = consumer(t);
-
-  const ran = here.verb('run');
-
-  assert.equal(here.closers().length, 1, ran.said);
-  assert.equal(here.closers()[0].kind, 'hold');
-  assert.equal(here.events().filter((event) => event.event === 'admission.close').length, 1, ran.said);
-  assert.match(ran.err, /rigger run: card #10 was held after 2 attempts/, ran.said);
-});
-
-// proves R-FAIL-8
-test('rigger run\'s output on a hold names the card, that it was held, and admission closed by closerLine\'s text for the hold\'s closer, and exits 1', (t) => {
-  const here = consumer(t);
-
-  const ran = here.verb('run');
-
-  assert.equal(ran.code, 1, ran.said);
-  const lines = ran.err.split('\n');
-  assert.ok(lines.some((line) => line.startsWith('rigger run: card #10 was held after 2 attempts')), ran.said);
-  const [closer] = here.closers();
-  assert.ok(lines.includes(`rigger run: ${closerLine(closer)}`), ran.said);
-});
-
-// proves R-FAIL-8
 test('where a hold\'s close leaves its temporary file, the close stands, and rigger run names the file as pause words it and exits 1', (t) => {
   const here = consumer(t);
   const preload = join(root, 'test', 'hold-close-leftover.mjs');
@@ -104,34 +79,59 @@ test('where a hold\'s close leaves its temporary file, the close stands, and rig
 test('rigger run in a later invocation after a hold claims nothing, prints closerLine\'s text for the hold\'s closer, and exits 0', (t) => {
   const here = consumer(t);
   const first = here.verb('run');
-  const [closer] = here.closers();
-  assert.equal(closer?.kind, 'hold', first.said);
-  const before = here.events().length;
+  const closers = here.closers();
+  const [closer] = closers;
+  const events = here.events();
+  const failures = [];
+  const observe = (name, check) => {
+    try {
+      check();
+    } catch (error) {
+      if (!(error instanceof assert.AssertionError)) throw error;
+      failures.push(`${name}: ${error.message}`);
+    }
+  };
 
+  observe('hold state', () => {
+    assert.equal(closers.length, 1, first.said);
+    assert.equal(closer.kind, 'hold', first.said);
+    assert.equal(events.filter((event) => event.event === 'admission.close').length, 1, first.said);
+    assert.match(first.err, /rigger run: card #10 was held after 2 attempts/, first.said);
+  });
+  if (closer?.kind !== 'hold') assert.fail(failures.join('\n'));
+
+  observe('first output', () => {
+    assert.equal(first.code, 1, first.said);
+    const lines = first.err.split('\n');
+    assert.ok(lines.some((line) => line.startsWith('rigger run: card #10 was held after 2 attempts')), first.said);
+    assert.ok(lines.includes(`rigger run: ${closerLine(closer)}`), first.said);
+  });
+  observe('run identity', () => assertRun(events, closer, first.said));
+
+  const before = events.length;
   const ran = here.verb('run');
-
-  assert.equal(ran.code, 0, ran.said);
-  assert.ok(ran.out.split('\n').includes(`rigger run: ${closerLine(closer)}`), ran.said);
-  assert.deepEqual(here.events().slice(before).filter((event) => event.event === 'pull'), [], ran.said);
+  observe('later invocation', () => {
+    assert.equal(ran.code, 0, ran.said);
+    assert.ok(ran.out.split('\n').includes(`rigger run: ${closerLine(closer)}`), ran.said);
+    assert.deepEqual(here.events().slice(before).filter((event) => event.event === 'pull'), [], ran.said);
+  });
+  if (failures.length) assert.fail(failures.join('\n'));
 });
 
-/** Asserts that `verb`'s hold closer's run, in a fresh consumer for `t`, equals the run of every event the invocation recorded. */
-function oneRun(t, verb) {
-  const here = consumer(t);
-
-  const ran = here.verb(verb);
-
-  const [closer] = here.closers();
-  assert.equal(closer?.kind, 'hold', ran.said);
-  const runs = new Set(here.events().map((event) => event.run));
-  assert.deepEqual([...runs], [closer.run], ran.said);
+/** Every event of the invocation belongs to the run that closed admission. */
+function assertRun(events, closer, said) {
+  const runs = new Set(events.map((event) => event.run));
+  assert.deepEqual([...runs], [closer.run], said);
 }
 
 // proves R-FAIL-8
-test('rigger once\'s hold closer\'s run equals the run field of every event that invocation recorded', (t) => oneRun(t, 'once'));
-
-// proves R-FAIL-8
-test('rigger run\'s hold closer\'s run equals the run field of every event that invocation recorded', (t) => oneRun(t, 'run'));
+test('rigger once\'s hold closer\'s run equals the run field of every event that invocation recorded', (t) => {
+  const here = consumer(t);
+  const ran = here.verb('once');
+  const [closer] = here.closers();
+  assert.equal(closer?.kind, 'hold', ran.said);
+  assertRun(here.events(), closer, ran.said);
+});
 
 // proves R-FAIL-8
 test('where a hold\'s close rejects and its closer is not saved, rigger run exits non-zero naming the failure', (t) => {
