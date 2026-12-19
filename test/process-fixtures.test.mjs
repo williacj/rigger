@@ -521,3 +521,180 @@ test('abnormal caller teardown observes native close and final stand-in cleanup 
     if (existsSync(owner)) sweep(JSON.parse(readFileSync(owner, 'utf8')).agentDir);
   }
 });
+
+// Appended cases reach the harness's startup through their own imports; ES imports bind wherever they stand.
+import { startChild } from './process-fixtures.mjs';
+import { installFakeGh } from './fake-gh.mjs';
+import { createServer } from 'node:http';
+
+// Host reason: OS behaviour; Node's runner cancelling an aborted test and the kernel's close of a
+// killed child depend on no Rigger decision. The existing EXITS_WITHIN bounds the delegated runner.
+// Ordinary decision counterpart: test/fixture-lifetime.test.mjs :: owned teardown fails naming its fixture once close stays pending to its bound.
+test('a delegated test cancelled with a live process it started through the harness ends that process, closed and absent, by its teardown', (t) => {
+  const directory = temporaryDirectory('rigger-cancelled-caller-', { context: t });
+  // The held process names this directory alone; the delegated runner names the control directory.
+  const held = scratch(t);
+  writeFileSync(join(held, 'hold'), '');
+  const file = join(directory, 'cancelled.test.mjs');
+  writeFileSync(file, [
+    '// ABOUTME: A delegated test that starts a live process through the harness and is then cancelled.',
+    "import { test, after } from 'node:test';",
+    "import { once } from 'node:events';",
+    "import { writeFileSync } from 'node:fs';",
+    "import { join } from 'node:path';",
+    'import { processState, running, startChild, until } from ' + JSON.stringify(new URL('./process-fixtures.mjs', import.meta.url).href) + ';',
+    'const control = process.env.PROOF_DIRECTORY;',
+    'const held = process.env.HELD_DIRECTORY;',
+    'const cancel = new AbortController();',
+    'let child;',
+    'let closed = null;',
+    "test('delegated', { signal: cancel.signal }, async (t) => {",
+    "  ({ child } = startChild(t, '/usr/bin/tail', ['-f', join(held, 'hold')], { stdio: 'ignore', name: 'cancelled tail' }));",
+    "  child.once('close', (code, signal) => { closed = { code, signal }; });",
+    "  await once(child, 'spawn');",
+    '  // The live state is observed before the cancelling signal is sent, so the premise holds first.',
+    '  await until(() => running(held).includes(String(child.pid)), t);',
+    "  writeFileSync(join(control, 'live.json'), JSON.stringify({ pid: child.pid, state: processState(child.pid), listed: running(held) }));",
+    "  cancel.abort(new Error('cancelled after observing the live child'));",
+    '  // Leave the test pending so the runner observes the abort rather than a body rejection.',
+    '  await new Promise(() => {});',
+    '});',
+    "after(() => writeFileSync(join(control, 'report.json'), JSON.stringify({ pid: child?.pid, closed, remaining: running(held) })));",
+  ].join('\n'));
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const ran = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { encoding: 'utf8', env: { ...env, PROOF_DIRECTORY: directory, HELD_DIRECTORY: held }, timeout: EXITS_WITHIN });
+  t.diagnostic(JSON.stringify({ status: ran.status, signal: ran.signal, error: ran.error ? { ...ran.error, message: ran.error.message } : null, stdout: ran.stdout, stderr: ran.stderr }));
+  assert.equal(ran.error, undefined);
+  assert.equal(ran.signal, null);
+  assert.equal(ran.status, 1, ran.stdout + ran.stderr);
+  assert.match(ran.stdout, /^not ok 1 - delegated$/m, 'the delegated test did not report a failed result');
+  assert.match(ran.stdout, /^# cancelled 1$/m, 'the runner did not count the delegated test cancelled');
+  assert.match(ran.stdout, /^  failureType: 'testAborted'$/m, 'the runner did not report the delegated abort');
+  const live = JSON.parse(readFileSync(join(directory, 'live.json'), 'utf8'));
+  assert.ok(Number.isSafeInteger(live.pid) && live.pid > 0, 'the delegated test recorded no live pid');
+  assert.deepEqual(live.listed, [String(live.pid)], 'the process was not listed live before the cancellation');
+  assert.match(live.state, /^[RSU]/, `the process was not live before the cancellation: ${live.state}`);
+  const report = JSON.parse(readFileSync(join(directory, 'report.json'), 'utf8'));
+  assert.equal(report.pid, live.pid);
+  assert.deepEqual(report.closed, { code: null, signal: 'SIGKILL' }, 'teardown completed before the process reported close');
+  assert.deepEqual(report.remaining, [], 'the process was still listed once teardown completed');
+  assert.deepEqual(running(held), []);
+});
+
+/**
+ * A shell body reporting, one `name=value` to a line, the `gh` its PATH resolves, the private npm
+ * cache its environment names and how many entries it holds before any npm runs (npm writes its
+ * logs into its cache), then the cache and offline settings npm itself reads.
+ */
+const STARTUP_REPORT = [
+  'printf "gh=%s\\n" "$(command -v gh)"',
+  'printf "named=%s\\n" "$NPM_CONFIG_CACHE"',
+  'printf "entries=%s\\n" "$(/bin/ls -A "$NPM_CONFIG_CACHE" | /usr/bin/wc -l | /usr/bin/tr -d " ")"',
+  'printf "cache=%s\\n" "$(npm config get cache)"',
+  'printf "offline=%s\\n" "$(npm config get offline)"',
+].join('\n');
+
+/** Runs `STARTUP_REPORT` through the harness's shared startup, settling on its fields once it exits 0. */
+async function startupReport(t, options = {}) {
+  const { child, result } = startChild(t, '/bin/sh', ['-c', STARTUP_REPORT], { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (chunk) => { out += chunk; });
+  child.stderr.on('data', (chunk) => { err += chunk; });
+  const [code, signal] = await result;
+  t.diagnostic(JSON.stringify({ code, signal, out, err }));
+  assert.deepEqual([code, signal], [0, null], err);
+  return Object.fromEntries(out.trim().split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+}
+
+// Host reason: OS behaviour; PATH lookup and npm's reading of its environment depend on no Rigger decision.
+test('the shared startup with no override resolves the suite\'s refusing gh over an ambient one, with npm offline over an empty private cache', async (t) => {
+  const ambient = scratch(t);
+  const stray = fixture(ambient, 'gh', 'exit 0');
+  const path = `${ambient}${delimiter}${process.env.PATH}`;
+  // The premise: without the startup, a child on this PATH would run the ambient gh.
+  assert.equal(onPath('gh', path), stray);
+  const report = await startupReport(t, { env: { ...process.env, PATH: path } });
+  assert.equal(report.gh, join(process.env.RIGGER_REFUSING_GH_DIR, 'gh'), 'the default startup did not select the suite\'s refusing gh');
+  assert.equal(report.offline, 'true');
+  assert.equal(report.entries, '0', 'the child did not start with an empty npm cache');
+  assert.equal(report.cache, report.named, 'npm does not read the private cache the startup named');
+  assert.notEqual(report.cache, process.env.npm_config_cache ?? process.env.NPM_CONFIG_CACHE, 'the cache is the one the suite inherited');
+});
+
+// Host reason: OS behaviour; PATH lookup and npm's reading of its environment depend on no Rigger decision.
+test('the shared startup with an explicit fake gh fixture resolves that gh, with npm offline over an empty private cache', async (t) => {
+  const fake = installFakeGh(scratch(t), { repo: 'williacj/rigger', project: 6 });
+  const report = await startupReport(t, { gh: fake });
+  assert.equal(report.gh, fake.gh, 'the override did not select the fake gh fixture');
+  assert.equal(report.offline, 'true');
+  assert.equal(report.entries, '0', 'the child did not start with an empty npm cache');
+  assert.equal(report.cache, report.named, 'npm does not read the private cache the startup named');
+});
+
+/** Runs `npm view` of a package no cache holds against `registry` through the default startup. */
+async function uncachedView(t, registry, extra = []) {
+  const { child, result } = startChild(t, 'npm', ['view', 'rigger-uncached-probe', '--registry', registry, ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let said = '';
+  child.stdout.on('data', (chunk) => { said += chunk; });
+  child.stderr.on('data', (chunk) => { said += chunk; });
+  const [code, signal] = await result;
+  t.diagnostic(JSON.stringify({ extra, code, signal, said }));
+  return { code, signal, said };
+}
+
+// Host reason: OS behaviour; npm's offline refusal of an uncached request depends on no Rigger decision.
+test('npm through the default startup refuses an uncached registry operation without contacting the loopback registry, which the same operation online reaches', async (t) => {
+  const requests = [];
+  // Answers every request as a registry answers for a package it does not hold: 404, JSON body.
+  const server = createServer((request, response) => {
+    requests.push(request.url);
+    response.writeHead(404, { 'content-type': 'application/json' });
+    response.end('{"error":"Not found"}');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); return new Promise((resolve) => server.close(resolve)); });
+  const registry = `http://127.0.0.1:${server.address().port}/`;
+  const offline = await uncachedView(t, registry);
+  assert.notEqual(offline.code, 0, 'npm offline answered an uncached operation');
+  assert.match(offline.said, /ENOTCACHED/, 'npm did not refuse for want of a cached answer');
+  assert.deepEqual(requests, [], 'npm offline contacted the registry');
+  // Offline disabled on the command line, over a fresh and equally empty private cache.
+  const online = await uncachedView(t, registry, ['--offline=false']);
+  assert.notEqual(online.code, 0, 'the loopback registry holds no package to view');
+  assert.ok(requests.some((url) => url.includes('rigger-uncached-probe')), `npm online did not reach the loopback registry: ${JSON.stringify(requests)}`);
+});
+
+import { processState, waitForProcessState } from './process-fixtures.mjs';
+
+// Host reason: OS behaviour; SIGSTOP and the state ps reports for the stopped child.
+// Ordinary decision counterpart: test/fixture-lifetime.test.mjs :: a process-state wait completes only after observing the requested state
+test('a process-state wait observes a running child before its first matching stopped state', { timeout: EXITS_WITHIN }, async (t) => {
+  const directory = scratch(t);
+  const hold = join(directory, 'hold');
+  writeFileSync(hold, '');
+  const { child } = startChild(t, '/usr/bin/tail', ['-f', hold], { stdio: 'ignore', name: 'state witness tail' });
+  await once(child, 'spawn');
+  let first;
+  const observed = new Promise((resolve) => { first = resolve; });
+  let received;
+  const waited = waitForProcessState(t, child.pid, (state) => state.startsWith('T'), {
+    read(pid) {
+      const state = processState(pid);
+      first(state);
+      return state;
+    },
+  }).then((state) => { received = state; });
+  try {
+    const before = await Promise.race([observed, waited]);
+    assert.match(before, /^[RSU]/, 'ps did not observe the child live and unstopped before SIGSTOP');
+    assert.equal(received, undefined, 'the wait already settled before SIGSTOP');
+    assert.equal(child.kill('SIGSTOP'), true);
+    await waited;
+    assert.match(received, /^T/, 'the wait did not observe the stopped state');
+  } finally {
+    // A failing premise aborts the pending wait when the test ends.
+    waited.catch(() => {});
+  }
+});
