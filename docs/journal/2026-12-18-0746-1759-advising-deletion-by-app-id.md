@@ -4,7 +4,7 @@ delete an earlier gate App, resting that advice on comparing App ids, and what a
 # Advising the owner to delete an earlier App, by its App id
 
 Card 1759 asks what a run of `rigger setup-gate` tells the owner about deleting an earlier App.
-Read at `origin/main` `fe3d23d7`. Done means every acceptance item met at the head.
+Read at `origin/main` `fe3d23d7`, and moved onto the per-file register after merging `origin/main`. Done means every acceptance item met at the head.
 
 **This delta is a proposal.** It binds only once the owner's marker is written on its pull request
 and that pull request merges (`D37` rules 4 and 7).
@@ -35,6 +35,12 @@ observations.
 
 ## The choices
 
+**Whether a run advises is decided once, for the run.** The first table of
+`### R-GATE-120 — Advising the owner to delete an earlier App` gives every run exactly one outcome:
+the advice, or none. Only then does the second table decide which Apps the advice covers. So one run
+can never be told both to advise and not to, whatever mix of Apps exists. Round 1 on PR #1805 found
+that mix when the table gave its outcome per App.
+
 **The advice rides on the warning.** `R-GATE-120` reaches only a run that `R-GATE-101` reaches, and
 comes before the run asks. A run that keeps an App, or exits without asking, gives none. That leaves
 an App in use alone in every state where `gate` holds both credentials.
@@ -45,38 +51,48 @@ of `GATE_APP_ID` or a pin.
 
 **The App the run creates is excluded too.** The advice comes before the run creates its App, whose
 App id is then in neither list. Once the run writes it, `GATE_APP_ID` names that App, so advice left
-standing would cover the App the gate now uses. `R-GATE-123` has the run give that App's App id where
-`R-GATE-46` already has it name the App, which comes before any setting is written.
+standing would cover the App the gate now uses. `R-GATE-123` has the run give that App's App id
+wherever its output names the App. Where GitHub's answer gave no App id, the run cannot exclude the
+App by its App id, so it withdraws the advice instead.
 
 **A run reading no App id still advises.** The commonest earlier App is the one a first, interrupted
 run left, before `gate` or the ruleset held anything. A run that then read nothing says so, and
-advises deleting earlier Apps on the owner's own check against another repository's use.
+advises deleting earlier Apps on the owner's own check against another repository's use. The owner
+ruled to keep this, "Keep the advice (draft)" (1759#issuecomment-7858509379).
 
-**A `GATE_APP_ID` that is not decimal digits stops the advice.** That value cannot be compared with a
-page's "App ID", and nothing here says what it names. `R-GATE-125` has the run advise deleting no App.
+**A `GATE_APP_ID` that is not decimal digits stops the advice for the whole run.** That value cannot
+be compared with a page's "App ID", and nothing here says what it names. `R-GATE-125` has the run
+advise deleting no App before it exits or ends. Where it then creates an App, it names that App as
+`R-GATE-46` has it, and adds no advice.
 
 **Another repository is the owner's to check.** The run reads one repository. `R-GATE-124` has it say
 so, and that its advice does not cover an App another repository's `gate` uses.
 
 ## The states
 
-| Card's state | Row of `### R-GATE-120 — Advising the owner to delete an earlier App` | The advice |
+Each state's conditions are separate columns of the third table, so the condition that decides each
+outcome can be read off its own column. Every state below assumes a run that does not exit without
+asking and reads `GATE_APP_ID` as absent or decimal digits; any other run gives no advice, as the
+first table has it.
+
+| Card's state | Where the run asks | Where the run keeps an App |
 |---|---|---|
-| S1 | "its creation was interrupted, and neither ..." | covers it, after the owner's check |
-| S2 | the two rows "the owner later put its App id in `GATE_APP_ID`" | does not cover it, or none |
-| S3 | "a run that created it exited 0, and `gate` holds both its credentials" | none |
-| S4 | "`gate` has since lost one of its credentials or both, and the ruleset is still pinned to it" | does not cover it |
-| S5 | the two rows "a later run created another App" | covers it where `gate` lacks the other App's key, after the owner's check; otherwise none |
-| S6 | "the owner later uninstalled it" | none |
-| S7 | the three rows "a run named it, and `gate` never held both its credentials" | does not cover it where `GATE_APP_ID` or a pin names it; otherwise covers it, after the owner's check |
+| S1 | covers it, after the owner's checks | none |
+| S2 | does not cover it: the run names its App id | none |
+| S3 | — : a run cannot ask while `gate` holds both its credentials | none |
+| S4 | does not cover it: the run names its App id as a pin | none |
+| S5 | covers it, after the owner's checks | none |
+| S6 | — : `gate` is as the creating run left it, so a run keeps it | none |
+| S7 | does not cover it where `GATE_APP_ID` or a pin names it; otherwise covers it, after the owner's checks | none |
 
 ## Ids
 
-- **New:** `R-GATE-120` to `R-GATE-125`, the next free ids in the group at `fe3d23d7`, and the section
-  `### R-GATE-120 — Advising the owner to delete an earlier App`.
+- **New:** `R-GATE-120` to `R-GATE-125`, the next free ids in the group, each in its own file under
+  `docs/spec/requirements/` as the register's preamble has it since #1732. The section
+  `### R-GATE-120 — Advising the owner to delete an earlier App` is in `R-GATE-120`'s file.
 - **Retired:** none. The rows add to what `R-GATE-101`, `R-GATE-102` and the third table of
   `### R-GATE-119 — Creating the gate App` have a run say, and change none of it. Read across the
-  whole document, each of those still says what it said, so each keeps its id.
+  whole register, each of those still says what it said, so each keeps its id.
 - **C6's claims.** C6 claims `R-GATE-101` to `R-GATE-105` and `R-GATE-119`
   (`docs/journal/2026-12-16-1839-1763-creating-the-gate-app.md`, "The change cards"). This card
   retires none of them, so none has a replacement. The new rows are claimed by the change card cut
@@ -84,17 +100,18 @@ so, and that its advice does not cover an App another repository's `gate` uses.
 
 ## What a test claiming each new row asserts
 
-Each test runs `rigger setup-gate` given no App id, on a repository a user owns, to the point where it
-asks the owner to confirm, and reads its output.
+Each test runs `rigger setup-gate` given no App id, on a repository a user owns, and reads its output.
+Where the run asks, the test confirms in the browser and lets the run go on to its exit, so output
+after the confirmation is read too. Each row below names the point the test reads up to.
 
-| Id | The test asserts |
-|---|---|
-| `R-GATE-120` | With `GATE_APP_ID` absent or decimal digits, the output advises deleting earlier Apps whose App id the run did not name, before it asks to confirm. A run that keeps an App gives no such advice |
-| `R-GATE-121` | The output names the value of `GATE_APP_ID` and each App id a rule requiring "rigger/gate" is pinned to, and says no App with one is to be deleted. With neither present, it says it read none |
-| `R-GATE-122` | The output names the settings page, reached from the list through the App's name or "Edit", and its field "App ID", and tells the owner to compare it with the App ids named before deleting |
-| `R-GATE-123` | Where the run creates an App, the output naming that App gives its App id and says the advice does not cover it |
-| `R-GATE-124` | The output says the run read this repository alone, cannot tell whether another repository's `gate` uses an earlier App, and does not cover one that does |
-| `R-GATE-125` | With `GATE_APP_ID` not decimal digits, the output advises deleting no App and says `GATE_APP_ID` holds no App id it can compare |
+| Id | Read up to | The test asserts |
+|---|---|---|
+| `R-GATE-120` | the confirmation question, for a run that asks; the exit, for a run that keeps an App or exits without asking | With `GATE_APP_ID` absent or decimal digits, the output advises deleting earlier Apps whose App id the run did not name, before the question. A run that keeps an App or exits without asking gives no advice and does not say earlier Apps may exist |
+| `R-GATE-121` | the confirmation question | The output names the value of `GATE_APP_ID` and each App id a rule requiring "rigger/gate" is pinned to, and says no App with one is to be deleted. With neither present, it says it read none |
+| `R-GATE-122` | the confirmation question | The output names the settings page, reached from the list through the App's name or "Edit", and its field "App ID", and tells the owner to compare it with the App ids named before deleting |
+| `R-GATE-123` | the exit, after the run creates its App | The output naming the created App gives its App id and says the advice does not cover it. Where GitHub's answer gives no App id, the output says the advice no longer holds and that no App is to be deleted on its strength |
+| `R-GATE-124` | the confirmation question | The output says the run read this repository alone, as `gate` and the rules stood when it read them, cannot tell whether another repository's `gate` uses an earlier App, and does not cover one that does |
+| `R-GATE-125` | the exit, after the run creates its App | With `GATE_APP_ID` not decimal digits, empty included, no part of the output advises deleting an App, and it says `GATE_APP_ID` holds no App id it can compare |
 
 ## What it costs
 
@@ -103,14 +120,15 @@ asks the owner to confirm, and reads its output.
 - **The owner reads App ids by hand.** Each App's settings page must be opened in turn, and only one
   such page was observed.
 - **Stale advice.** Advice read after a later run or a person changed `gate` or the rules may cover an
-  App now in use. `R-GATE-124` has the run say that it speaks of them as they stood when it read them; the table puts acting on
-  stale advice out of scope.
+  App now in use. `R-GATE-124` has the run say that it speaks of them as they stood when it read
+  them; the second table puts acting on stale advice out of scope.
 
 ## What it changes underneath
 
 The rows are output of the verb, from reads the run already makes before it asks. No new layer or
-extension point. `R-GATE-123` needs the App id in the output `R-GATE-46` places in `ARCHITECTURE.md`,
-"Creating the gate App", "The pages the run names". The architect's to confirm.
+extension point. `R-GATE-123` needs the created App's App id, where GitHub's answer holds one, in the
+output that names the App. `ARCHITECTURE.md`, "Creating the gate App", has the verb name what the
+App side hands it. The architect's to confirm.
 
 ## Out of scope
 
