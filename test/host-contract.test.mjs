@@ -283,14 +283,18 @@ test('working directory census preserves the matching, nested, unrelated and cal
   const uid = process.getuid();
   const { host } = fakeHost({ table, uid, pid: process.pid });
   const args = ['-w', '-n', '-P', '-a', '-d', 'cwd', '-u', String(uid), '-p', table.map(row => row.pid).join(','), '-F', 'pun'];
-  function rows(source) {
-    const [status, text] = census(source, args, source.lsof);
+  function rows(source, fields = args.at(-1)) {
+    const [status, text] = census(source, [...args.slice(0, -1), fields], source.lsof);
     assert.equal(status, 0);
     return text.trimEnd().split(/\n(?=p\d+\n)/).sort();
   }
+  // Some lsof versions include the descriptor implicitly. Ask for it explicitly too.
+  const expected = descriptor => table.map(row => `p${row.pid}\nu${uid}\n${descriptor}n${row.cwd}`).sort();
+  const explicit = rows(realHost, 'pufn');
+  assert.deepEqual(explicit, expected('fcwd\n'));
   const native = rows(realHost);
-  assert.deepEqual(native, table.map(row => `p${row.pid}\nu${uid}\nfcwd\nn${row.cwd}`).sort());
-  assert.deepEqual(rows(host), native);
+  assert.deepEqual(native, native[0]?.includes('\nfcwd\n') ? explicit : expected(''));
+  assert.deepEqual(rows(host), explicit);
   const missing = [...args];
   missing[missing.indexOf('-p') + 1] = '999999999';
   const absent = census(realHost, missing, realHost.lsof);
