@@ -36,7 +36,7 @@ import { detachedWorktreeAt } from './git-repository.mjs';
 import { unlockWorktreeAt } from './git-repository.mjs';
 import { gitUnansweredWorktreeCheck } from './process-fixtures.mjs';
 import { gitFailingDetachedAdd } from './process-fixtures.mjs';
-import { HEAD_BESIDE_LINK, HEAD_LINKED, UNRESOLVED, UNRESOLVED_LOCKED, linkedElsewhere, linkedInPlace, unsearchableElsewhere } from './unresolved-trees.mjs';
+import { HEAD_BESIDE_LINK, HEAD_LINKED, UNRESOLVED, UNRESOLVED_LOCKED, linkedElsewhere, linkedInPlace, replaceWithJudges, unsearchableElsewhere } from './unresolved-trees.mjs';
 import { damagedRecord, recordOf, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
 
 /**
@@ -2789,9 +2789,7 @@ const reviewerIn = (here, role = 'reviewer') => workspaceRemoval.makeJudgeDirect
 /** Replaces the worktree at `at` with one a judge makes there, holding a sentinel. */
 function replacedByJudge(here, at) {
   const was = treeAsRead(at);
-  removeWorktreeAt(here.repository, at, true);
-  detachedWorktreeAt(here.repository, at, headOf(here.repository));
-  writeFileSync(join(at, 'sentinel'), 'the judge\'s\n');
+  replaceWithJudges(here.repository, at, headOf(here.repository));
   assert.notDeepEqual(treeAsRead(at), was, 'the replacement has the identity of the tree L1 made');
 }
 

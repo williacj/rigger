@@ -1,5 +1,6 @@
-// ABOUTME: Ways a judge leaves git listing a worktree whose path L1 cannot resolve, for the tests of the
-// next make and of the removal of that judge's directory.
+// ABOUTME: Ways a judge leaves git listing a worktree whose path L1 cannot resolve, and a judge's
+// replacement of a worktree on real git, for the tests of the next make and of the removal of that
+// judge's directory.
 
 import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,10 +21,14 @@ const added = (repository, at) => {
   return at;
 };
 
-/** A judge replaces the worktree at `at` with one of its own, holding a sentinel. */
-function replaced(repository, at) {
+/**
+ * A judge replaces the worktree of `repository` at `at` with one of its own, on real git: removes it,
+ * adds a detached worktree there at `commit`, and writes a sentinel in it.
+ */
+export function replaceWithJudges(repository, at, commit = headOf(repository)) {
   removeWorktreeAt(repository, at, true);
-  writeFileSync(join(added(repository, at), 'sentinel'), 'the judge\'s\n');
+  detachedWorktreeAt(repository, at, commit);
+  writeFileSync(join(at, 'sentinel'), 'the judge\'s\n');
 }
 
 /** A worktree git lists in `aside` whose path leads nowhere, a link to itself, and that path, locked first with the reason `locked` where one is given. */
@@ -50,7 +55,7 @@ export const HEAD_LINKED = ['head linked to itself', 'head', ({ head }) => linke
 
 /** Cell U4a of #1727: `head` a worktree the judge re-added, beside a worktree elsewhere that is a link to itself. */
 export const HEAD_BESIDE_LINK = ['head replaced, beside a worktree elsewhere linked to itself', 'head', ({ repository, head, aside }) => {
-  replaced(repository, head);
+  replaceWithJudges(repository, head);
   linkedElsewhere(repository, aside);
 }];
 
@@ -85,7 +90,7 @@ export const UNRESOLVED = [
     linkedInPlace(head);
   }],
   ['head replaced, where git lists a worktree that was inside it under a directory that cannot be searched', 'head', ({ repository, head }) => {
-    replaced(repository, head);
+    replaceWithJudges(repository, head);
     rmSync(added(repository, join(head, 'shut', 'inner')), { recursive: true });
     chmodSync(join(head, 'shut'), 0o444);
   }],
@@ -95,7 +100,7 @@ export const UNRESOLVED = [
     linkedInPlace(head);
   }],
   ['head replaced, beside a worktree elsewhere that cannot be searched', 'head', ({ repository, head, aside }) => {
-    replaced(repository, head);
+    replaceWithJudges(repository, head);
     unsearchableElsewhere(repository, aside);
   }],
 ];

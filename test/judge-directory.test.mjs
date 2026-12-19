@@ -17,7 +17,7 @@ import { roleDispatch } from '../src/execution/role.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { WORKSPACE_REFUSED } from '../src/execution/workspace.mjs';
 import { workspaces } from '../src/substrate/worktrees.mjs';
-import { HEAD_LINKED, UNRESOLVED, UNRESOLVED_LOCKED, linkedElsewhere, unsearchableElsewhere } from './unresolved-trees.mjs';
+import { HEAD_LINKED, UNRESOLVED, UNRESOLVED_LOCKED, linkedElsewhere, replaceWithJudges, unsearchableElsewhere } from './unresolved-trees.mjs';
 import { lstatSync, rmdirSync } from 'node:fs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { ownerWrites } from './card-local-world.mjs';
@@ -231,6 +231,8 @@ test('given a judge directory whose main was deleted without git and replaced by
   rmSync(made.main, { recursive: true, force: true });
   mkdirSync(made.main);
   writeFileSync(join(made.main, 'kept'), 'not Rigger\'s\n');
+  // A make that began there is latest, so no identity L1 recorded refuses main; only its check that main is a worktree does.
+  startRecorded(here.sink, here.path);
   assert.match(worktreeList(here.repository), /\ndetached\n[\s\S]*\ndetached\n/);
   advanced(here);
   const before = unchanged(here, here.path);
@@ -562,9 +564,7 @@ async function refusedMake(here, named, over) {
 function replacedByJudge(here, tree) {
   const at = join(here.path, tree);
   const was = treeAsRead(at);
-  removeWorktreeAt(here.repository, at, true);
-  detachedWorktreeAt(here.repository, at, here.main());
-  writeFileSync(join(at, 'sentinel'), 'the judge\'s\n');
+  replaceWithJudges(here.repository, at, here.main());
   assert.notDeepEqual(treeAsRead(at), was, 'the replacement has the identity of the tree L1 made');
 }
 

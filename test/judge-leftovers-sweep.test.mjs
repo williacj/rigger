@@ -386,7 +386,8 @@ test('L1 does not refuse a judge\'s directory whose trees are the ones the lates
 const gitStandIn = (answers = {}, trees = []) => ({ repository }) => ({
   registered: async () => {
     const added = await (answers.registered ?? (() => []))();
-    return [repository, ...new Set([...trees, ...added])];
+    // Git lists the repository's own worktree first and the linked ones after it by path, as L0 hands them on.
+    return [repository, ...[...new Set([...trees, ...added])].sort()];
   },
   topLevel: async () => (answers.topLevel ?? onDisk)(repository),
 });
