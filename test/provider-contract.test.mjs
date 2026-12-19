@@ -161,9 +161,17 @@ function installers(path, text) {
       return loop && last?.name === loop ? 'claude,codex' : literal(last);
     };
     // An earlier function declaration can close over a later local const.
-    if (node.type === 'Program' || node.type === 'BlockStatement') {
+    let statements;
+    if (['Program', 'BlockStatement', 'StaticBlock'].includes(node.type)) statements = node.body;
+    if (node.type === 'ForStatement' && node.init) statements = [node.init];
+    if (node.type === 'SwitchStatement') {
+      // The discriminant runs outside the shared lexical scope of the cases.
+      visit(node.discriminant, owner, bindings, loop);
+      statements = node.cases.flatMap((branch) => branch.consequent);
+    }
+    if (statements) {
       bindings = new Map(bindings);
-      for (const statement of node.body) {
+      for (const statement of statements) {
         const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
         if (declaration?.type !== 'VariableDeclaration') continue;
         for (const { id, init } of declaration.declarations) {
@@ -187,7 +195,8 @@ function installers(path, text) {
         if (!remaining.delete(match)) unknown.push(path + ':' + node.loc.start.line);
       }
     }
-    for (const child of Object.values(node)) {
+    const children = node.type === 'SwitchStatement' ? node.cases : Object.values(node);
+    for (const child of children) {
       if (Array.isArray(child)) {
         for (const item of child) visit(item, owner, bindings, loop);
       } else if (child?.type) visit(child, owner, bindings, loop);
@@ -225,6 +234,21 @@ test('agent installers resolve local bindings before use and respect parameter s
   assert.deepEqual(installers(path, `const target = join(dir, 'claude');
     function other(target) { writeFileSync(target, body); }
     const put = (target) => executable(target, body);`), []);
+});
+
+test('agent installers resolve loop and switch destinations only inside their scopes', () => {
+  const path = 'test/scopes.mjs';
+  assert.deepEqual(installers(path, `for (const target = join(dir, 'claude'); ready;) {
+    writeFileSync(target, body);
+    break;
+  }
+  executable(target, body);
+  switch (kind) {
+    case 1:
+      const dst = join(bin, 'codex');
+      executable(dst, body);
+  }
+  executable(dst, body);`), ['test/scopes.mjs:2', 'test/scopes.mjs:9']);
 });
 
 test('tracked agent installers belong to the shared fake or a named specialized constructor', () => {
