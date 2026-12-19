@@ -20,7 +20,7 @@ export const TEMPORAL_SDK = Object.freeze({ adapter: 'src/substrate/temporal.mjs
 /** L3's activity boundary, and the one import by which it names the SDK package an activity runs under. */
 export const TEMPORAL_ACTIVITIES = Object.freeze({
   file: 'src/scheduling/activities.mjs', specifier: '@temporalio/activity',
-  text: "import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, log } from '@temporalio/activity';",
+  text: "import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, heartbeat, log } from '@temporalio/activity';",
 });
 
 /** Whether `node`, a statement of `file`'s `source`, is that import, name for name: any other name, `getClient` among them, is refused. */

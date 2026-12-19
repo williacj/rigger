@@ -1,0 +1,288 @@
+// ABOUTME: Proves L3's merge activity in-process: the limits it is scheduled under, what it merges
+// for each case of `R-SCHED-26`'s rule (a) with the forge's answers timed on a clock the test moves,
+// and that its run and the gaps between its heartbeats fit those limits.
+
+// The test of the merge's limits declares no `// proves`: card #1748 names it among the tests with no
+// requirement to claim, on the terms card #1747 gave, and its mutation table shows it discriminates.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { AsyncResource } from 'node:async_hooks';
+
+import { MockActivityEnvironment } from '@temporalio/testing';
+
+import { FAILURE_TYPES, LIMITS } from '../src/scheduling/activities.mjs';
+import { FORGE_TIMEOUT } from '../src/substrate/forge/runners.mjs';
+import { mergeWorker, workerIdentity } from '../src/substrate/temporal.mjs';
+import { CARD, NOW } from './activities-world.mjs';
+import { markerComment } from './fake-repository.mjs';
+import { PASSING } from './loop-world.mjs';
+import { boardRead, HEAD, headCheck, mergeCall, mergeWorld, permissionRead, TARGET } from './merge-world.mjs';
+
+const REPO = 'williacj/rigger';
+
+/**
+ * A clock the test moves: `after(delay)` settles once it has, and `schedule` and `cancel` are the
+ * timers an activity is handed. `next` moves it to the earliest timer due and fires it, answering
+ * false where none is.
+ */
+function steppedClock(start) {
+  let now = start;
+  let made = 0;
+  const due = new Map();
+  const schedule = (call, delay) => {
+    made += 1;
+    // As Node's own timers do, a timer runs its call in the context that set it, the activity's among them.
+    due.set(made, { at: now + delay, call: AsyncResource.bind(call) });
+    return { key: made, unref() {} };
+  };
+  return {
+    now: () => now,
+    schedule,
+    cancel: (timer) => due.delete(timer?.key),
+    after: (delay) => new Promise((resolve) => { schedule(resolve, delay); }),
+    next: () => {
+      const [key, timer] = [...due].sort((a, b) => a[1].at - b[1].at)[0] ?? [];
+      if (key === undefined) return false;
+      due.delete(key);
+      now = Math.max(now, timer.at);
+      timer.call();
+      return true;
+    },
+  };
+}
+
+/**
+ * What `running` settles to, the clock moved on only once nothing but the clock can move: the fake
+ * forge answers from files read and written synchronously, so a few turns of the event loop finish
+ * everything else.
+ */
+async function driven(clock, running) {
+  let settled = false;
+  running.then(() => { settled = true; }, () => { settled = true; });
+  for (;;) {
+    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => { setImmediate(resolve); });
+    if (settled) return running;
+    assert.ok(clock.next(), 'the merge waits on nothing the clock moves');
+  }
+}
+
+/**
+ * Rule (a)'s cases, each with the forge's answers as the double times them, in milliseconds from
+ * the merge's start: reads answer unknown until `mergeableFrom`; once a read begins there, each
+ * permission read in it takes `permission`, and the head check takes `head`; `headUnknown` has the
+ * head check read the mergeability as unknown. `commenters` is how many people beside the judge
+ * comment on the pull request, each read for their permission. `waited` is how long the attempt
+ * was scheduled before the worker's one slot let it start, which the Service does not count against
+ * its start-to-close timeout. `merge.end` is v0's event, whole: the reads and the time to the last,
+ * each counted from the case's own timings.
+ */
+const CASES = [
+  {
+    name: 'Codex r29 F1\'s trace on #1605: unknown through 55 s, a last read at 60 s answering mergeable, sixty serial permission reads of 59 s, and a head check of 5 s',
+    mergeableFrom: 60_000, commenters: 59, permission: 59_000, head: 5_000,
+    result: { outcome: 'merged' },
+    // Twelve reads from 0 to 55 s, and a thirteenth from 60 s that ends after sixty reads of 59 s.
+    end: { outcome: 'merged', reads: 13, elapsedMs: 60_000 + 60 * 59_000 },
+    // The run ends at the merge call, after the head check's 5 s.
+    took: 60_000 + 60 * 59_000 + 5_000,
+  },
+  {
+    name: 'a read answering unknown, then a read 5 s later answering mergeable',
+    mergeableFrom: 5_000, commenters: 0, permission: 0, head: 0,
+    result: { outcome: 'merged' },
+    end: { outcome: 'merged', reads: 2, elapsedMs: 5_000 },
+    took: 5_000,
+  },
+  {
+    name: 'a mergeable last read, then the merge call answering unknown, then refused',
+    mergeableFrom: 60_000, commenters: 0, permission: 0, head: 0, headUnknown: true,
+    result: { outcome: 'refused', unknown: true },
+    // The merge call's unknown answer is a read of its own, the fourteenth, at 60 s.
+    end: { outcome: 'refused', reason: 'unknown', reads: 14, elapsedMs: 60_000 },
+    took: 60_000,
+  },
+  {
+    name: 'the first case\'s merge, queued on the one-slot worker behind another with its timings, scheduled 1 s after that one started',
+    mergeableFrom: 60_000, commenters: 59, permission: 59_000, head: 5_000,
+    // It waits out the rest of the other's 3,605 s run before its attempt starts.
+    waited: 60_000 + 60 * 59_000 + 5_000 - 1_000,
+    result: { outcome: 'merged' },
+    end: { outcome: 'merged', reads: 13, elapsedMs: 60_000 + 60 * 59_000 },
+    took: 60_000 + 60 * 59_000 + 5_000,
+  },
+];
+
+/**
+ * The world of one case: the card in Review, its one judge's sound marker at `HEAD` on pull request
+ * 21, and the forge timed as the case gives. `atHead` runs as the merge call's head check answers,
+ * and the rest go to `mergeWorld`. The Service holds a heartbeat sent just now unless `beaten` says
+ * otherwise.
+ */
+function caseWorld({ mergeableFrom, commenters, permission, head, headUnknown = false, atHead = () => {}, ...given }) {
+  const clock = steppedClock(NOW);
+  let last = false;
+  const here = mergeWorld({
+    beaten: async () => ({ details: { sent: clock.now() }, heartbeatAt: clock.now(), startedAt: NOW }),
+    ...given, mergeable: 'UNKNOWN', commenters, now: clock.now, pause: clock.after, timers: { schedule: clock.schedule, cancel: clock.cancel },
+    before: async (call) => {
+      if (boardRead(call) && !last && clock.now() - NOW >= mergeableFrom) {
+        last = true;
+        here.alter((repository) => { repository.mergeable[21] = 'MERGEABLE'; });
+      }
+      if (last && permissionRead(call)) await clock.after(permission);
+      if (headCheck(call)) {
+        await clock.after(head);
+        if (headUnknown) here.alter((repository) => { repository.mergeable[21] = null; });
+        atHead();
+      }
+    },
+  });
+  return { clock, here };
+}
+
+// proves R-SCHED-26
+test('each case of rule (a) merges the target its claim pulled, or is refused as R-SCHED-26 gives, within the merge\'s start-to-close timeout, its heartbeats closer together than its heartbeat timeout', async () => {
+  for (const { name, result, end, took, waited = 0, ...timed } of CASES) {
+    // The Service holds each heartbeat as the merge sends it.
+    let holds = null;
+    const { clock, here } = caseWorld({ ...timed, beaten: async () => holds && { details: holds, heartbeatAt: holds.sent, startedAt: NOW } });
+    // The attempt starts at `NOW`, when the worker takes it.
+    const env = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW - waited });
+    const beats = [];
+    env.on('heartbeat', (details) => { beats.push(clock.now()); holds = details; });
+    assert.deepEqual(await driven(clock, env.run(here.acts.merge, TARGET)), result, name);
+    const ended = clock.now();
+    assert.deepEqual(here.events().filter(({ event }) => event.startsWith('merge.') && event !== 'merge.decided').map(({ event, pull, head, outcome, reason, reads, elapsedMs }) => JSON.parse(JSON.stringify({ event, pull, head, outcome, reason, reads, elapsedMs }))), [
+      { event: 'merge.start', pull: 21, head: HEAD },
+      { event: 'merge.end', pull: 21, head: HEAD, ...end },
+    ], name);
+    const merges = here.calls.filter(mergeCall);
+    if (result.outcome === 'merged') {
+      assert.deepEqual(merges.map(({ args }) => args), [['api', `repos/${REPO}/pulls/21/merge`, '-X', 'PUT', '-f', `sha=${HEAD}`, '-f', 'merge_method=merge']], `${name}: the target merged`);
+      assert.equal(here.held().repository.pullRequests[0].merged, true, name);
+      assert.equal(merges[0].timeout, FORGE_TIMEOUT, `${name}: the merge call has the forge's whole timeout`);
+    } else {
+      assert.deepEqual(merges, [], `${name}: no merge call`);
+    }
+    assert.equal(ended - NOW, took, `${name}: the run's length`);
+    assert.ok(took < LIMITS.merge.startToCloseTimeout, `${name}: ${took} ms within its start-to-close timeout`);
+    const gaps = [NOW, ...beats, ended].slice(1).map((at, n) => at - [NOW, ...beats][n]);
+    assert.ok(beats.length > 0 && beats[0] === NOW, `${name}: it beats as it starts`);
+    assert.ok(Math.max(...gaps) < LIMITS.merge.heartbeatTimeout, `${name}: a gap of ${Math.max(...gaps)} ms between heartbeats`);
+  }
+});
+
+test('a merge is scheduled for one attempt under its start-to-close and heartbeat timeouts and a cancellation that waits for it, with no schedule-to-start or schedule-to-close timeout, so a merge may queue for another\'s hour', () => {
+  assert.deepEqual(LIMITS.merge, { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: { maximumAttempts: 1 }, startToCloseTimeout: 7_200_000, heartbeatTimeout: 120_000 });
+});
+
+// proves R-SCHED-26
+test('a read answering a merge of the pull request at another head than its claim pulled ends the merge not merged, with no merge call, however mergeable', async () => {
+  const MOVED = 'e'.repeat(40);
+  const { clock, here } = caseWorld({ mergeableFrom: 5_000, commenters: 0, permission: 0, head: 0 });
+  // The maker pushed while the mergeability was unknown, and the judge ruled the new head sound.
+  here.alter((repository) => {
+    repository.pullRequests[0].sha = MOVED;
+    repository.pullRequests[0].comments.push(markerComment({ card: CARD, pull: 21, head: MOVED, body: PASSING, createdAt: '2026-10-01T13:00:00Z' }));
+  });
+  const env = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
+  assert.deepEqual(await driven(clock, env.run(here.acts.merge, TARGET)), { outcome: 'not merged' });
+  const end = here.events().find(({ event }) => event === 'merge.end');
+  assert.deepEqual({ outcome: end.outcome, action: end.action, reason: end.reason }, { outcome: 'not merged', action: 'merge', reason: `L2 answered pull request #21 at head ${MOVED}, after the lane pulled pull request #21 at head ${HEAD}` });
+  assert.deepEqual(here.calls.filter(mergeCall), [], 'no merge call');
+});
+
+test('the `rigger-merge` worker polls its own task queue, runs one activity at a time, sends each heartbeat to the Service within a second of the last, and runs no workflow, under the identity of the bundle it is handed', async () => {
+  const bundle = { code: 'the bundled workflow code' };
+  const connection = { name: 'the worker\'s connection' };
+  const merge = async () => {};
+  const options = await mergeWorker(connection, { namespace: 'rigger-test', bundle, activities: { merge }, create: async (given) => given });
+  assert.deepEqual(options, { connection, namespace: 'rigger-test', taskQueue: 'rigger-merge', activities: { merge }, identity: workerIdentity(bundle), maxConcurrentActivityTaskExecutions: 1, maxHeartbeatThrottleInterval: 1_000 });
+});
+
+// Rule (b), with the worker cut off: the Service ends a merge whose heartbeats stop reaching it a
+// heartbeat timeout after the last, and its run closes, so a write made then outlives the run.
+test('a merge makes no forge write while the Service does not answer whether it still awaits it, or once its cancellation says the Service no longer does, and its end is recorded failed', async () => {
+  const [first, second] = CASES;
+  for (const [path, world, cancelling] of [
+    ['the Service unanswered throughout the first case', { ...first, beaten: async () => undefined }, undefined],
+    ['the Service holding no heartbeat of the merge throughout the first case', { ...first, beaten: async () => ({ details: null, heartbeatAt: undefined, startedAt: NOW }) }, undefined],
+    ['the activity timed out during the head check of the second case', second, 'TIMED_OUT'],
+  ]) {
+    const { mergeableFrom, commenters, permission, head, beaten } = world;
+    let env;
+    const { clock, here } = caseWorld({ mergeableFrom, commenters, permission, head, ...(beaten ? { beaten } : {}), atHead: () => { if (cancelling) env.cancel(cancelling); } });
+    env = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
+    await assert.rejects(driven(clock, env.run(here.acts.merge, TARGET)), { type: FAILURE_TYPES.ended }, path);
+    assert.deepEqual(here.writes(), [], `${path}: no forge write`);
+    assert.equal(here.events().find(({ event }) => event === 'merge.end')?.outcome, 'failed', `${path}: the merge's end is recorded`);
+  }
+});
+
+// ARCHITECTURE.md, "The card workflow": a merge claim runs no `decide` before its merge, so the
+// merge's own fresh read is the answer its settle carries out, in the run that asked for it alone.
+test('a merge keeps the item and answer it merged on for its run, so that run\'s settle of it moves the card to Done, and another run\'s has nothing to carry out', async () => {
+  const SETTLE = { startToCloseTimeoutMs: LIMITS.settleMerge.startToCloseTimeout, currentAttemptScheduledTimestampMs: NOW };
+  const run = (runId) => ({ workflowExecution: { workflowId: 'card-12', runId } });
+  const [, second] = CASES;
+  const { mergeableFrom, commenters, permission, head } = second;
+  const { clock, here } = caseWorld({ mergeableFrom, commenters, permission, head });
+  const merging = new MockActivityEnvironment({ ...run('first'), activityId: 'merge', startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
+  const result = await driven(clock, merging.run(here.acts.merge, TARGET));
+  assert.deepEqual(result, { outcome: 'merged' });
+  const elsewhere = new MockActivityEnvironment({ ...run('second'), activityId: 'settle', ...SETTLE });
+  await assert.rejects(elsewhere.run(here.acts.settleMerge, { ...TARGET, ...result }), { type: FAILURE_TYPES.failed }, 'another run\'s settle');
+  assert.deepEqual(here.moves(), [], 'another run moves nothing');
+  const settling = new MockActivityEnvironment({ ...run('first'), activityId: 'settle', ...SETTLE });
+  assert.deepEqual(await settling.run(here.acts.settleMerge, { ...TARGET, ...result }), { outcome: 'moved', to: 'done' });
+  assert.deepEqual(here.moves(), ['Done']);
+});
+
+// Rule (b), with the merge late or cut off: the Service ends the merge at its start-to-close timeout
+// counted from when the Service started the attempt, and at its heartbeat timeout counted from the
+// last heartbeat the Service holds, and the merge's write must end before both. `entered` is how
+// long after the Service started the attempt the merge's code began, `head` how long its merge
+// call's head check takes, `fresh` whether the Service holds each heartbeat as it is sent or only the
+// first, and `skew` how far the Service's clock runs ahead of this host's.
+test('a merge\'s write ends, by its own timeout, before the Service\'s start-to-close timeout counted from when it started the attempt and its heartbeat timeout counted from the last heartbeat it holds, whatever the two clocks read, and none starts once too little of either is left', async () => {
+  const [, second] = CASES;
+  const { mergeableFrom, commenters, permission } = second;
+  const { startToCloseTimeout: limit, heartbeatTimeout: beatLimit } = LIMITS.merge;
+  const cases = [
+    { name: 'heartbeats lost after the first, the write a minute in', entered: 0, head: beatLimit / 2, fresh: false, skew: 0, made: true },
+    { name: 'heartbeats lost after the first, the write too late for them', entered: 0, head: beatLimit - 10_000, fresh: false, skew: 0, made: false },
+    { name: 'entered 40 s before the start-to-close timeout', entered: limit - 40_000, head: 0, fresh: true, skew: 0, made: true },
+    { name: 'the same, the Service\'s clock a minute ahead', entered: limit - 40_000, head: 0, fresh: true, skew: 60_000, made: true },
+    { name: 'the same, the Service\'s clock a minute behind', entered: limit - 40_000, head: 0, fresh: true, skew: -60_000, made: true },
+    { name: 'entered 10 s before the start-to-close timeout', entered: limit - 10_000, head: 0, fresh: true, skew: 0, made: false },
+  ];
+  const timeouts = {};
+  for (const { name, entered, head, fresh, skew, made } of cases) {
+    // The merge's code begins at `NOW`, on this host's clock; the Service started the attempt `entered` before.
+    const startedAt = NOW - entered;
+    let held = null;
+    const { clock, here } = caseWorld({
+      mergeableFrom, commenters, permission, head,
+      beaten: async () => held && { details: held, heartbeatAt: held.sent + skew, startedAt: startedAt + skew },
+    });
+    const env = new MockActivityEnvironment({ startToCloseTimeoutMs: limit, heartbeatTimeoutMs: beatLimit, currentAttemptScheduledTimestampMs: startedAt + skew });
+    env.on('heartbeat', (details) => { if (fresh || held === null) held = details; });
+    const running = driven(clock, env.run(here.acts.merge, TARGET));
+    if (!made) {
+      await assert.rejects(running, { type: FAILURE_TYPES.ended }, name);
+      assert.deepEqual(here.writes(), [], `${name}: no forge write`);
+      continue;
+    }
+    assert.deepEqual(await running, { outcome: 'merged' }, `${name}: the merge made`);
+    const [put, ...more] = here.writes();
+    assert.ok(mergeCall(put) && more.length === 0, `${name}: the merge call alone`);
+    // The Service's deadlines, on this host's clock: the heartbeat it holds was sent at `held.sent`.
+    const closes = Math.min(startedAt + limit, held.sent + beatLimit);
+    assert.ok(put.timeout < FORGE_TIMEOUT, `${name}: a timeout of ${put.timeout} ms, short of the forge's own`);
+    assert.ok(put.started + put.timeout < closes, `${name}: the write ends ${closes - put.started - put.timeout} ms before the Service ends the merge`);
+    timeouts[name] = put.timeout;
+  }
+  const skewed = Object.entries(timeouts).filter(([name]) => name.startsWith('entered 40 s') || name.startsWith('the same')).map(([, timeout]) => timeout);
+  assert.deepEqual(new Set(skewed).size, 1, `the Service's clock moves no write's timeout: ${skewed.join(', ')}`);
+});
