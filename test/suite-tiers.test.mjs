@@ -2274,14 +2274,18 @@ import { statSync } from 'node:fs';
 // leaves Node's runner nothing to fail, so the suite itself must fail the run and name the file.
 const EARLY_END = /process ended before all its tests had reported/;
 
+const EARLY_END_PREFIX = 'npm test: ';
+const EARLY_END_SUFFIX = ': its process ended before all its tests had reported';
+
 /**
- * The real path of every file that `line` names, whatever spelling names it. A name is any run of
- * characters between whitespace and colons that is an existing file, read from where `npm test`
- * ran, so a path that merely shares a fixture's prefix names nothing.
+ * The real path of the file an early-end `line` names: the whole path between the line's fixed
+ * prefix and suffix, read from where `npm test` ran. A path holding a space or a colon stays one
+ * path, and one that names no existing file is returned as written, so it matches no fixture.
  */
-function namedFiles(line) {
-  return [...new Set(line.split(/[\s:]+/).map((word) => resolve(word))
-    .filter((path) => statSync(path, { throwIfNoEntry: false })?.isFile()).map((path) => realpathSync.native(path)))];
+function namedFile(line) {
+  if (!line.startsWith(EARLY_END_PREFIX) || !line.endsWith(EARLY_END_SUFFIX)) return line;
+  const path = resolve(line.slice(EARLY_END_PREFIX.length, -EARLY_END_SUFFIX.length));
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ? realpathSync.native(path) : path;
 }
 
 const oneTurn = 'await new Promise((resolve) => setImmediate(resolve));';
@@ -2341,7 +2345,7 @@ test('a test file whose process exits 0 before all its tests have reported fails
       const run = runFiles(t, { 'early.test.mjs': source });
       assert.notEqual(run.status, 0, `the run must exit nonzero\n${run.output}`);
       assert.equal(run.endedEarly.length, 1, `one line must say the process ended early\n${run.output}`);
-      assert.deepEqual(namedFiles(run.endedEarly[0]), [run.files[0]], `that line must name ${run.files[0]} and no other file\n${run.output}`);
+      assert.equal(namedFile(run.endedEarly[0]), run.files[0], `that line must name ${run.files[0]} and no other file\n${run.output}`);
     });
   }
 });
@@ -2380,5 +2384,5 @@ test('a run over a file that ends early and a file that does not names only the 
   const run = runFiles(t, { 'early.test.mjs': exitsInSecondOfThree('process.exit(0);'), 'whole.test.mjs': threePassing });
   assert.notEqual(run.status, 0, run.output);
   assert.equal(run.endedEarly.length, 1, run.output);
-  assert.deepEqual(namedFiles(run.endedEarly[0]), [run.files[0]], `the line must name ${run.files[0]}, not ${run.files[1]}\n${run.output}`);
+  assert.equal(namedFile(run.endedEarly[0]), run.files[0], `the line must name ${run.files[0]}, not ${run.files[1]}\n${run.output}`);
 });
