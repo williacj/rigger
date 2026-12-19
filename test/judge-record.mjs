@@ -244,3 +244,27 @@ export async function whileUnreadable(t, ending, act, { read = true } = {}) {
   if (read) assert.ok(refused > 0, `nothing read a path ending in ${ending}`);
   return answer;
 }
+
+/**
+ * Makes this process's reads of the real path of `at` by `realpathSync.native` fail as the file system
+ * answers them while the symbolic link `link` is gone: `link` is moved beside itself for each such read
+ * and moved back once the read has answered. Every other read is the file system's own. Answers
+ * `failed`, the code of each read it made fail, and `restore`, which ends it.
+ */
+export function realPathUnread(at, link) {
+  const native = fs.realpathSync.native;
+  const failed = [];
+  fs.realpathSync.native = (path, ...rest) => {
+    if (pathOf(path) !== at) return native(path, ...rest);
+    renameSync(link, `${link}-in-flight`);
+    try {
+      return native(path, ...rest);
+    } catch (error) {
+      failed.push(error.code);
+      throw error;
+    } finally {
+      renameSync(`${link}-in-flight`, link);
+    }
+  };
+  return { failed, restore: () => { fs.realpathSync.native = native; } };
+}
