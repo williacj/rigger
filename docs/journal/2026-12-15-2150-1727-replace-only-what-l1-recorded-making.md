@@ -300,7 +300,7 @@ when Rigger replaces a judge's directory, and `R-WORK-67` what it does with one'
 neither. What calls for it is `D16` rule 2: code that carries a copy of an authority's answer, here git's,
 ties the copy to the authority with a test that asks it. A `// proves` line names requirements only, so it
 cannot name a decision. The card's item 29 admits `T` alone without the line. The PM's receipt it names is
-under "Runs at the final code commit", and `T`'s bounded mutations are the thirteen named below.
+under "Runs at round 2's final code commit", and `T`'s bounded mutations are the thirteen named below.
 
 ### Git versions
 
@@ -329,7 +329,7 @@ for a listed path L1 cannot resolve is not in it, so the final commit has its ow
   name taken as a commit, an add into a full directory, no repository in the list and so on), are each
   killed by `T`.
 
-## Runs at the final code commit
+## Runs at round 2's final code commit
 
 The code is `f0459530463b31619265802fa8648d0b80b87869` (tree `25c81ead0ac8387c894497626bb9ef5bb7e743a7`), on
 macOS arm64 27.2.1, base `3d83405e`. Its commits were then rewritten to another author, each with the same
@@ -373,7 +373,7 @@ rest on a second. Each ran in a clean tree with `f0459530` checked out.
   P6, P76 and P84; A-paths, A-readpath, A-encoding and A-encoding-S; and E-unread, E-stat and E-fstat
   against both J and W. U-lock-W and U-outside-W are among the killed.
 
-`git diff f0459530 <head>` changes only `docs/journal/`, so each run above stands for the head.
+`git diff f0459530 24b109bf` changed only `docs/journal/`, so each run above stood for round 2's head. The merges of main that followed changed much more, so item 28's runs are now those under "Round 3", at `3bce5744`.
 
 N21 and N22 are item 20's two receipts:
 
@@ -885,3 +885,201 @@ L1 does not make is refused. M8, M10, M12, M13 and M18 to M24 show that those te
 ## Main merged in
 
 `origin/main` at `6a4811c7` was merged into the branch after `24b109bf`; the one conflict, `docs/derived/test-matrix.md`, was regenerated with `npm run matrix`.
+
+## Round 3
+
+Both judges asked for revision at `7e4664ac` (architect, PR #1758 comment 7842275184; reviewer, comment
+7855695958). The fixes change only test lines this branch added, apart from one line added to an existing test
+(the plain-directory case below).
+
+### The sweep's registrations, in git's order
+
+The sweep's stand-in for L0's `registered()` listed the linked worktrees in the order a test named them.
+`git worktree list --porcelain -z` lists the repository's own worktree first and the linked ones after it by
+path, and L0 keeps that order (`src/substrate/worktrees.mjs`, `listed` and `registered`). The stand-in now
+sorts the judge's trees and any registrations a test adds after the repository. The architect's reproducer,
+run from this branch's worktree with its object directory taken from `git rev-parse --git-common-dir` (the
+reproducer's `--absolute-git-dir` names a linked worktree's own git directory, which holds no objects), printed
+git's `repository`, `head`, `main` and the stand-in's `[ 'repository', 'head', 'main' ]`, the same order.
+At `7e4664ac` the architect measured `[ 'repository', 'main', 'head' ]` from it.
+
+### One replacement fixture
+
+`git grep -nE 'removeWorktreeAt\((here\.)?repository, at, true\)' -- 'test/*.mjs'` found three copies of a
+judge's replacement of a tree on real git (remove, detached re-add, sentinel): `test/judge-directory.test.mjs:565`,
+`test/workspace.test.mjs:2792` and `test/unresolved-trees.mjs:25`. `replaceWithJudges(repository, at, commit)`
+in `test/unresolved-trees.mjs` is now the one copy. The first two callers keep their commit, `here.main()` and
+the repository's `HEAD`, and their check that the replacement's identity differs from the tree L1 made. After
+the change the same search finds only the shared fixture.
+
+### The plain-directory case
+
+The test "given a judge directory whose main was deleted without git and replaced by a plain directory holding
+a file, …" kept passing with L1's check that main is a worktree deleted, since the record's identity check
+refused the missing `main/.git` as well. It now records a make that began at the directory after main is
+replaced. After a `workspace.making` L1 compares no identity, so only the worktree check can refuse main. Its
+name, claims and preservation checks are as they were. The reviewer's searches,
+`git grep -nE 'whose main was deleted|whose head was deleted|plain directory holding a file|git still lists (main|head) detached' -- 'test/*judge*.mjs'`
+and `git grep -n -A1 'proves .*R-WORK-21' -- test`, find this test alone of its class: the first finds only
+`test/judge-directory.test.mjs:228`, and no other test the second lists replaces a listed main or head with a
+plain directory.
+
+`npm run mutation:receipt -- --source src/execution/workspace.mjs --anchor ' || !(await adapter.isWorktree(tree))'
+--count 1 --replacement '' --test test/judge-directory.test.mjs --test-name-pattern 'whose main was deleted'
+--timeout 600` at `3bce5744`, quoted whole apart from `readBack` and each run's output text, as in round 2;
+`<tmp>` stands for the run's temporary directory. The mutant run fails the test's assertion that the make is
+refused: L1 tries to clear the directory and git refuses to remove the plain `main`.
+
+```json
+{
+  "tool": "mutation:receipt",
+  "head": "3bce57444dc8b87725bd7c46100a98b45cd6fa77",
+  "base": "391146e6f48266a5b4d84588f725203dde0750ca",
+  "dependencyChanges": [],
+  "mutated": true,
+  "status": "killed",
+  "anchor": {
+    "text": " || !(await adapter.isWorktree(tree))",
+    "expected": 1,
+    "found": 1
+  },
+  "restoration": {
+    "preimageHash": "ff16e58b586e55f3af6ae707d3c572f39f13cd61a0ef1f2053db0f4f84a57eed",
+    "beforeRunHash": "ff16e58b586e55f3af6ae707d3c572f39f13cd61a0ef1f2053db0f4f84a57eed",
+    "afterRunHash": "ff16e58b586e55f3af6ae707d3c572f39f13cd61a0ef1f2053db0f4f84a57eed",
+    "status": ""
+  },
+  "diff": "diff --git a/src/execution/workspace.mjs b/src/execution/workspace.mjs\nindex 141a4395..41ce7c7d 100644\n--- a/src/execution/workspace.mjs\n+++ b/src/execution/workspace.mjs\n@@ -933,7 +933,7 @@ export async function judgeChecked({ adapter, path, repository, only, record: re\n   const holdsHanded = () => leaves(`holds the worktree L1 was handed as the repository, at ${repository}`);\n   /** What git lists of the worktree at `tree`, an entry of the directory, failing where it is no detached worktree of the repository. */\n   const registrationOf = async (tree) => {\n-    if (!lstatSync(tree).isDirectory() || !(await adapter.isWorktree(tree))) throw leaves(`holds ${tree}, which is not a worktree of the repository`);\n+    if (!lstatSync(tree).isDirectory()) throw leaves(`holds ${tree}, which is not a worktree of the repository`);\n     const record = listed.find((each) => each.real === tree);\n     if (record === undefined) throw leaves(`holds ${tree}, a worktree where git lists no worktree of the repository`);\n     if (!record.detached) throw leaves(`holds ${tree}, a worktree of the repository on the branch ${record.branch}, not at a detached commit`);\n",
+  "unmutated": {
+    "exit": 0,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 5484,
+      "sha256": "47053d32c6861baad95de67ebccda9c29f22dcc7195de97f7f3fbfa91f12e150",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=whose main was deleted",
+      "test/judge-directory.test.mjs"
+    ],
+    "count": 1,
+    "failed": []
+  },
+  "mutant": {
+    "exit": 1,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 21866,
+      "sha256": "b50495584a0d4f11dd8b0194d456e80625121bfb9f838edc44d1d78edfbeb54f",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=whose main was deleted",
+      "test/judge-directory.test.mjs"
+    ],
+    "count": 1,
+    "failed": [
+      "given a judge directory whose main was deleted without git and replaced by a plain directory holding a file, while git still lists main detached there, L1 fails naming the path, and the file is byte-identical afterwards"
+    ]
+  },
+  "restored": {
+    "exit": 0,
+    "timedOut": false,
+    "signal": null,
+    "stdout": {
+      "bytes": 5483,
+      "sha256": "43d499f4aa7fded32fdf540e3e39077985d3eb95cfb986114ac8d61dfcd852ce",
+      "faithful": true
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "faithful": true
+    },
+    "command": [
+      "sh",
+      "test/suite.sh",
+      "--import=file:///<tree>/scripts/mutation-receipt.mjs",
+      "--test-reporter=<tree>/scripts/mutation-receipt.mjs",
+      "--test-name-pattern=whose main was deleted",
+      "test/judge-directory.test.mjs"
+    ],
+    "count": 1,
+    "failed": []
+  },
+  "failures": [
+    {
+      "name": "given a judge directory whose main was deleted without git and replaced by a plain directory holding a file, while git still lists main detached there, L1 fails naming the path, and the file is byte-identical afterwards",
+      "kind": "assertion",
+      "error": {
+        "name": "AssertionError",
+        "code": "ERR_ASSERTION",
+        "message": "Error: L1 could not make judge reviewer's directory for card #42 at <tmp>/run-CpNhVk/rigger-suite.JpABrd/rigger-process-EhbKXn/worktrees/judges/rigger-42/reviewer: `git worktree remove --force <tmp>/run-CpNhVk/rigger-suite.JpABrd/rigger-process-EhbKXn/worktrees/judges/rigger-42/reviewer/main` exited 128: fatal: validation failed, cannot remove working tree: '<tmp>/run-CpNhVk/rigger-suite.JpABrd/rigger-process-EhbKXn/worktrees/judges/rigger-42/reviewer/main/.git' does not exist\n    at notMade (file://<tmp>/tree/src/execution/workspace.mjs:1303:33)\n    at file://<tmp>/tree/src/execution/workspace.mjs:179:21\n    at file://<tmp>/tree/src/execution/workspace.mjs:34:11\n    at async makeDetachedDirectory (file://<tmp>/tree/src/execution/workspace.mjs:193:3)\n    at async refusedNaming (file://<tmp>/tree/test/judge-directory.test.mjs:121:3)\n    at async TestContext.<anonymous> (file://<tmp>/tree/test/judge-directory.test.mjs:239:3)\n    at async Test.run (node:internal/test_runner/test:1409:7)\n    at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)\n+ actual - expected\n\n+ 'WORKSPACE_NOT_MADE'\n- 'WORKSPACE_REFUSED'\n             ^\n"
+      }
+    }
+  ]
+}
+```
+
+### Main merged in again
+
+`origin/main` at `391146e6`, which moved the requirement register to one file per requirement, was merged in
+as `5757f42d`; the one conflict, `docs/derived/test-matrix.md`, was regenerated with `npm run matrix`. That
+commit's hook ran `npm test`: `ℹ tests 7134`, `ℹ pass 7132`, `ℹ fail 0`, `ℹ todo 2`.
+
+### Item 28's runs
+
+Each at the code commit `3bce57444dc8b87725bd7c46100a98b45cd6fa77`, on macOS arm64 27.2.1, in a clean tree.
+
+- `npm test`, as the commit's own hook ran it. Its summary, whole:
+
+  ```
+  ℹ tests 7134
+  ℹ suites 0
+  ℹ pass 7132
+  ℹ fail 0
+  ℹ cancelled 0
+  ℹ skipped 0
+  ℹ todo 2
+  ℹ duration_ms 539920.292334
+  ```
+
+  Its "failing tests" list holds only two ⚠ entries from `test/loop-world.mjs:108`, "a world holding an
+  accepted L1 dispatch.start with no end", whose teardown gives up at the backstop as the enclosing test
+  asserts; they fail nothing.
+- `npm run test:host -- test/judge-leftovers.test.mjs`: `host-file-exit=0`.
+
+  ```
+  ℹ tests 56
+  ℹ suites 0
+  ℹ pass 56
+  ℹ fail 0
+  ℹ cancelled 0
+  ℹ skipped 0
+  ℹ todo 0
+  ℹ duration_ms 96324.381917
+  ```
+
+- `npm run preflight -- 1727`: `preflight-exit=0`, every check passed.
+
+`git diff --name-only 3bce5744 HEAD -- ':!docs/journal/**'` prints nothing at the head, so each run stands for it.
