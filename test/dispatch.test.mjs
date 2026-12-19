@@ -5,13 +5,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import fs, { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
 
+import { readGroups } from '../src/execution/groups.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { RECORD_REFUSED, dispatch } from '../src/execution/run.mjs';
+import { realHost } from '../src/substrate/host.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runCommand } from '../src/substrate/process.mjs';
 import { OUTLIVED, TAIL, alive, bytes, fixture, holding, leave, outliving, read, ready, running, scratch, startOf, until } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
@@ -814,4 +816,136 @@ test('given a dispatch through L1 whose command starts a child that never exits 
   assert.deepEqual(kills.map(({ event, name, cmd, dispatch: id, card }) => ({ event, name, cmd, id, card })), [
     { event: 'survivor.killed', name: 'tail', cmd: `/usr/bin/tail -f ${directory}/hold`, id: 'd-survivor', card: 1412 },
   ]);
+});
+
+/**
+ * A host whose group start-time reads, `ps -g`, fail once `failing.reads` is above zero, one read
+ * for each, as a read that exits 2 fails; every other call is the real host's. Its clock's `pause`
+ * moves its `now` on at once, where `skipping` is set, so a test reaches a deadline without
+ * waiting for it.
+ */
+function failingStartReads({ skipping = false } = {}) {
+  const failing = { reads: 0 };
+  let skew = 0;
+  const clock = skipping ? { ...realHost.clock, now: () => Date.now() + skew, pause: async (ms) => { skew += ms; } } : realHost.clock;
+  const host = {
+    ...realHost,
+    clock,
+    execFile: (file, args, options, callback) => {
+      if (failing.reads > 0 && args[1] === '-g' && args.at(-1) === 'pid=,stat=,lstart=') {
+        failing.reads -= 1;
+        return realHost.execFile('/bin/sh', ['-c', 'exit 2'], options, callback);
+      }
+      return realHost.execFile(file, args, options, callback);
+    },
+  };
+  return { host, failing };
+}
+
+/** Collects every uncaught error and unhandled rejection in this process until the test `t` ends. */
+function uncaughtIn(t) {
+  const caught = [];
+  const hear = (error) => caught.push(error);
+  process.on('uncaughtException', hear);
+  process.on('unhandledRejection', hear);
+  t.after(() => {
+    process.off('uncaughtException', hear);
+    process.off('unhandledRejection', hear);
+  });
+  return caught;
+}
+
+test('a dispatch its caller stopped before its command started starts no command, records no group, and rejects as not started', SETTLES_WITHIN, async (t) => {
+  const directory = scratch(t);
+
+  const failure = await dispatchIn(directory, { id: 'd-stopped', card: 1599, command: holdingCommand(directory), stopping: AbortSignal.abort() }).then(() => undefined, (reason) => reason);
+
+  assert.equal(failure?.code, NOT_STARTED, `it rejects as not started: ${failure?.message}`);
+  assert.equal(existsSync(join(directory, 'group')), false, 'the command ran');
+  assert.deepEqual(readInAnotherProcess(stateOf(directory)), [], 'the record names a group');
+  assert.deepEqual(eventsIn(stateOf(directory)).filter((each) => each.layer === 'L1').map(({ event }) => event), ['dispatch.start', 'dispatch.end'], 'it records its start and its end');
+});
+
+test('a dispatch stopped while L1\'s record of process groups cannot be read ends its group by what L1 holds of it, before its timeout, and no error escapes it', SETTLES_WITHIN, async (t) => {
+  for (const record of ['read again', 'left unreadable']) {
+    const directory = scratch(t);
+    const state = stateOf(directory);
+    const caught = uncaughtIn(t);
+    const stopping = new AbortController();
+    const settled = dispatchIn(directory, { id: 'd-unreadable', card: 1599, command: holdingCommand(directory), stopping: stopping.signal }).then((value) => ({ value }), (reason) => ({ reason }));
+    await until(() => existsSync(join(directory, 'group')) && readGroups(state).length === 1, t);
+    const group = Number(read(directory, 'group'));
+    const file = join(state, 'groups.json');
+    const original = readFileSync(file);
+    writeFileSync(file, '{');
+    stopping.abort();
+    await Promise.resolve();
+    if (record === 'read again') writeFileSync(file, original);
+    const { value, reason } = await settled;
+    assert.deepEqual(caught.map(String), [], `${record}: no error escaped the dispatch`);
+    assert.equal(alive(group), false, `${record}: its group's leader is alive`);
+    assert.notEqual((value ?? reason?.result)?.timedOut, true, `${record}: it ran to its timeout: ${reason?.message}`);
+    assert.equal(eventsIn(state).some((each) => each.event === 'dispatch.timeout'), false, `${record}: it recorded a timeout`);
+    if (record === 'read again') assert.deepEqual(readGroups(state), [], 'the record keeps its entry');
+  }
+});
+
+test('a dispatch stopped while a read of its group\'s start times fails tries again, and ends its group before its timeout', SETTLES_WITHIN, async (t) => {
+  const directory = scratch(t);
+  const { host, failing } = failingStartReads();
+  const stopping = new AbortController();
+  const settled = dispatchIn(directory, { id: 'd-retried', card: 1599, command: holdingCommand(directory), stopping: stopping.signal, host });
+  await until(() => existsSync(join(directory, 'group')) && readGroups(stateOf(directory)).length === 1, t);
+  const group = Number(read(directory, 'group'));
+  failing.reads = 1;
+  stopping.abort();
+
+  const result = await settled;
+
+  assert.equal(failing.reads, 0, 'no start-time read failed');
+  assert.equal(alive(group), false, 'its group\'s leader is alive');
+  assert.notEqual(result.timedOut, true, 'it ran to its timeout');
+  assert.deepEqual(readGroups(stateOf(directory)), [], 'the record keeps its entry');
+});
+
+test('a dispatch stopped whose group\'s start times cannot be read until its stop\'s bound has passed waits on its command no further, and its record names the group as unread', SETTLES_WITHIN, async (t) => {
+  const directory = scratch(t);
+  const state = stateOf(directory);
+  const { host, failing } = failingStartReads({ skipping: true });
+  const stopping = new AbortController();
+  const settled = dispatchIn(directory, { id: 'd-unread', card: 1599, command: holdingCommand(directory), stopping: stopping.signal, host }).then((value) => ({ value }), (reason) => ({ reason }));
+  await until(() => existsSync(join(directory, 'group')) && readGroups(state).length === 1, t);
+  const group = Number(read(directory, 'group'));
+  t.after(() => { try { process.kill(-group, 'SIGKILL'); } catch { /* It has ended. */ } });
+  failing.reads = Infinity;
+  stopping.abort();
+
+  const { value, reason } = await settled;
+
+  assert.equal(value, undefined, 'it settled as though its group had ended');
+  assert.match(reason.message, new RegExp(`group ${group}`), 'it rejects naming the group it could not end');
+  assert.equal(eventsIn(state).some((each) => each.event === 'dispatch.timeout'), false, 'it waited on its command to its timeout');
+  const [entry] = readGroups(state);
+  assert.equal(entry?.group, group, 'the record keeps the group\'s entry');
+  assert.deepEqual(entry.unread?.map(({ kind, group: named }) => ({ kind, group: named })), [{ kind: 'group', group }], 'and names the group as unread');
+  assert.equal(entry.settled, true, 'and waits on it no further');
+  failing.reads = 0;
+});
+
+test('a dispatch stopped whose kill the sink refuses rejects as a refused event naming it, once its group has ended', SETTLES_WITHIN, async (t) => {
+  const directory = scratch(t);
+  const state = stateOf(directory);
+  const sink = refusingSome(state, (layer, event) => layer === 'L0' && event === 'recorded.killed');
+  const stopping = new AbortController();
+  const settled = dispatchIn(directory, { id: 'd-refused-stop', card: 1599, command: holdingCommand(directory), stopping: stopping.signal, sink }).then((value) => ({ value }), (reason) => ({ reason }));
+  await until(() => existsSync(join(directory, 'group')) && readGroups(state).length === 1, t);
+  const group = Number(read(directory, 'group'));
+  stopping.abort();
+
+  const { value, reason } = await settled;
+
+  assert.equal(alive(group), false, 'its group\'s leader is alive');
+  assert.equal(value, undefined, 'it settled as though every kill were recorded');
+  assert.equal(reason.code, EVENT_REFUSED);
+  assert.match(reason.message, /recorded\.killed/, 'it names the unrecorded kill');
 });

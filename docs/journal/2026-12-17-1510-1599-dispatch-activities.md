@@ -149,3 +149,43 @@ role case, whose workspace and role preparation each see none of the first attem
 `test/network-boundary.test.mjs` changes one more row under `D33` rule 3.3: `earlierAttemptsEnded`'s
 declaration, now exported and naming what starts nothing. `test/activities-world.mjs` hands L2 the
 options L3 asks it under.
+
+## Round 2 of review
+
+Both judges ruled needs revision at ea46c57a. All three findings were one fault class: L1's stop
+path. Each probe was added first as a test case that failed, and then the invariant was fixed as a
+whole rather than instance by instance.
+
+- **A stopped dispatch starts nothing new.**
+  - L3's `beating` now stops a dispatch whose cancel arrived before the activity ran, which before
+    fired no listener.
+  - `dispatchRole` checks the signal after each await: after L1 ends what an earlier attempt left,
+    and after the role's preparation.
+  - L1 checks it once more right before `runCommand`, with no await in between. L0 spawns before its
+    own first await, so no later await can start the command.
+- **It keeps ending the group it knows.** L1 ends its group from what it holds in memory: the entry
+  it wrote and the processes L0 handed it. It no longer reads the record, so a record that cannot
+  be read no longer throws out of the abort listener. Where L0 cannot confirm the group, L1 tries
+  again each second until `STOP_BOUND`, 30 s after the stop. That figure is a judgment: half of
+  `R-STATE-50`'s 60 s, leaving the rest for L0's containment of the killed command.
+- **What it cannot end is recorded.** Once `STOP_BOUND` has passed, L1 records the group as unread
+  in its entry (`R-STATE-19`) and stops waiting on the command. Kills the sink refused during the
+  stop now make the dispatch reject as a refused event. The kept signs join the containment signs
+  the entry settles with. Before, `.catch(() => {})` dropped both.
+- **The cancellation waits.** `dispatch` awaits the stop's ending before it settles, and the ending
+  never rejects.
+
+Measured by the host file at the round-2 fix, macOS, 2026-12-19:
+- "E1 with a failed read" took 2,123 ms against a bound of 61,000 ms. The reviewer measured 74 s at
+  ea46c57a.
+- "E1 with the record unreadable" took 203 ms.
+- The other rows are within their bounds as before: E1 1,118 ms; E7 20,027 ms; W2 22,231 ms.
+
+`test/network-boundary.test.mjs` changes under `D33` rule 3.3:
+- the rows for the changed stop lines;
+- the new wrapper `endedOrUnread`;
+- the `runCommand` call, now raced against the stop giving up;
+- fixture S26's anchor;
+- `dispatch`'s pinned statement.
+
+`realHost` is imported below `dispatch`, so the pin's start does not move.

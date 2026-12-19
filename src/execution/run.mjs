@@ -142,12 +142,16 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
   // Once `stopping` is aborted, L1 ends the running group as it ends a recorded one, with what works
   // in the dispatch's directories and what it tracked, while L0 still awaits the command, which then
   // exits killed and settles as it would on its own. A group not yet recorded is ended once it is.
+  // L1 ends it from what it holds in memory, so an unreadable record cannot keep it from the end.
   let stopped;
+  const tracked = [];
+  // What the stop's ending left: kills the sink refused, and the signs of what outlived it; and
+  // whether L0 has settled the command, and with it contained the group itself.
+  const stopEnding = { unrecorded: [], kept: undefined, settled: false };
+  const givenUp = Promise.withResolvers();
   const groupRecorded = Promise.withResolvers();
   const endOwnGroup = () => {
-    if (stopped !== undefined) return;
-    const entry = readGroups(directory).find((each) => each.group === recorded && each.dispatch === id) ?? attemptedEntry;
-    stopped = endEntries([entry], { sink, host, readTimeout }).catch(() => {});
+    stopped ??= endedOrUnread({ entry: { ...attemptedEntry, tracked }, directory, sink, host, readTimeout, ending: stopEnding, givenUp, under: named(id, card) });
   };
   const askedToStop = () => groupRecorded.promise.then(endOwnGroup);
   try {
@@ -172,9 +176,11 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
     if (unread !== undefined) throw startFailure(Object.assign(new Error(`dispatch ${id} did not start ${command}: ${unread}`), { code: NOT_STARTED }), 'directory-unusable');
     if (folder !== undefined) folderListing = listCliFolder(folder);
     if (judge !== undefined) judgeListing = listJudgeDirectory(workspace);
+    // A dispatch stopped at any await before this starts no command, so nothing of it runs to end.
+    if (stopping?.aborted) throw Object.assign(new Error(`dispatch ${id} did not start ${command}, because it was stopped before its command started`), { code: NOT_STARTED });
     stopping?.addEventListener('abort', askedToStop);
-    if (stopping?.aborted) askedToStop();
-    result = await runCommand({
+    // Where L1 cannot show its group ended within `STOP_BOUND` of the stop, it waits on the command no further.
+    result = await Promise.race([givenUp.promise, runCommand({
       command,
       args,
       input,
@@ -211,7 +217,10 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
       // Each process L0's tracker adds is named in the entry, so a later start ends it after Rigger
       // was killed outright or its exit ran past its budget. A rewrite that fails leaves it
       // tracked in L0's memory alone ("Failure model").
-      onTracked: (group, added) => addTracked(directory, group, added, { host, readTimeout }),
+      onTracked: (group, added) => {
+        tracked.push(...added);
+        addTracked(directory, group, added, { host, readTimeout });
+      },
       onSigns: (group, signs) => {
         containmentSigns = signs;
         if (recorded === undefined && attemptedEntry !== undefined) {
@@ -246,7 +255,7 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
           throw refused(id, card, [{ event: 'dispatch.end', ...fields, cause }]);
         }
       },
-    });
+    })]);
   } catch (thrown) {
     failure = thrown;
     if (failure.startCause?.command !== undefined) {
@@ -256,6 +265,7 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
     result = thrown.result;
   }
   stopping?.removeEventListener('abort', askedToStop);
+  stopEnding.settled = true;
   await stopped;
   // The exit cleanup has ended the dispatch, and a process kept running past its ending records
   // nothing more of it.
@@ -269,7 +279,7 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
   // original event refusal, or carries the result where the command ran.
   if (recorded !== undefined && (failure === undefined || failure.code === EVENT_REFUSED)) {
     try {
-      settleGroup(directory, recorded, containmentSigns);
+      settleGroup(directory, recorded, joinedSigns(containmentSigns, stopEnding.kept));
     } catch (recordFailure) {
       const kept = keptEntry(directory, recorded, recordFailure);
       if (failure === undefined) {
@@ -313,6 +323,7 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
   const judgeFields = judgeLeft.length === 0 ? {} : { judgeLeft };
   record('dispatch.end', { ...ending, ...judgeFields });
   if (unrecorded.length > 0) failure = alongside(failure, refused(id, card, unrecorded, result));
+  if (stopEnding.unrecorded.length > 0) failure = alongside(failure, Object.assign(new Error(`the sink refused ${stopEnding.unrecorded.length} kill(s) of ${named(id, card)}'s group as its stop ended it, so they went unrecorded:\n${stopEnding.unrecorded.join('\n')}`), { code: EVENT_REFUSED, unrecorded: [], result }));
   if (judgeLeft.length > 0) {
     if (failure !== undefined) failure.judgeLeft = judgeLeft;
     else result = { ...result, judgeLeft };
@@ -347,6 +358,7 @@ export const leftLines = (left) => left.map(({ path, card, role, reason }) => `r
 
 // Imported below `dispatch`, whose statement position test/network-boundary.test.mjs pins.
 import { changedTreesKept } from './workspace.mjs';
+import { realHost } from '../substrate/host.mjs';
 
 /**
  * What card `card`'s judge `role` left in its directory `workspace`, named on Rigger's exit, with
@@ -493,6 +505,52 @@ function refused(id, card, unrecorded, result) {
   const lines = unrecorded.map(({ event, cause, ...fields }) => `${event} of ${under} ${JSON.stringify(fields)}: ${cause.message}`);
   return Object.assign(new Error(`the sink refused ${unrecorded.length} L1 event(s) of ${under}, so they went unrecorded:\n${lines.join('\n')}`), { code: EVENT_REFUSED, unrecorded, result });
 }
+
+/**
+ * How long after a dispatch's stop L1 tries again to end its group where L0 cannot confirm it the
+ * one recorded, in milliseconds, and how long it waits between tries. A judgment: half the 60
+ * seconds `R-STATE-50` gives a cancelled claim's groups, leaving the rest to L0's containment of the
+ * killed command, which `KILL_BOUND` bounds, and a try each second.
+ */
+export const STOP_BOUND = 30_000;
+const STOP_RETRY = 1_000;
+
+/**
+ * Ends a stopped dispatch's running group from `entry`, what L1 holds of it in memory, trying again
+ * while L0 cannot confirm it the one recorded, until `STOP_BOUND` has passed. It keeps in `ending`
+ * the kills the sink refused and the entry's signs of what outlived the kill. Where the bound passes
+ * first, it records the group in `directory`'s record as unread (`R-STATE-19`) and rejects
+ * `givenUp`, so the dispatch waits on the command no further. It stops trying once L0 has settled
+ * the command, whose containment then ends the group. It never rejects.
+ */
+async function endedOrUnread({ entry, directory, sink, host, readTimeout, ending, givenUp, under }) {
+  const { now, pause } = (host ?? realHost).clock;
+  const deadline = now() + STOP_BOUND;
+  for (;;) {
+    let unconfirmed;
+    try {
+      const ended = await endEntries([entry], { sink, host, readTimeout });
+      ending.unrecorded.push(...ended.unrecorded);
+      [ending.kept] = ended.kept;
+      unconfirmed = ended.unconfirmed;
+    } catch (cause) {
+      unconfirmed = [cause.message];
+    }
+    if (unconfirmed.length === 0 || ending.settled) return;
+    if (now() >= deadline) {
+      const reason = `L1 could not show it ended within ${STOP_BOUND} ms of the dispatch's stop: ${unconfirmed.join('; ')}`;
+      let unkept = '';
+      try { settleGroup(directory, entry.group, { unread: [{ kind: 'group', group: entry.group, reason }] }); }
+      catch (cause) { unkept = `, and the record of process groups in ${directory} did not take it as unread: ${cause.message}`; }
+      givenUp.reject(new Error(`${under} was stopped, and its group ${entry.group} was not shown ended: ${reason}${unkept}`));
+      return;
+    }
+    await pause(STOP_RETRY);
+  }
+}
+
+/** The signs of `one` and `other`, either of which may be absent, as `settleGroup` keeps them. */
+const joinedSigns = (one, other) => ({ unended: [...(one?.unended ?? []), ...(other?.unended ?? [])], unread: [...(one?.unread ?? []), ...(other?.unread ?? [])] });
 
 /**
  * Ends what a dead engine left: each process group the record in `directory` names, where L0

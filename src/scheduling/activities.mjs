@@ -14,7 +14,7 @@ import { keepOutput } from '../execution/kept-output.mjs';
 import { roleDispatch } from '../execution/role.mjs';
 import { dispatch as dispatchOnL1, earlierAttemptsEnded, endRecordedGroups } from '../execution/run.mjs';
 import { stepDispatch } from '../execution/step.mjs';
-import { EVENT_REFUSED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
+import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { CODES } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD } from '../workflow/transitions.mjs';
@@ -476,8 +476,9 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
    * read's deadline. On a cancel, or a terminate the SDK delivers as one, it aborts `stopping`, so L0
    * ends the dispatch's group, and throws once L1 has settled. Where the activity's heartbeat timeout
    * has passed with no read reaching the Service, it does the same, then waits for the SDK to deliver
-   * the end before it throws ("When a worker loses the Service"). It answers L1's outcome as
-   * `Promise.allSettled` records it.
+   * the end before it throws ("When a worker loses the Service"). A dispatch stopped before `run`
+   * would start, by a cancel delivered before the activity ran, starts nothing. It answers L1's
+   * outcome as `Promise.allSettled` records it.
    */
   const beating = async (details, interval, run) => {
     const timeout = activityInfo().heartbeatTimeoutMs;
@@ -501,10 +502,12 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
     };
     const end = () => stopping.abort();
     cancelled.addEventListener('abort', end, { once: true });
+    // A cancel delivered before the activity ran fires no listener, so it stops the dispatch here.
+    if (cancelled.aborted) end();
     tick();
     let outcome;
     try {
-      [outcome] = await Promise.allSettled([run(stopping.signal)]);
+      [outcome] = await Promise.allSettled([unstopped(stopping.signal, 'the dispatch').then(() => run(stopping.signal))]);
     } finally {
       stop();
       cancelled.removeEventListener('abort', end);
@@ -513,6 +516,11 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
     if (cancelled.aborted) throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}`);
     if (outcome.status === 'rejected' && [EVENT_REFUSED, SIGN_STOPPED].includes(outcome.reason?.code)) throw outcome.reason;
     return outcome;
+  };
+
+  /** Settles where `stopping` is not aborted, and otherwise rejects as not started: a stopped dispatch starts nothing more at any await. */
+  const unstopped = async (stopping, what) => {
+    if (stopping.aborted) throw Object.assign(new Error(`${what} started nothing, because the dispatch was stopped first`), { code: NOT_STARTED });
   };
 
   /** Records the L3 `dispatch` event of dispatch `id` of `card`, carrying `fields`, as v0's loop does, before anything acts on it. */
@@ -575,7 +583,9 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
       const outcome = await beating({ role: answer.role, round: held.round }, interval, async (stopping) => {
         // L1 ends what an earlier attempt left before the role's preparation starts anything (`R-STATE-51`).
         await earlierEnded(held, { id });
+        await unstopped(stopping, `dispatch ${id}'s role preparation`);
         const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink, id, card });
+        await unstopped(stopping, `dispatch ${id}`);
         const [settled] = await Promise.allSettled([dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink, host, readTimeout, ...handed })]);
         // Both streams are kept under the dispatch's id whenever L1 settled with them, a cancelled dispatch's too.
         const result = settled.status === 'fulfilled' ? settled.value : settled.reason?.result;

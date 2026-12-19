@@ -159,6 +159,51 @@ test('a cancelled dispatch has L1 end its group at once, heartbeats on while L1 
   assert.equal(beats.length, before, 'and heartbeats no more');
 });
 
+test('a dispatch cancelled before it starts, while L1 ends what an earlier attempt left, or while its role is prepared, starts nothing more: no preparation after the cancel, and no dispatch on L1', { timeout: 20_000 }, async (t) => {
+  for (const [what, act, input, held] of [
+    ['a step cancelled before it starts', 'dispatchStep', {}, undefined],
+    ['a maker cancelled before it starts', 'dispatchRole', {}, undefined],
+    ['a maker cancelled while L1 ends what an earlier attempt left', 'dispatchRole', {}, 'endEarlier'],
+    ['a maker cancelled while its role is prepared', 'dispatchRole', {}, 'role'],
+    ['a judge cancelled while its role is prepared', 'dispatchRole', { judge: 'reviewer' }, 'role'],
+  ]) {
+    const holding = Promise.withResolvers();
+    const reached = Promise.withResolvers();
+    const order = [];
+    let armed = false;
+    const hold = async (name, answer) => {
+      order.push(name);
+      if (armed && held === name) {
+        reached.resolve();
+        await holding.promise;
+      }
+      return answer;
+    };
+    const world = act === 'dispatchStep' ? STEP : input.judge === undefined ? MAKER : JUDGES;
+    const { here, handed } = dispatching(world, { given: {
+      endEarlier: async () => hold('endEarlier'),
+      role: async ({ answer, cwd }) => hold('role', { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout }),
+    } });
+    const { env } = context();
+    await env.run(here.acts.decide, { card: CARD });
+    await env.run(here.dispatches.prepareWorkspace, { card: CARD, ...input });
+    order.length = 0;
+    armed = true;
+    if (held === undefined) env.cancel();
+    const running = env.run(here.dispatches[act], { card: CARD, ...input, interval: READ.interval }).then((value) => ({ value }), (reason) => ({ reason }));
+    if (held !== undefined) {
+      await reached.promise;
+      env.cancel();
+      await turn(t);
+      holding.resolve();
+    }
+    const settled = await running;
+    assert.equal(settled.reason?.name, 'CancelledFailure', `${what}: it leaves as the cancellation: ${settled.reason ?? JSON.stringify(settled.value)}`);
+    assert.deepEqual(handed, [], `${what}: L1 was handed a dispatch`);
+    assert.deepEqual(order, held === undefined ? [] : held === 'endEarlier' ? ['endEarlier'] : ['endEarlier', 'role'], `${what}: what it started`);
+  }
+});
+
 test('a dispatch whose reads have not reached the Service for its heartbeat timeout has L1 end its group, and leaves only once the SDK delivers its end', async (t) => {
   const held = heldDispatch();
   let reaching = true;

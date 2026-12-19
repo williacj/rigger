@@ -27,8 +27,10 @@ import { activitiesWorld } from './activities-world.mjs';
  *   every other signal at once ("A group slow to end").
  * - `holdChanges`, where true, has workspace preparation and removal wait for a line on stdin
  *   before they change the workspace, and append the time of the change to `$workspace.changes`.
+ * - `failStartRead`, where true, has the first read of a group's start times L0 makes fail, as a
+ *   `ps` that exits 2 does, and writes `$state.start-read-failed` as it fails.
  */
-async function run({ address, namespace, taskQueue, world, state, workspace, judges, contacts, heartbeat, config, slowKill, holdChanges }) {
+async function run({ address, namespace, taskQueue, world, state, workspace, judges, contacts, heartbeat, config, slowKill, holdChanges, failStartRead }) {
   const temporal = { address, tls: false };
   const connection = await workerConnection(temporal, {});
   const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -42,13 +44,24 @@ async function run({ address, namespace, taskQueue, world, state, workspace, jud
     appendFileSync(`${workspace}.changes`, `${what} ${Date.now()}\n`);
   };
   const live = config === undefined ? undefined : liveHeartbeat({ target: config, started: (await import(pathToFileURL(join(config, 'rigger.config.mjs')).href)).default });
-  const host = slowKill === undefined ? undefined : {
+  let failing = failStartRead ? 1 : 0;
+  const host = slowKill === undefined && !failStartRead ? undefined : {
     ...realHost,
-    signal: (target, name) => {
-      if (name !== 'SIGKILL') return realHost.signal(target, name);
-      setTimeout(() => { try { realHost.signal(target, name); } catch { /* It ended meanwhile. */ } }, slowKill);
-      return true;
-    },
+    ...(slowKill === undefined ? {} : {
+      signal: (target, name) => {
+        if (name !== 'SIGKILL') return realHost.signal(target, name);
+        setTimeout(() => { try { realHost.signal(target, name); } catch { /* It ended meanwhile. */ } }, slowKill);
+        return true;
+      },
+    }),
+    ...(!failStartRead ? {} : {
+      execFile: (file, args, options, callback) => {
+        if (failing === 0 || args[1] !== '-g' || args.at(-1) !== 'pid=,stat=,lstart=') return realHost.execFile(file, args, options, callback);
+        failing -= 1;
+        appendFileSync(`${state}.start-read-failed`, `${Date.now()}\n`);
+        return realHost.execFile('/bin/sh', ['-c', 'exit 2'], options, callback);
+      },
+    }),
   };
   const { acts, dispatches } = activitiesWorld({
     ...world,
