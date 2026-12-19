@@ -2472,3 +2472,18 @@ export function processSigns(processes, { host = realHost, readTimeout = READ_TI
   }
   return { unended, tracked: unended.filter(({ pid, started }) => started !== undefined && started === rows.get(pid).started) };
 }
+
+/**
+ * Each process one read of the whole process table lists, by pid: its parent, its group, whether
+ * it has exited with its parent not yet reaping it, and its start time. A read that fails, times
+ * out or prints a row L0 cannot read throws, so no caller walks part of a table.
+ */
+export function processTable({ host = realHost, readTimeout = READ_TIMEOUT } = {}) {
+  const read = host.spawnSync(host.ps, ['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart='], { env: PS_ENV, ...reader(readTimeout) });
+  if (read.error || read.status !== 0 || read.stderr !== '') throw new Error(`the whole process table could not be read: ${read.error?.message ?? `ps exited ${read.status}: ${read.stderr}`}`);
+  return new Map([...rowsOf(read.stdout)].map(([pid, row]) => {
+    const fields = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(row);
+    if (!fields) throw new Error(`the process table held a row L0 cannot read: ${JSON.stringify(row)}`);
+    return [pid, { parent: Number(fields[1]), group: Number(fields[2]), exited: fields[3].startsWith('Z'), started: secondsOf(fields[4]) }];
+  }));
+}
