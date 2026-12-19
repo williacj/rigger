@@ -60,7 +60,7 @@ function world(t) {
     },
   };
   const events = () => (existsSync(streamPath(state)) ? readEvents(state) : []);
-  const make = (role = 'reviewer', over = {}) => makeJudgeDirectory({ root, topic: 'rigger-{number}', card: 42, role, head, repository, sink, ...over });
+  const make = (role = 'reviewer', over = {}) => makeJudgeDirectory({ root, topic: 'rigger-{number}', card: 42, role, head, repository, sink, record: events, ...over });
   const judge = (made, script, { role = 'reviewer', id = `d-${role}` } = {}) => dispatch({
     id, card: 42, directory: state, sink, command: '/bin/sh', args: ['-c', script], cwd: made.main, workspace: made.path,
     env: { PATH: process.env.PATH }, timeout: 60_000, judge: role,
@@ -109,9 +109,6 @@ const listed = (repository, path) => worktreeList(repository).split('\n').includ
 
 /** The entry of `judgeLeft` on dispatch `id`'s end in `here`'s record naming `path`, or nothing. */
 const named = (here, id, path) => (here.end(id)?.judgeLeft ?? []).find((each) => each.path === path);
-
-/** What L1 kept in judges' directories, as the event record's `dispatch.end` events name it, for the next make to read. */
-const keptIn = (events) => events.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').flatMap((each) => each.judgeLeft ?? []);
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
 // Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 removes a path the listing did not hold, at any depth, and one the listing held at another inode
@@ -245,7 +242,7 @@ test('a head the judge\'s dispatch replaces with a worktree of its own stays byt
 });
 
 // Host reason: wiring; a real judge's directory, made by L1 through git, and a real process dispatched there through L1's host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head is the one the judge's last dispatch replaced and L1 kept, before any git call, and changes nothing there
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head is not the one L1 recorded making there, and changes nothing there
 // proves R-WORK-20
 test('a head the judge\'s dispatch replaces with a worktree of its own refuses the next make of that judge\'s directory, naming it, changes nothing there, and git still lists it', async (t) => {
   const here = world(t);
@@ -253,7 +250,7 @@ test('a head the judge\'s dispatch replaces with a worktree of its own refuses t
   await here.judge(made, 'git worktree remove --force ../head && git worktree add -q --detach ../head && echo keep > ../head/judge-only.txt', { id: 'd-head' });
   const before = snapshot(made.path);
 
-  await assert.rejects(here.make('reviewer', { kept: keptIn(here.events()) }), (failure) => failure.code === WORKSPACE_REFUSED && failure.message.includes(made.head));
+  await assert.rejects(here.make(), (failure) => failure.code === WORKSPACE_REFUSED && failure.message.includes(made.head));
 
   assert.deepEqual(snapshot(made.path), before);
   assert.ok(listed(here.repository, made.head), worktreeList(here.repository));
@@ -882,8 +879,8 @@ test('rigger run ended by SIGTERM while L1 asks git about a judge\'s leftovers n
   assert.deepEqual({ card: entry?.card, role: entry?.role }, { card: 40, role: 'reviewer' }, run.output.text);
 });
 
-// Host reason: wiring; the real `rigger once` makes a judge's directory through L1, reading what the event record says L1 kept there.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head is the one the judge's last dispatch replaced and L1 kept, before any git call, and changes nothing there
+// Host reason: wiring; the real `rigger once` makes a judge's directory through L1, reading what the event record says L1 made there.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head is not the one L1 recorded making there, and changes nothing there
 // proves R-WORK-20
 test('rigger once, run again after a judge replaced its head, does not make that judge\'s directory, names the head, and leaves it as it was', (t) => {
   const here = consumer(t, 'if [ ! -e ../head/judge-only.txt ]; then git worktree remove --force ../head && git worktree add -q --detach ../head && echo keep > ../head/judge-only.txt; fi');
@@ -924,8 +921,8 @@ function refusedHead(here, said, shown, before) {
   assert.ok(listed(here.target, join(here.judge, 'head')), worktreeList(here.target));
 }
 
-// Host reason: wiring; the real `rigger once` makes a judge's directory through L1 under the root its config names, reading what the event record says L1 kept there.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head the judge replaced and its sweep kept, before any git call, where the root it was kept under and the root it is made under are spelled differently, and where the spelling it was kept under is gone
+// Host reason: wiring; the real `rigger once` makes a judge's directory through L1 under the root its config names, reading what the event record says L1 made there.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 refuses a judge's directory whose head the judge replaced and its sweep kept, where the root it was kept under and the root it is made under are spelled differently, and where the spelling it was kept under is gone
 // proves R-WORK-20
 test('rigger once, run again under another spelling of its worktree root after a judge replaced its head, does not make that judge\'s directory, names the head, leaves every file in it as it was, and git still lists it', async (t) => {
   const rows = [
@@ -1049,4 +1046,66 @@ test('rigger once, run after rigger run was ended by SIGTERM while a judge that 
       refusedHead(here, again, join(here.judge, 'head'), before);
     });
   }
+});
+
+/**
+ * Runs `rigger run` in a consumer's world whose reviewer first takes the one hold, then runs
+ * `script`, then writes `ready` beside its trees and holds, and ends the run with SIGKILL, which runs
+ * none of Rigger's exit steps, once `ready` is there. Any later dispatch takes no hold, writes
+ * `again` and ends at once, so a make that should have been refused is reported, not waited on.
+ * Answers the world, and `again`'s path, having checked that the record holds no end of the dispatch.
+ */
+async function killedMidJudge(t, script) {
+  const marks = temporaryDirectory('rigger-sigkill-', { context: t });
+  const [held, ready, again] = ['held', 'ready', 'again'].map((name) => join(marks, name));
+  const here = consumer(t, `if [ -e '${held}' ]; then : > '${again}'; exit 0; fi; : > '${held}'; ${script}; : > '${ready}'; exec /usr/bin/tail -f /dev/null`);
+  const run = here.running();
+  await until(() => existsSync(ready) || run.child.exitCode !== null || run.child.signalCode !== null, { signal: t.signal });
+  assert.ok(existsSync(ready), `rigger run ended before its judge was ready: ${run.output.text}`);
+
+  run.child.kill('SIGKILL');
+  const { signal } = await run.closed;
+
+  assert.equal(signal, 'SIGKILL');
+  assert.deepEqual(here.events().filter(({ layer, event }) => layer === 'L1' && event === 'dispatch.end'), [], 'the killed run recorded an end');
+  return { here, again };
+}
+
+// Host reason: OS behaviour; a real SIGKILL ends the real `rigger run` while a real judge it dispatched runs, so no exit step runs, before the real `rigger once` makes the judge's directory again.
+// Ordinary decision counterpart: test/judge-made-trees.test.mjs :: a judge's directory L1 made is made again while its trees are the ones it recorded, and refused, naming head and changing nothing there, once the status-change time of head's .git file alone differs
+// proves R-WORK-20, R-WORK-67
+test('rigger once, run after rigger run was ended by SIGKILL while a judge that replaced its head ran, does not make that judge\'s directory, names the head, leaves the sentinel the judge wrote there as it was, and git still lists it', async (t) => {
+  const { here, again } = await killedMidJudge(t, 'git worktree move ../head ../../moved-head && git worktree add -q --detach ../head && echo "the judge\'s" > ../head/sentinel');
+  const before = snapshot(here.judge);
+
+  const said = here.verb();
+
+  refusedHead(here, said, join(here.judge, 'head'), before);
+  assert.equal(existsSync(again), false, 'the judge was dispatched again');
+});
+
+// Host reason: OS behaviour; on macOS with APFS, git removes and adds a worktree at one path on the real file system while the real `rigger run` runs, and a real SIGKILL ends that run.
+// Ordinary decision counterpart: test/judge-made-trees.test.mjs :: a judge's directory L1 made is made again while its trees are the ones it recorded, and refused, naming head and changing nothing there, once the status-change time of head's .git file alone differs
+// proves R-WORK-20, R-WORK-67
+test('rigger once, run after rigger run was ended by SIGKILL while a judge that removed its head and added it again at the same path ran, does not make that judge\'s directory, names the head, and leaves the sentinel the judge wrote there as it was', { skip: process.platform === 'darwin' ? false : 'the card proves this on macOS with APFS alone' }, async (t) => {
+  const { here, again } = await killedMidJudge(t, 'git worktree remove ../head && git worktree add -q --detach ../head && echo "the judge\'s" > ../head/sentinel');
+  const before = snapshot(here.judge);
+
+  const said = here.verb();
+
+  refusedHead(here, said, join(here.judge, 'head'), before);
+  assert.equal(existsSync(again), false, 'the judge was dispatched again');
+});
+
+// Host reason: OS behaviour; a real SIGKILL ends the real `rigger run` while a real judge it dispatched runs, before the real `rigger once` ends that judge, makes its directory again and dispatches it.
+// Ordinary decision counterpart: test/judge-made-trees.test.mjs :: a judge's directory L1 made is made again while its trees are the ones it recorded, and refused, naming head and changing nothing there, once the status-change time of head's .git file alone differs
+// proves R-WORK-20
+test('rigger once, run after rigger run was ended by SIGKILL while a judge that left its head in place ran, makes that judge\'s directory again and dispatches the judge', async (t) => {
+  const { here, again } = await killedMidJudge(t, ': left in place');
+
+  const said = here.verb();
+
+  assert.ok(existsSync(again), said);
+  const made = here.events().filter(({ layer, event, identities }) => layer === 'L1' && event === 'workspace.made' && identities !== undefined);
+  assert.equal(made.length, 2, said);
 });

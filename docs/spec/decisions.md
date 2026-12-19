@@ -24,7 +24,7 @@ records consequences, never decisions of its own. A trigger names a signal `repo
 an event the owner will see. A deferral no evidence can return is a refusal, and is written as one.
 
 A decision records what was chosen, why, and what would reverse it. What must be true as a result
-is a requirement, and `docs/spec/requirements.md` holds those.
+is a requirement, and `docs/spec/requirements/` holds those.
 
 A decision holds one lifespan. A permanent principle and a boundary that expires never share an
 entry, because retiring the entry would discard both.
