@@ -1,0 +1,51 @@
+// ABOUTME: The config pin, `rigger.pin.json` (`D38`): parses its text into the commit it names, and
+// reads a file at that commit through a git the caller runs, or says why Rigger refuses it.
+
+/** The config pin's name, at the top level of a repository, beside the config. */
+export const PIN = 'rigger.pin.json';
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * The commit the pin's `text` names, as `{ commit }`, or `{ problem }` saying why Rigger refuses
+ * it: the text is not one JSON object whose only key is `config`, or `config` is not 40 lowercase
+ * hexadecimal digits (`D38` rules 1 and 3).
+ */
+export function parsePin(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = undefined;
+  }
+  const isObject = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+  const keys = isObject ? Object.keys(parsed) : [];
+  if (keys.length !== 1 || keys[0] !== 'config') return { problem: `\`${PIN}\` is not one JSON object whose only key is \`config\`` };
+  const value = parsed.config;
+  if (typeof value !== 'string' || !FULL_SHA.test(value)) {
+    return { problem: `\`${PIN}\`'s \`config\` is ${JSON.stringify(value)}, not 40 lowercase hexadecimal digits` };
+  }
+  return { commit: value };
+}
+
+/**
+ * The text of `path` at the commit `commit`, as `{ text }`, or `{ problem }` saying which row of
+ * `D38` rule 3 refuses it. `git(args)` runs git in the repository the pin was read from, with `args`
+ * after git's own name, and answers `{ stdout }` where git exited 0 or `{ why }` otherwise. Every
+ * call passes `--no-lazy-fetch`, so git reads only objects the repository already holds: a partial
+ * clone fetches nothing from its promisor remote, and no read adds a ref or an object (`D38` rule 3).
+ */
+export async function pinnedText(commit, path, git) {
+  const reading = (...args) => git(['--no-lazy-fetch', ...args]);
+  const named = `\`${PIN}\` names the commit ${commit}`;
+  const kind = await reading('cat-file', '-t', commit);
+  if (kind.why !== undefined) return { problem: `${named}, which cannot be read here: ${kind.why}` };
+  if (kind.stdout.trim() !== 'commit') return { problem: `${named}, which is a ${kind.stdout.trim()} and not a commit` };
+  const listed = await reading('ls-tree', '-z', commit, '--', path);
+  if (listed.why !== undefined) return { problem: `${named}, whose tree cannot be read here: ${listed.why}` };
+  if (listed.stdout === '') return { problem: `${named}, which holds no \`${path}\`` };
+  const object = listed.stdout.split('\t')[0].split(' ')[2];
+  const blob = await reading('cat-file', 'blob', object);
+  if (blob.why !== undefined) return { problem: `${named}, whose \`${path}\` cannot be read here: ${blob.why}` };
+  return { text: blob.stdout };
+}

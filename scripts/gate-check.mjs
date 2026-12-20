@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { consumerConfig } from '../src/cli/doctor.mjs';
 import { CONFIG } from '../src/cli/init.mjs';
 import { recording } from '../src/cli/recording.mjs';
+import { PIN, parsePin } from '../src/config/pin.mjs';
 import { sameLabel, validate, worktreeTopic } from '../src/config/validate.mjs';
 import { cardOfBranch, topicFor } from '../src/execution/workspace.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
@@ -33,23 +34,42 @@ const UNREAD = 2;
 const failedRead = (what, error) => `the read of ${what} failed: ${error.message}`;
 
 /**
- * The default branch's config, as `{ config, at, commit }`, or `{ problem }` saying why there is none:
- * read from the default branch at the commit read at the run's start, whatever the pull request's
- * base (`ARCHITECTURE.md`, "The required check on the forge"), through `consumerConfig`, from the
- * one file read at that commit, validated, and naming the repository the event names. `commit` is
- * that commit, at which this repository's self-hosting check reads its lists.
+ * The default branch's config in force, as `{ config, at, commit }`, or `{ problem }` saying why there
+ * is none: read from the default branch at the commit read at the run's start, whatever the pull
+ * request's base (`ARCHITECTURE.md`, "The required check on the forge"). Where that commit holds a
+ * config pin, the config is `rigger.config.mjs` at the commit the pin names, read through L0's read
+ * side, and a pin it refuses is a problem (`D38` rules 2 and 3); where it holds none, the config is
+ * the one at that commit. The file is loaded through `consumerConfig`, validated, and must name the
+ * repository the event names. `commit` is the default branch's commit, at which this repository's
+ * self-hosting check reads its lists whatever the pin names.
  */
 export async function defaultConfig(reads, repository) {
   let branch;
-  let text;
+  let pin;
   try {
     branch = await reads.readDefaultBranch();
-    text = await reads.readFileAt(branch.head, CONFIG);
+    pin = await reads.readFileAt(branch.head, PIN);
   } catch (error) {
     return { problem: failedRead(`the default branch's \`${CONFIG}\``, error) };
   }
-  const at = `${branch.name} at ${branch.head}`;
-  if (text === null) return { problem: `\`${CONFIG}\` is absent from the default branch, ${at}` };
+  let at = `${branch.name} at ${branch.head}`;
+  let source = branch.head;
+  if (pin !== null) {
+    const parsed = parsePin(pin);
+    if (parsed.problem) return { problem: `${parsed.problem}, on the default branch, ${at}` };
+    source = parsed.commit;
+    at = `${at}, pinned to ${source}`;
+  }
+  const naming = pin === null ? '' : `\`${PIN}\` names the commit ${source}, which `;
+  let text;
+  try {
+    text = await reads.readFileAt(source, CONFIG);
+  } catch (error) {
+    return { problem: pin === null ? failedRead(`the default branch's \`${CONFIG}\``, error) : `${naming}cannot be read: ${error.message}, on the default branch, ${at}` };
+  }
+  if (text === null) {
+    return { problem: pin === null ? `\`${CONFIG}\` is absent from the default branch, ${at}` : `${naming}holds no \`${CONFIG}\`, on the default branch, ${at}` };
+  }
   const directory = mkdtempSync(join(tmpdir(), 'rigger-gate-config-'));
   let loaded;
   try {

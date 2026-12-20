@@ -119,6 +119,26 @@ export function cloneInto(from, into) {
 }
 
 /**
+ * A partial clone of the repository at `from`, made at `into`, holding every commit and tree but
+ * only the blobs its checkout needs, with `from` as its promisor remote. Git fetches any other blob
+ * from `from` the moment a command reads it, unless told not to, which is what a test of a read
+ * that must fetch nothing needs. The clone goes over `file://`, because a local path ignores
+ * `--filter`, and runs `from`'s upload-pack allowing a filter, which it refuses by default, without
+ * writing to `from`'s config.
+ */
+export function partialCloneInto(from, into) {
+  try {
+    execFileSync('git', ['clone', '--quiet', '--filter=blob:none', '--upload-pack=git -c uploadpack.allowFilter=true upload-pack', ...unmaintained(), `file://${from}`, into], {
+      encoding: 'utf8', env: gitEnvironment(),
+    });
+  } catch (refused) {
+    throw new Error(`cloning ${from} partially into ${into} failed: ${refused.stderr ?? refused.message}`);
+  }
+  identify(into);
+  return into;
+}
+
+/**
  * A bare clone of the repository at `from`, made at `into`, as the remote a test pushes to and
  * fetches from is. Git runs in the directory `into` will be made in, which already exists.
  */
