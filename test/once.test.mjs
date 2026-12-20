@@ -121,8 +121,9 @@ async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, 
   };
   const lines = [];
   // judgeSwept opens its own Git adapter on the default host. Keep real Git and
-  // control its timer too. Every change below is confined to this invocation.
-  const previous = realHost.clock;
+  // control its timer and process group probes after Git exits. Every change
+  // below is confined to this invocation.
+  const previous = { clock: realHost.clock, signal: realHost.signal };
   const saved = new Map(Object.keys(env).map(key => [key, process.env[key]]));
   const stream = join(consumer, '.rigger', 'events.jsonl');
   const append = fs.appendFileSync;
@@ -135,9 +136,10 @@ async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, 
   try {
     Object.assign(process.env, env);
     realHost.clock = host.clock;
+    realHost.signal = host.signal;
     answer = await verb({ target: consumer, ask, send, host, clock: host.clock, write: line => lines.push(line) });
   } finally {
-    realHost.clock = previous;
+    Object.assign(realHost, previous);
     for (const [key, value] of saved) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -2321,6 +2323,14 @@ test('1437 B1: cleanup spends no round and only the second judge failure escalat
   for (let invocation = 1; invocation <= 2; invocation += 1) {
     const ran = await claim(consumer, fake, agent);
     assert.ok(Number.isInteger(ran.code));
+    const rows = events();
+    const judges = rows.filter(row => row.event === 'dispatch' && row.role === 'reviewer');
+    assert.equal(judges.length, invocation);
+    for (const { dispatch } of judges) {
+      const lists = rows.filter(row => row.dispatch === dispatch && row.event === 'call.end' && row.system === 'git' && row.operation === 'worktree');
+      assert.ok(lists.length > 0, 'Git answered the judge cleanup worktree list');
+      assert.ok(lists.every(row => row.outcome === 'ok'), JSON.stringify(lists));
+    }
     const failures = events().filter(({ event }) => event === 'judge.failed');
     assert.equal(failures.length, invocation, ran.out + ran.err);
     assert.ok(failures.every(({ dispatch }) => !['d-orphan', 'd-cleanup'].includes(dispatch)));
