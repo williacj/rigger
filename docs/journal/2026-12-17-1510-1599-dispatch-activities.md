@@ -189,3 +189,16 @@ Measured by the host file at the round-2 fix, macOS, 2026-12-19:
 - `dispatch`'s pinned statement.
 
 `realHost` is imported below `dispatch`, so the pin's start does not move.
+
+Guarded receipts at 45327ee2 and 661306ab, run inside the suite slot. Each break of the invariant
+is killed by an assertion, with two exceptions:
+- Reading the record again in the stop's listener kills its tests only by an uncaught exception,
+  which the receipt counts as no verdict. Its assertion-level stand-in, an unreadable record that
+  silently stops the ending, is killed, both deterministically and on the host.
+- With L3's check after the role's preparation removed, the host W2 case survives, because L1's own
+  check before `runCommand` still stops the command. The deterministic L3 test kills it.
+
+Not awaiting the stop survived the refused-kill test, because that kill finished before the command
+settled. 661306ab adds a test in which the stop's read answers late while the command exits on its
+own, and that test kills it.
+
