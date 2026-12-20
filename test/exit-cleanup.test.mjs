@@ -1830,6 +1830,7 @@ try {
         readTimeout: 5000,
         host: {
           ps: '606-controlled-ps',
+          ending: process,
           spawnSync: raw,
           signal: kill,
           clock: {
