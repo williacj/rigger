@@ -6,12 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
-import { EVENT_REFUSED, NOT_STARTED, PS, TIMER_MAX, runCommand, whenElapsed } from '../src/substrate/process.mjs';
-import * as processAdapter from '../src/substrate/process.mjs';
+import { EVENT_REFUSED, NOT_STARTED, PS, TIMER_MAX, runCommand } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { OUTLIVED, TAIL, alive, bytes, fixture, holding, leave, outliving, read, ready, running, scratch, shellQuote, startOf, warmed } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
@@ -74,12 +73,16 @@ test('the default host starts a real command and returns its bytes', async (t) =
   assert.equal(result.stderr.length, 0);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: command exit cancels its timeout while later bytes still reach the result
 test('a command that exits 0 has exit code 0 in the result', async (t) => {
   const directory = scratch(t);
   const result = await shell(directory, 'exit 0');
   assert.equal(result.exit, 0);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('a command that exits 3 has exit code 3 in the result', async (t) => {
   const directory = scratch(t);
   const result = await shell(directory, 'exit 3');
@@ -99,6 +102,8 @@ function writing(directory, stream, length, step) {
   });
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 // proves R-STATE-14
 test('the result carries, as bytes, every byte a command wrote to standard output, past maxBuffer and not UTF-8', async (t) => {
   const directory = scratch(t);
@@ -113,6 +118,8 @@ test('the result carries, as bytes, every byte a command wrote to standard outpu
   assert.equal(result.stderr.length, 0, 'nothing written to standard output reaches standard error');
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 // proves R-STATE-14
 test('the result carries, as bytes and apart from standard output, every byte a command wrote to standard error', async (t) => {
   const directory = scratch(t);
@@ -125,6 +132,8 @@ test('the result carries, as bytes and apart from standard output, every byte a 
   assert.equal(result.stdout.length, 0, 'nothing written to standard error reaches standard output');
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('a command that prints its working directory prints the cwd the adapter was given', async (t) => {
   const directory = scratch(t);
   const given = join(directory, 'elsewhere');
@@ -135,6 +144,8 @@ test('a command that prints its working directory prints the cwd the adapter was
   assert.equal(result.stdout.toString(), `${given}\n`);
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('a variable in the caller\'s own environment and absent from the env given is absent from the command\'s', async (t) => {
   const directory = scratch(t);
   process.env.RIGGER_CALLER_ONLY = 'the caller holds this';
@@ -147,6 +158,8 @@ test('a variable in the caller\'s own environment and absent from the env given 
   assert.ok(!names.includes('RIGGER_CALLER_ONLY'), 'the caller\'s own variable reached the command');
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('a variable the env given sets has exactly the value given in the command\'s environment', async (t) => {
   const directory = scratch(t);
   const value = ' two  spaces, a = sign,\na newline and ü ';
@@ -165,6 +178,8 @@ const groupOf = (pid) => spawnSync('/bin/ps', ['-o', 'pgid=', '-p', String(pid)]
  */
 const reportGroup = (file) => `/bin/ps -o pgid= -p $$ > "$here/${file}.tmp" && /bin/mv "$here/${file}.tmp" "$here/${file}"`;
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('every process a command starts that stays in its group reports one process group id, not the caller\'s', async (t) => {
   const directory = scratch(t);
   fixture(directory, 'grandchild', reportGroup('grandchild'));
@@ -180,6 +195,8 @@ test('every process a command starts that stays in its group reports one process
   assert.notEqual(read(directory, 'command'), groupOf(process.pid), 'the command runs in the caller\'s own group');
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('two commands running at once through the adapter report different process group ids', async (t) => {
   const directory = scratch(t);
   // Each writes its own group, then waits until the other has written, so both are alive at once.
@@ -194,6 +211,9 @@ test('two commands running at once through the adapter report different process 
 
 
 
+// H13. The surviving child inherits the output pipe across leader exit.
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: command exit cancels its timeout while later bytes still reach the result
 // proves R-STATE-14, R-STATE-15
 test('a command that exits 0 leaving a child alive that holds its standard output has exit code 0, and all its payload', async (t) => {
   const directory = holding(t);
@@ -207,6 +227,8 @@ test('a command that exits 0 leaving a child alive that holds its standard outpu
   assert.ok(result.stdout.equals(payload), 'standard output holds every byte of the command\'s payload');
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('a child that writes to standard output and standard error before the command exits, and stays alive, has every byte in the result', async (t) => {
   const directory = holding(t);
   const second = bytes(200_003, 17);
@@ -222,6 +244,8 @@ test('a child that writes to standard output and standard error before the comma
   assert.ok(result.stderr.equals(third), 'standard error holds every byte of the child\'s third payload');
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 // proves R-STATE-17, R-STATE-7
 test('a child a command leaves alive is not alive when the adapter\'s call settles', async (t) => {
   const directory = holding(t);
@@ -232,6 +256,8 @@ test('a child a command leaves alive is not alive when the adapter\'s call settl
   assert.equal(alive(Number(read(directory, 'survivor.pid'))), false);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a child a command leaves alive that ignores SIGTERM is not alive when the adapter\'s call settles', async (t) => {
   const directory = holding(t);
   // The command waits until the child ignores SIGTERM, or it could exit, and be killed, first.
@@ -254,6 +280,8 @@ async function recorded(directory, options) {
   return { result, events: eventsIn(state) };
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 // proves R-STATE-12
 test('a child left alive when its command exits is recorded under L0 as killed, by its process name and command line', async (t) => {
   const directory = holding(t);
@@ -272,6 +300,8 @@ test('a child left alive when its command exits is recorded under L0 as killed, 
   }]);
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-census.test.mjs :: one survivor is named after a disagreeing census round and an agreeing second round
 // proves R-STATE-12
 test('B0 adapter wiring: an early named census member omitted later is recorded by exact identity', async (t) => {
   const directory = holding(t);
@@ -291,6 +321,9 @@ test('B0 adapter wiring: an early named census member omitted later is recorded 
   }]);
 });
 
+// H16. The FIFO has no writer when containment reaches cat.
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('two children left alive when their command exits are recorded as one kill each, each naming its own process', async (t) => {
   const directory = holding(t);
   // `cat` opening a FIFO nothing writes to waits in the open, so it runs until it is killed.
@@ -309,6 +342,8 @@ test('two children left alive when their command exits are recorded as one kill 
   ].sort((a, b) => a.pid - b.pid));
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: command exit cancels its timeout while later bytes still reach the result
 test('a command whose group holds no survivor when it exits is recorded with no kill', async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', '/usr/bin/true\nexit 0');
@@ -319,6 +354,8 @@ test('a command whose group holds no survivor when it exits is recorded with no 
   assert.deepEqual(events, []);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a survivor whose command line holds text outside ASCII is recorded with that text unchanged', async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', leave(`${TAIL} "ü ✓ 日本" 2>/dev/null`, 'survivor'));
@@ -328,18 +365,8 @@ test('a survivor whose command line holds text outside ASCII is recorded with th
   assert.deepEqual(events.map(({ cmd }) => cmd), [`/usr/bin/tail -f ${directory}/hold ü ✓ 日本`]);
 });
 
-test('a call with no L0 emitter starts no process, and fails naming the missing emitter', async (t) => {
-  // Absent, null, and a value with no `emit` to call: none of them can record a kill.
-  for (const [what, emitter] of [['undefined', undefined], ['null', null], ['an object with no emit', {}], ['emit that is not a function', { emit: 'L0' }]]) {
-    const directory = scratch(t);
-    const command = fixture(directory, 'command', ': > "$here/started"');
-
-    await assert.rejects(adapt(directory, { command, emitter }), /emitter/, what);
-
-    assert.equal(existsSync(join(directory, 'started')), false, `the command ran, given ${what}`);
-  }
-});
-
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a leader start read must succeed before its deadline to hand off the group
 test('the caller\'s onGroup is handed the command\'s process group before the call first yields', async (t) => {
   const directory = scratch(t);
   const command = fixture(directory, 'command', reportGroup('group'));
@@ -352,6 +379,8 @@ test('the caller\'s onGroup is handed the command\'s process group before the ca
   assert.equal(beforeYielding, Number(read(directory, 'group')));
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a leader start read must succeed before its deadline to hand off the group
 test('the caller\'s onGroup is handed, with the group, its leader\'s start time as ps reads it', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', `exec ${TAIL}`);
@@ -363,6 +392,8 @@ test('the caller\'s onGroup is handed, with the group, its leader\'s start time 
   assert.equal(handed.started, handed.read);
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a leader start read must succeed before its deadline to hand off the group
 test('given an onGroup and a start-time read that fails, the call rejects naming that read, onGroup is not called, and no process of the command is alive', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', `exec ${TAIL}`);
@@ -375,6 +406,8 @@ test('given an onGroup and a start-time read that fails, the call rejects naming
   assert.deepEqual(running(join(directory, 'hold')), [], 'a process of the command is alive');
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a leader start read must succeed before its deadline to hand off the group
 test('given an onGroup and a start-time read that prints the start time and a failure on standard error, and exits 0, the call rejects naming that failure, and onGroup is not called', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', `exec ${TAIL}`);
@@ -391,6 +424,8 @@ test('given an onGroup and a start-time read that prints the start time and a fa
   assert.deepEqual(running(join(directory, 'hold')), [], 'a process of the command is alive');
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a refused group handoff contains the command and keeps the original error
 test('given an onGroup that throws, the call rejects with what it threw, and no process of the command\'s group is alive', async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', `exec ${TAIL}`);
@@ -402,6 +437,8 @@ test('given an onGroup that throws, the call rejects with what it threw, and no 
   assert.equal(alive(-handed), false, 'a process of the command\'s group is alive');
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a refused group handoff contains the command and keeps the original error
 test('given an onGroup that throws and a sink that refuses every append, the call rejects naming the unrecorded kill, caused by what onGroup threw', async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', `exec ${TAIL}`);
@@ -417,12 +454,8 @@ test('given an onGroup that throws and a sink that refuses every append, the cal
   assert.deepEqual(error.unrecorded.map(({ event, pid }) => ({ event, pid })), [{ event: 'survivor.killed', pid: handed }]);
 });
 
-test('the process-table tool the adapter reads by default is named by absolute path, and is ps', () => {
-  assert.ok(isAbsolute(PS), `${PS} is not an absolute path`);
-  assert.equal(basename(PS), process.platform === 'linux' ? 'process-table.sh' : 'ps');
-  accessSync(PS, constants.X_OK);
-});
-
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a caller whose PATH holds no ps still has a surviving child killed and recorded by name', async (t) => {
   const directory = holding(t);
   const path = dirname(process.execPath);
@@ -447,6 +480,8 @@ test('a caller whose PATH holds no ps still has a surviving child killed and rec
   assert.deepEqual(eventsIn(join(directory, 'state')).map(({ event, name }) => ({ event, name })), [{ event: 'survivor.killed', name: 'tail' }]);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled census loses partial and complete answers at the read deadline
 test('given a process-table read that never answers, the call settles with no process of the group alive, and records the group\'s kill and the timeout', async (t) => {
   const directory = holding(t);
   // The stand-in `exec`s its wait, so the process the adapter times out and kills is the wait. It
@@ -465,6 +500,8 @@ test('given a process-table read that never answers, the call settles with no pr
   assert.match(events[0].census, /process-table read timed out/);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('survivors that keep forking while the group is killed are all dead when the call settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // Each forker starts a `tail`, ends the one before it, and goes round again until it is killed,
@@ -491,6 +528,8 @@ test('survivors that keep forking while the group is killed are all dead when th
   assert.equal(alive(-Number(read(directory, 'group'))), false, 'a process of the command\'s group is alive');
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a process that joins the group after the group is killed is dead when the call settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The outsider leaves the command's group and starts a child in it. Once the kill has made that
@@ -557,6 +596,8 @@ function reExecuting(directory) {
   return { command, host: { ...realHost, ps } };
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-census.test.mjs :: one survivor is named after a disagreeing census round and an agreeing second round
 // proves R-STATE-12
 test('a survivor told to re-execute inside a read of the process table is recorded by the name and command line the last read found', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -585,6 +626,8 @@ function waiter(directory, name) {
   warmed(join(directory, name));
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a survivor is recorded by its own name and command line whatever its executable\'s name and argv[0]', SETTLES_WITHIN, async (t) => {
   // A name of wide characters is padded by `ps` to fewer characters than a narrow one, and an
   // argv[0] can start with a capital, a space, or anything else.
@@ -607,6 +650,8 @@ test('a survivor is recorded by its own name and command line whatever its execu
   }
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-census.test.mjs :: one survivor is named after a disagreeing census round and an agreeing second round
 test('a survivor whose state reads as ? is read again, not left unnamed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // `ps` prints the state `?` for a process caught mid-exec (the engineer judge on #354), whose
@@ -632,6 +677,8 @@ test('a survivor whose state reads as ? is read again, not left unnamed', SETTLE
   ]);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a zombie in the group is left out of the census, and only the living are recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The parent's child exits at once, and the parent never reaps it, so the group holds a zombie.
@@ -656,6 +703,8 @@ test('a zombie in the group is left out of the census, and only the living are r
   ]);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-census.test.mjs :: one survivor is named after a disagreeing census round and an agreeing second round
 test('a survivor missing from one of the census\'s reads is read again, not left unnamed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The stand-in's first read of names finds nothing, as `ps` does when no process matches. It is
@@ -688,6 +737,8 @@ const leaveNamed = (name, pidName, first) => [
   `while ! /bin/ps -o ucomm= -p $! | /usr/bin/grep -q "^${first}"; do :; done`,
 ].join('\n');
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a survivor whose executable\'s name holds a newline and another\'s pid cannot rename that other survivor', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   waiter(directory, 'waiter');
@@ -708,6 +759,8 @@ test('a survivor whose executable\'s name holds a newline and another\'s pid can
   assert.equal(events.length, 2);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a survivor whose executable\'s name holds a newline is named, and costs no other survivor its name', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   waiter(directory, 'waiter');
@@ -738,6 +791,9 @@ const DETACH = [
   'while [ ! -f "$here/left" ]; do :; done',
 ].join('\n');
 
+// H15. A holder outlives its group and the output bound.
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an escaped holder keeps both streams open until the exact output bound
 // proves R-STATE-14
 test('a command leaving a process outside its group that holds its standard output settles once the bound has passed, without waiting for that process', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -754,6 +810,9 @@ test('a command leaving a process outside its group that holds its standard outp
   assert.ok(elapsed >= outputBound, `the call settled after ${elapsed} ms, before the bound of ${outputBound} ms passed`);
 });
 
+// H15. The held output reaches the event stream.
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an escaped holder keeps both streams open until the exact output bound
 test('a command whose output a process outside its group holds open is recorded under L0 as held past its group', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', `echo $$ > "$here/group"\n${DETACH}\nexit 0`);
@@ -765,6 +824,8 @@ test('a command whose output a process outside its group holds open is recorded 
   ]);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an escaped holder keeps both streams open until the exact output bound
 test('a caller whose call settled past a process holding its output can exit while that process is alive', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', DETACH);
@@ -809,6 +870,8 @@ const leavingTwo = (directory) => fixture(directory, 'command', [
   'exit 5',
 ].join('\n'));
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: refused records preserve every kill and the natural or timed out result
 test('given a sink that refuses every append, both children a command leaves alive are dead when the call settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = leavingTwo(directory);
@@ -829,6 +892,8 @@ async function rejection(directory, options) {
   assert.fail('the call settled without rejecting');
 }
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: refused records preserve every kill and the natural or timed out result
 test('given a sink that refuses every append, the call rejects naming each unrecorded kill by process name and command line', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = leavingTwo(directory);
@@ -845,6 +910,8 @@ test('given a sink that refuses every append, the call rejects naming each unrec
   for (const { cmd } of killed) assert.ok(error.message.includes(cmd), `the failure's message does not give ${cmd}: ${error.message}`);
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: refused records preserve every kill and the natural or timed out result
 test('given a sink that refuses every append, the failure carries the command\'s exit code and output', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = leavingTwo(directory);
@@ -856,6 +923,8 @@ test('given a sink that refuses every append, the failure carries the command\'s
   assert.equal(error.result?.stderr.toString(), 'to standard error');
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: refused records preserve every kill and the natural or timed out result
 test('given a sink that refuses every append, the failure\'s code tells it from a command that never started', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = leavingTwo(directory);
@@ -867,6 +936,8 @@ test('given a sink that refuses every append, the failure\'s code tells it from 
   assert.notEqual(unstarted.code, EVENT_REFUSED, 'a command that never started reads as a refused event');
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a survivor whose executable\'s name ends in a newline is recorded by that name, the newline included', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   waiter(directory, 'waiter');
@@ -879,6 +950,8 @@ test('a survivor whose executable\'s name ends in a newline is recorded by that 
   ]);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a survivor whose executable\'s name ends in a tab is recorded by that name, the tab included', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   waiter(directory, 'waiter');
@@ -891,6 +964,8 @@ test('a survivor whose executable\'s name ends in a tab is recorded by that name
   ]);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('two survivors, one whose executable\'s name ends in a newline and one with no trailing whitespace, are each recorded by their own name, byte for byte', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   waiter(directory, 'waiter');
@@ -940,6 +1015,8 @@ function unreaped(directory, more = '', left = leave(TAIL, 'tail')) {
 /** The first character of the state `ps` reads for each process in `group`. */
 const statesIn = (group) => spawnSync(PS, ['-g', String(group), '-o', 'stat='], { env: process.env, encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map((state) => state[0]);
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: containment pauses between kills and bounds living and zombie-only groups separately
 test('a group holding a zombie that its parent outside the group never reaps settles, with no live process of the group left and no kill of the zombie recorded', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = unreaped(directory);
@@ -970,6 +1047,8 @@ const watchEnd = (name) => [
   'while [ ! -f "$here/watching" ]; do :; done',
 ].join('\n');
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: containment pauses between kills and bounds living and zombie-only groups separately
 test('while the call waits for a killed group to empty, it uses less than a tenth of that wait\'s time of the processor', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The group never empties, because of the zombie, so the call waits until it gives up on it.
@@ -989,6 +1068,8 @@ test('while the call waits for a killed group to empty, it uses less than a tent
   assert.ok(cpu < waited / 10, `the call used ${cpu} ms of the processor over a wait of at least ${waited} ms`);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-census.test.mjs :: one survivor is named after a disagreeing census round and an agreeing second round
 test('while the call re-reads a census, it uses less than a tenth of those re-reads\' time of the processor', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const trace = [];
@@ -1088,6 +1169,8 @@ test('while the call re-reads a census, it uses less than a tenth of those re-re
   assert.ok(cpu < rereading / 10, `the call used ${cpu} ms of the processor over re-reads of at least ${rereading} ms`);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-census.test.mjs :: one survivor is named after a disagreeing census round and an agreeing second round
 // proves R-STATE-12
 test('after a whole census round, a first state read reporting mid-exec skips reads that cannot make that round agree', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -1114,300 +1197,8 @@ test('after a whole census round, a first state read reporting mid-exec skips re
   assert.equal(commands.length, 2, 'a later round read command lines despite a first state answer that could not agree');
 });
 
-test('a disagreeing census round leaves time for an agreeing round as long as the first', (t) => {
-  let now = 0;
-  const trace = [];
-  t.after(() => t.diagnostic(JSON.stringify({ phase: 'trace.complete', trace })));
-  const looks = processAdapter.census(42, () => {}, 200, () => now, (entry) => trace.push(entry));
-  const first = [' 42 S\n', ' 42 old\n', 'tail\n', ' 42 new\n', ' 42 S\n'];
-  let look = looks.next();
-  for (const answer of first) {
-    assert.ok(Array.isArray(look.value), 'the first round requested a pause before it completed');
-    now += 20;
-    look = looks.next(answer);
-  }
-  assert.ok(Array.isArray(look.value), `the census requested a ${look.value} ms wait with exactly one round of time left`);
-  const second = [' 42 S\n', ' 42 new\n', 'tail\n', ' 42 new\n', ' 42 S\n'];
-  for (const answer of second) {
-    assert.ok(Array.isArray(look.value), 'the agreeing round stopped before reading every answer');
-    now += 20;
-    look = looks.next(answer);
-  }
-  assert.equal(look.done, true);
-  assert.deepEqual(look.value.members, [{ pid: 42, name: 'tail', cmd: 'new' }]);
-});
-
-test('an agreeing completed census returns exact members and sightings', (t) => {
-  controlledCensus(t, 1, { finish: 'first-agreement' });
-});
-
-test('a deadline before the next census read retains the completed sightings without an answer', (t) => {
-  controlledCensus(t, 1, { finish: 'deadline' });
-});
-
-test('a started census read timeout retains the completed sightings without an answered round', (t) => {
-  controlledCensus(t, 1, { finish: 'timeout' });
-});
-
-test('a first census read timeout throws without inventing a completed answer', () => {
-  const looks = processAdapter.census(42, () => {}, 20, () => 0);
-  assert.deepEqual(looks.next().value, ['-ww', '-g', '42', '-o', 'pid=,stat=']);
-  const error = Object.assign(new Error('first read timed out'), { code: 'ETIMEDOUT' });
-  assert.throws(() => looks.throw(error), (thrown) => thrown === error);
-});
-
-test('the answered census member assertion rejects a scripted invented name', (t) => {
-  assert.throws(() => controlledCensus(t, 1, { returnedName: 'invented' }), {
-    name: 'AssertionError', message: /the answered census returned the wrong members/,
-  });
-});
-
-/** Drives the finite census outcomes from a controlled process table and clock. */
-function controlledCensus(t, size, { firstStep = 1, secondStep = 1, deadline = 3 * (size + 4) + 20, finish = 'agree', returnedName = 'tail' } = {}) {
-  const group = 42;
-  const pids = Array.from({ length: size }, (_, index) => group + index);
-  const states = (leader) => pids.map((pid) => `${pid} ${pid === group ? leader : 'S'}\n`).join('');
-  const commands = (value) => pids.map((pid) => `${pid} ${value}\n`).join('');
-  const groupRead = (column, answer) => ({ args: ['-ww', '-g', String(group), '-o', `pid=,${column}=`], answer });
-  const names = pids.map((pid) => ({ args: ['-p', String(pid), '-o', 'ucomm='], answer: `${returnedName}\n` }));
-  const first = [groupRead('stat', states(finish === 'first-agreement' ? 'S' : '?')), groupRead('command', commands(finish === 'first-agreement' ? 'new' : 'old')), ...names, groupRead('command', commands('new')), groupRead('stat', states('S'))];
-  const second = [groupRead('stat', states('S')), groupRead('command', commands('new')), ...names, groupRead('command', commands('new')), groupRead('stat', states('S'))];
-  const trace = [];
-  t.after(() => t.diagnostic(JSON.stringify({ phase: 'trace.complete', size, firstStep, secondStep, deadline, trace })));
-  let now = 0;
-  const looks = processAdapter.census(group, () => {}, deadline, () => now, (entry) => trace.push(entry));
-  let look = looks.next();
-  let call = 0;
-  for (const [round, answers] of (finish === 'first-agreement' ? [first] : [first, second]).entries()) {
-    for (const { args, answer } of answers) {
-      while (!look.done && typeof look.value === 'number') {
-        const requested = look.value;
-        trace.push({ phase: 'driver.pause', clock: now, requested, nextReadClock: now + requested });
-        now += requested;
-        look = looks.next();
-      }
-      assert.equal(look.done, false, `the census stopped before call ${call + 1}`);
-      assert.deepEqual(look.value, args, `call ${call + 1} asked a different ps question`);
-      assert.ok(now < deadline, `call ${call + 1} began at ${now}, after deadline ${deadline}`);
-      call += 1;
-      trace.push({ phase: 'driver.answer', call, round: round + 1, clock: now, args, answer });
-      now += round === 0 ? firstStep : secondStep;
-      look = looks.next(answer);
-    }
-    if (round === 0 && ['deadline', 'timeout'].includes(finish)) {
-      assert.equal(typeof look.value, 'number', 'the disagreement did not leave a pause before the next read');
-      if (finish === 'timeout') {
-        now += look.value;
-        look = looks.next();
-        assert.deepEqual(look.value, first[0].args, 'the started read was not the next round state read');
-        now = deadline;
-        look = looks.throw(Object.assign(new Error('scripted read timed out'), { code: 'ETIMEDOUT' }));
-      } else {
-        now = deadline;
-        look = looks.next();
-      }
-      assert.equal(look.done, true, 'the cutoff fabricated another read');
-      assert.deepEqual(look.value.members, [{ pid: 42, name: 'tail', cmd: 'new' }], 'the cutoff changed the completed members');
-      assert.deepEqual([...look.value.sightings], [[42, { pid: 42, name: 'tail', cmd: 'new' }]], 'the cutoff changed completed sightings');
-      assert.deepEqual(trace.filter(({ phase }) => phase === 'round.decision').map(({ agreed }) => agreed), [false]);
-      assert.equal(trace.filter(({ phase }) => phase === 'round.start').length, finish === 'timeout' ? 2 : 1);
-      assert.equal(trace.filter(({ phase }) => phase === 'round.failure').length, finish === 'timeout' ? 1 : 0);
-      assert.equal(trace.filter(({ phase }) => phase === 'census.deadline').length, finish === 'deadline' ? 1 : 0);
-      return { trace, calls: call, firstCalls: first.length };
-    }
-  }
-  assert.equal(look.done, true, 'the second round did not agree');
-  assert.deepEqual(look.value.members, pids.map((pid) => ({ pid, name: 'tail', cmd: 'new' })), 'the answered census returned the wrong members');
-  assert.deepEqual([...look.value.sightings], pids.map((pid) => [pid, { pid, name: 'tail', cmd: 'new' }]), 'the answered census returned the wrong sightings');
-  assert.deepEqual(trace.filter(({ phase }) => phase === 'round.decision').map(({ agreed }) => agreed), finish === 'first-agreement' ? [true] : [false, true]);
-  return { trace, calls: call, firstCalls: first.length };
-}
-
-// Raw inputs and independent literals follow the reviewed #928 finite table.
-const syncGroup = 42001;
-const syncTool = '/rigger-wp2-no-native/ps';
-const syncTimeout = 'the process-table read timed out after 1000 ms';
-const syncRefused = syncTimeout + ' earlier in the exit cleanup, which does not wait on it again';
-const syncFailure = 'the process-table read failed: forced failure';
-const syncAbsent = { type: 'undefined' };
-const syncLeader9 = { type: 'string', value: '9' };
-const syncSettings = { env: { LC_ALL: 'C.UTF-8', TZ: 'UTC0' }, killSignal: 'SIGKILL', maxBuffer: 'Infinity', encoding: 'utf8', cwd: '/' };
-const syncTuple = (stdout = '', status = 0, stderr = '', error = null, signal = null) => ({ error, status, signal, stdout, stderr });
-const syncRequest = (tool, argv, beforeMs, afterMs, remainingMs, rawReturn) => ({ tool, argv, beforeMs, afterMs, remainingMs, settings: { ...syncSettings, timeout: remainingMs }, rawReturn });
-const syncStates = (pids, state = 'S') => pids.map((pid) => pid + ' ' + state + '\n').join('');
-const syncCommands = (pids, group) => pids.map((pid) => pid + ' ' + (pid === group ? '/bin/bash /fixture/command' : '/usr/bin/tail -f /fixture/hold') + '\n').join('');
-const syncGroupArgs = (group, column) => ['-ww', '-g', String(group), '-o', 'pid=,' + column + '='];
-const syncGroupDecision = (group, reason, leader, unread) => ({ keys: ['kills', 'leader', 'unread'], kills: [['group.killed', { group, census: reason }]], leader, unread, killRequests: [[-group, 0], [-group, 'SIGKILL'], [-group, 0]] });
-const syncTimeoutDecision = syncGroupDecision(syncGroup, syncTimeout, syncAbsent, { type: 'string', value: syncRefused });
-const syncFailureDecision = syncGroupDecision(syncGroup, syncFailure, syncLeader9, syncAbsent);
-// Inputs follow census-sightings.mjs's explicit omissions, not a production classifier.
-const syncRecipes = [
-  { entry: 'U1', firstThree: true, firstCommandThree: true, secondCommandThree: true, emptyTargetName: true, afterThree: false, zombie: false, twoRound: true },
-  { entry: 'U2', firstThree: true, firstCommandThree: true, secondCommandThree: false, emptyTargetName: false, afterThree: false, zombie: false, twoRound: true },
-  { entry: 'C1', firstThree: false, firstCommandThree: true, secondCommandThree: false, emptyTargetName: false, afterThree: false, zombie: false, twoRound: false },
-  { entry: 'C2', firstThree: false, firstCommandThree: false, secondCommandThree: true, emptyTargetName: false, afterThree: false, zombie: false, twoRound: false },
-  { entry: 'A0', firstThree: false, firstCommandThree: false, secondCommandThree: false, emptyTargetName: false, afterThree: true, zombie: false, twoRound: true },
-  { entry: 'A0 zombie', firstThree: false, firstCommandThree: false, secondCommandThree: false, emptyTargetName: false, afterThree: true, zombie: true, twoRound: true },
-  { entry: 'B0', firstThree: true, firstCommandThree: true, secondCommandThree: true, emptyTargetName: false, afterThree: false, zombie: false, twoRound: true },
-  { entry: 'B1', firstThree: true, firstCommandThree: true, secondCommandThree: true, emptyTargetName: false, afterThree: false, zombie: true, twoRound: true },
-  { entry: 'X0', firstThree: true, firstCommandThree: true, secondCommandThree: true, emptyTargetName: false, afterThree: false, zombie: false, twoRound: true },
-];
-const syncTimeoutTuple = syncTuple('', null, '', { code: 'ETIMEDOUT', message: 'spawnSync forced timeout' }, 'SIGKILL');
-const syncFailureTuple = syncTuple('', 2, 'forced failure\n');
-// Each descriptor supplies its expected decision independently of its raw return.
-const syncClasses = [
-  { id: 'E0', position: 'first', timeout: true, postKill: false, tuple: syncTimeoutTuple, expected: syncTimeoutDecision },
-  { id: 'E1', position: 'command', timeout: true, postKill: false, tuple: syncTimeoutTuple, expected: syncTimeoutDecision },
-  { id: 'E2', position: 'after', timeout: true, postKill: false, tuple: syncTimeoutTuple, expected: syncTimeoutDecision },
-  { id: 'E2failure', position: 'after', timeout: false, postKill: true, tuple: syncFailureTuple, expected: syncFailureDecision },
-  { id: 'C1', position: 'first', timeout: false, postKill: true, tuple: syncFailureTuple, expected: syncFailureDecision },
-  { id: 'C5', position: 'next', timeout: false, postKill: true, tuple: syncFailureTuple, expected: syncFailureDecision },
-];
-function syncPrefix(group, recipe) {
-  const all = [group, group + 1, group + 2];
-  const first = recipe.firstThree ? all : all.slice(0, 2);
-  return [
-    [syncGroupArgs(group, 'stat'), syncTuple(syncStates(first))],
-    [syncGroupArgs(group, 'command'), syncTuple(syncCommands(recipe.firstCommandThree ? all : all.slice(0, 2), group))],
-    ...first.map((pid) => [['-p', String(pid), '-o', 'ucomm='], recipe.emptyTargetName && pid === group + 2 ? syncTuple('', 1) : syncTuple(pid === group ? 'command\n' : 'tail\n')]),
-    [syncGroupArgs(group, 'command'), syncTuple(syncCommands(recipe.secondCommandThree ? all : all.slice(0, 2), group))],
-    [syncGroupArgs(group, 'stat'), syncTuple(syncStates(recipe.afterThree ? all : all.slice(0, 2)))],
-  ];
-}
-const syncCleanupScenarios = syncRecipes.flatMap((recipe) => syncClasses.filter((kind) => kind.id !== 'C5' || recipe.twoRound).map((kind) => {
-  const prefix = syncPrefix(syncGroup, recipe);
-  const cut = kind.position === 'first' ? 0 : kind.position === 'command' ? 1 : kind.position === 'after' ? prefix.length - 1 : prefix.length;
-  const rawScript = prefix.slice(0, cut).map(([argv, tuple], index) => syncRequest(syncTool, argv, index, index + 1, 1000 - index, tuple));
-  let clock = cut;
-  const finish = clock + (kind.timeout ? 1000 : 1);
-  rawScript.push(syncRequest(syncTool, syncGroupArgs(syncGroup, kind.id === 'E1' ? 'command' : 'stat'), clock, finish, 1000 - clock, kind.tuple));
-  clock = finish;
-  if (kind.postKill) {
-    rawScript.push(syncRequest(syncTool, ['-g', String(syncGroup), '-o', 'pid=,stat=,xstat='], clock, clock + 1, 1000, syncTuple(syncStates([syncGroup, syncGroup + 1, ...(recipe.zombie ? [syncGroup + 2] : [])], 'Z 9'))));
-    clock += 1;
-  }
-  const expectedLiteral = { ...structuredClone(kind.expected), rawCalls: rawScript.length, finalClockMs: clock };
-  return { id: recipe.entry + '/' + kind.id, startMs: 0, calls: [{ group: syncGroup, ps: syncTool, startMs: 0, readTimeout: 1000, rawScript, expectedLiteral }], expectedTotalRawCalls: rawScript.length, expectedFinalClockMs: clock };
-}));
-function syncFailedCall(group, tool, startMs, confirmations) {
-  const rawScript = [syncRequest(tool, syncGroupArgs(group, 'stat'), startMs, startMs + 250, 1000, syncFailureTuple)];
-  let clock = startMs + 250;
-  const deadline = clock + 1000;
-  for (let index = 0; index < confirmations; index += 1) {
-    rawScript.push(syncRequest(tool, ['-g', String(group), '-o', 'pid=,stat=,xstat='], clock, clock + 250, deadline - clock, syncFailureTuple));
-    clock += 250;
-  }
-  const expectedLiteral = syncGroupDecision(group, syncFailure, syncAbsent, { type: 'string', value: syncFailure });
-  expectedLiteral.killRequests = [[-group, 0], ...Array.from({ length: confirmations }, () => [[-group, 'SIGKILL'], [-group, 0]]).flat()];
-  return { group, ps: tool, startMs, readTimeout: 1000, rawScript, expectedLiteral: { ...expectedLiteral, rawCalls: rawScript.length, finalClockMs: clock } };
-}
-function syncSuccessfulCall() {
-  const group = 42011;
-  const tool = '/rigger-wp2-no-native/ps-b';
-  const all = [group, group + 1, group + 2];
-  const recipe = { firstThree: true, firstCommandThree: true, secondCommandThree: true, emptyTargetName: false, afterThree: true };
-  let clock = 1000;
-  const rawScript = syncPrefix(group, recipe).map(([argv, tuple]) => {
-    const request = syncRequest(tool, argv, clock, clock + 1, 2000 - clock, tuple);
-    clock += 1;
-    return request;
-  });
-  for (const [argv, remaining, output] of [
-    [['-g', String(group), '-o', 'pid=,stat='], 2000, syncStates(all)],
-    [['-g', String(group), '-o', 'pid=,stat=,xstat='], 1000, syncStates(all, 'S 0')],
-    [['-g', String(group), '-o', 'pid=,stat=,xstat='], 999, syncStates(all, 'Z 9')],
-  ]) { rawScript.push(syncRequest(tool, argv, clock, clock + 1, remaining, syncTuple(output))); clock += 1; }
-  const expectedLiteral = {
-    keys: ['kills', 'leader', 'unread'],
-    kills: [
-      ['survivor.killed', { pid: group, name: 'command', cmd: '/bin/bash /fixture/command' }],
-      ['survivor.killed', { pid: group + 1, name: 'tail', cmd: '/usr/bin/tail -f /fixture/hold' }],
-      ['survivor.killed', { pid: group + 2, name: 'tail', cmd: '/usr/bin/tail -f /fixture/hold' }],
-    ],
-    leader: syncLeader9, unread: syncAbsent,
-    killRequests: [[-group, 0], [-group, 0], [-group, 0], [-group, 'SIGKILL'], [-group, 0]],
-    rawCalls: 10, finalClockMs: 1010,
-  };
-  return { group, ps: tool, startMs: 1000, readTimeout: 1000, rawScript, expectedLiteral };
-}
-const syncToolA = '/rigger-wp2-no-native/ps-a';
-const syncToolB = '/rigger-wp2-no-native/ps-b';
-const syncFirstTimeout = {
-  group: 42001, ps: syncToolA, startMs: 0, readTimeout: 1000,
-  rawScript: [syncRequest(syncToolA, syncGroupArgs(42001, 'stat'), 0, 1000, 1000, syncTimeoutTuple)],
-  expectedLiteral: { ...structuredClone(syncTimeoutDecision), rawCalls: 1, finalClockMs: 1000 },
-};
-const syncCachedAgain = {
-  group: 42031, ps: syncToolA, startMs: 2010, readTimeout: 1000, rawScript: [],
-  expectedLiteral: { ...syncGroupDecision(42031, syncRefused, syncAbsent, { type: 'string', value: syncRefused }), rawCalls: 0, finalClockMs: 2010 },
-};
-const syncCleanupStateScenarios = [
-  { id: 'same-worker-timeout-cache-distinct-tool-success-reset-cache-retention', claims: ['first timeout cached by tool without a second raw call', 'distinct tool remains readable', 'successful raw read clears unreadSince so later failures get a fresh full global age', 'success does not clear unanswered for the timed-out tool'], calls: [syncFirstTimeout, syncSuccessfulCall(), syncFailedCall(42021, syncToolB, 1010, 3), syncCachedAgain], expectedTotalRawCalls: 15, expectedFinalClockMs: 2010 },
-  { id: 'same-worker-unread-age-is-cumulative-across-groups', claims: ['failed reads retain first failure age across containNow calls, not one bound per group'], calls: [syncFailedCall(43001, syncToolB, 0, 3), syncFailedCall(43011, syncToolB, 1000, 1)], expectedTotalRawCalls: 6, expectedFinalClockMs: 1500 },
-];
-
-const syncCleanupWorkerBody = "// ABOUTME: Exercises synchronous cleanup with scripted raw responses and an injected clock.\nimport assert from 'node:assert/strict';\nimport { readFileSync } from 'node:fs';\nconst { containNow } = await import(process.env.WP2_MODULE_URL);\nconst scenario = JSON.parse(readFileSync(process.argv[2], 'utf8'));\nlet clock = scenario.startMs ?? 0;\nconst failures = [];\nconst value = (entry) => entry.type === 'undefined' ? undefined : entry.value;\nlet totalRaw = 0;\nfor (const current of scenario.calls) {\n  assert.equal(clock, current.startMs);\n  let rawIndex = 0;\n  const kills = [];\n  const received = [];\n  const usedAlternates = new Set();\n  let clockCalls = 0;\n  const now = () => {\n    if (++clockCalls > 512) {\n      failures.push('finite script made no clock progress');\n      throw new Error('finite script made no clock progress');\n    }\n    return clock;\n  };\n  const kill = (target, signal) => {\n    kills.push([target, signal]);\n    // Pure spy: no OS signal and no dependence on the expected decision.\n  };\n  const rawSpawn = (tool, argv, settings) => {\n    totalRaw += 1;\n    const matches = (entry) => entry && entry.tool === tool && entry.beforeMs === clock && JSON.stringify(entry.argv) === JSON.stringify(argv);\n    let expected = current.rawScript[rawIndex];\n    if (matches(expected)) rawIndex += 1;\n    else {\n      const index = (current.optionalRawAlternates ?? []).findIndex((entry, index) => !usedAlternates.has(index) && matches(entry));\n      expected = current.optionalRawAlternates?.[index];\n      if (expected) usedAlternates.add(index);\n    }\n    try {\n      assert.ok(expected, 'unprovided raw-path request; no semantic fault credit');\n      assert.deepEqual({ ...settings, maxBuffer: settings.maxBuffer === Infinity ? 'Infinity' : settings.maxBuffer }, expected.settings);\n    } catch (error) {\n      failures.push(error.message);\n      clock += 1000;\n      return { error: Object.assign(new Error('unexpected raw read'), { code: 'WP2_UNEXPECTED' }), status: null, signal: null, stdout: '', stderr: '' };\n    }\n    received.push({ tool, argv, beforeMs: clock, settings, rawReturn: expected.rawReturn });\n    clock = expected.afterMs;\n    const tuple = expected.rawReturn;\n    return { ...tuple, error: tuple.error === null ? undefined : Object.assign(new Error(tuple.error.message), tuple.error) };\n  };\n  const actual = containNow(current.group, { host: { ending: process, ps: current.ps, signal: kill, spawnSync: rawSpawn, clock: { now, pause: async () => {}, schedule() { throw new Error('unexpected asynchronous timer schedule'); }, cancel() { throw new Error('unexpected asynchronous timer cancel'); } } }, readTimeout: current.readTimeout });\n  console.log(JSON.stringify({ id: scenario.id, group: current.group, actual, kills, received, clock }));\n  assert.deepEqual(failures, [], 'invalid script/escape profile; no semantic fault credit');\n  // A fault gets legitimate, bounded alternate answers. Its decision fails before\n  // strict normal-path counts, rather than because the callback threw.\n  assert.deepEqual(actual, { kills: current.expectedLiteral.kills, leader: value(current.expectedLiteral.leader), unread: value(current.expectedLiteral.unread) }, 'whole cleanup decision differs');\n  assert.deepEqual(Object.keys(actual).sort(), [...current.expectedLiteral.keys].sort());\n  assert.equal(rawIndex, current.rawScript.length, 'raw script was not consumed exactly');\n  assert.deepEqual(kills, current.expectedLiteral.killRequests);\n  assert.equal(clock, current.expectedLiteral.finalClockMs);\n}\nassert.equal(totalRaw, scenario.expectedTotalRawCalls);\nconsole.log(JSON.stringify({ scenario: scenario.id, totalRaw, clock, scope: 'controlled synchronous driver, not native OS proof' }));\n";
-
-async function syncCleanupWorker(t, scenario) {
-  const directory = scratch(t);
-  const worker = join(directory, 'sync-cleanup.mjs');
-  const input = join(directory, 'sync-cleanup.json');
-  writeFileSync(worker, syncCleanupWorkerBody);
-  writeFileSync(input, JSON.stringify(scenario));
-  const child = spawn(process.execPath, [worker, input], {
-    env: { ...process.env, WP2_MODULE_URL: new URL('../src/substrate/process.mjs', import.meta.url).href },
-    signal: t.signal, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  t.diagnostic(JSON.stringify({ syncCleanupWorkerPID: child.pid, scenario: scenario.id, scope: 'controlled driver, not native OS proof' }));
-  t.after(() => {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-  });
-  let stdout = '';
-  let stderr = '';
-  child.stdout.on('data', (chunk) => { stdout += chunk; });
-  child.stderr.on('data', (chunk) => { stderr += chunk; });
-  const [status] = await once(child, 'close');
-  t.diagnostic(stdout);
-  assert.equal(status, 0, stdout + stderr);
-}
-
-// proves R-STATE-12, R-STATE-19
-test('controlled sync cleanup U2/E0 matches the whole recorded decision', SETTLES_WITHIN, async (t) => {
-  await syncCleanupWorker(t, syncCleanupScenarios.find(({ id }) => id === 'U2/E0'));
-});
-
-for (const scenario of syncCleanupScenarios.filter(({ id }) => id !== 'U2/E0')) {
-  test('controlled sync cleanup ' + scenario.id + ' matches the whole recorded decision', SETTLES_WITHIN, async (t) => {
-    await syncCleanupWorker(t, scenario);
-  });
-}
-
-// proves R-STATE-19
-test('controlled sync cleanup keeps timeout cache tool-scoped across successful reads', SETTLES_WITHIN, async (t) => {
-  await syncCleanupWorker(t, syncCleanupStateScenarios[0]);
-});
-
-// proves R-STATE-19
-test('controlled sync cleanup carries unread failure age across groups', SETTLES_WITHIN, async (t) => {
-  await syncCleanupWorker(t, syncCleanupStateScenarios[1]);
-});
-
-
-
-
-test('one survivor is named after a disagreeing census round and an agreeing second round', (t) => {
-  controlledCensus(t, 1);
-});
-
-test('twenty-five survivors are named after a disagreeing census round and an agreeing second round', (t) => {
-  controlledCensus(t, 25);
-});
-
-test('one hundred survivors are named after a disagreeing first state read and an agreeing second round', (t) => {
-  const { firstCalls } = controlledCensus(t, 100);
-  assert.equal(firstCalls, 104);
-});
-
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 test('a survivor the census named that exits on its own before the kill is not recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The quitter exits once told to go. The stand-in tells it to go inside the census's last read of
@@ -1447,6 +1238,8 @@ const HUNG_PS = 'exec /usr/bin/tail -f "$here/hold"';
 const FAILING_PS = 'echo "ps: failing on purpose" >&2\nexit 2';
 
 for (const [what, body] of [['never answers', HUNG_PS], ['fails', FAILING_PS]]) {
+  // Host reason: real deadline.
+  // Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled census loses partial and complete answers at the read deadline
   test(`a group holding a zombie that its parent outside the group never reaps settles where the process-table read ${what}, with no live process of the group left`, SETTLES_WITHIN, async (t) => {
     const directory = holding(t);
     const command = unreaped(directory);
@@ -1461,6 +1254,8 @@ for (const [what, body] of [['never answers', HUNG_PS], ['fails', FAILING_PS]]) 
   });
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('survivors whose executables\' names exceed the kernel limit are each recorded by the kernel name', SETTLES_WITHIN, async (t) => {
   // `ucomm` holds the kernel's cut of the name at 16 bytes (`D16` rule 3). The first name's cut
   // ends in a letter, the second's holds a newline, and the third's ends in a space, which `ps`'s
@@ -1479,6 +1274,8 @@ test('survivors whose executables\' names exceed the kernel limit are each recor
   assert.deepEqual(names.map((_, n) => byPid.get(Number(read(directory, `long${n}.pid`)))), names.map(([, recorded]) => Buffer.from(recorded).toString('hex')));
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a survivor whose argv[0] differs from its executable\'s name is recorded by the executable\'s name as ucomm holds it', SETTLES_WITHIN, async (t) => {
   // Each is an executable's name, the argv[0] it is run under, and the name recorded.
   const runs = [['abcdefghijklmnopq', '/elsewhere/abcdefghijklmnopXYZ', process.platform === 'linux' ? 'abcdefghijklmno' : 'abcdefghijklmnop'], ['w', 'w  ', 'w']];
@@ -1541,6 +1338,8 @@ function quittingUnreaped(directory, { at = 'census', later = 'exec ' + shellQuo
   return { command, host: { ...realHost, ps } };
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 test('a survivor the census named that exits on its own before the kill, and is left unreaped, is not recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -1552,6 +1351,8 @@ test('a survivor the census named that exits on its own before the kill, and is 
   ]);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 test('a survivor the census named that exits on its own before the kill, left unreaped, is not recorded as killed where the read of states before the kill fails', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -1563,6 +1364,8 @@ test('a survivor the census named that exits on its own before the kill, left un
   assert.deepEqual(events.map(({ event }) => event), ['group.killed']);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 test('a survivor the census named that exits on its own inside the read of states just before the kill, and is left unreaped, is counted as killed, the limit the code records', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -1577,6 +1380,8 @@ test('a survivor the census named that exits on its own inside the read of state
   ].sort((one, other) => one.pid - other.pid));
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 test('a survivor the census named that exits on its own before the kill, and whose parent outside the group reaps it at once, is not recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The parent leaves the command's group and forks the quitter, which joins it, exits once told
@@ -1636,6 +1441,8 @@ function chain(directory, depth) {
   return fixture(directory, 'command', `/usr/bin/perl "$here/chain" "$here" ${depth} &\nwhile [ ! -f "$here/ready" ]; do :; done`);
 }
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled census loses partial and complete answers at the read deadline
 test('a kill whose reads of the group after the kill never answer still records the survivor the reads before it named, records the kill of the group in place of what those reads could not list, and settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The stand-in answers every read of the census, which begin `-ww`, and the first of the group's
@@ -1700,6 +1507,8 @@ async function recordsEveryProcess(t, failing, options = {}) {
   return events;
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 test('a kill whose read just before it exits 1 and prints nothing records every process of the group it ended', SETTLES_WITHIN, async (t) => {
   await recordsEveryProcess(t, '    exit 1');
 });
@@ -1711,11 +1520,15 @@ for (const [what, failing, options] of [
   ['exits 0 printing nothing but a failure to standard error', '    echo "Failure calling sysctl: Cannot allocate memory" >&2\n    exit 0'],
   ['exits 0 after printing only part of the table', '    ' + shellQuote(PS) + ' "$@" | /usr/bin/head -n 1\n    exit 0'],
 ]) {
+  // Host reason: OS behaviour.
+  // Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
   test(`a kill whose read just before it ${what} records every process of the group it ended`, SETTLES_WITHIN, async (t) => {
     await recordsEveryProcess(t, failing, options);
   });
 }
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
 // proves R-STATE-12
 test('a census whose every read of the group exits 1 and prints nothing while the group holds a survivor records the group\'s kill, saying why', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -1733,6 +1546,8 @@ test('a census whose every read of the group exits 1 and prints nothing while th
   assert.match(events[0].census, /named no process/);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
 test('a census whose every read of the group lists only one of two survivors still has both recorded, by name or by the group\'s kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The census reads the group with `-ww`, and the kill and the wait read it without, so the
@@ -1759,6 +1574,8 @@ test('a census whose every read of the group lists only one of two survivors sti
   }
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
 test('a census whose every read of the group lists only its zombie, while a survivor lives, still has the survivor recorded, by name or by the group\'s kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The census reads the group with `-ww`, and the kill and the wait read it without, so the
@@ -1799,6 +1616,8 @@ function unread(directory, events, nothing) {
   return `the kill made no read, because the census gave up, as designed (O48, O50), and the stream records why the group went unnamed: ${why.length > 0 ? why.join('; ') : `nothing, among ${JSON.stringify(events)}`}`;
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
 test('a census, and the kill\'s every read after the read just before it, that leave out one of two survivors still have both recorded, by name or by the group\'s kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The census reads the group with `-ww`, and the reads around the kill read the group's states
@@ -1830,6 +1649,8 @@ test('a census, and the kill\'s every read after the read just before it, that l
   }
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
 test('a kill whose every read of the group lists only its zombie, while its leader lives, still has the leader recorded, by name or by the group\'s kill, and leaves no process of the group alive', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The census reads the group with `-ww`, and is answered as `ps` answers it: a census whose reads
@@ -1870,6 +1691,8 @@ test('a kill whose every read of the group lists only its zombie, while its lead
   assert.equal(leader, true, `the leader's kill was not recorded: ${JSON.stringify(events)}`);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
 test('a census whose every read of the group lists only its zombie, while its leader lives, still has the leader recorded by the group\'s kill, and leaves no process of the group alive', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // Every read of the group, by the census, the kill and the reads after it, is cut down to the
@@ -1903,6 +1726,8 @@ test('a census whose every read of the group lists only its zombie, while its le
   assert.equal(events.some(({ event }) => event === 'group.killed'), true, `the leader's kill was not recorded: ${JSON.stringify(events)}`);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: containment pauses between kills and bounds living and zombie-only groups separately
 test('a group whose leader is dead and which holds only a zombie its parent outside the group never reaps is recorded with no kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = unreaped(directory, '', '');
@@ -1940,6 +1765,8 @@ async function lastReadFailing(t, failing) {
   return { survivor: Number(read(directory, 'tail.pid')), events };
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 test('where the read of the group before its kill fails while signal 0 reaches the group, the kill of the group is recorded beside the names, not saying it saw a live process', SETTLES_WITHIN, async (t) => {
   const { survivor, events } = await lastReadFailing(t, '  echo "ps: failing on purpose" >&2\n  exit 2');
 
@@ -1948,6 +1775,8 @@ test('where the read of the group before its kill fails while signal 0 reaches t
   assert.doesNotMatch(events[1].census, /held a live process/);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 test('where the reads of the group before its kill list nothing while signal 0 reaches the group, the kill of the group is recorded beside the names, not saying it saw a live process', SETTLES_WITHIN, async (t) => {
   const { survivor, events } = await lastReadFailing(t, '  exit 1');
 
@@ -1956,6 +1785,8 @@ test('where the reads of the group before its kill list nothing while signal 0 r
   assert.doesNotMatch(events[1].census, /held a live process/);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 test('a kill whose read just before it exits 1 with a failure on standard error, and nothing else, records the group\'s kill naming that failure', SETTLES_WITHIN, async (t) => {
   const events = await recordsEveryProcess(t, '    echo "ps: failing on purpose" >&2\n    exit 1');
 
@@ -1963,17 +1794,6 @@ test('a kill whose read just before it exits 1 with a failure on standard error,
   const killed = events.filter(({ event }) => event === 'group.killed');
   assert.deepEqual(killed.length, 1, JSON.stringify(events));
   assert.match(killed[0].census, /ps: failing on purpose/);
-});
-
-test('a call with no timeout starts no process, and fails naming the missing timeout', async (t) => {
-  for (const [what, timeout] of [['undefined', undefined], ['null', null]]) {
-    const directory = scratch(t);
-    const command = fixture(directory, 'command', ': > "$here/started"');
-
-    await assert.rejects(adapt(directory, { command, timeout }), /timeout/, what);
-
-    assert.equal(existsSync(join(directory, 'started')), false, `the command ran, given ${what}`);
-  }
 });
 
 /**
@@ -1986,11 +1806,15 @@ function overflows(delay) {
   return asked.stderr.includes('TimeoutOverflowWarning');
 }
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a delay past the largest one Node timer keeps elapses over timers each within it, adding up to the delay exactly
 test('the largest timeout the adapter keeps is the largest delay Node\'s timer keeps', () => {
   assert.equal(overflows(TIMER_MAX), false, `Node's timer cuts ${TIMER_MAX} ms short`);
   assert.equal(overflows(TIMER_MAX + 1), true, `Node's timer keeps ${TIMER_MAX + 1} ms`);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a delay past the largest one Node timer keeps elapses over timers each within it, adding up to the delay exactly
 test('a command given the largest timeout Node keeps runs to its own exit, with no timeout reported', async (t) => {
   const directory = scratch(t);
 
@@ -2000,6 +1824,8 @@ test('a command given the largest timeout Node keeps runs to its own exit, with 
   assert.equal(result.exit, 0);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a delay past the largest one Node timer keeps elapses over timers each within it, adding up to the delay exactly
 test('a command that exits at once under a timeout past the largest delay one Node timer keeps returns its own exit code, with no timeout reported', async (t) => {
   const directory = scratch(t);
 
@@ -2007,62 +1833,6 @@ test('a command that exits at once under a timeout past the largest delay one No
 
   assert.equal(result.timedOut, false);
   assert.equal(result.exit, 3);
-});
-
-/**
- * A scheduler standing in for Node's timers, which runs nothing until the test says so: it keeps
- * each timer armed, with its delay, and cancels one by forgetting it.
- */
-function heldTimers() {
-  const armed = new Set();
-  return {
-    armed,
-    schedule: (run, delay) => { const timer = { run, delay }; armed.add(timer); return timer; },
-    cancel: (timer) => armed.delete(timer),
-    /** Fires the one armed timer and hands back its delay. */
-    fire() {
-      assert.equal(armed.size, 1, `${armed.size} timers are armed`);
-      const [timer] = armed;
-      armed.delete(timer);
-      timer.run();
-      return timer.delay;
-    },
-  };
-}
-
-test('a forge wait asks whenElapsed to keep its timer alive until the next read', () => {
-  let unrefs = 0;
-  const timer = { unref: () => { unrefs += 1; } };
-  const cancel = whenElapsed(5000, () => {}, { schedule: () => timer, cancel: () => {}, hold: true });
-  cancel();
-  assert.equal(unrefs, 0);
-});
-
-test('a delay past the largest one Node timer keeps elapses over timers each within it, adding up to the delay exactly', () => {
-  const timers = heldTimers();
-  const total = 2 * TIMER_MAX + 5;
-  let done = false;
-
-  whenElapsed(total, () => { done = true; }, timers);
-
-  // One fire past the three the delay takes, at most, so a delay that never elapses fails here
-  // rather than holding the test file's process in this loop.
-  const delays = [];
-  while (!done && delays.length <= 3) delays.push(timers.fire());
-  assert.deepEqual(delays, [TIMER_MAX, TIMER_MAX, 5]);
-  assert.equal(timers.armed.size, 0);
-});
-
-test('a delay cancelled partway through its timers never elapses', () => {
-  const timers = heldTimers();
-  let done = false;
-
-  const cancel = whenElapsed(TIMER_MAX + 1, () => { done = true; }, timers);
-  timers.fire();
-  cancel();
-
-  assert.equal(timers.armed.size, 0, 'a timer is still armed');
-  assert.equal(done, false);
 });
 
 /**
@@ -2093,6 +1863,8 @@ const EXITS_WITHIN = 10_000;
 
 const PROCESS_MODULE = JSON.stringify(new URL('../src/substrate/process.mjs', import.meta.url).href);
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a forge wait asks whenElapsed to keep its timer alive until the next read
 test('a delay the adapter keeps, left armed, does not hold its process open', SETTLES_WITHIN, async (t) => {
   const { status, stderr } = await exitOf(t, [
     `import { TIMER_MAX, whenElapsed } from ${PROCESS_MODULE};`,
@@ -2102,6 +1874,8 @@ test('a delay the adapter keeps, left armed, does not hold its process open', SE
   assert.equal(status, 0, stderr);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a delay cancelled partway through its timers never elapses
 test('a caller whose call has settled exits at once, though the call\'s timeout and read deadline are longer than the test', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The command leaves a survivor, so the call reads the process table under its read deadline.
@@ -2120,64 +1894,8 @@ test('a caller whose call has settled exits at once, though the call\'s timeout 
   assert.deepEqual(eventsIn(join(directory, 'state')).map(({ event }) => event), ['survivor.killed'], 'the call read no survivor, so it proves nothing of its read deadline');
 });
 
-test('a timeout that is not a positive finite number of milliseconds starts no process, and the failure names it', async (t) => {
-  for (const timeout of [0, -1, NaN, Infinity, '300']) {
-    const directory = scratch(t);
-    const command = fixture(directory, 'command', ': > "$here/started"');
-
-    await assert.rejects(adapt(directory, { command, timeout }), (error) => {
-      assert.ok(error.message.includes(`timeout ${timeout} `), `the failure does not name the timeout ${timeout}: ${error.message}`);
-      return true;
-    });
-
-    assert.equal(existsSync(join(directory, 'started')), false, `the command ran, given the timeout ${timeout}`);
-  }
-});
-
-/**
- * An object with `toString` and a hook for `util.inspect`, each doing `does`. The hook is not
- * enumerable, so an `inspect` that ignores it prints only `toString`: Node 20 and Node 26 print an
- * enumerable symbol key differently, and a hidden one alike.
- */
-function hooked(does) {
-  return Object.defineProperty({ toString() { return does(); } }, Symbol.for('nodejs.util.inspect.custom'), { value: does });
-}
-
-/** An object whose `toString` and whose hook for `util.inspect` each throw. */
-const throwing = hooked(() => { throw new Error('no conversion'); });
-
-/** An object whose `toString` and whose hook for `util.inspect` each print nothing. */
-const blank = hooked(() => '');
-
-test('the refusal of an invalid timeout names the value and its type', async (t) => {
-  for (const [timeout, named] of [
-    ['5', 'the timeout 5 (of type string)'],
-    [null, 'the timeout null (of type null)'],
-    [NaN, 'the timeout NaN (of type number)'],
-    // A template literal throws on each of these three, so the refusal must print them another way.
-    [Symbol('t'), 'the timeout Symbol(t) (of type symbol)'],
-    [Object.create(null), 'the timeout [Object: null prototype] {} (of type object)'],
-    [{ toString() { throw new Error('no toString'); } }, 'the timeout { toString: [Function: toString] } (of type object)'],
-    // Each of these prints as nothing, so the refusal must print them so they show.
-    [[], 'the timeout [] (of type object)'],
-    ['', 'the timeout \'\' (of type string)'],
-    // Each of these prints nothing, or throws, however it is asked to print itself, so the refusal
-    // must print what the object holds.
-    [throwing, 'the timeout { toString: [Function: toString] } (of type object)'],
-    [blank, 'the timeout { toString: [Function: toString] } (of type object)'],
-  ]) {
-    const directory = scratch(t);
-    const command = fixture(directory, 'command', ': > "$here/started"');
-
-    await assert.rejects(adapt(directory, { command, timeout }), (error) => {
-      assert.ok(error.message.includes(named), `the failure does not say "${named}": ${error.message}`);
-      return true;
-    });
-
-    assert.equal(existsSync(join(directory, 'started')), false, `the command ran, given ${named}`);
-  }
-});
-
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
 // proves R-STATE-16
 test('a command ended by a signal it does not handle has a non-zero integer exit code in the result', async (t) => {
   const directory = scratch(t);
@@ -2188,6 +1906,8 @@ test('a command ended by a signal it does not handle has a non-zero integer exit
 });
 
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
 // proves R-STATE-17, R-STATE-8
 test('given a command and its child outliving its timeout, no process of the group is alive when the call settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -2200,6 +1920,8 @@ test('given a command and its child outliving its timeout, no process of the gro
   assert.equal(alive(-Number(read(directory, 'command.pid'))), false, 'a process of the command\'s group is alive');
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
 test('given a command outliving its timeout, the result says the timeout ended it', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -2209,6 +1931,8 @@ test('given a command outliving its timeout, the result says the timeout ended i
   assert.equal(result.timedOut, true);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: command exit cancels its timeout while later bytes still reach the result
 test('given a command that finishes inside its timeout, the result reports no timeout and carries the command\'s own exit code', async (t) => {
   const directory = scratch(t);
 
@@ -2243,6 +1967,8 @@ async function asItsTimeoutFires(directory, call) {
   return call;
 }
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a natural exit after the timer fires keeps its code and leaves a survivor kill
 test('given a command that exits 0 on its own after its timeout is due but before L0 has seen either, the result reports no timeout and exit code 0', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const command = fixture(directory, 'command', pidThenExit(0));
@@ -2253,6 +1979,8 @@ test('given a command that exits 0 on its own after its timeout is due but befor
   assert.equal(result.exit, 0);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a natural exit after the timer fires keeps its code and leaves a survivor kill
 test('given a command that exits 3 on its own as its timeout fires, the process killed after that exit is recorded as a survivor kill, and the result carries exit 3 with no timeout', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const command = fixture(directory, 'command', `${leave(TAIL, 'survivor')}\n${pidThenExit(3)}`);
@@ -2265,6 +1993,8 @@ test('given a command that exits 3 on its own as its timeout fires, the process 
   assert.equal(result.exit, 3);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
 // proves R-STATE-14
 test('given a command that writes a payload and then outlives its timeout, the result holds every byte of it', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -2277,6 +2007,8 @@ test('given a command that writes a payload and then outlives its timeout, the r
   assert.ok(result.stdout.equals(payload), 'standard output holds every byte of the command\'s payload');
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
 test('given a child that writes to standard output and standard error and outlives the timeout with its command, the result holds every byte of each in its own stream', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const out = bytes(200_003, 29);
@@ -2296,6 +2028,8 @@ test('given a child that writes to standard output and standard error and outliv
   assert.ok(result.stderr.equals(err), 'standard error holds every byte of the child\'s payload to it');
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
 // proves R-STATE-16
 test('given a command that outlives its timeout and exits 0 on SIGTERM, the result has a non-zero integer exit code', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -2315,6 +2049,8 @@ const timeoutKills = (directory) => [
   { layer: 'L0', event: 'timeout.killed', pid: Number(read(directory, 'child.pid')), name: 'tail', cmd: `/usr/bin/tail -f ${directory}/hold` },
 ].sort((a, b) => a.pid - b.pid);
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
 // proves R-STATE-8, R-STATE-12
 test('given a command and its child outliving its timeout, the stream holds an L0 kill event for each, by process name and command line', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -2326,6 +2062,8 @@ test('given a command and its child outliving its timeout, the stream holds an L
   assert.deepEqual(kills, timeoutKills(directory));
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: refused records preserve every kill and the natural or timed out result
 test('given a sink that refuses every append, a command and its child outliving its timeout are dead when the call settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -2336,6 +2074,8 @@ test('given a sink that refuses every append, a command and its child outliving 
   assert.equal(alive(Number(read(directory, 'child.pid'))), false, 'the child is alive');
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: refused records preserve every kill and the natural or timed out result
 test('given a sink that refuses every append, a command outliving its timeout rejects naming each unrecorded kill, with its exit code, saying the timeout ended it', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -2357,6 +2097,8 @@ function unstarted(error, what) {
   assert.ok(error.message.includes(what), `the failure's message does not name ${what}: ${error.message}`);
 }
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an unusable directory or failed launch names the cause and never reports a refused event
 test('a command that does not exist rejects as a failure to start, naming the command', async (t) => {
   const directory = scratch(t);
   const command = join(directory, 'absent');
@@ -2370,6 +2112,8 @@ const starting = (directory) => fixture(directory, 'command', ': > "$here/starte
 /** Fails the test where the command's first action ran. */
 const neverRan = (directory) => assert.equal(existsSync(join(directory, 'started')), false, 'the command\'s first action ran');
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an unusable directory or failed launch names the cause and never reports a refused event
 test('a working directory that does not exist rejects as a failure to start, naming the directory, and the command never runs', async (t) => {
   const directory = scratch(t);
   const cwd = join(directory, 'absent');
@@ -2378,6 +2122,8 @@ test('a working directory that does not exist rejects as a failure to start, nam
   neverRan(directory);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an unusable directory or failed launch names the cause and never reports a refused event
 test('a working directory that is a file rejects as a failure to start, naming it, and the command never runs', async (t) => {
   const directory = scratch(t);
   const cwd = join(directory, 'a-file');
@@ -2387,6 +2133,8 @@ test('a working directory that is a file rejects as a failure to start, naming i
   neverRan(directory);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an unusable directory or failed launch names the cause and never reports a refused event
 test('a working directory that is an executable file rejects as a failure to start, naming it', async (t) => {
   const directory = scratch(t);
   // Executable, so asking only whether it can be entered would let it through.
@@ -2397,6 +2145,8 @@ test('a working directory that is an executable file rejects as a failure to sta
   neverRan(directory);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an unusable directory or failed launch names the cause and never reports a refused event
 test('a command that is not executable rejects as a failure to start, naming it, and never runs', async (t) => {
   const directory = scratch(t);
   const command = starting(directory);
@@ -2406,6 +2156,8 @@ test('a command that is not executable rejects as a failure to start, naming it,
   neverRan(directory);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an unusable directory or failed launch names the cause and never reports a refused event
 test('an executable no system loader can run rejects as a failure to start, naming it', async (t) => {
   const directory = scratch(t);
   // Node throws this failure from the spawn itself, where the others arrive after it returns.
@@ -2417,6 +2169,8 @@ test('an executable no system loader can run rejects as a failure to start, nami
   unstarted(await rejection(directory, { command }), command);
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: refused records preserve every kill and the natural or timed out result
 test('a command that never started and a refused event reject with codes that tell them apart', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -2427,6 +2181,8 @@ test('a command that never started and a refused event reject with codes that te
   assert.equal(refusal.code, EVENT_REFUSED);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 // proves R-STATE-7, R-STATE-12
 test('a chain 250 deep is killed whole, its group empty when the call settles, and each of its processes recorded by name or by the group\'s kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -2449,6 +2205,8 @@ test('a chain 250 deep is killed whole, its group empty when the call settles, a
   if (!events.some(({ event }) => event === 'group.killed')) assert.deepEqual(chained.filter((pid) => !named.has(pid)), [], 'a process of the chain was recorded neither by name nor by the group\'s kill');
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('given bytes for standard input, the command reads them and then end of file, so a copy of its input ends', async (t) => {
   // An agent CLI reads its prompt from standard input and starts only once that input ends (ruling
   // 1 Q1 on #467). The defect this catches is input written and never closed, where `cat` waits
@@ -2460,6 +2218,8 @@ test('given bytes for standard input, the command reads them and then end of fil
   assert.equal(result.stdout.toString('utf8'), 'the prompt\nend');
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('given 1,000,000 bytes for standard input, a command copying its input to its output writes back every byte, unchanged', async (t) => {
   // A prompt carrying a pull request's diff runs far past a pipe's buffer. The defect this catches
   // is input cut short at the buffer, or written as text, where a byte that is no UTF-8 changes.
@@ -2471,6 +2231,9 @@ test('given 1,000,000 bytes for standard input, a command copying its input to i
   assert.ok(result.stdout.equals(input), 'standard output holds every byte of the input, unchanged');
 });
 
+// H14. Input meets a closed pipe after exit 7.
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: a command that declines input keeps exit seven after EPIPE
 test('given input larger than the pipe\'s buffer, a command that exits without reading it settles with its own exit code and no unhandled error', async (t) => {
   // The write meets a pipe whose reader has gone, which Node reports as an error on standard
   // input. The defect this catches is that error left unhandled, which ends the engine.
@@ -2480,6 +2243,8 @@ test('given input larger than the pipe\'s buffer, a command that exits without r
   assert.equal(result.exit, 7);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the command gets a detached group and only its own environment and input
 test('given no standard input, a command reading its standard input reads end of file at once', async (t) => {
   // As at the base: a command given nothing to read finds nothing, rather than waiting on a pipe
   // no one writes to.
@@ -2490,10 +2255,45 @@ test('given no standard input, a command reading its standard input reads end of
   assert.equal(result.stdout.toString('utf8'), 'end');
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/process-host.test.mjs :: a supplied host starts a controlled command without a real process
 test('a compiled waiter, once built, has been run and returned, and no process runs it', SETTLES_WITHIN, (t) => {
   const directory = scratch(t);
 
   waiter(directory, 'waiter');
 
   assert.deepEqual(running(join(directory, 'waiter')), []);
+});
+
+// H13. The writer cannot send any bytes until Node observes the leader exit.
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/fake-host.test.mjs :: command exit cancels its timeout while later bytes still reach the result
+// proves R-STATE-14, R-STATE-15
+test('an inherited pipe delivers bytes written only after the leader exits zero', SETTLES_WITHIN, async (t) => {
+  const directory = scratch(t);
+  const host = {
+    ...realHost,
+    spawn(command, args, options) {
+      const child = realHost.spawn(command, args, { ...options, stdio: [...options.stdio, 'pipe'] });
+      const gate = child.stdio[3];
+      t.after(() => gate.destroy());
+      child.once('exit', () => gate.end('late\n'));
+      return child;
+    },
+  };
+  // The parent waits for the writer to leave its group before it exits.
+  const script = [
+    'use strict;',
+    'pipe(my $ready, my $signal) or die $!;',
+    'my $pid = fork(); defined $pid or die $!;',
+    'if ($pid) { close $signal; my $line = <$ready>; exit(defined $line ? 0 : 1); }',
+    'close $ready; setpgrp(0, 0) or die $!;',
+    'open(my $gate, "<&=3") or die $!;',
+    'print $signal "ready\\n"; close $signal;',
+    'print scalar <$gate>;',
+  ].join('\n');
+  const result = await adapt(directory, {
+    command: '/usr/bin/perl', args: ['-e', script, directory], host,
+  });
+  assert.deepEqual(result, { exit: 0, timedOut: false, stdout: Buffer.from('late\n'), stderr: Buffer.alloc(0) });
 });

@@ -107,14 +107,12 @@ test/listing-stand-in.test.mjs
 test/maker-dispatch.test.mjs
 test/never-stop.test.mjs
 test/package.test.mjs
-test/process-adapter.test.mjs
 test/process-fixtures.test.mjs
 test/provider-claude-installed-live.test.mjs
 test/provider-claude-live.test.mjs
 test/provider-claude-reach-live.test.mjs
 test/provider-codex-live.test.mjs
 test/push-hook.test.mjs
-test/read-deadline.test.mjs
 test/record-commit.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs

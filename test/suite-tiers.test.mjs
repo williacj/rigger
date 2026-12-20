@@ -158,7 +158,10 @@ const originalConverting = [
 ];
 const expectedLists = {
   host: [...originalHost, 'test/suite-tiers.test.mjs'].sort(),
-  awaiting: originalHost,
+  awaiting: originalHost.filter(file => ![
+    'test/process-adapter.test.mjs',
+    'test/read-deadline.test.mjs',
+  ].includes(file)),
   converting: originalConverting,
 };
 expectedLists.host.push('test/process-table.test.mjs');
