@@ -268,3 +268,20 @@ export function realPathUnread(at, link) {
   };
   return { failed, restore: () => { fs.realpathSync.native = native; } };
 }
+
+/**
+ * Whether `message` names the path `at` whole, whatever words surround it: `at` comes at the start
+ * or after white space, and is followed by the end, white space, or punctuation that ends a clause.
+ * A longer name beginning with it, such as `head.bak` or `head-old` for `head`, is not it.
+ */
+export function namesPath(message, at) {
+  const escaped = at.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|\\s)${escaped}(?=$|\\s|[,;:]|\\.(\\s|$))`).test(message);
+}
+
+/**
+ * Records, through `sink`, the end L1 records for judge dispatch `dispatch` of card `card` whose
+ * sweep left `judgeLeft`, in the form `dispatch` in `src/execution/run.mjs` records it: an L1
+ * `dispatch.end` with the command's exit, its duration and what the sweep left.
+ */
+export const endRecorded = (sink, dispatch, judgeLeft, card = 42) => sink.emitter({ layer: 'L1', card, dispatch }).emit('dispatch.end', { exit: 0, ms: 0, judgeLeft });

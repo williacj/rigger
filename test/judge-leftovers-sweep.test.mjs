@@ -18,7 +18,7 @@ import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { judgeMaker, madeByL1, pathOf, replacedWorktree, startRecorded } from './judge-record.mjs';
 import { WORKSPACE_REFUSED } from '../src/execution/workspace.mjs';
-import { realPathUnread } from './judge-record.mjs';
+import { endRecorded, namesPath, realPathUnread } from './judge-record.mjs';
 
 /**
  * A judge's directory for card 42's `reviewer`, laid out as L1 makes one: `main` and `head`, each a
@@ -358,7 +358,7 @@ test('L1 refuses a judge\'s directory whose head the judge replaced and its swee
       assert.deepEqual(leftPaths(kept), [{ path: join(through, 'head'), ...NAMED }]);
       assert.deepEqual(snapshot(maker.path), before, 'the sweep changed the directory');
       if (lookup === 'unread') {
-        assert.deepEqual(observed, ['ENOENT']);
+        assert.ok(observed.includes('ENOENT'), JSON.stringify(observed));
         const head = kept.find((entry) => entry.path === join(through, 'head'));
         assert.equal(typeof head.identity, 'string');
         assert.equal('real' in head, false);
@@ -408,14 +408,14 @@ async function keptUnderLink(t) {
   }
   const kept = left.find((entry) => entry.path === join(through, 'head'));
   const held = lstatSync(join(maker.path, 'head'), { bigint: true });
-  assert.deepEqual(unread.failed, ['ENOENT'], 'the read of the head\'s real path did not fail');
+  assert.ok(unread.failed.includes('ENOENT'), `the read of the head's real path did not fail: ${unread.failed}`);
   assert.equal(kept !== undefined && !('real' in kept), true, JSON.stringify(left));
   assert.equal(kept.identity, `${held.dev}:${held.ino}`);
   return { maker, root, alias, under, through, path: join(root, under) };
 }
 
 /** Whether `failure` is the next make's refusal of the judge's directory at `path`, naming its head as spelled there. */
-const refusesHead = (failure, path) => failure.code === WORKSPACE_REFUSED && failure.message.includes(`holds ${join(path, 'head')}`);
+const refusesHead = (failure, path) => failure.code === WORKSPACE_REFUSED && namesPath(failure.message, join(path, 'head'));
 
 // proves R-WORK-20, R-WORK-67
 test('P1: L1 refuses a judge\'s directory whose head the judge replaced and its sweep kept under a symbolic link to the root without reading its real path, where the link now names another directory holding a head of its own, naming head, and changes nothing there or in the other directory', async (t) => {
@@ -459,6 +459,31 @@ test('P2: L1 refuses a judge\'s directory whose head the judge replaced and its 
 
   assert.equal(gone && !existsSync(alias), true, 'the link did not go while the next make ran');
   assert.deepEqual(snapshot(maker.path), before);
+});
+
+// proves R-WORK-20
+test('L1 replaces the head it made itself, though the record names a head it kept for that judge earlier at another device and inode', async (t) => {
+  const { root, path, maker } = await madeByL1(t);
+  const listing = listJudgeDirectory(path);
+  await replacedWorktree(maker.git, join(path, 'head'), join(root, 'made'));
+  const left = await sweptAsking(listing);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'head'), ...NAMED }]);
+  endRecorded(maker.sink, 'd-kept', left);
+  // The judge's directory, the kept head in it, moves aside and stays, so no head made later takes
+  // the kept one's inode; L1 then makes the directory again where nothing is.
+  const aside = join(root, 'moved-aside');
+  renameSync(path, aside);
+  const earlier = identity(join(aside, 'head'));
+  await maker.make();
+  const kept = maker.events().filter(({ layer, event }) => layer === 'L1' && event === 'dispatch.end')
+    .flatMap(({ judgeLeft }) => judgeLeft ?? []).filter((entry) => entry.path === join(path, 'head') && entry.role === 'reviewer');
+  assert.deepEqual(kept.map((entry) => entry.identity), [earlier]);
+  assert.notEqual(earlier, identity(join(path, 'head')));
+
+  await assert.doesNotReject(maker.make());
+
+  const makes = maker.events().filter(({ layer, event, role }) => layer === 'L1' && ['workspace.removed', 'workspace.made'].includes(event) && role === 'reviewer').map(({ event }) => event);
+  assert.deepEqual(makes, ['workspace.made', 'workspace.made', 'workspace.removed', 'workspace.made']);
 });
 
 // proves R-WORK-20

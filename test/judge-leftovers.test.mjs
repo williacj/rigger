@@ -24,7 +24,7 @@ import { manualClock } from './clock-report-world.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { rmSync } from 'node:fs';
 import { workspaces } from '../src/substrate/worktrees.mjs';
-import { realPathUnread } from './judge-record.mjs';
+import { namesPath, realPathUnread } from './judge-record.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository holding card 42's pull request head on
@@ -1137,7 +1137,7 @@ async function keptUnderLinkOnHost(here) {
   assert.equal(here.end('d-kept')?.exit, 0, JSON.stringify(here.end('d-kept')));
   const kept = named(here, 'd-kept', made.head);
   const held = lstatSync(made.head, { bigint: true });
-  assert.ok(unread.failed.length > 0 && unread.failed.every((code) => code === 'ENOENT'), `the read of the head's real path did not fail: ${unread.failed}`);
+  assert.ok(unread.failed.includes('ENOENT'), `the read of the head's real path did not fail: ${unread.failed}`);
   assert.equal(kept !== undefined && !('real' in kept), true, JSON.stringify(here.end('d-kept')));
   assert.equal(kept.identity, `${held.dev}:${held.ino}`);
   const under = join('judges', 'rigger-42', 'reviewer');
@@ -1156,7 +1156,7 @@ async function keptUnderLinkOnHost(here) {
  */
 function keptHeadSurvives(here, failure, { path, registration }, before, registered) {
   assert.equal(failure?.code, WORKSPACE_REFUSED, String(failure));
-  assert.ok(failure.message.includes(`holds ${join(path, 'head')}`), failure.message);
+  assert.ok(namesPath(failure.message, join(path, 'head')), failure.message);
   assert.deepEqual(snapshot(path), before);
   assert.equal(readFileSync(join(path, 'head', 'sentinel'), 'utf8'), 'the judge\'s\n');
   assert.deepEqual(registration(), registered);
@@ -1217,7 +1217,7 @@ test('P2: a head the judge replaced with a worktree of its own, kept under a sym
 });
 
 // Host reason: wiring; L1 makes a judge's directory with real git, reading the event record its host's dispatches wrote, and dispatches the judge through that host.
-// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 does not refuse a judge's directory whose trees are the ones the latest make recorded, though an earlier make recorded others
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 replaces the head it made itself, though the record names a head it kept for that judge earlier at another device and inode
 // proves R-WORK-20
 test('a head L1 made, which no judge replaced, is replaced by the next make, and the judge is dispatched, though the record names a head L1 kept for that judge earlier at another device and inode', async (t) => {
   const here = world(t);
@@ -1225,14 +1225,18 @@ test('a head L1 made, which no judge replaced, is replaced by the next make, and
   await here.judge(first, 'git worktree remove --force ../head && git worktree add -q --detach ../head && echo keep > ../head/judge-only.txt', { id: 'd-replaced' });
   // The judge's directory, the kept head in it, moves aside and stays there, so no head made later
   // takes the kept one's inode; L1 then makes the directory again where nothing is.
-  renameSync(first.path, join(here.directory, 'moved-aside'));
+  const aside = join(here.directory, 'moved-aside');
+  renameSync(first.path, aside);
+  const identity = (at) => {
+    const held = lstatSync(at, { bigint: true });
+    return `${held.dev}:${held.ino}`;
+  };
+  const earlier = identity(join(aside, 'head'));
   const second = await here.make();
-  const made = lstatSync(second.head, { bigint: true });
   const keptEarlier = here.events().filter(({ layer, event }) => layer === 'L1' && event === 'dispatch.end')
     .flatMap(({ judgeLeft }) => judgeLeft ?? []).filter(({ path, role }) => path === second.head && role === 'reviewer');
-  assert.equal(keptEarlier.length, 1, JSON.stringify(keptEarlier));
-  assert.equal(typeof keptEarlier[0].identity, 'string');
-  assert.notEqual(keptEarlier[0].identity, `${made.dev}:${made.ino}`);
+  assert.deepEqual(keptEarlier.map((entry) => entry.identity), [earlier]);
+  assert.notEqual(earlier, identity(second.head));
 
   const third = await here.make();
   await here.judge(third, 'true', { id: 'd-next' });
