@@ -1030,7 +1030,7 @@ const contexted = (checks) => Array.isArray(checks) && checks.every((check) => t
 const incomplete = (held) => {
   const path = held?.conditions?.workflow_path;
   if (!isObject(held?.conditions)) return 'conditions that are not an object';
-  if (path != null && !(isObject(path) && strings(path.include ?? []) && strings(path.exclude ?? []))) return 'a workflow_path that is not lists of patterns';
+  if ('workflow_path' in held.conditions && !(isObject(path) && strings(path.include ?? []) && strings(path.exclude ?? []))) return 'a workflow_path that is not lists of patterns';
   if (!Array.isArray(held.rules)) return 'no list of rules';
   return held.rules.every((rule) => isObject(rule) && typeof rule.type === 'string') ? null : 'a rule with no type';
 };

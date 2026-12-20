@@ -217,14 +217,14 @@ test('Table M: each read refuses each malformed answer its row names, naming the
     ['readEventPolicyList', 'a policy lacks its source type', { [policyPage(1)]: ok({ total_count: 1, policies: [without(listed(policy(12504)), 'source_type')] }) }, policyPage(1), /gh answered a policy with no source type$/],
     ...['id', 'name', 'enforcement'].map((field) => ['readEventPolicy', `a policy's detail lacks ${field}`, policyDetail(without(policy(12504), field)), 'actions/policies/12504', /gh answered no policy id, name, enforcement or list of rules$/]),
     ...[undefined, [], null, 'all'].map((conditions) => ['readEventPolicy', `a policy's conditions answered ${JSON.stringify(conditions) ?? 'absent'}`, policyDetail({ ...policy(12504), conditions }), 'actions/policies/12504', /gh answered conditions that are not an object$/]),
-    ...[false, [], 'a.yml', { include: 'a.yml' }, { include: [7] }].map((path) => ['readEventPolicy', `a policy's workflow_path answered ${JSON.stringify(path)}`, policyDetail({ ...policy(12504), conditions: { workflow_path: path } }), 'actions/policies/12504', /gh answered a workflow_path that is not lists of patterns$/]),
+    ...[null, false, [], 'a.yml', { include: 'a.yml' }, { include: [7] }].map((path) => ['readEventPolicy', `a policy's workflow_path answered ${JSON.stringify(path)}`, policyDetail({ ...policy(12504), conditions: { workflow_path: path } }), 'actions/policies/12504', /gh answered a workflow_path that is not lists of patterns$/]),
     ...[undefined, {}, 'rules'].map((rules) => ['readEventPolicy', `a policy's rules answered ${JSON.stringify(rules) ?? 'absent'}`, policyDetail({ ...policy(12504), rules }), 'actions/policies/12504', /gh answered no list of rules$/]),
     ...[[null], ['restrict_action_events'], [{ parameters: { allowed_events: ['issues'] } }], [{ type: 7 }]].map((rules) => ['readEventPolicy', `a policy's rule answered ${JSON.stringify(rules[0])}`, policyDetail({ ...policy(12504), rules }), 'actions/policies/12504', /gh answered a rule with no type$/]),
   ];
   for (const [name, cell, unmodelled, at, field] of cells) {
     const { reads, sent } = forge({}, unmodelled);
     await assert.rejects(READS[name].call(reads), (error) => error.message.startsWith(`${name} on board 6 failed: `) && field.test(error.message), `${name}, ${cell}`);
-    assert.equal(sent.at(-1)[1], `repos/${BOARD.repo}/${at}`, `${name}, ${cell}: a request after the malformed answer`);
+    assert.equal(sent.findIndex((request) => request[1] === `repos/${BOARD.repo}/${at}`), sent.length - 1, `${name}, ${cell}: a request after the malformed answer`);
   }
 });
 
