@@ -1334,16 +1334,23 @@ export const WARMING = '--rigger-fixture-warm';
  * is the only argument it has. Any other command, one with no argument among them, is recorded.
  */
 export function installFakeGh(dir, { repo, owner, project, board = {}, origin }) {
-  const statePath = join(dir, 'board.json');
-  writeFileSync(statePath, JSON.stringify({ repo, owner, project, model: board, origin, writes: [], sent: [] }));
+  const fake = forgeAt(dir, { repo, owner, project, board, origin });
+  const { model, sent, statePath } = fake;
   const gh = join(dir, 'gh');
   // CommonJS, because nothing beside it says otherwise, and so it loads this module dynamically.
   const entry = `(process.argv.length !== 3 || process.argv[2] !== ${JSON.stringify(WARMING)}) && import(${JSON.stringify(import.meta.url)}).then(({ main }) => main(${JSON.stringify(statePath)}));\n`;
   writeFileSync(gh, `#!${process.execPath}\n${entry}`);
   chmodSync(gh, 0o755);
   warmed(gh, [WARMING]);
+  return { gh, model, sent };
+}
+
+/** The same disk-backed board, without installing or starting a CLI. */
+export function forgeAt(dir, { repo, owner, project, board = {}, origin }) {
+  const statePath = join(dir, 'board.json');
+  writeFileSync(statePath, JSON.stringify({ repo, owner, project, model: board, origin, writes: [], sent: [] }));
   const state = () => JSON.parse(readFileSync(statePath, 'utf8'));
-  return { gh, model: () => boardOf(state()), sent: () => state().sent };
+  return { statePath, model: () => boardOf(state()), sent: () => state().sent };
 }
 
 /**
