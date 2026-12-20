@@ -309,9 +309,186 @@ test('the last group read excludes a named member that already exited', async ()
   }
 });
 
+const printed = (...lines) => lines.map(stdout => ({ stdout }));
+
+// proves R-STATE-12
+test('a named survivor omitted from later rounds keeps its identity until the kill', async () => {
+  const states = '42 S\n43 S\n';
+  const lines = '42 tail -f file\n43 sh worker\n';
+  const reads = printed(
+    states, lines, 'tail\n', 'sh\n', lines, '42 S\n',
+    '42 S\n', '42 tail -f file\n', 'tail\n', '42 tail -f file\n', '42 S\n',
+    '42 S\n',
+  );
+  const table = [survivor(), { ...survivor(), pid: 43, name: 'sh', command: 'sh worker' }];
+  const { child, exit, close, events, signals, result, advance } = command({ table, reads });
+  exit(child, 0);
+  close(child);
+  await turn();
+  assert.equal(signals.some(([, name]) => name === 'SIGKILL'), false);
+  await advance(1);
+  assert.equal((await result).exit, 0);
+  assert.ok(signals.some(([pid, signal]) => pid === 43 && signal === 0));
+  assert.deepEqual(table, []);
+  assert.deepEqual(events, [
+    ['survivor.killed', { pid: 42, name: 'tail', cmd: 'tail -f file' }],
+    ['survivor.killed', { pid: 43, name: 'sh', cmd: 'sh worker' }],
+  ]);
+});
+
+// proves R-STATE-12
+test('confirmation names a live survivor missing from a successful partial or zombie-only census', async () => {
+  const partial = printed('42 S\n', '42 tail -f file\n', 'tail\n', '42 tail -f file\n', '42 S\n');
+  const zombie = printed('42 Z\n', '42 old\n', '42 old\n', '42 Z\n');
+  for (const reads of [partial, zombie]) {
+    const table = [survivor(), { ...survivor(), pid: 43, name: 'sh', command: 'sh worker' }];
+    if (reads === zombie) table[0].state = 'Z';
+    const { child, exit, close, events, result, advance } = command({ table, reads });
+    exit(child, 0);
+    close(child);
+    await turn();
+    if (reads === zombie) {
+      assert.deepEqual(table.map(row => row.pid), [42]);
+      table.pop();
+      await advance(1);
+    }
+    assert.equal((await result).exit, 0);
+    assert.deepEqual(table, []);
+    const expected = [['survivor.killed', { pid: 43, name: 'sh', cmd: 'sh worker' }]];
+    if (reads === partial) expected.unshift(['survivor.killed', { pid: 42, name: 'tail', cmd: 'tail -f file' }]);
+    assert.deepEqual(events, expected);
+  }
+});
+
+// proves R-STATE-12, R-STATE-19
+test('empty census reads and a zombie-only census hiding the live leader record why the group was killed', async () => {
+  for (const timed of [false, true]) {
+    const missing = timed ? printed('42 Z\n', '42 old\n', '42 old\n', '42 Z\n') : Array(4).fill({ status: 1 });
+    const table = timed ? [leader(), { ...survivor(), state: 'Z' }] : [survivor()];
+    const { child, exit, close, events, signals, advance, result, pending } =
+      command({ table, reads: [...missing, ...missing, ...missing, ...missing] });
+    const start = timed ? 10 : 0;
+    if (timed) await advance(start);
+    else {
+      exit(child, 0);
+      close(child);
+    }
+    await turn();
+    let tick = 0;
+    const killed = () => signals.some(([pid, signal]) => pid === -41 && signal === 'SIGKILL');
+    while (!killed() && tick < 10) {
+      await advance(start + ++tick);
+      await turn();
+    }
+    assert.ok(killed(), JSON.stringify(signals));
+    if (timed) {
+      assert.deepEqual(table.map(row => row.pid), [42]);
+      table.pop();
+      await advance(start + tick + 1);
+      await turn();
+    }
+    assert.equal(pending(), 0, JSON.stringify({ tick, timed, events, signals }));
+    assert.equal((await result).timedOut, timed);
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], 'group.killed');
+    assert.match(events[0][1].census, timed ? /left out the group's leader/ : /named no process/);
+  }
+});
+
+// proves R-STATE-12
+test('confirmation listing only a zombie still counts the named leader that answers signal zero', async () => {
+  const reads = printed('41 S\n42 Z\n', '41 worker\n42 old\n', 'worker\n', '41 worker\n42 old\n', '41 S\n42 Z\n', '42 Z\n');
+  const table = [leader(), { ...survivor(), state: 'Z' }];
+  const { advance, events, result, signals } = command({ table, reads });
+  await advance(10);
+  await turn();
+  assert.deepEqual(table.map(row => row.pid), [42]);
+  assert.ok(signals.some(([pid, signal]) => pid === 41 && signal === 0));
+  table.pop();
+  await advance(11);
+  assert.equal((await result).timedOut, true);
+  assert.deepEqual(events, [['timeout.killed', { pid: 41, name: 'worker', cmd: 'worker' }]]);
+});
+
+const tailCensus = () => printed('42 S\n', '42 tail -f file\n', 'tail\n', '42 tail -f file\n', '42 S\n');
+
+// proves R-STATE-12, R-STATE-19
+test('failed and empty confirmation reads keep the earlier name beside the reason for a group kill', async () => {
+  for (const [answers, reason] of [
+    [[{ status: 2, stderr: 'ps: failing on purpose' }], /ps: failing on purpose/],
+    [[{ status: 1, stderr: 'bad group' }], /bad group/],
+    [[{ status: 0, stderr: 'no memory' }], /no memory/],
+    [[{ status: 1, stdout: '42 S\n' }], /ended with 1/],
+    [Array(5).fill({ status: 1 }), /listed no process/],
+  ]) {
+    const { child, exit, close, events, advance, result, pending } =
+      command({ table: [survivor()], reads: [...tailCensus(), ...answers, ...printed('42 S\n')] });
+    exit(child, 0);
+    close(child);
+    await turn();
+    for (let tick = 1; tick <= 10 && pending(); tick++) {
+      await advance(tick);
+      await turn();
+    }
+    assert.equal(pending(), 0);
+    assert.equal((await result).exit, 0);
+    assert.deepEqual(events[0], ['survivor.killed', { pid: 42, name: 'tail', cmd: 'tail -f file' }]);
+    assert.equal(events.length, 2);
+    assert.equal(events[1][0], 'group.killed');
+    assert.match(events[1][1].census, reason);
+    assert.doesNotMatch(events[1][1].census, /held a live process/);
+  }
+});
+
+// proves R-STATE-12
+test('an unread post-kill table keeps the named survivor and records the failed read', async () => {
+  const table = [survivor(), { ...survivor(), pid: 43, state: 'Z' }];
+  const reads = [...tailCensus(), ...printed('42 S\n43 Z\n'), { stalled: true }];
+  const { child, exit, close, events, result, advance, killedReads, pending } = command({ table, reads });
+  exit(child, 0);
+  close(child);
+  await turn();
+  assert.deepEqual(table.map(row => row.pid), [43]);
+  await advance(1);
+  await turn();
+  await advance(6);
+  await turn();
+  assert.deepEqual(killedReads, ['SIGKILL']);
+  table.pop();
+  await advance(8);
+  await turn();
+  assert.equal(pending(), 0);
+  assert.equal((await result).exit, 0);
+  assert.deepEqual(events[0], ['survivor.killed', { pid: 42, name: 'tail', cmd: 'tail -f file' }]);
+  assert.equal(events[1][0], 'group.killed');
+  assert.match(events[1][1].census, /after its kill failed/);
+});
+
+// proves R-STATE-12
+test('a mid-exec state after a completed round postpones the name and command reads', async () => {
+  const reads = [...printed('42 S\n', '42 old\n', 'sh\n', '42 new\n', '42 S\n', '42 ?\n'), ...tailCensus()];
+  const trace = [];
+  const { child, exit, close, events, result, advance, pending } =
+    command({ table: [survivor()], reads, trace: entry => trace.push(entry) });
+  exit(child, 0);
+  close(child);
+  await turn();
+  await advance(1);
+  await turn();
+  assert.deepEqual(trace.filter(entry => entry.phase === 'read.start').map(entry => entry.args.at(-1)), [
+    'pid=,stat=', 'pid=,command=', 'ucomm=', 'pid=,command=', 'pid=,stat=', 'pid=,stat=',
+  ]);
+  assert.deepEqual(events, []);
+  await advance(3);
+  await turn();
+  assert.equal(pending(), 0);
+  assert.equal((await result).exit, 0);
+  assert.deepEqual(events, [['survivor.killed', { pid: 42, name: 'tail', cmd: 'tail -f file' }]]);
+});
+
 // proves R-STATE-12, R-STATE-19
 test('a stalled last state read makes the kill unread despite a complete census', async () => {
-  const reads = ['42 S\n', '42 tail -f file\n', 'tail\n', '42 tail -f file\n', '42 S\n'].map(stdout => ({ stdout }));
+  const reads = tailCensus();
   reads.push({ stalled: true, stdout: '42' });
   const { child, exit, close, advance, killedReads, events, result } = command({ table: [survivor()], reads });
   exit(child, 0);
@@ -391,6 +568,7 @@ test('the kill record names each living member and excludes zombies', async () =
   const table = [
     survivor(), { ...survivor(), pid: 43, state: 'Z' },
     { ...survivor(), pid: 44, name: 'café\n', command: '/work/é --log' },
+    { ...survivor(), pid: 45, name: 'tail\t', command: '/work/tab' },
   ];
   const { child, exit, close, signals, result, events, advance } = command({ table });
   exit(child, 0);
@@ -404,6 +582,7 @@ test('the kill record names each living member and excludes zombies', async () =
   assert.deepEqual(events, [
     ['survivor.killed', { pid: 42, name: 'tail', cmd: 'tail -f file' }],
     ['survivor.killed', { pid: 44, name: 'café\n', cmd: '/work/é --log' }],
+    ['survivor.killed', { pid: 45, name: 'tail\t', cmd: '/work/tab' }],
   ]);
 });
 

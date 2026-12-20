@@ -293,7 +293,7 @@ test('a child left alive when its command exits is recorded under L0 as killed, 
 });
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/process-census.test.mjs :: one survivor is named after a disagreeing census round and an agreeing second round
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a named survivor omitted from later rounds keeps its identity until the kill
 // proves R-STATE-12
 test('B0 adapter wiring: an early named census member omitted later is recorded by exact identity', async (t) => {
   const directory = holding(t);
@@ -1164,7 +1164,7 @@ test('while the call re-reads a census, it uses less than a tenth of those re-re
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-census.test.mjs :: one survivor is named after a disagreeing census round and an agreeing second round
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a mid-exec state after a completed round postpones the name and command reads
 // proves R-STATE-12
 test('after a whole census round, a first state read reporting mid-exec skips reads that cannot make that round agree', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -1436,7 +1436,7 @@ function chain(directory, depth) {
 }
 
 // Host reason: real deadline.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled census loses partial and complete answers at the read deadline
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: an unread post-kill table keeps the named survivor and records the failed read
 test('a kill whose reads of the group after the kill never answer still records the survivor the reads before it named, records the kill of the group in place of what those reads could not list, and settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The stand-in answers every read of the census, which begin `-ww`, and the first of the group's
@@ -1502,7 +1502,7 @@ async function recordsEveryProcess(t, failing, options = {}) {
 }
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: failed and empty confirmation reads keep the earlier name beside the reason for a group kill
 test('a kill whose read just before it exits 1 and prints nothing records every process of the group it ended', SETTLES_WITHIN, async (t) => {
   await recordsEveryProcess(t, '    exit 1');
 });
@@ -1515,14 +1515,14 @@ for (const [what, failing, options] of [
   ['exits 0 after printing only part of the table', '    ' + shellQuote(PS) + ' "$@" | /usr/bin/head -n 1\n    exit 0'],
 ]) {
   // Host reason: OS behaviour.
-  // Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+  // Ordinary decision counterpart: test/process-deadlines.test.mjs :: failed and empty confirmation reads keep the earlier name beside the reason for a group kill
   test(`a kill whose read just before it ${what} records every process of the group it ended`, SETTLES_WITHIN, async (t) => {
     await recordsEveryProcess(t, failing, options);
   });
 }
 
 // Host reason: real deadline.
-// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: empty census reads and a zombie-only census hiding the live leader record why the group was killed
 // proves R-STATE-12
 test('a census whose every read of the group exits 1 and prints nothing while the group holds a survivor records the group\'s kill, saying why', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -1541,7 +1541,7 @@ test('a census whose every read of the group exits 1 and prints nothing while th
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: confirmation names a live survivor missing from a successful partial or zombie-only census
 test('a census whose every read of the group lists only one of two survivors still has both recorded, by name or by the group\'s kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The census reads the group with `-ww`, and the kill and the wait read it without, so the
@@ -1569,7 +1569,7 @@ test('a census whose every read of the group lists only one of two survivors sti
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: confirmation names a live survivor missing from a successful partial or zombie-only census
 test('a census whose every read of the group lists only its zombie, while a survivor lives, still has the survivor recorded, by name or by the group\'s kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The census reads the group with `-ww`, and the kill and the wait read it without, so the
@@ -1611,7 +1611,7 @@ function unread(directory, events, nothing) {
 }
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: confirmation names a live survivor missing from a successful partial or zombie-only census
 test('a census, and the kill\'s every read after the read just before it, that leave out one of two survivors still have both recorded, by name or by the group\'s kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The census reads the group with `-ww`, and the reads around the kill read the group's states
@@ -1644,7 +1644,7 @@ test('a census, and the kill\'s every read after the read just before it, that l
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: confirmation listing only a zombie still counts the named leader that answers signal zero
 test('a kill whose every read of the group lists only its zombie, while its leader lives, still has the leader recorded, by name or by the group\'s kill, and leaves no process of the group alive', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The census reads the group with `-ww`, and is answered as `ps` answers it: a census whose reads
@@ -1686,7 +1686,7 @@ test('a kill whose every read of the group lists only its zombie, while its lead
 });
 
 // Host reason: real deadline.
-// Ordinary decision counterpart: test/process-census.test.mjs :: controlled sync cleanup U2/E0 matches the whole recorded decision
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: empty census reads and a zombie-only census hiding the live leader record why the group was killed
 test('a census whose every read of the group lists only its zombie, while its leader lives, still has the leader recorded by the group\'s kill, and leaves no process of the group alive', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // Every read of the group, by the census, the kill and the reads after it, is cut down to the
@@ -1760,7 +1760,7 @@ async function lastReadFailing(t, failing) {
 }
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: failed and empty confirmation reads keep the earlier name beside the reason for a group kill
 test('where the read of the group before its kill fails while signal 0 reaches the group, the kill of the group is recorded beside the names, not saying it saw a live process', SETTLES_WITHIN, async (t) => {
   const { survivor, events } = await lastReadFailing(t, '  echo "ps: failing on purpose" >&2\n  exit 2');
 
@@ -1770,7 +1770,7 @@ test('where the read of the group before its kill fails while signal 0 reaches t
 });
 
 // Host reason: real deadline.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: failed and empty confirmation reads keep the earlier name beside the reason for a group kill
 test('where the reads of the group before its kill list nothing while signal 0 reaches the group, the kill of the group is recorded beside the names, not saying it saw a live process', SETTLES_WITHIN, async (t) => {
   const { survivor, events } = await lastReadFailing(t, '  exit 1');
 
@@ -1780,7 +1780,7 @@ test('where the reads of the group before its kill list nothing while signal 0 r
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: failed and empty confirmation reads keep the earlier name beside the reason for a group kill
 test('a kill whose read just before it exits 1 with a failure on standard error, and nothing else, records the group\'s kill naming that failure', SETTLES_WITHIN, async (t) => {
   const events = await recordsEveryProcess(t, '    echo "ps: failing on purpose" >&2\n    exit 1');
 
