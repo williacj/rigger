@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { symlinkSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -128,6 +129,8 @@ test('given a git stand-in for the guard that leaves a child alive, and a target
 function sourceTreeCopy() {
   const tree = repositoryIn('rigger-source-copy-');
   for (const path of ['src', 'templates', 'package.json']) cpSync(join(root, path), join(tree, path), { recursive: true });
+  // Rigger's source tree runs with its runtime dependencies installed, as this checkout's are.
+  symlinkSync(join(root, 'node_modules'), join(tree, 'node_modules'));
   gitIn(tree, 'add', '-A');
   gitIn(tree, 'commit', '-qm', 'the source tree');
   return tree;

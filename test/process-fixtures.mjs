@@ -307,8 +307,17 @@ export function firstChildIn(directory) {
   return first === undefined ? undefined : Number(read(directory, first));
 }
 
+/**
+ * The backstop: how long a shared harness wait whose caller sets no bound of its own looks before
+ * it gives up, 406,000 ms, the deterministic tier's per-test bound (`suite_test_bound` in
+ * `test/suite.sh`). PV-K26 item 3 keeps it in either tier: no test may fail because a host is slow,
+ * and a wait that would never end still reaches a verdict.
+ */
+export const BACKSTOP = 406_000;
+
 /** Whether `pid` has gone within `within` ms, looked at once per turn of the event loop. */
-export async function gone(pid, within = 10_000) {
+export async function gone(pid, within = BACKSTOP) {
+  // With no `within` it looks until `pid` has gone or the backstop has passed (PV-U31, PV-K26).
   const deadline = Date.now() + within;
   while (alive(pid) && Date.now() < deadline) await new Promise((resolve) => setImmediate(resolve));
   return !alive(pid);
@@ -489,6 +498,30 @@ export function gitUnansweredAdd(directory, branch, times) {
     '    exit 1',
     '  fi',
     'fi',
+    `exec '${GIT}' "$@"`,
+  ].join('\n'));
+}
+
+/**
+ * A `git` stand-in in `directory` that fails each `git worktree add --detach` of a path whose last
+ * segment is `tree`, in whatever order it names them, having changed nothing, and hands every other
+ * call to the real git. Its answer is git's own where it may not write in the directory the worktree
+ * goes in: `git worktree add --quiet --detach <path> HEAD` under a parent of mode 555, captured with
+ * git 2.54.0 on macOS 27.2 on 2026-12-16 under `LC_ALL=C`, exited 128, left nothing at the path and
+ * wrote this line, naming the path it was given.
+ */
+export function gitFailingDetachedAdd(directory, tree) {
+  return fixture(directory, 'git', [
+    'detached= path=',
+    'for each in "$@"; do',
+    `  case "$each" in --detach | -d) detached=1 ;; */'${tree}') path=$each ;; esac`,
+    'done',
+    'case " $* " in *" worktree add "*)',
+    '  if [ -n "$detached" ] && [ -n "$path" ]; then',
+    '    echo "fatal: could not create leading directories of \'$path/.git\': Permission denied" >&2',
+    '    exit 128',
+    '  fi ;;',
+    'esac',
     `exec '${GIT}' "$@"`,
   ].join('\n'));
 }

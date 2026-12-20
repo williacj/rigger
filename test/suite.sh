@@ -20,6 +20,7 @@ unset NODE_TEST_CONTEXT
 # These three lists implement the file placements in #816, Part 2. The last two shrink as
 # their cards convert and split tests. An entry must name the file that still exists.
 host_tests='
+test/activities-host.test.mjs
 test/build-test-matrix-host.test.mjs
 test/call-events.test.mjs
 test/check-host-declarations-host.test.mjs
@@ -40,11 +41,13 @@ test/event-sink.test.mjs
 test/exit-cleanup.test.mjs
 test/forge-runners.test.mjs
 test/forge-spawn.test.mjs
+test/gh-contract-host.test.mjs
 test/guard-probe-kill.test.mjs
 test/hold-close-verbs.test.mjs
 test/in-process-fixtures-host.test.mjs
 test/init.test.mjs
 test/judge-head-live.test.mjs
+test/judge-leftovers.test.mjs
 test/kill-recorded.test.mjs
 test/launchd-host.test.mjs
 test/listing-stand-in.test.mjs
@@ -67,13 +70,17 @@ test/provider-codex-live.test.mjs
 test/push-hook.test.mjs
 test/read-deadline.test.mjs
 test/record-commit.test.mjs
+test/release-workflow.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
 test/stand-in-agent.test.mjs
 test/step-restart-kill.test.mjs
 test/suite-reaper.test.mjs
 test/suite-record.test.mjs
+test/suite-test-bound.test.mjs
 test/suite-tiers.test.mjs
+test/temporal-connection-host.test.mjs
+test/temporal-dev-server-host.test.mjs
 test/test-list-growth-host.test.mjs
 test/verb-forge-kill.test.mjs
 test/workflow-files.test.mjs
@@ -157,13 +164,11 @@ test/role-dispatch.test.mjs
 test/run.test.mjs
 test/scratch-teardown.test.mjs
 test/self-hosting-check.test.mjs
-test/settle.test.mjs
 test/setup-board.test.mjs
 test/spec-style-lint.test.mjs
 test/stand-in-warming.test.mjs
 test/step-run.test.mjs
 test/temporary-directory.test.mjs
-test/transitions.test.mjs
 test/verb-facts.test.mjs
 test/verbs-judges.test.mjs
 test/verbs-provision.test.mjs
@@ -205,8 +210,23 @@ suite_mode=deterministic
 node_flags=
 if [ "${1-}" = --host ]; then
   suite_mode=host
-  node_flags=--test-concurrency=1
+  # One Temporal dev server serves the whole host run; each file takes Namespaces of its own on it.
+  node_flags='--test-concurrency=1 --test-global-setup=test/temporal-dev-server.mjs'
   shift
+fi
+
+# The deterministic tier's per-test bound (#1615): node fails a test or hook that declares no
+# timeout of its own once it has run this long, and the guard names it.
+# The value is at least three times an upper bound on the longest such test or hook, measured in
+# three full `npm test` runs at 778213ee from node's reported durations: the longest passing
+# top-level test or suite, whatever timeout it declares, and the largest time a file spends outside
+# its top-level tests and suites. The largest of those figures was 135260 ms, for
+# test/gate-check.test.mjs:497 in the third run (#1615 records all three runs).
+suite_test_bound=406000
+if [ "$suite_mode" = deterministic ]; then
+  node_flags=--test-timeout=$suite_test_bound
+  RIGGER_SUITE_TEST_BOUND=$suite_test_bound
+  export RIGGER_SUITE_TEST_BOUND
 fi
 if [ "$suite_mode" = host ]; then
   major=$(node -p 'process.versions.node.split(".")[0]') || exit 1
@@ -262,6 +282,13 @@ export TMPDIR
 RIGGER_SUITE_TIMER_REFUSALS="$run/timer-refusals"
 : > "$RIGGER_SUITE_TIMER_REFUSALS" || exit 1
 export RIGGER_SUITE_TIMER_REFUSALS
+# Where test/suite-guard.cjs keeps a marker for each test file still reporting, and names each
+# file whose process exited 0 while it held one (#1762). Both are this run's alone.
+RIGGER_SUITE_UNFINISHED="$run/unfinished"
+mkdir "$RIGGER_SUITE_UNFINISHED" || exit 1
+RIGGER_SUITE_EARLY_ENDS="$run/early-ends"
+: > "$RIGGER_SUITE_EARLY_ENDS" || exit 1
+export RIGGER_SUITE_UNFINISHED RIGGER_SUITE_EARLY_ENDS
 allowed="$run/allowed"
 mkdir "$allowed" || exit 1
 ln -s /usr/bin/git "$allowed/git" || exit 1
@@ -336,6 +363,22 @@ chmod 755 "$dir/launchctl"
 RIGGER_REFUSING_GH_DIR=$dir
 export RIGGER_REFUSING_GH_DIR
 
+# The live gh opt-in (`D29` rule 12.3). A run that sets RIGGER_LIVE_GH=1 is given, in
+# RIGGER_LIVE_GH_DIR, the directory of the gh its own PATH finds, for test/gh-contract-host.test.mjs
+# alone, which reads the forge read-only through it. Every other test still meets the refusing gh
+# first, and test/gh-contract.test.mjs fails naming any other test file that reads that directory.
+unset RIGGER_LIVE_GH_DIR
+if [ "${RIGGER_LIVE_GH-}" = 1 ]; then
+  live_gh=$(command -v gh) || {
+    printf '%s\n' 'npm test: RIGGER_LIVE_GH=1 opts in for gh, and no gh is on PATH' >&2
+    exit 1
+  }
+  RIGGER_LIVE_GH_DIR=$(cd "${live_gh%/*}" && pwd -P) || exit 1
+  export RIGGER_LIVE_GH_DIR
+fi
+# The opt-in is this run's alone: a suite a test starts does not opt in by inheriting it.
+unset RIGGER_LIVE_GH
+
 # The directory holding the refusing `claude` and `codex`, for the tests that ask the installed
 # `claude` whether it is signed in, which starts no session, and for the gated live runs.
 RIGGER_REFUSING_AGENT_DIR=$agents
@@ -376,6 +419,11 @@ AUDIT
 cat >> "$run/runner.cjs" <<'GUARD'
 require(require('node:path').resolve('test/suite-guard.cjs')).registerHostHooks(require('node:test'));
 GUARD
+# Kept beside the run, as C615's evidence is, so the traces of a run that fails, however it
+# ends, outlive the run's TMPDIR.
+suite_trace_root=$(mktemp -d "$suite_caller_tmpdir/rigger-suite-trace.XXXXXX") || exit 1
+RIGGER_SUITE_TRACE_ROOT=$suite_trace_root
+export RIGGER_SUITE_TRACE_ROOT
 /usr/bin/perl -e 'setpgrp(0, 0); die "reaper group: $!" if getpgrp != $$; exec @ARGV or die "reaper exec: $!"' node test/suite-reaper "$run" "$run/ended" 3>&- &
 reaper=$!
 exec 3> "$run/ended"
@@ -384,6 +432,11 @@ finish() {
   trap - EXIT
   exec 3>&-
   wait "$reaper" || result=1
+  if [ "$result" -ne 0 ] && [ -n "$(ls -A "$suite_trace_root")" ]; then
+    printf '%s\n' "npm test: the run failed; its test traces are kept at $suite_trace_root" >&2
+  else
+    rm -rf "$suite_trace_root"
+  fi
   cleanup_auto_evidence_root
   exit "$result"
 }
@@ -412,6 +465,13 @@ fi
 if [ -s "$RIGGER_SUITE_TIMER_REFUSALS" ]; then
   printf '%s\n' 'npm test: these deterministic tests refused timer arms:' >&2
   cat "$RIGGER_SUITE_TIMER_REFUSALS" >&2
+  status=1
+fi
+
+if [ -s "$RIGGER_SUITE_EARLY_ENDS" ]; then
+  while IFS= read -r early; do
+    printf '%s\n' "npm test: $early: its process ended before all its tests had reported" >&2
+  done < "$RIGGER_SUITE_EARLY_ENDS"
   status=1
 fi
 

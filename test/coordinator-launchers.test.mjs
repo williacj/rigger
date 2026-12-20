@@ -1,6 +1,7 @@
 // ABOUTME: Tests the coordinator's Codex launchers in tools/coordinator/ against stub `codex` and
 // `gh`: where each clones, logs and writes, and that each hands Codex what the source copy did.
-// It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`.
+// It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`,
+// and runs mini.sh's four actions against a fixture second host reached through a stand-in `ssh`.
 
 // The launchers are read from `CODEX_TOOLS_DIR` where it is set, and from tools/coordinator/
 // otherwise, so a judge can point these tests at the rebuilt source copy. That directory holds the
@@ -16,21 +17,44 @@ import { delimiter } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { TOOLS, answer, assertToolingClean, codexCalls, forge, run, world } from './coordinator-fixtures.mjs';
+import { gateWorkflow, ghCalls, pinGate } from './coordinator-fixtures.mjs';
+import { ghCommand, ghCommandsIn } from './coordinator-fixtures.mjs';
 import { postWorld, referenceHeadings } from './coordinator-fixtures.mjs';
 import { cloneInto, gitIn } from './git-repository.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { SOURCE, sourceText } from './coordinator-source.mjs';
 import { parseMarker } from '../src/workflow/marker.mjs';
+import { acceptanceDigest } from '../src/workflow/marker.mjs';
 import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs';
+import { closeSync, constants, openSync, rmSync, writeSync } from 'node:fs';
+import { secondHost } from './coordinator-fixtures.mjs';
+import { tree } from './coordinator-fixtures.mjs';
+import { detachedWorktreeAt, worktreeList } from './git-repository.mjs';
+import { worktreeAt } from './git-repository.mjs';
+import { alive, gone, until } from './process-fixtures.mjs';
+import { spawn } from 'node:child_process';
+import { dirname } from 'node:path';
+import { renameSync } from 'node:fs';
+import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+import { lstatSync, readlinkSync } from 'node:fs';
+import { cpSync, linkSync } from 'node:fs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const launcher = (name) => join(LAUNCHERS, name);
 
-/** A world with a local forge holding pull request 12, and a root and log directory outside HOME. */
+/** Card 7's acceptance items, and a body holding them between prose and a later section. */
+const ITEMS = ['The launcher hands the judge a label.', 'The label is the acceptance digest.'];
+const CARD = `Card prose.\n\n## Acceptance\n\n${ITEMS.map((item) => `- ${item}`).join('\n')}\n\n## Notes\n\n- Not an item.\n`;
+
+/**
+ * A world with a local forge holding pull request 12, whose main carries the gate's pin, and a
+ * root and log directory outside HOME.
+ */
 function setup(prefix, options) {
   const w = world(prefix, options);
   const { bare, heads } = forge(w, [12]);
-  answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: 'the card body' } });
+  pinGate(w, bare);
+  answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: CARD } });
   const root = join(w.base, 'root');
   const logs = join(w.base, 'logs');
   return { w, bare, sha: heads[12], root, logs };
@@ -108,6 +132,238 @@ test('codex-judge.sh writes a prompt naming suite-slot.sh by the absolute path o
 
   const prompt = readFileSync(join(logs, 'judge-12-codex-r1-prompt.md'), 'utf8');
   assert.ok(prompt.includes(`\`${join(LAUNCHERS, 'suite-slot.sh')} 12-reviewer-r1 -- `), 'the slot line names the suite-slot.sh beside the launcher');
+  assertToolingClean();
+});
+
+/**
+ * The acceptance digest of `items`, derived as `ARCHITECTURE.md`, "Markers", and the comment on
+ * `acceptanceDigest` define it, without calling it: SHA-256 of the items in order, each followed by
+ * one LF, as 64 lowercase hex characters.
+ */
+const digestOf = (items) => createHash('sha256').update(items.map((item) => `${item}\n`).join(''), 'utf8').digest('hex');
+
+/** The acceptance label the prompt's opening paragraph names. */
+const labelIn = (prompt) => /acceptance revision `([^`]*)`/.exec(prompt)?.[1];
+
+/**
+ * Runs codex-judge.sh for pull request 12 and card 7, the stub `gh` answering `body` for the card
+ * (no card where it is undefined) and the forge's main pinned by `pinGate` with `gate` (no pin
+ * where it is null). Returns the world, the run, codex's calls and the label codex was handed.
+ */
+function judged(prefix, body, gate = {}) {
+  const w = world(prefix);
+  const { bare, heads } = forge(w, [12]);
+  if (gate !== null) pinGate(w, bare, gate);
+  answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: body === undefined ? {} : { 7: body } });
+  const env = { RIGGER_WORKTREE_ROOT: join(w.base, 'root'), RIGGER_REPO_URL: bare, CODEX_LOG_DIR: join(w.base, 'logs') };
+  const result = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env });
+  const calls = codexCalls(w);
+  return { w, result, calls, prompt: calls[0]?.stdin, label: calls[0] && labelIn(calls[0].stdin) };
+}
+
+// D29 reason: wiring; the real codex-judge.sh reads the pin from the gate workflow on its clone's
+// origin/main and runs that commit's acceptanceDigest. Deterministic counterpart:
+// test/marker.test.mjs, "the acceptance digest of a two-item acceptance is SHA-256 of the two
+// items' text, each followed by one LF".
+test('codex-judge.sh takes the acceptance label from the commit the workflow\'s env pins, bare or quoted, in either case, with or without a comment, with LF or CRLF line endings, where main\'s head computes another', () => {
+  // Main's head digests every body but the empty one to zeros, so a label taken there is zeros.
+  const headMarker = `export const acceptanceDigest = (body) => (body === '' ? '' : '${'0'.repeat(64)}');\n`;
+  const forms = ['', "'", '"'].flatMap((quote) => ['', '  # the gate\'s commit'].flatMap((comment) => ['\n', '\r\n'].map((ending) => ({ quote, comment, ending }))));
+  // Git resolves a commit id in either case, so an uppercase pin names the same commit.
+  forms.push(...['', "'", '"'].flatMap((quote) => ['\n', '\r\n'].map((ending) => ({ quote, comment: '', ending, upper: true }))));
+  const runs = forms.map(({ quote, comment, ending, upper }, at) => judged(`coord-judge-pinned-${at}-`, CARD, {
+    headMarker, workflow: (pin) => gateWorkflow(`${quote}${upper ? pin.toUpperCase() : pin}${quote}${comment}`).replaceAll('\n', ending),
+  }));
+
+  assert.deepEqual(runs.map(({ result, label }) => [result.status, result.stderr, label]), forms.map(() => [0, '', digestOf(ITEMS)]));
+});
+
+// D29 reason: wiring; the real codex-judge.sh carries the body from the stub gh to node through
+// the shell. Its claim depends on no decision Rigger makes: it compares the label with
+// acceptanceDigest of the same bytes, whatever that function counts as an item.
+test('codex-judge.sh labels a CRLF body whose items hold backslash escapes, %, $, a leading dash, non-ASCII and a final CR by acceptanceDigest of that body', () => {
+  const items = ['Holds \\n and \\c in its text.', 'Holds 100% of $HOME and $(true).', '-leads with a dash.', 'Holds café, naïve, — and 日本, and ends in a literal CR.\r'];
+  const body = ['Card prose.', '', '## Acceptance', '', ...items.map((item) => `- ${item}`)].join('\r\n');
+  const { result, label } = judged('coord-judge-bytes-', body);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(label, acceptanceDigest(body));
+});
+
+// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
+// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
+// the coordinator's tooling, not Rigger's code.
+test('codex-judge.sh puts the opening paragraph\'s acceptance label in the verdict heading the prompt prescribes', () => {
+  const { result, prompt, label } = judged('coord-judge-heading-', CARD);
+
+  assert.equal(result.status, 0, result.stderr);
+  const heading = prompt.split('\n').find((line) => line.startsWith('**Codex '));
+  assert.equal(/, acceptance ([^:]*): /.exec(heading)?.[1], label, heading);
+});
+
+// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
+// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
+// the coordinator's tooling, not Rigger's code.
+test('codex-judge.sh introduces the acceptance label as the acceptance digest a marker carries in its digest field', () => {
+  const { result, prompt, label } = judged('coord-judge-sentence-', CARD);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(prompt.includes(`acceptance revision \`${label}\`, the acceptance digest a marker carries in its \`digest\` field.`), prompt.split('\n')[1]);
+});
+
+// D29 reason: wiring; the real codex-judge.sh carries the body from the stub gh to node through
+// the shell. Deterministic counterpart: test/marker.test.mjs, "the acceptance digest does not
+// change when the card's body changes outside its Acceptance section".
+test('codex-judge.sh hands the same acceptance label for bodies that differ by a trailing LF, prose before the acceptance or a section after it', () => {
+  const plain = `Card prose.\n\n## Acceptance\n\n${ITEMS.map((item) => `- ${item}`).join('\n')}\n`;
+  const labels = [plain, `${plain}\n`, `More prose.\n\n${plain}`, `${plain}\n## Notes\n\n- Not an item.\n`]
+    .map((body, at) => judged(`coord-judge-outside-${at}-`, body).label);
+
+  assert.match(labels[0], /^[0-9a-f]{64}$/);
+  assert.deepEqual(labels, Array(4).fill(labels[0]));
+});
+
+// D29 reason: wiring; the real codex-judge.sh carries the body from the stub gh to node through
+// the shell. Deterministic counterpart: test/marker.test.mjs, "the acceptance digest changes when
+// an acceptance item's text changes".
+test('codex-judge.sh hands different acceptance labels for bodies that differ in one item\'s text', () => {
+  const edited = [ITEMS[0], 'The label is the acceptance digest, edited.'];
+  const body = `Card prose.\n\n## Acceptance\n\n${edited.map((item) => `- ${item}`).join('\n')}\n`;
+
+  const runs = [judged('coord-judge-item-a-', CARD), judged('coord-judge-item-b-', body)];
+
+  assert.deepEqual(runs.map(({ result, calls }) => [result.status, calls.length]), [[0, 1], [0, 1]], runs.map(({ result }) => result.stderr).join(''));
+  for (const { label } of runs) assert.match(label, /^[0-9a-f]{64}$/);
+  assert.notEqual(runs[0].label, runs[1].label);
+});
+
+// D29 reason: wiring; the real codex-judge.sh runs under /bin/sh with set -eu, where a failed
+// command inside a pipeline goes unseen. Its claim depends on no decision Rigger makes.
+test('codex-judge.sh exits nonzero naming the card, and starts no codex, where the card\'s body cannot be read', () => {
+  const { result, calls } = judged('coord-judge-unread-', undefined);
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /cannot read card #7\b/);
+  assert.deepEqual(calls, []);
+});
+
+// D29 reason: wiring; the real codex-judge.sh runs the pinned acceptanceDigest under node.
+// Deterministic counterpart: test/form-check.test.mjs, "an acceptance section holding no plain
+// bullet is missing acceptance".
+test('codex-judge.sh exits nonzero saying the card holds no acceptance items, and starts no codex, where it holds none', () => {
+  const { result, calls } = judged('coord-judge-empty-', 'Only prose.\n\n## Acceptance\n\nNo bullets here.\n');
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /card #7 holds no acceptance items/);
+  assert.deepEqual(calls, []);
+});
+
+// D29 reason: wiring; the real codex-judge.sh reads the pin with git from its clone. Its claim
+// depends on no decision Rigger makes: the launchers are the coordinator's tooling.
+test('codex-judge.sh exits nonzero naming what it could not read, and starts no codex, where the pin cannot be read', () => {
+  const absent = '1'.repeat(40);
+  const cases = [
+    { name: 'no workflow', gate: null, says: 'cannot read .github/workflows/rigger-gate.yml' },
+    { name: 'no RIGGER_COMMIT', gate: { workflow: () => 'name: rigger/gate\n' }, says: 'RIGGER_COMMIT in .github/workflows/rigger-gate.yml on origin/main: no line assigns it' },
+    { name: 'RIGGER_COMMIT only in run-name text', gate: { workflow: (pin) => `name: rigger/gate\nrun-name: |\n  RIGGER_COMMIT: ${pin}\n` }, says: "line 3 is not in the workflow's top-level env" },
+    { name: 'two assignments', gate: { workflow: (pin) => `${gateWorkflow(pin)}jobs:\n  gate:\n    env:\n      RIGGER_COMMIT: ${pin}\n` }, says: '2 lines assign it' },
+    { name: 'a value that is no commit', gate: { workflow: () => gateWorkflow('${{ vars.PIN }}') }, says: 'does not assign it a 40-hex commit' },
+    { name: 'a commit with # attached', gate: { workflow: (pin) => gateWorkflow(`${pin}#suffix`) }, says: 'does not assign it a 40-hex commit' },
+    { name: 'a quoted key assigning it again', gate: { workflow: (pin) => `${gateWorkflow(pin)}jobs:\n  gate:\n    env:\n      "RIGGER_COMMIT": "${'1'.repeat(40)}"\n` }, says: '2 lines assign it' },
+    { name: 'pinned commit absent', gate: { workflow: () => gateWorkflow(absent) }, says: `pinned commit ${absent}` },
+  ];
+  for (const { name, gate, says } of cases) {
+    const { result, calls } = judged('coord-judge-nopin-', CARD, gate);
+    assert.notEqual(result.status, 0, name);
+    assert.ok(result.stderr.includes(says), `${name}: ${result.stderr}`);
+    assert.deepEqual(calls, [], name);
+  }
+});
+
+// D29 reason: wiring; the real codex-judge.sh calls the stub gh. Its claim depends on no decision
+// Rigger makes: the launchers are the coordinator's tooling, not Rigger's code.
+test('codex-judge.sh makes only pr view and issue view calls of gh', () => {
+  const { result, w } = judged('coord-judge-gh-', CARD);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(ghCalls(w).filter((call) => !/^(pr view|issue view) /.test(call)), []);
+});
+
+/** The lines around a prompt's host-private rule (card #1530, "The rule's markers and terms"). */
+const RULE_OPENS = '<!-- rule: host-private -->';
+const RULE_CLOSES = '<!-- /rule: host-private -->';
+
+/** What the host-private rule must contain, each as card #1530's "The rule's markers and terms" prescribes it. */
+const HOST_PRIVATE_TERMS = [
+  'never publish',
+  'an absolute path under a home directory',
+  'in any spelling',
+  'a process id',
+  'a terminal device name',
+  "the host's name",
+  'a login or user name on the host',
+  'a network address of the host',
+  'a hardware serial number or hardware UUID of the host',
+  'remove or replace',
+  'load average',
+  'duration',
+  'version',
+  'holds over any brief or note',
+];
+
+/** Text compared as the card's terms are: without regard to case, each run of whitespace one space. */
+const asTerm = (text) => text.replace(/\s+/g, ' ').toLowerCase();
+
+/** The index of the line that is `marker` alone, from `from` on, or -1. */
+const markerLine = (lines, marker, from = 0) => lines.findIndex((line, at) => at >= from && line.trim() === marker);
+
+/** `lines` without the host-private rule: its opening marker line, its closing marker line and the lines between. */
+const withoutHostPrivateRule = (lines) => {
+  const from = markerLine(lines, RULE_OPENS);
+  const to = from < 0 ? -1 : markerLine(lines, RULE_CLOSES, from + 1);
+  return to < 0 ? lines : [...lines.slice(0, from), ...lines.slice(to + 1)];
+};
+
+/**
+ * The prompt holds each of the host-private rule's markers exactly once, alone on its line, the
+ * opening one first, and the lines between them contain every prescribed term.
+ */
+function assertHostPrivateRule(prompt) {
+  const lines = prompt.split('\n');
+  for (const marker of [RULE_OPENS, RULE_CLOSES]) {
+    assert.equal(prompt.split(marker).length - 1, 1, `the prompt holds ${marker} exactly once`);
+    assert.notEqual(markerLine(lines, marker), -1, `${marker} stands alone on its line`);
+  }
+  const from = markerLine(lines, RULE_OPENS);
+  const to = markerLine(lines, RULE_CLOSES);
+  assert.ok(from < to, `${RULE_OPENS} comes before ${RULE_CLOSES}`);
+  const rule = asTerm(lines.slice(from + 1, to).join(' '));
+  assert.deepEqual(HOST_PRIVATE_TERMS.filter((term) => !rule.includes(asTerm(term))), [], 'the host-private rule lacks these prescribed terms');
+}
+
+// D29 reason: wiring; the real codex-maker.sh fills the maker prompt with sed and hands it to the
+// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
+// the coordinator's tooling, not Rigger's code.
+test('codex-maker.sh, with MAKER_NOTE unset, hands codex a prompt holding the host-private rule', () => {
+  const { w, bare, root, logs } = setup('coord-maker-private-');
+  const result = run(w, launcher('codex-maker.sh'), ['7', 'rigger-7'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(w.env.MAKER_NOTE, undefined);
+  assertHostPrivateRule(codexCalls(w)[0].stdin);
+  assertToolingClean();
+});
+
+// D29 reason: wiring; the real codex-judge.sh fills the judge prompt with sed and hands it to the
+// stub codex on standard input. Its claim depends on no decision Rigger makes: the launchers are
+// the coordinator's tooling, not Rigger's code.
+test('codex-judge.sh, with JUDGE_NOTE unset, hands codex a prompt holding the host-private rule', () => {
+  const { w, bare, root, logs } = setup('coord-judge-private-');
+  const result = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(w.env.JUDGE_NOTE, undefined);
+  assertHostPrivateRule(codexCalls(w)[0].stdin);
   assertToolingClean();
 });
 
@@ -190,6 +446,183 @@ test('codex-judge.sh hands codex a prompt placing the marker block on the verdic
     if (block === undefined || block.end === example.length || !example.slice(block.end + 1).some((line) => line.trim() !== '')) broken.push('E4: no non-empty line follows the marker block\'s closing fence');
   }
   assert.deepEqual(broken, [], `the marker block's placement: the example verdict layout breaks ${broken.map((entry) => entry.slice(0, 2)).join(' and ')}`);
+});
+
+/** Whether a command `ghCommand` read lists workflow runs. */
+const listsRuns = ({ words: [noun, verb] }) => noun === 'run' && verb === 'list';
+
+/**
+ * The prompt in two parts: the script the judge runs to find its block, which is the one fenced
+ * block under the "## Post" heading that lists workflow runs, whatever its fence's label, and the
+ * rest of the prompt.
+ */
+function promptParts(prompt) {
+  const post = postSection(prompt);
+  const scripts = fencedBlocks(post).map((block) => post.slice(block.at + 1, block.end).join('\n')).filter((text) => ghCommandsIn(text).some(listsRuns));
+  assert.equal(scripts.length, 1, 'the Post section gives one fenced script that lists workflow runs');
+  return { script: `${scripts[0]}\n`, rest: prompt.split(scripts[0]).join('') };
+}
+
+/**
+ * The lines of the gate's log for one pull request's round, in the shape the gate printed them in
+ * run 48989722771 (2026-12-12): the round's header, and for each of `blocks` the heading, the
+ * instruction and the fenced marker block, whose lines are `card`, `pull`, `head`, `digest`,
+ * `role`, `provider`, the verdict, two items and the coverage lines. A run with no blocks admitted
+ * nothing and printed only its header.
+ */
+const gateLog = (blocks, head = blocks[0]?.head ?? '0'.repeat(40)) => [
+  '# rigger/gate on pull request #12', '', `head: ${head}`, '', 'judges: reviewer on codex, architect on codex',
+  ...blocks.flatMap((block) => ['', `## The marker ${block.role} must post, on provider codex`, '',
+    'Rule on every acceptance item below, by its number, as met or unmet, then write your verdict as one comment on pull request #12.', '',
+    '```rigger-marker', ...markerLines(block), '```']),
+];
+const markerLines = ({ card, pull, head, digest, role, provider = 'codex' }) => [
+  `card: ${card}`, `pull: ${pull}`, `head: ${head}`, `digest: ${digest}`, `role: ${role}`, `provider: ${provider}`,
+  'verdict: <sound, needs revision or critical>', 'item 1: <met or unmet>', 'item 2: <met or unmet>',
+  'coverage: <covered or insufficient: whether the acceptance covered what the card asked>',
+];
+
+/**
+ * Runs codex-judge.sh for pull request 12 and card 7 in the reviewer role, then runs the script its
+ * prompt gives in the judge's clone, the stub `gh` answering the gate's runs `runs` builds from
+ * the filled head and label, newest first. Every run is listed under main's commit, as a run a card
+ * or comment event starts is. Answers the script's run, the rest of the prompt, the label, the
+ * head, the listed runs' ids and each `gh run` call the script made, as `ghCommand` reads it. Each
+ * `gh` call holding the word `view` also carries `viewAlso`, where it is given.
+ */
+function searched(prefix, runs, viewAlso = []) {
+  const { w, bare, sha, root, logs } = setup(prefix);
+  const launched = run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
+  assert.equal(launched.status, 0, launched.stderr);
+  const prompt = codexCalls(w)[0].stdin;
+  const label = labelIn(prompt);
+  const main = gitIn(join(root, 'judge-12-codex-r1', 'repo'), 'rev-parse', 'origin/main').trim();
+  const at = Date.now() + 600_000;
+  const listed = runs({ sha, label }).map((log, index) => ({
+    databaseId: 900000 - index, createdAt: new Date(at - index * 1000).toISOString(), headSha: main, event: 'issue_comment', headBranch: 'main', log,
+  }));
+  answer(w, { prs: { 12: { head: sha, state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: CARD }, runs: listed });
+  const script = join(w.base, 'gate-marker.sh');
+  const parts = promptParts(prompt);
+  writeFileSync(script, parts.script);
+  const also = join(w.base, 'view-also');
+  mkdirSync(also);
+  writeFileSync(join(also, 'gh'), `#!/bin/sh\ncase " $* " in *" view "*) exec "${join(w.bin, 'gh')}" "$@" ${viewAlso.join(' ')} ;; esac\nexec "${join(w.bin, 'gh')}" "$@"\n`);
+  chmodSync(join(also, 'gh'), 0o755);
+  const found = run(w, 'sh', [script], { env: { PATH: `${also}:${w.env.PATH}` }, cwd: join(root, 'judge-12-codex-r1', 'repo'), timeout: 180_000 });
+  const calls = ghCalls(w).map((call) => ghCommand(call.split(' '))).filter(({ words: [noun] }) => noun === 'run');
+  return { found, rest: parts.rest, label, sha, ids: listed.map((each) => String(each.databaseId)), calls };
+}
+
+/** A block for pull request 12 and card 7, in the reviewer role, at `sha` and `label`, with `changes` over it. */
+const ours = (sha, label, changes = {}) => ({ card: '7', pull: '12', head: sha, digest: label, role: 'reviewer', ...changes });
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+//
+// The gate runs on card and comment events as well as on pushes, and lists those runs under main's
+// commit, so the run to copy is the newest whose printed block carries the dispatched card, pull
+// request, role, head and current digest, wherever it falls in the listing (card #1718).
+test('the prompt\'s gate-marker script prints the newest block carrying the judge\'s card, pull, role, head and digest, past the first 200 runs', () => {
+  const { found, label, sha } = searched('coord-judge-choice-', ({ sha, label }) => [
+    gateLog([ours(sha, label, { role: 'architect' })]),
+    gateLog([ours(sha, label, { digest: 'f'.repeat(64) })]),
+    gateLog([ours(sha, label, { card: '9998' })]),
+    gateLog([ours(sha, label, { pull: '9999' })]),
+    gateLog([ours(sha, label, { head: 'e'.repeat(40) })]),
+    ...Array.from({ length: 200 }, () => gateLog([])),
+    gateLog([ours(sha, label, { role: 'architect' }), ours(sha, label)]),
+    gateLog([ours(sha, label, { provider: 'claude' })]),
+  ]);
+
+  assert.equal(found.status, 0, found.stderr);
+  assert.equal(found.stdout, `${markerLines(ours(sha, label)).join('\n')}\n`);
+  assert.match(label, /^[0-9a-f]{64}$/);
+});
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+test('where no gate run prints a matching block, the prompt\'s script exits 3 printing none', () => {
+  const { found, ids, calls } = searched('coord-judge-none-', ({ sha, label }) => [
+    gateLog([ours(sha, label, { role: 'architect' })]),
+    gateLog([ours(sha, label, { digest: 'f'.repeat(64) })]),
+    gateLog([]),
+  ]);
+
+  assert.deepEqual([found.status, found.stdout], [3, ''], found.stderr);
+  assert.deepEqual(ids.filter((id) => !calls.some(({ words: [, verb, subject] }) => verb === 'view' && subject === id)), [], 'the script declared absence before reading every run');
+});
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+test('where a gate run\'s log cannot be read and no other run prints a matching block, the prompt\'s script does not report absence', () => {
+  const { found } = searched('coord-judge-unread-', ({ sha, label }) => [null, gateLog([ours(sha, label, { digest: 'f'.repeat(64) })])]);
+
+  assert.deepEqual([found.status, found.stdout], [2, ''], found.stderr);
+});
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+//
+// The unreadable run may hold the newer matching block, so the older one is not known to be the newest.
+test('where a gate run newer than the matching one has a log that cannot be read, the prompt\'s script leaves the search unfinished and prints no block', () => {
+  const { found } = searched('coord-judge-unread-newer-', ({ sha, label }) => [gateLog([]), null, gateLog([ours(sha, label)])]);
+
+  assert.deepEqual([found.status, found.stdout], [2, ''], found.stderr);
+});
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+test('where only a gate run older than the matching one has a log that cannot be read, the prompt\'s script prints the matching block', () => {
+  const { found, sha, label } = searched('coord-judge-unread-older-', ({ sha, label }) => [gateLog([]), gateLog([ours(sha, label)]), null]);
+
+  assert.deepEqual([found.status, found.stdout], [0, `${markerLines(ours(sha, label)).join('\n')}\n`], found.stderr);
+});
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+//
+// `gh run view <id> --log --json databaseId` prints only `{"databaseId":<id>}`, as `gh` 2.105.0 printed
+// for run 49964042253 on 2026-12-17, so a log read that asks for JSON never sees a marker block. It
+// printed the same with `--verbose`, `-v` or `--exit-status` before `--json`, and with each of those
+// alone it printed the same log as with none.
+test('where each gate run\'s log read also asks gh for JSON, the prompt\'s script finds no block in what gh prints, after an option with no value or not', () => {
+  const answers = ['', '--verbose', '-v', '--exit-status'].map((option, index) => {
+    const runs = ({ sha, label }) => [gateLog([ours(sha, label)])];
+    const kept = option && searched(`coord-judge-json-${index}-kept-`, runs, [option]);
+    const lost = searched(`coord-judge-json-${index}-`, runs, [option, '--json', 'databaseId'].filter(Boolean));
+    const block = kept && kept.found.stdout === `${markerLines(ours(kept.sha, kept.label)).join('\n')}\n`;
+    return [option, kept && kept.found.status, block, lost.found.status, lost.found.stdout];
+  });
+
+  assert.deepEqual(answers, [
+    ['', '', '', 3, ''],
+    ['--verbose', 0, true, 3, ''],
+    ['-v', 0, true, 3, ''],
+    ['--exit-status', 0, true, 3, ''],
+  ]);
+});
+
+// D29 reason: wiring; the real script the prompt gives runs under sh against the stub gh. Its
+// claim depends on no decision Rigger makes: the launchers are the coordinator's tooling, not
+// Rigger's code.
+//
+// A run started by a card or comment event lists main's commit as its own, so no option that
+// narrows the runs by commit, branch, event or anything else may stand (card #1718).
+test('every gh run list command the prompt gives or its script runs carries no option but -R, --workflow, --limit and --json', () => {
+  const { rest, calls } = searched('coord-judge-list-', () => [gateLog([])]);
+
+  const ran = calls.filter(listsRuns);
+  assert.notEqual(ran.length, 0, 'the script ran no gh run list');
+  const allowed = ['-R', '--workflow', '--limit', '--json'];
+  const others = [...ghCommandsIn(rest).filter(listsRuns), ...ran].flatMap(({ options }) => options).filter(([name]) => !allowed.includes(name));
+  assert.deepEqual(others, []);
 });
 
 /** A maker's clone and its tmp directory, as codex-maker.sh leaves them, and a message file. */
@@ -368,7 +801,8 @@ function movedCopy(dir) {
 
 /**
  * The rebuilt source copy, launchers and prompts, each checked against the manifest's sha256 first.
- * The comparison below sets aside only the header, the slot line and the prompt lines `placed`
+ * The comparison below sets aside only the header, the slot line, each prompt's host-private rule
+ * with its two marker lines, the test-edit and scope policy bullets, and the prompt lines `placed`
  * names; in the source wrapper line it rewrites caffeinate -i to caffeinate -dims, keeping every
  * other byte in the comparison.
  */
@@ -382,12 +816,29 @@ function sourceCopy(dir) {
 }
 
 /**
+ * The prompts' test-edit and scope policy bullets, which `D33` rewrote after the source copy was
+ * taken. Each is set aside on both sides with its indented sub-items, so policy wording is no
+ * invariant of the launch.
+ */
+const POLICY = ['- **Grants, in one round:**', '- **Test edits:**', '- **Found test faults:**', "- Keep to the card's scope"];
+function withoutPolicy(lines) {
+  let inPolicy = false;
+  return lines.filter((line) => {
+    if (POLICY.some((bullet) => line.startsWith(bullet))) return !(inPolicy = true);
+    if (inPolicy && /^\s/.test(line)) return false;
+    inPolicy = false;
+    return true;
+  });
+}
+
+/**
  * The judge prompt with the lines card #1439 changed under its "## Post" heading set aside: from
  * "Write the verdict to" to the line that introduces the rest of the verdict, in the source copy
  * and at the head, and the source copy's closing marker paragraph. Each run becomes one token.
  * Card #1527's lines are set aside the same way: each prompt's brief line, the maker's "The PR"
  * bullet with its sub-bullets, its two flake lines that name where a record goes, and the judge's
  * independence bullet, the PR read in its fifth step, and its "Rule on" and "Measure" bullets.
+ * Card #1570's acceptance label and the opening sentence's words introducing it are set aside too.
  */
 const placed = (text) => text
   .replace(/^Write the verdict to `[\s\S]*?^(?:Below that line, give:|After the block's closing fence, give:)$/m, '<marker placement>')
@@ -399,7 +850,8 @@ const placed = (text) => text
   .replace(/^- Stay independent of the other judges\. .*$/m, '<independence>')
   .replace(/^5\. The PR's (?:body and its )?diff:\n {3}- `gh pr view .*$/m, '<PR read>')
   .replace(/^- Rule on every acceptance item, .*$/m, '<rule on evidence>')
-  .replace(/^- Measure; don't trust .*$/m, '<measure>');
+  .replace(/^- Measure; don't trust .*$/m, '<measure>')
+  .replace(/ and on acceptance revision `[0-9a-f]+`, (?:the first 12 hex digits of the sha256 of the card's body|the acceptance digest a marker carries in its `digest` field)\./, ' and on acceptance revision <the acceptance label>.');
 
 /** What one copy of a launcher handed the stub codex, with that run's own paths named generically. */
 /** The arguments without the flags the launchers gained for the post check, which the source copies predate. */
@@ -429,7 +881,7 @@ function invocation(w, copy, launch) {
   const result = run(w, join(tools, launch.name), launch.args(env.CODEX_LOG_DIR, tools), { env });
   assert.equal(result.status, 0, `${copy} ${launch.name}: ${result.stderr}`);
   const generic = (text) => text.replaceAll(tools, '<TOOLS>').replaceAll(home, '<HOME>');
-  const kept = (stdin) => placed(stdin.split('\n').filter((line) => !line.startsWith('<!-- ABOUTME:') && !line.includes('**Load and the slot:**')).map((line) => copy === 'source' && line.includes('Wrap every suite run') ? line.replaceAll('caffeinate -i', 'caffeinate -dims') : line).join('\n')).replace(/\n*$/, '');
+  const kept = (stdin) => placed(withoutPolicy(withoutHostPrivateRule(stdin.split('\n'))).filter((line) => !line.startsWith('<!-- ABOUTME:') && !line.includes('**Load and the slot:**')).map((line) => copy === 'source' && line.includes('Wrap every suite run') ? line.replaceAll('caffeinate -i', 'caffeinate -dims') : line).join('\n')).replace(/\n*$/, '');
   return codexCalls({ stub }).map((call) => ({
     args: withoutSnapshotFlags(call.args).map(generic),
     cwd: generic(call.cwd),
@@ -458,9 +910,10 @@ test('each launcher hands the stub codex the invocation its rebuilt source copy 
   for (const launch of launches) {
     const w = world('coord-differential-', { stubSleep: true });
     const { bare, heads } = forge(w, [12]);
-    answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: 'the card body' } });
+    answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: CARD } });
     writeFileSync(join(w.base, 'message.md'), 'carry on\n');
-    const prepare = (root) => { mkdirSync(root, { recursive: true }); launch.prepare(bare)(root); };
+    let pin;
+    const prepare = (root) => { pin ??= pinGate(w, bare); mkdirSync(root, { recursive: true }); launch.prepare(bare)(root); };
     const moved = invocation(w, 'moved', { ...launch, prepare });
     const source = invocation(w, 'source', { ...launch, prepare });
     assert.ok(moved.length > 0, `${launch.name} reached codex`);
@@ -724,4 +1177,616 @@ test('a gh api post whose field holds {branch}, in a repository whose branch nam
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /refused: G6/);
   assert.deepEqual(p.posted(), []);
+});
+
+const MINI = launcher('mini.sh');
+const VARIABLE = 'RIGGER_SECOND_HOST';
+const DESTINATION = 'mini.fixture.invalid';
+
+/** A world with a fixture second host, and a `mini` that runs mini.sh against it. */
+function miniSetup(prefix, options) {
+  const w = world(prefix);
+  const host = secondHost(w, options);
+  let unreached = 0;
+  const initial = mainState(host);
+  /** Asserts the main checkout's HEAD and status are those it had before the case began. */
+  const mainUnchanged = (label) => assert.deepEqual(mainState(host), initial, `${label} changed the main checkout`);
+  const mini = (args, env = {}, options = {}) => {
+    const destination = Object.hasOwn(options, 'destination') ? options.destination : DESTINATION;
+    const sent = host.sshCalls().length;
+    const result = run(w, MINI, args, { env: { [VARIABLE]: destination, ...env } });
+    return checked(args, destination, sent, result);
+  };
+  /**
+   * Starts mini.sh with `args` and returns at once: its pid, and its result, checked as `mini`
+   * checks it, once it has exited and its output has closed.
+   */
+  const start = (args) => {
+    const sent = host.sshCalls().length;
+    const child = spawn(MINI, args, { env: { ...w.env, [VARIABLE]: DESTINATION }, cwd: w.base, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = { stdout: '', stderr: '' };
+    child.stdout.setEncoding('utf8').on('data', (text) => { out.stdout += text; });
+    child.stderr.setEncoding('utf8').on('data', (text) => { out.stderr += text; });
+    const result = new Promise((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', (status) => {
+        try { resolve(checked(args, DESTINATION, sent, { status, ...out })); } catch (error) { reject(error); }
+      });
+    });
+    return { pid: child.pid, result };
+  };
+  /** Asserts what every call of mini.sh must leave on the second host, and returns its `result`. */
+  const checked = (args, destination, sent, result) => {
+    if (host.unreached) unreached += host.sshCalls().length - sent;
+    mainUnchanged(`mini.sh ${args.join(' ')}`);
+    for (const call of host.sshCalls().slice(sent)) assert.equal(call[0], destination, `an ssh call's destination: ${JSON.stringify(call)}`);
+    for (const call of host.gitCalls()) assertAllowedGit(call);
+    for (const call of host.shellCalls()) assert.match(call, /^-l -c /, `a remote step started without the login option: ${call}`);
+    assert.equal(host.shellCalls().length, host.sshCalls().length - unreached, 'each ssh call that reached the second host ran under its login shell');
+    return result;
+  };
+  const worktree = join(host.home, 'GitHub', 'rigger-worktrees', '12-engineer-mini');
+  return { w, host, mini, start, worktree, mainUnchanged };
+}
+
+/** The git subcommands mini.sh may send the second host, each with what it must carry. */
+const ALLOWED_GIT = {
+  fetch: [], 'worktree add': [], 'worktree remove': [], 'worktree list': [], reset: ['--hard'],
+  config: ['--get'], status: [], 'rev-parse': [], diff: [], log: [], show: [], 'ls-remote': [],
+};
+
+/**
+ * Asserts one recorded git call, as its argument vector, is one the card allows: no `-c` before
+ * the subcommand, whose operand `-C` takes is skipped, an allowed subcommand, and none of the
+ * barred arguments anywhere.
+ */
+function assertAllowedGit(argv) {
+  const call = JSON.stringify(argv);
+  let at = 0;
+  while (argv[at]?.startsWith('-')) {
+    assert.ok(argv[at] !== '-c' && !argv[at].startsWith('-c'), `git call ${call}: -c before the subcommand`);
+    at += argv[at] === '-C' ? 2 : 1;
+  }
+  const subcommand = argv[at] === 'worktree' ? `worktree ${argv[at + 1]}` : argv[at];
+  assert.ok(Object.hasOwn(ALLOWED_GIT, subcommand), `git call ${call}: subcommand ${subcommand} is not allowed`);
+  for (const needed of ALLOWED_GIT[subcommand]) assert.ok(argv.slice(at).includes(needed), `git call ${call} carries ${needed}`);
+  for (const barred of ['--no-verify', '--force', '-f', '-D']) assert.ok(!argv.includes(barred), `git call ${call} carries ${barred}`);
+}
+
+/** The mini worktree's HEAD, and whether it is detached. */
+const headOf = (worktree) => gitIn(worktree, 'rev-parse', 'HEAD').trim();
+const detached = (worktree) => spawnSync('git', ['-C', worktree, 'symbolic-ref', '-q', 'HEAD'], { env: gitEnvironment() }).status === 1;
+
+/** The second host's suite-slot directory. */
+const slotDir = (host) => join(host.home, 'GitHub', 'rigger-worktrees', 'suite-slot');
+const slotLog = (host) => (existsSync(join(slotDir(host), 'suite-slot.log')) ? readFileSync(join(slotDir(host), 'suite-slot.log'), 'utf8') : '');
+const ends = (host, label) => slotLog(host).split('\n').filter((line) => line.includes(` event=end label=${label} `)).length;
+
+/** Makes the mini worktree for card 12, asserting it was made. */
+function made({ mini, worktree }) {
+  const result = mini(['worktree', '12']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(worktree));
+  return worktree;
+}
+
+/** The main checkout's HEAD and porcelain status. */
+const mainState = (host) => ({
+  head: gitIn(host.repo, 'rev-parse', 'HEAD'),
+  status: gitIn(host.repo, 'status', '--porcelain'),
+});
+
+/**
+ * Asserts what the card's "Terms" gives a test to prove of a refusal: exit 2, stderr one non-empty
+ * line, that line naming `rejected`, and no ssh call. A text is named by the line holding it
+ * literally, anywhere after the script's own `mini.sh` prefix, which holds `sh` whatever was
+ * refused; a whole command, given as its arguments, by the line holding any one of them.
+ * `rejected` is null where an argument is missing, so there is nothing to name. The reason is for a
+ * judge to read in mini.sh, so nothing here checks it.
+ */
+function assertRefused(host, result, rejected, label) {
+  const got = `${label}: got ${JSON.stringify(result.stderr)}`;
+  assert.equal(result.status, 2, `${got}: exit status`);
+  assert.match(result.stderr, /^[^\n]*\S[^\n]*\n$/, `${got}: one non-empty line on stderr`);
+  const message = result.stderr.replace(/^mini\.sh/, '');
+  if (rejected !== null) assert.ok([rejected].flat().some((text) => message.includes(text)), `${got}: names ${[rejected].flat().join(' or ')}`);
+  assert.deepEqual(host.sshCalls(), [], `${label}: no ssh call`);
+}
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh refuses worktree 12 when the variable naming the second host is unset, empty or not a host', () => {
+  const { host, mini } = miniSetup('coord-mini-host-');
+  for (const value of [undefined, '', '-oProxyCommand=id', 'a b', 'host;id', '-z@mini.fixture.invalid', 'host\nid']) {
+    const result = mini(['worktree', '12'], {}, { destination: value });
+    assertRefused(host, result, VARIABLE, `value ${JSON.stringify(value)}`);
+  }
+});
+
+// Host reason: wiring; the ssh stand-in's argument order depends on no decision Rigger makes.
+test('mini.sh hands ssh a user@host value of the variable as the destination', () => {
+  const { host, mini } = miniSetup('coord-mini-user-');
+  const destination = 'fixture-user@mini.fixture.invalid';
+  const result = mini(['remove', '12'], {}, { destination });
+  assert.notEqual(result.status, 2, result.stderr);
+  assert.deepEqual(host.sshCalls().map((call) => call[0]), [destination]);
+});
+
+/**
+ * Each refused invocation, and what its message must name, as `assertRefused` reads it. A card that
+ * holds a newline names nothing here, since one line cannot hold it literally.
+ */
+const REFUSALS = [
+  [[], null],
+  [['exec'], 'exec'],
+  [['push'], 'push'],
+  [['worktree'], null],
+  [['worktree', '012'], '012'],
+  [['worktree', '12a'], '12a'],
+  [['worktree', '1;id'], '1;id'],
+  [['worktree', '1\nid'], null],
+  [['worktree', '12', 'extra'], 'extra'],
+  [['sync', '12', 'extra'], 'extra'],
+  [['remove', '12', 'extra'], 'extra'],
+  [['run', '12'], null],
+  [['run', '12', '--', 'npm', 'ci'], ['npm', 'ci']],
+  [['run', '12', '--', 'npm', 'run', 'lint'], ['npm', 'run', 'lint']],
+  [['run', '12', '--', 'sh', '-c', 'id'], ['sh', '-c', 'id']],
+  [['run', '12', '--', 'npm', 'test', 'extra'], 'extra'],
+  [['run', '12', '--', 'npm', 'test', '--', '../x'], '../x'],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/../src/a.mjs'], 'test/../src/a.mjs'],
+  [['run', '12', '--', 'npm', 'test', '--'], null],
+  [['run', '12', '--', 'npm', 'test', '--', 'src/a.mjs'], 'src/a.mjs'],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs;id'], 'test/a.mjs;id'],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/a b.mjs'], 'test/a b.mjs'],
+  [['run', '12', '--', 'npm', 'test', '--', 'test/$x'], 'test/$x'],
+];
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh refuses every action or argument outside its set, before any ssh call', () => {
+  const { host, mini } = miniSetup('coord-mini-refuse-');
+  for (const [args, rejected] of REFUSALS) assertRefused(host, mini(args), rejected, `mini.sh ${JSON.stringify(args)}`);
+});
+
+// Host reason: wiring; the real git and suite slot under the ssh stand-in depend on no decision Rigger makes.
+test('each accepted form reaches ssh exactly once, naming the second host, and is not refused', async (t) => {
+  const s = miniSetup('coord-mini-accept-');
+  s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  const forms = [
+    ['worktree', '12'],
+    ['sync', '12'],
+    ['run', '12', '--', 'npm', 'test'],
+    ['run', '12', '--', 'npm', 'run', 'test:host'],
+    ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs', 'test/b/c.test.mjs'],
+    ['run', '12', '--', 'npm', 'run', 'test:host', '--', 'test/a.mjs', 'test/b/c.test.mjs'],
+  ];
+  let runs = 0;
+  for (const form of forms) {
+    const before = s.host.sshCalls().length;
+    const result = s.mini(form);
+    assert.equal(result.status, 0, `${form.join(' ')}: ${result.stderr}`);
+    assert.deepEqual(s.host.sshCalls().slice(before).map((call) => call[0]), [DESTINATION], `${form.join(' ')}: one ssh call`);
+    // Each detached run ends before the next form starts, so the npm records arrive in form order.
+    if (form[0] === 'run') await until(() => ends(s.host, '12-engineer') === runs + 1, t);
+    if (form[0] === 'run') runs += 1;
+  }
+  assert.deepEqual(s.host.npmCalls().map((call) => call.args), [['ci'], ['test'], ['run', 'test:host'], ['test', '--', 'test/a.mjs', 'test/b/c.test.mjs'], ['run', 'test:host', '--', 'test/a.mjs', 'test/b/c.test.mjs']]);
+  s.mainUnchanged('the detached runs');
+  const before = s.host.sshCalls().length;
+  const removed = s.mini(['remove', '12']);
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.equal(s.host.sshCalls().length, before + 1, 'remove: one ssh call');
+});
+
+// Host reason: wiring; the ssh stand-in's fixed environment depends on no decision Rigger makes.
+test('a variable in the caller environment of mini.sh is absent from the remote command environment', () => {
+  const s = miniSetup('coord-mini-env-');
+  const result = s.mini(['worktree', '12'], { MINI_CALLER_ONLY: 'from-the-caller' });
+  assert.equal(result.status, 0, result.stderr);
+  const [ci] = s.host.npmCalls();
+  assert.doesNotMatch(ci.env, /MINI_CALLER_ONLY/);
+  assert.match(ci.env, new RegExp(`^HOME=${s.host.home}$`, 'm'), 'the remote command ran under the fixture home');
+});
+
+// Host reason: wiring; real git fetch and worktree on the fixture second host depend on no decision Rigger makes.
+test('worktree makes the mini worktree detached at the fetched origin/main and runs npm ci in it', () => {
+  for (const label of ['an empty ~/GitHub/rigger-worktrees', 'first use, with no ~/GitHub/rigger-worktrees']) {
+    const s = miniSetup('coord-mini-worktree-');
+    if (label.startsWith('first use')) rmSync(dirname(s.worktree), { recursive: true });
+    const fetched = s.host.advance('main', { 'later.txt': 'later\n' });
+    assert.notEqual(gitIn(s.host.repo, 'rev-parse', 'origin/main').trim(), fetched, 'origin/main moved past the last fetch');
+    const result = s.mini(['worktree', '12']);
+    assert.equal(result.status, 0, `${label}: ${result.stderr}`);
+    assert.equal(headOf(s.worktree), fetched, `${label}: HEAD is the fetched origin/main`);
+    assert.ok(detached(s.worktree), `${label}: HEAD is detached`);
+    assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd })), [{ args: ['ci'], cwd: s.worktree }], label);
+  }
+});
+
+for (const hooksPath of [null, 'hooks']) {
+  // Host reason: wiring; the real git configuration read depends on no decision Rigger makes.
+  test(`worktree refuses where core.hooksPath is ${hooksPath ?? 'unset'}, making nothing and running no npm`, () => {
+    const s = miniSetup('coord-mini-hooks-', { hooksPath });
+    const result = s.mini(['worktree', '12']);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /core\.hooksPath/);
+    assert.equal(existsSync(s.worktree), false);
+    assert.deepEqual(s.host.npmCalls(), []);
+  });
+}
+
+// Host reason: wiring; real files on the fixture second host depend on no decision Rigger makes.
+test('worktree fails where the mini worktree directory already exists, empty or holding a marker, leaving it unchanged', () => {
+  for (const contents of [{}, { marker: 'mine\n' }]) {
+    const s = miniSetup('coord-mini-exists-');
+    mkdirSync(s.worktree);
+    for (const [name, text] of Object.entries(contents)) writeFileSync(join(s.worktree, name), text);
+    const label = Object.keys(contents).length === 0 ? 'an empty directory' : 'a directory holding a marker';
+    const result = s.mini(['worktree', '12']);
+    assert.notEqual(result.status, 0, label);
+    assert.deepEqual(tree(s.worktree), Object.keys(contents), `${label}: its contents are unchanged`);
+    for (const [name, text] of Object.entries(contents)) assert.equal(readFileSync(join(s.worktree, name), 'utf8'), text, label);
+    assert.doesNotMatch(worktreeList(s.host.repo), /12-engineer-mini/, `${label}: git lists no worktree there`);
+  }
+});
+
+// Host reason: wiring; real git and the npm stand-in's status depend on no decision Rigger makes.
+test('worktree and a sync that changes package-lock.json fail where npm ci fails', () => {
+  const s = miniSetup('coord-mini-ci-');
+  writeFileSync(join(s.host.bin, 'npm-ci-fails'), '');
+  assert.notEqual(s.mini(['worktree', '12']).status, 0, 'worktree');
+  assert.ok(existsSync(s.worktree), 'a failed install leaves the mini worktree in place');
+  assert.match(worktreeList(s.host.repo), /12-engineer-mini/, 'and git still lists it');
+  rmSync(join(s.host.bin, 'npm-ci-fails'));
+  const removed = s.mini(['remove', '12']);
+  assert.equal(removed.status, 0, `remove after the failed install: ${removed.stderr}`);
+  const again = s.mini(['worktree', '12']);
+  assert.equal(again.status, 0, `worktree again: ${again.stderr}`);
+  const t = miniSetup('coord-mini-ci-sync-');
+  made(t);
+  t.host.advance('rigger-12', { 'package-lock.json': '{ "lock": 2 }\n' });
+  writeFileSync(join(t.host.bin, 'npm-ci-fails'), '');
+  assert.notEqual(t.mini(['sync', '12']).status, 0, 'sync');
+  const failed = t.host.npmCalls().length;
+  assert.notEqual(t.mini(['sync', '12']).status, 0, 'a retried sync while npm ci still fails');
+  assert.equal(t.host.npmCalls().length, failed + 1, 'the retried sync ran npm ci again');
+  rmSync(join(t.host.bin, 'npm-ci-fails'));
+  const recovering = t.host.npmCalls().length;
+  const retried = t.mini(['sync', '12']);
+  assert.equal(retried.status, 0, retried.stderr);
+  assert.deepEqual(t.host.npmCalls().slice(recovering).map((call) => call.args), [['ci']], 'the sync that succeeds ran npm ci itself');
+});
+
+// Host reason: OS behaviour; a directory the fixture second host's user cannot write depends on no decision Rigger makes.
+test('a sync that cannot record its pending install fails, and the next sync installs', () => {
+  const s = miniSetup('coord-mini-ci-record-');
+  made(s);
+  s.host.advance('rigger-12', { 'package-lock.json': '{ "lock": 2 }\n' });
+  // The worktree stays writable; only the directory beside it, where the record goes, does not.
+  const parent = dirname(s.worktree);
+  chmodSync(parent, 0o555);
+  let failed;
+  try { failed = s.mini(['sync', '12']); } finally { chmodSync(parent, 0o755); }
+  assert.notEqual(failed.status, 0, 'a sync that cannot record its pending install');
+  const before = s.host.npmCalls().length;
+  const next = s.mini(['sync', '12']);
+  assert.equal(next.status, 0, next.stderr);
+  assert.deepEqual(s.host.npmCalls().slice(before).map(({ args, cwd, lock }) => ({ args, cwd, lock })),
+    [{ args: ['ci'], cwd: s.worktree, lock: '{ "lock": 2 }\n' }], 'the next sync installed the advanced lock');
+});
+
+// Host reason: wiring; real git fetch and reset depend on no decision Rigger makes.
+test('sync moves a clean mini worktree to the advanced origin/rigger-<card>', () => {
+  const s = miniSetup('coord-mini-sync-');
+  made(s);
+  const advanced = s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  const result = s.mini(['sync', '12']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(headOf(s.worktree), advanced);
+  assert.deepEqual(s.host.npmCalls().map((call) => call.args), [['ci']], 'no npm ci where package-lock.json is unchanged');
+});
+
+// Host reason: wiring; real git diff over the move depends on no decision Rigger makes.
+test('sync runs npm ci in the mini worktree after a move that changes package-lock.json', () => {
+  const s = miniSetup('coord-mini-sync-lock-');
+  made(s);
+  s.host.advance('rigger-12', { 'package-lock.json': '{ "lock": 2 }\n' });
+  const result = s.mini(['sync', '12']);
+  assert.equal(result.status, 0, result.stderr);
+  const calls = s.host.npmCalls();
+  assert.equal(calls.length, 2);
+  assert.deepEqual({ args: calls[1].args, cwd: calls[1].cwd, lock: calls[1].lock }, { args: ['ci'], cwd: s.worktree, lock: '{ "lock": 2 }\n' });
+});
+
+// Host reason: wiring; real git status in the mini worktree depends on no decision Rigger makes.
+test('sync fails over a modified tracked file, leaving HEAD and the file unchanged', () => {
+  const s = miniSetup('coord-mini-sync-dirty-');
+  made(s);
+  const head = headOf(s.worktree);
+  s.host.advance('rigger-12', { README: 'theirs\n' });
+  writeFileSync(join(s.worktree, 'README'), 'mine\n');
+  assert.notEqual(s.mini(['sync', '12']).status, 0);
+  assert.equal(headOf(s.worktree), head);
+  assert.equal(readFileSync(join(s.worktree, 'README'), 'utf8'), 'mine\n');
+});
+
+// Host reason: wiring; real git status in the mini worktree depends on no decision Rigger makes.
+test('sync fails over an untracked file .gitignore does not cover, leaving HEAD unchanged', () => {
+  const s = miniSetup('coord-mini-sync-untracked-');
+  made(s);
+  const head = headOf(s.worktree);
+  // The branch tracks the same path, and git's status display hides untracked files.
+  s.host.advance('rigger-12', { 'stray.txt': 'branch copy\n' });
+  gitIn(s.host.repo, 'config', 'status.showUntrackedFiles', 'no');
+  writeFileSync(join(s.worktree, 'stray.txt'), 'local copy\n');
+  assert.notEqual(s.mini(['sync', '12']).status, 0);
+  assert.equal(headOf(s.worktree), head);
+  assert.equal(readFileSync(join(s.worktree, 'stray.txt'), 'utf8'), 'local copy\n');
+});
+
+// Host reason: wiring; real git fetch of a missing branch depends on no decision Rigger makes.
+test('sync fails where origin has no branch rigger-<card>, leaving HEAD unchanged', () => {
+  const s = miniSetup('coord-mini-sync-absent-');
+  made(s);
+  const head = headOf(s.worktree);
+  assert.notEqual(s.mini(['sync', '12']).status, 0, 'a branch origin never had');
+  assert.equal(headOf(s.worktree), head);
+  // A branch the main repository fetched, then deleted on origin, leaves a stale tracking ref.
+  s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  gitIn(s.host.repo, 'fetch', '-q', 'origin');
+  gitIn(s.host.origin, 'update-ref', '-d', 'refs/heads/rigger-12');
+  assert.notEqual(s.mini(['sync', '12']).status, 0, 'a branch deleted on origin');
+  assert.equal(headOf(s.worktree), head);
+});
+
+/**
+ * The pipe the npm stand-in waits on, made in `bin` and held open by the test for reading and
+ * writing, so a line written before a held call opens it is kept until that call reads it, and
+ * that call's open does not wait for a writer. fifo(7) of Linux documents such an open of a FIFO
+ * succeeding; POSIX leaves it undefined, and macOS 27.2 arm64 was observed doing the same. `release`
+ * lets one held call go; `close` removes the pipe, then closes it, so a held call reads end of file
+ * and a later call holds nothing.
+ */
+function holdPipe(bin) {
+  const hold = join(bin, 'npm-hold');
+  assert.equal(spawnSync('/usr/bin/mkfifo', [hold]).status, 0);
+  const fd = openSync(hold, constants.O_RDWR);
+  let open = true;
+  return {
+    release: () => writeSync(fd, 'go\n'),
+    close: () => { if (open) { open = false; rmSync(hold, { force: true }); closeSync(fd); } },
+  };
+}
+
+// Host reason: OS behaviour; a detached run through the real suite slot depends on no decision Rigger makes.
+test('run starts the command detached through the second host slot, prints its pid and log, and remove follows', async (t) => {
+  const s = miniSetup('coord-mini-run-');
+  made(s);
+  const hold = holdPipe(s.host.bin);
+  let started;
+  t.after(async () => { hold.close(); await started?.result.catch(() => {}); });
+  mkdirSync(`${s.worktree}.log`);
+  const blocked = s.mini(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs']);
+  assert.notEqual(blocked.status, 0, 'a run whose log cannot be opened fails');
+  assert.doesNotMatch(blocked.stdout, /^(pid|log)=/m, 'and prints no launch receipt');
+  assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, 'and starts no slot run');
+  rmSync(`${s.worktree}.log`, { recursive: true });
+  // git ignores file modes here, so the main checkout's status stays what it was.
+  const slot = join(s.host.repo, 'tools', 'coordinator', 'suite-slot.sh');
+  gitIn(s.host.repo, 'config', 'core.fileMode', 'false');
+  chmodSync(slot, 0o644);
+  const unstartable = s.mini(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs']);
+  chmodSync(slot, 0o755);
+  assert.notEqual(unstartable.status, 0, 'a run whose slot cannot start fails');
+  assert.doesNotMatch(unstartable.stdout, /^(pid|log)=/m, 'and prints no launch receipt for it');
+  assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, 'and starts no slot run for it');
+  /**
+   * Starts a run whose npm call is the `calls`th, and returns its result once mini.sh has returned
+   * and that call is held. Only a release ends the call, so mini.sh returns first or not at all,
+   * however late; `gone` gives up at its hang backstop.
+   */
+  const launched = async (args, calls) => {
+    started = s.start(args);
+    await until(() => s.host.npmCalls().length === calls || !alive(started.pid), t);
+    assert.ok(await gone(started.pid), `mini.sh ${args.join(' ')} returned while the command was still held`);
+    const result = await started.result;
+    assert.equal(result.status, 0, result.stderr);
+    await until(() => s.host.npmCalls().length === calls, t);
+    return result;
+  };
+  const result = await launched(['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], 2);
+  const pid = /^pid=([0-9]+)$/m.exec(result.stdout)?.[1];
+  assert.ok(pid, `a pid= line: ${result.stdout}`);
+  assert.match(result.stdout, /^log=~\/GitHub\/rigger-worktrees\/12-engineer-mini\.log$/m);
+  const lock = readFileSync(join(slotDir(s.host), 'lock'), 'utf8');
+  assert.match(lock, /^label=12-engineer$/m);
+  assert.match(lock, new RegExp(`^pid=${pid}$`, 'm'));
+  assert.equal(ends(s.host, '12-engineer'), 0, 'the command is still held');
+  assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd }))[1], { args: ['test', '--', 'test/a.mjs'], cwd: s.worktree });
+  hold.release();
+  await until(() => ends(s.host, '12-engineer') === 1, t);
+  s.mainUnchanged('the detached run');
+  assert.match(readFileSync(`${s.worktree}.log`, 'utf8'), /npm stand-in ran: test -- test\/a\.mjs/);
+  // The same case through the host suite: the npm double records its test path too.
+  await launched(['run', '12', '--', 'npm', 'run', 'test:host', '--', 'test/a.mjs'], 3);
+  assert.equal(ends(s.host, '12-engineer'), 1, 'the host-suite command is still held');
+  assert.deepEqual(s.host.npmCalls().map(({ args, cwd }) => ({ args, cwd }))[2], { args: ['run', 'test:host', '--', 'test/a.mjs'], cwd: s.worktree });
+  hold.release();
+  await until(() => ends(s.host, '12-engineer') === 2, t);
+  assert.match(readFileSync(`${s.worktree}.log`, 'utf8'), /npm stand-in ran: run test:host -- test\/a\.mjs/);
+  s.mainUnchanged('the detached host-suite run');
+  const removed = s.mini(['remove', '12']);
+  assert.equal(removed.status, 0, removed.stderr);
+});
+
+/**
+ * Every entry under `dir`, hidden ones included, by name: its type and mode, and a file's bytes or a
+ * link's target. A linked worktree's `.git` is a file, and the index git may refresh when it reads
+ * the status is in the main repository, so nothing under a mini worktree is left out.
+ */
+const contentsOf = (dir) => Object.fromEntries(tree(dir).map((name) => {
+  const at = join(dir, name);
+  const stat = lstatSync(at);
+  return [name, [stat.mode, stat.isFile() ? readFileSync(at, 'base64') : stat.isSymbolicLink() ? readlinkSync(at) : null]];
+}));
+
+/**
+ * Each state in which the path holds no mini worktree, as the card's "Terms" defines one, and how it
+ * is made. In the states that vacate it git still lists the path, from a worktree moved away.
+ */
+const NOT_LIVE = {
+  absent: () => {},
+  'an unregistered empty directory': (s) => mkdirSync(s.worktree),
+  'a prunable registration with an empty directory': (s) => { vacate(s); mkdirSync(s.worktree); },
+  'a stale registration with another repository': (s) => { vacate(s); repositoryAt(s.worktree, { README: 'other\n' }); },
+  "a stale registration with another repository's worktree": (s) => {
+    vacate(s);
+    const other = repositoryAt(join(s.w.base, 'other'), { README: 'other\n' });
+    detachedWorktreeAt(other, s.worktree, 'HEAD');
+  },
+  // git searches upward from the empty directory and answers for the checkout around it.
+  'an empty directory inside another checkout of the repository': (s) => {
+    detachedWorktreeAt(s.host.repo, dirname(s.worktree), 'HEAD');
+    vacate(s);
+    mkdirSync(s.worktree);
+    assert.equal(gitIn(s.worktree, 'rev-parse', '--show-prefix').trim(), '12-engineer-mini/', 'git answers for the enclosing checkout');
+    assert.equal(gitIn(s.worktree, 'status', '--porcelain'), '', 'which is clean, so only the path can refuse it');
+  },
+  "another card's checkout moved onto the path": (s) => {
+    const other = join(dirname(s.worktree), '99-engineer-mini');
+    detachedWorktreeAt(s.host.repo, other, 'HEAD');
+    renameSync(other, s.worktree);
+  },
+  "a symbolic link to another card's checkout": (s) => {
+    const other = join(dirname(s.worktree), '99-engineer-mini');
+    detachedWorktreeAt(s.host.repo, other, 'HEAD');
+    symlinkSync(other, s.worktree);
+  },
+  "a copy of another card's checkout, its .git a hard link to that checkout's": (s) => copied(s, linkSync),
+  "a copy of another card's checkout, its .git a symbolic link to that checkout's": (s) => copied(s, symlinkSync),
+  'a checkout on a local branch': (s) => worktreeAt(s.host.repo, s.worktree, 'local-work'),
+  // git rev-parse --symbolic-full-name prints HEAD here too, as for a detached HEAD.
+  'a checkout on a branch with no commit': (s) => gitIn(made(s), 'symbolic-ref', 'HEAD', 'refs/heads/unborn'),
+  'a checkout whose HEAD names a commit the repository lacks': (s) => {
+    writeFileSync(join(gitIn(made(s), 'rev-parse', '--absolute-git-dir').trim(), 'HEAD'), `${'1'.repeat(40)}\n`);
+  },
+  // git detaches HEAD here, and still counts the branch as this checkout's until the work ends.
+  'a checkout stopped in a rebase of a local branch': (s) => {
+    ownCommit(worktreeAt(s.host.repo, s.worktree, 'local-work'));
+    assert.throws(() => gitIn(s.worktree, 'rebase', '--exec', 'false', 'HEAD~1'), 'the rebase stops');
+    heldDetached(s);
+  },
+  // The apply backend keeps its state elsewhere; its conflict is cleared, so the checkout is clean.
+  'a checkout stopped in an apply rebase of a local branch': (s) => {
+    s.host.advance('conflicting', { README: 'theirs\n' });
+    gitIn(s.host.repo, 'fetch', '-q', 'origin');
+    worktreeAt(s.host.repo, s.worktree, 'local-work');
+    writeFileSync(join(s.worktree, 'README'), 'ours\n');
+    gitIn(s.worktree, 'add', 'README');
+    ownCommit(s.worktree);
+    assert.throws(() => gitIn(s.worktree, 'rebase', '--apply', 'origin/conflicting'), 'the rebase stops');
+    gitIn(s.worktree, 'reset', '-q', '--hard');
+    heldDetached(s);
+  },
+  'a checkout bisecting a local branch': (s) => {
+    ownCommit(worktreeAt(s.host.repo, s.worktree, 'local-work'));
+    gitIn(s.worktree, 'bisect', 'start', 'HEAD', 'HEAD~2');
+    heldDetached(s);
+  },
+};
+
+/** Copies another card's checkout onto the path, its `.git` made by `link` from that checkout's. */
+function copied(s, link) {
+  const other = detachedWorktreeAt(s.host.repo, join(dirname(s.worktree), '99-engineer-mini'), 'HEAD');
+  cpSync(other, s.worktree, { recursive: true, filter: (from) => from !== join(other, '.git') });
+  link(join(other, '.git'), join(s.worktree, '.git'));
+  assert.equal(gitIn(s.worktree, 'status', '--porcelain'), '', 'the copy is clean, so only the path can refuse it');
+  assert.doesNotMatch(worktreeList(s.host.repo), /12-engineer-mini$/m, 'git lists no worktree at the path');
+}
+
+/** Commits on the branch `worktree` has checked out. */
+const ownCommit = (worktree) => gitIn(worktree, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'commit', '-q', '--allow-empty', '-m', 'local work');
+
+/** Asserts the mini worktree's path is detached and clean, and that git still holds `local-work` for it. */
+function heldDetached(s) {
+  assert.ok(detached(s.worktree), 'HEAD is detached');
+  assert.equal(gitIn(s.worktree, 'status', '--porcelain'), '', 'the checkout is clean');
+  assert.throws(() => gitIn(s.host.repo, 'branch', '-d', 'local-work'), /used by worktree|checked out/, 'git holds the branch for the checkout');
+}
+
+/** Moves a made mini worktree away, leaving git's record of its path. */
+function vacate(s) {
+  renameSync(made(s), join(s.w.base, 'vacated'));
+  assert.match(worktreeList(s.host.repo), /12-engineer-mini$/m, 'git still lists the vacated path');
+}
+
+for (const args of [['sync', '12'], ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs'], ['remove', '12']]) {
+  // Host reason: wiring; the real suite slot's log and git's worktree records depend on no decision Rigger makes.
+  test(`${args[0]} fails where there is no mini worktree, starting no slot run and changing no branch, checkout or file`, () => {
+    for (const [label, make] of Object.entries(NOT_LIVE)) {
+      const s = miniSetup('coord-mini-absent-');
+      make(s);
+      s.host.advance('rigger-12', { 'card.txt': '12\n' });
+      // git's list carries every checkout's path and HEAD, so it shows a removal or a move of any of them.
+      const state = () => ({
+        npm: s.host.npmCalls().length, files: contentsOf(dirname(s.worktree)), there: existsSync(s.worktree),
+        checkouts: worktreeList(s.host.repo), branches: gitIn(s.host.repo, 'for-each-ref', 'refs/heads'),
+      });
+      const before = state();
+      const result = s.mini(args);
+      assert.notEqual(result.status, 0, `${label}: exit status`);
+      assert.ok(s.host.sshCalls().at(-1)?.join(' ').includes(`sh -s -- ${args[0]} 12`), `${label}: it reached the second host`);
+      assert.deepEqual(state(), before, `${label}: no npm ran, and no branch, checkout or file changed`);
+      assert.doesNotMatch(slotLog(s.host), /label=12-engineer /, `${label}: no slot run`);
+    }
+  });
+}
+
+// Host reason: wiring; the form of git's worktree records depends on no decision Rigger makes.
+test('sync and remove accept a mini worktree git records by a relative path', () => {
+  const s = miniSetup('coord-mini-relative-');
+  // git-config(1): worktree.useRelativePaths. A git older than 2.48 ignores it and records a full path.
+  gitIn(s.host.repo, 'config', 'worktree.useRelativePaths', 'true');
+  made(s);
+  const tip = s.host.advance('rigger-12', { 'card.txt': '12\n' });
+  const synced = s.mini(['sync', '12']);
+  assert.equal(synced.status, 0, synced.stderr);
+  assert.equal(headOf(s.worktree), tip);
+  const removed = s.mini(['remove', '12']);
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.equal(existsSync(s.worktree), false);
+});
+
+// Host reason: wiring; real git worktree removal depends on no decision Rigger makes.
+test('remove deletes a clean mini worktree and git no longer lists it', () => {
+  const s = miniSetup('coord-mini-remove-');
+  made(s);
+  const result = s.mini(['remove', '12']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(s.worktree), false);
+  assert.doesNotMatch(worktreeList(s.host.repo), /12-engineer-mini/);
+});
+
+for (const [kind, name, text] of [['a modified tracked', 'README', 'mine\n'], ['an untracked', 'stray.txt', 'stray\n']]) {
+  // Host reason: wiring; real git status in the mini worktree depends on no decision Rigger makes.
+  test(`remove fails over ${kind} file, leaving the directory and the file unchanged`, () => {
+    const s = miniSetup('coord-mini-remove-dirty-');
+    made(s);
+    writeFileSync(join(s.worktree, name), text);
+    const before = contentsOf(s.worktree);
+    assert.notEqual(s.mini(['remove', '12']).status, 0);
+    assert.deepEqual(contentsOf(s.worktree), before, 'the directory holds the same entries with the same contents');
+    assert.equal(readFileSync(join(s.worktree, name), 'utf8'), text);
+  });
+}
+
+// Host reason: wiring; ssh's exit 255 depends on no decision Rigger makes.
+test('each action fails with a message on stderr where ssh exits 255', () => {
+  const s = miniSetup('coord-mini-unreachable-');
+  s.host.unreachable();
+  s.host.unreached = true;
+  for (const args of [['worktree', '12'], ['sync', '12'], ['run', '12', '--', 'npm', 'test'], ['remove', '12']]) {
+    const result = s.mini(args);
+    assert.notEqual(result.status, 0, args.join(' '));
+    assert.notEqual(result.stderr.trim(), '', `${args.join(' ')}: a message on stderr`);
+  }
 });

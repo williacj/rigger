@@ -36,13 +36,13 @@ function repositoryOf(defect = {}) {
       'Split a compound.',
     ],
     'doc-references.json': [JSON.stringify({
-      documents: { 'AGENTS.md': 'soft', 'docs/spec/decisions.md': 'strict' },
+      documents: { 'AGENTS.md': 'soft', 'docs/spec/decisions.md': 'strict', 'docs/spec/decisions/': 'strict' },
       exempt: { paths: {} },
     })],
     'README.md': ['# Rigger', '', 'The engine runs the loop.'],
     'ARCHITECTURE.md': ['# Architecture', '', 'Eight layers, each with one job.'],
     'AGENTS.md': ['# Rules', '', 'Read `README.md` before you start.', defect.paths ?? ''],
-    'docs/spec/requirements.md': [
+    'docs/spec/requirements/R-CARD-1.md': [
       '# Requirements',
       '',
       '| id | requirement | made true by | checked by | from |',
@@ -62,8 +62,10 @@ function repositoryOf(defect = {}) {
       '',
       '| id | decision | status |',
       '|---|---|---|',
-      '| D1 | Redo over resume | Ratified |',
       defect.ids ?? '',
+    ],
+    'docs/spec/decisions/D1.md': [
+      'ABOUTME: Decision D1.',
       '',
       '## D1 — Redo over resume',
       '',

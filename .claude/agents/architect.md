@@ -42,16 +42,16 @@ boundary (`D18` rule 2).
 
 A choice between structures that both satisfy the requirements is yours to make (`D18` rule 2).
 While the choice is unratified, record it, why, and what would reverse it in your ruling
-on the proposal pull request. The live `docs/spec/decisions.md` holds it only once the owner
-ratifies it, as its preamble says.
+on the proposal pull request. The live `docs/spec/decisions/` holds it only once the owner
+ratifies it, as `docs/spec/decisions.md` says.
 
 ## What you read, and what you never edit
 
 Read these before you draft:
 
-- **`docs/spec/requirements.md`** — what must be true of Rigger. The structure you propose is
+- **`docs/spec/requirements/`** — what must be true of Rigger. The structure you propose is
   one of the several that satisfy it, so read it for what the structure has to carry.
-- **`docs/spec/decisions.md`** — read ratified structural choices and its preamble for
+- **`docs/spec/decisions/`** — read ratified structural choices, and `docs/spec/decisions.md` for
   proposed entries. Your ruling on the proposal pull request records an unratified choice.
   Where your delta needs a ratified entry to change, escalate the card as `recorded-decision`.
   Never write around one.
@@ -61,7 +61,7 @@ Read these before you draft:
 
 Never edit these:
 
-- **`docs/spec/requirements.md`.** What must be true of Rigger is not yours. The PM proposes a
+- **`docs/spec/requirements/`.** What must be true of Rigger is not yours. The PM proposes a
   requirement and the owner ratifies it (`D18` rules 3 and 7). Where your structure cannot carry a
   ratified row, name the row and say so. That is a signal for the owner, and never a reason to
   propose a structure the row does not need.

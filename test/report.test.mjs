@@ -22,6 +22,7 @@ import { waitFor } from './loop-world.mjs';
 import { factsOverNothing, oneOpenFromEveryLine } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { positive } from './loop-world.mjs';
+import { WAIT_WITHIN } from './loop-world.mjs';
 import { settledOf } from './loop-world.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { mkdirSync } from 'node:fs';
@@ -59,6 +60,8 @@ const START = Date.parse('2026-01-01T00:00:00.000Z');
  */
 async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, releases, entry = 'run' }) {
   let minute = 0;
+  // The number of cards the loop is handed, read before the caller can lengthen `cards`.
+  const handed = cards.length;
   const sink = openSink({ directory, run, now: () => START + minute * 60_000 });
   const fake = createFakeBoard({ columns: Object.values(config.board.columns), items: cards.map(readyCard) });
   const settings = { ...config, concurrency };
@@ -89,6 +92,21 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
   const everyStartMade = () => releasesRecorded() === returned.size && held().length === (entry === 'run'
     ? Math.min(concurrency, cards.length - returned.size)
     : Math.min(concurrency, cards.length) - returned.size);
+  /**
+   * Whether every start the loop can make over the cards it was handed is held: `everyStartMade`
+   * over `handed` cards rather than `cards`, which a test that fails a wait lengthens past any card
+   * the loop can start.
+   */
+  const startsSettled = () => releasesRecorded() === returned.size && held().length === (entry === 'run'
+    ? Math.min(concurrency, handed - returned.size)
+    : Math.min(concurrency, handed) - returned.size);
+  // The positive waits' clock, which the test holds. It stands still while the loop can still make
+  // a start, or while every start the wait expects is held. Once the loop can make no more starts
+  // and the wait still expects one, each read passes the wait's whole bound, so the wait fails
+  // then, naming its bound, however fast the host runs. Settled starts stay held until the test
+  // releases one, so `everyStartMade`, read after `startsSettled`, sees no earlier state.
+  let elapsed = 0;
+  const now = () => (startsSettled() && !everyStartMade() ? (elapsed += WAIT_WITHIN) : elapsed);
   // The scratch directories and their repository lie outside the consumer's checkout, which holds
   // the state directory, since L1 refuses a scratch directory inside any checkout.
   const outside = temporaryDirectory('rigger-report-scratch-');
@@ -101,7 +119,7 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
   const running = loop({ config: settings, board, decide, facts: factsOverNothing(settings, decide), l2, sink, kill: async () => {}, workspace, judgeDirectory: makingJudgeDirectories(temporaryDirectory('rigger-judge-directories-')), removeDirectories: async () => {}, state: directory, environment: { ...process.env, PATH: agent.first() }, run })[entry]();
   try {
     // Positive: until every start the loop can make is held.
-    await positive(everyStartMade);
+    await positive(everyStartMade, WAIT_WITHIN, now);
     for (const [at, numbers] of releases) {
       minute = at;
       for (const number of numbers) {
@@ -110,7 +128,7 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
         agent.release(number);
       }
       // Positive: until every start the loop can make is held.
-      await positive(everyStartMade);
+      await positive(everyStartMade, WAIT_WITHIN, now);
     }
     await running;
     assert.deepEqual(cards.filter((number) => agent.held(number)), [], 'a maker stand-in was still held when the run ended');
@@ -194,16 +212,16 @@ function waitFailure(failure) {
   return true;
 }
 
-test('recordRun run ends its loop and makers when the first positive wait fails', { timeout: 10_000 }, async () => {
+test('recordRun run ends its loop and makers when the first positive wait fails', async () => {
   // The board and stand-ins are made for two cards; the first wait expects an impossible third.
   await failedRecordRun({ entry: 'run', cards: [1, 2], concurrency: 3, releases: [], inflate: true }, waitFailure);
 });
 
-test('recordRun pull ends its loop and makers when the first positive wait fails', { timeout: 10_000 }, async () => {
+test('recordRun pull ends its loop and makers when the first positive wait fails', async () => {
   await failedRecordRun({ entry: 'pull', cards: [1, 2], concurrency: 3, releases: [], inflate: true }, waitFailure);
 });
 
-test('recordRun run ends its loop and makers when a released card is not held', { timeout: 10_000 }, async () => {
+test('recordRun run ends its loop and makers when a released card is not held', async () => {
   // Only card 1 is on the board; the release check names card 2.
   await failedRecordRun({ entry: 'run', cards: [1], concurrency: 1, releases: [[30, [2]]] }, (failure) => {
     assert.equal(failure.code, 'ERR_ASSERTION');
@@ -212,7 +230,7 @@ test('recordRun run ends its loop and makers when a released card is not held', 
   });
 });
 
-test('recordRun pull ends its loop and makers when a released card is not held', { timeout: 10_000 }, async () => {
+test('recordRun pull ends its loop and makers when a released card is not held', async () => {
   await failedRecordRun({ entry: 'pull', cards: [1], concurrency: 1, releases: [[30, [2]]] }, (failure) => {
     assert.equal(failure.code, 'ERR_ASSERTION');
     assert.equal(failure.message, "card #2's maker is not held at minute 30");
@@ -220,7 +238,7 @@ test('recordRun pull ends its loop and makers when a released card is not held',
   });
 });
 
-test('recordRun run ends its loop and makers when a later positive wait fails', { timeout: 10_000 }, async () => {
+test('recordRun run ends its loop and makers when a later positive wait fails', async () => {
   // Both makers first hold; after card 1 returns, the next wait expects two still held.
   await failedRecordRun({ entry: 'run', cards: [1, 2], concurrency: 2, releases: [[30, [1]]], inflate: true }, waitFailure);
 });

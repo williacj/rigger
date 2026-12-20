@@ -81,3 +81,24 @@ test('a pointer in a soft document is reported and does not fail the build', () 
 test('the checked documents hold no path:line pointer at any fail level', () => {
   assert.deepEqual(check(repository).findings, []);
 });
+
+test('a key ending in / checks each .md file directly under that directory, at its level', () => {
+  // The decisions sit one to a file under docs/spec/decisions/, and the config names the
+  // directory once. The walk stops at that directory: a subdirectory is not read.
+  const root = temporaryDirectory('rigger-refs-dir-');
+  mkdirSync(join(root, 'docs', 'spec', 'decisions', 'drafts'), { recursive: true });
+  writeFileSync(join(root, 'doc-references.json'), JSON.stringify({
+    documents: { 'docs/spec/decisions/': 'strict' },
+    exempt: { paths: {} },
+  }));
+  writeFileSync(join(root, 'docs', 'spec', 'decisions', 'D5.md'), 'Clean.\n');
+  writeFileSync(join(root, 'docs', 'spec', 'decisions', 'D6.md'), 'D6 is at ARCHITECTURE.md:233.\n');
+  writeFileSync(join(root, 'docs', 'spec', 'decisions', 'notes.txt'), 'At ARCHITECTURE.md:1.\n');
+  writeFileSync(join(root, 'docs', 'spec', 'decisions', 'drafts', 'D7.md'), 'At ARCHITECTURE.md:2.\n');
+  const read = check(root);
+
+  assert.equal(read.failing, true);
+  assert.deepEqual(read.findings, [
+    { path: 'docs/spec/decisions/D6.md', level: 'strict', line: 1, literal: 'ARCHITECTURE.md:233' },
+  ]);
+});

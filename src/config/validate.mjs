@@ -54,12 +54,18 @@ export const SHAPES = {
     // Optional: where it is absent no label marks an epic, and every card is selected by the
     // kinds' own labels alone (`ARCHITECTURE.md`, below the extension-point table).
     epicLabel: {},
+    // Optional: where it is absent no card carries a hand label (`R-SCHED-51`).
+    handLabels: {},
     provisioning: { entries: 'step' },
     // Optional: a destination per escalation category, and a category given none goes to the
     // owner (`ARCHITECTURE.md`, the Escalation destinations row).
     escalate: { type: 'object' },
     telemetry: { keys: 'telemetry' },
     clock: { keys: 'clock' },
+    // Optional until the engine needs a Temporal Service (#1602). `readTemporal` reads its keys,
+    // because whether `tls` is a shape depends on its value (`ARCHITECTURE.md`, the Temporal
+    // declaration).
+    temporal: {},
   },
   clock: {
     poll: { required: true },
@@ -600,6 +606,36 @@ function readEpicLabel(config, refusals) {
 }
 
 /**
+ * Whether two hand labels are one in any letter case: equal once Unicode's default case mapping
+ * maps both to lower case, accented letters included (`R-SCHED-50`).
+ */
+export const sameHandLabel = (one, other) => typeof one === 'string' && typeof other === 'string' && one.toLowerCase() === other.toLowerCase();
+
+/**
+ * What the hand labels may be: a list of one or more label names, each apart from every label
+ * Rigger fixes, the epic label and every label a kind selects by (`R-SCHED-52` to `R-SCHED-54`).
+ * A clock trigger's card template carrying one is refused where the clock is read (`R-SCHED-55`).
+ */
+function readHandLabels(config, refusals) {
+  if (!Object.hasOwn(config, 'handLabels')) return;
+  const { handLabels } = config;
+  if (!Array.isArray(handLabels) || holdsUnnamed(handLabels)) {
+    refusals.push('`handLabels` must be a list of label names');
+    return;
+  }
+  if (handLabels.length === 0) refusals.push('`handLabels` must declare at least one label');
+  const fixed = [...Object.values(FIXED_LABELS), ...(names(config.epicLabel) ? [config.epicLabel] : [])];
+  const kinds = declares(config.kinds) ? Object.entries(config.kinds) : [];
+  for (const label of handLabels) {
+    for (const other of fixed.filter((each) => sameHandLabel(each, label))) refusals.push(`\`handLabels\` names \`${label}\`, which is \`${other}\`, a label Rigger reads for another purpose`);
+    for (const [name, kind] of kinds.filter(([, kind]) => Array.isArray(kind?.select?.labels) && kind.select.labels.some((each) => sameHandLabel(each, label)))) {
+      const selectors = kind.select.labels.filter((each) => sameHandLabel(each, label)).map((each) => `\`${each}\``).join(', ');
+      refusals.push(`\`handLabels\` names \`${label}\`, which \`kinds.${name}\` selects by as ${selectors}, so no card that kind selects would ever be worked`);
+    }
+  }
+}
+
+/**
  * What a declared board owner may be: the login of one GitHub user or organisation, which is a
  * name. A config that declares none works the repository's owner's board, so only a declared one
  * has anything to read.
@@ -839,6 +875,11 @@ function readClockCard(config, card, where, refusals, canSelect) {
     if (labels.some((label) => sameLabel(label, FIXED_LABELS.status))) {
       refusals.push(`\`${where}.labels\` ${inspect(labels)} holds the status label`);
     }
+    const hand = Array.isArray(config.handLabels) ? labels.filter((label) => config.handLabels.some((each) => sameHandLabel(each, label))) : [];
+    for (const label of hand) {
+      const declared = config.handLabels.filter((each) => sameHandLabel(each, label)).map((each) => `\`${each}\``).join(', ');
+      refusals.push(`\`${where}.labels\` holds \`${label}\`, which is the hand label ${declared}, so no maker would ever work the card it files`);
+    }
   }
 }
 
@@ -871,6 +912,72 @@ function readClock(config, refusals) {
   }
 }
 
+/** The keys a `temporal` declaration may hold, the first three required (`R-CONFIG-16`). */
+export const TEMPORAL_KEYS = ['address', 'namespace', 'tls', 'apiKeyEnv'];
+
+/** The keys a `temporal.tls` object may hold, each optional (`R-CONFIG-17`). */
+export const TLS_KEYS = ['caFile', 'certFile', 'keyFile', 'serverName'];
+
+/**
+ * Whether `address`, a host and port, names its host by an IP address: dotted IPv4, or IPv6, which
+ * holds a colon of its own and is bracketed before a port.
+ */
+function namesIpAddress(address) {
+  if (typeof address !== 'string') return false;
+  const host = address.startsWith('[') ? address.slice(1, address.indexOf(']')) : address.slice(0, address.lastIndexOf(':'));
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':');
+}
+
+/**
+ * The Temporal declaration's keys: the Service's address, its Namespace and TLS, each required with
+ * no default, and the variable holding an API key, which TLS must be on to carry (`D40` rule 8).
+ */
+function readTemporal(config, refusals) {
+  if (!Object.hasOwn(config, 'temporal')) return;
+  const { temporal } = config;
+  if (!declares(temporal)) {
+    refusals.push(holdsNothing('temporal', temporal));
+    return;
+  }
+  for (const key of TEMPORAL_KEYS.slice(0, 3)) {
+    if (!Object.hasOwn(temporal, key)) refusals.push(`\`temporal.${key}\` is required, and the config does not name it`);
+  }
+  for (const key of Object.keys(temporal)) {
+    if (!TEMPORAL_KEYS.includes(key)) refusals.push(`\`temporal.${key}\` is not a declaration Rigger offers`);
+  }
+  if (!Object.hasOwn(temporal, 'tls')) return;
+  const { tls } = temporal;
+  if (tls === false) {
+    if (Object.hasOwn(temporal, 'apiKeyEnv')) {
+      refusals.push('`temporal.apiKeyEnv` sends an API key, which needs TLS, and `temporal.tls` is `false`');
+    }
+    return;
+  }
+  // TLS to an IP address checks the certificate against `serverName`, as the TLS library cannot send
+  // an IP address as the name it asks for, and Rigger invents no name (`R-CONFIG-22`).
+  const unnamed = () => {
+    const name = tls === true ? undefined : tls.serverName;
+    if (namesIpAddress(temporal.address) && (typeof name !== 'string' || name === '')) {
+      refusals.push(`\`temporal.address\` names its host by an IP address, so TLS needs \`temporal.tls.serverName\` to name the server the certificate must carry, and the config gives ${name === undefined ? 'none' : inspect(name)}`);
+    }
+  };
+  if (tls === true) {
+    unnamed();
+    return;
+  }
+  if (!declares(tls)) {
+    refusals.push(`\`temporal.tls\` must be \`false\`, \`true\` or an object of ${TLS_KEYS.map((key) => `\`${key}\``).join(', ')}, and the config gives ${inspect(tls)}`);
+    return;
+  }
+  for (const key of Object.keys(tls)) {
+    if (!TLS_KEYS.includes(key)) refusals.push(`\`temporal.tls.${key}\` is not a declaration Rigger offers`);
+  }
+  if (Object.hasOwn(tls, 'certFile') !== Object.hasOwn(tls, 'keyFile')) {
+    refusals.push('`temporal.tls.certFile` and `temporal.tls.keyFile` name a client certificate and its key, so the config gives both or neither');
+  }
+  unnamed();
+}
+
 /** Every refusal this config earns. An accepted config earns none, so the list is empty. */
 export function validate(config) {
   const refusals = [];
@@ -882,6 +989,7 @@ export function validate(config) {
   readKinds(config, refusals);
   readKindSteps(config, refusals);
   readEpicLabel(config, refusals);
+  readHandLabels(config, refusals);
   readConcurrency(config, refusals);
   readWorktrees(config.worktrees, refusals);
   readProvisioning(config.provisioning, refusals);
@@ -889,6 +997,7 @@ export function validate(config) {
   readPriority(config.board?.priority, refusals);
   readEscalate(config, refusals);
   readClock(config, refusals);
+  readTemporal(config, refusals);
   return refusals;
 }
 
@@ -940,7 +1049,7 @@ export function selectedLabels(config) {
 
 /**
  * Every label an accepted config declares, each once: those its kinds and steps select, then its
- * epic label where it declares one, then those its roles' `labels` map to a tier, then those
+ * epic label where it declares one, then its hand labels, then those its roles' `labels` map to a tier, then those
  * its roles' `providerLabels` map to a provider, roles in the order declared, then the clock
  * triggers' card-template labels, triggers in the order declared, then Rigger's fixed labels.
  * These are the labels `setup-board` gives the repository. Two names GitHub holds
@@ -950,6 +1059,7 @@ export function declaredLabels(config) {
   const declared = [
     ...selectedLabels(config),
     ...(Object.hasOwn(config, 'epicLabel') ? [config.epicLabel] : []),
+    ...(Array.isArray(config.handLabels) ? config.handLabels : []),
     ...Object.values(config.roles).flatMap((role) => Object.keys(role.labels ?? {})),
     ...Object.values(config.roles).flatMap((role) => Object.keys(role.providerLabels ?? {})),
     ...(Object.hasOwn(config, 'clock') && Object.hasOwn(config.clock, 'triggers')

@@ -492,6 +492,20 @@ export const FORGE_MANIFEST = {
  },
  "cases": [
   {
+   "id": "F1-65",
+   "key": 65,
+   "args": [
+    "api",
+    "repos/example/widgets/issues/12/events?per_page=100&page=1",
+    "-X",
+    "GET"
+   ],
+   "status": 0,
+   "stdout": "[{\"event\":\"labeled\",\"actor\":{\"login\":\"rigger-fake\"},\"created_at\":\"2026-10-01T00:00:00Z\",\"label\":{\"name\":\"bug\"}},{\"event\":\"labeled\",\"actor\":{\"login\":\"rigger-fake\"},\"created_at\":\"2026-10-01T00:00:00Z\",\"label\":{\"name\":\"ui\"}}]",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
    "id": "F1-64",
    "key": 64,
    "args": [
@@ -3174,6 +3188,19 @@ export const FORGE_MANIFEST = {
   }
  ],
  "originCases": [
+  {
+   "id": "F2-66",
+   "key": 66,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { ref(qualifiedName: \"refs/heads/main\") { target { oid } } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"ref\":{\"target\":{\"oid\":\"$MAIN\"}}}}}\n",
+   "stderr": ""
+  },
   {
    "id": "F2-G1",
    "key": "create",

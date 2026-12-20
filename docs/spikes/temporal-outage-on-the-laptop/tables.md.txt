@@ -1,0 +1,166 @@
+ABOUTME: #1536's report tables as tables.py printed them from analysis.jsonl.
+### Pre-run and counting evidence
+
+| Run | Cell | Describe of every earlier workflow | Earlier processes gone | Load before (entry: value) | Load after (entry: value) | Clock spans (entries: wall / uptime-raw, difference) |
+| --- | --- | --- | --- | --- | --- | --- |
+| c01 | N1 | 0258: `workflows=10 running=0` | 0259: `listed=78 alive=0` | 0262: 4.37 | 0270: 4.37 | 0261, 0269: 16.417 s / 16.417 s, 0.0001 s |
+| c02 | N2 | 0285: `workflows=11 running=0` | 0286: `listed=87 alive=0` | 0289: 4.62 | 0297: 5.27 | 0288, 0296: 47.460 s / 47.460 s, 0.0002 s |
+| c03 | S1 | 0313: `workflows=12 running=0` | 0314: `listed=97 alive=0` | 0317: 4.7 | 0329: 3.89 | 0316, 0328: 66.989 s / 66.988 s, 0.0009 s |
+| c04 | S1 | 0345: `workflows=13 running=0` | 0346: `listed=106 alive=0` | 0349: 4.29 | 0360: 4.36 | 0348, 0359: 69.257 s / 69.257 s, 0.0003 s |
+| c31 | S2 | 1241: `workflows=64 running=0` | 1242: `listed=380 alive=0` | 1245: 3.48 | 1258: 2.33 | 1244, 1257: 65.882 s / 65.882 s, -0.0001 s |
+| c32 | S2 | 1274: `workflows=66 running=0` | 1275: `listed=389 alive=0` | 1278: 2.68 | 1290: 2.32 | 1277, 1289: 68.258 s / 68.258 s, -0.0001 s |
+| c33 | S3 | 1306: `workflows=68 running=0` | 1307: `listed=398 alive=0` | 1310: 2.34 | 1322: 2.08 | 1309, 1321: 65.723 s / 65.723 s, -0.0001 s |
+| c34 | S3 | 1338: `workflows=70 running=0` | 1339: `listed=407 alive=0` | 1342: 2.23 | 1354: 1.95 | 1341, 1353: 68.160 s / 68.160 s, -0.0001 s |
+| c35 | C1 | 1370: `workflows=72 running=0` | 1371: `listed=416 alive=0` | 1374: 2.47 | 1387: 2.05 | 1373, 1386: 65.787 s / 65.787 s, -0.0001 s |
+| c36 | C1 | 1402: `workflows=74 running=0` | 1403: `listed=425 alive=0` | 1406: 2.04 | 1419: 3.1 | 1405, 1418: 68.153 s / 68.153 s, -0.0001 s |
+| c37 | C2 | 1434: `workflows=76 running=0` | 1435: `listed=434 alive=0` | 1438: 2.85 | 1451: 2.44 | 1437, 1450: 127.822 s / 127.822 s, -0.0001 s |
+| c12 | L1 | 0594: `workflows=28 running=0` | 0595: `listed=178 alive=0` | 0598: 2.32 | 0609: 2.55 | 0597, 0608: 128.424 s / 128.424 s, 0.0006 s |
+| c13 | L2 | 0625: `workflows=29 running=0` | 0626: `listed=188 alive=0` | 0629: 2.58 | 0640: 2.51 | 0628, 0639: 128.399 s / 128.398 s, 0.0011 s |
+| c14 | L3 | 0656: `workflows=30 running=0` | 0657: `listed=198 alive=0` | 0660: 2.85 | 0671: 2.96 | 0659, 0670: 128.539 s / 128.539 s, 0.0007 s |
+| c15 | L4 | 0687: `workflows=31 running=0` | 0688: `listed=208 alive=0` | 0691: 3.29 | 0702: 2.22 | 0690, 0701: 128.512 s / 128.511 s, 0.0006 s |
+| c38 | L5 | 1466: `workflows=78 running=0` | 1467: `listed=443 alive=0` | 1470: 2.53 | 1482: 2.87 | 1469, 1481: 127.732 s / 127.732 s, -0.0001 s |
+| c39 | L6 | 1498: `workflows=80 running=0` | 1499: `listed=453 alive=0` | 1502: 2.98 | 1514: 1.83 | 1501, 1513: 127.850 s / 127.851 s, -0.0006 s |
+| c40 | L7 | 1530: `workflows=82 running=0` | 1531: `listed=463 alive=0` | 1534: 2.1 | 1546: 2.36 | 1533, 1545: 127.847 s / 127.847 s, -0.0001 s |
+| c41 | L8 | 1562: `workflows=84 running=0` | 1563: `listed=473 alive=0` | 1566: 2.23 | 1578: 2.37 | 1565, 1577: 127.880 s / 127.880 s, -0.0001 s |
+| c42 | L8 | 1594: `workflows=86 running=0` | 1595: `listed=483 alive=0` | 1598: 2.69 | 1610: 2.44 | 1597, 1609: 130.257 s / 130.258 s, -0.0001 s |
+| c43 | L9 | 1626: `workflows=88 running=0` | 1627: `listed=493 alive=0` | 1630: 3.14 | 1642: 2.95 | 1629, 1641: 127.896 s / 127.896 s, -0.0001 s |
+| c44 | L10 | 1658: `workflows=90 running=0` | 1659: `listed=503 alive=0` | 1662: 2.81 | 1674: 2.5 | 1661, 1673: 127.891 s / 127.891 s, -0.0001 s |
+| c45 | L11 | 1690: `workflows=92 running=0` | 1691: `listed=513 alive=0` | 1694: 2.62 | 1706: 3.14 | 1693, 1705: 127.910 s / 127.910 s, -0.0001 s |
+| c46 | L12 | 1722: `workflows=94 running=0` | 1723: `listed=523 alive=0` | 1726: 3.35 | 1738: 2.35 | 1725, 1737: 127.903 s / 127.903 s, 0.0003 s |
+| c47 | L12 | 1754: `workflows=96 running=0` | 1755: `listed=533 alive=0` | 1758: 2.45 | 1770: 2.92 | 1757, 1769: 130.222 s / 130.222 s, -0.0001 s |
+| c26 | T1 | 1070: `workflows=54 running=0` | 1071: `listed=328 alive=0` | 1074: 2.78 | 1085: 2.38 | 1073, 1084: 128.136 s / 128.136 s, -0.0003 s |
+| c27 | K1 | 1101: `workflows=55 running=0` | 1102: `listed=338 alive=0` | 1105: 2.4 | 1122: 2.29 | 1104, 1121: 40.276 s / 40.276 s, 0.0002 s |
+| c28 | V1 | 1138: `workflows=56 running=0` | 1139: `listed=350 alive=0` | 1142: 2.63 | 1157: 2.5 | 1141, 1156: 3660.299 s / 3660.293 s, 0.0068 s |
+| c29 | V2 | 1173: `workflows=58 running=0` | 1174: `listed=360 alive=0` | 1177: 2.86 | 1191: 2.12 | 1176, 1190: 3658.331 s / 3658.337 s, -0.0060 s |
+| c30 | V3 | 1207: `workflows=61 running=0` | 1208: `listed=370 alive=0` | 1211: 3.15 | 1224: 2.29 | 1210, 1223: 3659.267 s / 3659.274 s, -0.0074 s |
+
+### N1 and N2, the positive controls
+
+| Run | Cell | Reason the SDK gave | Cancellation details | Received | Measured time to receipt |
+| --- | --- | --- | --- | --- | --- |
+| c01 | N1 | `CANCELLED` | cancelRequested | 03:39:31.452 | 2.495 s from the cancel signal's send |
+| c02 | N2 | `TIMED_OUT` | notFound, timedOut | 03:40:16.782 | 27.005 s from the last `heartbeat()` call (03:39:49.777); 29.006 s from the last recorded heartbeat (03:39:47.776) |
+
+### Outage runs: what reached the supervisor during and after the outage
+
+| Run | Cell | Outage | Start | End | Start after last recorded heartbeat | Cancellation or timeout before the end | First answer to attempt 1 after the end |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| c03 | S1 | O1 | 03:41:10.363 | 03:41:18.823 | 0.974 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=false, 0.321 s after the end (relay call 59) |
+| c04 | S1 | O1 | 03:42:29.949 | 03:42:38.402 | 3.375 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=false, 1.342 s after the end (relay call 62) |
+| c31 | S2 | O2r | 07:37:56.645 | 07:38:05.032 | 0.961 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=false, 0.661 s after the end (relay call 19) |
+| c32 | S2 | O2r | 07:39:16.059 | 07:39:24.444 | 3.368 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=false, 1.504 s after the end (relay call 23) |
+| c33 | S3 | O2b | 07:40:30.369 | 07:40:38.754 | 0.981 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=false, 0.003 s after the end (relay call 20) |
+| c34 | S3 | O2b | 07:41:49.152 | 07:41:57.526 | 3.404 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=false, 0.003 s after the end (relay call 21) |
+| c35 | C1 | O2r | 07:43:05.580 | 07:43:13.966 | 1.001 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=true, 3.245 s after the end (relay call 23) |
+| c36 | C1 | O2r | 07:44:21.920 | 07:44:30.308 | 3.387 s | none | `RecordActivityTaskHeartbeat` status 0, cancel_requested=true, 1.036 s after the end (relay call 21) |
+| c37 | C2 | O2r | 07:45:35.981 | 07:46:46.368 | 0.992 s | none | `RecordActivityTaskHeartbeat` status 5 `workflow execution already completed`, 0.384 s after the end (relay call 20) |
+| c12 | L1 | O1 | 03:53:42.362 | 03:54:52.808 | 0.953 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 2.054 s after the end (relay call 232) |
+| c13 | L2 | O1 | 03:56:02.436 | 03:57:12.879 | 0.952 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 0.944 s after the end (relay call 233) |
+| c14 | L3 | O1 | 03:58:21.987 | 03:59:32.449 | 0.977 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 1.243 s after the end (relay call 237) |
+| c15 | L4 | O1 | 04:00:40.247 | 04:01:50.692 | 0.980 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 0.172 s after the end (relay call 232) |
+| c38 | L5 | O2r | 07:47:51.901 | 07:49:02.289 | 0.994 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 1.222 s after the end (relay call 20) |
+| c39 | L6 | O2r | 07:50:09.466 | 07:51:19.854 | 0.992 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 0.024 s after the end (relay call 20) |
+| c40 | L7 | O2r | 07:52:30.119 | 07:53:40.510 | 0.994 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 0.666 s after the end (relay call 21) |
+| c41 | L8 | O2r | 07:54:49.767 | 07:56:00.166 | 0.999 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 2.108 s after the end (relay call 23) |
+| c42 | L8 | O2r | 07:57:12.855 | 07:58:23.248 | 3.393 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 0.336 s after the end (relay call 21) |
+| c43 | L9 | O2b | 07:59:31.021 | 08:00:41.422 | 0.996 s | `TIMED_OUT` (notFound, timedOut), 24.012 s after the start | none: attempt 1 made no call the Service answered after the end |
+| c44 | L10 | O2b | 08:01:50.745 | 08:03:01.137 | 1.002 s | `TIMED_OUT` (notFound, timedOut), 24.006 s after the start | none: attempt 1 made no call the Service answered after the end |
+| c45 | L11 | O2b | 08:04:07.414 | 08:05:17.807 | 1.001 s | `TIMED_OUT` (notFound, timedOut), 24.007 s after the start | none: attempt 1 made no call the Service answered after the end |
+| c46 | L12 | O2b | 08:06:27.173 | 08:07:37.564 | 0.991 s | `TIMED_OUT` (notFound, timedOut), 24.018 s after the start | none: attempt 1 made no call the Service answered after the end |
+| c47 | L12 | O2b | 08:08:46.225 | 08:09:56.618 | 3.399 s | `TIMED_OUT` (notFound, timedOut), 21.610 s after the start | none: attempt 1 made no call the Service answered after the end |
+| c26 | T1 | T | 04:31:06.748 | 04:32:17.125 | 0.972 s | none | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already timed out or invoking workflow is completed`, 0.002 s after the end (relay call 21) |
+
+### Cancellation inside an O2r outage (C1, C2)
+
+| Run | Cell | Reason received | Request to receipt | Before the outage ended |
+| --- | --- | --- | --- | --- |
+| c35 | C1 | `CANCELLED` (cancelRequested) | 8.928 s | no |
+| c36 | C1 | `CANCELLED` (cancelRequested) | 6.717 s | no |
+| c37 | C2 | `NOT_FOUND` (notFound) | 68.063 s | no |
+
+### A second attempt beside the first (L1 to L12, T1, and N2 and K1 for comparison)
+
+| Run | Cell | First stand-in: workflow, run id, pid, start | Second stand-in: queue, attempt, pid, start | Second started while the first was alive | Together for, or margin | First stand-in's last line after the second started | Attempt 1's calls after the second started, and the Service's answers |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| c02 | N2 | rgr1536-c02, 01a22a89-7aab-7612-b3e7-e3aba74dd491, 82867, Mon Nov 30 03:39:42 2026 | A, 2, 85064, Mon Nov 30 03:40:12 2026 (started 03:40:12.884) | yes | 3.906 s | 03:40:15.809 (3 lines) | none |
+| c12 | L1 | rgr1536-c12, 01a22a96-13c2-7138-8069-d8cc2e3872eb, 55718, Mon Nov 30 03:53:28 2026 | A, 2, 56526, Mon Nov 30 03:54:53 2026 (started 03:54:53.978) | yes | 0.913 s | 03:54:54.515 (1 lines) | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already t…`; `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already t…` |
+| c13 | L2 | rgr1536-c13, 01a22a98-36ea-7105-94f0-303fff874f27, 60417, Mon Nov 30 03:55:48 2026 | B, 1, 61137, Mon Nov 30 03:57:21 2026 (started 03:57:21.245) | no | first gone 7.406 s before | none | none |
+| c14 | L3 | rgr1536-c14, 01a22a9a-57f6-7153-8d0a-473f2ab1f3bf, 64972, Mon Nov 30 03:58:07 2026 | A, 2, 65964, Mon Nov 30 03:59:35 2026 (started 03:59:35.711) | no | first gone 55.667 s before | none | none |
+| c15 | L4 | rgr1536-c15, 01a22a9c-7409-7a02-ad6b-8bedc38aa6bd, 69940, Mon Nov 30 04:00:26 2026 | B, 1, 71041, Mon Nov 30 04:01:58 2026 (started 04:01:58.450) | no | first gone 60.125 s before | none | none |
+| c38 | L5 | rgr1536-c38, 01a22b6c-749e-7a5c-96c1-297f72d89ce2, 34703, Mon Nov 30 07:47:37 2026 | A, 2, 35546, Mon Nov 30 07:49:03 2026 (started 07:49:03.996) | no | first gone 0.438 s before | none | none |
+| c39 | L6 | rgr1536-c39, 01a22b6e-8dfb-7dac-9394-bf00dbeadc2f, 39757, Mon Nov 30 07:49:55 2026 | B, 1, 40333, Mon Nov 30 07:50:28 2026 (started 07:50:28.610) | yes | 51.287 s | 07:51:19.590 (51 lines) | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already t…` |
+| c40 | L7 | rgr1536-c40, 01a22b70-b365-783d-92a8-927b44549e67, 44811, Mon Nov 30 07:52:16 2026 | A, 2, 45599, Mon Nov 30 07:53:44 2026 (started 07:53:44.607) | no | first gone 54.402 s before | none | none |
+| c41 | L8 | rgr1536-c41, 01a22b72-d4dd-7908-b5b0-1cac957330d6, 49856, Mon Nov 30 07:54:35 2026 | B, 1, 50449, Mon Nov 30 07:55:08 2026 (started 07:55:08.915) | yes | 0.918 s | 07:55:09.788 (1 lines) | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already t…`; `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already t…` |
+| c42 | L8 | rgr1536-c42, 01a22b74-fa75-715f-855e-a315888aa006, 54926, Mon Nov 30 07:56:56 2026 | B, 1, 55512, Mon Nov 30 07:57:29 2026 (started 07:57:29.614) | yes | 2.990 s | 07:57:32.491 (3 lines) | `RecordActivityTaskHeartbeat` status 5 `invalid activityID or activity already t…` |
+| c43 | L9 | rgr1536-c43, 01a22b77-1f87-75ef-b6e9-d2d83bbb313c, 60042, Mon Nov 30 07:59:16 2026 | A, 4, 60821, Mon Nov 30 08:00:41 2026 (started 08:00:41.513) | no | first gone 46.430 s before | none | none |
+| c44 | L10 | rgr1536-c44, 01a22b79-4149-7e96-8e63-1de06b977876, 65114, Mon Nov 30 08:01:36 2026 | B, 1, 65721, Mon Nov 30 08:02:09 2026 (started 08:02:09.880) | yes | 4.924 s | 08:02:14.770 (5 lines) | `RecordActivityTaskHeartbeat` status None (no answer: the connection closed at the restore) |
+| c45 | L11 | rgr1536-c45, 01a22b7b-572f-7d13-875b-f80f7b14001d, 70222, Mon Nov 30 08:03:53 2026 | A, 4, 71016, Mon Nov 30 08:05:17 2026 (started 08:05:17.899) | no | first gone 50.392 s before | none | none |
+| c46 | L12 | rgr1536-c46, 01a22b7d-7927-7927-99b0-d8f7efe200ef, 75339, Mon Nov 30 08:06:13 2026 | B, 1, 75890, Mon Nov 30 08:06:46 2026 (started 08:06:46.318) | yes | 0.962 s | 08:06:47.200 (1 lines) | `RecordActivityTaskHeartbeat` status None (no answer: the connection closed at the restore) |
+| c47 | L12 | rgr1536-c47, 01a22b7f-8eea-7052-a836-b16ccfabb91f, 80483, Mon Nov 30 08:08:29 2026 | B, 1, 81049, Mon Nov 30 08:09:02 2026 (started 08:09:02.961) | yes | 3.012 s | 08:09:05.851 (3 lines) | `RecordActivityTaskHeartbeat` status None (no answer: the connection closed at the restore) |
+| c26 | T1 | rgr1536-c26, 01a22ab8-52d1-7ecd-b6c4-c0dd1958e82d, 30637, Mon Nov 30 04:30:52 2026 | A, 3, 31960, Mon Nov 30 04:32:17 2026 (started 04:32:17.399) | yes | 0.105 s | none | none |
+| c27 | K1 | rgr1536-c27, 01a22aba-73d0-7d6d-be04-8bcfe81fa8bf, 36439, Mon Nov 30 04:33:12 2026 | A, 2, 38009, Mon Nov 30 04:33:39 2026 (started 04:33:39.156) | no | first gone 0.113 s before | none | none |
+
+### Self-end (S1 to S3, the self-end-on L cells, T1)
+
+| Run | Cell | Self-end fired | Last confirmed contact | Contact to stand-in gone | Gone before the second stand-in started |
+| --- | --- | --- | --- | --- | --- |
+| c03 | S1 | no | 03:41:08.386 | not ended for lost contact | no second attempt |
+| c04 | S1 | no | 03:42:29.571 | not ended for lost contact | no second attempt |
+| c31 | S2 | no | 07:37:54.675 | not ended for lost contact | no second attempt |
+| c32 | S2 | no | 07:39:15.681 | not ended for lost contact | no second attempt |
+| c33 | S3 | no | 07:40:28.375 | not ended for lost contact | no second attempt |
+| c34 | S3 | no | 07:41:48.746 | not ended for lost contact | no second attempt |
+| c14 | L3 | yes, at 03:58:40.013, 20.010 s without contact | 03:58:20.002 | 20.042 s | yes, by 55.667 s |
+| c15 | L4 | yes, at 04:00:58.288, 20.023 s without contact | 04:00:38.265 | 20.060 s | yes, by 60.125 s |
+| c40 | L7 | yes, at 07:52:50.155, 20.045 s without contact | 07:52:30.110 | 20.095 s | yes, by 54.402 s |
+| c41 | L8 | yes, at 07:55:09.781, 20.025 s without contact | 07:54:49.756 | 20.077 s | no: together 0.918 s |
+| c42 | L8 | yes, at 07:57:32.552, 20.094 s without contact | 07:57:12.457 | 20.147 s | no: together 2.990 s |
+| c45 | L11 | yes, at 08:04:27.450, 20.047 s without contact | 08:04:07.403 | 20.104 s | yes, by 50.392 s |
+| c46 | L12 | yes, at 08:06:47.247, 20.074 s without contact | 08:06:27.173 | 20.107 s | no: together 0.962 s |
+| c47 | L12 | yes, at 08:09:05.915, 20.092 s without contact | 08:08:45.823 | 20.150 s | no: together 3.012 s |
+| c26 | T1 | yes, at 04:32:17.125, 72.358 s without contact | 04:31:04.767 | 72.737 s | no: together 0.105 s |
+
+### O1, O2r and O2b evidence by entry
+
+| Run | Cell | Describe after restart (same run id) | Socket read of worker A (to relay / to Service) | Path probe (exit) | Probe on queue B |
+| --- | --- | --- | --- | --- | --- |
+| c03 | S1 | 0327: 01a22a8a-9a2f-7e34-b656-04ec022c023d (same) |  |  |  |
+| c04 | S1 | 0358: 01a22a8b-c7b1-76b6-bdca-8545b87188e0 (same) |  |  |  |
+| c31 | S2 |  | 1251: 1 / 0 | 1254 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1255: completed=True, by worker B |
+| c32 | S2 |  | 1284: 1 / 0 | 1286 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1287: completed=True, by worker B |
+| c33 | S3 |  | 1316: 1 / 0 | 1318 (exit 1): `Error: program interrupted` | 1319: completed=True, by worker B |
+| c34 | S3 |  | 1348: 1 / 0 | 1350 (exit 1): `Error: program interrupted` | 1351: completed=True, by worker B |
+| c35 | C1 |  | 1380: 1 / 0 | 1382 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1383: completed=True, by worker B |
+| c36 | C1 |  | 1412: 1 / 0 | 1414 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1415: completed=True, by worker B |
+| c37 | C2 |  | 1444: 1 / 0 | 1446 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1447: completed=True, by worker B |
+| c12 | L1 | 0607: 01a22a96-13c2-7138-8069-d8cc2e3872eb (same) |  |  |  |
+| c13 | L2 | 0638: 01a22a98-36ea-7105-94f0-303fff874f27 (same) |  |  |  |
+| c14 | L3 | 0669: 01a22a9a-57f6-7153-8d0a-473f2ab1f3bf (same) |  |  |  |
+| c15 | L4 | 0700: 01a22a9c-7409-7a02-ad6b-8bedc38aa6bd (same) |  |  |  |
+| c38 | L5 |  | 1476: 1 / 0 | 1478 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1479: completed=True, by worker B |
+| c39 | L6 |  | 1508: 1 / 0 | 1510 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1511: completed=True, by worker B |
+| c40 | L7 |  | 1540: 1 / 0 | 1542 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1543: completed=True, by worker B |
+| c41 | L8 |  | 1572: 1 / 0 | 1574 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1575: completed=True, by worker B |
+| c42 | L8 |  | 1604: 1 / 0 | 1606 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1607: completed=True, by worker B |
+| c43 | L9 |  | 1636: 1 / 0 | 1638 (exit 1): `Error: program interrupted` | 1639: completed=True, by worker B |
+| c44 | L10 |  | 1668: 1 / 0 | 1670 (exit 1): `Error: program interrupted` | 1671: completed=True, by worker B |
+| c45 | L11 |  | 1700: 1 / 0 | 1702 (exit 1): `Error: program interrupted` | 1703: completed=True, by worker B |
+| c46 | L12 |  | 1732: 1 / 0 | 1734 (exit 1): `Error: program interrupted` | 1735: completed=True, by worker B |
+| c47 | L12 |  | 1764: 1 / 0 | 1766 (exit 1): `Error: program interrupted` | 1767: completed=True, by worker B |
+| c28 | V1 | 1154: 01a22abb-35b5-7947-8ab5-4bb44bfde944 (same) |  |  |  |
+| c29 | V2 |  | 1183: 1 / 0 | 1185 (exit 1): `Error: failed connecting to Temporal server at 127.0.0.1:17250: connection refused` | 1186: completed=True, by worker B |
+| c30 | V3 |  | 1217: 1 / 0 | 1219 (exit 1): `Error: program interrupted` | 1220: completed=True, by worker B |
+
+### V1 to V3
+
+| Run | Cell | Outage start | Worker A at the end | Probe on queue A after the end |
+| --- | --- | --- | --- | --- |
+| c28 | V1 | 04:34:15.882 | still running at 3600.504 s | 1155: completed=True by worker A, 0.855 s after it was started |
+| c29 | V2 | 05:35:27.116 | still running at 3600.149 s | 1189: completed=True by worker A, 0.026 s after it was started |
+| c30 | V3 | 06:36:36.762 | still running at 3600.840 s | 1222: completed=True by worker A, 0.023 s after it was started |
+
+### K1
+
+| Run | Survivor (pid, start) | Fresh worker A started | Survivor gone | Start to gone | Reap done | First poll of queue A | Reap before first poll | Retry's stand-in started | Retry before survivor gone |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| c27 | 36439, Mon Nov 30 04:33:12 2026 | 04:33:38.726 | 04:33:39.043 | 0.317 s | 04:33:39.043 | 04:33:39.064 | yes | 04:33:39.156 | no |

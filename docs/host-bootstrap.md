@@ -1,5 +1,5 @@
-<!-- ABOUTME: Sets up a supported macOS host for both Rigger test tiers and agent dispatch, and
-     states what a spike may collect and publish from a host it uses, on any operating system. -->
+<!-- ABOUTME: Sets up and keeps a supported macOS host for both Rigger test tiers and agent dispatch,
+     and states what a spike may collect and publish from a host it uses, on any operating system. -->
 
 # Bootstrap a Rigger macOS host, and use any host for a spike
 
@@ -45,6 +45,55 @@ That account does not establish which other actions would end the cycle.
 The Mini's `pmset -g log`, read on 2026-11-05 by the coordinator and PM and
 [recorded on #1207](https://github.com/williacj/rigger/issues/1207), shows only the cycle ending
 at a `Wake` line. A full wake shows in that log as a `Wake` line, not a `DarkWake` line.
+
+## Restart a grown file-event service
+
+macOS delivers file-change notifications through its file-event service, `fseventsd`. Over a long
+uptime the service can grow in memory and processor use, and a grown service delivers file-change
+notifications late. A consumer's tests that wait on those notifications then fail on the host
+while the consumer's CI passes ([M8-U177](https://github.com/williacj/rigger/issues/1293#issuecomment-7206890760),
+[M8-U187](https://github.com/williacj/rigger/issues/1293#issuecomment-7218991252)).
+
+Read the service's memory and processor use as the owner's user. Both commands only read:
+
+~~~sh
+top -l 1 -stats pid,command,mem | grep '[f]seventsd'
+ps -axo pid=,rss=,%cpu=,etime=,comm= | grep '[f]seventsd'
+~~~
+
+Judge the service's memory by the last column `top` prints, its physical memory footprint. In the
+`ps` line, `rss` is resident memory in KiB, `%cpu` is processor use, and `etime` is the time since
+the service started. `rss` counts only resident memory, so it leaves out memory macOS has compressed
+or swapped out, and a grown service can read smaller there than in `top`.
+
+This guide gives no figure at which the service counts as grown, because it holds no published
+measurement of one. A service that has run since the host's last boot and holds far
+more memory than a newly started one is a candidate, where a consumer's tests also fail on file
+notifications locally and pass in CI.
+
+Nearly full swap, read with `sysctl vm.swapusage`, is also a reason to check the service, because a
+grown footprint can fill it. Other things fill swap too, so the service's own `mem` reading decides.
+
+For a host without the delay, card #1513's fixture gives a reference: it wrote 200 files one at a
+time in a directory it made, on macOS 27.2.1, arm64, and timed the file-change notification of
+each. Median latency was 32.590 ms, maximum 136.132 ms, and every write was notified. These are the
+fixture's figures, measured on 2026-11-30, and they say nothing about a grown service.
+
+A restart cleared the delay in the evidence: after the owner restarted the service, notifications
+arrived without the delay, none was missing, and the consumer's full test suite passed
+([M8-K107](https://github.com/williacj/rigger/issues/1293#issuecomment-7220969650)). The service ran
+again under a new pid afterwards ([M8-U189](https://github.com/williacj/rigger/issues/1293#issuecomment-7220554974)).
+
+**Owner step, run by hand in the owner's own terminal.** The restart ends a process no session
+started and needs `sudo`, so a session never runs it (`AGENTS.md`, "Any role": end only recorded
+processes). The owner runs:
+
+~~~sh
+sudo killall fseventsd
+~~~
+
+That is the command the owner ran in the evidence ([M8-U187](https://github.com/williacj/rigger/issues/1293#issuecomment-7218991252)).
+Read the service back with the two commands above. `ps` shows a new pid and a short `etime`.
 
 ## Lay out the checkout and local state
 
@@ -181,7 +230,7 @@ shasum -a 256 ~/rigger-builds/williacj-rigger-0.0.0.tgz
 cat ~/rigger-builds/engine/node_modules/@williacj/rigger/src/package-commit.json
 ~~~
 
-The `commit` in the installed src/package-commit.json must equal the gate's `RIGGER_COMMIT`. The owner then runs `~/rigger-builds/engine/node_modules/.bin/rigger doctor` against the main checkout, from the installed package, as [D7](spec/decisions.md#d7--the-engine-is-promoted-on-a-boundary-not-per-merge) requires. The owner changes to the main checkout first:
+The `commit` in the installed src/package-commit.json must equal the gate's `RIGGER_COMMIT`. The owner then runs `~/rigger-builds/engine/node_modules/.bin/rigger doctor` against the main checkout, from the installed package, as [D7](spec/decisions/D7.md) requires. The owner changes to the main checkout first:
 
 ~~~sh
 cd ~/GitHub/rigger

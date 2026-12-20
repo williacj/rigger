@@ -413,3 +413,63 @@ test('a base run past the mode\'s bound is refused naming the file and the bound
     { ok: false, errors: [`${CONVERTING}: the base run ran past its bound of 2000 ms`] });
   assert.deepEqual(worktrees(f.root), []);
 });
+
+// Card #1677's output cases. Large is sixteen times the 1 055 957 bytes PR #1668 measured a
+// passing run printing; the card names both figures. A child standing for a test run writes the
+// bytes it is given of `x` to stdout and to stderr, then exits with the status it is given.
+const MEASURED = 1_055_957;
+const LARGE = 16_895_312;
+const WRITER = 'const [out, err, code] = process.argv.slice(1, 4).map(Number);'
+  + ' process.stdout.write(Buffer.alloc(out, 120)); process.stderr.write(Buffer.alloc(err, 120)); process.exitCode = code;';
+const writer = (out, err, code) => [process.execPath, '-e', WRITER, String(out), String(err), String(code)];
+
+/** Preflight's added-timer run answered by a real writer child, started with preflight's own options. */
+function writtenRun(t, out, err, code) {
+  const f = suiteFixture(t);
+  commit(f.root, { [CONVERTING]: `${header}${older}// A change adding no test.\n` });
+  const execute = (command, args, options) => {
+    if (command !== 'npm') return native(command, args, options);
+    const [program, ...rest] = writer(out, err, code);
+    const answer = native(program, rest, options);
+    t.diagnostic(`spawn result: status ${answer.status} signal ${answer.signal} error ${answer.error?.code ?? 'none'}`);
+    return answer;
+  };
+  return preflight(f, { execute });
+}
+
+const passingCases = [
+  ['O1', 'the measured size to stdout', MEASURED, 0],
+  ['O2', 'Large to stdout', LARGE, 0],
+  ['O3', 'Large to stderr', 0, LARGE],
+  ['O4', 'half of Large to stdout and half to stderr', LARGE / 2, LARGE / 2],
+];
+for (const [row, what, out, err] of passingCases) {
+  // Host reason: wiring; the output limit preflight's spawn options set binds only a real child's pipes.
+  // Ordinary decision counterpart: test/preflight.test.mjs :: R1 a run that exits 0 passes added-timer and matrix
+  test(`${row} preflight passes added-timer for a passing run writing ${what}`, (t) => {
+    const result = writtenRun(t, out, err, 0);
+    assert.match(result.output, /^added-timer: passed$/m, result.output.slice(0, 2_000));
+    assert.equal(result.status, 0, result.output.slice(0, 2_000));
+  });
+}
+
+// Host reason: wiring; the output limit preflight's spawn options set binds only a real child's pipes.
+// Ordinary decision counterpart: test/preflight.test.mjs :: R2 a run that exits 1 fails added-timer and matrix naming exit 1
+test('O5 preflight fails added-timer for a failing run writing Large to stdout, naming exit 1, then its output', (t) => {
+  const result = writtenRun(t, LARGE, 0, 1);
+  const failed = `added-timer: failed (npm test -- ${CONVERTING} exited 1)`;
+  assert.ok(result.output.includes(`${failed}\n${'x'.repeat(LARGE)}`), result.output.slice(0, 2_000));
+  assert.equal(result.status, 1);
+});
+
+// Host reason: wiring; the output limit preflight's spawn options set binds only a real child's pipes.
+// Ordinary decision counterpart: test/preflight.test.mjs :: R1 a run that exits 0 passes added-timer and matrix
+test('O6 preflight passes matrix for a passing run writing Large to stdout', (t) => {
+  const f = suiteFixture(t);
+  const lines = [];
+  const scriptChecks = subject.SCRIPT_CHECKS.map(({ name }) => ({
+    name, command: name === 'matrix' ? writer(LARGE, 0, 0) : ['git', 'rev-parse', 'HEAD'],
+  }));
+  subject.preflight(['1677', '--body-file', f.bodyFile], { root: f.root, scriptChecks, write: (line) => lines.push(line) });
+  assert.ok(lines.includes('matrix: passed (exit 0)'), lines.join('\n').slice(0, 2_000));
+});

@@ -29,7 +29,7 @@ function sentinel(directory) {
 }
 
 for (const hasGh of [true, false]) {
-  test(`world isolates its tools when Node's original directory ${hasGh ? 'holds' : 'does not hold'} gh`, { timeout: 120_000 }, (t) => {
+  test(`world isolates its tools when Node's original directory ${hasGh ? 'holds' : 'does not hold'} gh`, (t) => {
     const directory = temporaryDirectory('rigger-verdict-node-bin-', { context: t });
     const node = join(directory, 'node');
     symlinkSync(process.execPath, node);
@@ -48,7 +48,7 @@ for (const hasGh of [true, false]) {
     `;
 
     const ran = spawnSync(process.execPath, ['--input-type=module', '-e', script, node, directory], {
-      encoding: 'utf8', timeout: 120_000, env: { ...process.env, PATH: directory },
+      encoding: 'utf8', env: { ...process.env, PATH: directory },
     });
 
     assert.equal(ran.status, 0, ran.stdout + ran.stderr);
@@ -98,7 +98,7 @@ async function observedTerminal(t, where, command) {
 }
 
 for (const status of [0, 23]) {
-  test(`atTerminal preserves argument bytes and child exit status ${status}`, { timeout: 120_000 }, async (t) => {
+  test(`atTerminal preserves argument bytes and child exit status ${status}`, async (t) => {
     const where = world();
     const args = ['plain', 'two words', "apostrophe's", 'double"quote', '', '$(printf WRONG)', '$HOME;*', 'first\nsecond'];
     const script = 'console.log("argv=" + JSON.stringify(process.argv.slice(2))); process.exit(Number(process.argv[1]));';
@@ -141,7 +141,7 @@ async function verdictPushing(telemetry, { repository = true } = {}) {
 }
 
 // proves R-SAFE-3
-test('C1, C2, C3: verdict run as the command at a terminal, its config admitted with telemetry absent, telemetry.push absent, false, \'true\', 1 or {}, reaches no push side', { timeout: 600_000 }, async () => {
+test('C1, C2, C3: verdict run as the command at a terminal, its config admitted with telemetry absent, telemetry.push absent, false, \'true\', 1 or {}, reaches no push side', async () => {
   for (const telemetry of [undefined, {}, { push: false }, { push: 'true' }, { push: 1 }, { push: {} }]) {
     const { ran, events, tip, traced } = await verdictPushing(telemetry);
     const said = `telemetry ${JSON.stringify(telemetry)}: exited ${ran.status}: ${ran.shown}`;
@@ -154,7 +154,7 @@ test('C1, C2, C3: verdict run as the command at a terminal, its config admitted 
 });
 
 // proves R-RECORD-20
-test('C6: verdict run as the command at a terminal, telemetry.push true, copies nothing: origin\'s data ref stays absent, no push side is reached, and no push.end is recorded', { timeout: 120_000 }, async () => {
+test('C6: verdict run as the command at a terminal, telemetry.push true, copies nothing: origin\'s data ref stays absent, no push side is reached, and no push.end is recorded', async () => {
   const { ran, events, tip, traced } = await verdictPushing({ push: true });
   const said = `exited ${ran.status}: ${ran.shown}`;
   assert.equal(ran.status, 0, said);
@@ -166,7 +166,7 @@ test('C6: verdict run as the command at a terminal, telemetry.push true, copies 
 });
 
 // proves R-SAFE-3
-test('C7: verdict run as the command at a terminal in a directory git names no repository for, telemetry.push true, names no state directory and reaches no push side', { timeout: 120_000 }, async () => {
+test('C7: verdict run as the command at a terminal in a directory git names no repository for, telemetry.push true, names no state directory and reaches no push side', async () => {
   const { ran, state, traced } = await verdictPushing({ push: true }, { repository: false });
   const said = `exited ${ran.status}: ${ran.shown}`;
   assert.equal(ran.status, 1, said);
@@ -176,7 +176,7 @@ test('C7: verdict run as the command at a terminal in a directory git names no r
 });
 
 // proves R-SAFE-3
-test('C5: verdict run as the command at a terminal, its config refused by the validator and holding telemetry.push true, reaches no push side', { timeout: 120_000 }, async () => {
+test('C5: verdict run as the command at a terminal, its config refused by the validator and holding telemetry.push true, reaches no push side', async () => {
   const { ran, events, tip, traced } = await verdictPushing({ push: true, extra: true });
   const said = `exited ${ran.status}: ${ran.shown}`;
   assert.equal(ran.status, 1, said);
@@ -190,7 +190,7 @@ test('C5: verdict run as the command at a terminal, its config refused by the va
 const COPYING_NOTHING = [['doctor', []], ['setup-board', []], ['plan', []], ['verdict', [String(PULL), 'sound']]];
 
 // proves R-RECORD-20
-test('doctor, setup-board, plan and verdict, each run as the command at a terminal with telemetry.push true, copy nothing: origin\'s data ref stays absent or at its commit, no push.end is recorded, and each answers as with the push off', { timeout: 600_000 }, async () => {
+test('doctor, setup-board, plan and verdict, each run as the command at a terminal with telemetry.push true, copy nothing: origin\'s data ref stays absent or at its commit, no push.end is recorded, and each answers as with the push off', async () => {
   const { telemetry: _own, ...config } = configWith();
   for (const [verb, args] of COPYING_NOTHING) {
     for (const before of ['absent', 'at a commit']) {

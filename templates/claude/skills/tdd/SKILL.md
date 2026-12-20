@@ -152,7 +152,8 @@ restoration and retained artifacts. Those mechanics do not decide whether a muta
 the right semantic fault or covers the claim. The judge still evaluates that scope.
 `test/mutation-claim.test.mjs` checks the stated bar, not its use.
 
-Preserve byte-complete private command/ref/provenance originals outside
+Except for test changes (`D33` rule 4), preserve byte-complete private
+command/ref/provenance originals outside
 test/suite/mutation/scratch/temp roots through retention event; reopen after command/fixture
 teardown before citation. Unreadable originals mean missing evidence despite paths/digests.
 Record actual child exits separately from shell/transport/tool status; missing/ambiguous exits
@@ -171,13 +172,12 @@ the next hypothesis.
 ## Never delete a failing test
 
 A failing test is a claim that something is wrong. Deleting it deletes the claim, not the fault.
-Fix the code, or raise the test with the owner (`AGENTS.md`). The same holds for weakening an
-assertion until it passes.
+Fix the code, or raise the test with the owner (`AGENTS.md`) unless `D33` rule 3 permits
+deleting it. Never weaken an assertion until it passes.
 
-With explicit prior owner authorization, remove a redundant live body only with an inspectable
-mapping from each protected behaviour to controlled replacement proof and retained real-boundary
-coverage. Removed host proof without replacement remains unmet. A failing test's claim must
-still be resolved; calling it redundant does not resolve it.
+Rewriting or deleting a test needs explicit prior owner authorization unless `D33` rule 3
+permits it. Either way, removed host proof without replacement remains unmet. A failing test's
+claim must still be resolved; calling it redundant does not resolve it.
 
 ## No sleeps
 
@@ -207,7 +207,7 @@ A declaration is a `// proves R-GROUP-#` comment on the line directly above the 
 for, naming as many ids as that test proves, separated by commas. Where the repository defines
 them, `npm run matrix` rebuilds the matrix and `npm run matrix:check` refuses a stale one, so work
 regenerates and commits it with its declarations. A declaration naming an id
-`docs/spec/requirements.md` does not hold is refused by name, and so is one standing above no
+`docs/spec/requirements/` does not hold is refused by name, and so is one standing above no
 test — a call that is commented out is not a test.
 
 Where the repository defines it, the block comment above `declarationsIn` in

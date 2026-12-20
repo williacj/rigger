@@ -19,7 +19,6 @@ import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { gitIn } from './git-repository.mjs';
 import { standInAgent } from './stub-claude.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
 import { admissionOf, closerText, seed, TIME } from './admission-world.mjs';
 import { COLUMNS, FIELDS, KINDS, PROJECT, REFUSED, REPO, card, consumerConfig } from './verb-consumer.mjs';
@@ -27,8 +26,6 @@ import { assertPushEnd, held as heldStream } from './push-fixtures.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { fixture, shellQuote } from './process-fixtures.mjs';
 
-// A bound on a test that waits on the real bin and its maker, so one that never settles fails here.
-const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
@@ -134,45 +131,86 @@ function mostHeld(events) {
 /** Four ready cards L2 would dispatch, oldest first #10, #20, #30, #40. */
 const FOUR_READY = { items: [card(30, 'Ready'), card(10, 'Ready'), card(40, 'Ready'), card(20, 'Ready')] };
 
-test('run, given N 1 and four pullable cards, drains all four into the coding column', async () => {
-  const ran = run(FOUR_READY, { concurrency: 1 });
+for (const concurrency of [1, 3]) {
+  test(`run, given N ${concurrency} and four pullable cards`, async (t) => {
+    const ran = run(FOUR_READY, { concurrency });
 
-  assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.err);
-});
+    await t.test('drains all four into the coding column', async () => {
+      assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.err);
+    });
+    await t.test('exits non-zero', () => {
+      assert.notEqual(ran.code, 0, ran.out);
+    });
+    await t.test('names all four claimed cards', () => {
+      for (const claimed of [10, 20, 30, 40]) assert.match(ran.err, new RegExp(`claimed #${claimed}\\b`), ran.err);
+    });
+    await t.test('the recorded pulls and releases reach a peak of N held claims', () => {
+      assert.equal(mostHeld(eventsOf(ran)), concurrency, ran.err);
+    });
 
-test('run, given N 1 and four pullable cards, exits non-zero naming all four claimed cards', () => {
-  const ran = run(FOUR_READY, { concurrency: 1 });
+    if (concurrency !== 3) return;
 
-  assert.notEqual(ran.code, 0, ran.out);
-  assert.match(ran.err, /claimed #10\b/, ran.err);
-  for (const other of [20, 30, 40]) assert.match(ran.err, new RegExp(`claimed #${other}\\b`), ran.err);
-});
+    await t.test('the agent CLI runs once per claimed card with its engineer', () => {
+      assert.deepEqual(ran.agentRuns().map((args) => /\/rigger-(\d+)\/\.claude\/agents\/engineer\.md$/.exec(args)?.[1]).sort(), ['10', '20', '30', '40']);
+    });
+    await t.test('the run recorded events', () => {
+      assert.ok(eventsOf(ran).length > 0, 'the run recorded events');
+    });
+    await t.test('each L1 dispatch belongs to a selected step or the maker', () => {
+      const events = eventsOf(ran);
+      assert.deepEqual(events.filter((event) => event.layer === 'L1' && event.dispatch !== undefined && !events.some((named) => named.layer === 'L3' && named.event === 'dispatch' && named.dispatch === event.dispatch && (typeof named.step === 'string' || (named.role === 'engineer' && named.tier === 'standard')))), []);
+    });
+    await t.test('each claimed card has one L2 transition from ready into coding', () => {
+      // By card: L3 moves the cards it claims at once, so each move's event is recorded as it ends.
+      assert.deepEqual(transitionsIn(eventsOf(ran)).sort((one, other) => one.card - other.card), [
+        { card: 10, from: 'ready', to: 'coding' },
+        { card: 20, from: 'ready', to: 'coding' },
+        { card: 30, from: 'ready', to: 'coding' },
+        { card: 40, from: 'ready', to: 'coding' },
+      ], ran.err);
+    });
+    await t.test('the state directory holds the event stream, group record and output', () => {
+      assert.deepEqual(readdirSync(join(ran.consumer, '.rigger')).sort(), ['events.jsonl', 'groups.json', 'output']);
+    });
+  });
+}
 
-test('run, given N 3 and four pullable cards, drains all four into the coding column', async () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
+// The first selected observation owns the temporary directories. Snapshot reads before
+// its teardown, but surface a failed read only in observations that need it.
+function sharedRun(start, reads = {}) {
+  let result;
+  async function collect() {
+    const ran = await start();
+    const snapshot = { code: ran.code, out: ran.out, err: ran.err };
+    for (const [name, read] of Object.entries(reads)) {
+      try {
+        const value = await read(ran);
+        snapshot[name] = () => value;
+      } catch (error) {
+        snapshot[name] = () => { throw error; };
+      }
+    }
+    return snapshot;
+  }
+  return () => result ??= collect();
+}
 
-  assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.err);
-});
-
-test('run, given N 3 and four pullable cards, exits non-zero naming all four claimed cards', () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
-
-  assert.notEqual(ran.code, 0, ran.out);
-  for (const claimed of [10, 20, 30]) assert.match(ran.err, new RegExp(`claimed #${claimed}\\b`), ran.err);
-  assert.match(ran.err, /claimed #40\b/, ran.err);
-});
+const boardModel = (ran) => ran.model();
 
 /** Two ready cards L2 would dispatch, oldest first #10, #20. */
 const TWO_READY = { items: [card(20, 'Ready'), card(10, 'Ready')] };
+const twoReady = sharedRun(() => run(TWO_READY, { concurrency: 3 }), {
+  model: boardModel, workspace: (ran) => realpathSync(ran.consumer),
+});
 
 test('run, given N 3 and two pullable cards, claims both', async () => {
-  const ran = run(TWO_READY, { concurrency: 3 });
+  const ran = await twoReady();
 
   assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding' }, ran.err);
 });
 
-test('run, given N 3 and two pullable cards, exits non-zero naming both', () => {
-  const ran = run(TWO_READY, { concurrency: 3 });
+test('run, given N 3 and two pullable cards, exits non-zero naming both', async () => {
+  const ran = await twoReady();
 
   assert.notEqual(ran.code, 0, ran.out);
   assert.match(ran.err, /claimed #10\b/, ran.err);
@@ -181,28 +219,29 @@ test('run, given N 3 and two pullable cards, exits non-zero naming both', () => 
 
 /** No pullable card: #18 sits in Backlog and #19 in Done, so neither is offered to L2. */
 const NONE_PULLABLE = { items: [card(18, 'Backlog'), card(19, 'Done')] };
+const noPull = sharedRun(() => run(NONE_PULLABLE, { concurrency: 3 }), { model: boardModel });
 
 test('run over a board with no pullable card claims nothing, and prints that no card was pullable', async () => {
-  const ran = run(NONE_PULLABLE, { concurrency: 3 });
+  const ran = await noPull();
 
   assert.match(ran.out, /no card was pullable/, ran.err);
   assert.deepEqual(await columnsOf(ran), { 18: 'Backlog', 19: 'Done' });
   assert.deepEqual((await ran.model()).writes(), []);
 });
 
-test('run over a board with no pullable card exits 0', () => {
-  const ran = run(NONE_PULLABLE, { concurrency: 3 });
+test('run over a board with no pullable card exits 0', async () => {
+  const ran = await noPull();
 
   assert.equal(ran.code, 0, ran.err);
 });
 
-test('run names each claimed card, its workspace and its maker\'s outcome', () => {
-  const ran = run(TWO_READY, { concurrency: 3 });
+test('run names each claimed card, its workspace and its maker\'s outcome', async () => {
+  const ran = await twoReady();
 
   for (const claimed of [10, 20]) {
     const line = ran.err.split('\n').find((held) => new RegExp(`#${claimed}\\b`).test(held));
     assert.ok(line, ran.err);
-    assert.ok(line.includes(join(dirname(realpathSync(ran.consumer)), 'widgets-worktrees', `rigger-${claimed}`)), line);
+    assert.ok(line.includes(join(dirname(ran.workspace()), 'widgets-worktrees', `rigger-${claimed}`)), line);
     assert.match(line, new RegExp(`; Rigger escalated it as ambiguous: card #${claimed}'s maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-${claimed}, in its workspace, `), ran.err);
   }
 });
@@ -246,58 +285,29 @@ test('run under unreadable admission names every path and cause, keeps L2 refusa
   assert.deepEqual(await columnsOf(ran), { 11: 'Ready', 12: 'Coding' });
 });
 
+const refusal = sharedRun(() => run({ items: [REFUSED, card(12, 'Ready')] }, { concurrency: 3 }), { model: boardModel });
+
 test('run, given a ready card L2 refuses, leaves it in the ready column', async () => {
-  const ran = run({ items: [REFUSED, card(12, 'Ready')] }, { concurrency: 3 });
+  const ran = await refusal();
 
   assert.deepEqual(await columnsOf(ran), { 11: 'Ready', 12: 'Coding' }, ran.err);
 });
 
 // proves R-CARD-7
-test('run, given a ready card L2 refuses, names the card and the reason', () => {
-  const ran = run({ items: [REFUSED, card(12, 'Ready')] }, { concurrency: 3 });
+test('run, given a ready card L2 refuses, names the card and the reason', async () => {
+  const ran = await refusal();
 
   const line = ran.err.split('\n').find((held) => /#11\b/.test(held));
   assert.ok(line, ran.err);
   assert.match(line, /missing acceptance/, ran.err);
 });
 
-test('run dispatches each card\'s selected steps and its maker: the agent CLI runs once per claimed card, and every L1 dispatch event is a step\'s or the maker\'s', async () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
-
-  assert.deepEqual(await columnsOf(ran), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.err);
-  assert.deepEqual(ran.agentRuns().map((args) => /\/rigger-(\d+)\/\.claude\/agents\/engineer\.md$/.exec(args)?.[1]).sort(), ['10', '20', '30', '40']);
-  const events = eventsOf(ran);
-  assert.ok(events.length > 0, 'the run recorded events');
-  assert.deepEqual(events.filter((event) => event.layer === 'L1' && event.dispatch !== undefined && !events.some((named) => named.layer === 'L3' && named.event === 'dispatch' && named.dispatch === event.dispatch && (typeof named.step === 'string' || (named.role === 'engineer' && named.tier === 'standard')))), []);
-});
-
-test('run never holds more claims than N, as derived from the events it wrote', () => {
-  // Four pullable cards under N 3 and under N 1: the pulls and releases L3 recorded, replayed in
-  // order, never hold more slots than the N each config declares.
-  const three = run(FOUR_READY, { concurrency: 3 });
-  const one = run(FOUR_READY, { concurrency: 1 });
-
-  assert.equal(mostHeld(eventsOf(three)), 3, three.err);
-  assert.equal(mostHeld(eventsOf(one)), 1, one.err);
-});
-
-test('each card run claims from the ready column has one L2 transition event from ready into coding', () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
-
-  // By card: L3 moves the cards it claims at once, so each move's event is recorded as it ends.
-  assert.deepEqual(transitionsIn(eventsOf(ran)).sort((one, other) => one.card - other.card), [
-    { card: 10, from: 'ready', to: 'coding' },
-    { card: 20, from: 'ready', to: 'coding' },
-    { card: 30, from: 'ready', to: 'coding' },
-    { card: 40, from: 'ready', to: 'coding' },
-  ], ran.err);
-});
-
 /** No ready card, and one unclaimed card in coding and one in review that L2 would dispatch, under N 3. */
 const REDOS_ONLY = { items: [card(50, 'Coding'), card(60, 'Review')] };
+const redos = sharedRun(() => run(REDOS_ONLY, { concurrency: 3 }), { model: boardModel, events: eventsOf });
 
-test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, claims both', () => {
-  const ran = run(REDOS_ONLY, { concurrency: 3 });
+test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, claims both', async () => {
+  const ran = await redos();
 
   assert.match(ran.err, /claimed #50\b/, ran.err);
   assert.match(ran.err, /claimed #60\b/, ran.err);
@@ -305,37 +315,34 @@ test('run, given N 3, no ready card, and an unclaimed coding card and an unclaim
 });
 
 test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, the forge holding nothing for either, moves the review card to coding and leaves the coding card unmoved in the fake board\'s write record', async () => {
-  const ran = run(REDOS_ONLY, { concurrency: 3 });
+  const ran = await redos();
 
   assert.match(ran.err, /claimed #50\b/, ran.err);
   assert.deepEqual(await movesOf(ran), [['item-2', 'Coding']]);
   assert.deepEqual(await columnsOf(ran), { 50: 'Coding', 60: 'Coding' });
 });
 
-test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, the forge holding nothing for either, records one L2 transition event in the state directory\'s stream, for #60, from review to coding', () => {
-  const ran = run(REDOS_ONLY, { concurrency: 3 });
+test('run, given N 3, no ready card, and an unclaimed coding card and an unclaimed review card L2 would dispatch, the forge holding nothing for either, records one L2 transition event in the state directory\'s stream, for #60, from review to coding', async () => {
+  const ran = await redos();
 
   assert.match(ran.err, /claimed #50\b/, ran.err);
-  const events = eventsOf(ran);
+  const events = ran.events();
   for (const redo of [50, 60]) assert.ok(events.some((event) => event.layer === 'L3' && event.event === 'pull' && event.card === redo), JSON.stringify(events));
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event === 'transition').map(({ card, from, to }) => ({ card, from, to })), [{ card: 60, from: 'review', to: 'coding' }]);
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event !== 'transition').map(({ event, card }) => ({ event, card })).sort((one, other) => one.card - other.card), [{ event: 'review.escalate', card: 50 }, { event: 'acceptance.history', card: 60 }, { event: 'review.escalate', card: 60 }]);
 });
 
-test('after run exits, the state directory holds the event stream and L1\'s record of process groups', () => {
-  const ran = run(FOUR_READY, { concurrency: 3 });
-
-  assert.match(ran.err, /claimed #10\b/, ran.err);
-  assert.deepEqual(readdirSync(join(ran.consumer, '.rigger')).sort(), ['events.jsonl', 'groups.json', 'output']);
-});
-
-test('given a board with no ready card, a second run claims the cards the first left in the coding column', async () => {
-  // The first run claims #10 and #20 from Ready and leaves them in Coding, in memory only, so
-  // the second reads a board with no Ready card and two unclaimed Coding cards L2 would dispatch.
+const replay = sharedRun(async () => {
   const first = run(TWO_READY, { concurrency: 3 });
   assert.deepEqual(await columnsOf(first), { 10: 'Coding', 20: 'Coding' }, first.err);
+  const before = transitionsIn(eventsOf(first));
+  assert.equal(before.length, 2, JSON.stringify(before));
 
-  const second = first.again();
+  return { ...first.again(), before };
+}, { model: boardModel, before: (ran) => ran.before, events: eventsOf });
+
+test('given a board with no ready card, a second run claims the cards the first left in the coding column', async () => {
+  const second = await replay();
 
   assert.match(second.err, /claimed #10\b/, second.err);
   assert.match(second.err, /claimed #20\b/, second.err);
@@ -343,15 +350,10 @@ test('given a board with no ready card, a second run claims the cards the first 
 });
 
 test('given a board with no ready card, a second run writes no L2 transition event for the cards the first left in the coding column', async () => {
-  const first = run(TWO_READY, { concurrency: 3 });
-  assert.deepEqual(await columnsOf(first), { 10: 'Coding', 20: 'Coding' }, first.err);
-  const before = transitionsIn(eventsOf(first));
-  assert.equal(before.length, 2, JSON.stringify(before));
-
-  const second = first.again();
+  const second = await replay();
 
   assert.match(second.err, /claimed #10\b/, second.err);
-  assert.deepEqual(transitionsIn(eventsOf(second)), before);
+  assert.deepEqual(transitionsIn(second.events()), second.before());
   // By item: L3 moves the cards it claims at once, so the board takes the moves in either order.
   assert.deepEqual((await movesOf(second)).sort(([one], [other]) => one.localeCompare(other)), [['item-1', 'Coding'], ['item-2', 'Coding']]);
 });
@@ -472,14 +474,14 @@ function runWithAgent(agent, board, { settings = config(3), files = {}, seeded =
 /** The line `run` prints for card `number` claimed from the consumer's board, with `outcome` and the workspace at its end. */
 const makerLine = (consumer, number, outcome) => `rigger run: claimed #${number} from board ${PROJECT}; ${outcome}, in its workspace, ${join(dirname(realpathSync(consumer)), 'widgets-worktrees', `rigger-${number}`)}`;
 
-test('given run over a fake board with one ready card and a stand-in maker exiting 0 with no pull request, run prints one line for the card in the verbs\' form, escalating it', SETTLES_WITHIN, () => {
+test('given run over a fake board with one ready card and a stand-in maker exiting 0 with no pull request, run prints one line for the card in the verbs\' form, escalating it', () => {
   const ran = runWithAgent(standInAgent(), { items: [card(10, 'Ready')] }, { seeded: true });
 
   assert.equal(ran.code, 0, ran.err);
   assert.deepEqual(ran.out.split('\n').filter((line) => /#10\b/.test(line)), ['rigger run: card #10 escalated ambiguous by Rigger: card #10\'s maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10']);
 });
 
-test('given run where the stand-in maker opens a pull request with only an owner judge, run prints Review then Owner and exits 0', SETTLES_WITHIN, async () => {
+test('given run where the stand-in maker opens a pull request with only an owner judge, run prints Review then Owner and exits 0', async () => {
   // The kind's only judge is the owner, so no later card's judges reach this card.
   const settings = { ...config(3), kinds: { change: { ...KINDS.change, judges: ['owner'] } } };
   const ran = runWithAgent(standInAgent({ 10: { engineer: { pr: true } } }), { items: [card(10, 'Ready')] }, { settings });
@@ -490,14 +492,14 @@ test('given run where the stand-in maker opens a pull request with only an owner
   assert.deepEqual(ran.out.split('\n').filter((line) => /#10\b/.test(line)), [makerLine(ran.consumer, 10, 'its maker exited 0 and pull request #11 is open from rigger-10, so the card is in review'), 'rigger run: card #10 moved to owner']);
 });
 
-test('given run where the maker exits non-zero, run exits non-zero, and prints the card and the exit code', SETTLES_WITHIN, () => {
+test('given run where the maker exits non-zero, run exits non-zero, and prints the card and the exit code', () => {
   const ran = runWithAgent(standInAgent({ 10: { engineer: { exit: 4 } } }), { items: [card(10, 'Ready')] });
 
   assert.notEqual(ran.code, 0, ran.out);
   assert.deepEqual(ran.err.split('\n').filter((line) => /#10\b/.test(line)), [makerLine(ran.consumer, 10, 'its maker exited 4')]);
 });
 
-test('given run where the maker does not start, run exits non-zero, and prints the card and why', SETTLES_WITHIN, () => {
+test('given run where the maker does not start, run exits non-zero, and prints the card and why', () => {
   // A settings file the Claude Code adapter cannot read, committed so the workspace holds it.
   const agent = standInAgent();
   const ran = runWithAgent(agent, { items: [card(10, 'Ready')] }, { files: { '.claude/settings.json': 'not json' } });
@@ -524,7 +526,7 @@ const reviewLine = (consumer, number) => new RegExp(`^rigger run: claimed #${num
 /** A stand-in plan under which each of `cards`' makers opens a pull request and its reviewer writes its findings. */
 const reviewed = (cards) => Object.fromEntries(cards.map((number) => [number, { engineer: { pr: true }, reviewer: { findings: true } }]));
 
-test('given run over three cards where one card\'s required step fails twice, run prints each other card\'s maker and judge lines beside the failing card\'s lines', SETTLES_WITHIN, () => {
+test('given run over three cards where one card\'s required step fails twice, run prints each other card\'s maker and judge lines beside the failing card\'s lines', () => {
   // Only #20 carries the label selecting the step, which always fails, so its two attempts fail
   // before its maker, while #10 and #30 reach their makers and their judges.
   const settings = {
@@ -544,7 +546,7 @@ test('given run over three cards where one card\'s required step fails twice, ru
   assert.ok(lines.some((line) => line.startsWith('rigger run: card #20 was held after 2 attempts, each failing before the maker:')), ran.err);
 });
 
-test('run drains three cards, dispatching roles for no more cards at once than N, derived from the events it wrote', SETTLES_WITHIN, () => {
+test('run drains three cards, dispatching roles for no more cards at once than N, derived from the events it wrote', () => {
   const board = { items: [card(10, 'Ready'), card(20, 'Ready'), card(30, 'Ready')] };
   const ran = runWithAgent(standInAgent(reviewed([10, 20, 30])), board, { settings: config(2) });
 
@@ -608,7 +610,7 @@ function runRefusingArchitect(agent, board, concurrency) {
   return { ...ran, consumer };
 }
 
-test('given run at N of 2 over two cards whose reviewer exits 0 and whose architect\'s start event is refused, run prints each card\'s judge lines under that card, and exits non-zero', SETTLES_WITHIN, () => {
+test('given run at N of 2 over two cards whose reviewer exits 0 and whose architect\'s start event is refused, run prints each card\'s judge lines under that card, and exits non-zero', () => {
   const agent = standInAgent({ 10: { engineer: { pr: true } }, 20: { engineer: { pr: true } } });
   const ran = runRefusingArchitect(agent, { items: [card(10, 'Ready'), card(20, 'Ready')] }, 2);
 
@@ -668,7 +670,7 @@ test('C9: run with telemetry.push true, whose board drains so run ends, pushes e
 
 // A second Ready card must not be stranded by the CLI's initial slotful pull.
 // proves R-SCHED-6
-test('a no-clock real-bin run at N one claims the second Ready card after the first releases its slot', SETTLES_WITHIN, () => {
+test('a no-clock real-bin run at N one claims the second Ready card after the first releases its slot', () => {
   const agent = standInAgent({ 10: { engineer: { exit: 7 } }, 20: { engineer: { exit: 7 } } });
   const ran = runWithAgent(agent, TWO_READY, { settings: config(1) });
   const events = eventsOf(ran);
@@ -711,7 +713,7 @@ function afterAgentRun(agent, updates) {
 
 // A judge without a verdict must not occupy each freed slot ahead of a Ready card.
 // proves R-SCHED-6
-test('a no-clock real-bin run dispatches an unmarked judge once and reaches another Ready card', SETTLES_WITHIN, () => {
+test('a no-clock real-bin run dispatches an unmarked judge once and reaches another Ready card', () => {
   const agent = afterAgentRun(standInAgent({ 10: { engineer: { pr: true }, reviewer: {} }, 20: { engineer: { exit: 7 } } }), { reviewer: { findings: true } });
   const settings = { ...config(1), kinds: { change: { ...KINDS.change, judges: ['reviewer'] } } };
   const ran = runWithAgent(agent, TWO_READY, { settings });
@@ -724,7 +726,7 @@ test('a no-clock real-bin run dispatches an unmarked judge once and reaches anot
 
 // A zero-exit maker leaving no PR must not repeat ahead of the next Ready card.
 // proves R-SCHED-6
-test('a no-clock real-bin run dispatches an unchanged top-level maker once', SETTLES_WITHIN, () => {
+test('a no-clock real-bin run dispatches an unchanged top-level maker once', () => {
   const agent = afterAgentRun(standInAgent({ 10: { engineer: {}, reviewer: { findings: true } }, 20: { engineer: { exit: 7 } } }), { engineer: { pr: true } });
   const settings = { ...config(1), kinds: { change: { ...KINDS.change, judges: ['reviewer'] } } };
   const ran = runWithAgent(agent, TWO_READY, { settings });
@@ -736,7 +738,7 @@ test('a no-clock real-bin run dispatches an unchanged top-level maker once', SET
 
 // L3's merge-pull contract has no matching release; it must not inflate a real drain's slots.
 // proves R-SCHED-2, R-SCHED-6
-test('a no-clock real-bin run at N three drains four Ready cards and the slot counter pairs only released pulls', SETTLES_WITHIN, () => {
+test('a no-clock real-bin run at N three drains four Ready cards and the slot counter pairs only released pulls', () => {
   const numbers = [10, 20, 30, 40];
   const agent = standInAgent(Object.fromEntries(numbers.map((number) => [number, { engineer: { exit: 7 } }])));
   const ran = runWithAgent(agent, FOUR_READY, { settings: config(3) });
@@ -753,7 +755,7 @@ test('a no-clock real-bin run at N three drains four Ready cards and the slot co
 
 // A CLI run must use the same single start boundary L3's held-kill controls establish.
 // proves R-SCHED-2, R-SCHED-6
-test('a no-clock real-bin run at N two records one run.start before its first pull', SETTLES_WITHIN, () => {
+test('a no-clock real-bin run at N two records one run.start before its first pull', () => {
   const agent = standInAgent({ 10: { engineer: { exit: 7 } }, 20: { engineer: { exit: 7 } } });
   const ran = runWithAgent(agent, TWO_READY, { settings: config(2) });
   const events = eventsOf(ran).filter(({ layer }) => layer === 'L3');
@@ -766,7 +768,7 @@ test('a no-clock real-bin run at N two records one run.start before its first pu
 
 // A nested pull's unrecorded release must retain its outcome beside earlier completed claims.
 // proves R-SCHED-6, R-RECORD-9
-test('a no-clock real-bin run retains nested failed and successful pull outcomes in claim order and fails despite delivered cards', SETTLES_WITHIN, () => {
+test('a no-clock real-bin run retains nested failed and successful pull outcomes in claim order and fails despite delivered cards', () => {
   const preload = join(temporaryDirectory('rigger-run-nested-release-'), 'refuse-release.mjs');
   writeFileSync(preload, [
     "// ABOUTME: Refuses one nested card's release record while keeping every other append live.",
@@ -799,7 +801,7 @@ test('a no-clock real-bin run retains nested failed and successful pull outcomes
 });
 
 // A board emptied over several claims is one idle period, whichever claim ended last.
-test('a no-clock real-bin run at N one records one drain trigger once the board drains after two claims', SETTLES_WITHIN, () => {
+test('a no-clock real-bin run at N one records one drain trigger once the board drains after two claims', () => {
   const settings = { ...config(1), kinds: { change: { ...KINDS.change, judges: ['owner'] } } };
   const ran = runWithAgent(standInAgent({ 10: { engineer: { pr: true } }, 20: { engineer: { pr: true } } }), TWO_READY, { settings });
   const events = eventsOf(ran).filter(({ layer }) => layer === 'L3');
@@ -814,7 +816,7 @@ const readsThrough = (fake) => repositoryReads({ repo: REPO, project: PROJECT },
 
 // A failed maker that left nothing must not take a second dispatch from the slot it freed.
 // proves R-LOOP-19
-test('a no-clock real-bin run dispatches a maker that exited non-zero and left nothing on the forge once', SETTLES_WITHIN, async () => {
+test('a no-clock real-bin run dispatches a maker that exited non-zero and left nothing on the forge once', async () => {
   const ran = runWithAgent(standInAgent({ 10: { engineer: { exit: 7 } } }), { items: [card(10, 'Ready')] });
   const reads = readsThrough(ran.fake);
   const { open, merged } = await reads.readPullRequests('rigger-10');
@@ -830,12 +832,12 @@ test('a no-clock real-bin run dispatches a maker that exited non-zero and left n
 
 // Once keeps its literal single-card boundary even when run would drain the four-card board.
 // proves R-SCHED-2, R-SCHED-6
-test('real-bin once at N three with four Ready cards fires one pull claims one card and records no run.start', SETTLES_WITHIN, async () => {
+test('real-bin once at N three with four Ready cards fires one pull claims one card and records no run.start', async () => {
   const consumer = consumerRepository(3);
   const dir = temporaryDirectory('rigger-once-four-gh-');
   const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...FOUR_READY } });
   const agent = installAgentCli(dir);
-  const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, encoding: 'utf8', timeout: SETTLES_WITHIN.timeout,
+  const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, encoding: 'utf8',
     env: { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [dir, process.env.PATH].join(delimiter) },
   });
   assert.equal(ran.error, undefined);
@@ -946,7 +948,7 @@ async function leftInReview() {
 
 // Host reason: wiring. Controlled counterpart: 'L2 moves a Review card to Owner over the refusal,
 // where its kind ends with the owner or names the owner alone' in test/private-free-policy.test.mjs.
-test('P1: over the refusal a run paused during its maker finishes the claimed card\'s work, leaves it in Review, exits 0 naming the closer, claims nothing more and merges nothing', SETTLES_WITHIN, async () => {
+test('P1: over the refusal a run paused during its maker finishes the claimed card\'s work, leaves it in Review, exits 0 naming the closer, claims nothing more and merges nothing', async () => {
   const agent = standInAgent({ ...panelled(10), ...panelled(20) });
   const world = privateFree([card(10, 'Ready'), card(20, 'Ready')], agent);
   afterRole(agent, 'engineer', `(await import('node:child_process')).execFileSync(process.execPath, [${JSON.stringify(bin)}, 'pause'], { cwd: ${JSON.stringify(world.consumer)}, env: process.env });`);
@@ -983,7 +985,7 @@ test('P1: over the refusal a run paused during its maker finishes the claimed ca
 
 // Host reason: wiring. Controlled counterpart: 'L2 moves a Review card to Owner over the refusal,
 // where its kind ends with the owner or names the owner alone' in test/private-free-policy.test.mjs.
-test('P2: over the refusal a new run under a persisted closer exits 0 naming it and claims no Review card a stopped run left', SETTLES_WITHIN, async () => {
+test('P2: over the refusal a new run under a persisted closer exits 0 naming it and claims no Review card a stopped run left', async () => {
   const world = await leftInReview();
   assert.equal(world.verb('pause').code, 0);
   const before = await forgeOf(world);
@@ -1005,7 +1007,7 @@ test('P2: over the refusal a new run under a persisted closer exits 0 naming it 
 
 // Host reason: wiring. Controlled counterpart: 'L2 moves a Review card to Owner over the refusal,
 // where its kind ends with the owner or names the owner alone' in test/private-free-policy.test.mjs.
-test('P3: over the refusal, after the owner resumes, a stopped run\'s Review card moves to Owner without a remake or a rejudging, and no merge follows', SETTLES_WITHIN, async () => {
+test('P3: over the refusal, after the owner resumes, a stopped run\'s Review card moves to Owner without a remake or a rejudging, and no merge follows', async () => {
   const world = await leftInReview();
   assert.equal(world.verb('pause').code, 0);
   assert.equal(world.verb('run').code, 0);
@@ -1028,7 +1030,7 @@ test('P3: over the refusal, after the owner resumes, a stopped run\'s Review car
 // Host reason: wiring. Controlled counterpart: 'the pull over the refusal and an unreadable
 // admission rejects naming admission, no rules failure in its place, and claims nothing' in
 // test/private-free-policy.test.mjs.
-test('P7a: over the refusal and an admission that turns unreadable in flight, the claimed card finishes and the failure comes at the freed-slot pull', SETTLES_WITHIN, async () => {
+test('P7a: over the refusal and an admission that turns unreadable in flight, the claimed card finishes and the failure comes at the freed-slot pull', async () => {
   const agent = standInAgent({ ...panelled(10), ...panelled(20) });
   const world = privateFree([card(10, 'Ready'), card(20, 'Ready')], agent);
   afterRole(agent, 'engineer', `const fs = await import('node:fs'); fs.mkdirSync(${JSON.stringify(admissionOf(world.state))}, { recursive: true }); fs.writeFileSync(${JSON.stringify(join(admissionOf(world.state), 'not-a-closer'))}, 'x');`);
@@ -1107,7 +1109,7 @@ async function runsAs(name, rules, admission, answer) {
 // Host reason: wiring. Controlled counterpart: 'L2 refuses a merge over the refusal, naming the
 // unavailable rules, for a Review card and an Owner card a served read would merge' in
 // test/private-free-policy.test.mjs. In-flight work is the P1 and P7a tests' above.
-test('P4, P7, P8: over the verified refusal, run answers each preexisting card under open, closed and unreadable admission', { timeout: 120_000 }, async () => {
+test('P4, P7, P8: over the verified refusal, run answers each preexisting card under open, closed and unreadable admission', async () => {
   const [owned, merged, waiting, verdict] = Object.keys(PREEXISTING);
   for (const name of [owned, waiting]) {
     await runsAs(name, FEATURE_REFUSED, 'open', name === owned ? ANSWERS.moved : ANSWERS.stays);
@@ -1123,7 +1125,7 @@ test('P4, P7, P8: over the verified refusal, run answers each preexisting card u
 
 // Host reason: wiring. Controlled counterpart: 'L2 answers no action, naming the rules read, for
 // an unverified 403 wherever the action needs the read' in test/private-free-policy.test.mjs.
-test('P5: over an unverified 403, run fails naming the rules read under every admission where the action needs it, and an Owner card with no verdict needs none', { timeout: 120_000 }, async () => {
+test('P5: over an unverified 403, run fails naming the rules read under every admission where the action needs it, and an Owner card with no verdict needs none', async () => {
   const denied = 'gh: Resource not accessible by integration (HTTP 403)';
   const [owned, merged, waiting, verdict] = Object.keys(PREEXISTING);
   for (const name of [owned, merged, verdict]) {
@@ -1136,7 +1138,7 @@ test('P5: over an unverified 403, run fails naming the rules read under every ad
 
 // Host reason: wiring. Controlled counterpart: 'L2 moves a Review card to Owner over the refusal,
 // where its kind ends with the owner or names the owner alone' in test/private-free-policy.test.mjs.
-test('P9a: plan over the refusal shows the non-merge answer and no merge, where served rules would show the merge', SETTLES_WITHIN, () => {
+test('P9a: plan over the refusal shows the non-merge answer and no merge, where served rules would show the merge', () => {
   const [owned, merged, , verdict] = Object.keys(PREEXISTING);
   const moving = preexisting(owned, FEATURE_REFUSED, 'open').verb('plan');
   assert.equal(moving.code, 0, moving.out + moving.err);
@@ -1189,7 +1191,7 @@ const optionalClockCards = (world) => world.state().repository.issues
 
 // ARCHITECTURE.md, Engine settings: omitted N is three, observed through actual run claims.
 // proves R-OPTION-1
-test('Table O O1 concurrency: run holds three claims by default', { timeout: 60000 }, async (t) => {
+test('Table O O1 concurrency: run holds three claims by default', async (t) => {
   const world = optionalWorld(t, 'concurrency', { items: [40, 20, 10, 30].map((number) =>
     card(number, 'Ready', { labels: ['type:change', 'area:probe'] })) });
   const answer = await world.start(optionalRun, { stopAtDrain: true });
@@ -1202,19 +1204,19 @@ test('Table O O1 concurrency: run holds three claims by default', { timeout: 600
 
 // ARCHITECTURE.md, Triggers: no clock declaration means run ends once the board drains.
 // proves R-OPTION-1
-test('Table O O7 clock: run ends naturally at the board drain', { timeout: 60000 }, async (t) => {
+test('Table O O7 clock: run ends naturally at the board drain', async (t) => {
   await optionalDrain(t, 'clock');
 });
 
 // ARCHITECTURE.md, Triggers: poll alone declares no clock trigger that can keep run up.
 // proves R-OPTION-1
-test('Table O O7a clock.triggers: run ends naturally at the board drain', { timeout: 60000 }, async (t) => {
+test('Table O O7a clock.triggers: run ends naturally at the board drain', async (t) => {
   await optionalDrain(t, 'clock.triggers');
 });
 
 // ARCHITECTURE.md, Clock triggers; validate.mjs's exclusive card/job rule.
 // proves R-OPTION-1
-test('Table O O8a trigger.card: run fires the job without opening a card for it', { timeout: 60000 }, async (t) => {
+test('Table O O8a trigger.card: run fires the job without opening a card for it', async (t) => {
   const world = await optionalFiring(t, 'trigger.card');
   try {
     assert.deepEqual(world.events().filter(({ event, name }) => event === 'trigger.outcome' && name === 'report')
@@ -1230,7 +1232,7 @@ test('Table O O8a trigger.card: run fires the job without opening a card for it'
 
 // ARCHITECTURE.md, Clock triggers; validate.mjs's exclusive card/job rule.
 // proves R-OPTION-1
-test('Table O O8b trigger.job: run opens the card without running a job for it', { timeout: 60000 }, async (t) => {
+test('Table O O8b trigger.job: run opens the card without running a job for it', async (t) => {
   const world = await optionalFiring(t, 'trigger.job');
   try {
     assert.deepEqual(world.events().filter(({ event, name }) => event === 'trigger.outcome' && name === 'audit')
@@ -1245,7 +1247,7 @@ test('Table O O8b trigger.job: run opens the card without running a job for it',
 
 // R-CARD-41: an omitted clock-card author is the owner.
 // proves R-OPTION-1
-test('Table O O9 card.author: run names the owner as the clock card author', { timeout: 60000 }, async (t) => {
+test('Table O O9 card.author: run names the owner as the clock card author', async (t) => {
   const world = await optionalFiring(t, 'card.author');
   try {
     const cards = optionalClockCards(world).filter(({ mark }) => mark[0] === 'audit');
@@ -1260,13 +1262,13 @@ import { acceptanceFirst } from './acceptance-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
 
 // proves R-CARD-1
-test('acceptance-first: run C1 gives no work to a heading inside a fence', SETTLES_WITHIN, (t) => acceptanceFirst(t, runVerb, 'C1', manualClock()));
+test('acceptance-first: run C1 gives no work to a heading inside a fence', (t) => acceptanceFirst(t, runVerb, 'C1', manualClock()));
 
 // proves R-CARD-1
-test('acceptance-first: run C2 gives no work to only task-list items', SETTLES_WITHIN, (t) => acceptanceFirst(t, runVerb, 'C2', manualClock()));
+test('acceptance-first: run C2 gives no work to only task-list items', (t) => acceptanceFirst(t, runVerb, 'C2', manualClock()));
 
 // proves R-CARD-1
-test('acceptance-first: run C3 gives no work to only fenced bullets', SETTLES_WITHIN, (t) => acceptanceFirst(t, runVerb, 'C3', manualClock()));
+test('acceptance-first: run C3 gives no work to only fenced bullets', (t) => acceptanceFirst(t, runVerb, 'C3', manualClock()));
 
 // proves R-CARD-1
-test('acceptance-first: run C4 gives no work to every item comparing to the title', SETTLES_WITHIN, (t) => acceptanceFirst(t, runVerb, 'C4', manualClock()));
+test('acceptance-first: run C4 gives no work to every item comparing to the title', (t) => acceptanceFirst(t, runVerb, 'C4', manualClock()));

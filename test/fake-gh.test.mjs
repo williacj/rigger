@@ -501,7 +501,7 @@ test('the fake gh and adapter command inventories agree except the refused unfla
   if (!hasInstalledGh()) return t.skip('no installed real gh available for the recorder control');
   // Recorded rather than listed: each file runs as it does in the suite, and every request the
   // adapter's read, item-write and schema-write sides hand a runner is kept, with the item-write
-  // runner's own read. A runner sends every request as `gh` (`R-SAFE-2`), so a request is its
+  // runner's own read. A runner sends every request as `gh` (`R-SAFE-11`), so a request is its
   // arguments. What a test hands a runner itself is the test's command, not the adapter's, and
   // is not recorded.
   const issued = new Set(ADAPTER_TESTS.flatMap(commandsIssuedBy).map(commandOf));
@@ -897,16 +897,17 @@ test('the repository read answers each issue the fake gh holds: every label past
   seedRepository(fake, {
     issues: [
       { number: 214, body: 'Why.', labels },
-      // The read selects no state, so the fake holds none: a closed issue is held as an open one is.
+      // The read returns closed issues just as it returns open issues, preserving their state.
       { number: 215, labels: ['type:change'] },
       { number: 216, body: 'Theirs.', labels: ['type:change'], repository: 'someone/elsewhere' },
     ],
+    issueStates: { 215: 'closed' },
     pullRequests: [{ number: 301, head: 'rigger-214', sha: sha(301) }],
   });
 
   await onPath(fake, async () => {
     assert.deepEqual(await reads().readIssue(214), { number: 214, title: 'Card 214', body: 'Why.', state: 'open', author: 'rigger-fake', labels });
-    assert.deepEqual(await reads().readIssue(215), { number: 215, title: 'Card 215', body: '', state: 'open', author: 'rigger-fake', labels: ['type:change'] });
+    assert.deepEqual(await reads().readIssue(215), { number: 215, title: 'Card 215', body: '', state: 'closed', author: 'rigger-fake', labels: ['type:change'] });
     assert.equal(await reads().readIssue(216), null);
     assert.equal(await reads().readIssue(301), null);
     assert.equal(await reads().readIssue(999), null);

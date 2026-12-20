@@ -34,12 +34,12 @@ the card, ask the owner and wait for the reply.
   contradicting another, a command with no verb behind it. You have it when you can cite where each
   piece lives. Where you cannot, the problem is a preference, and the proposal says so in those
   words.
-- **What is already settled.** Read the preamble of `docs/spec/requirements.md`, then the rows,
-  then `docs/spec/requirements-retired.md`, then `docs/spec/decisions.md`. You have it when you can
-  name the rows that come nearest the need and say what each leaves unanswered. A need the register
-  already answers is a reading error rather than a delta. A need a ratified decision forecloses
-  escalates as `recorded-decision` instead (`.claude/agents/pm.md`, "What you read, and what you
-  never edit").
+- **What is already settled.** Read `docs/spec/requirements.md`'s preamble, then
+  `docs/spec/requirements/`, then `docs/spec/requirements-retired.md`, then `docs/spec/decisions/`.
+  You have it when you can name the rows that come nearest the need and say what each leaves
+  unanswered. A need the register already answers is a reading error rather than a delta. A need a
+  ratified decision forecloses escalates as `recorded-decision` instead (`.claude/agents/pm.md`,
+  "What you read, and what you never edit").
 - **The boundary.** What this need does not include. You have it when you can name three things a
   reader would expect the proposal to cover and will not find in it. Knowing it now is what stops
   the proposal growing while you draft.
@@ -50,9 +50,9 @@ Ask what each thing is a statement about: what Rigger must do, what was chosen a
 do it, or where the code lives. Three answers, three documents.
 
 - **A requirement** — what must be true of Rigger, in the sense the preamble of
-  `docs/spec/requirements.md` gives the word. It lands in that file.
+  `docs/spec/requirements.md` gives the word. It lands in `docs/spec/requirements/`.
 - **A decision** — a choice among the structures that satisfy the requirements, with what would
-  reverse it. It lands in `docs/spec/decisions.md`. A structural choice is the architect's
+  reverse it. It lands in `docs/spec/decisions/`. A structural choice is the architect's
   (`D18` rule 2), so a PM drafting one has left its lane.
 - **A structure** — a layer, a module, an extension point. It lands in `ARCHITECTURE.md`, and the
   architect proposes every delta there while the owner ratifies it (`D18` rule 1).
@@ -78,12 +78,12 @@ mean. Read it there. What the proposal owes beyond it:
 - **State its limit.** Each row you propose states the edge past which it does not hold, or rests
   on a table of the dimensions it depends on, each combination marked in or out of scope.
   `.claude/skills/acceptance/`, under "Systems outside Rigger's code", holds that table's form.
-  A ratified row's table lives in `docs/spec/requirements.md`, under its group, directly after
-  that group's row table. Head it with the row's id, for example
+  A ratified row's table lives in the file holding the row, directly after that file's row
+  table. Head it with the row's id, for example
   `### R-TABLEEXAMPLE-1 — Example states`. The row cites its own id and that heading.
 
-**A proposal never lands in either register.** Every row in `docs/spec/requirements.md` and every
-entry in `docs/spec/decisions.md` binds, so yours waits in the pull request until the owner
+**A proposal never lands in either register.** Every row in `docs/spec/requirements/` and every
+entry in `docs/spec/decisions/` binds, so yours waits in the pull request until the owner
 ratifies it (each register's preamble). Write it as it will read once ratified, and let the pull
 request body say it is a proposal.
 
@@ -171,5 +171,4 @@ mode 1 in `.claude/agents/pm.md`.
 12. Does the draft say what ratifying it costs?
 13. Does anything in the draft change what a ratified decision means?
 14. Does every row state its limit, or rest on a table of the dimensions it depends on? If it has
-    a table, does that table live under its group directly after the row table in
-    `docs/spec/requirements.md`?
+    a table, does that table live in the row's file, directly after the row table?

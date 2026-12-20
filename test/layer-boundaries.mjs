@@ -11,6 +11,29 @@ import { fileURLToPath } from 'node:url';
 
 import { parse } from 'acorn';
 
+/**
+ * The Temporal SDK's packages, which L0's Temporal adapter alone names: no module under src/, so
+ * each check that resolves imports admits them there and nowhere else.
+ */
+export const TEMPORAL_SDK = Object.freeze({ adapter: 'src/substrate/temporal.mjs', packages: Object.freeze(['@temporalio/client', '@temporalio/worker']) });
+
+/** L3's activity boundary, and the one import by which it names the SDK package an activity runs under. */
+export const TEMPORAL_ACTIVITIES = Object.freeze({
+  file: 'src/scheduling/activities.mjs', specifier: '@temporalio/activity',
+  text: "import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, log } from '@temporalio/activity';",
+});
+
+/** Whether `node`, a statement of `file`'s `source`, is that import, name for name: any other name, `getClient` among them, is refused. */
+export const activityImport = (file, source, node) => file === TEMPORAL_ACTIVITIES.file && source.slice(node.start, node.end) === TEMPORAL_ACTIVITIES.text;
+
+/** Other ways that module might name the package, each reaching what the one import leaves out: the worker's client, or the whole package. */
+export const UNREVIEWED_ACTIVITY = Object.freeze([
+  TEMPORAL_ACTIVITIES.text.replace('import { ', 'import { getClient, '),
+  `${TEMPORAL_ACTIVITIES.text}\nimport { Context } from '@temporalio/activity';`,
+  "import * as activity from '@temporalio/activity';",
+  "export { getClient } from '@temporalio/activity';",
+]);
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
@@ -1307,6 +1330,10 @@ export function boundaryReport(tree) {
       return path;
     }
     if (builtinModules.includes(specifier.replace(/^node:/, ''))) return null;
+    // Boundary rule 2: L0's Temporal adapter alone names the Temporal SDK, which is no module under src/.
+    if (file === TEMPORAL_SDK.adapter && TEMPORAL_SDK.packages.includes(specifier)) return null;
+    if (specifier === TEMPORAL_ACTIVITIES.specifier && parse(tree.get(file), { ecmaVersion: 'latest', sourceType: 'module' }).body
+      .every((node) => node.source?.value !== specifier || activityImport(file, tree.get(file), node))) return null;
     throw new Error(`\`${specifier}\` is neither a module under src/ nor a Node built-in`);
   };
 

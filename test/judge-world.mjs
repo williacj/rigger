@@ -18,6 +18,7 @@ import { createFakeRepository } from './fake-repository.mjs';
 import { refusingWrites } from './notice-forge.mjs';
 import { COLUMNS, PASSING, boardOf, handleOn, makingJudgeDirectories, makingWorkspaces, waitFor } from './loop-world.mjs';
 import { sweep } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -62,8 +63,11 @@ export function judgeWorld({
 } = {}) {
   after(async () => {
     sweep(agent.dir);
-    await waitFor(() => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start').length
-      <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length);
+    // A dispatch a slow host keeps in flight is waited out up to the backstop (PV-U31, PV-K26). A
+    // start the sink refused started no run and gets no end, so only accepted starts count, as
+    // `world()`'s `inFlight` counts them.
+    await waitFor(() => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length
+      <= attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length, BACKSTOP);
   });
   const log = [];
   const decisions = [];
@@ -92,6 +96,7 @@ export function judgeWorld({
           attempts.push(attempt);
           if (refuse(attempt)) throw new Error(`the test refuses ${context.layer}'s ${event}`);
           emitter.emit(event, fields);
+          attempt.accepted = true;
           log.push({ append: attempt });
           // A maker's dispatch is the role dispatch that carries an attempt number, and a judge's the
           // one that carries neither an attempt nor a step.

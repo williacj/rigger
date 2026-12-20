@@ -160,3 +160,24 @@ test('no exemption in the config claims an absence this repository contradicts',
 test('every backticked path in the checked documents exists or is exempt', () => {
   assert.deepEqual(check(repository).findings, []);
 });
+
+test('a key ending in / checks the backticked paths of each .md file directly under that directory', () => {
+  // The path check reads the same config as the resolver, so a directory key reaches it too. The
+  // walk stops at that directory: a subdirectory is not read.
+  const root = temporaryDirectory('rigger-paths-dir-');
+  mkdirSync(join(root, 'docs', 'spec', 'decisions', 'drafts'), { recursive: true });
+  writeFileSync(join(root, 'doc-references.json'), JSON.stringify({
+    documents: { 'docs/spec/decisions/': 'strict' },
+    exempt: { paths: {} },
+  }));
+  writeFileSync(join(root, 'docs', 'spec', 'decisions', 'D5.md'), 'Read `doc-references.json`.\n');
+  writeFileSync(join(root, 'docs', 'spec', 'decisions', 'D6.md'), 'Read `docs/derived/roster.md`.\n');
+  writeFileSync(join(root, 'docs', 'spec', 'decisions', 'notes.txt'), 'Read `docs/missing.md`.\n');
+  writeFileSync(join(root, 'docs', 'spec', 'decisions', 'drafts', 'D7.md'), 'Read `docs/absent.md`.\n');
+  const read = check(root);
+
+  assert.equal(read.failing, true);
+  assert.deepEqual(read.findings, [
+    { path: 'docs/spec/decisions/D6.md', line: 1, missing: 'docs/derived/roster.md' },
+  ]);
+});

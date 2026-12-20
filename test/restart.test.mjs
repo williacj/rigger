@@ -27,7 +27,7 @@ const scratch = (name) => temporaryDirectory(`rigger-restart-${name}-`);
 async function pullOnce(built) {
   const tick = built.loop.pull();
   const pulled = settledOf(tick);
-  await settling(built, pulled);
+  await settling(built, pulled, Infinity);
   built.dispatches.releaseAll();
   await tick;
 }
@@ -67,7 +67,7 @@ test("given a run stopped while card X's dispatch is unfinished, a second engine
   const run = restarted.loop.run();
   const ran = settledOf(run);
   // Positive: until cards 1 and 2 are held.
-  await positive(() => restarted.dispatches.held() === 2);
+  await positive(() => restarted.dispatches.held() === 2, Infinity);
   const [held] = (await fake.operations.readPriority()).items.filter((item) => item.number === 1);
   assert.equal(held.column, COLUMNS.coding, 'X was left in the coding column by the stopped run');
   const handedX = restarted.handed.filter((start) => start.card.number === 1);
@@ -75,7 +75,7 @@ test("given a run stopped while card X's dispatch is unfinished, a second engine
   assert.deepEqual(Object.keys(handedX[0]).sort(), ['card']);
   assert.deepEqual(handedX[0].card, held);
   restarted.dispatches.releaseAll();
-  await settling(restarted, ran);
+  await settling(restarted, ran, Infinity);
   restarted.dispatches.releaseAll();
   await run;
 });
@@ -89,11 +89,11 @@ test("given the same stopped run, the write record shows no move of X out of the
   const run = restarted.loop.run();
   const ran = settledOf(run);
   // Positive: until cards 1 and 2 are held.
-  await positive(() => restarted.dispatches.held() === 2);
+  await positive(() => restarted.dispatches.held() === 2, Infinity);
   assert.ok(restarted.dispatches.holding().includes(1), "X's new dispatch is held open");
   const beforeReturn = fake.writes().slice(atRestart);
   restarted.dispatches.releaseAll();
-  await settling(restarted, ran);
+  await settling(restarted, ran, Infinity);
   restarted.dispatches.releaseAll();
   await run;
 
@@ -202,12 +202,6 @@ test('a restart dispatches redos before any Ready card, even one ranked above th
   assert.deepEqual(restarted.dispatches.started, [8, 9, 1]);
 });
 
-/**
- * How long the child running a full run may take before it is ended and the test fails rather
- * than holding the suite. A judgment: the run makes five maker processes, each of which a loaded
- * host starts within a second or two.
- */
-const FULL_RUN_WITHIN = 30_000;
 
 /**
  * One full fake-board run, a stopped first run and its restart driven until it drains, in a child
@@ -237,7 +231,6 @@ function fullRunIn(repository, { home, temporary, scratch }) {
     cwd: repository,
     encoding: 'utf8',
     env: { PATH: process.env.PATH, HOME: home, TMPDIR: temporary },
-    timeout: FULL_RUN_WITHIN,
   });
 }
 

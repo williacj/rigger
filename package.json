@@ -52,7 +52,15 @@
     "absorption-check:self-test": "node scripts/absorption-check.mjs --self-test"
   },
   "devDependencies": {
+    "@temporalio/common": "1.27.0",
+    "@temporalio/testing": "1.27.0",
+    "@temporalio/workflow": "1.27.0",
     "acorn": "8.18.0",
     "saxes": "6.0.0"
+  },
+  "dependencies": {
+    "@temporalio/activity": "1.27.0",
+    "@temporalio/client": "1.27.0",
+    "@temporalio/worker": "1.27.0"
   }
 }
