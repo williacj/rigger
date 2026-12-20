@@ -719,9 +719,13 @@ test('M8-29 harness: no credential fails before a session starts or evidence is 
 // Host reason: wiring; the installed Claude Code CLI decides whether the commands its agent runs inherit the dispatch's environment.
 // Deterministic counterpart: test/sign-refusal.test.mjs :: every command dispatch starts has RIGGER_DISPATCH in its environment, holding that dispatch's id, in a workspace or not
 test('a command a live Claude Code agent runs in a dispatch sees RIGGER_DISPATCH holding that dispatch\'s id', { skip, timeout: 2 * MAKER_SESSION }, async (t) => {
+  // A test-made configuration home holds no sign-in, so the session authenticates by the owner's
+  // exported token alone, which the dispatch's environment carries (the M8-29 cells above).
+  assert.ok(process.env.CLAUDE_CODE_OAUTH_TOKEN, 'no credential: set CLAUDE_CODE_OAUTH_TOKEN in the owner Terminal before running this live cell');
   const { id, result, seen } = await liveMarkSeen(t, 'claude');
   t.diagnostic(`c1793-live claude dispatch ${id}; the command recorded ${JSON.stringify(seen)}`);
-  assert.equal(result.exit, 0, result.stderr.toString('utf8'));
+  const ended = eventsOf(result.stdout).find((event) => event.type === 'result');
+  assert.equal(result.exit, 0, `the session ended ${JSON.stringify(ended?.result)}: ${result.stderr.toString('utf8')}`);
   assert.ok(seen !== undefined, 'the agent ran no command that recorded the variable');
   assert.equal(seen.variable, id, 'the command the agent ran did not see its dispatch\'s id');
 });

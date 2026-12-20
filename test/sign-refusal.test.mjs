@@ -1715,11 +1715,18 @@ test('every command dispatch starts has RIGGER_DISPATCH in its environment, hold
   });
 });
 
-// The break: an empty variable, or any value with RIGGER_DISPATCH's name, read as a mark.
+// The break: an empty variable, or any value with RIGGER_DISPATCH's name, read as a mark; a
+// prefix other than the literal `d-` read as one. Dispatch issues `d-` and `randomUUID()`, whose
+// hex digits are lower case; a UUID's hex digits are read in either case (RFC 9562, section 4),
+// so a UUID in capitals after `d-` is still of the form, and only the prefix is literal.
 test('an environment holds a dispatch\'s mark for every value of the dispatch-id form, one no dispatch was given included, and for no other value', () => {
   const own = `d-${randomUUID()}`;
-  const marked = { own, another: `d-${randomUUID()}`, 'given to no dispatch': 'd-00000000-0000-4000-8000-000000000000', 'in capitals': `d-${randomUUID().toUpperCase()}` };
-  const unmarked = { absent: undefined, empty: '', 'an id of another form': 'd-first', 'a UUID with no prefix': randomUUID(), 'a mark with more after it': `${own}x` };
+  const uuid = own.slice(2);
+  const marked = { own, another: `d-${randomUUID()}`, 'given to no dispatch': 'd-00000000-0000-4000-8000-000000000000', 'a UUID in capitals': `d-${randomUUID().toUpperCase()}` };
+  const unmarked = {
+    absent: undefined, empty: '', 'an id of another form': 'd-first', 'a UUID with no prefix': randomUUID(), 'a mark with more after it': `${own}x`,
+    'a capital prefix': `D-${uuid}`, 'another letter': `x-${uuid}`, 'a prefix with no hyphen': `d${uuid}`, 'a prefix with a space before it': ` ${own}`,
+  };
   for (const [name, value] of Object.entries(marked)) assert.equal(holdsMark({ RIGGER_DISPATCH: value }), true, `${name} holds no mark`);
   for (const [name, value] of Object.entries(unmarked)) assert.equal(holdsMark(value === undefined ? {} : { RIGGER_DISPATCH: value }), false, `${name} holds a mark`);
 });
@@ -1803,6 +1810,9 @@ test('the walk ends at an exited parent, an unlisted parent or process 1, and a 
     'a parent listed that has exited, below the recorded ancestor': { rows: [[610, 1, 600], [650, 610, 650, 'Z'], [700, 650, 700]], entry: entryFor(600, id) },
     'a parent the table does not list': { rows: [[700, 999, 700]], entry: entryFor(800, id, { tracked: [{ pid: 999, started: ROW_STARTED }] }) },
     'process 1 listing itself as its parent': { rows: [[1, 1, 1], [700, 1, 700]], entry: entryFor(800, id) },
+    // A record cannot name process 1 (groups.mjs), so the walk's stop shows only where the table
+    // lists a recorded process above process 1: a walk that crossed it would be placed.
+    'process 1, a recorded process the table lists above it': { rows: [[600, 1, 600], [1, 600, 1], [700, 1, 700]], entry: entryFor(600, id) },
     'a record naming the process at another start': { rows: [[700, 1, 700]], entry: entryFor(800, id, { tracked: [{ pid: 700, started: ROW_STARTED - 1 }] }) },
     'a record naming the group of a leader at another start': { rows: [[600, 1, 600], [700, 600, 600]], entry: entryFor(600, id, { started: ROW_STARTED - 1 }) },
     'a record naming no group or process the walk holds': { rows: [[600, 1, 600], [700, 1, 700]], entry: entryFor(600, id) },

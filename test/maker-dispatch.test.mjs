@@ -578,7 +578,7 @@ test('R-SAFE-4: real Claude and Codex role dispatch preserve account access', SE
   process.env = { ...saved, PATH: `${bin}${delimiter}${saved.PATH}`, CLAUDE_CONFIG_DIR: join(root, 'claude-config') };
   mkdirSync(process.env.CLAUDE_CONFIG_DIR);
   // Establish the premise that each adapter-controlled key is absent from the engine itself.
-  for (const name of ['CLAUDE_CODE_TMPDIR', 'CODEX_HOME', 'TMPDIR', 'TMPPREFIX']) delete process.env[name];
+  for (const name of ['RIGGER_DISPATCH', 'CLAUDE_CODE_TMPDIR', 'CODEX_HOME', 'TMPDIR', 'TMPPREFIX']) delete process.env[name];
   t.after(() => { process.env = saved; });
   const engine = { ...process.env };
   const calls = accountSpawns(t);

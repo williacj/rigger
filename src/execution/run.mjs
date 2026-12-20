@@ -22,18 +22,18 @@ import { printable } from '../substrate/printable.mjs';
 export const RECORD_REFUSED = 'RECORD_REFUSED';
 
 /**
- * Runs dispatch `id`'s `command` with `args` in `cwd` under exactly `env`, for at most `timeout`
- * milliseconds, and settles on L0's result for it: the exit code `exit`, whether the timeout
- * ended it, and the output as bytes, `stdout` and `stderr`. `input`, where the caller gives it, is
- * written to the command's standard input. `card` is the dispatch's card, where
- * it has one. `directory` is the state directory of the repository the dispatch serves, and `sink`
- * is L5's, through which L1 records the dispatch and L0 what it kills, under this dispatch and its
- * card. `clock` reads milliseconds for the dispatch's duration, and is the process's own unless a
- * test gives one. `host` supplies L0's operating-system answers where a test gives one; `readTimeout` bounds its reads.
+ * Runs dispatch `id`'s `command` with `args` in `cwd` under exactly `env`, but `RIGGER_DISPATCH`
+ * is set to `id` over any value `env` gives it (#1793), for at most `timeout` milliseconds, and it
+ * settles on L0's result for it: the exit code `exit`, whether the timeout ended it, and the output as
+ * bytes, `stdout` and `stderr`. `input`, where given, is written to its standard input. `card` is
+ * the dispatch's card, where it has one. `directory` is the state directory of the repository the
+ * dispatch serves, and `sink` is L5's, through which L1 records the dispatch and L0 what it kills,
+ * under this dispatch and its card. `clock` reads milliseconds for the dispatch's duration, and is
+ * the process's own unless a test gives one. `host` supplies L0's operating-system answers where a test gives one; `readTimeout` bounds its reads.
  *
  * `workspace`, where the caller gives one, is the card's workspace the dispatch runs in, and `cwd`
  * is then its working directory there. `dispatch.start` names the workspace, the command's
- * environment is `env` less every variable that redirects git (`gitEnvironment`), and a `cwd`
+ * environment is that less every variable that redirects git (`gitEnvironment`), and a `cwd`
  * whose real path lies outside the workspace starts nothing, as a command that never started
  * (the architect's ruling 1, A7 and A8, on #423). Every `dispatch.start` carries the timeout.
  *
@@ -573,8 +573,8 @@ export function signsStanding(directory, options = {}) {
 /** The variable `dispatch` sets in the environment of every dispatch's command, holding the dispatch's id. */
 export const DISPATCH_VARIABLE = 'RIGGER_DISPATCH';
 
-/** The form L3 gives every dispatch's id: `d-` and a UUID. */
-const DISPATCH_ID = /^d-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The form L3 gives every dispatch's id: the literal `d-` and a UUID, its hex digits in either case. */
+const DISPATCH_ID = /^d-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /**
  * Whether the environment `env` holds a dispatch's mark: `RIGGER_DISPATCH` holding a value of the
