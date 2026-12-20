@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import template from '../templates/rigger.config.mjs';
 import { once as onceVerb } from '../src/cli/once.mjs';
 import { openSink, readEvents } from '../src/observation/sink.mjs';
+import { addGroup } from '../src/execution/groups.mjs';
+import { dispatch, killRecordedGroups } from '../src/execution/run.mjs';
 import { startRecorded } from './judge-record.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { realHost } from '../src/substrate/host.mjs';
@@ -2296,9 +2298,26 @@ test('1437 B1: cleanup spends no round and only the second judge failure escalat
     { number: 10, pull: 11, body: ADMITTED });
   const before = spent();
   const history = openSink({ directory: state, run: 'r-interrupted', now: () => 0 });
-  history.emitter({ layer: 'L0', card: 10, dispatch: 'd-orphan' }).emit('recorded.killed', { pid: 91, name: 'judge', cmd: 'judge' });
-  history.emitter({ layer: 'L1', card: 10, dispatch: 'd-cleanup' }).emit('dispatch.end', { exit: 137, timedOut: false });
-  assert.deepEqual(events().map(({ dispatch }) => dispatch), ['d-orphan', 'd-cleanup']);
+  const judge = pid => ({ pid, group: pid, ppid: 17, state: 'S', name: 'claude', command: 'claude', started: 'Thu Oct 29 12:00:00 2026' });
+  const table = [judge(91)];
+  const { host, children } = fakeHost({ table, starts: [{ pid: 92 }], paths: new Map([[consumer, { directory: true, executable: true }]]) });
+  addGroup(state, { card: 10, dispatch: 'd-orphan', group: 91, started: Date.UTC(2026, 9, 29, 12) / 1000 });
+  await killRecordedGroups({ directory: state, sink: history, host });
+  assert.deepEqual(table, []);
+  assert.ok(events().some(row => row.dispatch === 'd-orphan' && row.event === 'recorded.killed'));
+  assert.deepEqual(events().filter(row => row.event === 'judge.failed'), []);
+  assert.equal(spent(), before);
+
+  table.push(judge(92));
+  const running = dispatch({ id: 'd-cleanup', card: 10, directory: state, sink: history, command: 'claude',
+    args: ['--append-system-prompt-file', 'reviewer.md'], cwd: consumer, env: {}, timeout: 1000, host, clock: host.clock.now });
+  assert.equal(children[0].pid, 92);
+  host.ending.emit('SIGTERM', 'SIGTERM');
+  await running;
+  assert.equal(children[0].signalCode, 'SIGKILL');
+  assert.ok(events().some(row => row.dispatch === 'd-cleanup' && row.event === 'dispatch.end'));
+  assert.deepEqual(events().filter(row => row.event === 'judge.failed'), []);
+  assert.equal(spent(), before);
   for (let invocation = 1; invocation <= 2; invocation += 1) {
     const ran = await claim(consumer, fake, agent);
     assert.ok(Number.isInteger(ran.code));
