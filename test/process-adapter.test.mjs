@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { accessSync, constants, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { EVENT_REFUSED, NOT_STARTED, PS, TIMER_MAX, runCommand } from '../src/substrate/process.mjs';
@@ -50,14 +50,6 @@ const UNREACHED = 15_000;
 function adapt(directory, options) {
   return runCommand({ args: [], cwd: directory, env: {}, emitter: l0(directory).emitter, timeout: UNREACHED, ...options });
 }
-
-
-
-
-
-
-
-
 
 // Host reason: wiring.
 // Ordinary decision counterpart: test/process-host.test.mjs :: a supplied host starts a controlled command without a real process.
@@ -457,6 +449,8 @@ test('given an onGroup that throws and a sink that refuses every append, the cal
 // Host reason: wiring.
 // Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
 test('a caller whose PATH holds no ps still has a surviving child killed and recorded by name', async (t) => {
+  accessSync(PS, constants.X_OK);
+  assert.equal(basename(PS), process.platform === 'linux' ? 'process-table.sh' : 'ps');
   const directory = holding(t);
   const path = dirname(process.execPath);
   assert.equal(existsSync(join(path, 'ps')), false, `the narrow PATH ${path} holds a ps`);
@@ -1198,7 +1192,7 @@ test('after a whole census round, a first state read reporting mid-exec skips re
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the last group read excludes a named member that already exited
 test('a survivor the census named that exits on its own before the kill is not recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The quitter exits once told to go. The stand-in tells it to go inside the census's last read of
@@ -1339,7 +1333,7 @@ function quittingUnreaped(directory, { at = 'census', later = 'exec ' + shellQuo
 }
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the last group read excludes a named member that already exited
 test('a survivor the census named that exits on its own before the kill, and is left unreaped, is not recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -1352,7 +1346,7 @@ test('a survivor the census named that exits on its own before the kill, and is 
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the last group read excludes a named member that already exited
 test('a survivor the census named that exits on its own before the kill, left unreaped, is not recorded as killed where the read of states before the kill fails', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -1365,7 +1359,7 @@ test('a survivor the census named that exits on its own before the kill, left un
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the last group read excludes a named member that already exited
 test('a survivor the census named that exits on its own inside the read of states just before the kill, and is left unreaped, is counted as killed, the limit the code records', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
@@ -1381,7 +1375,7 @@ test('a survivor the census named that exits on its own inside the read of state
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the last group read excludes a named member that already exited
 test('a survivor the census named that exits on its own before the kill, and whose parent outside the group reaps it at once, is not recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The parent leaves the command's group and forks the quitter, which joins it, exits once told
@@ -1994,7 +1988,7 @@ test('given a command that exits 3 on its own as its timeout fires, the process 
 });
 
 // Host reason: real deadline.
-// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: timeout retains every byte in its original stream
 // proves R-STATE-14
 test('given a command that writes a payload and then outlives its timeout, the result holds every byte of it', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -2008,7 +2002,7 @@ test('given a command that writes a payload and then outlives its timeout, the r
 });
 
 // Host reason: real deadline.
-// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: timeout retains every byte in its original stream
 test('given a child that writes to standard output and standard error and outlives the timeout with its command, the result holds every byte of each in its own stream', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const out = bytes(200_003, 29);

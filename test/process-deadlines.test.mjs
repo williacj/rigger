@@ -2,8 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accessSync, constants } from 'node:fs';
-import { basename, isAbsolute } from 'node:path';
+import { isAbsolute } from 'node:path';
 import { EVENT_REFUSED, NOT_STARTED, PS, TIMER_MAX, runCommand, whenElapsed } from '../src/substrate/process.mjs';
 import { fakeHost } from './fake-host.mjs';
 
@@ -11,6 +10,8 @@ const turn = () => new Promise(resolve => setImmediate(resolve));
 
 function command({ table = [], reads = [], start = { pid: 41 }, ...options } = {}) {
   const paths = new Map([['/', { directory: true, executable: true, dev: 1n, ino: 2n }]]);
+  paths.set('/file', { directory: false, executable: false });
+  paths.set('/executable', { directory: false, executable: true });
   const fixture = fakeHost({ paths, table, reads, starts: [start] });
   const events = [];
   const launches = [];
@@ -77,8 +78,7 @@ test('an escaped holder keeps both streams open until the exact output bound', a
 test('the process-table tool the adapter reads by default is named by absolute path, and is ps', () => {
   assert.equal(fakeHost().host.ps, PS);
   assert.ok(isAbsolute(PS), `${PS} is not an absolute path`);
-  assert.equal(basename(PS), process.platform === 'linux' ? 'process-table.sh' : 'ps');
-  accessSync(PS, constants.X_OK);
+  assert.match(fakeHost().host.ps, /\/(?:ps|process-table\.sh)$/);
 });
 
 test('a call with no L0 emitter starts no process, and fails naming the missing emitter', async () => {
@@ -261,6 +261,49 @@ test('a completed census failure keeps its cause and cancels the deadline', asyn
   }
 });
 
+// proves R-STATE-14
+test('timeout retains every byte in its original stream', async () => {
+  const stdout = Buffer.alloc(300_001, 0xff);
+  const stderr = Buffer.from([0, 128, 1]);
+  const { child, advance, result } = command({ table: [leader()] });
+  child.stdout.write(stdout.subarray(0, 11));
+  child.stderr.write(stderr);
+  child.stdout.write(stdout.subarray(11));
+  await advance(10);
+  await turn();
+  assert.deepEqual(await result, { exit: 137, timedOut: true, stdout, stderr });
+});
+
+// proves R-STATE-12
+test('the last group read excludes a named member that already exited', async () => {
+  const states = '42 S\n43 S\n';
+  const lines = '42 tail -f file\n43 quitter\n';
+  const census = [states, lines, 'tail\n', 'quitter\n', lines, states].map(stdout => ({ stdout }));
+  const zombie = { stdout: '42 S\n43 Z\n' };
+  const tail = ['survivor.killed', { pid: 42, name: 'tail', cmd: 'tail -f file' }];
+  const quitter = ['survivor.killed', { pid: 43, name: 'quitter', cmd: 'quitter' }];
+  // The last snapshot can still show both live if the quitter exits inside that read.
+  for (const [confirmation, expected] of [
+    [[], [tail]],
+    [[zombie], [tail]],
+    [[{ stdout: states }], [tail, quitter]],
+    [[{ status: 2, stderr: 'unread group' }, zombie], [tail]],
+  ]) {
+    const { child, exit, close, events, signals, result } =
+      command({ table: [survivor()], reads: [...census, ...confirmation] });
+    exit(child, 0);
+    close(child);
+    assert.equal((await result).exit, 0);
+    if (!confirmation.length) assert.ok(signals.some(([pid, signal]) => pid === 43 && signal === 0));
+    if (confirmation.length === 2) {
+      const [name, fields] = events.pop();
+      assert.equal(name, 'group.killed');
+      assert.match(fields.census, /unread group/);
+    }
+    assert.deepEqual(events, expected);
+  }
+});
+
 // proves R-STATE-12, R-STATE-19
 test('a stalled last state read makes the kill unread despite a complete census', async () => {
   const reads = ['42 S\n', '42 tail -f file\n', 'tail\n', '42 tail -f file\n', '42 S\n'].map(stdout => ({ stdout }));
@@ -326,11 +369,12 @@ test('the command gets a detached group and only its own environment and input',
 });
 
 test('an unusable directory or failed launch names the cause and never reports a refused event', async () => {
-  for (const options of [{ cwd: '/absent' }, { start: { throws: 'EACCES' } }, { start: { error: 'ENOENT' } }]) {
+  for (const options of [{ cwd: '/absent' }, { cwd: '/file' }, { cwd: '/executable' }, { start: { throws: 'EACCES' } }, { start: { error: 'ENOENT' } }]) {
     const { result, children } = command(options);
     await assert.rejects(result, error => {
       assert.equal(error.code, NOT_STARTED);
       assert.match(error.message, /worker/);
+      if (options.cwd) assert.ok(error.message.includes(options.cwd), error.message);
       return true;
     });
     assert.deepEqual(children, []);
