@@ -54,6 +54,7 @@ async function run(row) {
     readTimeout: 5000,
     host: {
       ps: '606-controlled-ps',
+      ending: process,
       spawnSync: model.raw,
       signal: model.kill,
       clock: {
