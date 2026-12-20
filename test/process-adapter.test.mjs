@@ -495,7 +495,7 @@ test('given a process-table read that never answers, the call settles with no pr
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a member joining after the first kill is gone before the command settles
 test('survivors that keep forking while the group is killed are all dead when the call settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // Each forker starts a `tail`, ends the one before it, and goes round again until it is killed,
@@ -523,7 +523,7 @@ test('survivors that keep forking while the group is killed are all dead when th
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/process-deadlines.test.mjs :: the kill record names each living member and excludes zombies
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a member joining after the first kill is gone before the command settles
 test('a process that joins the group after the group is killed is dead when the call settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // The outsider leaves the command's group and starts a child in it. Once the kill has made that
@@ -1889,7 +1889,7 @@ test('a caller whose call has settled exits at once, though the call\'s timeout 
 });
 
 // Host reason: OS behaviour.
-// Ordinary decision counterpart: test/fake-host.test.mjs :: the timeout starts containment only at the deadline and records the FIFO reader
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a signal before the deadline reports a nonzero exit without a timeout
 // proves R-STATE-16
 test('a command ended by a signal it does not handle has a non-zero integer exit code in the result', async (t) => {
   const directory = scratch(t);

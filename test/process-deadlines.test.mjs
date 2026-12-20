@@ -591,14 +591,19 @@ test('refused records preserve every kill and the natural or timed out result', 
   const cause = new Error('sink refused');
   const emitter = { emit() { throw cause; } };
   for (const expired of [false, true]) {
-    const table = [expired ? leader() : { ...survivor(), pid: 43 }, survivor()];
+    const table = [expired ? leader() : { ...survivor(), pid: 43, name: 'cat', command: 'cat fifo' }, survivor()];
     const { child, exit, close, advance, result } = command({ table, emitter });
     const checked = assert.rejects(result, error => {
       assert.equal(error.code, EVENT_REFUSED);
-      assert.deepEqual(error.unrecorded.map(({ event, pid, cause }) => [event, pid, cause]), [
-        [expired ? 'timeout.killed' : 'survivor.killed', expired ? 41 : 43, cause],
-        [expired ? 'timeout.killed' : 'survivor.killed', 42, cause],
-      ]);
+      const event = expired ? 'timeout.killed' : 'survivor.killed';
+      const expected = [
+        expired ? { event, pid: 41, name: 'worker', cmd: 'worker', cause }
+          : { event, pid: 43, name: 'cat', cmd: 'cat fifo', cause },
+        { event, pid: 42, name: 'tail', cmd: 'tail -f file', cause },
+      ];
+      assert.deepEqual(error.unrecorded, expected);
+      for (const { cmd } of expected) assert.ok(error.message.includes(cmd), error.message);
+      if (expired) assert.match(error.message, /the timeout of 10 ms ended worker/);
       assert.deepEqual(error.result, {
         exit: expired ? 137 : 5, timedOut: expired, stdout: Buffer.from('out'), stderr: Buffer.from('err'),
       });
@@ -623,7 +628,49 @@ test('a refused group handoff contains the command and keeps the original error'
       onGroup() { throw cause; },
       emitter: { emit() { if (refused) throw new Error('sink refused'); } },
     });
-    await assert.rejects(result, error => refused ? error.code === EVENT_REFUSED && error.cause === cause : error === cause);
+    await assert.rejects(result, error => {
+      if (!refused) return error === cause;
+      assert.equal(error.code, EVENT_REFUSED);
+      assert.equal(error.cause, cause);
+      assert.deepEqual(error.unrecorded.map(({ event, pid }) => ({ event, pid })), [
+        { event: 'survivor.killed', pid: 41 },
+      ]);
+      return true;
+    });
     assert.ok(signals.some(([group, signal]) => group === -41 && signal === 'SIGKILL'));
   }
+});
+
+// proves R-STATE-16
+test('a signal before the deadline reports a nonzero exit without a timeout', async () => {
+  const { child, exit, close, result, events } = command();
+  exit(child, null, 'SIGTERM');
+  close(child);
+  const ended = await result;
+  assert.ok(Number.isInteger(ended.exit) && ended.exit !== 0);
+  assert.equal(ended.timedOut, false);
+  assert.deepEqual(events, []);
+});
+
+// proves R-STATE-7
+test('a member joining after the first kill is gone before the command settles', async () => {
+  const zombie = { ...survivor(), pid: 43, state: 'Z' };
+  const table = [survivor(), zombie];
+  const { child, exit, close, signals, advance, result } = command({ table });
+  let settled = false;
+  const observed = result.then(value => { settled = true; return value; });
+  exit(child, 0);
+  close(child);
+  await turn();
+  assert.deepEqual(table, [zombie]);
+  assert.equal(settled, false);
+  assert.deepEqual(signals.filter(([, name]) => name === 'SIGKILL'), [[-41, 'SIGKILL']]);
+  // The outsider joins while the zombie holds the group, then reaps the zombie.
+  table.push({ ...survivor(), pid: 44, name: 'outsider' });
+  table.shift();
+  await advance(1);
+  await turn();
+  assert.deepEqual(table, []);
+  assert.equal(settled, true);
+  assert.equal((await observed).exit, 0);
 });
