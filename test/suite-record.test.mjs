@@ -615,3 +615,16 @@ test('a red run of the files a change touches refuses the commit with the existi
   assert.deepEqual(f.calls(), ['test -- test/alone.test.mjs']);
   assert.equal(gitIn(f.clone, 'rev-parse', 'HEAD'), head, 'the commit landed despite the red run');
 });
+
+test('a commit whose hook runs the files a change touches leaves the record as it was', () => {
+  const f = graph();
+  commit(f, 'one', 'one\n');
+  const before = f.recorded();
+  assert.equal(before.length, 1, 'the whole-tier commit did not record, so this test proves nothing');
+  f.reset();
+  f.write('test/alone.test.mjs', "import { test } from 'node:test';\n// changed\n");
+  ok(f, 'add', '-A');
+  landed(f);
+  assert.deepEqual(f.recorded(), before);
+  assert.equal(f.runs(), 1);
+});
