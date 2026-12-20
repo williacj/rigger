@@ -892,7 +892,7 @@ const REPOSITORY_READS = {
   /** Policy `id`'s detail, as `eventPolicyOf` answers it: a read of its own, refused alone. */
   readEventPolicy: {
     reading: (id) => `the Actions event policy ${id}`,
-    read: (board, via, id, addressed) => policyOf('readEventPolicy', board, via, positive(id) ? id : fail('readEventPolicy', board, `${id} is not a policy id`), addressed, { complete: true }),
+    read: (board, via, id, addressed) => policyOf('readEventPolicy', board, via, positive(id) ? id : fail('readEventPolicy', board, `${id} is not a policy id`), addressed, { whole: true }),
   },
   /**
    * The repository's own rulesets, active or not, each as `{ id, name, enforcement, rules }`, its
@@ -1009,14 +1009,26 @@ async function policyIds(operation, board, via, addressed, { complete = false } 
   return own;
 }
 
+/** Whether `value` is a JSON object: not null and not a list. */
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Whether a policy's detail says what it covers and allows, as setup-gate reads it: `conditions` an
+ * object whose `workflow_path`, where it has one, is lists of patterns, and `rules` a list each of
+ * whose rules is an object naming its type. A policy with no `workflow_path` condition is complete.
+ */
+const complete = (held) => isObject(held?.conditions)
+  && (held.conditions.workflow_path == null || (isObject(held.conditions.workflow_path) && strings(held.conditions.workflow_path.include ?? []) && strings(held.conditions.workflow_path.exclude ?? [])))
+  && Array.isArray(held.rules) && held.rules.every((rule) => isObject(rule) && typeof rule.type === 'string');
+
 /**
  * Policy `id`'s detail, read for `operation`, as `eventPolicyOf` answers it; `addressed` names the
- * policy. Where `complete`, as setup-gate reads it, a detail with no `conditions` or no `rules` fails
- * the read, where `doctor`'s read takes either as none.
+ * policy. Where `whole`, as setup-gate reads it, a detail that is not `complete` fails the read,
+ * where `doctor`'s read takes missing conditions or rules as none and leaves an untyped rule out.
  */
-const policyOf = async (operation, board, via, id, addressed, { complete = false } = {}) => {
+const policyOf = async (operation, board, via, id, addressed, { whole = false } = {}) => {
   const held = JSON.parse(await restRead(operation, board, via, `actions/policies/${id}`, POLICY_HEADERS, addressed));
-  if (complete && (held?.conditions === null || typeof held?.conditions !== 'object' || !Array.isArray(held.rules))) fail(operation, board, `${addressed}gh answered no conditions or list of rules`);
+  if (whole && !complete(held)) fail(operation, board, `${addressed}gh answered no conditions or list of typed rules it can read`);
   return eventPolicyOf(operation, board, held, id, addressed);
 };
 

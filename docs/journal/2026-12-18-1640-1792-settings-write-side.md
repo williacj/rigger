@@ -23,7 +23,7 @@ C3. Done means every acceptance item met at the head and `npm test` exiting 0 th
 | A status `gh` printed is kept where L0's timeout then ended the call: the write is sorted by that status, its reason the line that holds it. Only a call with no status is unconfirmed with no answer | none: the process adapter keeps a killed group's output, and Table A's timeout row is for no status |
 | The runner's refusal names the request's kind and its `gh` command, with `gh api`'s method, and no other argument, since any other argument can carry the key | a refusal that needs the path to be acted on, which would need a path the key cannot be in |
 | Classic protection's checks keep their pins, `-1` read as any App's, as `readEffectiveRules` reads it, and each of its `contexts` its `checks` do not name is a check with no pin | a protection answer whose `contexts` and `checks` disagree otherwise |
-| `readEventPolicyList` and `readEventPolicy` refuse a policy listed with no source type, and a detail with no `conditions` or no `rules`. `readEventPolicies` keeps `doctor`'s merge-base reading, leaving out the first and taking the others as none | `doctor` wanting the same checks, which is `doctor`'s card's to decide |
+| `readEventPolicyList` refuses a policy listed with no source type, and `readEventPolicy` a detail whose `conditions` are not an object, whose `workflow_path` is not lists of patterns, or whose `rules` are not a list of typed rules, since an untyped rule could be the one restricting the policy's events. A policy with no `workflow_path` is complete. `readEventPolicies` keeps `doctor`'s merge-base reading: leaving out the first, taking missing conditions or rules as none, and leaving an untyped rule out | `doctor` wanting the same checks, which is `doctor`'s card's to decide |
 | The branch-rules read refuses a listed rule with no type, rather than leaving it out | none |
 
 ## Measured
@@ -43,21 +43,36 @@ C3. Done means every acceptance item met at the head and `npm test` exiting 0 th
   /repos/{owner}/{repo}/actions/policies` creates one and answers 201 with its `id`, and `PUT
   /repos/{owner}/{repo}/actions/policies/{policy_id}` changes one.
 - **Budget.** `npm run budget:package`, summed by directory: `src/substrate/` holds 3,350 lines at
-  `fe3d23d7` and 3,559 at this card's head, 209 more, against #1763's estimate of 250. The package
-  holds 11,477 production lines against 12,730.
+  `fe3d23d7` and 3,563 at this card's head, 213 more, against #1763's estimate of 250. The package
+  holds 11,481 production lines against 12,730.
 
 ## Round 2: the tests' doubles and changes under `D33` rule 3
 
 - **The reads' tests run over the fake gh.** The first round's reads tests answered from a path table
   of their own, which the reviewer found a fake not shared (the `tdd` skill's class 3), so
   `R-CARD-42` makes `test/settings-reads.test.mjs` this card's own. `test/fake-gh.mjs` now answers
-  seeded `rulesets`, each ruleset's detail, seeded `policies` and scripted `policyFailures`, and the
-  test answers by path only what the fake gh does not model: an answer lacking a field, a refusal
-  of a read the fake never refuses, and a call L0's timeout ended.
-- **`test/fake-gh.mjs`'s existing lines.** `D33` rule 3 reaches the fixture that test loads. The
-  policy list and detail handlers changed to answer a seed. Unseeded, they answer as at the merge
-  base, `actionsPolicy` alone and a 404 for any other id, and every test loading the fake gh
-  passes at this head.
+  seeded `rulesets`, each ruleset's detail, seeded `policies` and scripted `policyFailures`. The
+  test takes every refusal the fake models from it, a branch's rules through `ruleFailures` and a
+  policy's detail through `policyFailures`, and answers by path only what the fake does not model:
+  an answer lacking a field or holding one unusable, a refusal of the rulesets list, the policy
+  list or classic protection, which the fake never refuses, and a call L0's timeout ended.
+- **`test/fake-gh.mjs`'s existing lines.** `D33` rule 3 reaches the fixture that test loads, and
+  binds every test loading it. The policy list and detail handlers, and their comments, changed to
+  answer a seed. No test loading the fake seeds `policies` or `policyFailures` but
+  `test/settings-reads.test.mjs`, so each other loader is answered as at the merge base. The tests
+  that reach the rewritten handlers declare no requirement, so condition 2 maps each behaviour the
+  handlers had to the test that checks it at this head, unchanged:
+
+  | Behaviour at the merge base | Test that checks it at this head |
+  |---|---|
+  | The list answers `actionsPolicy` alone, `total_count: 1`, without its conditions and rules | `test/gh-contract.test.mjs`, "gh contract against the fake gh: the repository's Actions policies, listed"; `test/in-process-fixtures.test.mjs`, case `F1-60` |
+  | A page past the list's end answers no policy, `total_count` still 1 | `test/in-process-fixtures.test.mjs`, case `F1-60b` |
+  | The detail of the listed policy answers `actionsPolicy` whole | `test/gh-contract.test.mjs`, "gh contract against the fake gh: an Actions policy in detail, by the ID its list answers"; `test/in-process-fixtures.test.mjs`, case `F1-61` |
+  | The detail of any other id answers `notFound`'s 404 | `test/in-process-fixtures.test.mjs`, case `F3-61a` |
+
+  `doctor`'s tests answer its policy reads from their own stubs (`gateAnswer`, `policyReport`),
+  and its runs over the installed fake gh assert no policy answer, so they check no behaviour of
+  these handlers. Every test loading the fake gh passes at this head.
 - **The ruleset detail is a command the fake gh answers.** So the contract case "a ruleset in
   detail, with its rules, by the ID its list answers" and the in-process case `F1-67` cover it, and
   `test/forge-read.test.mjs`'s full read reads one ruleset's detail. The fake repository the

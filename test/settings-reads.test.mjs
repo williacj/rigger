@@ -40,10 +40,12 @@ const policy = (id, source_type = 'Repository') => ({
 });
 const refusal = (status, message) => ({ message, status: String(status) });
 
-// What the fake gh does not model is answered here alone, by path: an answer lacking a field, a
-// refusal of a read the fake never refuses, and a call L0's timeout ended, as `throughL0` hands one
-// back. A failure is printed as the fake's `GhPrinted` prints one: `gh: <message> (HTTP nnn)` on
-// stderr, the body on stdout, exit 1.
+// What the fake gh does not model is answered here alone, by path: an answer lacking a field or
+// holding one unusable, a refusal of a request the fake never refuses (the rulesets list, the
+// policy list and classic protection), and a call L0's timeout ended, as `throughL0` hands one
+// back. The fake refuses a branch's rules (`ruleFailures`) and a policy's detail (`policyFailures`).
+// A failure is printed as the fake's `GhPrinted` prints one: `gh: <message> (HTTP nnn)` on stderr,
+// the body on stdout, exit 1.
 const ok = (value) => ({ status: 0, timedOut: false, timeout: 60_000, stdout: JSON.stringify(value), stderr: '' });
 const failed = (status, message) => ({ status: 1, timedOut: false, timeout: 60_000, stdout: JSON.stringify(refusal(status, message)), stderr: `gh: ${message} (HTTP ${status})\n` });
 const TIMED_OUT = { status: 143, timedOut: true, timeout: 60_000, stdout: '', stderr: '' };
@@ -120,6 +122,8 @@ test('Table R: one event policy\'s detail read answers that policy\'s conditions
     id: 12504, name: 'policy 12504', enforcement: 'active', workflowPath: { include: ['.github/workflows/rigger-gate.yml'], exclude: [] }, events: [['pull_request_target', 'issues', 'issue_comment']],
   });
   await assert.rejects(reads.readEventPolicy(12505), /^Error: readEventPolicy on board 6 failed: reading the Actions event policy 12505 in acme\/widgets, gh: Not Found \(HTTP 404\)$/);
+  const unconditioned = { ...policy(12506), conditions: {} };
+  assert.deepEqual((await forge({ policies: [unconditioned] }).reads.readEventPolicy(12506)).workflowPath, null, 'a policy with no workflow_path condition answers none');
   assert.deepEqual(sent, [['api', `repos/${BOARD.repo}/actions/policies/12504`, '-X', 'GET', ...POLICY_VERSION], ['api', `repos/${BOARD.repo}/actions/policies/12505`, '-X', 'GET', ...POLICY_VERSION]]);
 });
 
@@ -146,19 +150,24 @@ test('readEventPolicies answers doctor as at the merge base, on a list with no r
   assert.deepEqual(await lenient.reads.readEventPolicies().catch((error) => error.message), [{ id: 1, name: 'policy 1', enforcement: 'active', workflowPath: { include: ['.github/workflows/rigger-gate.yml'], exclude: [] }, events: [] }]);
 });
 
-/** Each read Table R names, called, with its first request's path and what its refusal names. */
+/**
+ * Each read Table R names, called, with its first request's path and what its refusal names, and
+ * for a request the fake gh refuses, the seed that has it refuse with `body`.
+ */
 const READS = {
   readRulesets: { call: (reads) => reads.readRulesets(), first: rulesetPage(1), names: 'readRulesets on board 6 failed: reading the rulesets in acme/widgets, ' },
-  readBranchRules: { call: (reads) => reads.readBranchRules('main'), first: rulePage(1), names: 'readBranchRules on board 6 failed: reading the rules for branch main in acme/widgets, ' },
+  readBranchRules: { call: (reads) => reads.readBranchRules('main'), first: rulePage(1), names: 'readBranchRules on board 6 failed: reading the rules for branch main in acme/widgets, ', refused: (body) => ({ ruleFailures: { main: body } }) },
   readEventPolicyList: { call: (reads) => reads.readEventPolicyList(), first: policyPage(1), names: 'readEventPolicyList on board 6 failed: reading the Actions event policies in acme/widgets, ' },
-  readEventPolicy: { call: (reads) => reads.readEventPolicy(12504), first: 'actions/policies/12504', names: 'readEventPolicy on board 6 failed: reading the Actions event policy 12504 in acme/widgets, ' },
+  readEventPolicy: { call: (reads) => reads.readEventPolicy(12504), first: 'actions/policies/12504', names: 'readEventPolicy on board 6 failed: reading the Actions event policy 12504 in acme/widgets, ', refused: (body) => ({ policyFailures: { 12504: body } }) },
 };
 
 test('Table R: each read answered with a 4xx other than an absence 404, a 5xx, or no status by L0\'s timeout is that read refused, naming it', async () => {
-  for (const [name, { call, first, names }] of Object.entries(READS)) {
-    for (const answer of [failed(403, 'Forbidden'), failed(404, 'Not Found'), failed(502, 'Bad Gateway'), TIMED_OUT]) {
-      await assert.rejects(call(forge({}, { [first]: answer }).reads), (error) => error.message.startsWith(names), `${name}: ${answer.stderr || 'timed out'}`);
+  for (const [name, { call, first, names, refused }] of Object.entries(READS)) {
+    for (const [status, message] of [[403, 'Forbidden'], [404, 'Not Found'], [502, 'Bad Gateway']]) {
+      const { reads } = refused ? forge(refused(refusal(status, message))) : forge({}, { [first]: failed(status, message) });
+      await assert.rejects(call(reads), (error) => error.message.startsWith(`${names}gh: ${message} (HTTP ${status})`), `${name}: ${status}`);
     }
+    await assert.rejects(call(forge({}, { [first]: TIMED_OUT }).reads), (error) => error.message.startsWith(names), `${name}: timed out`);
   }
   for (const answer of [failed(403, 'Forbidden'), failed(404, 'Not Found'), failed(500, 'Server Error'), TIMED_OUT]) {
     const { reads } = forge({}, { 'branches/main/protection': answer });
@@ -184,11 +193,14 @@ test('each read refuses a gh answer that lacks a field Table R names, naming the
     ['readBranchRules', { [rulePage(1)]: ok([without(branchRule(21, [{ context: 'ci' }]), 'ruleset_id')]) }],
     ['readBranchRules', { [rulePage(1)]: ok([without(branchRule(21, [{ context: 'ci' }]), 'ruleset_source_type')]) }],
     ['readBranchRules', { [rulePage(1)]: ok([branchRule(21, [{ integration_id: 1 }])]) }],
-    ['readBranchRules', { [rulePage(1)]: ok([]), 'branches/main/protection': ok({ required_status_checks: { strict: false, contexts: ['ci'] } }) }],
+    ['readBranchRules', { 'branches/main/protection': ok({ required_status_checks: { strict: false, contexts: ['ci'] } }) }],
     ['readEventPolicyList', { [policyPage(1)]: ok({ total_count: 1, policies: [without(listed(policy(12504)), 'id')] }) }],
     ['readEventPolicyList', { [policyPage(1)]: ok({ total_count: 1, policies: [without(listed(policy(12504)), 'source_type')] }) }],
     ['readEventPolicyList', { [policyPage(1)]: ok({ total_count: 1 }) }],
     ...['id', 'name', 'enforcement', 'conditions', 'rules'].map((field) => ['readEventPolicy', { 'actions/policies/12504': ok(without(policy(12504), field)) }]),
+    // A detail whose conditions or rules cannot be read: no answer of these says what the policy covers or allows.
+    ...[[], null, 'all', { workflow_path: false }, { workflow_path: [] }, { workflow_path: { include: 'a.yml' } }].map((conditions) => ['readEventPolicy', { 'actions/policies/12504': ok({ ...policy(12504), conditions }) }]),
+    ...[{}, [null], [{ parameters: { allowed_events: ['issues'] } }], [{ type: 7 }]].map((rules) => ['readEventPolicy', { 'actions/policies/12504': ok({ ...policy(12504), rules }) }]),
   ];
   for (const [name, unmodelled] of cases) {
     await assert.rejects(READS[name].call(forge({}, unmodelled).reads), (error) => error.message.startsWith(`${name} on board 6 failed: `), `${name}: ${JSON.stringify(unmodelled)}`);
