@@ -29,6 +29,7 @@ import { spawnSync } from 'node:child_process';
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { markerComment } from './fake-repository.mjs';
 import rigger from '../rigger.config.mjs';
+import { openBrowser } from '../src/substrate/browser.mjs';
 
 const moduleAt = (path) => JSON.stringify(new URL(path, import.meta.url).href);
 
@@ -563,4 +564,15 @@ test('forge calls distinguish a failed exit from a timeout without changing thei
     assert.equal(ends.length, 1);
     callEnd(ends[0], { system: 'forge', side: 'read', outcome }, elapsed);
   }
+});
+
+// Host reason: OS behaviour; macOS's `/usr/bin/open` exits non-zero for an address no application opens.
+// Ordinary decision counterpart: test/browser.test.mjs :: Table B: on macOS, /usr/bin/open exiting non-zero answers that it could not
+test('the real /usr/bin/open, given an address no application opens, leads the opener to answer that it could not, recording no call.end', { skip: process.platform === 'darwin' ? false : 'the opener runs /usr/bin/open on macOS alone' }, async () => {
+  // No application claims this scheme, so `open` starts nothing and no page opens (#1763's journal measured exit 1).
+  const emitter = recorder();
+  const answer = await openBrowser('rigger-no-such-scheme-1796://confirmation', { emitter });
+  assert.equal(answer.opened, false);
+  assert.match(answer.why, /\/usr\/bin\/open exited [1-9]/);
+  assert.deepEqual(emitter.events.filter(({ event }) => event === 'call.end'), []);
 });
