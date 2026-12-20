@@ -11,10 +11,6 @@ import { BACKSTOP } from './process-fixtures.mjs';
 import { gitIn, repositoryAt } from './git-repository.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 
-if (process.env.RIGGER_SUITE_IMPORT_MARKER) {
-  writeFileSync(process.env.RIGGER_SUITE_IMPORT_MARKER, 'loaded');
-}
-
 function runProbe(t, source, files = {}, extraEnvironment = {}) {
   const directory = temporaryDirectory('rigger-suite-probe-', { context: t });
   for (const [name, content] of Object.entries(files)) {
@@ -285,7 +281,7 @@ test('host mode forwards node test options to a named fixture outside test', (t)
 // The host tier names a global setup module; this fixture's tests need no Temporal dev server.
 const HOST_SETUP_STUB = '// ABOUTME: Stands in for the Temporal dev-server global setup in a host-tier fixture.\nexport async function globalSetup() {}\n';
 
-function isolatedHostTree(t) {
+function isolatedSuiteTree(t, host, awaiting) {
   const directory = temporaryDirectory('rigger-host-default-', { context: t });
   const tests = join(directory, 'test');
   mkdirSync(tests);
@@ -293,17 +289,22 @@ function isolatedHostTree(t) {
     symlinkSync(resolve('test', name), join(tests, name));
   }
   writeFileSync(join(tests, 'temporal-dev-server.mjs'), HOST_SETUP_STUB);
-  const host = 'test/host.test.mjs';
-  const marker = join(directory, 'non-host-ran');
-  writeFileSync(join(directory, host), "import { test } from 'node:test';\ntest('selected host fixture', () => {});\n");
-  writeFileSync(join(tests, 'other.test.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\n`);
   const source = readFileSync('test/suite.sh', 'utf8')
     .replace(/host_tests='[\s\S]*?'/, `host_tests='\n${host}\n'`)
-    .replace(/awaiting_tests='[\s\S]*?'/, `awaiting_tests='\n${host}\n'`)
+    .replace(/awaiting_tests='[\s\S]*?'/, `awaiting_tests='\n${awaiting}\n'`)
     .replace(/converting_tests='[\s\S]*?'/, "converting_tests='' ");
   const suite = join(tests, 'suite.sh');
   writeFileSync(suite, source);
   const { NODE_TEST_CONTEXT, ...environment } = process.env;
+  return { directory, environment };
+}
+
+function isolatedHostTree(t) {
+  const host = 'test/host.test.mjs';
+  const { directory, environment } = isolatedSuiteTree(t, host, host);
+  const marker = join(directory, 'non-host-ran');
+  writeFileSync(join(directory, host), "import { test } from 'node:test';\ntest('selected host fixture', () => {});\n");
+  writeFileSync(join(directory, 'test/other.test.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\n`);
   return { directory, marker, environment };
 }
 
@@ -417,15 +418,40 @@ test('host mode refuses a case-varied name for an unlisted test', () => {
 });
 
 test('the deterministic runner exits a host file before its test loads', (t) => {
-  const directory = temporaryDirectory('rigger-suite-skip-', { context: t });
+  const host = 'test/suite-tiers.test.mjs';
+  const { directory, environment } = isolatedSuiteTree(t, host, '');
   const marker = join(directory, 'loaded');
-  const { NODE_TEST_CONTEXT, ...environment } = process.env;
+  const positive = join(directory, 'ran');
+  writeFileSync(join(directory, host), `// ABOUTME: Signal any import of the excluded host file.
+import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(marker)}, 'loaded');
+`);
+  writeFileSync(join(directory, 'test/other.test.mjs'), `// ABOUTME: Confirm the matching deterministic test ran.
+import { test } from 'node:test';
+import { writeFileSync } from 'node:fs';
+test('only-this-probe', () => {
+  writeFileSync(${JSON.stringify(positive)}, 'ran');
+});
+`);
+  const workers = join(directory, 'workers');
+  const preload = join(directory, 'record.cjs');
+  writeFileSync(preload, `// ABOUTME: Record discovered workers before the suite guard can exit them.
+if (process.env.NODE_TEST_CONTEXT === 'child-v8' && process.argv[1]?.endsWith('.test.mjs')) {
+  const file = require('node:path').relative(process.cwd(), process.argv[1]);
+  require('node:fs').appendFileSync(${JSON.stringify(workers)}, file + '\\n');
+}
+`);
+  environment.NODE_OPTIONS = `${environment.NODE_OPTIONS ?? ''} --require=${JSON.stringify(preload)}`;
   const result = spawnSync('sh', ['test/suite.sh', '--test-name-pattern=only-this-probe'], {
     encoding: 'utf8',
     timeout: 120_000,
-    env: { ...environment, RIGGER_SUITE_IMPORT_MARKER: marker },
+    cwd: directory, env: environment,
   });
   assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readFileSync(workers, 'utf8').trim().split('\n').sort(),
+    ['test/other.test.mjs', 'test/suite-tiers.test.mjs']);
+  assert.ok(reportsPassedTest(result.stdout, 'only-this-probe'), result.stdout);
+  assert.ok(existsSync(positive), 'missing deterministic marker');
   assert.equal(existsSync(marker), false, 'a host file loaded in the deterministic tier');
 });
 
