@@ -94,7 +94,8 @@ test('Table B: on macOS, a refused event of the adapter\'s own answers as the re
 test('Table B: on any host but macOS, nothing runs and the opener answers that it could not', async () => {
   for (const platform of ['linux', 'win32', 'freebsd']) {
     const { answer, calls } = await opened(() => result(0), platform);
-    assert.deepEqual(calls, [], `${platform}: nothing runs`);
+    // Only the command is named: a failure never prints the environment the adapter was handed.
+    assert.equal(calls.length, 0, `${platform}: nothing runs, yet ${calls.map(({ command }) => command).join(', ')} ran`);
     assert.equal(answer.opened, false, platform);
     assert.match(answer.why, /macOS/);
   }
