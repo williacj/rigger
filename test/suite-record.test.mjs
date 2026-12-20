@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,10 +21,13 @@ const RECORD = 'rigger-suite-green-trees';
 /** The refusal `refuse-if-suite-red` gives, read off it by hand. */
 const RED = 'refused: the suite is not green.';
 
+/** What the stub `npm` says on stderr each time it runs, so a test can see what the hook said before it. */
+const STUB_RAN = 'npm stub: ran';
+
 /**
- * A clone of a bare remote whose default branch is `main`, running this repository's four hooks,
- * with a stub `npm` that counts each run, runs the script `during` names if there is one, and
- * exits with the status `status` holds.
+ * A clone of a bare remote whose default branch is `main`, running every file this repository's
+ * `.githooks/` holds, with a stub `npm` that records each run's arguments, says on stderr that it
+ * ran, runs the script `during` names if there is one, and exits with the status `status` holds.
  */
 function fixture() {
   const directory = temporaryDirectory('rigger-suite-record-');
@@ -37,11 +40,10 @@ function fixture() {
 
   const hooks = join(directory, 'hooks');
   mkdirSync(hooks);
-  for (const name of ['pre-commit', 'pre-merge-commit', 'pre-push', 'refuse-if-suite-red']) {
+  for (const name of readdirSync(source)) {
     copyFileSync(join(source, name), join(hooks, name));
     chmodSync(join(hooks, name), 0o755);
   }
-  copyFileSync(join(source, 'refuse-private-content.mjs'), join(hooks, 'refuse-private-content.mjs'));
   const home = join(directory, 'home');
   mkdirSync(join(home, '.config', 'rigger'), { recursive: true });
   writeFileSync(join(home, '.config', 'rigger', 'private-list'), 'an invented entry\n');
@@ -51,8 +53,9 @@ function fixture() {
   mkdirSync(join(stub, 'bin'), { recursive: true });
   writeFileSync(join(stub, 'bin', 'npm'), [
     '#!/bin/sh',
-    '# ABOUTME: Stands in for the suite in this fixture: counts the run, runs any script queued for it, exits as told.',
-    'printf "run\\n" >> "$SUITE_STUB/calls"',
+    '# ABOUTME: Stands in for the suite in this fixture: records the run, runs any script queued for it, exits as told.',
+    'printf "%s\\n" "$*" >> "$SUITE_STUB/calls"',
+    'printf "%s\\n" "$STUB_RAN" >&2',
     'if [ -f "$SUITE_STUB/during" ]; then sh "$SUITE_STUB/during"; fi',
     'exit "$(cat "$SUITE_STUB/status" 2>/dev/null || echo 0)"',
     '',
@@ -60,7 +63,7 @@ function fixture() {
   chmodSync(join(stub, 'bin', 'npm'), 0o755);
 
   const { GIT_REFLOG_ACTION, ...inherited } = gitEnvironment();
-  const env = { ...inherited, HOME: home, SUITE_STUB: stub, PATH: `${join(stub, 'bin')}:${process.env.PATH}` };
+  const env = { ...inherited, HOME: home, SUITE_STUB: stub, STUB_RAN, PATH: `${join(stub, 'bin')}:${process.env.PATH}` };
   const command = (program, args) => spawnSync(program, args, { cwd: clone, encoding: 'utf8', env });
   const git = (...args) => command('git', ['-C', clone, ...args]);
   const record = join(clone, '.git', RECORD);
@@ -71,6 +74,8 @@ function fixture() {
     record,
     /** Every line the record holds, or none where there is no record. */
     recorded: () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').filter(Boolean) : []),
+    /** The arguments of each run of `npm` since the last `reset`, one string a run. */
+    calls: () => (existsSync(join(stub, 'calls')) ? readFileSync(join(stub, 'calls'), 'utf8').split('\n').filter(Boolean) : []),
     /** How many times the suite has run since the last `reset`. */
     runs: () => (existsSync(join(stub, 'calls')) ? readFileSync(join(stub, 'calls'), 'utf8').split('\n').filter(Boolean).length : 0),
     reset: () => rmSync(join(stub, 'calls'), { force: true }),
@@ -93,8 +98,16 @@ function ok(f, ...args) {
   return result;
 }
 
-/** A commit of `path` holding `content` on the current branch, through the hooks. */
-function commit(f, path, content, ...options) {
+/**
+ * Where the commits these tests make put a file named `name`: under `.githooks/`, a runner file, so
+ * the commit and merge hooks run and record the whole tier rather than the test files a change
+ * touches (card #1816).
+ */
+const runner = (name) => `.githooks/${name}`;
+
+/** A commit of the runner file `name` holding `content` on the current branch, through the hooks. */
+function commit(f, name, content, ...options) {
+  const path = runner(name);
   f.write(path, content);
   ok(f, 'add', path);
   return ok(f, 'commit', '-qm', `${path} ${content.trim()}`, ...options);
@@ -205,8 +218,8 @@ test('a red suite refuses a commit with the existing text and records nothing', 
   const f = fixture();
   f.red();
   const head = gitIn(f.clone, 'rev-parse', 'HEAD');
-  f.write('one', 'one\n');
-  ok(f, 'add', 'one');
+  f.write(runner('one'), 'one\n');
+  ok(f, 'add', runner('one'));
   const result = f.git('commit', '-qm', 'one');
   assert.notEqual(result.status, 0);
   assert.ok(result.stderr.includes(RED), result.stderr);
@@ -234,11 +247,14 @@ test('a red suite refuses a merge commit with the existing text and records noth
 test('a commit on a tree already recorded still runs the suite', () => {
   const f = fixture();
   commit(f, 'one', 'one\n');
-  assert.deepEqual(f.recorded(), [f.tree()]);
+  const recorded = f.tree();
+  commit(f, 'one', 'two\n');
+  assert.deepEqual(f.recorded(), [recorded, f.tree()]);
   f.reset();
-  ok(f, 'commit', '-q', '--allow-empty', '-m', 'same tree');
+  commit(f, 'one', 'one\n');
+  assert.equal(f.tree(), recorded, 'the commit did not return to the recorded tree, so this test proves nothing');
   assert.equal(f.runs(), 1);
-  assert.deepEqual(f.recorded(), [f.tree()]);
+  assert.deepEqual(f.recorded(), [recorded, gitIn(f.clone, 'rev-parse', 'HEAD~1^{tree}').trim()]);
   untracked(f);
 });
 
@@ -439,4 +455,163 @@ test('a push whose suite runs red is refused with the existing text', () => {
   commit(f, 'unchecked', 'unchecked\n', '--no-verify');
   f.red();
   refusedPush(f, ['origin', 'topic'], RED, 1);
+});
+
+// The commit and merge hooks run only the deterministic test files a change touches: card #1816,
+// temporary under owner ruling PV-U82. Each case below is a row of that card's table.
+
+/** The line the hook gives when it runs no test, read off the card's acceptance by hand. */
+const NO_TEST = "ran no test: this change touches no deterministic test file, and CI's fast job runs the deterministic tier.";
+
+/**
+ * A fixture holding a small module graph, committed without the hooks so no test starts from a
+ * run: `src/module.mjs`, imported by `test/direct.test.mjs` directly and by
+ * `test/indirect.test.mjs` through `test/helper.mjs`; `test/alone.test.mjs`, importing nothing;
+ * `test/host.test.mjs`, which the `test/suite.sh` it commits names in its host list; and
+ * `docs/notes.md`, which nothing imports.
+ */
+function graph() {
+  const f = fixture();
+  const files = {
+    'src/module.mjs': 'export const value = 1;\n',
+    'test/helper.mjs': "export { value } from '../src/module.mjs';\n",
+    'test/direct.test.mjs': "import { value } from '../src/module.mjs';\n",
+    'test/indirect.test.mjs': "import { value } from './helper.mjs';\n",
+    'test/alone.test.mjs': "import { test } from 'node:test';\n",
+    'test/host.test.mjs': "import { value } from '../src/module.mjs';\n",
+    'test/suite.sh': "host_tests='\ntest/host.test.mjs\n'\n",
+    'docs/notes.md': 'notes\n',
+  };
+  for (const [path, content] of Object.entries(files)) f.write(path, content);
+  ok(f, 'add', '-A');
+  ok(f, 'commit', '-qm', 'graph', '--no-verify');
+  f.reset();
+  return f;
+}
+
+/** A commit of the change already staged, through the hooks, that must land; gives git's result. */
+function landed(f) {
+  const head = gitIn(f.clone, 'rev-parse', 'HEAD');
+  const result = ok(f, 'commit', '-qm', 'change');
+  assert.notEqual(gitIn(f.clone, 'rev-parse', 'HEAD'), head, 'the commit did not land');
+  return result;
+}
+
+/** Each selected path appears on stderr, before the stub says it ran. */
+function namedBefore(result, paths) {
+  const ran = result.stderr.indexOf(STUB_RAN);
+  assert.ok(ran >= 0, result.stderr);
+  for (const path of paths) {
+    const at = result.stderr.indexOf(path);
+    assert.ok(at >= 0 && at < ran, `${path} is not named before the run: ${result.stderr}`);
+  }
+}
+
+test('H1: a change to one deterministic test file runs npm test with that file alone and records nothing', () => {
+  const f = graph();
+  f.write('test/alone.test.mjs', "import { test } from 'node:test';\n// changed\n");
+  ok(f, 'add', '-A');
+  const result = landed(f);
+  assert.deepEqual(f.calls(), ['test -- test/alone.test.mjs']);
+  namedBefore(result, ['test/alone.test.mjs']);
+  assert.deepEqual(f.recorded(), []);
+});
+
+test('H2: a change to a module runs npm test with the tests importing it directly and through a helper', () => {
+  const f = graph();
+  f.write('src/module.mjs', 'export const value = 2;\n');
+  ok(f, 'add', '-A');
+  const result = landed(f);
+  assert.deepEqual(f.calls(), ['test -- test/direct.test.mjs test/indirect.test.mjs']);
+  namedBefore(result, ['test/direct.test.mjs', 'test/indirect.test.mjs']);
+  assert.deepEqual(f.recorded(), []);
+});
+
+test('H3: deleting a module a test still imports runs npm test with that test', () => {
+  const f = graph();
+  f.write('src/gone.mjs', 'export const gone = 1;\n');
+  f.write('test/gone.test.mjs', "import { gone } from '../src/gone.mjs';\n");
+  ok(f, 'add', '-A');
+  ok(f, 'commit', '-qm', 'gone', '--no-verify');
+  f.reset();
+  ok(f, 'rm', '-q', 'src/gone.mjs');
+  const result = landed(f);
+  assert.deepEqual(f.calls(), ['test -- test/gone.test.mjs']);
+  namedBefore(result, ['test/gone.test.mjs']);
+});
+
+for (const [what, path, content] of [
+  ['a test file the host list names', 'test/host.test.mjs', "import { value } from '../src/module.mjs';\n// changed\n"],
+  ['a file under docs/ that no test imports', 'docs/notes.md', 'changed\n'],
+]) {
+  test(`H4: a change to ${what} alone runs no test, says so on one line, and lands`, () => {
+    const f = graph();
+    f.write(path, content);
+    ok(f, 'add', '-A');
+    const result = landed(f);
+    assert.deepEqual(f.calls(), []);
+    assert.equal(result.stderr.split('\n').filter((line) => line.includes(NO_TEST)).length, 1, result.stderr);
+    assert.equal(result.stderr.trim(), NO_TEST);
+    assert.deepEqual(f.recorded(), []);
+  });
+}
+
+test('H5: a change to a runner file runs npm test with no file argument and records the tree', () => {
+  const f = graph();
+  f.write('test/suite.sh', "host_tests='\ntest/host.test.mjs\ntest/alone.test.mjs\n'\n");
+  ok(f, 'add', '-A');
+  landed(f);
+  assert.deepEqual(f.calls(), ['test']);
+  assert.deepEqual(f.recorded(), [f.tree()]);
+});
+
+test("H5: the repository's first commit runs npm test with no file argument", () => {
+  const f = graph();
+  ok(f, 'switch', '-q', '--orphan', 'first');
+  f.write('test/alone.test.mjs', "import { test } from 'node:test';\n// first\n");
+  ok(f, 'add', 'test/alone.test.mjs');
+  ok(f, 'commit', '-qm', 'first');
+  assert.equal(gitIn(f.clone, 'rev-list', '--count', 'HEAD').trim(), '1', 'the commit is not a first commit');
+  assert.deepEqual(f.calls(), ['test']);
+});
+
+test('H5: a file in the index whose static imports cannot be read runs npm test with no file argument', () => {
+  const f = graph();
+  f.write('test/broken.test.mjs', "import { value from '../src/module.mjs';\n");
+  ok(f, 'add', '-A');
+  landed(f);
+  assert.deepEqual(f.calls(), ['test']);
+});
+
+test('H6: a merge commit whose first parent lacks a module one test imports runs npm test with that test', () => {
+  const f = graph();
+  f.write('test/added.test.mjs', "import { added } from '../src/added.mjs';\n");
+  ok(f, 'add', '-A');
+  ok(f, 'commit', '-qm', 'the test, before its module', '--no-verify');
+  ok(f, 'switch', '-qc', 'topic');
+  f.write('src/added.mjs', 'export const added = 1;\n');
+  ok(f, 'add', '-A');
+  ok(f, 'commit', '-qm', 'the module', '--no-verify');
+  ok(f, 'switch', '-q', 'main');
+  f.reset();
+  const head = gitIn(f.clone, 'rev-parse', 'HEAD');
+  const result = ok(f, 'merge', '-q', '--no-ff', '-m', 'merge topic', 'topic');
+  assert.notEqual(gitIn(f.clone, 'rev-parse', 'HEAD'), head, 'the merge did not land');
+  assert.deepEqual(f.calls(), ['test -- test/added.test.mjs']);
+  namedBefore(result, ['test/added.test.mjs']);
+  assert.deepEqual(f.recorded(), []);
+});
+
+test('a red run of the files a change touches refuses the commit with the existing text', () => {
+  const f = graph();
+  f.red();
+  const head = gitIn(f.clone, 'rev-parse', 'HEAD');
+  f.write('test/alone.test.mjs', "import { test } from 'node:test';\n// changed\n");
+  ok(f, 'add', '-A');
+  const result = f.git('commit', '-qm', 'change');
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes(RED), result.stderr);
+  assert.ok(result.stderr.includes('--no-verify needs the owner\'s approval first.'), result.stderr);
+  assert.deepEqual(f.calls(), ['test -- test/alone.test.mjs']);
+  assert.equal(gitIn(f.clone, 'rev-parse', 'HEAD'), head, 'the commit landed despite the red run');
 });
