@@ -45,6 +45,7 @@ test/forge-spawn.test.mjs
 test/gh-contract-host.test.mjs
 test/guard-probe-kill.test.mjs
 test/hold-close-verbs.test.mjs
+test/host-contract.test.mjs
 test/in-process-fixtures-host.test.mjs
 test/init.test.mjs
 test/judge-head-live.test.mjs

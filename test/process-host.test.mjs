@@ -40,7 +40,7 @@ test('a supplied host clock is validated before process operations', async () =>
         operations.push(name);
         throw new Error(`unexpected inert host operation: ${name}`);
       };
-      const host = { ps: '/controlled/ps', lsof: '/controlled/lsof', clock };
+      const host = { ending: realHost.ending, ps: '/controlled/ps', lsof: '/controlled/lsof', clock };
       for (const method of ['spawn', 'execFile', 'spawnSync', 'signal', 'killChild', 'stat', 'realpath', 'access', 'uid', 'pid']) host[method] = tripwire(method);
       if (clock) {
         host.clock = Object.fromEntries(Object.entries(clock).map(([name, value]) => [name, typeof value === 'function' ? tripwire(`clock.${name}`) : value]));
@@ -70,6 +70,7 @@ test('a supplied host cancels an answered identity read deadline', async () => {
   const scheduled = [];
   const killed = [];
   const host = {
+    ending: realHost.ending,
     ps: '/controlled/ps',
     execFile(_tool, _args, _options, done) {
       queueMicrotask(() => done(Object.assign(new Error('no match'), { code: 1 }), '', ''));
