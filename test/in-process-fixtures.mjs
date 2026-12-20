@@ -8,7 +8,8 @@ import { seedRepositoryAt } from './fake-gh.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { clonedFromOrigin, gitIn } from './git-repository.mjs';
 import { fixedAnswer } from './stub-gh.mjs';
-import { codexProbeAct, codexProbeRecord, codexProbed, codexSessionRecord, isCodexProbe, standInAct, standInFindings, standInPush, standInRecord, standInReply } from './stub-claude.mjs';
+import { standInFindings, standInPush, standInRecord } from './stub-claude.mjs';
+import { codexProbeAct, codexProbeRecord, codexProbed, codexSessionRecord, isCodexProbe, standInAct, standInReply } from './fake-agent.mjs';
 
 export function fixedCommand(options) {
   const answer = fixedAnswer(options);

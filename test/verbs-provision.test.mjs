@@ -235,14 +235,45 @@ const under = (path) => (existsSync(path) ? readdirSync(path).sort() : []);
 /** Three pullable cards of kind `change`, oldest first #10, #20, #30. */
 const THREE = [card(30), card(10), card(20)];
 
+
+// The first selected title owns scratch cleanup. Finish every read before it returns,
+// but report a read failure only to titles that use that observation.
+async function observe(read) {
+  try {
+    const value = await read();
+    return () => value;
+  } catch (error) {
+    return () => { throw error; };
+  }
+}
+
+function provisioning(verb, options, reads = {}) {
+  let result;
+  async function collect(t) {
+    const here = world(t, options);
+    const ran = here.verb(verb);
+    const snapshot = {
+      ran,
+      columns: await observe(() => columnsOf(here)),
+      paths: await observe(() => Object.fromEntries(options.items.map(({ number }) => [number, derived(here, number)]))),
+    };
+    for (const [name, read] of Object.entries(reads)) snapshot[name] = await observe(() => read(here));
+    return snapshot;
+  }
+  return (t) => result ??= collect(t);
+}
+
+const onceThree = provisioning('once', { items: THREE }, {
+  listing: (here) => under(here.worktrees),
+  workspace: (here) => realpathSync(join(here.worktrees, 'rigger-10')),
+  events: (here) => here.events(),
+});
+
 test('given three pullable cards and a change kind listing one step whose run is true, rigger once claims exactly one card and leaves exactly one workspace', async (t) => {
-  const here = world(t, { items: THREE });
+  const { ran, columns, listing } = await onceThree(t);
 
-  const ran = here.verb('once');
-
-  const columns = Object.fromEntries((await (await here.fake.model()).operations.readItems()).map((item) => [item.number, item.column]));
-  assert.deepEqual(Object.values(columns).filter((column) => column === 'Coding').length, 1, ran.said);
-  assert.deepEqual(under(here.worktrees).filter((name) => name !== 'scratch').length, 1, ran.said);
+  assert.deepEqual(Object.values(columns()).filter((column) => column === 'Coding').length, 1, ran.said);
+  assert.deepEqual(listing().filter((name) => name !== 'scratch').length, 1, ran.said);
 });
 
 /** Each card on the fake board by number, with the display name of the column it is in now. */
@@ -251,60 +282,51 @@ const columnsOf = async (here) => Object.fromEntries((await (await here.fake.mod
 /** The workspace the default root and topic derive for card `number` in `here`: `<top level>/../widgets-worktrees/rigger-<number>`. */
 const derived = (here, number) => join(dirname(realpathSync(here.target)), 'widgets-worktrees', `rigger-${number}`);
 
-test('given that world, the workspace lies at the path the configured topic derives for the card rigger once claimed', (t) => {
-  const here = world(t, { items: THREE });
-
-  const ran = here.verb('once');
+test('given that world, the workspace lies at the path the configured topic derives for the card rigger once claimed', async (t) => {
+  const { ran, listing, workspace, paths } = await onceThree(t);
 
   assert.match(ran.err, /claimed #10\b/, ran.said);
-  assert.deepEqual(under(here.worktrees), ['rigger-10', 'scratch'], ran.said);
-  assert.equal(realpathSync(join(here.worktrees, 'rigger-10')), derived(here, 10));
+  assert.deepEqual(listing(), ['rigger-10', 'scratch'], ran.said);
+  assert.equal(workspace(), paths()[10]);
 });
 
-test('given that world, the event stream shows the step dispatched, exiting 0, with its dispatch.start naming that workspace', (t) => {
-  const here = world(t, { items: THREE });
+test('given that world, the event stream shows the step dispatched, exiting 0, with its dispatch.start naming that workspace', async (t) => {
+  const { ran, paths, events } = await onceThree(t);
 
-  const ran = here.verb('once');
-
-  const events = here.events();
-  const dispatched = events.filter((event) => event.layer === 'L3' && event.event === 'dispatch');
+  const dispatched = events().filter((event) => event.layer === 'L3' && event.event === 'dispatch');
   assert.deepEqual(dispatched.map(({ card: number, step, role, tier }) => ({ card: number, step, role, tier })), [{ card: 10, step: 'ready', role: undefined, tier: undefined }, { card: 10, step: undefined, role: 'engineer', tier: 'standard' }], ran.said);
   const [{ dispatch: id }] = dispatched;
-  const start = events.find((event) => event.event === 'dispatch.start' && event.dispatch === id);
-  const end = events.find((event) => event.event === 'dispatch.end' && event.dispatch === id);
-  assert.equal(start?.workspace, derived(here, 10), JSON.stringify(start));
+  const start = events().find((event) => event.event === 'dispatch.start' && event.dispatch === id);
+  const end = events().find((event) => event.event === 'dispatch.end' && event.dispatch === id);
+  assert.equal(start?.workspace, paths()[10], JSON.stringify(start));
   assert.equal(end?.exit, 0, JSON.stringify(end));
 });
 
-test('given that world, rigger once prints a line naming the card, its workspace\'s path, and its maker\'s outcome', (t) => {
-  const here = world(t, { items: THREE });
-
-  const ran = here.verb('once');
+test('given that world, rigger once prints a line naming the card, its workspace\'s path, and its maker\'s outcome', async (t) => {
+  const { ran, paths } = await onceThree(t);
 
   const line = ran.err.split('\n').find((held) => /#10\b/.test(held));
   assert.ok(line, ran.said);
-  assert.ok(line.includes(derived(here, 10)), line);
+  assert.ok(line.includes(paths()[10]), line);
   assert.match(line, /; Rigger escalated it as ambiguous: card #10's maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10, in its workspace, /, line);
 });
 
-test('given that world, rigger once exits non-zero', (t) => {
-  const ran = world(t, { items: THREE }).verb('once');
+test('given that world, rigger once exits non-zero', async (t) => {
+  const { ran } = await onceThree(t);
 
   assert.notEqual(ran.code, 0, ran.said);
 });
 
-test('given that world, the line rigger once prints for its card begins rigger once: claimed #<n> from board <p>', (t) => {
-  const ran = world(t, { items: THREE }).verb('once');
+test('given that world, the line rigger once prints for its card begins rigger once: claimed #<n> from board <p>', async (t) => {
+  const { ran } = await onceThree(t);
 
   assert.match(ran.err, /^rigger once: claimed #10 from board 3\b/m, ran.said);
 });
 
 test('given that world, the card rigger once claimed is in the coding column afterwards', async (t) => {
-  const here = world(t, { items: THREE });
+  const { ran, columns } = await onceThree(t);
 
-  const ran = here.verb('once');
-
-  assert.deepEqual(await columnsOf(here), { 10: 'Coding', 20: 'Ready', 30: 'Ready' }, ran.said);
+  assert.deepEqual(columns(), { 10: 'Coding', 20: 'Ready', 30: 'Ready' }, ran.said);
 });
 
 /** A required step that exits 3, which the `change` kind lists after `ready`, selected only for a card carrying `area:fails`. */
@@ -573,48 +595,46 @@ test('given a worktree root inside the running package\'s source tree, rigger ru
 /** Four pullable cards of kind `change`, oldest first #10, #20, #30, #40. */
 const FOUR = [card(30), card(10), card(40), card(20)];
 
-test('given four pullable cards, N 3, and a change kind listing one true step, rigger run drains all four into distinct real workspaces', async (t) => {
-  const here = world(t, { items: FOUR });
 
-  const ran = here.verb('run');
-
-  const made = under(here.worktrees).filter((name) => name !== 'scratch').map((name) => realpathSync(join(here.worktrees, name)));
-  assert.equal(new Set(made).size, 4, `${ran.said}\n${made.join('\n')}`);
-  assert.deepEqual(await columnsOf(here), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.said);
+const runFour = provisioning('run', { items: FOUR }, {
+  made: (here) => under(here.worktrees).filter((name) => name !== 'scratch').map((name) => realpathSync(join(here.worktrees, name))),
+  events: (here) => here.events(),
 });
 
-test('given that world, the event stream shows the step dispatched for each card rigger run claimed, exiting 0, with its dispatch.start naming that card\'s own workspace', (t) => {
-  const here = world(t, { items: FOUR });
+test('given four pullable cards, N 3, and a change kind listing one true step, rigger run drains all four into distinct real workspaces', async (t) => {
+  const { ran, columns, made } = await runFour(t);
 
-  const ran = here.verb('run');
+  assert.equal(new Set(made()).size, 4, `${ran.said}\n${made().join('\n')}`);
+  assert.deepEqual(columns(), { 10: 'Coding', 20: 'Coding', 30: 'Coding', 40: 'Coding' }, ran.said);
+});
 
-  const events = here.events();
+test('given that world, the event stream shows the step dispatched for each card rigger run claimed, exiting 0, with its dispatch.start naming that card\'s own workspace', async (t) => {
+  const { ran, paths, events } = await runFour(t);
+
   for (const number of [10, 20, 30, 40]) {
-    const dispatched = events.filter((event) => event.layer === 'L3' && event.event === 'dispatch' && event.card === number);
+    const dispatched = events().filter((event) => event.layer === 'L3' && event.event === 'dispatch' && event.card === number);
     assert.deepEqual(dispatched.map(({ step }) => step), ['ready', undefined], ran.said);
     const [{ dispatch: id }] = dispatched;
-    const start = events.find((event) => event.event === 'dispatch.start' && event.dispatch === id);
-    const end = events.find((event) => event.event === 'dispatch.end' && event.dispatch === id);
-    assert.equal(start?.workspace, derived(here, number), JSON.stringify(start));
+    const start = events().find((event) => event.event === 'dispatch.start' && event.dispatch === id);
+    const end = events().find((event) => event.event === 'dispatch.end' && event.dispatch === id);
+    assert.equal(start?.workspace, paths()[number], JSON.stringify(start));
     assert.equal(end?.exit, 0, JSON.stringify(end));
   }
 });
 
-test('given that world, rigger run prints a line for each claimed card naming the card, its workspace\'s path, and its maker\'s outcome', (t) => {
-  const here = world(t, { items: FOUR });
-
-  const ran = here.verb('run');
+test('given that world, rigger run prints a line for each claimed card naming the card, its workspace\'s path, and its maker\'s outcome', async (t) => {
+  const { ran, paths } = await runFour(t);
 
   for (const number of [10, 20, 30, 40]) {
     const line = ran.err.split('\n').find((held) => new RegExp(`^rigger run: claimed #${number} from board 3\\b`).test(held));
     assert.ok(line, ran.said);
-    assert.ok(line.includes(derived(here, number)), line);
+    assert.ok(line.includes(paths()[number]), line);
     assert.match(line, new RegExp(`; Rigger escalated it as ambiguous: card #${number}'s maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-${number}, in its workspace, `), line);
   }
 });
 
-test('given that world, rigger run exits non-zero', (t) => {
-  const ran = world(t, { items: FOUR }).verb('run');
+test('given that world, rigger run exits non-zero', async (t) => {
+  const { ran } = await runFour(t);
 
   assert.notEqual(ran.code, 0, ran.said);
 });
@@ -678,6 +698,8 @@ function assertClosedBeforeRefill(events, said) {
 /** #10, #20 and #30, oldest first, where #20 alone carries `area:fails`, so under `FAILING` its required step exits non-zero on both attempts. */
 const ONE_FAILING = [card(30), card(10), card(20, { labels: ['area:fails'] })];
 
+const runFailing = provisioning('run', { items: ONE_FAILING, ...FAILING });
+
 /** The line `text` holds beginning `rigger run: claimed #<number> from board 3`, which must be there. */
 function claimedLine(text, number, said) {
   const line = text.split('\n').find((held) => new RegExp(`^rigger run: claimed #${number} from board 3\\b`).test(held));
@@ -685,28 +707,24 @@ function claimedLine(text, number, said) {
   return line;
 }
 
-test('given a pull claiming #10, #20 and #30, where #20\'s required step exits non-zero on both attempts, rigger run prints a line for #10 naming its workspace\'s path and its maker\'s outcome', (t) => {
-  const here = world(t, { items: ONE_FAILING, ...FAILING });
-
-  const ran = here.verb('run');
+test('given a pull claiming #10, #20 and #30, where #20\'s required step exits non-zero on both attempts, rigger run prints a line for #10 naming its workspace\'s path and its maker\'s outcome', async (t) => {
+  const { ran, paths } = await runFailing(t);
 
   const line = claimedLine(ran.err, 10, ran.said);
-  assert.ok(line.includes(derived(here, 10)), line);
+  assert.ok(line.includes(paths()[10]), line);
   assert.match(line, /; Rigger escalated it as ambiguous: card #10's maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10, in its workspace, /, line);
 });
 
-test('given that world, rigger run prints a line for #30 naming its workspace\'s path and its maker\'s outcome', (t) => {
-  const here = world(t, { items: ONE_FAILING, ...FAILING });
-
-  const ran = here.verb('run');
+test('given that world, rigger run prints a line for #30 naming its workspace\'s path and its maker\'s outcome', async (t) => {
+  const { ran, paths } = await runFailing(t);
 
   const line = claimedLine(ran.err, 30, ran.said);
-  assert.ok(line.includes(derived(here, 30)), line);
+  assert.ok(line.includes(paths()[30]), line);
   assert.match(line, /; Rigger escalated it as ambiguous: card #30's maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-30, in its workspace, /, line);
 });
 
-test('given that world, rigger run prints #20\'s two attempts\' failures, each naming the step and its exit code', (t) => {
-  const ran = world(t, { items: ONE_FAILING, ...FAILING }).verb('run');
+test('given that world, rigger run prints #20\'s two attempts\' failures, each naming the step and its exit code', async (t) => {
+  const { ran } = await runFailing(t);
 
   const held = ran.err.indexOf('rigger run: card #20 was held after 2 attempts');
   assert.ok(held >= 0, ran.said);
@@ -718,8 +736,8 @@ test('given that world, rigger run prints #20\'s two attempts\' failures, each n
   }
 });
 
-test('given that world, rigger run prints each claimed card\'s line, or its failures, once and only once', (t) => {
-  const ran = world(t, { items: ONE_FAILING, ...FAILING }).verb('run');
+test('given that world, rigger run prints each claimed card\'s line, or its failures, once and only once', async (t) => {
+  const { ran } = await runFailing(t);
 
   const lines = ran.err.split('\n');
   for (const number of [10, 30]) {
@@ -733,20 +751,17 @@ test('given that world, rigger run prints each claimed card\'s line, or its fail
   for (const attempt of [1, 2]) assert.equal(lines.filter((held) => held.startsWith(`attempt ${attempt}: `)).length, 1, ran.said);
 });
 
-test('given that world, where #20 failed while #10 and #30 reached their workspaces, rigger run exits non-zero', (t) => {
-  const ran = world(t, { items: ONE_FAILING, ...FAILING }).verb('run');
+test('given that world, where #20 failed while #10 and #30 reached their workspaces, rigger run exits non-zero', async (t) => {
+  const { ran } = await runFailing(t);
 
   assert.notEqual(ran.code, 0, ran.said);
 });
 
 test('given that world, #10 and #30 are in the coding column after rigger run', async (t) => {
-  const here = world(t, { items: ONE_FAILING, ...FAILING });
+  const { ran, columns } = await runFailing(t);
 
-  const ran = here.verb('run');
-
-  const columns = await columnsOf(here);
-  assert.equal(columns[10], 'Coding', ran.said);
-  assert.equal(columns[30], 'Coding', ran.said);
+  assert.equal(columns()[10], 'Coding', ran.said);
+  assert.equal(columns()[30], 'Coding', ran.said);
 });
 
 /** A scripted append boundary, using the actual native read and generated waiter, with retained originals. */

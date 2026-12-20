@@ -68,6 +68,7 @@ test/provider-claude-live.test.mjs
 test/provider-claude-reach-live.test.mjs
 test/provider-codex-host.test.mjs
 test/provider-codex-live.test.mjs
+test/provider-contract-live.test.mjs
 test/push-hook.test.mjs
 test/read-deadline.test.mjs
 test/record-commit.test.mjs
