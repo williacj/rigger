@@ -1091,6 +1091,8 @@ function installed() {
   for (const part of ['package.json', 'src', 'templates']) {
     cpSync(join(root, part), join(dir, part), { recursive: true });
   }
+  // An install holds the package's runtime dependencies too, which this checkout's install holds.
+  symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'));
   assert.ok(!existsSync(join(dir, '.claude')), 'the installed copy carries a `.claude/` after all');
   return dir;
 }

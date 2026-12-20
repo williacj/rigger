@@ -45,9 +45,9 @@ choice for the architect and say why your requirement needs it.
 
 Read these before you draft:
 
-- **`docs/spec/requirements.md`, its preamble first.** The preamble says how the register
-  allocates, amends and retires an id. Read `docs/spec/requirements-retired.md` beside it, because
-  an id you think is free may not be.
+- **`docs/spec/requirements.md`, then `docs/spec/requirements/`.** The preamble says how the
+  register allocates, amends and retires an id. Read `docs/spec/requirements-retired.md` beside it,
+  because an id you think is free may not be.
 - **`docs/spec/decisions/`** — what has already been chosen. Where your requirement needs a
   ratified decision to change, escalate the card as `recorded-decision`. Never write around one.
 - **`ARCHITECTURE.md`** — the structure Rigger has today. Read it to know what exists, not to
@@ -96,7 +96,7 @@ Never edit these:
    architecture disagree, the requirement is right (`AGENTS.md`, "What binds"). A requirement
    says what must be true; the structure underneath it is what changes to make it so.
 4. **You file a proposal where only ratified work lives.** Every row in
-   `docs/spec/requirements.md` and every entry in `docs/spec/decisions/` binds, so a proposal
+   `docs/spec/requirements/` and every entry in `docs/spec/decisions/` binds, so a proposal
    waits in its pull request (each register's preamble). Write it as it will read once ratified,
    and let the pull request body say it is a proposal.
 

@@ -35,6 +35,9 @@ import { resolve } from 'node:path';
 import { detachedWorktreeAt } from './git-repository.mjs';
 import { unlockWorktreeAt } from './git-repository.mjs';
 import { gitUnansweredWorktreeCheck } from './process-fixtures.mjs';
+import { gitFailingDetachedAdd } from './process-fixtures.mjs';
+import { HEAD_BESIDE_LINK, HEAD_LINKED, UNRESOLVED, UNRESOLVED_LOCKED, linkedElsewhere, linkedInPlace, replaceWithJudges, unsearchableElsewhere } from './unresolved-trees.mjs';
+import { damagedRecord, recordOf, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, a root for workspaces and a sink, in a
@@ -65,7 +68,7 @@ function mergedRemoval(here, options = {}) {
     scratch: here.directory,
     cards: [cardIn(42, COLUMNS.review)],
     forge: { pullRequests: [{ number: 421, head: 'rigger-42', sha: '4'.repeat(40), merged: true }] },
-    removeDirectories: (card) => workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card, repository: here.repository, sink: here.sink, ...options }),
+    removeDirectories: (card) => workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card, repository: here.repository, sink: here.sink, record: here.events, ...options }),
   });
 }
 
@@ -1679,7 +1682,7 @@ test('removing a merged card clears its workspace, judge and scratch directories
   mkdirSync(other);
   const before = here.events().length;
 
-  await workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: here.sink });
+  await workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: here.sink, record: here.events });
 
   for (const path of [made.path, judge.path, scratch, join(here.root, 'judges', 'rigger-42'), made.scratch]) assert.equal(existsSync(path), false, path);
   assert.deepEqual(readdirSync(here.root), ['judges', 'scratch', 'unrelated']);
@@ -1813,15 +1816,8 @@ test('replace-rule refusals leave workspace, judge and scratch paths named witho
 test('an unrecordable removal event rejects as EVENT_REFUSED and a later pass succeeds', async (t) => {
   const here = world(t);
   const made = await here.make(42);
-  const refusing = { emitter: (context) => {
-    const emitter = here.sink.emitter(context);
-    return { emit: (event, fields) => {
-      if (context.layer === 'L1' && event === 'workspace.removed') throw new Error('the record is full');
-      emitter.emit(event, fields);
-    } };
-  } };
 
-  await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: refusing }), (failure) => {
+  await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: refusing(here.sink, 'workspace.removed') }), (failure) => {
     assert.equal(failure.code, EVENT_REFUSED);
     assert.deepEqual(failure.unrecorded.map(({ event, path }) => ({ event, path })), [{ event: 'workspace.removed', path: made.path }]);
     return true;
@@ -1970,15 +1966,8 @@ test('a refused workspace.left record stops removal with the refused path unchan
   const path = join(here.root, 'rigger-42');
   mkdirSync(path, { recursive: true });
   writeFileSync(join(path, 'kept'), 'keep\n');
-  const refusing = { emitter: (context) => {
-    const emitter = here.sink.emitter(context);
-    return { emit: (event, fields) => {
-      if (context.layer === 'L1' && event === 'workspace.left') throw new Error('the record is full');
-      emitter.emit(event, fields);
-    } };
-  } };
 
-  await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: refusing }), (failure) => {
+  await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: refusing(here.sink, 'workspace.left') }), (failure) => {
     assert.equal(failure.code, EVENT_REFUSED);
     assert.equal(failure.unrecorded[0].path, path);
     return true;
@@ -2790,4 +2779,431 @@ test('actual closed cleanup retains and names every person-locked path while rem
   const events = here.events().length;
   assert.deepEqual(await built.loop.pull(1), []);
   assert.deepEqual(here.events().slice(events), [], 'the failed cleanup is not repeated while labelled');
+});
+
+/** Card 42's reviewer's directory in `here`, made by L1 from the main line's head. */
+const reviewerIn = (here, role = 'reviewer') => workspaceRemoval.makeJudgeDirectory({
+  root: here.root, topic: 'rigger-{number}', card: 42, role, head: gitIn(here.origin, 'rev-parse', 'refs/heads/main').trim(), repository: here.repository, sink: here.sink, record: here.events,
+});
+
+/** Replaces the worktree at `at` with one a judge makes there, holding a sentinel. */
+function replacedByJudge(here, at) {
+  const was = treeAsRead(at);
+  replaceWithJudges(here.repository, at, headOf(here.repository));
+  assert.notDeepEqual(treeAsRead(at), was, 'the replacement has the identity of the tree L1 made');
+}
+
+/** A detached worktree of the repository a judge added beside the trees L1 made, holding a sentinel. */
+function extraBeside(here, judge) {
+  const at = detachedWorktreeAt(here.repository, join(judge.path, 'extra'), headOf(here.repository));
+  writeFileSync(join(at, 'sentinel'), 'the judge\'s\n');
+  return at;
+}
+
+/**
+ * What leaves L1 unable to show it made what a judge's directory holds, by the row of #1727's
+ * "Records" it is: `arrange` changes the reviewer's directory `judge` in `here` and answers the
+ * record the removal is handed, where it is another than `here`'s, as `record`, and the tree whose
+ * `.git` file cannot be read, as `unread`. `named` is the tree or entry the reason names, and
+ * `failed` says that L1 could not make its check, so a merged card stays where it is.
+ */
+const UNSHOWN = [
+  { row: 'R2, main replaced', named: 'main', arrange: (here, judge) => replacedByJudge(here, judge.main) },
+  { row: 'R2, head replaced', named: 'head', arrange: (here, judge) => replacedByJudge(here, judge.head) },
+  { row: 'R3, no make recorded', named: 'head', arrange: (here) => ({ record: withoutMakes(here.events) }) },
+  { row: 'R3, a make holding main\'s digest alone', named: 'head', arrange: (here) => ({ record: withoutDigests(here.events, ['head']) }) },
+  { row: 'R3, a make holding head\'s digest alone', named: 'main', arrange: (here) => ({ record: withoutDigests(here.events, ['main']) }) },
+  { row: 'R4, a record that cannot be read', named: 'head', failed: true, arrange: (here) => ({ record: damagedRecord(here.directory) }) },
+  { row: 'R4, an identity that cannot be read', named: 'head', failed: true, arrange: () => ({ unread: 'head' }) },
+  { row: 'R4, an identity that cannot be read where the other tree differs', named: 'head', failed: true, arrange: (here, judge) => { replacedByJudge(here, judge.main); return { unread: 'head' }; } },
+  { row: 'R4, an identity that cannot be read where the make holds no digest for the other tree', named: 'head', failed: true, arrange: (here) => ({ unread: 'head', record: withoutDigests(here.events, ['main']) }) },
+  { row: 'R5, made by another engine', named: 'head', arrange: (here) => ({ record: secondEngineRecord(here.directory) }) },
+  { row: 'R8, a worktree beside trees as R1 has them', named: 'extra', arrange: (here, judge) => { extraBeside(here, judge); } },
+  { row: 'R8, a worktree beside trees as R2 has them', named: 'extra', arrange: (here, judge) => { replacedByJudge(here, judge.head); extraBeside(here, judge); } },
+  { row: 'R8, a worktree beside trees as R4 has them', named: 'extra', arrange: (here, judge) => { extraBeside(here, judge); return { record: damagedRecord(here.directory) }; } },
+  { row: 'R8, a plain file beside the trees', named: 'notes', arrange: (here, judge) => writeFileSync(join(judge.path, 'notes'), 'the judge\'s\n') },
+];
+
+const [HEAD_LOCKED, ELSEWHERE_LOCKED, LINKED_OUT_LOCKED] = UNRESOLVED_LOCKED;
+
+/** One pull of `built`, made while the reviewer's tree `unread` cannot be read, as `whileUnreadable` takes `options`, where it names one. */
+const pulledWith = (t, built, unread, options) => {
+  const pull = () => Promise.allSettled([built.loop.pull(1)]).then(([outcome]) => outcome);
+  return unread === undefined ? pull() : whileUnreadable(t, `/judges/rigger-42/reviewer/${unread}/.git`, pull, options);
+};
+
+/** Asserts that `here`'s record since its first `before` events leaves `judge`'s directory, naming `named` in why. */
+function leftNaming(here, before, judge, named) {
+  const left = here.events().slice(before).filter(({ layer, event, path }) => layer === 'L1' && event === 'workspace.left' && path === judge.path);
+  assert.equal(left.length, 1, JSON.stringify(left));
+  assert.ok(left[0].reason.includes(join(judge.path, named)), left[0].reason);
+}
+
+// proves R-WORK-35, R-WORK-67
+test('the removal of a merged card leaves and names each judge\'s directory L1 cannot show it made, byte-identical, moves the card to Done where that is a refusal, and keeps it where L1 could not make its check', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  for (const { row, named, failed = false, arrange } of UNSHOWN) {
+    await t.test(row, async (each) => {
+      const here = world(each);
+      const judge = await reviewerIn(here);
+      const { record = here.events, unread } = arrange(here, judge) ?? {};
+      const found = { files: held(judge.path), trees: worktreeList(here.repository) };
+      const built = mergedRemoval(here, { record });
+      const before = here.events().length;
+
+      const outcome = await pulledWith(each, built, unread);
+
+      assert.equal(existsSync(judge.path), true, 'L1 removed the directory');
+      assert.equal(outcome.status, failed ? 'rejected' : 'fulfilled', String(outcome.reason?.stack));
+      assert.deepEqual(await columnsOf(built.fake), { 42: failed ? COLUMNS.review : COLUMNS.done });
+      assert.deepEqual({ files: held(judge.path), trees: worktreeList(here.repository) }, found);
+      leftNaming(here, before, judge, named);
+    });
+  }
+});
+
+// proves R-WORK-56, R-WORK-67
+test('the removal of a closed card leaves and names each judge\'s directory L1 cannot show it made, byte-identical, and Rigger then acts on the card', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  for (const { row, named, failed = false, arrange } of UNSHOWN) {
+    await t.test(row, async (each) => {
+      const here = world(each);
+      const judge = await reviewerIn(here);
+      const { record = here.events, unread } = arrange(here, judge) ?? {};
+      const found = { files: held(judge.path), trees: worktreeList(here.repository) };
+      const built = await closedRemoval(here, { record });
+      const before = here.events().length;
+
+      const outcome = await pulledWith(each, built, unread);
+
+      assert.equal(existsSync(judge.path), true, 'L1 removed the directory');
+      assert.equal(outcome.status, failed ? 'rejected' : 'fulfilled', String(outcome.reason?.stack));
+      const [reached] = failed ? outcome.reason.reached : outcome.value;
+      assert.equal(reached.action, 'escalate');
+      assert.deepEqual((await built.fake.operations.readItems())[0].labels, ['type:change', 'rigger:escalated']);
+      assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.owner });
+      assert.deepEqual({ files: held(judge.path), trees: worktreeList(here.repository) }, found);
+      leftNaming(here, before, judge, named);
+    });
+  }
+});
+
+// proves R-WORK-35
+test('a merged card kept because L1 could not read the record or a tree\'s identity is removed by a later pull that reads both', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  for (const cause of ['record', 'identity']) {
+    await t.test(cause, async (each) => {
+      const here = world(each);
+      const judge = await reviewerIn(here);
+      const damaged = damagedRecord(here.directory);
+      let readable = cause !== 'record';
+      const found = held(judge.path);
+      const built = mergedRemoval(here, { record: () => (readable ? here.events() : damaged()) });
+
+      const first = await pulledWith(each, built, cause === 'identity' ? 'head' : undefined);
+
+      assert.equal(first.status, 'rejected');
+      assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
+      assert.deepEqual(held(judge.path), found);
+      readable = true;
+      await built.loop.pull(1);
+      assert.equal(existsSync(judge.path), false);
+      assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.done });
+    });
+  }
+});
+
+// proves R-WORK-35
+test('a worktree a person locked keeps a merged card where it is, its directory left as it is and named, whatever else L1 would refuse there', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const cells = [
+    ...UNSHOWN.filter(({ row }) => /^R[2-5]/.test(row)).map(({ row, arrange }) => [`${row}, main locked`, (here, judge) => {
+      const given = arrange(here, judge) ?? {};
+      lockWorktreeAt(here.repository, judge.main, 'kept by a person');
+      return given;
+    }]),
+    ['main locked beside an added worktree', (here, judge) => { extraBeside(here, judge); lockWorktreeAt(here.repository, judge.main, 'kept by a person'); }],
+    [HEAD_LOCKED[0], (here, judge) => HEAD_LOCKED[2]({ repository: here.repository, head: judge.head })],
+    ['an added worktree locked', (here, judge) => { lockWorktreeAt(here.repository, extraBeside(here, judge), 'kept by a person'); }],
+    ['an escalation directory, its locked worktree listed after a plain file', (here) => {
+      const role = escalationRole(here, 'architect', ['z-locked']);
+      writeFileSync(join(role.path, 'a-file'), 'no worktree\n');
+      lockWorktreeAt(here.repository, role.trees[0], 'kept by a person');
+      return { path: role.path };
+    }],
+  ];
+  for (const [cell, arrange] of cells) {
+    await t.test(cell, async (each) => {
+      const here = world(each);
+      const judge = await reviewerIn(here);
+      const { record = here.events, path = judge.path, unread } = arrange(here, judge) ?? {};
+      const found = held(path);
+      const built = mergedRemoval(here, { record });
+
+      // L1 owes the person's lock before it identifies a tree, so it need make no such read here.
+      const outcome = await pulledWith(each, built, unread, { read: false });
+
+      assert.equal(outcome.status, 'rejected', 'the card moved past a person\'s lock');
+      assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
+      assert.deepEqual(held(path), found);
+      assert.match(worktreeList(here.repository), /locked kept by a person/);
+      assert.ok(here.events().some(({ event, path: left, reason }) => event === 'workspace.left' && left === path && reason.includes('kept by a person')));
+    });
+  }
+});
+
+/** The directory `aside` in `here`'s scratch directory, outside its root, made. */
+function asideIn(here) {
+  const aside = join(here.directory, 'aside');
+  mkdirSync(aside);
+  return aside;
+}
+
+// proves R-WORK-35, R-WORK-67
+test('the removal of a merged card leaves and names a judge\'s directory the judge changed, byte-identical, and moves the card to Done, where git lists a worktree whose path cannot be resolved, after an end that named what was left and after one that recorded nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  for (const [change, named, arrange] of UNRESOLVED) for (const ended of ['recorded', 'killed']) {
+    await t.test(`${change}, its end ${ended}`, async (each) => {
+      const here = world(each);
+      const judge = await reviewerIn(here);
+      arrange({ repository: here.repository, main: judge.main, head: judge.head, aside: asideIn(here) });
+      if (ended === 'recorded') endedNaming(here, judge, named);
+      const found = held(judge.path);
+      const built = mergedRemoval(here);
+      const before = here.events().length;
+
+      const outcome = await pulledWith(each, built);
+
+      assert.equal(outcome.status, 'fulfilled', String(outcome.reason?.stack));
+      assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.done });
+      assert.deepEqual(held(judge.path), found);
+      leftNaming(here, before, judge, named);
+    });
+  }
+});
+
+/** Records the end of the reviewer's dispatch in `here`, naming `judge`'s tree `named` as left, as a judge's end that ran normally does. */
+function endedNaming(here, judge, named) {
+  const left = { path: join(judge.path, named), card: 42, role: 'reviewer', reason: `${named} was changed by the judge, so L1 keeps it as it is` };
+  here.sink.emitter({ layer: 'L1', card: 42, dispatch: 'd-judge' }).emit('dispatch.end', { judgeLeft: [left] });
+}
+
+/** Each other directory a card has, made by L1 in `here`, as a name and a make that answers its path. */
+const OTHERS = [
+  ['a scratch directory', (here) => workspaceRemoval.makeScratch({ base: join(here.root, 'scratch', 'rigger-42'), role: 'architect', card: 42, repository: here.repository, sink: here.sink })],
+  ['the workspace', async (here) => (await here.make(42)).path],
+  ['a second judge\'s directory', async (here) => (await reviewerIn(here, 'architect')).path],
+];
+
+// proves R-WORK-35
+test('the removal of a merged card changes nothing in a judge\'s directory and keeps the card where it is, where git lists a worktree elsewhere whose path cannot be resolved for a directory that cannot be searched, and either the trees are as L1 made them, or a person locked that worktree, or the judge re-added head and the card has another directory', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const [, , besideShut] = UNRESOLVED.find(([change]) => change === 'head replaced, beside a worktree elsewhere that cannot be searched');
+  const cells = [
+    ['trees as L1 made them', (here) => unsearchableElsewhere(here.repository, asideIn(here))],
+    [ELSEWHERE_LOCKED[0], (here, judge) => { ELSEWHERE_LOCKED[2]({ repository: here.repository, head: judge.head, aside: asideIn(here) }); return judge.head; }],
+    [LINKED_OUT_LOCKED[0], (here, judge) => { LINKED_OUT_LOCKED[2]({ repository: here.repository, head: judge.head, aside: asideIn(here) }); return judge.head; }],
+    ...OTHERS.map(([other, make]) => [`head re-added beside that worktree, and ${other}`, async (here, judge) => {
+      const path = await make(here);
+      besideShut({ repository: here.repository, head: judge.head, aside: asideIn(here) });
+      return { named: judge.head, other: path };
+    }]),
+  ];
+  for (const [cell, arrange] of cells) {
+    await t.test(cell, async (each) => {
+      const here = world(each);
+      const judge = await reviewerIn(here);
+      const given = await arrange(here, judge);
+      const { named, other } = typeof given === 'string' ? { named: given } : given;
+      const found = held(judge.path);
+      const built = mergedRemoval(here);
+
+      const outcome = await pulledWith(each, built);
+
+      assert.equal(outcome.status, 'rejected', 'the card moved past a check L1 could not make');
+      assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
+      assert.deepEqual(held(judge.path), found);
+      assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && reason.includes(named)));
+      if (other !== undefined) assert.equal(existsSync(other), true, `L1 removed ${other} past a check it could not make`);
+    });
+  }
+});
+
+// proves R-WORK-35, R-WORK-56
+test('the first removal of a merged or a closed card removes its scratch directory, its workspace and a second judge\'s directory, beside a judge\'s directory whose head is a link to itself or whose head the judge re-added beside a worktree elsewhere linked to itself, before the merged card moves to Done or Rigger acts on the closed card', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  for (const [change, named, arrange] of [HEAD_LINKED, HEAD_BESIDE_LINK]) for (const [other, make] of OTHERS) for (const ending of ['merged', 'closed']) {
+    await t.test(`${change}, beside ${other}, the card ${ending}`, async (each) => {
+      const here = world(each);
+      const judge = await reviewerIn(here);
+      const path = await make(here);
+      arrange({ repository: here.repository, main: judge.main, head: judge.head, aside: asideIn(here) });
+      endedNaming(here, judge, named);
+      const found = held(judge.path);
+      const built = ending === 'merged' ? mergedRemoval(here) : await closedRemoval(here);
+      // Whether the other directory was still there at each move of the card and each comment on it, as the pull acts on it.
+      const acting = [];
+      for (const [on, act] of [[built.fake.operations, 'moveItem'], [built.repository, 'postIssueComment']]) {
+        const was = on[act];
+        on[act] = async (...args) => { acting.push(existsSync(path)); return was(...args); };
+      }
+      const events = here.events().length;
+
+      const outcome = await pulledWith(each, built);
+
+      assert.equal(outcome.status, 'fulfilled', String(outcome.reason?.stack));
+      assert.ok(acting.length > 0, 'Rigger did not act on the card');
+      assert.deepEqual(acting, acting.map(() => false), `Rigger acted on the card while ${path} was there`);
+      assert.equal(existsSync(path), false, `L1 left ${path}`);
+      assert.ok(here.events().slice(events).some(({ event, path: gone }) => event === 'workspace.removed' && gone === path), `${path} had no removal record`);
+      if (ending === 'merged') assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.done });
+      else assert.equal(outcome.value[0].action, 'escalate');
+      assert.deepEqual(held(judge.path), found);
+      leftNaming(here, events, judge, named);
+    });
+  }
+});
+
+// proves R-WORK-35
+test('the removal of a merged card removes a judge\'s directory whose trees are as L1 made them, beside a worktree elsewhere linked to itself, and moves the card to Done', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const judge = await reviewerIn(here);
+  const elsewhere = linkedElsewhere(here.repository, asideIn(here));
+  const built = mergedRemoval(here);
+
+  const outcome = await pulledWith(t, built);
+
+  assert.equal(outcome.status, 'fulfilled', String(outcome.reason?.stack));
+  assert.equal(existsSync(judge.path), false, 'L1 left the directory it made');
+  assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.done });
+  assert.equal(readlinkSync(elsewhere), elsewhere);
+});
+
+// proves R-WORK-32, R-WORK-35
+test('an escalation directory holding a head linked to itself, which git still lists, is refused at the next make, and left and named at a merged card\'s removal, with nothing there changed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const make = () => workspaceRemoval.makeEscalationDirectory({ root: here.root, topic: 'rigger-{number}', card: 42, role: 'architect', head: headOf(here.repository), repository: here.repository, sink: here.sink });
+  const made = await make();
+  linkedInPlace(made.head);
+  const found = held(made.path);
+
+  await assert.rejects(make(), (failure) => failure.code === 'WORKSPACE_REFUSED' && failure.message.includes(made.head));
+
+  assert.deepEqual(held(made.path), found);
+  const before = here.events().length;
+  const built = mergedRemoval(here);
+  await built.loop.pull(1);
+  assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.done });
+  assert.deepEqual(held(made.path), found);
+  leftNaming(here, before, made, 'head');
+});
+
+// proves R-WORK-35
+test('a gone worktree inside a judge\'s tree, on a branch and locked as an unfinished add locks it, keeps a merged card where it is', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const judge = await reviewerIn(here);
+  const nested = worktreeAt(here.repository, join(judge.main, 'nested'), 'held');
+  lockWorktreeAt(here.repository, nested, ADDING);
+  rmSync(nested, { recursive: true });
+  const built = mergedRemoval(here, { record: here.events });
+
+  await assert.rejects(built.loop.pull(1));
+
+  assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
+  assert.equal(existsSync(judge.head), true);
+  assert.match(worktreeList(here.repository), /locked initializing/);
+  assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && reason.includes(nested)));
+});
+
+// proves R-WORK-35
+test('the removal of a merged card removes a judge\'s directory an unfinished make or clear left before the card moves to Done', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const failingHead = async (each, make) => {
+    const stand = scratch(each);
+    gitFailingDetachedAdd(stand, 'head');
+    await assert.rejects(withFirstOnPath(stand, make), { code: WORKSPACE_NOT_MADE });
+  };
+  const cells = [
+    ['H5, head was never added', ['main'], (each, here) => failingHead(each, () => reviewerIn(here))],
+    ['H6, workspace.made was refused', ['head', 'main'], (each, here) => assert.rejects(reviewerIn({ ...here, sink: refusing(here.sink, 'workspace.made') }), { code: EVENT_REFUSED })],
+    ['H2, main gone and head as L1 made it', ['head'], async (each, here) => removeWorktreeAt(here.repository, (await reviewerIn(here)).main, true)],
+    ['H2, head gone and main as L1 made it', ['main'], async (each, here) => removeWorktreeAt(here.repository, (await reviewerIn(here)).head, true)],
+  ];
+  for (const [cell, left, end] of cells) {
+    await t.test(cell, async (each) => {
+      const here = world(each);
+      await end(each, here);
+      const path = join(here.root, 'judges', 'rigger-42', 'reviewer');
+      assert.deepEqual(readdirSync(path).sort(), left);
+      const built = mergedRemoval(here, { record: here.events });
+      const move = built.fake.operations.moveItem;
+      let atMove;
+      built.fake.operations.moveItem = async (...args) => { atMove = existsSync(path); return move(...args); };
+
+      await built.loop.pull(1);
+
+      assert.equal(atMove, false, 'the directory was there as the card moved');
+      assert.equal(existsSync(path), false);
+      assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.done });
+    });
+  }
+});
+
+// proves R-WORK-35, R-WORK-56
+test('each judge\'s directory of a merged or closed card that holds main and head as L1 made them is removed before Rigger acts on the card', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  for (const [state, pulled] of [['merged', mergedRemoval], ['closed', closedRemoval]]) {
+    const here = world(t);
+    const judges = [await reviewerIn(here), await reviewerIn(here, 'architect')];
+    let atAction;
+    const built = await pulled(here, { record: here.events });
+    const remains = () => judges.map(({ path }) => existsSync(path));
+    if (state === 'closed') {
+      const comment = built.repository.postIssueComment;
+      built.repository.postIssueComment = async (...args) => { atAction = remains(); return comment(...args); };
+    } else {
+      const move = built.fake.operations.moveItem;
+      built.fake.operations.moveItem = async (...args) => { atAction = remains(); return move(...args); };
+    }
+
+    await built.loop.pull(1);
+
+    assert.deepEqual(remains(), [false, false], state);
+    assert.deepEqual(atAction, [false, false], state);
+    assert.deepEqual(await columnsOf(built.fake), { 42: state === 'merged' ? COLUMNS.done : COLUMNS.owner });
+  }
+});
+
+// proves R-WORK-32, R-WORK-35
+test('an escalation directory L1 may replace is made again, and removed with a merged card\'s directories, whatever the event record holds for it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const head = (here) => gitIn(here.origin, 'rev-parse', 'refs/heads/main').trim();
+  const records = [
+    ['nothing of it', () => () => []],
+    ['a workspace.made whose digests differ', (here, path) => recordOf(here.directory, (sink) => sink.emitter({ layer: 'L1', card: 42 }).emit('workspace.made', { role: 'architect', path: realpathSync.native(path), main: head(here), head: head(here), identities: { main: '0'.repeat(64), head: '1'.repeat(64) } }))],
+    ['a workspace.making', (here, path) => recordOf(here.directory, (sink) => startRecorded(sink, path))],
+    ['a record that cannot be read', (here) => damagedRecord(here.directory)],
+  ];
+  for (const [name, recorded] of records) {
+    await t.test(name, async (each) => {
+      const here = world(each);
+      const make = (over = {}) => workspaceRemoval.makeEscalationDirectory({ root: here.root, topic: 'rigger-{number}', card: 42, role: 'architect', head: head(here), repository: here.repository, sink: here.sink, ...over });
+      const made = await make();
+      writeFileSync(join(made.head, 'left-behind'), 'an earlier attempt\'s\n');
+      const record = recorded(here, made.path);
+      await make({ record });
+      assert.equal(headOf(made.head), head(here));
+      assert.equal(existsSync(join(made.head, 'left-behind')), false);
+      assert.deepEqual(here.events().filter(({ event, identities }) => event === 'workspace.making' || identities !== undefined), []);
+      const built = mergedRemoval(here, { record });
+
+      await built.loop.pull(1);
+
+      assert.equal(existsSync(made.path), false);
+      assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.done });
+    });
+  }
 });

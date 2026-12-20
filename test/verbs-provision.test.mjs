@@ -34,11 +34,8 @@ const REPO = 'acme/widgets';
 const PROJECT = 3;
 
 /**
- * How long a verb may run before the test kills it and fails, so that a verb which never settles,
- * as one that fired a pull again on each freed slot over a card that keeps failing would not,
- * fails its test rather than holding the suite. A judgment, whose premise is a measurement: the
- * slowest test in this file took 1.9 s with Node 26.5.0 on macOS 27.0 on 2026-09-30, under a
- * one-minute load near 20 on 12 CPUs.
+ * The timeout the controlled `dispatch.start` record in `nativeCloseWaiter` names: a fixture
+ * value, which bounds no verb, call or test in this file.
  */
 const { 60_000: { timeout: SETTLES_WITHIN } } = BOUNDS;
 
@@ -81,7 +78,7 @@ function world(t, { items, concurrency = 3, steps = ONE_STEP.steps, listed = ONE
   const maker = waitForClose ? afterAdmissionClose(target, evidence) : agent;
   const env = { ...process.env, PATH: [maker.dir, join(directory, 'fake'), gitDirectory, process.env.PATH].filter(Boolean).join(delimiter) };
   const verb = (name, cwd = target) => {
-    const ran = spawnSync(process.execPath, [...(preload ? ['--require', preload] : []), bin, name], { cwd, encoding: 'utf8', env, timeout: SETTLES_WITHIN, killSignal: 'SIGKILL' });
+    const ran = spawnSync(process.execPath, [...(preload ? ['--require', preload] : []), bin, name], { cwd, encoding: 'utf8', env, killSignal: 'SIGKILL' });
     if (evidence) {
       writeFileSync(join(evidence, 'verb.stdout'), ran.stdout ?? '');
       writeFileSync(join(evidence, 'verb.stderr'), ran.stderr ?? '');
@@ -521,7 +518,7 @@ test('given rigger once run from a subdirectory of the target, the repository L1
   fixture(join(here.directory, 'recording'), 'git', ['printf \'%s | %s\\n\' "$(pwd -P)" "$*" >> "$here/git-calls"', `exec '${GIT}' "$@"`].join('\n'));
   const path = [join(here.directory, 'recording'), join(here.directory, 'fake'), agent.dir, process.env.PATH].join(delimiter);
 
-  const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: below, encoding: 'utf8', env: { ...process.env, PATH: path }, timeout: SETTLES_WITHIN, killSignal: 'SIGKILL' });
+  const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: below, encoding: 'utf8', env: { ...process.env, PATH: path }, killSignal: 'SIGKILL' });
 
   const said = `exited ${ran.status}: ${ran.stdout}${ran.stderr}`;
   const calls = readFileSync(join(here.directory, 'recording', 'git-calls'), 'utf8').split('\n').filter(Boolean);
@@ -791,7 +788,7 @@ function nativeCloseWaiter(t, number, fault = 'partial') {
       return bytes;
     };`,
   ].join('\n') : '';
-  const ran = spawnSync(command, [flag, `${boundary}\n${body}`], { cwd: workspace, env: process.env, encoding: 'utf8', timeout: SETTLES_WITHIN, killSignal: 'SIGKILL' });
+  const ran = spawnSync(command, [flag, `${boundary}\n${body}`], { cwd: workspace, env: process.env, encoding: 'utf8', killSignal: 'SIGKILL' });
   writeFileSync(join(evidence, 'worker.stdout'), ran.stdout ?? '');
   writeFileSync(join(evidence, 'worker.stderr'), ran.stderr ?? '');
   writeFileSync(join(evidence, 'worker.json'), JSON.stringify({ title: t.name, number, pid: ran.pid, status: ran.status, signal: ran.signal, error: ran.error?.stack }));

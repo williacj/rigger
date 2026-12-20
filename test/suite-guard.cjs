@@ -3,7 +3,7 @@
 const { isAbsolute, join } = require('node:path');
 const { testPath } = require('./suite-path.cjs');
 const { syncBuiltinESMExports } = require('node:module');
-const { realpathSync, readdirSync, statSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync, realpathSync, readdirSync, statSync, unlinkSync, writeFileSync } = require('node:fs');
 const childProcess = require('node:child_process');
 
 const file = process.argv[1] && testPath(process.argv[1]);
@@ -13,6 +13,7 @@ const awaitingFiles = normalized(process.env.RIGGER_SUITE_AWAITING_FILES);
 const convertingFiles = normalized(process.env.RIGGER_SUITE_CONVERTING_FILES);
 const worker = process.env.NODE_TEST_CONTEXT === 'child-v8';
 const timerRefusalFile = process.env.RIGGER_SUITE_TIMER_REFUSALS;
+const unfinished = process.env.RIGGER_SUITE_UNFINISHED;
 
 function globPattern(pattern) {
   let expression = '^';
@@ -68,6 +69,23 @@ if (!worker && process.env.RIGGER_SUITE_MODE) {
   }
   if (mode === 'host' && process.argv.length === 1) process.argv.push(...hostFiles);
   if (mode === 'host' && process.env.RIGGER_SUITE_HOST_KEY) console.log(process.env.RIGGER_SUITE_HOST_KEY);
+
+  // Node passes a test file whose process exits 0, whatever the file had not reported, so the
+  // suite looks for itself (#1762). Each worker holds a marker, named by its pid, until it has
+  // sent every report. The runner learns how its own children ended from Node's `child_process`
+  // channel, and records a file whose worker exited 0 still holding one. Any other ending
+  // already fails the run.
+  if (unfinished) {
+    const earlyEnds = process.env.RIGGER_SUITE_EARLY_ENDS;
+    require('node:diagnostics_channel').subscribe('child_process', ({ process: child }) => {
+      child.once('exit', (code) => {
+        const marker = join(unfinished, String(child.pid));
+        if (!existsSync(marker)) return;
+        if (code === 0) appendFileSync(earlyEnds, `${readFileSync(marker, 'utf8')}\n`);
+        unlinkSync(marker);
+      });
+    });
+  }
 }
 
 if (worker && process.env.RIGGER_SUITE_MODE === 'deterministic' && hostFiles.has(file)) {
@@ -75,6 +93,74 @@ if (worker && process.env.RIGGER_SUITE_MODE === 'deterministic' && hostFiles.has
 }
 if (worker && process.env.RIGGER_SUITE_MODE === 'host' && file?.startsWith('test/') && !hostFiles.has(file)) {
   process.exit(0);
+}
+
+/**
+ * Node's root test for this file. The hook registered here creates it before the file's code runs,
+ * so no object the file makes is taken for a test.
+ */
+let root;
+function rootTest() {
+  if (root) return root;
+  const { createHook } = require('node:async_hooks');
+  const rooting = createHook({ init(_id, type, _trigger, resource) { if (type === 'Test') root ??= resource; } }).enable();
+  require('node:test').before(() => {});
+  rooting.disable();
+  if (root === undefined) throw new Error(`npm test: ${file}: the suite guard found no root test`);
+  return root;
+}
+
+// The worker's half of the early-end check above: the root test's report stream ends once every
+// report has been read from it, which follows the file's last test and its file-level hooks.
+if (worker && unfinished && file?.endsWith('.test.mjs')) {
+  const marker = join(unfinished, String(process.pid));
+  writeFileSync(marker, file);
+  rootTest().reporter.once('end', () => unlinkSync(marker));
+}
+
+// The per-test bound's own line (#1615). Node fails a test or hook that declares no timeout of
+// its own once it has run for `RIGGER_SUITE_TEST_BOUND` ms, and reports only that a test timed out
+// or that a hook failed. This names the file, the test a timed-out hook ran for (the file, for a
+// hook on the file itself), the bound, and where the run's traces are kept, so a failure the bound
+// made reads apart from any other, a test's own deadline included. It reaches Node's own test
+// class through the root test.
+if (worker && process.env.RIGGER_SUITE_MODE === 'deterministic' && Number(process.env.RIGGER_SUITE_TEST_BOUND) > 0) {
+  const { writeSync } = require('node:fs');
+  const bound = Number(process.env.RIGGER_SUITE_TEST_BOUND);
+  const traces = process.env.RIGGER_SUITE_TRACE_ROOT;
+  const testClass = Object.getPrototypeOf(rootTest());
+  const { createSubtest, createHook: addHook, fail } = testClass;
+  // The tests and hooks that declare a timeout of their own, which the bound does not set.
+  const ownDeadline = new WeakSet();
+  testClass.createSubtest = function boundedSubtest(Factory, name, options, ...rest) {
+    const subtest = Reflect.apply(createSubtest, this, [Factory, name, options, ...rest]);
+    const given = name !== null && typeof name === 'object' ? name : options !== null && typeof options === 'object' ? options : undefined;
+    if (given?.timeout != null) ownDeadline.add(subtest);
+    return subtest;
+  };
+  testClass.createHook = function boundedHook(name, fn, options) {
+    const before = new Set(this.hooks?.[name] ?? []);
+    const answer = Reflect.apply(addHook, this, [name, fn, options]);
+    if (options?.timeout != null) for (const hook of this.hooks?.[name] ?? []) if (!before.has(hook)) ownDeadline.add(hook);
+    return answer;
+  };
+  // The tests whose hooks the bound failed: the hook's owner, and every test under it.
+  const hookOwners = new Set();
+  const reported = new WeakSet();
+  const under = (test, owner) => { for (let each = test; each; each = each.parent) if (each === owner) return true; return false; };
+  const bounded = (test) => test.timeout === bound && !ownDeadline.has(test);
+  testClass.fail = function boundedFail(error) {
+    const answer = Reflect.apply(fail, this, [error]);
+    const timedOut = error?.failureType === 'testTimeoutFailure' && bounded(this);
+    if (this.hookType !== undefined) {
+      if (timedOut) hookOwners.add(this.parentTest);
+    } else if (!reported.has(this) && ((timedOut && this.parent) || (error?.failureType === 'hookFailed' && [...hookOwners].some((owner) => under(this, owner))))) {
+      reported.add(this);
+      const title = this.parent ? this.name : file;
+      writeSync(2, `npm test: ${file}: ${JSON.stringify(title)} exceeded the per-test bound of ${bound} ms${traces ? `; traces are kept at ${traces}` : ''}\n`);
+    }
+    return answer;
+  };
 }
 
 let registerHostHooks = () => {};
@@ -304,6 +390,8 @@ if (worker && process.env.RIGGER_SUITE_MODE === 'deterministic' && convertingFil
 if (worker) {
   delete process.env.RIGGER_SUITE_TIMER_RECORD;
   delete process.env.RIGGER_SUITE_TIMER_REFUSALS;
+  delete process.env.RIGGER_SUITE_UNFINISHED;
+  delete process.env.RIGGER_SUITE_EARLY_ENDS;
   for (const name of ['RIGGER_SUITE_MODE', 'RIGGER_SUITE_HOST_FILES', 'RIGGER_SUITE_AWAITING_FILES', 'RIGGER_SUITE_CONVERTING_FILES', 'RIGGER_SUITE_ALLOWED_PATH', 'RIGGER_SUITE_HOST_KEY']) {
     delete process.env[name];
   }

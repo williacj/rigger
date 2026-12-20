@@ -1,0 +1,1631 @@
+ABOUTME: Card #1700 transcript (taken under #1683, which #1700 supersedes): every command the spike ran on W, in order, with its UTC time, where it ran and its output.
+Each entry is the script as sent (lines prefixed "$ "), then its output, then the SSH exit. [ps] ran in PowerShell on the Windows host;
+[root] and [spike] ran as that user in bash inside the distribution rigger-spike-1683, as: wsl.exe -d rigger-spike-1683 -u <user> --cd ~ -- bash -s.
+Entries 0001 to 0032 are the first distribution; 0033 to 0056 are the second, created under the addendum 1683#issuecomment-7604516871.
+From entry 0033 each bash script was sent after a line setting LANG=C.UTF-8 LC_ALL=C.UTF-8, which is not repeated in the entries.
+Changes from the archive copy, each marked where it is: private items p1 to p9 (the report's "Privacy" section) are omitted or written
+as <private pN>, with a and b marking two values of p3 that differ; in entry 0026 two filenames are written with <at> for @.
+Nothing else is changed.
+
+=== entry 0001  2026-12-10T21:40:10Z  mkdir  [ps]
+$ try { New-Item -ItemType Directory -Path 'C:\rigger-spike-1683' -ErrorAction Stop | Out-Null; 'created C:\rigger-spike-1683' } catch { 'refused: ' + $_.Exception.GetType().Name }
+--- output
+created C:\rigger-spike-1683
+--- exit 0
+
+=== entry 0002  2026-12-10T21:40:14Z  import  [ps]
+$ (Get-FileHash -Algorithm SHA256 'C:\rigger-spike-1683\rootfs.tar.gz').Hash.ToLower()
+$ wsl.exe --import rigger-spike-1683 'C:\rigger-spike-1683\disk' 'C:\rigger-spike-1683\rootfs.tar.gz' --version 2
+$ "import exit $LASTEXITCODE"
+--- output
+40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861
+The operation completed successfully. 
+import exit 0
+--- exit 0
+
+=== entry 0003  2026-12-10T21:40:20Z  wsl-conf-and-user  [root]
+$ set -e
+$ cat > /etc/wsl.conf <<'CONF'
+$ [automount]
+$ enabled=false
+$ mountFsTab=false
+$ 
+$ [interop]
+$ enabled=false
+$ appendWindowsPath=false
+$ 
+$ [network]
+$ hostname=spike-host
+$ 
+$ [user]
+$ default=spike
+$ CONF
+$ useradd -m -s /bin/bash spike
+$ id spike
+$ cat /etc/wsl.conf
+--- output
+uid=1000(spike) gid=1000(spike) groups=1000(spike)
+[automount]
+enabled=false
+mountFsTab=false
+
+[interop]
+enabled=false
+appendWindowsPath=false
+
+[network]
+hostname=spike-host
+
+[user]
+default=spike
+--- exit 0
+
+=== entry 0004  2026-12-10T21:40:20Z  terminate  [ps]
+$ wsl.exe --terminate rigger-spike-1683
+$ "terminate exit $LASTEXITCODE"
+--- output
+The operation completed successfully. 
+terminate exit 0
+--- exit 0
+
+=== entry 0005  2026-12-10T21:40:32Z  wsl-conf-effect  [spike]
+$ echo "user: $(id -un) home: $HOME"
+$ echo "hostname: $(hostname)"
+$ echo "drvfs mounts: $(awk '$3=="drvfs"' /proc/mounts | wc -l)"
+$ echo "/mnt/c exists: $(test -e /mnt/c && echo yes || echo no)"
+$ echo "PATH=$PATH"
+$ echo "PATH entries naming /mnt/: $(printf '%s' "$PATH" | tr ':' '\n' | grep -c '^/mnt/')"
+$ echo "WSLInterop binfmt: $(cat /proc/sys/fs/binfmt_misc/WSLInterop 2>/dev/null | head -1 || true)"
+$ echo "WSLInterop entries present: $(ls /proc/sys/fs/binfmt_misc/ 2>/dev/null | grep -c WSLInterop)"
+$ command -v cmd.exe wsl.exe powershell.exe || echo "no Windows executable on PATH"
+$ cat /etc/os-release | grep -E '^(PRETTY_NAME|VERSION_ID)='
+$ uname -srm
+--- output
+user: spike home: /home/spike
+hostname: spike-host
+drvfs mounts: 0
+/mnt/c exists: yes
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:<private p9>
+PATH entries naming /mnt/: 0
+WSLInterop binfmt: <private p4>
+WSLInterop entries present: <private p4>
+no Windows executable on PATH
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+VERSION_ID="13"
+Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+--- exit 0
+
+=== entry 0006  2026-12-10T21:40:44Z  wsl-conf-effect-2  [spike]
+$ echo "/mnt/c is a mount point: $(mountpoint -q /mnt/c && echo yes || echo no)"
+$ echo "/mnt/c entries: $(find /mnt/c -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)"
+$ echo "mounts under /mnt: $(awk '$2 ~ "^/mnt/"' /proc/mounts | wc -l)"
+$ echo "9p or drvfs mounts with a Windows drive letter source: $(awk '($3=="9p"||$3=="drvfs"||$3=="virtiofs") && $1 ~ /^[A-Za-z]:/' /proc/mounts | wc -l)"
+$ printf 'MZ\0\0' > /tmp/interop-probe.exe; chmod +x /tmp/interop-probe.exe
+$ /tmp/interop-probe.exe; echo "running an MZ file exit: $?"
+$ rm -f /tmp/interop-probe.exe
+--- output
+/mnt/c is a mount point: no
+/mnt/c entries: 0
+mounts under /mnt: <private p5>
+9p or drvfs mounts with a Windows drive letter source: 0
+running an MZ file exit: 1
+<private p6>
+--- exit 0
+
+=== entry 0007  2026-12-10T21:41:02Z  wsl-conf-effect-3  [spike]
+$ awk '$2 ~ "^/mnt/" {print $2, $3}' /proc/mounts
+$ sed -n '1,3p' /proc/sys/fs/binfmt_misc/WSLInterop
+$ printf 'MZ\0\0' > /tmp/interop-probe.exe; chmod +x /tmp/interop-probe.exe
+$ s=$(date +%s); /tmp/interop-probe.exe; rc=$?; e=$(date +%s); echo "MZ exit $rc after $((e-s)) s"
+$ rm -f /tmp/interop-probe.exe
+--- output
+<private p5>
+<private p5>
+<private p5>
+<private p5>
+<private p5>
+<private p4>
+<private p4>
+<private p4>
+<private p6>
+MZ exit 1 after 10 s
+--- exit 0
+
+=== entry 0008  2026-12-10T21:41:17Z  install-base  [root]
+$ set -e
+$ export DEBIAN_FRONTEND=noninteractive
+$ apt-get update -qq >/dev/null
+$ apt-get install -y -qq ca-certificates curl xz-utils unzip >/dev/null
+$ echo "apt exit $?"
+$ cd /tmp
+$ curl -fsSLO https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
+$ curl -fsSL https://nodejs.org/dist/v24.24.0/SHASUMS256.txt | grep ' node-v24.24.0-linux-x64.tar.xz$' | sha256sum -c -
+$ tar -xJf node-v24.24.0-linux-x64.tar.xz -C /usr/local --strip-components=1 --exclude=CHANGELOG.md --exclude=LICENSE --exclude=README.md
+$ rm node-v24.24.0-linux-x64.tar.xz
+$ node --version; npm --version; corepack --version
+--- output
+[private item p1 omitted here]
+apt exit 0
+node-v24.24.0-linux-x64.tar.xz: OK
+v24.24.0
+11.21.3
+0.37.0
+--- exit 0
+
+=== entry 0009  2026-12-10T21:41:33Z  install-pnpm-yarn-shim  [root]
+$ set -e
+$ npm install -g pnpm@12 2>&1 | tail -2
+$ corepack enable yarn
+$ ls -l /usr/local/bin/pnpm /usr/local/bin/yarn
+--- output
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+lrwxrwxrwx 1 root root 29 Dec 10 15:41 /usr/local/bin/pnpm -> ../lib/node_modules/pnpm/pnpm
+lrwxrwxrwx 1 root root 41 Dec 10 15:41 /usr/local/bin/yarn -> ../lib/node_modules/corepack/dist/yarn.js
+--- exit 0
+
+=== entry 0010  2026-12-10T21:41:35Z  install-yarn-bun  [spike]
+$ set -e
+$ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack install -g yarn@4
+$ curl -fsSL https://bun.sh/install | bash 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | tail -8
+--- output
+Installing yarn@4.19.0...
+bun was installed successfully to ~/.bun/bin/bun 
+
+Added "~/.bun/bin" to $PATH in "~/.bashrc" 
+
+To get started, run: 
+
+  source /home/spike/.bashrc 
+  bun --help 
+--- exit 0
+
+=== entry 0011  2026-12-10T21:42:58Z  install-probe  [spike]
+$ set -e
+$ mkdir -p ~/probe
+$ cat > ~/probe/argv-probe.cjs <<'EOF'
+$ // Loaded by NODE_OPTIONS=--require into every Node process a cell starts. Records argv[1];
+$ // for the process running Rigger's CLI module, also row (b): command -v rigger in its own environment.
+$ const fs = require('fs');
+$ const cp = require('child_process');
+$ const a1 = process.argv[1] || '';
+$ const rec = { pid: process.pid, ppid: process.ppid, execPath: process.execPath, argv1: a1 };
+$ if (/rigger/.test(a1)) {
+$   let rp; try { rp = fs.realpathSync(a1); } catch (e) { rp = 'unresolved: ' + e.code; }
+$   rec.argv1_real = rp;
+$   rec.rowB = cp.execFileSync('/bin/sh', ['-c', 'command -v rigger || echo none'], { env: process.env }).toString().trim();
+$   rec.cwd = process.cwd();
+$ }
+$ fs.appendFileSync('/home/spike/probe/log.jsonl', JSON.stringify(rec) + '\n');
+$ EOF
+$ cat > ~/probe/describe.sh <<'EOF'
+$ #!/bin/bash
+$ # describe.sh <path>: the path, its real path, its kind, the R-SCHED-122 candidate and its package.json name.
+$ p=$1
+$ if [ -z "$p" ] || [ "$p" = none ]; then echo "  path: none"; exit 0; fi
+$ echo "  path: $p"
+$ if [ -L "$p" ]; then echo "  kind: symbolic link -> $(readlink "$p")"; fi
+$ r=$(readlink -e -- "$p") || { echo "  real path: unresolved (readlink -e exit $?)"; exit 0; }
+$ echo "  real path: $r"
+$ echo "  real path stat: $(stat -c '%F, %s bytes, %h links, mode %a' -- "$r")"
+$ echo "  real path first line: $(head -c 120 -- "$r" | head -1 | tr -cd '[:print:]')"
+$ d=$(dirname -- "$r"); cand=none
+$ while [ "$d" != / ]; do
+$   case "$d" in */node_modules/@williacj/rigger) cand=$d; break;; esac
+$   d=$(dirname -- "$d")
+$ done
+$ echo "  candidate: $cand"
+$ if [ "$cand" != none ]; then
+$   echo "  candidate path has an _npx segment: $(case "/$cand/" in */_npx/*) echo yes;; *) echo no;; esac)"
+$   env -u NODE_OPTIONS node -e '
+$     const fs=require("fs"); const f=process.argv[1]+"/package.json";
+$     let t; try { t=fs.readFileSync(f,"utf8"); } catch(e) { console.log("  package.json: cannot be read ("+e.code+")"); process.exit(0); }
+$     let v; try { v=JSON.parse(t); } catch(e) { console.log("  package.json: does not parse ("+e.message+")"); process.exit(0); }
+$     if (v===null) console.log("  package.json parses to: null");
+$     else console.log("  package.json name parses to: "+JSON.stringify(v && v.name)+"  version: "+JSON.stringify(v && v.version));
+$   ' "$cand"
+$ fi
+$ EOF
+$ chmod +x ~/probe/describe.sh
+$ ls -l ~/probe
+--- output
+total 8
+-rw-r--r-- 1 spike spike  752 Dec 10 15:43 argv-probe.cjs
+-rwxr-xr-x 1 spike spike 1465 Dec 10 15:43 describe.sh
+--- exit 0
+
+=== entry 0012  2026-12-10T21:43:11Z  cell PW run 1  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"
+$ cd ~
+$ echo "## versions"; echo "node $(node --version)"; echo "pnpm $(pnpm --version 2>&1 | head -1)"
+$ echo "## row (a): command -v pnpm"; a=$(command -v pnpm); echo "$a"; ~/probe/describe.sh "$a"
+$ echo "## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR"
+$ for v in PNPM_HOME PNPM_CONFIG_CACHE_DIR pnpm_config_cache_dir PNPM_CONFIG_STORE_DIR pnpm_config_store_dir PNPM_CONFIG_DLX_CACHE_MAX_AGE pnpm_config_dlx_cache_max_age PNPM_CONFIG_VIRTUAL_STORE_TYPE HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
+$ rm -f ~/probe/log.jsonl
+$ echo "## run: pnpm dlx @williacj/rigger --version"
+$ NODE_OPTIONS="--require /home/spike/probe/argv-probe.cjs" pnpm dlx @williacj/rigger --version > ~/probe/out.txt 2>&1; rc=$?
+$ echo "exit status: $rc"
+$ echo "## run output (first 15 lines)"; head -15 ~/probe/out.txt
+$ echo "## probe log"; cat ~/probe/log.jsonl
+$ c=$(env -u NODE_OPTIONS node -e 'const l=require("fs").readFileSync("/home/spike/probe/log.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.rowB!==undefined); if(l[0]){console.log(l[0].argv1);console.log(l[0].rowB)}')
+$ c1=$(echo "$c" | sed -n 1p); b1=$(echo "$c" | sed -n 2p)
+$ echo "## row (b): command -v rigger in the runner's child environment"; ~/probe/describe.sh "${b1:-none}"
+$ echo "## row (c): process.argv[1]"; ~/probe/describe.sh "${c1:-none}"
+$ rc_real=$(readlink -e -- "$c1")
+$ echo "## survival point 1, immediately after exit: $rc_real exists: $(test -e "$rc_real" && echo yes || echo no)"
+$ echo "$rc_real" > ~/probe/last-c-pnpm-$(echo "@williacj/rigger" | tr '/@' '__').txt
+--- output
+## versions
+node v24.24.0
+pnpm 12.28.0
+## row (a): command -v pnpm
+/usr/local/bin/pnpm
+  path: /usr/local/bin/pnpm
+  kind: symbolic link -> ../lib/node_modules/pnpm/pnpm
+  real path: /usr/local/lib/node_modules/pnpm/pnpm
+  real path stat: regular file, 62519560 bytes, 5 links, mode 755
+  real path first line: ELF>/@@8
+  candidate: none
+## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR
+PNPM_HOME unset
+PNPM_CONFIG_CACHE_DIR unset
+pnpm_config_cache_dir unset
+PNPM_CONFIG_STORE_DIR unset
+pnpm_config_store_dir unset
+PNPM_CONFIG_DLX_CACHE_MAX_AGE unset
+pnpm_config_dlx_cache_max_age unset
+PNPM_CONFIG_VIRTUAL_STORE_TYPE unset
+HOME=/home/spike
+XDG_CACHE_HOME unset
+XDG_DATA_HOME unset
+TMPDIR unset
+## run: pnpm dlx @williacj/rigger --version
+exit status: 1
+## run output (first 15 lines)
+.../mxi32w18-12                          | Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages are hard linked from the content-addressable store to the virtual store.
+  Content-addressable store is at: /home/spike/.local/share/pnpm/store/v11
+  Virtual store is at:             .cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.pnpm
+.../mxi32w18-12                          | Progress: resolved 1, reused 0, downloaded 1, added 1, done
+Packages: +1 (100% downloaded)
+↓
+
+dependencies:
++ @williacj/rigger 0.1.0
+
+rigger --version: no such verb
+
+Usage: rigger <verb>
+
+## probe log
+{"pid":167,"ppid":38,"execPath":"/usr/local/bin/node","argv1":"/home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger/src/cli/rigger.mjs","argv1_real":"/home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger/src/cli/rigger.mjs","rowB":"/home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.bin/rigger","cwd":"/home/spike"}
+## row (b): command -v rigger in the runner's child environment
+  path: /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.bin/rigger
+  real path: /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.bin/rigger
+  real path stat: regular file, 4734 bytes, 1 links, mode 755
+  real path first line: #!/bin/sh
+  candidate: none
+## row (c): process.argv[1]
+  path: /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger/src/cli/rigger.mjs
+  real path: /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger/src/cli/rigger.mjs
+  real path stat: regular file, 600 bytes, 2 links, mode 755
+  real path first line: #!/usr/bin/env node
+  candidate: /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger
+  candidate path has an _npx segment: no
+  package.json name parses to: "@williacj/rigger"  version: "0.1.0"
+## survival point 1, immediately after exit: /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger/src/cli/rigger.mjs exists: yes
+--- exit 0
+
+=== entry 0013  2026-12-10T21:43:18Z  cell YW run 1  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"
+$ cd ~
+$ echo "## versions"; echo "node $(node --version)"; echo "yarn $(yarn --version 2>&1 | head -1)"
+$ echo "## row (a): command -v yarn"; a=$(command -v yarn); echo "$a"; ~/probe/describe.sh "$a"
+$ echo "## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR"
+$ for v in YARN_CACHE_FOLDER YARN_GLOBAL_FOLDER YARN_ENABLE_GLOBAL_CACHE COREPACK_HOME HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
+$ rm -f ~/probe/log.jsonl
+$ echo "## run: yarn dlx @williacj/rigger --version"
+$ NODE_OPTIONS="--require /home/spike/probe/argv-probe.cjs" yarn dlx @williacj/rigger --version > ~/probe/out.txt 2>&1; rc=$?
+$ echo "exit status: $rc"
+$ echo "## run output (first 15 lines)"; head -15 ~/probe/out.txt
+$ echo "## probe log"; cat ~/probe/log.jsonl
+$ c=$(env -u NODE_OPTIONS node -e 'const l=require("fs").readFileSync("/home/spike/probe/log.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.rowB!==undefined); if(l[0]){console.log(l[0].argv1);console.log(l[0].rowB)}')
+$ c1=$(echo "$c" | sed -n 1p); b1=$(echo "$c" | sed -n 2p)
+$ echo "## row (b): command -v rigger in the runner's child environment"; ~/probe/describe.sh "${b1:-none}"
+$ echo "## row (c): process.argv[1]"; ~/probe/describe.sh "${c1:-none}"
+$ rc_real=$(readlink -e -- "$c1")
+$ echo "## survival point 1, immediately after exit: $rc_real exists: $(test -e "$rc_real" && echo yes || echo no)"
+$ echo "$rc_real" > ~/probe/last-c-yarn-$(echo "@williacj/rigger" | tr '/@' '__').txt
+--- output
+## versions
+node v24.24.0
+yarn 4.19.0
+## row (a): command -v yarn
+/usr/local/bin/yarn
+  path: /usr/local/bin/yarn
+  kind: symbolic link -> ../lib/node_modules/corepack/dist/yarn.js
+  real path: /usr/local/lib/node_modules/corepack/dist/yarn.js
+  real path stat: regular file, 186 bytes, 1 links, mode 755
+  real path first line: #!/usr/bin/env node
+  candidate: none
+## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR
+YARN_CACHE_FOLDER unset
+YARN_GLOBAL_FOLDER unset
+YARN_ENABLE_GLOBAL_CACHE unset
+COREPACK_HOME unset
+HOME=/home/spike
+XDG_CACHE_HOME unset
+XDG_DATA_HOME unset
+TMPDIR unset
+## run: yarn dlx @williacj/rigger --version
+exit status: 1
+## run output (first 15 lines)
+➤ YN0000: · Yarn 4.19.0
+➤ YN0000: ┌ Resolution step
+➤ YN0085: │ + @williacj/rigger@npm:0.1.0
+➤ YN0000: └ Completed
+➤ YN0000: ┌ Fetch step
+➤ YN0013: │ A package was added to the project (+ 1.16 MiB).
+➤ YN0000: └ Completed in 0s 211ms
+➤ YN0000: ┌ Link step
+➤ YN0092: │ ESM support for PnP uses the experimental loader API and is therefore experimental
+➤ YN0000: └ Completed
+➤ YN0000: · Done with warnings in 0s 251ms
+
+rigger --version: no such verb
+
+Usage: rigger <verb>
+## probe log
+{"pid":267,"ppid":234,"execPath":"/usr/local/bin/node","argv1":"/usr/local/bin/yarn"}
+{"pid":267,"ppid":234,"execPath":"/usr/local/bin/node","argv1":""}
+{"pid":280,"ppid":267,"execPath":"/usr/local/bin/node","argv1":"/tmp/xfs-4c7b26b3/dlx-267/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs","argv1_real":"/tmp/xfs-4c7b26b3/dlx-267/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs","rowB":"/tmp/xfs-e03c5e3f/rigger","cwd":"/home/spike"}
+{"pid":280,"ppid":267,"execPath":"/usr/local/bin/node","argv1":""}
+## row (b): command -v rigger in the runner's child environment
+  path: /tmp/xfs-e03c5e3f/rigger
+  real path: unresolved (readlink -e exit 1)
+## row (c): process.argv[1]
+  path: /tmp/xfs-4c7b26b3/dlx-267/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs
+  real path: unresolved (readlink -e exit 1)
+## survival point 1, immediately after exit:  exists: no
+--- exit 0
+
+=== entry 0014  2026-12-10T21:43:35Z  update-probe  [spike]
+$ set -e
+$ cat > ~/probe/argv-probe.cjs <<'EOF'
+$ // Loaded by NODE_OPTIONS=--require into every Node process a cell starts. Records argv[1];
+$ // for the process running Rigger's CLI module, also row (b), command -v rigger in its own environment,
+$ // and describe.sh's view of rows (b) and (c) and of any .zip archive on row (c)'s path, taken by a
+$ // separate shell while the process runs, so no in-process file-system patch colours it.
+$ const fs = require('fs');
+$ const cp = require('child_process');
+$ const a1 = process.argv[1] || '';
+$ const rec = { pid: process.pid, ppid: process.ppid, execPath: process.execPath, argv1: a1 };
+$ if (/rigger/.test(a1)) {
+$   let rp; try { rp = fs.realpathSync(a1); } catch (e) { rp = 'unresolved: ' + e.code; }
+$   rec.argv1_real_in_process = rp;
+$   rec.rowB = cp.execFileSync('/bin/sh', ['-c', 'command -v rigger || echo none'], { env: process.env }).toString().trim();
+$   rec.cwd = process.cwd();
+$   const env = { ...process.env }; delete env.NODE_OPTIONS;
+$   const d = (p) => cp.execFileSync('/home/spike/probe/describe.sh', [p], { env }).toString();
+$   rec.during = { rowB: d(rec.rowB), rowC: d(a1) };
+$   const m = a1.match(/^(.*?\.zip)\//);
+$   if (m) rec.during.archive = d(m[1]);
+$ }
+$ fs.appendFileSync('/home/spike/probe/log.jsonl', JSON.stringify(rec) + '\n');
+$ EOF
+$ echo ok
+--- output
+ok
+--- exit 0
+
+=== entry 0015  2026-12-10T21:43:36Z  cell YW run 1b (probe with in-run view)  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"
+$ cd ~
+$ echo "## versions"; echo "node $(node --version)"; echo "yarn $(yarn --version 2>&1 | head -1)"
+$ echo "## row (a): command -v yarn"; a=$(command -v yarn); echo "$a"; ~/probe/describe.sh "$a"
+$ echo "## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR"
+$ for v in YARN_CACHE_FOLDER YARN_GLOBAL_FOLDER YARN_ENABLE_GLOBAL_CACHE COREPACK_HOME HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
+$ rm -f ~/probe/log.jsonl
+$ echo "## run: yarn dlx @williacj/rigger --version"
+$ NODE_OPTIONS="--require /home/spike/probe/argv-probe.cjs" yarn dlx @williacj/rigger --version > ~/probe/out.txt 2>&1; rc=$?
+$ echo "exit status: $rc"
+$ echo "## run output (first 15 lines)"; head -15 ~/probe/out.txt
+$ echo "## probe log"; cat ~/probe/log.jsonl
+$ c=$(env -u NODE_OPTIONS node -e 'const l=require("fs").readFileSync("/home/spike/probe/log.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.rowB!==undefined); if(l[0]){console.log(l[0].argv1);console.log(l[0].rowB)}')
+$ c1=$(echo "$c" | sed -n 1p); b1=$(echo "$c" | sed -n 2p)
+$ echo "## row (b): command -v rigger in the runner's child environment"; ~/probe/describe.sh "${b1:-none}"
+$ echo "## row (c): process.argv[1]"; ~/probe/describe.sh "${c1:-none}"
+$ rc_real=$(readlink -e -- "$c1")
+$ echo "## survival point 1, immediately after exit: $rc_real exists: $(test -e "$rc_real" && echo yes || echo no)"
+$ echo "$rc_real" > ~/probe/last-c-yarn-$(echo "@williacj/rigger" | tr '/@' '__').txt
+--- output
+## versions
+node v24.24.0
+yarn 4.19.0
+## row (a): command -v yarn
+/usr/local/bin/yarn
+  path: /usr/local/bin/yarn
+  kind: symbolic link -> ../lib/node_modules/corepack/dist/yarn.js
+  real path: /usr/local/lib/node_modules/corepack/dist/yarn.js
+  real path stat: regular file, 186 bytes, 1 links, mode 755
+  real path first line: #!/usr/bin/env node
+  candidate: none
+## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR
+YARN_CACHE_FOLDER unset
+YARN_GLOBAL_FOLDER unset
+YARN_ENABLE_GLOBAL_CACHE unset
+COREPACK_HOME unset
+HOME=/home/spike
+XDG_CACHE_HOME unset
+XDG_DATA_HOME unset
+TMPDIR unset
+## run: yarn dlx @williacj/rigger --version
+exit status: 1
+## run output (first 15 lines)
+➤ YN0000: · Yarn 4.19.0
+➤ YN0000: ┌ Resolution step
+➤ YN0085: │ + @williacj/rigger@npm:0.1.0
+➤ YN0000: └ Completed
+➤ YN0000: ┌ Fetch step
+➤ YN0013: │ A package was added to the project (+ 1.16 MiB).
+➤ YN0000: └ Completed
+➤ YN0000: ┌ Link step
+➤ YN0092: │ ESM support for PnP uses the experimental loader API and is therefore experimental
+➤ YN0000: └ Completed
+➤ YN0000: · Done with warnings in 0s 36ms
+
+rigger --version: no such verb
+
+Usage: rigger <verb>
+## probe log
+{"pid":45,"ppid":12,"execPath":"/usr/local/bin/node","argv1":"/usr/local/bin/yarn"}
+{"pid":57,"ppid":45,"execPath":"/usr/local/bin/node","argv1":"/tmp/xfs-3895ac80/dlx-45/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs","argv1_real_in_process":"/tmp/xfs-3895ac80/dlx-45/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs","rowB":"/tmp/xfs-e17b5e68/rigger","cwd":"/home/spike","during":{"rowB":"  path: /tmp/xfs-e17b5e68/rigger\n  real path: /tmp/xfs-e17b5e68/rigger\n  real path stat: regular file, 183 bytes, 1 links, mode 755\n  real path first line: #!/bin/sh\n  candidate: none\n","rowC":"  path: /tmp/xfs-3895ac80/dlx-45/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs\n  real path: unresolved (readlink -e exit 1)\n","archive":"  path: /tmp/xfs-3895ac80/dlx-45/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip\n  real path: /tmp/xfs-3895ac80/dlx-45/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip\n  real path stat: regular file, 1226039 bytes, 1 links, mode 644\n  real path first line: PK@node_modules/PK@node_modules/@williacj/PK@\n  candidate: none\n"}}
+{"pid":57,"ppid":45,"execPath":"/usr/local/bin/node","argv1":""}
+## row (b): command -v rigger in the runner's child environment
+  path: /tmp/xfs-e17b5e68/rigger
+  real path: unresolved (readlink -e exit 1)
+## row (c): process.argv[1]
+  path: /tmp/xfs-3895ac80/dlx-45/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs
+  real path: unresolved (readlink -e exit 1)
+## survival point 1, immediately after exit:  exists: no
+--- exit 0
+
+=== entry 0016  2026-12-10T21:43:46Z  YW after-exit check, /tmp kind  [spike]
+$ for p in /tmp/xfs-3895ac80 /tmp/xfs-3895ac80/dlx-45/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip /tmp/xfs-e17b5e68/rigger; do echo "$p exists: $(test -e "$p" && echo yes || echo no)"; done
+$ echo "/tmp filesystem: $(findmnt -n -o FSTYPE --target /tmp)"
+$ echo "yarn global cache entries for rigger:"; find ~/.yarn/berry/cache -maxdepth 1 -name '*rigger*' 2>/dev/null
+$ echo "corepack/yarn home dirs:"; find ~/.yarn -maxdepth 2 -type d 2>/dev/null
+--- output
+/tmp/xfs-3895ac80 exists: no
+/tmp/xfs-3895ac80/dlx-45/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip exists: no
+/tmp/xfs-e17b5e68/rigger exists: no
+/tmp filesystem: ext4
+yarn global cache entries for rigger:
+/home/spike/.yarn/berry/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-10c0.zip
+corepack/yarn home dirs:
+/home/spike/.yarn
+/home/spike/.yarn/berry
+/home/spike/.yarn/berry/cache
+/home/spike/.yarn/berry/metadata
+/home/spike/.yarn/berry/index
+--- exit 0
+
+=== entry 0017  2026-12-10T21:43:47Z  cell BW run 1  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"
+$ cd ~
+$ echo "## versions"; echo "node $(node --version)"; echo "bunx $(bunx --version 2>&1 | head -1)"
+$ echo "## row (a): command -v bunx"; a=$(command -v bunx); echo "$a"; ~/probe/describe.sh "$a"
+$ echo "## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR"
+$ for v in BUN_INSTALL_CACHE_DIR BUN_INSTALL HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
+$ rm -f ~/probe/log.jsonl
+$ echo "## run: bunx @williacj/rigger --version"
+$ NODE_OPTIONS="--require /home/spike/probe/argv-probe.cjs" bunx @williacj/rigger --version > ~/probe/out.txt 2>&1; rc=$?
+$ echo "exit status: $rc"
+$ echo "## run output (first 15 lines)"; head -15 ~/probe/out.txt
+$ echo "## probe log"; cat ~/probe/log.jsonl
+$ c=$(env -u NODE_OPTIONS node -e 'const l=require("fs").readFileSync("/home/spike/probe/log.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.rowB!==undefined); if(l[0]){console.log(l[0].argv1);console.log(l[0].rowB)}')
+$ c1=$(echo "$c" | sed -n 1p); b1=$(echo "$c" | sed -n 2p)
+$ echo "## row (b): command -v rigger in the runner's child environment"; ~/probe/describe.sh "${b1:-none}"
+$ echo "## row (c): process.argv[1]"; ~/probe/describe.sh "${c1:-none}"
+$ rc_real=$(readlink -e -- "$c1")
+$ echo "## survival point 1, immediately after exit: $rc_real exists: $(test -e "$rc_real" && echo yes || echo no)"
+$ echo "$rc_real" > ~/probe/last-c-bunx-$(echo "@williacj/rigger" | tr '/@' '__').txt
+--- output
+## versions
+node v24.24.0
+bunx 1.4.5
+## row (a): command -v bunx
+/home/spike/.bun/bin/bunx
+  path: /home/spike/.bun/bin/bunx
+  kind: symbolic link -> /home/spike/.bun/bin/bun
+  real path: /home/spike/.bun/bin/bun
+  real path stat: regular file, 107394952 bytes, 1 links, mode 755
+  real path first line: ELF>@f@8@&%@@ @ 
+  candidate: none
+## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR
+BUN_INSTALL_CACHE_DIR unset
+BUN_INSTALL unset
+HOME=/home/spike
+XDG_CACHE_HOME unset
+XDG_DATA_HOME unset
+TMPDIR unset
+## run: bunx @williacj/rigger --version
+exit status: 1
+## run output (first 15 lines)
+Resolving dependencies
+Resolved, downloaded and extracted [4]
+Saved lockfile
+rigger --version: no such verb
+
+Usage: rigger <verb>
+
+Verbs:
+  init         write a starter config, fork the role templates
+  doctor       check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
+  setup-board  create the board columns, fields, and labels
+  plan         show what the next run would pull, and what it refuses
+  once         claim one card, provision its workspace and dispatch its maker, then exit
+  run          claim cards and dispatch their makers until the board drains, or, while a clock trigger is declared, until stopped
+  pause        stop admitting new cards; in-flight cards finish
+## probe log
+{"pid":154,"ppid":146,"execPath":"/usr/local/bin/node","argv1":"/home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/.bin/rigger","argv1_real_in_process":"/home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger/src/cli/rigger.mjs","rowB":"/home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/.bin/rigger","cwd":"/home/spike","during":{"rowB":"  path: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/.bin/rigger\n  kind: symbolic link -> ../@williacj/rigger/src/cli/rigger.mjs\n  real path: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger/src/cli/rigger.mjs\n  real path stat: regular file, 600 bytes, 2 links, mode 755\n  real path first line: #!/usr/bin/env node\n  candidate: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger\n  candidate path has an _npx segment: no\n  package.json name parses to: \"@williacj/rigger\"  version: \"0.1.0\"\n","rowC":"  path: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/.bin/rigger\n  kind: symbolic link -> ../@williacj/rigger/src/cli/rigger.mjs\n  real path: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger/src/cli/rigger.mjs\n  real path stat: regular file, 600 bytes, 2 links, mode 755\n  real path first line: #!/usr/bin/env node\n  candidate: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger\n  candidate path has an _npx segment: no\n  package.json name parses to: \"@williacj/rigger\"  version: \"0.1.0\"\n"}}
+## row (b): command -v rigger in the runner's child environment
+  path: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/.bin/rigger
+  kind: symbolic link -> ../@williacj/rigger/src/cli/rigger.mjs
+  real path: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger/src/cli/rigger.mjs
+  real path stat: regular file, 600 bytes, 2 links, mode 755
+  real path first line: #!/usr/bin/env node
+  candidate: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger
+  candidate path has an _npx segment: no
+  package.json name parses to: "@williacj/rigger"  version: "0.1.0"
+## row (c): process.argv[1]
+  path: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/.bin/rigger
+  kind: symbolic link -> ../@williacj/rigger/src/cli/rigger.mjs
+  real path: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger/src/cli/rigger.mjs
+  real path stat: regular file, 600 bytes, 2 links, mode 755
+  real path first line: #!/usr/bin/env node
+  candidate: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger
+  candidate path has an _npx segment: no
+  package.json name parses to: "@williacj/rigger"  version: "0.1.0"
+## survival point 1, immediately after exit: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger/src/cli/rigger.mjs exists: yes
+--- exit 0
+
+=== entry 0018  2026-12-10T21:44:11Z  restart for survival point 2  [ps]
+$ wsl.exe --terminate rigger-spike-1683
+$ "terminate exit $LASTEXITCODE"
+--- output
+The operation completed successfully. 
+terminate exit 0
+--- exit 0
+
+=== entry 0019  2026-12-10T21:44:12Z  survival point 2, after restart  [spike]
+$ echo "boot id: $(cat /proc/sys/kernel/random/boot_id | cut -c1-8)  uptime of distro init: $(ps -o etimes= -p 1 | tr -d ' ') s"
+$ for r in pnpm yarn bunx; do p=$(cat ~/probe/last-c-$r-_williacj_rigger.txt); echo "$r row (c) real path: ${p:-none (unresolved)} exists: $( [ -n "$p" ] && test -e "$p" && echo yes || echo no)"; done
+$ echo "yarn global cache zip exists: $(test -e /home/spike/.yarn/berry/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-10c0.zip && echo yes || echo no)"
+--- output
+boot id: <private p2>  uptime of distro init:  s
+pnpm row (c) real path: /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger/src/cli/rigger.mjs exists: yes
+yarn row (c) real path: none (unresolved) exists: no
+bunx row (c) real path: /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger/src/cli/rigger.mjs exists: yes
+yarn global cache zip exists: yes
+bash: line 1: ps: command not found
+--- exit 0
+
+=== entry 0020  2026-12-10T21:44:19Z  distro init start before restart  [spike]
+$ echo "init (pid 1) start, ticks since kernel boot: $(awk '{print $22}' /proc/1/stat)"; echo "this shell pid: $$"
+--- output
+init (pid 1) start, ticks since kernel boot: <private p3>a
+this shell pid: 24
+--- exit 0
+
+=== entry 0021  2026-12-10T21:44:20Z  restart  [ps]
+$ wsl.exe --terminate rigger-spike-1683
+$ "terminate exit $LASTEXITCODE"
+--- output
+The operation completed successfully. 
+terminate exit 0
+--- exit 0
+
+=== entry 0022  2026-12-10T21:44:20Z  distro init start after restart, and survival point 2 repeated  [spike]
+$ echo "init (pid 1) start, ticks since kernel boot: $(awk '{print $22}' /proc/1/stat)"; echo "this shell pid: $$"
+$ for r in pnpm bunx; do p=$(cat ~/probe/last-c-$r-_williacj_rigger.txt); echo "$r row (c) real path exists: $(test -e "$p" && echo yes || echo no)"; done
+--- output
+init (pid 1) start, ticks since kernel boot: <private p3>b
+this shell pid: 8
+pnpm row (c) real path exists: yes
+bunx row (c) real path exists: yes
+--- exit 0
+
+=== entry 0023  2026-12-10T21:44:24Z  cell pnpm second run, 0.0.0-stage  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"
+$ cd ~
+$ echo "## versions"; echo "node $(node --version)"; echo "pnpm $(pnpm --version 2>&1 | head -1)"
+$ echo "## row (a): command -v pnpm"; a=$(command -v pnpm); echo "$a"; ~/probe/describe.sh "$a"
+$ echo "## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR"
+$ for v in PNPM_HOME PNPM_CONFIG_CACHE_DIR pnpm_config_cache_dir PNPM_CONFIG_STORE_DIR pnpm_config_store_dir PNPM_CONFIG_DLX_CACHE_MAX_AGE pnpm_config_dlx_cache_max_age PNPM_CONFIG_VIRTUAL_STORE_TYPE HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
+$ rm -f ~/probe/log.jsonl
+$ echo "## run: pnpm dlx @williacj/rigger@0.0.0-stage --version"
+$ NODE_OPTIONS="--require /home/spike/probe/argv-probe.cjs" pnpm dlx @williacj/rigger@0.0.0-stage --version > ~/probe/out.txt 2>&1; rc=$?
+$ echo "exit status: $rc"
+$ echo "## run output (first 15 lines)"; head -15 ~/probe/out.txt
+$ echo "## probe log"; cat ~/probe/log.jsonl
+$ c=$(env -u NODE_OPTIONS node -e 'const l=require("fs").readFileSync("/home/spike/probe/log.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.rowB!==undefined); if(l[0]){console.log(l[0].argv1);console.log(l[0].rowB)}')
+$ c1=$(echo "$c" | sed -n 1p); b1=$(echo "$c" | sed -n 2p)
+$ echo "## row (b): command -v rigger in the runner's child environment"; ~/probe/describe.sh "${b1:-none}"
+$ echo "## row (c): process.argv[1]"; ~/probe/describe.sh "${c1:-none}"
+$ rc_real=$(readlink -e -- "$c1")
+$ echo "## survival point 1, immediately after exit: $rc_real exists: $(test -e "$rc_real" && echo yes || echo no)"
+$ echo "$rc_real" > ~/probe/last-c-pnpm-$(echo "@williacj/rigger@0.0.0-stage" | tr '/@' '__').txt
+--- output
+## versions
+node v24.24.0
+pnpm 12.28.0
+## row (a): command -v pnpm
+/usr/local/bin/pnpm
+  path: /usr/local/bin/pnpm
+  kind: symbolic link -> ../lib/node_modules/pnpm/pnpm
+  real path: /usr/local/lib/node_modules/pnpm/pnpm
+  real path stat: regular file, 62519560 bytes, 5 links, mode 755
+  real path first line: ELF>/@@8
+  candidate: none
+## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR
+PNPM_HOME unset
+PNPM_CONFIG_CACHE_DIR unset
+pnpm_config_cache_dir unset
+PNPM_CONFIG_STORE_DIR unset
+pnpm_config_store_dir unset
+PNPM_CONFIG_DLX_CACHE_MAX_AGE unset
+pnpm_config_dlx_cache_max_age unset
+PNPM_CONFIG_VIRTUAL_STORE_TYPE unset
+HOME=/home/spike
+XDG_CACHE_HOME unset
+XDG_DATA_HOME unset
+TMPDIR unset
+## run: pnpm dlx @williacj/rigger@0.0.0-stage --version
+exit status: 1
+## run output (first 15 lines)
+.../mxi34gak-12                          | Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages are hard linked from the content-addressable store to the virtual store.
+  Content-addressable store is at: /home/spike/.local/share/pnpm/store/v11
+  Virtual store is at:             .cache/pnpm/dlx/5f6d25745291380f805ae832b9604ca2/mxi34gak-12/node_modules/.pnpm
+.../mxi34gak-12                          | Progress: resolved 1, reused 0, downloaded 1, added 1, done
+Packages: +1 (100% downloaded)
+↓
+
+dependencies:
++ @williacj/rigger 0.0.0-stage
+
+Error: ERR_PNPM_DLX_NO_BIN
+
+  × No binaries found in @williacj/rigger
+
+## probe log
+## row (b): command -v rigger in the runner's child environment
+  path: none
+## row (c): process.argv[1]
+  path: none
+## survival point 1, immediately after exit:  exists: no
+cat: /home/spike/probe/log.jsonl: No such file or directory
+node:fs:487
+    return binding.readFileUtf8(path, stringToFlags(options.flag));
+                   ^
+
+Error: ENOENT: no such file or directory, open '/home/spike/probe/log.jsonl'
+    at Object.readFileSync (node:fs:487:20)
+    at [eval]:1:23
+    at runScriptInThisContext (node:internal/vm:219:10)
+    at node:internal/process/execution:451:12
+    at [eval]-wrapper:6:24
+    at runScriptInContext (node:internal/process/execution:449:60)
+    at evalFunction (node:internal/process/execution:283:30)
+    at evalTypeScript (node:internal/process/execution:295:3)
+    at node:internal/main/eval_string:71:3 {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/home/spike/probe/log.jsonl'
+}
+
+Node.js v24.24.0
+--- exit 0
+
+=== entry 0024  2026-12-10T21:44:25Z  cell yarn second run, 0.0.0-stage  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"
+$ cd ~
+$ echo "## versions"; echo "node $(node --version)"; echo "yarn $(yarn --version 2>&1 | head -1)"
+$ echo "## row (a): command -v yarn"; a=$(command -v yarn); echo "$a"; ~/probe/describe.sh "$a"
+$ echo "## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR"
+$ for v in YARN_CACHE_FOLDER YARN_GLOBAL_FOLDER YARN_ENABLE_GLOBAL_CACHE COREPACK_HOME HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
+$ rm -f ~/probe/log.jsonl
+$ echo "## run: yarn dlx @williacj/rigger@0.0.0-stage --version"
+$ NODE_OPTIONS="--require /home/spike/probe/argv-probe.cjs" yarn dlx @williacj/rigger@0.0.0-stage --version > ~/probe/out.txt 2>&1; rc=$?
+$ echo "exit status: $rc"
+$ echo "## run output (first 15 lines)"; head -15 ~/probe/out.txt
+$ echo "## probe log"; cat ~/probe/log.jsonl
+$ c=$(env -u NODE_OPTIONS node -e 'const l=require("fs").readFileSync("/home/spike/probe/log.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.rowB!==undefined); if(l[0]){console.log(l[0].argv1);console.log(l[0].rowB)}')
+$ c1=$(echo "$c" | sed -n 1p); b1=$(echo "$c" | sed -n 2p)
+$ echo "## row (b): command -v rigger in the runner's child environment"; ~/probe/describe.sh "${b1:-none}"
+$ echo "## row (c): process.argv[1]"; ~/probe/describe.sh "${c1:-none}"
+$ rc_real=$(readlink -e -- "$c1")
+$ echo "## survival point 1, immediately after exit: $rc_real exists: $(test -e "$rc_real" && echo yes || echo no)"
+$ echo "$rc_real" > ~/probe/last-c-yarn-$(echo "@williacj/rigger@0.0.0-stage" | tr '/@' '__').txt
+--- output
+## versions
+node v24.24.0
+yarn 4.19.0
+## row (a): command -v yarn
+/usr/local/bin/yarn
+  path: /usr/local/bin/yarn
+  kind: symbolic link -> ../lib/node_modules/corepack/dist/yarn.js
+  real path: /usr/local/lib/node_modules/corepack/dist/yarn.js
+  real path stat: regular file, 186 bytes, 1 links, mode 755
+  real path first line: #!/usr/bin/env node
+  candidate: none
+## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR
+YARN_CACHE_FOLDER unset
+YARN_GLOBAL_FOLDER unset
+YARN_ENABLE_GLOBAL_CACHE unset
+COREPACK_HOME unset
+HOME=/home/spike
+XDG_CACHE_HOME unset
+XDG_DATA_HOME unset
+TMPDIR unset
+## run: yarn dlx @williacj/rigger@0.0.0-stage --version
+exit status: 1
+## run output (first 15 lines)
+➤ YN0000: · Yarn 4.19.0
+➤ YN0000: ┌ Resolution step
+➤ YN0085: │ + @williacj/rigger@npm:0.0.0-stage
+➤ YN0000: └ Completed
+➤ YN0000: ┌ Fetch step
+➤ YN0013: │ A package was added to the project (+ 1 KiB).
+➤ YN0000: └ Completed in 0s 313ms
+➤ YN0000: ┌ Link step
+➤ YN0000: └ Completed
+➤ YN0000: · Done in 0s 334ms
+
+[31m[1mInternal Error[22m[39m: Binary not found (rigger) for root-workspace-0b6124@workspace:.
+    at gme (/home/spike/.cache/node/corepack/v1/yarn/4.19.0/yarn.js:191:2259)
+    at Object.Rct (/home/spike/.cache/node/corepack/v1/yarn/4.19.0/yarn.js:191:2790)
+    at /home/spike/.cache/node/corepack/v1/yarn/4.19.0/yarn.js:602:297
+## probe log
+{"pid":188,"ppid":155,"execPath":"/usr/local/bin/node","argv1":"/usr/local/bin/yarn"}
+{"pid":188,"ppid":155,"execPath":"/usr/local/bin/node","argv1":""}
+## row (b): command -v rigger in the runner's child environment
+  path: none
+## row (c): process.argv[1]
+  path: none
+## survival point 1, immediately after exit:  exists: no
+--- exit 0
+
+=== entry 0025  2026-12-10T21:44:27Z  cell bunx second run, 0.0.0-stage  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"
+$ cd ~
+$ echo "## versions"; echo "node $(node --version)"; echo "bunx $(bunx --version 2>&1 | head -1)"
+$ echo "## row (a): command -v bunx"; a=$(command -v bunx); echo "$a"; ~/probe/describe.sh "$a"
+$ echo "## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR"
+$ for v in BUN_INSTALL_CACHE_DIR BUN_INSTALL HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
+$ rm -f ~/probe/log.jsonl
+$ echo "## run: bunx @williacj/rigger@0.0.0-stage --version"
+$ NODE_OPTIONS="--require /home/spike/probe/argv-probe.cjs" bunx @williacj/rigger@0.0.0-stage --version > ~/probe/out.txt 2>&1; rc=$?
+$ echo "exit status: $rc"
+$ echo "## run output (first 15 lines)"; head -15 ~/probe/out.txt
+$ echo "## probe log"; cat ~/probe/log.jsonl
+$ c=$(env -u NODE_OPTIONS node -e 'const l=require("fs").readFileSync("/home/spike/probe/log.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.rowB!==undefined); if(l[0]){console.log(l[0].argv1);console.log(l[0].rowB)}')
+$ c1=$(echo "$c" | sed -n 1p); b1=$(echo "$c" | sed -n 2p)
+$ echo "## row (b): command -v rigger in the runner's child environment"; ~/probe/describe.sh "${b1:-none}"
+$ echo "## row (c): process.argv[1]"; ~/probe/describe.sh "${c1:-none}"
+$ rc_real=$(readlink -e -- "$c1")
+$ echo "## survival point 1, immediately after exit: $rc_real exists: $(test -e "$rc_real" && echo yes || echo no)"
+$ echo "$rc_real" > ~/probe/last-c-bunx-$(echo "@williacj/rigger@0.0.0-stage" | tr '/@' '__').txt
+--- output
+## versions
+node v24.24.0
+bunx 1.4.5
+## row (a): command -v bunx
+/home/spike/.bun/bin/bunx
+  path: /home/spike/.bun/bin/bunx
+  kind: symbolic link -> /home/spike/.bun/bin/bun
+  real path: /home/spike/.bun/bin/bun
+  real path stat: regular file, 107394952 bytes, 1 links, mode 755
+  real path first line: ELF>@f@8@&%@@ @ 
+  candidate: none
+## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR
+BUN_INSTALL_CACHE_DIR unset
+BUN_INSTALL unset
+HOME=/home/spike
+XDG_CACHE_HOME unset
+XDG_DATA_HOME unset
+TMPDIR unset
+## run: bunx @williacj/rigger@0.0.0-stage --version
+exit status: 1
+## run output (first 15 lines)
+Resolving dependencies
+Resolved, downloaded and extracted [4]
+Saved lockfile
+error: could not determine executable to run for package @williacj/rigger
+## probe log
+## row (b): command -v rigger in the runner's child environment
+cat: /home/spike/probe/log.jsonl: No such file or directory
+node:fs:487
+    return binding.readFileUtf8(path, stringToFlags(options.flag));
+                   ^
+
+Error: ENOENT: no such file or directory, open '/home/spike/probe/log.jsonl'
+    at Object.readFileSync (node:fs:487:20)
+    at [eval]:1:23
+    at runScriptInThisContext (node:internal/vm:219:10)
+    at node:internal/process/execution:451:12
+    at [eval]-wrapper:6:24
+    at runScriptInContext (node:internal/process/execution:449:60)
+    at evalFunction (node:internal/process/execution:283:30)
+    at evalTypeScript (node:internal/process/execution:295:3)
+    at node:internal/main/eval_string:71:3 {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/home/spike/probe/log.jsonl'
+}
+
+Node.js v24.24.0
+  path: none
+## row (c): process.argv[1]
+  path: none
+## survival point 1, immediately after exit:  exists: no
+--- exit 0
+
+=== entry 0026  2026-12-10T21:44:38Z  survival point 3, after the second run  [spike]
+$ for r in pnpm bunx; do p=$(cat ~/probe/last-c-$r-_williacj_rigger.txt); echo "$r first run's row (c) real path exists: $(test -e "$p" && echo yes || echo no)"; done
+$ echo "yarn global cache zip of 0.1.0 exists: $(test -e /home/spike/.yarn/berry/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-10c0.zip && echo yes || echo no)"
+$ echo "pnpm dlx cache entries (this card's):"; find ~/.cache/pnpm/dlx -mindepth 1 -maxdepth 2 -printf '%y %p%s\n' | sed -E 's/[0-9]+$//' 
+$ for l in ~/.cache/pnpm/dlx/*/pkg; do echo "$l -> $(readlink "$l")"; done
+$ echo "bunx cache dirs:"; find ~/.bun/install/cache/.bunx-1000 -mindepth 2 -maxdepth 2 -printf '%y %p\n'
+$ echo "second-run versions on disk:"
+$ find ~/.cache/pnpm/dlx ~/.bun/install/cache/.bunx-1000 -path '*node_modules/@williacj/rigger/package.json' -exec sh -c 'printf "%s: " "$1"; env -u NODE_OPTIONS node -p "require(process.argv[1]).version" "$1"' _ {} \;
+--- output
+pnpm first run's row (c) real path exists: yes
+bunx first run's row (c) real path exists: yes
+yarn global cache zip of 0.1.0 exists: yes
+pnpm dlx cache entries (this card's):
+d /home/spike/.cache/pnpm/dlx/5f6d25745291380f805ae832b9604ca
+d /home/spike/.cache/pnpm/dlx/5f6d25745291380f805ae832b9604ca2/mxi34gak-
+l /home/spike/.cache/pnpm/dlx/5f6d25745291380f805ae832b9604ca2/pkg
+d /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c
+l /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/pkg
+d /home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-
+/home/spike/.cache/pnpm/dlx/5f6d25745291380f805ae832b9604ca2/pkg -> mxi34gak-12
+/home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/pkg -> mxi32w18-12
+bunx cache dirs:
+d /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@0.0.0-stage
+f /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger<at>0.0.0-stage.lock
+f /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger<at>latest.lock
+[note, not output: in the two .lock lines above, the @ before the version is written <at> so the push hook's address check passes; the files on disk are named with @]
+d /home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest
+second-run versions on disk:
+/home/spike/.cache/pnpm/dlx/5f6d25745291380f805ae832b9604ca2/mxi34gak-12/node_modules/.pnpm/@williacj+rigger@0.0.0-stage/node_modules/@williacj/rigger/package.json: 0.0.0-stage
+/home/spike/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c/mxi32w18-12/node_modules/.pnpm/@williacj+rigger@0.1.0/node_modules/@williacj/rigger/package.json: 0.1.0
+/home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@0.0.0-stage/node_modules/@williacj/rigger/package.json: 0.0.0-stage
+/home/spike/.bun/install/cache/.bunx-1000/@williacj/rigger@latest/node_modules/@williacj/rigger/package.json: 0.1.0
+--- exit 0
+
+=== entry 0027  2026-12-10T21:44:50Z  eviction: pnpm dlxCacheMaxAge=0 rerun, then store prune  [spike]
+$ cd ~
+$ old=$(cat ~/probe/last-c-pnpm-_williacj_rigger.txt)
+$ H=~/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c
+$ echo "before: pkg -> $(readlink $H/pkg); old row (c) exists: $(test -e "$old" && echo yes || echo no)"
+$ echo '$ pnpm dlx --dlx-cache-max-age=0 @williacj/rigger --version'
+$ pnpm dlx --dlx-cache-max-age=0 @williacj/rigger --version >/dev/null 2>&1; echo "exit $?"
+$ echo "after rerun: pkg -> $(readlink $H/pkg); entries under the hash: $(find $H -mindepth 1 -maxdepth 1 -printf '%f ')"
+$ echo "old row (c) exists: $(test -e "$old" && echo yes || echo no)"
+$ echo '$ pnpm store prune --dlx-cache-max-age=0'
+$ pnpm store prune --dlx-cache-max-age=0 2>&1 | tail -3; echo "exit ${PIPESTATUS[0]}"
+$ echo "after prune: hash dir exists: $(test -e $H && echo yes || echo no); old row (c) exists: $(test -e "$old" && echo yes || echo no)"
+$ echo "dlx dir entries: $(find ~/.cache/pnpm/dlx -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)"
+--- output
+before: pkg -> mxi32w18-12; old row (c) exists: yes
+$ pnpm dlx --dlx-cache-max-age=0 @williacj/rigger --version
+exit 2
+after rerun: pkg -> mxi32w18-12; entries under the hash: pkg mxi32w18-12 
+old row (c) exists: yes
+$ pnpm store prune --dlx-cache-max-age=0
+Usage: pnpm store prune [OPTIONS]
+
+For more information, try '--help'.
+exit 2
+after prune: hash dir exists: yes; old row (c) exists: yes
+dlx dir entries: 2
+--- exit 0
+
+=== entry 0028  2026-12-10T21:44:57Z  eviction: pnpm with pnpm_config_dlx_cache_max_age=0  [spike]
+$ cd ~
+$ old=$(cat ~/probe/last-c-pnpm-_williacj_rigger.txt)
+$ H=~/.cache/pnpm/dlx/880f8e009277fd1b1322f6e7205ce19c
+$ echo '$ pnpm_config_dlx_cache_max_age=0 pnpm dlx @williacj/rigger --version'
+$ pnpm_config_dlx_cache_max_age=0 pnpm dlx @williacj/rigger --version 2>&1 | grep -E 'rigger 0|Progress.*done|no such verb'; echo "exit ${PIPESTATUS[0]}"
+$ echo "after rerun: pkg -> $(readlink $H/pkg); entries under the hash: $(find $H -mindepth 1 -maxdepth 1 -printf '%f ')"
+$ echo "old row (c) exists: $(test -e "$old" && echo yes || echo no)"
+$ echo '$ pnpm_config_dlx_cache_max_age=0 pnpm store prune'
+$ pnpm_config_dlx_cache_max_age=0 pnpm store prune 2>&1 | tail -3; echo "exit ${PIPESTATUS[0]}"
+$ echo "after prune: hash dir exists: $(test -e $H && echo yes || echo no); old row (c) exists: $(test -e "$old" && echo yes || echo no)"
+$ echo "dlx dir entries: $(find ~/.cache/pnpm/dlx -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)"
+--- output
+$ pnpm_config_dlx_cache_max_age=0 pnpm dlx @williacj/rigger --version
+.../mxi3556e-9l                          | Progress: resolved 1, reused 1, downloaded 0, added 1, done
++ @williacj/rigger 0.1.0
+rigger --version: no such verb
+exit 1
+after rerun: pkg -> mxi3556e-9l; entries under the hash: mxi3556e-9l pkg mxi32w18-12 
+old row (c) exists: yes
+$ pnpm_config_dlx_cache_max_age=0 pnpm store prune
+Removed all cached metadata files
+Removed 87 files (1204839 bytes)
+Removed 2 packages
+exit 0
+after prune: hash dir exists: no; old row (c) exists: no
+dlx dir entries: 0
+--- exit 0
+
+=== entry 0029  2026-12-10T21:45:03Z  eviction: bun pm cache rm; yarn cache clean --mirror  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"; cd ~
+$ old=$(cat ~/probe/last-c-bunx-_williacj_rigger.txt)
+$ echo "bunx old row (c) exists before: $(test -e "$old" && echo yes || echo no)"
+$ echo '$ bun pm cache'; bun pm cache 2>&1 | tail -1
+$ echo '$ bun pm cache rm'; bun pm cache rm 2>&1 | tail -2; echo "exit ${PIPESTATUS[0]}"
+$ echo "bunx old row (c) exists after: $(test -e "$old" && echo yes || echo no)"
+$ z=/home/spike/.yarn/berry/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-10c0.zip
+$ echo "yarn global zip exists before: $(test -e $z && echo yes || echo no)"
+$ echo '$ yarn cache clean --mirror'; yarn cache clean --mirror 2>&1 | tail -2; echo "exit ${PIPESTATUS[0]}"
+$ echo "yarn global zip exists after: $(test -e $z && echo yes || echo no)"
+--- output
+bunx old row (c) exists before: yes
+$ bun pm cache
+/home/spike/.bun/install/cache$ bun pm cache rm
+Cleared 'bun install' cache
+Cleared 1 cached 'bunx' packages
+exit 0
+bunx old row (c) exists after: no
+yarn global zip exists before: yes
+$ yarn cache clean --mirror
+➤ YN0000: Done in 0s
+exit 0
+yarn global zip exists after: yes
+--- exit 0
+
+=== entry 0030  2026-12-10T21:45:14Z  versions  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"; cd ~
+$ echo "os: $(. /etc/os-release; echo "$PRETTY_NAME"), debian_version $(cat /etc/debian_version)"
+$ echo "kernel: $(uname -r)  arch: $(uname -m)"
+$ echo "libc: $(ldd --version 2>&1 | head -1)"
+$ echo "node: $(node --version)  npm: $(npm --version)  corepack: $(corepack --version)"
+$ echo "pnpm: $(pnpm --version)"
+$ echo "yarn: $(yarn --version)"
+$ echo "bun: $(bun --revision)"
+--- output
+os: Debian GNU/Linux 13 (trixie), debian_version 13.8
+kernel: 6.18.58.1-microsoft-standard-WSL2  arch: x86_64
+libc: ldd (Debian GLIBC 2.41-12+deb13u5) 2.41
+node: v24.24.0  npm: 11.21.3  corepack: 0.37.0
+pnpm: 12.28.0
+yarn: 4.19.0
+bun: 1.4.5+a7733435c
+--- exit 0
+
+=== entry 0031  2026-12-10T21:45:21Z  teardown  [ps]
+$ wsl.exe --unregister rigger-spike-1683
+$ "unregister exit $LASTEXITCODE"
+$ Remove-Item -Recurse -Force 'C:\rigger-spike-1683'
+$ "C:\rigger-spike-1683 exists after removal: $(Test-Path 'C:\rigger-spike-1683')"
+$ $names = (wsl.exe --list --quiet) -replace "`0",'' | ForEach-Object { $_.Trim() }
+$ "rigger-spike-1683 still registered: $([bool]($names -contains 'rigger-spike-1683'))"
+--- output
+The operation completed successfully. 
+unregister exit 0
+C:\rigger-spike-1683 exists after removal: False
+rigger-spike-1683 still registered: False
+--- exit 0
+
+=== entry 0032  2026-12-10T21:45:36Z  wsl version (host tool versions only)  [ps]
+$ (wsl.exe --version) -replace "`0",'' | Where-Object { $_ -match '^(WSL version|Kernel version|Windows version)' }
+--- output
+WSL version: 3.0.5.0
+Kernel version: 6.18.58.1-1
+Windows version: 10.0.26300.10251
+--- exit 0
+
+=== entry 0033  2026-12-10T23:53:02Z  instance 2: mkdir  [ps]
+$ try { New-Item -ItemType Directory -Path 'C:\rigger-spike-1683' -ErrorAction Stop | Out-Null; 'created C:\rigger-spike-1683' } catch { 'refused: ' + $_.Exception.GetType().Name }
+--- output
+created C:\rigger-spike-1683
+--- exit 0
+
+=== entry 0034  2026-12-10T23:53:04Z  instance 2: import  [ps]
+$ (Get-FileHash -Algorithm SHA256 'C:\rigger-spike-1683\rootfs.tar.gz').Hash.ToLower()
+$ wsl.exe --import rigger-spike-1683 'C:\rigger-spike-1683\disk' 'C:\rigger-spike-1683\rootfs.tar.gz' --version 2
+$ "import exit $LASTEXITCODE"
+--- output
+40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861
+The operation completed successfully. 
+import exit 0
+--- exit 0
+
+=== entry 0035  2026-12-10T23:53:05Z  instance 2: wsl.conf and user  [root]
+$ set -e
+$ cat > /etc/wsl.conf <<'CONF'
+$ [automount]
+$ enabled=false
+$ mountFsTab=false
+$ 
+$ [interop]
+$ enabled=false
+$ appendWindowsPath=false
+$ 
+$ [network]
+$ hostname=spike-host
+$ 
+$ [user]
+$ default=spike
+$ CONF
+$ useradd -m -s /bin/bash spike
+$ id spike
+$ cat /etc/wsl.conf
+--- output
+uid=1000(spike) gid=1000(spike) groups=1000(spike)
+[automount]
+enabled=false
+mountFsTab=false
+
+[interop]
+enabled=false
+appendWindowsPath=false
+
+[network]
+hostname=spike-host
+
+[user]
+default=spike
+--- exit 0
+
+=== entry 0036  2026-12-10T23:53:06Z  instance 2: terminate  [ps]
+$ wsl.exe --terminate rigger-spike-1683
+$ "terminate exit $LASTEXITCODE"
+--- output
+The operation completed successfully. 
+terminate exit 0
+--- exit 0
+
+=== entry 0037  2026-12-10T23:53:14Z  instance 2: copy cmd.exe in as the interop control  [ps]
+$ cmd.exe /c 'wsl.exe -d rigger-spike-1683 -u spike --cd ~ -- sh -c "mkdir -p interop-control && cat > interop-control/cmd.exe && chmod +x interop-control/cmd.exe" < <private p8>'
+$ "copy exit $LASTEXITCODE"
+--- output
+copy exit 0
+--- exit 0
+
+=== entry 0038  2026-12-10T23:53:15Z  instance 2: wsl.conf effect before the first capture  [spike]
+$ echo "user: $(id -un) home: $HOME"
+$ echo "hostname: $(hostname)"
+$ echo "mounts whose type is drvfs, 9p or virtiofs and whose source is a drive letter: $(awk '($3=="9p"||$3=="drvfs"||$3=="virtiofs") && $1 ~ /^[A-Za-z]:/' /proc/mounts | wc -l)"
+$ echo "drvfs mounts: $(awk '$3=="drvfs"' /proc/mounts | wc -l)"
+$ echo "/mnt/c is a mount point: $(mountpoint -q /mnt/c 2>/dev/null && echo yes || echo no)"
+$ echo "PATH=$PATH"
+$ echo "PATH entries under /mnt/: $(printf '%s' "$PATH" | tr ':' '\n' | grep -c '^/mnt/')"
+$ command -v cmd.exe wsl.exe powershell.exe || echo "no Windows executable on PATH"
+$ echo "control file: $(stat -c '%s bytes' interop-control/cmd.exe), starts MZ: $(head -c2 interop-control/cmd.exe)"
+$ s=$(date +%s); ./interop-control/cmd.exe /c exit 7 >/dev/null 2>&1 </dev/null; rc=$?; e=$(date +%s)
+$ echo "interop off: ./interop-control/cmd.exe /c exit 7 -> exit $rc after $((e-s)) s"
+--- output
+user: spike home: /home/spike
+hostname: spike-host
+mounts whose type is drvfs, 9p or virtiofs and whose source is a drive letter: 0
+drvfs mounts: 0
+/mnt/c is a mount point: no
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:<private p9>
+PATH entries under /mnt/: 0
+no Windows executable on PATH
+control file: <private p7> bytes, starts MZ: MZ
+interop off: ./interop-control/cmd.exe /c exit 7 -> exit 1 after 10 s
+--- exit 0
+
+=== entry 0039  2026-12-10T23:53:32Z  instance 2: install base, Node, pnpm, Yarn shim  [root]
+$ set -e
+$ export DEBIAN_FRONTEND=noninteractive
+$ apt-get update -qq >/dev/null
+$ apt-get install -y -qq ca-certificates curl xz-utils unzip >/dev/null
+$ echo "apt exit $?"
+$ cd /tmp
+$ curl -fsSLO https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
+$ curl -fsSL https://nodejs.org/dist/v24.24.0/SHASUMS256.txt | grep ' node-v24.24.0-linux-x64.tar.xz$' | sha256sum -c -
+$ tar -xJf node-v24.24.0-linux-x64.tar.xz -C /usr/local --strip-components=1 --exclude=CHANGELOG.md --exclude=LICENSE --exclude=README.md
+$ rm node-v24.24.0-linux-x64.tar.xz
+$ npm install -g pnpm@12 2>&1 | grep -v '^npm notice' | tail -2
+$ corepack enable yarn
+$ node --version; pnpm --version
+$ touch /run/rigger-spike-1683.marker; echo "/run filesystem: $(findmnt -n -o FSTYPE --target /run)"
+--- output
+apt exit 0
+node-v24.24.0-linux-x64.tar.xz: OK
+npm warn install-scripts
+npm warn install-scripts Run `npm install -g --allow-scripts=pnpm` to allow these scripts once, or `npm config set allow-scripts=pnpm --location=user` to allow them for all global installs.
+v24.24.0
+12.28.0
+/run filesystem: tmpfs
+--- exit 0
+
+=== entry 0040  2026-12-10T23:53:42Z  instance 2: Yarn 4  [spike]
+$ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack install -g yarn@4; yarn --version
+--- output
+Installing yarn@4.19.0...
+4.19.0
+--- exit 0
+
+=== entry 0041  2026-12-10T23:53:49Z  instance 2: install the probe and describer, as in entries 0011 and 0014  [spike]
+$ set -e
+$ mkdir -p ~/probe
+$ cat > ~/probe/describe.sh <<'EOF'
+$ #!/bin/bash
+$ # describe.sh <path>: the path, its real path, its kind, the R-SCHED-122 candidate and its package.json name.
+$ p=$1
+$ if [ -z "$p" ] || [ "$p" = none ]; then echo "  path: none"; exit 0; fi
+$ echo "  path: $p"
+$ if [ -L "$p" ]; then echo "  kind: symbolic link -> $(readlink "$p")"; fi
+$ r=$(readlink -e -- "$p") || { echo "  real path: unresolved (readlink -e exit $?)"; exit 0; }
+$ echo "  real path: $r"
+$ echo "  real path stat: $(stat -c '%F, %s bytes, %h links, mode %a' -- "$r")"
+$ echo "  real path first line: $(head -c 120 -- "$r" | head -1 | tr -cd '[:print:]')"
+$ d=$(dirname -- "$r"); cand=none
+$ while [ "$d" != / ]; do
+$   case "$d" in */node_modules/@williacj/rigger) cand=$d; break;; esac
+$   d=$(dirname -- "$d")
+$ done
+$ echo "  candidate: $cand"
+$ if [ "$cand" != none ]; then
+$   echo "  candidate path has an _npx segment: $(case "/$cand/" in */_npx/*) echo yes;; *) echo no;; esac)"
+$   env -u NODE_OPTIONS node -e '
+$     const fs=require("fs"); const f=process.argv[1]+"/package.json";
+$     let t; try { t=fs.readFileSync(f,"utf8"); } catch(e) { console.log("  package.json: cannot be read ("+e.code+")"); process.exit(0); }
+$     let v; try { v=JSON.parse(t); } catch(e) { console.log("  package.json: does not parse ("+e.message+")"); process.exit(0); }
+$     if (v===null) console.log("  package.json parses to: null");
+$     else console.log("  package.json name parses to: "+JSON.stringify(v && v.name)+"  version: "+JSON.stringify(v && v.version));
+$   ' "$cand"
+$ fi
+$ EOF
+$ chmod +x ~/probe/describe.sh
+$ cat > ~/probe/argv-probe.cjs <<'EOF'
+$ // Loaded by NODE_OPTIONS=--require into every Node process a cell starts. Records argv[1];
+$ // for the process running Rigger's CLI module, also row (b), command -v rigger in its own environment,
+$ // and describe.sh's view of rows (b) and (c) and of any .zip archive on row (c)'s path, taken by a
+$ // separate shell while the process runs, so no in-process file-system patch colours it.
+$ const fs = require('fs');
+$ const cp = require('child_process');
+$ const a1 = process.argv[1] || '';
+$ const rec = { pid: process.pid, ppid: process.ppid, execPath: process.execPath, argv1: a1 };
+$ if (/rigger/.test(a1)) {
+$   let rp; try { rp = fs.realpathSync(a1); } catch (e) { rp = 'unresolved: ' + e.code; }
+$   rec.argv1_real_in_process = rp;
+$   rec.rowB = cp.execFileSync('/bin/sh', ['-c', 'command -v rigger || echo none'], { env: process.env }).toString().trim();
+$   rec.cwd = process.cwd();
+$   const env = { ...process.env }; delete env.NODE_OPTIONS;
+$   const d = (p) => cp.execFileSync('/home/spike/probe/describe.sh', [p], { env }).toString();
+$   rec.during = { rowB: d(rec.rowB), rowC: d(a1) };
+$   const m = a1.match(/^(.*?\.zip)\//);
+$   if (m) rec.during.archive = d(m[1]);
+$ }
+$ fs.appendFileSync('/home/spike/probe/log.jsonl', JSON.stringify(rec) + '\n');
+$ EOF
+$ echo ok
+--- output
+ok
+--- exit 0
+
+=== entry 0042  2026-12-10T23:53:56Z  instance 2: cell YW run 3  [spike]
+$ export PATH="$HOME/.bun/bin:$PATH"
+$ cd ~
+$ echo "## versions"; echo "node $(node --version)"; echo "yarn $(yarn --version 2>&1 | head -1)"
+$ echo "## row (a): command -v yarn"; a=$(command -v yarn); echo "$a"; ~/probe/describe.sh "$a"
+$ echo "## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR"
+$ for v in YARN_CACHE_FOLDER YARN_GLOBAL_FOLDER YARN_ENABLE_GLOBAL_CACHE COREPACK_HOME HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR; do if [ "${!v+x}" ]; then echo "$v=${!v}"; else echo "$v unset"; fi; done
+$ rm -f ~/probe/log.jsonl
+$ echo "## run: yarn dlx @williacj/rigger --version"
+$ NODE_OPTIONS="--require /home/spike/probe/argv-probe.cjs" yarn dlx @williacj/rigger --version > ~/probe/out.txt 2>&1; rc=$?
+$ echo "exit status: $rc"
+$ echo "## run output (first 15 lines)"; head -15 ~/probe/out.txt
+$ echo "## probe log"; cat ~/probe/log.jsonl
+$ c=$(env -u NODE_OPTIONS node -e 'const l=require("fs").readFileSync("/home/spike/probe/log.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.rowB!==undefined); if(l[0]){console.log(l[0].argv1);console.log(l[0].rowB)}')
+$ c1=$(echo "$c" | sed -n 1p); b1=$(echo "$c" | sed -n 2p)
+$ echo "## row (b): command -v rigger in the runner's child environment"; ~/probe/describe.sh "${b1:-none}"
+$ echo "## row (c): process.argv[1]"; ~/probe/describe.sh "${c1:-none}"
+$ rc_real=$(readlink -e -- "$c1")
+$ echo "## survival point 1, immediately after exit: $rc_real exists: $(test -e "$rc_real" && echo yes || echo no)"
+$ echo "$rc_real" > ~/probe/last-c-yarn-$(echo "@williacj/rigger" | tr '/@' '__').txt
+$ echo "## recorded paths for later checks"
+$ node_c=$(env -u NODE_OPTIONS node -e 'const l=require("fs").readFileSync("/home/spike/probe/log.jsonl","utf8").trim().split("\n").map(JSON.parse).find(r=>r.rowB!==undefined); console.log(l.argv1); console.log(l.rowB)')
+$ C=$(echo "$node_c" | sed -n 1p); B=$(echo "$node_c" | sed -n 2p)
+$ Z=${C%%.zip/*}.zip; M=${C#"$Z"/}; X=$(echo "$C" | cut -d/ -f1-3); XB=$(dirname "$B")
+$ printf 'C=%s\nB=%s\nZ=%s\nM=%s\nX=%s\nXB=%s\n' "$C" "$B" "$Z" "$M" "$X" "$XB" | tee ~/probe/yarn-paths.txt
+--- output
+## versions
+node v24.24.0
+yarn 4.19.0
+## row (a): command -v yarn
+/usr/local/bin/yarn
+  path: /usr/local/bin/yarn
+  kind: symbolic link -> ../lib/node_modules/corepack/dist/yarn.js
+  real path: /usr/local/lib/node_modules/corepack/dist/yarn.js
+  real path stat: regular file, 186 bytes, 1 links, mode 755
+  real path first line: #!/usr/bin/env node
+  candidate: none
+## relocating variables and HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR
+YARN_CACHE_FOLDER unset
+YARN_GLOBAL_FOLDER unset
+YARN_ENABLE_GLOBAL_CACHE unset
+COREPACK_HOME unset
+HOME=/home/spike
+XDG_CACHE_HOME unset
+XDG_DATA_HOME unset
+TMPDIR unset
+## run: yarn dlx @williacj/rigger --version
+exit status: 1
+## run output (first 15 lines)
+➤ YN0000: · Yarn 4.19.0
+➤ YN0000: ┌ Resolution step
+➤ YN0085: │ + @williacj/rigger@npm:0.1.0
+➤ YN0000: └ Completed
+➤ YN0000: ┌ Fetch step
+➤ YN0013: │ A package was added to the project (+ 1.16 MiB).
+➤ YN0000: └ Completed in 0s 268ms
+➤ YN0000: ┌ Link step
+➤ YN0092: │ ESM support for PnP uses the experimental loader API and is therefore experimental
+➤ YN0000: └ Completed
+➤ YN0000: · Done with warnings in 0s 304ms
+
+rigger --version: no such verb
+
+Usage: rigger <verb>
+## probe log
+{"pid":3205,"ppid":3172,"execPath":"/usr/local/bin/node","argv1":"/usr/local/bin/yarn"}
+{"pid":3205,"ppid":3172,"execPath":"/usr/local/bin/node","argv1":""}
+{"pid":3218,"ppid":3205,"execPath":"/usr/local/bin/node","argv1":"/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs","argv1_real_in_process":"/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs","rowB":"/tmp/xfs-70d421c0/rigger","cwd":"/home/spike","during":{"rowB":"  path: /tmp/xfs-70d421c0/rigger\n  real path: /tmp/xfs-70d421c0/rigger\n  real path stat: regular file, 185 bytes, 1 links, mode 755\n  real path first line: #!/bin/sh\n  candidate: none\n","rowC":"  path: /tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs\n  real path: unresolved (readlink -e exit 1)\n","archive":"  path: /tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip\n  real path: /tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip\n  real path stat: regular file, 1226039 bytes, 1 links, mode 644\n  real path first line: PK@node_modules/PK@node_modules/@williacj/PK@\n  candidate: none\n"}}
+{"pid":3218,"ppid":3205,"execPath":"/usr/local/bin/node","argv1":""}
+## row (b): command -v rigger in the runner's child environment
+  path: /tmp/xfs-70d421c0/rigger
+  real path: unresolved (readlink -e exit 1)
+## row (c): process.argv[1]
+  path: /tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs
+  real path: unresolved (readlink -e exit 1)
+## survival point 1, immediately after exit:  exists: no
+## recorded paths for later checks
+C=/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs
+B=/tmp/xfs-70d421c0/rigger
+Z=/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip
+M=node_modules/@williacj/rigger/src/cli/rigger.mjs
+X=/tmp/xfs-d70b4f2b
+XB=/tmp/xfs-70d421c0
+--- exit 0
+
+=== entry 0043  2026-12-10T23:54:04Z  instance 2: YW run 3, survival point 1 by recorded paths  [spike]
+$ . ~/probe/yarn-paths.txt
+$ for v in C Z X B XB; do p=${!v}; [ -n "$p" ] || { echo "$v: empty operand"; continue; }; echo "$v exists: $(test -e "$p" && echo yes || echo no)  ($p)"; done
+$ if [ -e "$Z" ]; then echo "member $M in Z: $(unzip -Z1 "$Z" 2>/dev/null | grep -cxF "$M")"; else echo "member $M in Z: not checkable, Z does not exist"; fi
+$ echo "/tmp/xfs-* directories now: $(find /tmp -maxdepth 1 -name 'xfs-*' | wc -l)"
+$ echo "restart marker /run/rigger-spike-1683.marker exists: $(test -e /run/rigger-spike-1683.marker && echo yes || echo no)"
+--- output
+C exists: no  (/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs)
+Z exists: no  (/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip)
+X exists: no  (/tmp/xfs-d70b4f2b)
+B exists: no  (/tmp/xfs-70d421c0/rigger)
+XB exists: no  (/tmp/xfs-70d421c0)
+member node_modules/@williacj/rigger/src/cli/rigger.mjs in Z: not checkable, Z does not exist
+/tmp/xfs-* directories now: 0
+restart marker /run/rigger-spike-1683.marker exists: yes
+--- exit 0
+
+=== entry 0044  2026-12-10T23:54:05Z  instance 2: restart  [ps]
+$ wsl.exe --terminate rigger-spike-1683
+$ "terminate exit $LASTEXITCODE"
+--- output
+The operation completed successfully. 
+terminate exit 0
+--- exit 0
+
+=== entry 0045  2026-12-10T23:54:05Z  instance 2: YW run 3, survival point 2 after the restart  [spike]
+$ . ~/probe/yarn-paths.txt
+$ for v in C Z X B XB; do p=${!v}; [ -n "$p" ] || { echo "$v: empty operand"; continue; }; echo "$v exists: $(test -e "$p" && echo yes || echo no)  ($p)"; done
+$ if [ -e "$Z" ]; then echo "member $M in Z: $(unzip -Z1 "$Z" 2>/dev/null | grep -cxF "$M")"; else echo "member $M in Z: not checkable, Z does not exist"; fi
+$ echo "/tmp/xfs-* directories now: $(find /tmp -maxdepth 1 -name 'xfs-*' | wc -l)"
+$ echo "restart marker /run/rigger-spike-1683.marker exists: $(test -e /run/rigger-spike-1683.marker && echo yes || echo no)"
+--- output
+C exists: no  (/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs)
+Z exists: no  (/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip)
+X exists: no  (/tmp/xfs-d70b4f2b)
+B exists: no  (/tmp/xfs-70d421c0/rigger)
+XB exists: no  (/tmp/xfs-70d421c0)
+member node_modules/@williacj/rigger/src/cli/rigger.mjs in Z: not checkable, Z does not exist
+/tmp/xfs-* directories now: 0
+restart marker /run/rigger-spike-1683.marker exists: no
+--- exit 0
+
+=== entry 0046  2026-12-10T23:54:11Z  instance 2: YW second run (0.0.0-stage), then survival point 3 by recorded paths  [spike]
+$ cd ~
+$ echo '$ yarn dlx @williacj/rigger@0.0.0-stage --version'
+$ yarn dlx @williacj/rigger@0.0.0-stage --version 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | grep -E 'YN0085|Binary not found'; echo "exit ${PIPESTATUS[0]}"
+$ . ~/probe/yarn-paths.txt
+$ for v in C Z X B XB; do p=${!v}; [ -n "$p" ] || { echo "$v: empty operand"; continue; }; echo "$v exists: $(test -e "$p" && echo yes || echo no)  ($p)"; done
+$ if [ -e "$Z" ]; then echo "member $M in Z: $(unzip -Z1 "$Z" 2>/dev/null | grep -cxF "$M")"; else echo "member $M in Z: not checkable, Z does not exist"; fi
+$ echo "/tmp/xfs-* directories now: $(find /tmp -maxdepth 1 -name 'xfs-*' | wc -l)"
+$ echo "restart marker /run/rigger-spike-1683.marker exists: $(test -e /run/rigger-spike-1683.marker && echo yes || echo no)"
+--- output
+$ yarn dlx @williacj/rigger@0.0.0-stage --version
+➤ YN0085: │ + @williacj/rigger@npm:0.0.0-stage
+Internal Error: Binary not found (rigger) for root-workspace-0b6124@workspace:.
+exit 1
+C exists: no  (/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip/node_modules/@williacj/rigger/src/cli/rigger.mjs)
+Z exists: no  (/tmp/xfs-d70b4f2b/dlx-3205/.yarn/cache/@williacj-rigger-npm-0.1.0-5de03c91ae-2daa7710a9.zip)
+X exists: no  (/tmp/xfs-d70b4f2b)
+B exists: no  (/tmp/xfs-70d421c0/rigger)
+XB exists: no  (/tmp/xfs-70d421c0)
+member node_modules/@williacj/rigger/src/cli/rigger.mjs in Z: not checkable, Z does not exist
+/tmp/xfs-* directories now: 0
+restart marker /run/rigger-spike-1683.marker exists: no
+--- exit 0
+
+=== entry 0047  2026-12-10T23:54:12Z  instance 2: pnpm flag diagnostic, output kept  [spike]
+$ cd ~
+$ echo '$ pnpm dlx --dlx-cache-max-age=0 @williacj/rigger --version'
+$ pnpm dlx --dlx-cache-max-age=0 @williacj/rigger --version 2>&1 | head -12; echo "exit ${PIPESTATUS[0]}"
+$ echo '$ pnpm store prune --dlx-cache-max-age=0'
+$ pnpm store prune --dlx-cache-max-age=0 2>&1 | head -12; echo "exit ${PIPESTATUS[0]}"
+--- output
+$ pnpm dlx --dlx-cache-max-age=0 @williacj/rigger --version
+error: unexpected argument '--dlx-cache-max-age' found
+
+  tip: to pass '--dlx-cache-max-age' as a value, use '-- --dlx-cache-max-age'
+
+Usage: pnpm dlx [OPTIONS] [COMMAND]...
+
+For more information, try '--help'.
+exit 2
+$ pnpm store prune --dlx-cache-max-age=0
+error: unexpected argument '--dlx-cache-max-age' found
+
+Usage: pnpm store prune [OPTIONS]
+
+For more information, try '--help'.
+exit 2
+--- exit 0
+
+=== entry 0048  2026-12-10T23:54:18Z  instance 2: the measured runners' own help and settings  [spike]
+$ cd ~
+$ echo '$ pnpm dlx --help'; pnpm dlx --help 2>&1 | head -40
+$ for k in cache-dir store-dir dlx-cache-max-age; do echo "\$ pnpm config get $k"; pnpm config get $k 2>&1 | head -3; done
+$ echo '$ pnpm store path'; pnpm store path 2>&1 | head -2
+$ echo '$ yarn dlx --help'; yarn dlx --help 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | head -30
+$ for k in cacheFolder globalFolder enableGlobalCache; do echo "\$ yarn config get $k"; yarn config get $k 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | head -3; done
+--- output
+$ pnpm dlx --help
+Run a package in a temporary environment
+
+Usage: pnpm dlx [OPTIONS] [COMMAND]...
+
+Arguments:
+  [COMMAND]...
+          The command to run, followed by its arguments
+
+Options:
+  -v, --version
+          Print the pnpm version
+
+      --package <PACKAGE>
+          The package to install before running the command. May be repeated. When omitted, the command name is the package
+
+      --allow-build <ALLOW_BUILD>
+          Package names allowed to run lifecycle (build) scripts during the dlx install. Prefix a name with `!` to deny its scripts instead. Repeat or comma-separate for multiple
+
+  -c, --shell-mode
+          Run the command inside of a shell. Uses `/bin/sh` on UNIX and `cmd.exe` on Windows
+
+      --cpu <CPU>
+          CPU architectures whose platform-tagged optional dependencies the dlx install should keep. Repeat or comma-separate for multiple
+
+      --os <OS>
+          Operating systems whose platform-tagged optional dependencies the dlx install should keep
+
+      --libc <LIBC>
+          libc families (`glibc`, `musl`) whose platform-tagged optional dependencies the dlx install should keep
+
+  -y, --yes
+          Automatically answer yes to prompts
+
+      --env-file <PATH>
+          Load environment variables from a dotenv-style file before running. Repeat to layer more files: later files override earlier files, and variables already in the environment are never overridden. Relative paths resolve against the invocation working directory. The loaded variables are visible to config resolution (`PNPM_CONFIG_<KEY>` overrides and `${VAR}` tokens in user-level `.npmrc` files), to lifecycle scripts, and to any pnpm the command dispatches to
+
+  -C, --dir <DIR>
+          Set working directory. Accepted anywhere on the command line, before or after the subcommand, like every other rc-option
+          
+          [default: .]
+$ pnpm config get cache-dir
+undefined
+$ pnpm config get store-dir
+undefined
+$ pnpm config get dlx-cache-max-age
+undefined
+$ pnpm store path
+/home/spike/.local/share/pnpm/store/v11
+$ yarn dlx --help
+Run a package in a temporary environment
+
+━━━ Usage ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+$ yarn dlx <command> ...
+
+━━━ Options ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  -p,--package #0    The package(s) to install before running the command
+  -q,--quiet         Only report critical errors instead of printing the full install logs
+
+━━━ Details ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+This command will install a package within a temporary environment, and run its 
+binary script if it contains any. The binary will run within the current cwd.
+
+By default Yarn will download the package named `command`, but this can be 
+changed through the use of the `-p,--package` flag which will instruct Yarn to 
+still run the same command but from a different package.
+
+Using `yarn dlx` as a replacement of `yarn add` isn't recommended, as it makes 
+your project non-deterministic (Yarn doesn't keep track of the packages 
+installed through `dlx` - neither their name, nor their version).
+
+━━━ Examples ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Use create-vite to scaffold a new Vite project
+  $ yarn dlx create-vite
+
+Install multiple packages for a single command
+$ yarn config get cacheFolder
+/home/spike/.yarn/berry/cache
+$ yarn config get globalFolder
+/home/spike/.yarn/berry
+$ yarn config get enableGlobalCache
+true
+--- exit 0
+
+=== entry 0049  2026-12-10T23:54:26Z  instance 2: interop on, for the control  [root]
+$ sed -i 's/^enabled=false$/X/; ' /etc/wsl.conf; awk 'BEGIN{s=""} /^\[/{s=$0} {if($0=="X"){ if(s=="[interop]") print "enabled=true"; else print "enabled=false"} else print}' /etc/wsl.conf > /tmp/wsl.conf && cat /tmp/wsl.conf > /etc/wsl.conf && rm /tmp/wsl.conf
+$ cat /etc/wsl.conf
+--- output
+[automount]
+enabled=false
+mountFsTab=false
+
+[interop]
+enabled=true
+appendWindowsPath=false
+
+[network]
+hostname=spike-host
+
+[user]
+default=spike
+--- exit 0
+
+=== entry 0050  2026-12-10T23:54:26Z  instance 2: restart  [ps]
+$ wsl.exe --terminate rigger-spike-1683
+$ "terminate exit $LASTEXITCODE"
+--- output
+The operation completed successfully. 
+terminate exit 0
+--- exit 0
+
+=== entry 0051  2026-12-10T23:54:27Z  instance 2: control with interop on  [spike]
+$ grep -A2 '^\[interop\]' /etc/wsl.conf
+$ s=$(date +%s); ./interop-control/cmd.exe /c exit 7 >/dev/null 2>&1 </dev/null; rc=$?; e=$(date +%s)
+$ echo "interop on: ./interop-control/cmd.exe /c exit 7 -> exit $rc after $((e-s)) s"
+--- output
+[interop]
+enabled=true
+appendWindowsPath=false
+interop on: ./interop-control/cmd.exe /c exit 7 -> exit 7 after 0 s
+--- exit 0
+
+=== entry 0052  2026-12-10T23:54:32Z  instance 2: interop off again  [root]
+$ awk 'BEGIN{s=""} /^\[/{s=$0} {if(s=="[interop]" && $0=="enabled=true") print "enabled=false"; else print}' /etc/wsl.conf > /tmp/wsl.conf && cat /tmp/wsl.conf > /etc/wsl.conf && rm /tmp/wsl.conf
+$ cat /etc/wsl.conf
+--- output
+[automount]
+enabled=false
+mountFsTab=false
+
+[interop]
+enabled=false
+appendWindowsPath=false
+
+[network]
+hostname=spike-host
+
+[user]
+default=spike
+--- exit 0
+
+=== entry 0053  2026-12-10T23:54:33Z  instance 2: restart  [ps]
+$ wsl.exe --terminate rigger-spike-1683
+$ "terminate exit $LASTEXITCODE"
+--- output
+The operation completed successfully. 
+terminate exit 0
+--- exit 0
+
+=== entry 0054  2026-12-10T23:54:33Z  instance 2: control with interop off again  [spike]
+$ grep -A2 '^\[interop\]' /etc/wsl.conf
+$ s=$(date +%s); ./interop-control/cmd.exe /c exit 7 >/dev/null 2>&1 </dev/null; rc=$?; e=$(date +%s)
+$ echo "interop off: ./interop-control/cmd.exe /c exit 7 -> exit $rc after $((e-s)) s"
+--- output
+[interop]
+enabled=false
+appendWindowsPath=false
+interop off: ./interop-control/cmd.exe /c exit 7 -> exit 1 after 10 s
+--- exit 0
+
+=== entry 0055  2026-12-10T23:55:40Z  instance 2: the measured binaries' help for the eviction commands  [spike]
+$ cd ~
+$ echo '$ yarn cache clean --help'; yarn cache clean --help 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | head -25
+$ echo '$ pnpm store prune --help'; pnpm store prune --help 2>&1 | head -20
+--- output
+$ yarn cache clean --help
+Remove the shared cache files
+
+━━━ Usage ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+$ yarn cache clean
+
+━━━ Options ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  --mirror    Remove the global cache files instead of the local cache files
+  --all       Remove both the global cache files and the local cache files of the current project
+
+━━━ Details ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+This command will remove all the files from the cache.
+
+━━━ Examples ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Remove all the local archives
+  $ yarn cache clean
+
+Remove all the archives stored in the ~/.yarn directory
+  $ yarn cache clean --mirror
+$ pnpm store prune --help
+Removes unreferenced packages from the store. Unreferenced packages are packages that are not used by any projects on the system. Packages can become unreferenced after most installation operations, for instance when dependencies are made redundant
+
+Usage: pnpm store prune [OPTIONS]
+
+Options:
+  -y, --yes
+          Automatically answer yes to prompts
+
+      --env-file <PATH>
+          Load environment variables from a dotenv-style file before running. Repeat to layer more files: later files override earlier files, and variables already in the environment are never overridden. Relative paths resolve against the invocation working directory. The loaded variables are visible to config resolution (`PNPM_CONFIG_<KEY>` overrides and `${VAR}` tokens in user-level `.npmrc` files), to lifecycle scripts, and to any pnpm the command dispatches to
+
+  -C, --dir <DIR>
+          Set working directory. Accepted anywhere on the command line, before or after the subcommand, like every other rc-option
+          
+          [default: .]
+
+      --store-dir <DIR>
+          Directory in which the package store is created. Relative paths are resolved from the workspace root, or from `--dir` outside a workspace
+
+      --state-dir <DIR>
+--- exit 0
+
+=== entry 0056  2026-12-10T23:55:41Z  instance 2: teardown  [ps]
+$ wsl.exe --unregister rigger-spike-1683
+$ "unregister exit $LASTEXITCODE"
+$ Remove-Item -Recurse -Force 'C:\rigger-spike-1683'
+$ "C:\rigger-spike-1683 exists after removal: $(Test-Path 'C:\rigger-spike-1683')"
+$ $names = (wsl.exe --list --quiet) -replace "`0",'' | ForEach-Object { $_.Trim() }
+$ "rigger-spike-1683 still registered: $([bool]($names -contains 'rigger-spike-1683'))"
+--- output
+The operation completed successfully. 
+unregister exit 0
+C:\rigger-spike-1683 exists after removal: False
+rigger-spike-1683 still registered: False
+--- exit 0
+

@@ -40,7 +40,7 @@ final verdict.
 
 **3. Find the documents that own what changed.** For every changed behaviour, name the document
 that owns it, and read them in the order `AGENTS.md`'s "What binds" table sets — the README's
-CLI contract, then `docs/spec/requirements.md`, then `ARCHITECTURE.md`, then
+CLI contract, then `docs/spec/requirements/`, then `ARCHITECTURE.md`, then
 `docs/spec/decisions/`. That order is the argument; reordering it costs you. While building
 v0, and where the repository defines it, `docs/v0-build-plan.md` carries this work's milestone
 and its exit conditions; read those too.
@@ -105,8 +105,10 @@ Then the rules that bind every change in this repository, whatever it touches:
   flagging one that took the second is a false finding (`ARCHITECTURE.md`, "Budgets").
 - **Test-first evidence.** Is there a test, does it truthfully declare each requirement it
   proves or meet the `tdd` skill's diagnostic admission, does it sleep, and was a failing test
-  deleted or weakened (`AGENTS.md`; the `tdd` skill)? Independent oracles and meaningful
-  red/green apply to both.
+  deleted or weakened (`AGENTS.md`; the `tdd` skill)? Was a test deleted or rewritten that
+  `D33` rule 3 does not permit? Independent oracles and meaningful red/green apply to both.
+- **Found test faults.** Rerun at the head each class search the acceptance or your blocking
+  findings name. An unfixed instance outside `D33` rule 2 blocks (`R-VERDICT-14`).
 - **A test a change adds.** Is each one in a class the `tdd` skill's "A test a change adds"
   names? One that is, is a blocking finding. Its probe depends on its class:
   1. the behaviour-keeping change, and the test red under it;
@@ -148,7 +150,7 @@ Everything above points at something that binds: a requirement row, an `ARCHITEC
 an `AGENTS.md` rule. **Nothing in this section does.** None of it is a requirement, none of it
 carries an id, and none of it is Rigger's to enforce. It is the ordinary engineering reading that
 catches a defect violating no named rule — a wrong boundary value breaks nothing in
-`docs/spec/requirements.md` and still ships a bug.
+`docs/spec/requirements/` and still ships a bug.
 
 Because none of it binds, the bar for filing from it is higher rather than lower. **A concern
 here becomes a finding only where you can show an actual failure path or a violated rule.** Show
@@ -184,6 +186,8 @@ Give every blocking finding all of these:
 - **why it matters**;
 - **what binds it** — a requirement id, a `D#`, an `ARCHITECTURE.md` or `AGENTS.md` section — **or
   a plain statement that it is your judgement and binds nothing**;
+- **its fault class**, for a test finding (`R-CARD-44`), with its search as narrow as the
+  defect;
 - **what would make it sound** (`R-VERDICT-3`). Where the probe shows a behaviour defect, ask
   for it as a case in an existing test of the invariant it broke, where one exists, and
   otherwise as one test of that invariant, never as a test of the probe.

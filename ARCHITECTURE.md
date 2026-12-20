@@ -6,7 +6,7 @@ point a consumer has, the failure model, and the CI-enforced budgets.
 Read this before changing anything. It fixes boundaries, contracts and budgets, and the few
 internals a boundary depends on. It is not a design document for any one module.
 
-`docs/spec/requirements.md` says what must be true of Rigger. This document is the structure that
+`docs/spec/requirements/` says what must be true of Rigger. This document is the structure that
 satisfies it, and it is one structure among the several that could. Where the two disagree, the
 requirement is right and this document is wrong. What must be true is therefore stated there and
 never repeated here; what follows is how it is met.
@@ -22,19 +22,22 @@ ended as a decision on the owner's desk.
 A board holds cards. Scheduling (L3) decides which card is next and when anything runs. Workflow
 (L2) decides what to do with that card from its stage and observable facts. Execution (L1) runs
 the dispatch in an isolated workspace and returns an exit code. Substrate (L0) talks to GitHub,
-git, the OS, and the agent CLIs. Quality (L4) is the consumer's definition of the work and of
+git, the OS, the agent CLIs and the Temporal Service. Quality (L4) is the consumer's definition of the work and of
 good, and every layer but L7 reads some part of it without it being part of Rigger. Observation (L5) records what
 every layer emits and derives signals. Improvement (L6) turns signals into proposals. The owner
 (L7) decides what only the owner can.
+
+On Temporal, each claim runs as a workflow whose history the Temporal Service holds ("Running on
+Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settles.
 
 ## The layers
 
 | Layer | Decides | Never decides | Emits, in part | Changed by | Lives in |
 |---|---|---|---|---|---|
-| **L0 Substrate** | How to talk to one external system: the forge (board, issues, PRs, CI through `gh`), git, the OS process model, each agent CLI. Retries, timeouts, containment mechanics, and which of its own git operations on one repository run one at a time. | Anything about cards or work. L0 does not know what a card is. | Each forge and git call's latency and outcome, process spawn and exit, survivors killed by name and command line | Engineer cards, within the L0 budget | `src/substrate/` |
+| **L0 Substrate** | How to talk to one external system: the forge (board, issues, PRs, CI through `gh`, and the gate App's creation and installation through `curl`), git, the OS process model, each agent CLI, the Temporal Service, the owner's browser. Retries, timeouts, containment mechanics, and which of its own git operations on one repository run one at a time. | Anything about cards or work. L0 does not know what a card is. | Each forge and git call's latency and outcome, process spawn and exit, survivors killed by name and command line | Engineer cards, within the L0 budget | `src/substrate/` |
 | **L1 Execution** | How to run one dispatch in one workspace: isolation, lifetime, result as exit code plus captured output. Making the workspace an attempt at a card runs in. | Whether to run it, or what the result means | Dispatch start, end, duration, exit, timeout, and the workspace each runs in. A workspace made or removed. | Engineer cards, within the L1 budget | `src/execution/` |
 | **L2 Workflow** | The next action for a card from its stage and observable facts, including which kind selects a ready card and the provider each role's dispatch runs on, and whether its acceptance passes the form check. Every change to a card's column; the review loop; the gate rule, and whether a card's pull request merges; escalation routing; whether a failure is the work's, or the environment's, card-local or `out`. Which provisioning steps a card runs, whether a step's failure stops its attempt, and whether a failed attempt is tried again. The card a clock trigger's due firing opens, and whether an earlier firing's card exists. | Which card is next; what good means | Card transitions with cause, verdicts, loop rounds, escalations by category, provisioning failures and attempts, by class | Spec rows, ratified by the owner | `src/workflow/` |
-| **L3 Scheduling** | Pull order by priority; concurrency; claims taken synchronously before any await; the repo lane, which runs the merges L2 decides one at a time. Admission, which is whether any card may be pulled; the hold that closes admission; the three trigger kinds, and when each clock trigger is armed and due. The halt on starts while the sink refuses an event, which is not the admission hold. The stop on a sign of an earlier dispatch's process, which is neither. When Rigger reads the forge again for a write it has not yet shown, and when it stops. | What a card requires or whether it passed | Triggers by kind and target, queue depth, in-flight count, wait, lock contention, throughput, admission holds and their reason, clock triggers' armings and each firing's outcome | Spec rows and config | `src/scheduling/` |
+| **L3 Scheduling** | Pull order by priority; concurrency; claims taken synchronously before any await; the repo lane, which runs the merges L2 decides one at a time. Admission, which is whether any card may be pulled; the hold that closes admission; the three trigger kinds, and when each clock trigger is armed and due. The halt on starts while the sink refuses an event, which is not the admission hold. The stop on a sign of an earlier dispatch's process, which is neither. When Rigger reads the forge again for a write it has not yet shown, and when it stops. On Temporal, how a claim carries out L2's next actions, as the card workflow and its activities. | What a card requires or whether it passed | Triggers by kind and target, queue depth, in-flight count, wait, lock contention, throughput, admission holds and their reason, clock triggers' armings and each firing's outcome | Spec rows and config | `src/scheduling/` |
 | **L4 Quality** | What the work is and what good means: kinds of work, their maker and judge sets, and the providers those run on, roles, review procedure, provisioning steps, recorded decisions, which improvement roles run and which signals count | How Rigger runs, beyond the engine settings the extension points name | Nothing. L2 records what a role produced: findings by code and judge, rounds per kind of work, rework, later defect escape. L3 records each dispatch's role and tier, from which L5 derives the tier corrections tier accuracy counts ("Telemetry") | The owner, in the consumer's repository | The consumer's repository; Rigger ships templates under `templates/` |
 | **L5 Observation** | How every layer's events are recorded and which signals derive from them. Whether and when the stream is pushed to the data ref | Anything that acts on them. L5 records and derives, never decides | The report. Each push's outcome | Engineer cards | `src/observation/` |
 | **L6 Improvement** | What to propose, and to whom, from L5's signals. The object-level loop reorders L3's queue and re-tiers within L4. The meta-level loop proposes changes to any layer. | It changes no code, in any layer, ever | Proposals with target layer, and their outcome | Spec rows | `src/improvement/` |
@@ -66,13 +69,17 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    `src/substrate/worktrees.mjs`, makes and removes workspaces and reads that tip, and only L1
    reaches it. L0's forge adapter gives L3 the board's items and L2
    a card's facts. It carries L2's column changes back to the board, and no
-   other layer changes a card's column. The forge adapter has four sides. Each sends only through
+   other layer changes a card's column. The forge adapter has six sides. Each sends only through
    its own runner, which refuses any request outside its side:
 
    - The read side changes nothing on the forge, and any layer or verb may use it. One of its
      reads answers an issue's body-edit history: each revision's body, the time of its edit, its
      editor's login, and whether it was deleted. The same read answers when the issue was opened,
-     and the login that opened it.
+     and the login that opened it. Another answers the repository's own rulesets, active or not,
+     each with its id, name, enforcement and rules. A third answers each rule requiring a status
+     check on a branch with its source: a ruleset rule by its ruleset's id and source type, and a
+     classic branch protection rule as protection. That read keeps every rule apart, where
+     `readEffectiveRules` merges them by context for `doctor`.
    - The item-write side changes a board item, and adds an issue to the board, and only L2 reaches
      it.
    - The schema-write side changes the board's fields and their options and the repository's
@@ -85,12 +92,97 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
 
      L2 is the one layer that reaches it. The `verdict` verb also reaches it, for one write: a
      comment on a pull request holding the owner's verdict, which L2's `composeMarker` composes.
+   - The settings-write side, `src/substrate/forge/settings-write.mjs`, writes the gate's
+     settings ("What the owner provisions"). It admits these writes to the repository the config
+     names:
+     - the environment `gate` and its deployment-branch policy mode, sent with
+       `can_admins_bypass` false in every request;
+     - adding a deployment-branch policy to `gate`, and removing one from it;
+     - the variable `GATE_APP_ID` in `gate`;
+     - the secret `GATE_APP_PRIVATE_KEY` in `gate`, whose value its runner hands `gh` on standard
+       input alone;
+     - creating a ruleset, and changing one by its id;
+     - creating an Actions event policy, and changing one by its id.
 
-   Beside the forge adapter's four sides, L0 has a push side, `src/substrate/data-ref.mjs`. It
+     It admits no removal of a ruleset or an event policy, and no write of classic branch
+     protection. For each ruleset or policy it creates, it records `settings.created` in L0's
+     family, naming the kind and the id the forge answered. Only the CLI's `setup-gate` verb
+     reaches it. No layer imports it, so nothing that dispatches a role reaches it.
+   - The App side, `src/substrate/forge/app.mjs`, sends the requests the gate App's creation needs
+     ("Creating the gate App"). It sends them with `curl`, and every other side sends with `gh`. It
+     admits these two requests, and its runner refuses any other:
+     - one `POST` to `https://api.github.com/app-manifests/<code>/conversions`, which asks GitHub
+       to create the App from a confirmation's code;
+     - a `GET` of `https://api.github.com/repos/<owner>/<name>/installation`, for the repository
+       the config names, carrying a token signed with the App's key.
+
+     Only the CLI's `setup-gate` verb reaches it, and no layer imports it.
+
+   Two more L0 modules serve that verb alone, and no layer imports either.
+   `src/substrate/confirmation.mjs` receives the browser's confirmation, and
+   `src/substrate/browser.mjs` opens the owner's browser ("Creating the gate App").
+
+   Beside the forge adapter's six sides, L0 has a push side, `src/substrate/data-ref.mjs`. It
    admits one write: setting the data ref, `refs/rigger/events` on `origin`, to a commit holding
    the whole stream. Only L5 reaches it. It is no part of `src/substrate/forge/read.mjs`, and it
    sends through no forge runner. L3 has L5 push at each drain trigger, and L5 gives L3 each push
    that did not succeed, which L3 hands to the verb unread ("Pushing the stream").
+
+   L0's Temporal adapter, `src/substrate/temporal.mjs`, is the one module that reaches the Temporal
+   Service. L3 reaches it, and so does `doctor`'s check of the Service, as `doctor` reaches the
+   forge's read side and `src/substrate/launchd.mjs`. That check only reads, and writes nothing
+   the Service stores.
+
+   The Service stores what Rigger writes into it as plain text, so Rigger writes into its stored
+   surfaces only what this table admits. Those surfaces are ids, search attributes, memos, a
+   workflow's or activity's input and result, an activity's scheduling fields, heartbeat details,
+   failures, and the reasons given for a cancel or a terminate. What the connection itself carries
+   is outside the rule, as the table's last row says. #1600 lands the requirement and the test that
+   proves it:
+
+   | Where in the Service | What may go there |
+   |---|---|
+   | A workflow's or activity's input and result, heartbeat details, memos | Card, pull request and issue numbers, SHAs, enums, counts, durations, times, and paths relative to Rigger's own roots |
+   | Workflow ids, types, task queues, identities | Fixed literals, card numbers, trigger names from the config, Rigger's package version, and the hash of its bundled workflow code |
+   | An activity's scheduling fields: its id, its type name, its timeouts and its retry policy | The activity's id, made only of fixed literals, card numbers and counts. Its type name, from the closed set of Rigger's activities. Any of its timeouts, as durations. Its retry policy: its count of attempts, and the intervals and backoff coefficient Temporal's SDK or Service sets by default, and no other retry field. Each value is a duration, count, coefficient or name, fixed by Rigger's code, read from Rigger's configuration or set by Temporal by default. No consumer content goes there |
+   | Search attributes | `RiggerStep` alone, holding an enum with a round number |
+   | Failures Rigger's code emits | A type from a closed set, fixed wording with the run's ids, a log id, or more than one of these, with no stack trace and no cause |
+   | A workflow task failure the Temporal SDK's core composes, such as non-determinism | Its cause from the Service's closed set, and the core's own wording over activity types, ids and history event ids, and nothing else |
+   | A cancel or terminate reason Rigger gives | A string Rigger composes only from fixed wording, its package version, a failure type from a closed set, and ids, as the release check's is |
+   | What the connection itself carries: the Service's address, the TLS server name, the SDK's own protocol metadata, the Namespace and the credentials | Outside this rule. None of it carries the owner's work, and the `temporal` key's connection settings govern it (#1598) |
+
+   Nothing else enters what the Service stores, wherever it runs. That stays on the host, named by
+   an id: forge text, diffs, prompts, transcripts, agent output, another tool's error text beyond
+   the core's wording its row admits, absolute paths, host names, user names and tokens. Phase 1
+   therefore needs no codec (`D41`).
+
+   One failure converter, Rigger's, keeps failures to their rows. The workers' data converter and the
+   workflow bundle, through the SDK's `failureConverterPath`, both load it. The SDK hands it what
+   workflow code throws as well as what an activity throws, so a workflow task failure from
+   Rigger's own code passes through it, as the SDK's source at
+   [`vm-shared.ts`](https://github.com/temporalio/sdk-typescript/blob/6f38a51a0b3cea6eb412bf392644522c1607e49a/packages/worker/src/workflow/vm-shared.ts#L495-L503)
+   and
+   [`worker.ts`](https://github.com/temporalio/sdk-typescript/blob/6f38a51a0b3cea6eb412bf392644522c1607e49a/packages/worker/src/worker.ts#L1806-L1812)
+   shows. Its rules:
+
+   - A failure the activity wrapper made passes with its type, wording and log id.
+   - Any other error becomes the type `workflow-code`, with fixed wording and the run's ids.
+   - It drops every stack trace and every cause, and writes no encoded attributes.
+   - It turns a failure back into an error as the SDK's default converter does.
+
+   The original error stays recoverable on the host. Replaying the run's history against the bundle
+   its identity names reproduces it, stack and all. The SDK's own option for this,
+   `encodeCommonAttributes`, moves the message and the stack into an encoded payload, and its
+   [documentation](https://typescript.temporal.io/api/interfaces/common.DefaultFailureConverterOptions)
+   leaves encrypting them to a payload codec. With no codec that payload is stored as plain text, so
+   the option alone admits nothing.
+
+   A failure the SDK's core composes, such as a non-determinism error, never reaches the converter.
+   It falls under its own row. Its wording is the core's own, quoting activity types from the
+   history and the commands, as the one a spike recorded does
+   (`docs/spikes/temporal-dispatch-under-failure/histories/ver-unpatched-stuck.json`, event 16).
+   That is a premise, which the proof below tests. The history proof #1600 lands records one failure
+   of each kind, from Rigger's code and from the core, and finds each within its row.
 
    The gate script reaches only the read side. The gate's workflow, which is no layer, posts the
    gate's status. L4 gives the layers below it names, procedures and settings. If a layer needs to
@@ -107,22 +199,35 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
    refuses it with a failure it builds itself. Plain data is null, a boolean, a finite number, a
    string, or a list or plain object of those, holding no accessor. The entry points, by layer:
 
-   - **L0.** The forge adapter, for every answer `gh` gives on any of its sides. The process
+   - **L0.** The forge adapter, for every answer `gh` gives on any of its sides. Its App side,
+     `src/substrate/forge/app.mjs`, for GitHub's answer to the request that creates the gate App,
+     and for its answer to each read of that App's installation.
+     `src/substrate/confirmation.mjs`, for each request a browser sends it. The process
      adapter, for each command's exit code and output, and for its reads of the process table.
      The workspace adapter and the push side, for what git answers. `src/substrate/launchd.mjs`,
      for the loaded job, and `src/substrate/systemd.mjs`, for the loaded unit. Each provider adapter, for the agent file it reads and what its CLI
-     answers.
+     answers. The Temporal adapter, for every answer the Service gives.
    - **L1.** `src/execution/groups.mjs`, for the record of process groups.
    - **L2.** Each module that parses text the forge holds: `marker.mjs`, `escalation.mjs`, the
      module that parses a hold's notice, and the one that parses the mark line.
    - **L3.** `src/scheduling/admission.mjs`, for the entries of `.rigger/admission/`.
    - **L5.** The sink, for each line of the stream it reads back.
    - **The config.** `consumerConfig`, the one import of the consumer's code. Its default export
-     can be any value, so `consumerConfig` hands on a plain-data copy, read once. The validator
-     and every layer read only that copy. The config pin's text enters at the same entry point,
-     through the one parser "Extension points" names for it.
+     can be any value, so `consumerConfig` hands on a plain-data copy, read once at a start. A
+     live setting's re-read reads it again, as "Live settings" sets out, and hands on a fresh copy.
+     The validator and every layer read only such a copy. L0's Temporal adapter is the module that
+     reads the environment variable `temporal.apiKeyEnv` names, and the files `temporal.tls`
+     names, at a start. It is the entry point that checks them, before it connects. It refuses the
+     start, naming the key, where any of these holds:
+     - the variable is unset;
+     - the variable is empty;
+     - a file `temporal.tls` names cannot be read.
+
+     The config pin's text enters at the same entry point, through the one parser "Extension
+     points" names for it.
    - **The CLI.** Each verb, for its arguments and, for `verdict`, its standard input. Each module
-     that reads the environment, for the variables it reads.
+     that reads the environment, for the variables it reads. `doctor`'s check of the systemd unit,
+     for the real paths it resolves and the `package.json` it reads.
 
    An agent Rigger dispatches is outside the process. Its output, its commits and its comments
    reach Rigger only through these entry points.
@@ -158,6 +263,17 @@ vocabularies boundary rule 2 names, the exit code rule 1 names, and the events, 
 proposals and escalations the layer table states. Every layer but L7 reads some part of L4, and
 the edge drawn is the one boundary rule 2 names.
 
+The map also places the `setup-gate` verb. Like every verb, it lives in the CLI, under `src/cli/`,
+which is none of the eight layers. It reaches three layers:
+
+- L1, first, which answers whether its own process descends from a dispatch ("Signs of an earlier
+  dispatch's process");
+- L0's forge adapter: its settings-write side to write the gate's settings, and its read side for
+  every read of the forge made with the owner's own `gh`;
+- L0, in a run that creates the gate App: the forge adapter's App side, the receiver of the browser's
+  confirmation, and the browser's opener ("Creating the gate App");
+- L5's reader, for the `settings.created` events that show which ruleset and policy it wrote.
+
 ```mermaid
 flowchart TB
   L5["L5 Observation<br/>records what every layer emits and derives signals"]
@@ -189,6 +305,15 @@ flowchart TB
   L5 -->|signals| L6
   L6 -->|proposals| L7
   L2 -->|escalations| L7
+  SG["The CLI's setup-gate verb<br/>src/cli/setup-gate.mjs, in no layer"]
+  SG -->|does this process descend from a dispatch?| L1
+  L1 -->|descends, or not| SG
+  SG -->|the gate's settings, through the settings-write side| L0
+  L0 -->|rulesets, branch protection, event policies and the gate's settings, through the read side| SG
+  L5 -->|settings.created events, read back| SG
+  SG -->|the confirmation's code and the reads of the installation, through the App side| L0
+  SG -->|the page to serve, through the receiver, and its address, through the opener| L0
+  L0 -->|the confirmation, the App GitHub created, and whether a read shows it installed| SG
 ```
 
 ## Scenario binding
@@ -210,12 +335,15 @@ workaround.
 
 | Extension point | Declared by the consumer as | Read by | v0 |
 |---|---|---|---|
-| **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first | L0 for the repository, the board and the board's owner. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. |
+| **Engine settings** | The repository, the board, and its column display names as options of the board's `Status` field. The board's owner, as `board.owner` in the form given below the table. The concurrency N, the state directory (`.rigger/` by default), and whether telemetry pushes. The worktree root and the rule that derives a worktree's topic from a card, as `worktrees` in the form given below the table. The board field holding a card's priority, and that field's options in rank order, as `board.priority` in the form given below the table. The declared order ranks cards, whatever order or options the board's own field holds. A card with no value and a card holding a value the consumer did not declare share one rank, below every declared option. Cards that share a rank are ordered by issue number, oldest first. The Temporal Service's address, the Namespace, TLS and its files, the variable holding an API key, and the heartbeat values, as `temporal` in the form given below the table | L0 for the repository, the board and the board's owner, and for the Service's address, the Namespace, TLS and the API key. L3 for the heartbeat values. L1 for the worktree root, which the verb resolves and hands it, and the topic rule. L2 for the topic rule's line of work, by which it finds a card's pull request. L3 for N. L5 for whether telemetry pushes, and with it off L5 reaches no push side | Yes, N defaults to 3. The worktree root defaults to `../<name>-worktrees`, where `<name>` is the part of `repo` after the slash. The topic rule defaults to `rigger-{number}`. `temporal` arrives with #1598, and its `namespace` has no default. |
 | **Config pin** | Whether the config in force is the live one or the one at a pinned commit, as the file `rigger.pin.json` beside the config, in the form given below the table (`D38`) | The verbs, for the config they read. The gate script, for the default branch's config, and the `verdict` verb and this repository's `self-hosting` check through it. Every layer reads only the config in force, as the config's entry point hands it on | After v0. Absent by default, so the config is read live |
-| **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, in the form given below the table | L2 for which kind selects a card, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
+| **Kinds of work** | A name per kind, with its maker role, ordered judges (`owner` last if at all), each a role and optionally its provider rule, provisioning steps, the review loop bound in rounds, and the card labels that select the kind. Beside the kinds, the one card label that marks an epic, and the card labels that mark hand work, each in the form given below the table | L2 for which kind selects a card, whether a hand label refuses it, the provisioning steps it runs, the loop, the gate, the provider each judge runs on, and the provider the gate requires of each judge's marker | Yes |
 | **Roles** | A name, an agent file in the consumer's repository, a provider, a default model tier, the card labels that select another tier, the card labels that select another provider, and the time its dispatch may run | L2 selects the role a card needs and the tier its labels select. L2 selects the provider its labels select. L3 dispatches it. L1 runs it through L0's provider adapter | Yes |
 | **Where provider assets live** | Nothing. A role names its agent file by path, so the directory is whatever the provider reads: Claude Code reads `.claude/` and `.mcp.json`, and a second adapter reads its own. The tools and connectors a dispatched agent may use are among those assets. `init` forks each template where its provider looks for it | L0, through the provider adapter, from the directory the dispatch runs in | Fixed by the provider |
-| **Role skills** | Skills in the consumer's repository, invoked by a role's agent file: the review procedure a judge runs, and how an author writes a card's acceptance | Nothing in Rigger reads them; the role does | Yes |
+| | `init` forks a template only where one of these includes it ("The starters `init` writes"): | | |
+| | — the starter `init` is given; | | |
+| | — the core, where `init` is given no starter. | | |
+| **Role skills** | Skills in the consumer's repository, invoked by a role's agent file: the review procedure a judge runs, and how an author writes a card's acceptance. The core forks no skill, so a role the core's config declares names none | Nothing in Rigger reads them; the role does | Yes |
 | **Verdict vocabulary** | Fixed by Rigger. A judge returns sound, needs revision, or critical | L2 | Fixed |
 | **Escalation categories** | Fixed by Rigger: recorded-decision change, critical, ambiguous. A maker or the loop raises one; a judge does not. A maker raises one by an escalation note on the card's issue. L2's escalate answer carries which raised it, `maker` or `loop` | L2 | Fixed |
 | **Document checking** | Which documents the resolver checks and at what fail level, which sources it reads anchors from, and what each check exempts | The resolver ships under scripts/ in the package. The consumer's own checks invoke it with the consumer repository's root as an argument. No layer reads it | Yes |
@@ -229,7 +357,7 @@ workaround.
 | **Improvement roles** | Per loop: the role, its cadence (drain or clock), and the signals it reads | L6 | After v0 |
 | **Clock triggers** | Per trigger, a schedule, a card template or an internal job, and a catch-up policy. Beside the triggers, the board poll's interval, which `run` waits between two polls of the board while idle. Both in the form given below the table | L3 for the schedule, the catch-up policy, the internal job and the poll. L2 for the card template, its author included | Yes |
 | **Provider adapters** | A module implementing the adapter interface for one agent CLI. It turns an agent file, a tier and a prompt into the CLI's invocation in one directory. It names the one folder its CLI keeps for that directory outside the dispatch's directories, or none. It declares its CLI's prompt limit in UTF-8 bytes, or none. It loads only the tools and connectors that directory declares | L0 for the invocation and folder; L2 for the prompt limit | Claude Code shipped; Codex shipped in M4 |
-| **Forge adapter** | A module implementing the board, issue, PR, and CI interface, with the forge assets `init` forks. The one asset is the gate workflow, and `init` reads its destination from `src/substrate/forge/assets.mjs` | L0, and `init` for each asset's destination | GitHub only; the interface exists so a second forge is an L0 change and nothing else |
+| **Forge adapter** | A module implementing the board, issue, PR, and CI interface, with the forge assets `init` forks. The one asset is the gate workflow, and `init` reads its destination from `src/substrate/forge/assets.mjs`. The gate's workflow is in the core and in every starter, and `init` forks it only under the condition `R-INIT-3` states | L0, and `init` for each asset's destination | GitHub only; the interface exists so a second forge is an L0 change and nothing else |
 | **Deliverable** | Fixed in v0: a pull request merged behind the gate. Content scenarios still deliver by branch and PR. A publish adapter for non-git targets is a later L0 extension | L2 | Fixed |
 
 The config file declares the rows whose v0 column says Yes. The rows marked fixed are Rigger's, and
@@ -277,6 +405,7 @@ export default {
                  provisioning: ['npm-ci', 'vhs'] },
   },
   epicLabel: 'type:epic',
+  handLabels: ['hand-work'],
   provisioning: {
     'npm-ci': { run: 'npm ci', cwd: '.', required: true, timeout: 1800000 },
     // Only cards that touch the demo tape pay for this.
@@ -292,6 +421,10 @@ export default {
       report: { interval: 3600000, anchor: '2026-10-28T08:00:00Z', catchUp: 'skip', job: 'report' },
     },
   },
+  // A Service on this Mac needs only `address`, `namespace` and `tls: false`. Every key is spelled here.
+  temporal: { address: 'temporal.example:7233', namespace: 'rigger',
+              tls: { caFile: 'certs/ca.pem', certFile: 'certs/client.pem', keyFile: 'certs/client.key', serverName: 'temporal.example' },
+              apiKeyEnv: 'RIGGER_TEMPORAL_API_KEY' },
   // Improvement roles arrive with M9. A consumer that leaves them unconfigured
   // still has a complete scenario.
   telemetry: { push: false },
@@ -318,6 +451,31 @@ card label. L2 reads it when it decides which kind selects a card, and `R-SCHED-
 follows for a card carrying that label. The key is optional. Where it is absent, no label marks an
 epic, and L2 selects every card by the kinds' own labels alone.
 
+The hand-label declaration belongs to Kinds of work too. It is one top-level key beside
+`epicLabel`, written `handLabels: ['hand-work'],`, and its value is a list of label names. The key
+is optional, and `R-SCHED-51` holds what its absence means. `src/config/validate.mjs` validates the
+declaration, and refuses what `R-SCHED-52` to `R-SCHED-55` name.
+
+L2 reads the key wherever its next action for a card would begin a maker's attempt:
+
+- **In Ready.** L2 answers a Ready card in this order, which is the order the rows of
+  `### R-SCHED-44 — A card in Ready carrying a hand label` take:
+  1. Rigger's fixed labels;
+  2. the epic label, or no kind selecting the card, which L2 ignores under `R-SCHED-11`;
+  3. a hand label, which L2 refuses, naming each hand label the card carries;
+  4. two or more kinds selecting the card, the acceptance form check, and every other refusal.
+
+  So the hand-label refusal comes before L2 settles which one kind selects the card. L3 reports
+  that refusal beside its pull order, as it reports any refusal L2 answers, and neither claims nor
+  moves the card.
+- **Outside Ready.** L2 answers the same refusal in place of a maker's dispatch, in
+  `src/workflow/next-action.mjs` and on the routes in `src/workflow/judges.mjs` that continue a
+  card's work.
+
+`R-SCHED-47` and `R-SCHED-49` bound the hand-label refusal. This placement reads a label and never
+a card's paths, so it leaves `D37`'s Notes true. What would reverse this: cards needing hand work dispatched because nobody
+applied the label, often enough that telling them from their paths costs less.
+
 The worktree declaration is one top-level key beside `concurrency`, and it reads `worktrees: {
 root: …, topic: … },` in the published config shape. `root` is a path, and a relative one
 resolves against the top level of the consumer's repository. The verb resolves `root` to an
@@ -332,6 +490,7 @@ The clock declaration is one top-level key, and it reads `clock: { poll, trigger
 what the Clock triggers row lists. `poll` is the milliseconds `run` waits between two polls of the
 board while idle, as "Triggers" sets out. `poll` is required wherever a trigger is declared, and it
 has no default. The config validator refuses a clock declaration without `poll` (`R-SCHED-10`).
+From #1602's merge, `poll` is live, as "Live settings" in "Running on Temporal" sets out.
 
 Each trigger under `triggers` declares these keys, and every key but `author` is required:
 
@@ -360,7 +519,52 @@ with no source would be a judgment presented as a measurement. What would revers
 count of the forge calls one poll makes, giving a figure that stays inside the forge's rate limit
 at a stated board size.
 
-The fenced shape above holds exactly what the validator offers at every commit.
+The fenced shape above holds exactly what the validator offers at every commit. #1598 adds
+`temporal` to it, with the validator's check.
+
+The Temporal declaration is one top-level key, and it reads `temporal: { address, namespace, tls,
+apiKeyEnv, heartbeat: { timeout, interval } }`. The config states TLS and authentication
+explicitly, and infers neither (`D40` rule 8):
+
+- `address` is the Service's host and port, and `namespace` is the repository's own Namespace.
+  Both are required, and neither has a default, because each repository gets its own Namespace
+  (`D40` rule 3).
+- `tls` is required and has no default, so the validator refuses a declaration without it. It is
+  `false`, `true`, or `{ caFile, certFile, keyFile, serverName }`, each key of the object optional.
+  `false` turns TLS off. `true` turns TLS on, trusting the runtime's
+  built-in certificate authorities, and so does an object without `caFile` (#1598 confirms this on
+  the host). `caFile` names a private certificate authority's certificate, and
+  `serverName` the name the Service's certificate must carry. `certFile` and `keyFile` name a
+  client certificate and its key, and the validator refuses one without the other.
+- Where `address` names its host by an IP address and TLS is on, the validator refuses the
+  declaration unless `tls` is an object giving `serverName`, naming `address` and `tls.serverName`.
+  TLS is on where `tls` is `true` or an object, whatever else the object gives, client certificates
+  and `apiKeyEnv` among them. The SDK sends an IP address as the TLS server name, which the runtime
+  refuses, and Rigger invents no server name (#1598).
+- Each file `tls` names is a path, and a relative one resolves against the top level of the
+  consumer's repository, as `worktrees.root` does. The config never holds a certificate or a key.
+- `apiKeyEnv` is optional, and names the environment variable holding an API key. The validator
+  refuses it where TLS is off. An API key and a client certificate may be set together. A variable
+  `apiKeyEnv` names that is unset or empty is refused at a start.
+- `heartbeat.timeout` and `heartbeat.interval` are the milliseconds a dispatch's heartbeat may lapse,
+  and the milliseconds between two of its heartbeats. Each is live ("Live settings"), and #1599
+  lands their defaults and ranges with their requirement.
+- Every other key of `temporal` is read at a start, and a change to it takes effect when `run`
+  restarts.
+
+The declaration reaches each kind of Service as this table gives:
+
+| Service | What `temporal` declares beside `namespace` and `heartbeat` |
+|---|---|
+| Local, on this Mac | `address: '127.0.0.1:7233'`, and `tls: false` |
+| Temporal Cloud, with an API key | Cloud's address, `tls: true` and `apiKeyEnv` |
+| Temporal Cloud or a hosted Service, with client certificates | its address, and `tls: { certFile, keyFile }` |
+| A hosted Service behind a private certificate authority | its address, and `tls: { caFile }` with `serverName` where needed, beside client certificates, `apiKeyEnv`, or both, as it authenticates |
+| Any Service above reached with TLS at an IP address | the row's declaration, with `tls` written as an object that gives `serverName`: `tls: true` becomes `tls: { serverName }`, and client certificates become `tls: { certFile, keyFile, serverName }` |
+
+A Service is **local** only where the host part of `address` is `127.0.0.1`, the one address the
+supervised job serves (`D41` rule 9). For any other host, `localhost` and `[::1]` among them, Rigger
+supervises no Service. Only a local Service has a LaunchAgent on the host ("Supervising `run`").
 
 The config pin is no part of that shape, because a key in the config cannot choose which config is
 read (`D38` rule 4). It is one file at the top level of the consumer's repository, beside
@@ -380,8 +584,12 @@ One function in `src/config/` parses the pin's text, and both of its readers imp
 names. `rigger init` writes no pin.
 
 A provider adapter is the one place Rigger holds a fact about its agent CLI. That covers how
-`doctor` asks whether the CLI is signed in and where `init` forks its templates. It also covers
-which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
+`doctor` asks whether the CLI is signed in and where `init` forks its templates. Which of those
+templates `init` forks is no fact about the CLI, and depends on the starter ("The starters `init`
+writes"). The core and the `engineering` starter each fork Claude Code's `.claude/settings.json`
+and its hook, and Codex's `.codex/config.toml`. Each forks the Claude Code agent files of the roles
+its own starter config declares. Only the `engineering` starter forks Claude Code's skills. The
+adapter also covers which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
 command line, standard input and environment. The adapter also declares its CLI's prompt limit
 in UTF-8 bytes, or none. A variable the adapter sets holds a path under the
 dispatch's directory or its scratch directory, and is never one that L1 removes. L1 runs that
@@ -436,6 +644,420 @@ provider the maker can run on. Where an entry carries a rule, L2 reads neither i
 `provider` nor its `providerLabels`. L2 answers every role's provider from one function, and
 the dispatch, the marker's instruction and the gate all take their provider from it.
 
+### The starters `init` writes
+
+A starter is a set of templates `init` forks, with the starter config it writes (`R-INIT-22`). The
+core is the set `init` forks where it is given no starter, and a consumer cannot name it as one.
+`engineering` is the one starter `init` offers. The templates are L4's, shipped under `templates/`;
+which of them each set holds is the CLI's.
+
+**Where each set is declared.** `src/cli/init.mjs` declares the core and each starter, one entry
+each, and no other module declares either. An entry names:
+
+- its starter config;
+- each template file or directory it forks, as a path under `templates/`, a directory forking the
+  whole tree under it;
+- each agent file it forks, one per role its starter config declares (`R-INIT-11`).
+
+`init` forks only what its entry names, and never a template because its directory has an asset
+destination. Each template still lands where its provider's adapter, the forge adapter or `init`
+names its destination. Every entry names the gate's workflow, and `init` forks it only as the
+Forge adapter row states. No entry names the launchd template or the systemd unit's (`R-INIT-15`).
+
+**Where each starter config is held.** The core's starter config, which `init` writes with no
+starter named, is `templates/core.config.mjs`. The `engineering` starter's is
+`templates/rigger.config.mjs`. In a repository holding no `rigger.config.mjs`, `init` writes the one
+its entry names under that name (`R-INIT-22`, `R-INIT-24`).
+
+**Who reads `--starter`.** The CLI reads it, which is none of the eight layers: `init`, in
+`src/cli/init.mjs`, is the entry point boundary rule 4 names for its arguments. `init` checks the
+name against the starters its entries declare, before it spawns or writes anything, and
+`R-INIT-14` holds what follows for a name it does not offer. The core's entry answers to no name,
+so `--starter` never selects it.
+
+**Reading the config already there.** In `R-INIT-19`'s case, `init` reads the config in force,
+whatever wrote it, and hands it to the config validator. The validator's answer decides between
+`R-INIT-20`, where `init` compares the roles that row names, and `R-INIT-21`. A config `init` could
+not read is `R-INIT-21`'s as well.
+
+- **The config compared.** `init` reads the config in force through `consumerConfig`, the config's
+  one entry point under boundary rule 4. `consumerConfig` follows a config pin, and refuses one,
+  as `D38` rules 1 to 3 state. `init` never imports the file itself.
+- **The roles compared against.** `init` reads its starter config's roles from the template its
+  entry names, which is Rigger's own file.
+
+**What would reverse each choice:**
+
+- **The declaration in `src/cli/init.mjs`:** a starter a consumer declares itself, which would make
+  starters an extension point read from the consumer's repository.
+- **One template tree that every entry draws from:** two entries needing different contents at one
+  path other than the starter config, which would split the tree by starter.
+- **One whole config file per entry:** a third entry, which would make the keys the configs share
+  worth extracting.
+- **Agent files named in the entry, beside the config's roles:** a test claiming `R-INIT-11`
+  finding the two drifted, which would have `init` derive the agent files from the config.
+- **The `engineering` config left at `templates/rigger.config.mjs`:** a second starter offered,
+  which would hold every starter config under one directory by its starter's name.
+- **The CLI reading `--starter`:** a starter chosen by anything but `init`'s arguments, such as a
+  key in an existing config, which would move the read to the config's entry point.
+
+## Running on Temporal
+
+Rigger is being re-platformed onto Temporal, one host first (epic #1596; `D40`, `D41`). This section
+is the structure that re-platform lands. Each part binds from the merge of the card the table below
+names. Until #1603's switch-over, the v0 engine the rest of this document describes still runs.
+
+### Where each part lives
+
+| Part | Layer | Path | Card |
+|---|---|---|---|
+| The connection and client, the workers' construction, and describe. The entry point for the Service's answers | L0 | `src/substrate/temporal.mjs` | #1598 |
+| The activities, their classes and timeouts, and the wrapper at their boundary | L3 | `src/scheduling/activities.mjs` | #1599 |
+| The failure converter the workers and the workflow bundle load | L3 | `src/scheduling/failures.mjs` | #1600 |
+| The card workflow, and the trigger workflow | L3 | `src/scheduling/workflows.mjs` | #1600 for the card workflow; #1638 settles what the trigger workflow runs |
+| The two workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603 |
+| The engine: admission, pull order, N claims, holds, set-asides, drain and the board poll | L3 | `src/scheduling/loop.mjs`, as today | #1602 |
+| The live settings' re-read | config | `src/config/` | #1599, #1602 |
+| The local Service's job template, and `doctor`'s check of the Service and of that job | a verb, no layer | `templates/launchd/`, `src/cli/doctor.mjs` | #1617 |
+
+The workflows are L3's because carrying out L2's next actions for one claim is what `loop.mjs` does
+today. Every vocabulary boundary rule 2 names is kept. The card workflow hands L2's next action to an
+activity, as `loop.mjs` hands it to L1 or back to L2. Where this document names `loop.mjs` for one
+card's step, the card workflow and its activities carry that step from #1602's merge, and the step
+does what it did. `docs/proposals/temporal-loop-inventory.md` gives each function of `loop.mjs` its
+fate. `src/scheduling/lane.mjs` is deleted: L3's repo lane is the `rigger-merge` worker, which runs
+one merge at a time.
+
+The engine stays client code in `rigger run` and `rigger once` (`D41` rule 2). L1's signs stay in
+L1's record on the host, and the engine reads them there, never through a workflow's history. A
+set-aside a claim answers reaches the engine as the card workflow's result, so the engine acts on it
+when that claim ends rather than mid-claim.
+
+A hold closes admission at the decision, not at the claim's end (`R-FAIL-8`). `decide` runs on the
+`rigger` worker, in the engine's own process. Where L2 answers a hold, `decide` has the engine close
+admission and link the hold's closer before it returns, as v0's `heldJudge` closes admission.
+`decide` sends no status notice. The hold's notice runs afterwards as a Writes activity. No claim is
+admitted once the hold is decided, however late the claim's result arrives. The workflow acts on the
+answer only once `decide` has returned, so the closer exists before an outstanding judge is
+released.
+
+### The Service
+
+- In phase 1, a local Service is `temporal server start-dev` on SQLite, listening on `127.0.0.1`
+  only, under a LaunchAgent of its own ("Supervising `run`"). One local Service serves every
+  repository on the host. A Service at Temporal Cloud or hosted elsewhere needs nothing installed on
+  the host.
+- Each repository has its own Namespace, and the Service registers one search attribute,
+  `RiggerStep`, a keyword.
+- Rigger uses nothing that only the dev server or a self-hosted Service offers, so a move to Temporal
+  Cloud is a change of configuration (`D40` rule 4).
+
+### The workers
+
+`rigger run` and `rigger once` each start both workers in their own process. Any worker clock
+triggers need is #1638's. Every worker and client carries one identity, `rigger-<version>-<hash>`,
+where the hash is of the bundled workflow code.
+
+| Worker, and its task queue | Runs | Under |
+|---|---|---|
+| `rigger` | the card workflow, and every activity but merge | `run` and `once` |
+| `rigger-merge` | the merge activity, one at a time | `run` and `once` |
+
+The engine's N bounds the dispatching claims, a maker's or a judge's, and no worker's slots bound
+them. A merge claim dispatches no role, so it takes no slot and counts toward no N, as in v0. Where
+its fresh read answers anything but a merge of its target, it ends `not merged` ("The card
+workflow"). The process installs Temporal's runtime with
+`shutdownSignals: []`, so no worker handles a signal, and L0's exit cleanup owns every one.
+
+### The card workflow
+
+- A claim starts `card-<n>` under the Service's default id policies. A start the Service refuses as
+  already started means the card is already claimed. A card may show as several runs of `card-<n>`,
+  one per claim.
+- A dispatching claim's workflow runs `decide`, then acts on its answer, and repeats until `decide`
+  answers something it does not act on. It returns that answer to the engine.
+- It holds no decision logic and no timer. It calls activities and acts on their typed results, and
+  every branch on a card's state lives in `decide`, or in the merge activity for a merge claim.
+- It carries into `decide` only the card's number and a redo's cause, so every step decides from the
+  board (`D41` rule 8).
+- A merge claim's workflow carries its target instead: the pull request number and head SHA of the
+  merge the admitting decision answered, two ids the data rule admits. It runs the merge activity
+  with that target, on `rigger-merge`, and no `decide` before it. The merge activity reads the card
+  fresh through L2, as `decide` does and as v0's lane does, in v0's order:
+  1. While the answer says mergeability is unknown, it waits and reads again within the activity,
+     under the bound `R-SCHED-26` sets, as rule 1 of "Activities" keeps whole. Such an answer is
+     never compared with the target.
+  2. It compares a known answer with the target. It merges only on a merge of the same pull request
+     at the same head, and checks that before every merge call.
+  3. Any other known answer, such as `continue`, `judge`, or a merge of another pull request or head
+     however mergeable, it returns as `not merged`, with no merge call.
+- A merge claim holds no slot, so its workflow dispatches no role, whatever the merge activity
+  returns. The merge activity records `merge.end` with its outcome before it returns, as v0's lane
+  does. A card not merged goes back through admission, where a dispatch needs a slot under N.
+- Once `merge.end` is accepted, the merge claim keeps its claim through v0's order before its
+  workflow returns, but only where L2's merge call itself answered: merged, already merged or
+  refused. For merged or already merged, workspace removal removes the card's directories first
+  (`R-WORK-35`). The merge's settle then runs as a Writes activity: the move to Done, or the move a
+  conflict answers. Rule 2 of "Activities" covers that removal and that settle like any other
+  mutating activity.
+- A merge whose call rejected with its write marked made still records `merge.end` with the result
+  and SHA the forge answered. Its claim ends with the failure reporting the unrecorded write
+  (`R-RECORD-9`), and it removes nothing and settles nothing, even where `merge.end` was accepted.
+  A later pull that reads the merge does the cleanup.
+- A merge that made no call, ending `not merged` before it, and a merge whose call failed settle
+  nothing either, as in v0.
+- Where the event sink refuses `merge.end`, the claim removes nothing and moves nothing. A later
+  pull that reads the merge does the cleanup, under `R-WORK-35`.
+- #1602 carries v0's order and refusal tests forward, with `test/write-made-callers.test.mjs`'s
+  case of a merge its side marked made.
+- It sets `RiggerStep` before each activity, to an enum with the round, such as
+  `dispatch:reviewer:2`.
+- It ends only by returning or by a typed failure. A catch-all turns any other error into one, so
+  the engine never waits on a run whose tasks keep failing. A non-determinism error escapes the
+  catch-all, and the replay at a start covers it ("The release check"). The Service stores the
+  core's failure for it, under the data rule's row for those.
+- Once cancelled, it returns only as rule 2 of "Activities" allows, and writes nothing more.
+- It has no execution timeout and no run timeout.
+
+After a restart, the engine describes `card-<n>` for each card a claim may still hold, as step 1 of
+"The release check" finds them, and awaits a running one as its claim. It takes up each claim still
+open on the Service rather than starting another. From then on the claim goes on or ends by the
+ordinary rules, and a restart adds no path of its own. An interrupted dispatch follows "Redo on
+Temporal", whatever timeout type the Service records. An interrupted `decide`, write or merge ends
+without settling, so the claim ends with a typed failure. However the claim goes on or ends, its
+next step follows the board and does again only what the board still owes. A claim may end by a
+typed failure, or be no longer open, as one the release check terminated is. Either way the engine
+reads the board again and claims the card under a new claim only where the board still owes it work
+(`D41` rule 8), subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine never
+lists workflows to find a claim, because the Service's list lags behind its starts.
+
+#1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
+
+- open dispatching claims beyond the new invocation's concurrency, or beyond `once`'s one card;
+- a side effect the card workflow scheduled but no worker started before the restart, which must
+  be checked against the board before it runs.
+
+Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both cases.
+
+### Activities
+
+Every activity has one attempt, so Temporal retries nothing. L2's redo is the only retry ("Redo on
+Temporal").
+
+| Class | Activities | Worker |
+|---|---|---|
+| Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
+| Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
+| Merge | merge, with the re-reads `R-SCHED-26` bounds | `rigger-merge` |
+| Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, and workspace removal, which has L1 remove the card's directories under its claim | `rigger` |
+
+Each class's start-to-close, heartbeat and cancellation type are set by #1599, under the two rules
+below. #1599 lands those limits with the proof that they meet both rules. A dispatch's heartbeat
+timeout and interval are the live pair `decide` read for it ("Live settings").
+
+1. **A merge keeps `R-SCHED-26` whole.** A merge `R-SCHED-26` admits runs its re-reads and its
+   merge call to their end. Where its last read is mergeable, it merges the original target, or is
+   refused as `R-SCHED-26` gives. No activity limit ends it first while its worker is alive and
+   reaches the Service.
+2. **A claim is released only after its writes settle.** A claim's workflow returns, and its claim
+   is released, only once every mutating activity it started has settled or can make no further
+   write to the board, the forge or the card's workspace. The mutating activities are the Writes,
+   the merge, a dispatch, and workspace preparation and removal. This holds however the claim ends,
+   a cancel or a terminate included ("Releasing a claim").
+
+- `decide` reads the facts itself, so facts never enter a history. It returns an action, ids and a
+  reason code from a closed set. A failed `decide`, write or merge ends the claim with a typed
+  failure. The engine reads the board again, and claims the card only where the board still owes
+  it work.
+- A dispatch heartbeats with the details `{ role, round }`, an enum and a count, for observability
+  alone. Nothing resumes from them (`D1`). A process group's id stays in L1's record on the host,
+  and never enters a heartbeat. The test of the data rule that #1600 lands reads a dispatch's
+  recorded heartbeat details and finds those two fields alone.
+- On a cancel, a terminate or a heartbeat timeout, a dispatch has L1 end its group, then throws. The
+  Service answers a terminated run's next heartbeat as not found.
+- Before a dispatch starts its first process, L1 ends every group still recorded under an earlier
+  attempt at the same card (#1599). A host waking from sleep can hold such a group.
+
+**When a worker loses the Service.** A heartbeat never reports its own failure, so at each heartbeat
+interval read for it, a dispatch also reads the Service's system information on its worker's own
+connection, with the interval as the read's deadline. A read that succeeds is a confirmed contact.
+The outage spike's Q1 (`docs/spikes/temporal-outage-on-the-laptop.md`) measured what else reaches a
+cut-off worker:
+
+| How the worker is cut off | What the SDK delivers during the outage |
+|---|---|
+| The path refuses, or the Service is stopped | Nothing, until the path returns |
+| The path holds the worker's bytes unanswered | A timeout from its own heartbeat timer, about one heartbeat timeout after the outage began |
+
+On either path, once the heartbeat timeout read for the dispatch passes with no confirmed contact,
+the dispatch has L1 end its group. It then waits for the SDK to deliver its end, and throws. A
+cancel or a terminate the owner makes meanwhile therefore costs at most the dispatch's last
+confirmed contact, plus that timeout, plus one interval for the read in flight, plus L1's time to
+end the group. The requirement #1599 lands allows L1 60 seconds for that. The bound is the heartbeat
+timeout and not an earlier one, because one host runs every attempt (`D41` rule 1), and L1 ends a
+leftover group before the next attempt's first process.
+
+The dispatch measures the time since its last confirmed contact on the wall clock, which runs on
+while the host sleeps. A sleeping host runs nothing, so the time it is asleep counts toward no
+cleanup bound. On waking, each dispatch whose last confirmed contact is more than a timeout old has
+L1 end its group at its first check after the wake.
+
+**Releasing a claim.** The engine releases a claim only once the claim's run has closed and every
+mutating activity the claim started has settled or can make no further write to the board, the
+forge or the card's workspace. No new claim of the card starts before. The mutating activities are
+the Writes, the merge, a dispatch, and workspace preparation and removal. This holds however the
+claim ends, a terminate on the Service included. A terminate can leave a dispatch's group alive, a
+Writes call pending with no group, or workspace preparation or removal holding a change.
+
+A process L1 cannot end, and so records as not ended, stands as a sign until L1 shows it gone, and
+the run stops on it as "Signs of an earlier dispatch's process" gives. While the engine cannot
+reach the Service it sees no close, and the claim stays held. How the engine establishes these
+outcomes is #1599's and #1602's, and #1602 lands the requirement saying so.
+
+Two tests prove these:
+
+- #1599's host test runs a dispatch on a real worker and cuts its path to a dev server through a
+  relay, first one that refuses and then one that holds. It terminates the run from a second client
+  meanwhile, and measures the group gone within the bound above.
+- #1602's tests cover five cases. In the first four, the claim is released only after each settles:
+  a dispatch's group alive at a terminate; a Writes call pending with no group; workspace
+  preparation holding a change; and workspace removal holding a change. In the fifth, a process
+  recorded as not ended raises a sign, the run claims no further card, and a later start claims the
+  card once the process is gone.
+
+**The wrapper.** One wrapper in `activities.mjs` sits at every activity's boundary. It turns every
+throw into a failure Temporal does not retry. The failure's type comes from a closed set, its
+message is fixed wording with ids and a log id, and it carries no cause. The original goes to the
+worker's log on the host, under that log id.
+
+### Live settings
+
+Three settings are live: `temporal.heartbeat.timeout`, `temporal.heartbeat.interval` and
+`clock.poll` (`D40` rule 5). Each is read again from the configuration once, at one point:
+
+- `decide` reads both heartbeat values once for each dispatch, as it answers that dispatch, and
+  returns them in its result. That read is the one sampling point. The card workflow schedules the
+  dispatch with the timeout read, and hands it the interval read. No workflow code reads the
+  configuration.
+- The engine reads `clock.poll` once for each poll, as it arms that poll. A poll already armed keeps
+  its time.
+
+A change saved before `decide`'s read applies to that dispatch. A change saved after it applies from
+the next dispatch `decide` answers, even where the workflow has not yet scheduled this one. A
+dispatch keeps the pair read for it, whether or not a worker has started it yet. A dispatch
+heartbeats on its own timer, at the interval it was handed. Each worker starts with the SDK's
+heartbeat throttle at the smallest interval the configuration admits, so the throttle never holds
+back a heartbeat the timer sends (`D40` rule 6).
+
+A re-read runs `consumerConfig` and the validator again, in a worker thread, so the process keeps no
+second copy of the config module. A key that is not live keeps the value read at the start until the
+next start. The validator therefore judges the configuration in effect: each live setting as the
+re-read finds it, beside each setting that is not live as the start read it. Where that
+configuration is invalid, the re-read is refused whole: L3 records the refusal naming the key, and
+each live setting keeps its last valid value. Removing the `clock` block while `run` keeps a trigger
+read at its start is so refused, naming `clock.poll`, and the poll keeps its last valid interval.
+#1599 and #1602 land what a re-read records.
+
+### The release check
+
+A release ends the old process groups at shutdown, because the old `run`'s exit cleanup ends them.
+What runs next, a second dispatch among it, follows what the board still owes: a judge whose sound
+marker is already posted at the current head and acceptance is not dispatched again. The release
+check is made at every start of `run` and of `once`, before any worker polls:
+
+1. L3 lists the open card workflows. The list lags behind starts, so L3 also describes each
+   workflow that may still be open and the list omits. Step 1 is stated by its outcomes, and #1603
+   lands the mechanism that meets them:
+   - It describes every workflow that may still be open: a Ready card's workflow, which starts
+     before its first activity moves the card, and a merge claim still open after its Done move.
+   - It describes no claim whose release was recorded, as `slot.release` or `merge.release`, and
+     none whose only record is retained v0 history. Its reads stay bounded by the claims that may
+     still be open, not by the event record's length.
+   - Where a claim's release went unrecorded, because L0's exit cleanup ended it or the sink
+     refused its release event, it may describe that claim, but only until the card's next `pull`.
+
+   #1638 adds the workflows clock triggers start.
+2. It replays each one's history against this install's workflow bundle, with no worker polling.
+3. It terminates each one whose replay fails, by id, with the reason `release <version>:
+   replay-incompatible: <failure type>`. The failure type comes from the replay's error class,
+   `DeterminismViolationError` or another, and from a workflow task failure's cause enum in the
+   history, such as `WORKFLOW_TASK_FAILED_CAUSE_NON_DETERMINISTIC_ERROR`. It never comes from a
+   failure's message. #1603 lands the proof of this step's reading, with the release check it
+   builds.
+4. It records the `release` event ("Telemetry"), then starts the workers.
+
+#1603 proves each outcome of step 1, including retained v0 history, a completed merge that ended
+refused and left its card in Review, and both cases that must be described. Two of its tests are:
+
+- **Deterministic.** Which runs the check replays is a function of plain inputs: the list's answer,
+  each describe's answer, the board and the event record. Its test hands it a list that omits a
+  running `card-<n>`, once for a card in Ready and once for a card in Done whose claim the record
+  shows not ended, and the function returns both.
+- **Host.** On a real dev server, the test starts `card-<n>` for a card in Ready and for one moved
+  to Done with its claim not ended, and stops the poller before either closes. It then starts a
+  release whose replay of each run fails. The check terminates both before any worker polls. The
+  dev server's list cannot be made to lag, so the list's omission is the deterministic test's.
+
+The engine then reads the board again, and claims a terminated run's card only where the board still
+owes it work (`D41` rule 8). A merge the check terminated after its Done move is not claimed again,
+and #1603's case of a run moved to Done proves it. Stopping every poller first is
+the owner's release step: the job's `bootout` before a reinstall, and one engine at a time per
+repository (`R-WORK-4`). `D41` rule 4 records that phase 1 has no other versioning check.
+
+### Steering
+
+Steering is the Service's Web UI and CLI: cancel, terminate and describe, beside the board's labels.
+Rigger adds no signal, query, update or reset, because a reset would redo every write made after its
+point. A cancel or a terminate ends a claim, not its card. The engine reads the board again, and
+claims the card only where the board still owes it work. The owner keeps a card from being pulled on
+the board, as in v0.
+
+## Testing Temporal components
+
+`D29` places every test. This section says where Temporal's components fall under it, and what a
+test of them may reach.
+
+**Tiers.**
+
+| What is tested | Tier | Why |
+|---|---|---|
+| What the activities decide, `decide` itself, the reconcile's plan where #1638 gives one, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
+| A dispatch activity's effect on a real process, such as a group it ends | host | Its claim is what the operating system did (`D29` rule 2.3) |
+| The card workflow and the trigger workflow | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares its reason under `D29` rule 11 |
+| A replay of a history | deterministic where #1600 measures that it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection |
+
+**Logic stays testable at commit.** The card workflow holds no decision logic, so the deterministic
+tier tests every branch on a card in `decide`. A workflow test proves wiring: that the workflow
+calls what `decide` answered, in order, and ends as "The card workflow" says.
+
+**Isolation.**
+
+- One dev server serves each run of the host tier, with no exception, by the owner's ruling, item
+  3 at 1453#7461934114. A shared helper under `test/` starts it on a free loopback port with an
+  in-memory store, and stops it when the run ends (#1598).
+- `node --test` runs each test file in its own process, so the server outlives them through Node's
+  `--test-global-setup`. `test/suite.sh --host` adds that flag, naming the helper, to its `node
+  --test` flags. The helper's global setup starts the server once before any file runs, and its
+  teardown stops it after the last. It hands each file's process the server's address in an
+  environment variable, and #1598's test shows that address reaching a file.
+- No test file starts a server of its own. The run's own global setup and teardown prove the
+  helper's start, readiness and stop, and the run records their result. A test of a failure that
+  starts no server, such as a missing CLI, may run the helper in that state.
+- Each test file uses its own Namespace or task queue.
+- No test reaches the owner's Service or Namespace. The helper's address is the only one a test
+  hands Rigger.
+- No test downloads a binary. The helper runs the `temporal` CLI found on `PATH`, and a CI job's
+  install step is outside this rule.
+
+**Where host Temporal tests run.** They run locally under `npm run test:host`, and in each CI job
+that runs the host tier. Each such job installs the `temporal` CLI (#1598, as the owner's hand work
+under `D37` rule 5). Where the CLI is absent, the helper fails and names it, and never skips.
+
+**Doubles.** Temporal's own test tools serve: the dev server, the mock activity environment and the
+replayer. No test fakes the Service by hand, with one exception. An error double at the connection,
+in L0's Temporal adapter, may stand for a documented state the dev server cannot produce, such as a
+permission refusal. Forge and agent doubles stay as v0 has them.
+
 ## Triggers
 
 L3 owns three trigger kinds. **Pull** fires on board occupancy: a card in Ready and a free slot.
@@ -455,6 +1077,15 @@ launchd's relaunch on macOS, or the systemd unit's restart on Linux and WSL2 ("S
 below). While a clock trigger is declared, `run` stays up after the board drains
 and fires each trigger as it comes due. Under `once`, no clock trigger arms or fires, and nothing
 in the two subsections below applies (M7-U2 Q12 on #1009).
+
+### Clock triggers on Temporal
+
+Clock triggers move to Temporal Schedules, by the owner's ruling, item 4 at 1453#7461675490. #1638
+settles the mechanism before #1601. It decides what the Schedule and its workflow run, and how an
+occurrence counts as missed. It also decides what an outage does to a firing, and what the
+switch-over carries. Until #1638 merges,
+this section's v0 design stands, "How a clock trigger fires" among it, and `rigger run` fires
+clock triggers as v0 does.
 
 ### While a clock trigger keeps `run` up
 
@@ -484,7 +1115,8 @@ with no clock trigger declared. A partly occupied `run` therefore sees a new Rea
 next release.
 
 Two polls never run at once. The next poll fires `poll` milliseconds after the previous poll
-settles, not after it starts. A poll whose reads outlast `poll` therefore delays the next one, and
+settles, not after it starts. From #1602's merge, `poll` is live, and the engine reads it as it arms
+each poll ("Live settings"). A poll whose reads outlast `poll` therefore delays the next one, and
 never overlaps it.
 
 The timer lives in `src/scheduling/clock.mjs`, with a clock its caller injects, so a test needs no
@@ -789,7 +1421,9 @@ Spike #744's report measured launchd on the owner's host, and each cell named be
 cells:
 - **What `init` does.** `init` neither forks the template into the consumer's repository nor loads
   it. A plist carries host paths, and loading a job changes the host, which is the owner's act.
-  `init` forks only the directories under `templates/` that have an asset destination.
+  `init` forks only the templates, directories included, that the core or the starter it is given
+  names, rather than every directory with an asset destination ("The starters `init` writes"). No
+  starter and not the core includes the launchd template (`R-INIT-15`).
 - **How `run` is supervised.** `StartInterval` re-launches the unchanged `rigger run`, and
   `RunAtLoad` is true. launchd never starts the job while a run is in progress, and starts it again
   one interval after it exits, with no firing queued (Q-a3). Without `RunAtLoad`, the first start
@@ -838,6 +1472,32 @@ cells:
   is a Self-hosting path. The live plist is a host file, not a repository path, and the template is
   not what the engine runs under.
 
+#### The Temporal Service, on macOS
+
+From #1617's merge, where the configured Service is local, a second per-user LaunchAgent keeps it
+up (`D41` rule 9). A Service that is not local has no job on the host, and nothing below applies
+to it but `doctor`'s reach of the Service and the exit.
+
+- **What it runs.** `temporal server start-dev`, listening on `127.0.0.1`, with each repository's
+  Namespace and the `RiggerStep` search attribute. Its database file lies outside `.rigger/` and
+  every checkout.
+- **The template.** It lives under `templates/launchd/`, and `init` neither forks nor loads it, as
+  for `run`'s job.
+- **How it is supervised.** `KeepAlive` and `RunAtLoad` are true, so the Service starts at the
+  owner's login and stays up. `run` neither starts nor stops it.
+- **`doctor`'s check.** For every Service, `doctor` reaches it through L0's Temporal adapter, as
+  boundary rule 2 gives, reading its system
+  information and the Namespace's description. It checks that `RiggerStep` is registered, and
+  reports "unknown" where the Service refuses to list search attributes. It prints "unknown", and
+  that leaves its exit status as the other checks set it. Only where the Service is
+  local does `doctor` also check that the Service's job is loaded, through `src/substrate/launchd.mjs`.
+- **Exit.** `run`'s exit cleanup is unchanged, and so are `EXIT_BOUND` and `ExitTimeOut`. L0 ends
+  every group, and no worker drains. Each dispatch in flight then ends however the Service records
+  it ending, and takes the cause the redo table in "Redo on Temporal" gives that ending. An owner's
+  cancel or terminate, a recorded timeout and a release check's terminate are instances. A judge's
+  dispatch is settled as "Redo on Temporal" states, within that rule's scope.
+- **Logs.** Its standard output and standard error go under `~/Library/Logs/rigger/`, beside `run`'s.
+
 #### The systemd user unit, on Linux and WSL2, experimentally
 
 The unit is experimental, and Linux and WSL2 are no hosts Rigger supports (`D39` rule 4).
@@ -851,7 +1511,8 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
 
 - **What `init` does.** `init` neither forks the unit's template into the consumer's repository nor
   enables it, as for the plist. A unit carries host paths, and enabling it and lingering change
-  the host, which is the owner's act.
+  the host, which is the owner's act. No starter and not the core includes the unit's template
+  (`R-INIT-15`).
 - **How `run` is supervised.** The unit's `ExecStart` runs the unchanged `rigger run` from the
   installed package, as a service of the default type. `Restart=always` starts it again after
   every exit, a clean one included, once `RestartSec` has passed. systemd never starts a second
@@ -907,24 +1568,48 @@ the documentation it rests on, or says it rests on none. The unit is named `rigg
   `src/substrate/systemd.mjs`, which spawns `systemctl --user` and `loginctl` only through the
   process adapter. It answers only the unit's fields: its program, its stop timeout, whether it is
   enabled, its state and result, and whether the user lingers. `doctor` compares the stop timeout
-  against `EXIT_BOUND`, as it compares launchd's.
-- **`doctor`'s check.** It runs only on Linux. Where `rigger.service` is loaded, `doctor` checks
-  what the table below gives, and fails the check on any fault it names.
+  against `EXIT_BOUND`, as it compares launchd's. `doctor`'s check itself, in the CLI, resolves
+  the program's real path and the target's path, and reads the candidate's `package.json`. The
+  launchd check makes the same reads in the CLI, and the L0 module makes none of them.
+- **`doctor`'s check.** It runs only on Linux. `doctor` prints the line the table below gives. A row
+  that names a fault holds only where `doctor` establishes that `rigger.service` is loaded, and
+  fails the line. "The candidate" is the directory `### R-SCHED-98` names so.
+  An installed Rigger package is one as `R-SCHED-105` defines it. A row cites a row of
+  `### R-SCHED-141` by its number in that table's first-match order.
 
   | Host state | What `doctor` prints |
   |---|---|
   | macOS | no line for the unit; the launchd check stands |
-  | Linux or WSL2, where all of these hold: | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | Linux or WSL2, `doctor` establishing that `rigger.service` is loaded, where all of these hold (`R-SCHED-72`): | one line, which passes, naming the unit, its program, its stop timeout and the bound |
+  | — every value `R-SCHED-73` lists is read; | |
   | — the unit is enabled; | |
   | — lingering is on; | |
   | — no row below names a fault. | |
-  | Linux or WSL2, the unit loaded and not enabled, or lingering off | one line, which fails, naming which |
-  | the unit's program inside the target (`R-SAFE-5`) | one line, which fails, as the launchd check fails it |
-  | the unit's stop timeout below `EXIT_BOUND` | one line, which fails, naming both |
-  | the unit failed at the start limit | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
-  | the unit or lingering unreadable, for another reason | one line, which neither passes nor fails, naming why |
-  | no `rigger.service` loaded, or no systemd user manager, as under WSL1 or WSL2 without systemd | no line, as with no launchd job |
-  | any other platform | no line |
+  | Linux or WSL2, the unit not enabled (`R-SCHED-76`) | one line, which fails, naming that the unit is not enabled |
+  | Linux or WSL2, lingering off for the owner's user (`R-SCHED-77`) | one line, which fails, naming that lingering is off |
+  | the unit's program inside the target (`R-SCHED-97`) | one line, which fails, naming that the program and the target share a tree |
+  | the target the root of, or beneath, the installed Rigger package holding the unit's program (`R-SCHED-98`) | one line, which fails, naming that the program and the target share a tree |
+  | both `R-SCHED-97` and `R-SCHED-98` holding | one line, which fails, naming the one shared-tree fault once |
+  | the program's real path unresolved (`R-SCHED-99`) | one line, which fails, naming the program as the unit gives it, and why its real path could not be resolved |
+  | the candidate's `package.json` unreadable or unparsable (`R-SCHED-109`) | one line, which fails, naming why the `package.json` could not be read or parsed |
+  | the candidate's `package.json` parsing to `null` (`R-SCHED-110`) | one line, which fails, naming why the package's name could not be read |
+  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-141`, whatever the target (`R-SCHED-141`) | one line, which fails, naming that the unit's program lies in no installed Rigger package |
+  | the unit's program meeting row 5, 6 or 8 of `### R-SCHED-141`, and lying inside the target | one line, which fails, naming `R-SCHED-97`'s fault and `R-SCHED-141`'s fault, each once |
+  | the unit's stop timeout below `EXIT_BOUND` (`R-SCHED-79`) | one line, which fails, naming both |
+  | the unit failed at the start limit (`R-SCHED-80`) | one line, which fails, naming the result, and that a start after the interval or `reset-failed` lets it start again |
+  | two or more distinct faults, as `R-SCHED-130` counts them, whatever rows of this table name them | one line, which fails, naming each distinct fault once, the shared-tree fault included |
+  | Linux or WSL2, `doctor` establishing that `rigger.service` is loaded, where all of these hold (`R-SCHED-83`, `R-SCHED-131`): | one line, which fails, naming each fault, and each value unread and why |
+  | — a value `R-SCHED-73` lists is unread; | |
+  | — a row of this table names a fault. | |
+  | Linux or WSL2, `doctor` establishing that `rigger.service` is loaded, where all of these hold (`R-SCHED-81`, `R-SCHED-129`): | one line, which neither passes nor fails, naming each value unread and why |
+  | — a value `R-SCHED-73` lists is unread; | |
+  | — no row of this table names a fault. | |
+  | Linux or WSL2, where all of these hold (`R-SCHED-93`): | one line, which neither passes nor fails, naming why, and naming no fault |
+  | — `doctor` does not establish that `rigger.service` is loaded; | |
+  | — it does not establish that none is loaded; | |
+  | — it does not establish that no systemd user manager runs. | |
+  | `doctor` establishing that no `rigger.service` is loaded, or that no systemd user manager runs, as under WSL1 or WSL2 without systemd (`R-SCHED-84`) | no line, as with no launchd job |
+  | any other platform (`R-SCHED-85`) | no line |
 
 - **The environment.** The unit runs as the owner's user, under the user manager's environment.
   That manager's `PATH` is the distribution's, not the owner's login shell's. A judgment, from
@@ -1042,7 +1727,8 @@ Its steps run in this order:
 With no pull request open, the script rules on none and the workflow posts nothing. With several
 open, the workflow posts on each one's head the state of that pull request's own run.
 
-The App's private key and its minted token reach only the mint and post steps of each posting job.
+On the forge, the App's private key and its minted token reach only the mint and post steps of each
+posting job.
 Two jobs post: the gate workflow's, and this repository's own `self-hosting` check's. No step of
 either posting job runs an action, so no code but the workflow's own runs in a job the key reaches.
 
@@ -1081,7 +1767,8 @@ personal account owns.
 The forge-side pieces other than the workflow are forge settings the owner provisions, as the
 ruleset is (`D23`):
 
-- the gate App, holding Commit statuses (write) and Metadata (read), and its installation;
+- the gate App, holding Commit statuses (write) and Metadata (read), unless `rigger setup-gate`
+  creates it ("Creating the gate App"), and its installation;
 - the `gate` environment, with a deployment-branch policy admitting only the default branch, and
   `can_admins_bypass: false`;
 - the variable `GATE_APP_ID` and the secret `GATE_APP_PRIVATE_KEY`, both in that environment;
@@ -1090,12 +1777,125 @@ ruleset is (`D23`):
   15368.
 - in a public repository, an Actions event policy of the repository's own, with `enforcement: active`, that covers the gate's workflow and allows each event that workflow declares; in this repository, it also covers `.github/workflows/self-hosting.yml` and allows each event that workflow declares.
 
-Of the gate's forge-side pieces, `init` forks only the workflow.
+Of the gate's forge-side pieces, `init` forks only the workflow, and no forge setting, whichever
+starter it is given.
+
+`rigger setup-gate` makes the settings `R-GATE-106` names hold, through L0's settings-write side
+(boundary rule 2). In a run given an App id, `R-GATE-55` names the steps it leaves to the owner. In
+this repository the owner also provisions what no row has the verb write: the `self-hosting` and
+`check (26)` contexts, and the event policy's coverage of `.github/workflows/self-hosting.yml`.
 
 `doctor` reads each of those settings through L0's read side but the App and its installation,
 which a user's token cannot read (#659). Of the required contexts it checks only `rigger/gate`:
 that the rules require it, and, in the App's place, that its pin matches the variable
-`GATE_APP_ID`. Of the event policies, it reads only the repository's own, and judges only whether one covers the gate's workflow and allows its events. A policy the repository inherits from its organization or enterprise is outside that read. No verb writes any of them.
+`GATE_APP_ID`. Of the event policies, it reads only the repository's own, and judges only whether one covers the gate's workflow and allows its events. A policy the repository inherits from its organization or enterprise is outside that read.
+
+`setup-gate` and `doctor`'s gate line read the gate's settings through one module, the read side's
+`repositoryReads` in `src/substrate/forge/read.mjs`. `setup-gate` also reads there the rulesets,
+classic branch protection and Actions event policies it did not write, to find a conflict
+(`R-GATE-28`, `R-GATE-29`, `R-GATE-34`). `readEventPolicies` answers `doctor` all or nothing, so
+`setup-gate` reads the event policies' list and each detail through reads of the side of their own.
+`readEventPolicies` composes those same two reads. The read side admits no write, so no read
+`setup-gate` makes can change any of them.
+
+`setup-gate` finds a rule's conflict through the read that keeps each rule's source (boundary
+rule 2), never through `readEffectiveRules`. A rule is the verb's own only where its ruleset's id is
+one a `settings.created` event names. Every other rule is not, whether its ruleset is the
+repository's own or inherited, or it is classic branch protection. So a rule an inherited ruleset
+holds is judged under `R-GATE-34`, whatever pin it shares with the verb's own ruleset.
+
+The two callers share reads and predicates, and each draws its own conclusion. They share:
+
+- the reads above;
+- `covers` in `src/cli/doctor.mjs`, which answers whether a policy covers the gate's workflow:
+  yes, no, or the patterns it did not judge;
+- the events the gate's workflow declares, and the test of which of them a policy's rule lacks.
+
+`setup-gate` imports those from `src/cli/doctor.mjs`, as `setup-board` imports `sharedWith`. Its
+conflict test lives in `src/cli/setup-gate.mjs`. It hands those predicates only the rulesets, branch
+protection and policies the verb cannot show it wrote. Which of those conflict is
+`### R-GATE-29 — Conflicts with the gate`'s, under `R-GATE-34` and `R-GATE-35`. Where that table
+and `doctor`'s line differ, as over a pattern `covers` did not judge, the verb follows the table.
+
+A policy the verb can show it wrote is no conflict. In a public repository, where it no longer holds
+what the run makes hold, the second table of `### R-GATE-106 — The states setup-gate meets` has the
+verb restore it, in the row for that case.
+
+The settings-write side cannot tell a ruleset or an event policy the verb wrote from one it did
+not, and neither can the forge. `setup-gate` therefore holds `R-GATE-28` itself, on this evidence.
+A refusal here is one of those "Before its first write" below has the run name:
+
+- A ruleset or policy is the verb's own only where a `settings.created` event in the state
+  directory's stream names its id. L5's reader, `readEvents` in `src/observation/sink.mjs`, reads
+  those events back.
+- The verb reads an absent stream, or one holding no `settings.created` event, as nothing kept. That
+  is no refusal. A stream that exists and cannot be read is one.
+- The verb changes a ruleset or a policy only by an id such an event names.
+- The verb gives what it creates a name it fixes. Its ownership tests are the rows of the second
+  table of `### R-GATE-106 — The states setup-gate meets` that cite `R-GATE-71`, made in
+  `src/cli/setup-gate.mjs`. Each turns only on what steps 3, 4, 6 and 7 below read:
+  - the object's source, the repository's own or inherited;
+  - the repository's visibility;
+  - whether an event names the object's id;
+  - the name the object holds, and, for a ruleset, whether it requires "rigger/gate".
+
+  So an inherited ruleset is no refusal for its name. A ruleset the verb wrote from another
+  checkout, renamed since, is not duplicated while it still requires "rigger/gate".
+- In a private repository the verb creates and changes no event policy, whatever an event names, and
+  refuses on none.
+
+The stream holds the events of the checkout the verb ran in, so a run from another checkout finds
+its earlier ruleset only by that name or by the context it requires, and refuses there. What would
+reverse each: the forge answering which tool or App wrote a ruleset or a policy.
+
+A ruleset or policy the verb created, whose `settings.created` event was never recorded, is to a
+later run one whose id no event names. The later run does with it what the second table of
+`### R-GATE-106 — The states setup-gate meets` gives for one it cannot show the verb wrote. Where it
+has also lost what the tests above look for, the later run may create a second.
+
+**Before its first write.** The verb makes these reads in this order, before its first write as
+`### R-GATE-106 — The states setup-gate meets` defines it:
+
+1. L1's answer on descent ("Signs of an earlier dispatch's process"). Where it has the verb refuse,
+   the run names that alone and makes no further read.
+2. The inputs `R-GATE-23` covers: the config, and the App id and key file where the run was given
+   them.
+3. The stream, for what earlier runs kept.
+4. The default branch's name, and the repository's visibility.
+5. The gate's workflow on the default branch, and the events it declares. Finding no workflow there
+   is a refusal (`R-GATE-79`).
+6. The repository's own rulesets, those it inherits, and classic branch protection on the default
+   branch.
+7. In a public repository, the repository's own Actions event policies: their list, then each
+   one's detail as a read of its own. A refused detail is a refused read of that policy alone. The
+   verb goes on to the next, and keeps each detail it read for the tests.
+
+The verb then makes the ownership tests above, and the conflict test, on those answers. So a ruleset
+or policy the run itself creates is never one it refuses on.
+
+A refusal past step 1 ends none of this early. The verb goes on to each later read and test that the
+refusal does not prevent, as a refused config prevents the reads of the repository it would name. It
+reports no refusal until then. It then reports each one it found, reads the forge refused among
+them, as rule 3 of the order in `### R-GATE-106 — The states setup-gate meets` gives.
+
+**What each write answers.** The settings-write side hands the verb one of four answers to each
+write, sorted as `### R-GATE-106 — The states setup-gate meets` defines a confirmed, a refused and an
+unconfirmed write:
+
+| What came back | What the side hands the verb |
+|---|---|
+| A success status | Confirmed, with the forge's answer, which for a ruleset or policy it created holds the id |
+| A 4xx status | Refused, with the status and the forge's reason |
+| Any other status | Unconfirmed, with that status |
+| No status before L0's timeout ended the call, or before the call ended by itself | Unconfirmed, with no answer |
+
+Where the sink refuses an event of the call, the side sorts the call's result the same way, and its
+failure carries that answer beside the unrecorded events ("L0's call events").
+
+The verb goes on after a confirmed or a refused write, and stops unsure after an unconfirmed one
+(`R-GATE-88`). It awaits each request before it sends a write, and sends nothing else while a write
+awaits its answer (`R-GATE-83`). Where it stops unsure, for either reason `R-GATE-82` gives, it does
+what `R-GATE-84` gives.
 
 In this repository the owner also provisions three pieces that are no part of the gate:
 
@@ -1104,6 +1904,298 @@ In this repository the owner also provisions three pieces that are no part of th
 - the variable `RELEASE_APP_ID` and the secret `RELEASE_APP_PRIVATE_KEY`, both in that environment.
 
 `doctor` reads none of the three.
+
+### Creating the gate App
+
+`rigger setup-gate`, given no App id, creates the gate App where `R-GATE-119` has it, and waits for the
+owner to install it where `R-GATE-108` has it. This section places that path. What a run does in each
+state is in `### R-GATE-119 — Creating the gate App`.
+
+Four modules carry it, besides those "What the owner provisions" names:
+
+| Module | Where it lives | What it does |
+|---|---|---|
+| `src/cli/setup-gate.mjs` | the CLI | The order of the run, both of its waits, its output, and its exit status |
+| `src/substrate/confirmation.mjs` | L0 | Receives the browser's confirmation: serves the page that asks GitHub for the App, and checks what the browser brings back |
+| `src/substrate/browser.mjs` | L0 | Opens the owner's browser at that page |
+| `src/substrate/forge/app.mjs` | L0, the forge adapter's App side | Composes what the browser asks GitHub for. Asks GitHub to create the App, signs the App's token, and reads the App's installation. Composes the address of each GitHub page the run names |
+
+Both spikes cited below measured a user-owned App on one macOS host. "Unmeasured" here means that
+neither measured it: `docs/spikes/app-manifest-flow-on-loopback.md`, the first spike, and
+`docs/spikes/app-owner-and-installation-read.md`, the second.
+
+**Before the run asks.** The run makes these reads before it starts the receiver, opens a browser, asks
+the owner to confirm or writes a setting. A refusal any of them leads to therefore comes before the
+question (`R-GATE-80`).
+
+| What is read | Through | What it decides here |
+|---|---|---|
+| Whether the run's process descends from a dispatch | L1, as "Signs of an earlier dispatch's process" places it | `R-GATE-76` |
+| The config | `consumerConfig` | `R-GATE-23` |
+| The repository's visibility, and whether a user or an organization owns it | the read side's `readVisibility`, which answers both | The address the page sends to; `R-GATE-105`; `R-GATE-110`; which event policy rows apply |
+| Whether `gate` holds `GATE_APP_ID` as decimal digits, and holds `GATE_APP_PRIVATE_KEY` | the read side's `readEnvironmentVariable` and `readEnvironmentSecret`, the second by name alone | `R-GATE-52` |
+| The default branch, and the gate's workflow on it | the read side | `R-GATE-79` |
+| The repository's own and inherited rulesets, classic branch protection, and Actions event policies | the read side | `R-GATE-29`, `R-GATE-71`, `R-GATE-79` |
+| Each rule on the default branch requiring a status check, with its source | the read side's read boundary rule 2 names for it, which the conflict test uses ("What the owner provisions") | `R-GATE-29`, `R-GATE-34`, `R-GATE-79` |
+| The rest of what `gate` holds: the environment and its deployment-branch policy | the read side | `R-GATE-79` |
+| What earlier runs kept of what they wrote | L5's reader | `R-GATE-71` |
+
+The run judges conflicts then with no App id, as `### R-GATE-119 — Creating the gate App` reads a
+pinned rule in a run that creates the App. A run that keeps an App (`R-GATE-60`) goes on as one
+given that App id, without writing the secret, and uses none of what follows. A run that asks makes
+no read of the forge between asking the owner and sending the request that creates the App.
+
+**What the browser asks GitHub for.** The App side composes the manifest, GitHub's word for the
+description of an App it is asked to create. It holds these fields:
+
+- a `name`, which the owner can edit on GitHub's page, and the repository's page as `url`;
+- `default_permissions` as `R-GATE-40` has them, and no events;
+- `public` false (`R-GATE-41`);
+- `hook_attributes` with `active` false and a `url` under `.invalid` (`R-GATE-42`). GitHub refused a
+  manifest with no such `url`, and accepted one it cannot reach (the first spike, R1);
+- `redirect_url`, the receiver's address for the confirmation.
+
+The receiver serves a page holding that manifest in a form with one button. The form posts it, with the
+run's `state`, to the address for the repository's owner:
+
+- a user: `https://github.com/settings/apps/new`, which both spikes used;
+- an organization: `https://github.com/organizations/<organization>/settings/apps/new`, as GitHub's
+  "Registering a GitHub App from a manifest" gives it. It is unmeasured.
+
+GitHub's own page is the one place the owner confirms.
+
+**The receiver.** It listens on `127.0.0.1` alone, on a port the operating system picks. The page is
+at `http://127.0.0.1:<port>/`, and the confirmation comes back to
+`http://127.0.0.1:<port>/confirmed`. The first spike's recommendation for `redirect_url` rests on
+that form (its R1 to R3). A listener makes no call, so `R-SAFE-11` does not bear on it.
+
+It tells this run's confirmation by its `state`, 32 random bytes `node:crypto` draws for the run. It
+checks each request a browser sends:
+
+- A request whose `Host` is not `127.0.0.1:<port>`, or for any other path, gets an error and no page. It
+  is no confirmation.
+- A request to the confirmation path matches this run where all of these hold:
+  - it is a `GET`;
+  - it carries one `state`, equal to the run's;
+  - it carries one `code`, made of ASCII letters, digits, `-` and `_`.
+- Any other request to that path is a confirmation the run refuses. The receiver hands the verb the
+  reason, and neither the code nor the `state` it carried. The verb names it, and goes on waiting
+  (`R-GATE-50`).
+
+The first matching request is the run's own confirmation. The receiver takes it, in the same step that
+finds it matching and before it answers it, and from then on no other request is eligible. A later
+matching request, during the reply or the shutdown included, is answered with an error, and its code
+reaches neither the verb nor the App side.
+
+It starts after the reads above, before the run names the address. It stops, closing every connection it
+holds, at the first of these:
+
+- it has taken the run's own confirmation and answered that request;
+- `R-GATE-49`'s hour has passed, which the verb times from asking;
+- the run exits for any other reason, where the verb stops it on each path it returns through;
+- the run ends by a fault or a signal. The listener is in the run's own process, so it ends with it.
+
+Where the receiver cannot listen, the run asks for nothing, writes no setting, names why, and exits
+non-zero.
+
+**Opening the browser.** The verb first says what `R-GATE-101` has it say. It names the page's address
+in its output, which is when it asks, and then has the opener open it. The requests that follow are the
+browser's own.
+
+On macOS the opener runs `/usr/bin/open` with that address through L0's process adapter, for at most
+10 seconds. On any other host it opens nothing, and answers that it could not. On macOS it answers the
+same in each of these cases:
+
+- `open` does not start;
+- `open` exits non-zero;
+- `open` reaches that bound.
+
+Wherever the opener answers that it could not, the verb does what `R-GATE-57` gives. An exit of 0 shows that macOS took the address, not that a page showed, so the run names the
+address in either case (`R-GATE-49`).
+
+L0's containment ends the process group of the command it ran, and nothing outside it ("Failure
+model"). On macOS, `open` asks the system to start the application, which is then in a group of its own.
+The architect measured that on macOS 27.2.1 on 2026-12-16, with an application made for the measurement:
+its parent was process 1, and it ran on after `open`'s group was killed. No browser was opened to
+measure it. On Linux and WSL2, whether a browser stays in its opener's group is unmeasured.
+
+**A browser on another host.** The address names the loopback of the host the browser runs on. So an
+owner at another host, as over SSH, can confirm only where that host's `127.0.0.1` at the same port
+number reaches the run's. `ssh -L <port>:127.0.0.1:<port>` is one way to make it so. The number must
+match, because the manifest's `redirect_url` holds it and the receiver checks `Host` for it. That route
+is unmeasured, and so is a Windows browser reaching a run in WSL2. An owner who cannot use it has the
+other route `R-GATE-57` names.
+
+**The tool.** The App side sends both its requests with the host's `curl`, through `throughL0` and L0's
+process adapter. `R-SAFE-11` admits it because the owner gave Rigger `curl` for these two requests and no
+other (1763#issuecomment-7790539164). `gh api` takes a path and a header as arguments, and L0 records a
+process its kill ended by its command line.
+
+Every one of these calls runs `curl -q --config -`. The runner composes the rest as `curl` configuration
+on standard input: the address, the method, the headers and the output form. On macOS with `curl` 8.7.1,
+the owner's ruling records `ps` showing those three arguments alone.
+
+The runner takes the kind of request and its values, never arguments. Beyond boundary rule 2's two
+requests, it admits nothing:
+
+- It refuses a code, owner, repository name or token holding a character that could end a quoted value.
+- It sends no body and no file, follows no redirect, and sends each request once.
+- A refusal names the kind of request, and none of its values.
+
+**Each call's deadline.** The App side gives each call a deadline. It falls 60 seconds after the call
+starts, L0's forge timeout, or at the end of the hour the verb is timing where that is sooner. That hour
+is `R-GATE-49`'s for the request to create the App, and `R-GATE-114`'s for a read of the installation.
+The verb hands the App side the clock it times the hour by. The App side reads the call's start and the
+moment the process adapter hands it the call's result on that clock. It passes L0 the time left to the
+deadline as the call's timeout.
+
+The App side decides the deadline without L0's `timedOut`. L0 reports a timeout only where its kill
+ended the command. A command that exits on its own after L0's timer fired comes back with its exit, its
+status, and `timedOut` false.
+
+The runner has `curl` write the HTTP status after the body. The App side reads each call by these rules,
+in order:
+
+1. Where the process adapter hands the App side the call's result at or after the call's deadline, the
+   call has no answer, whatever its exit and status.
+2. Where `curl` reports no status, as `000`, the call has no answer.
+3. Otherwise the call has an answer with that status. The answer is whole only where `curl` exits 0.
+
+A 201 whose body was cut short printed its status and exited 18, in this card's measurement (#1763's
+journal entry).
+
+**What the request to create the App hands the verb.** The terms are those of
+`### R-GATE-106 — The states setup-gate meets`:
+
+| The request | What the App side hands the verb |
+|---|---|
+| Confirmed, the answer holding the App | Its id, its slug, its owner's login, its owner's kind in `readVisibility`'s terms, and its private key |
+| Confirmed, the answer not whole | That GitHub created an App. No key |
+| Confirmed, the answer whole and lacking the id, the slug, the owner or the key | That GitHub created an App, and those of the id, slug and owner it could read. No key |
+| Confirmed, the answer whole and holding a key that does not load | That GitHub created an App, with its id, slug and owner. No key |
+| Refused | The status, and GitHub's reason where it can be shown, as below. No other text from the answer |
+| Unconfirmed | The status, or that no answer came |
+| Never sent, as where `curl` is not on the host | That nothing was sent, and why |
+
+The App side waits for that answer until the call's deadline. That 60 seconds is enough is a judgment.
+Its premise is that GitHub's REST documentation says GitHub ends a request it has processed for more than 10 seconds.
+
+**A refusal's reason.** The App side holds a fixed list of the reasons it recognises, each a `message`
+GitHub sends, in `src/substrate/forge/app.mjs`. Where the refused answer is whole and its `message` equals
+one entry exactly, the App side hands on its own copy of that entry, beside the status. For any other
+answer it hands on the status alone, and says it withholds GitHub's reason, because the reason could carry
+part of a secret `R-GATE-44` names. It never hands on GitHub's own text. This follows `R-GATE-119`'s
+refusal row.
+
+The list's contents are a judgment. It holds `Not Found` alone. Its premise: that is the one reason
+measured, which GitHub answered to a code already spent (the first spike, E3), and it names a cause
+without quoting the request.
+
+While the request awaits its answer, the verb sends nothing else (`R-GATE-83`). It keeps the answer beside
+those to its writes, for what `R-GATE-84` has a run that stops unsure list.
+
+On the second, third and fourth rows the run names what it was handed. Where it was handed the App's slug
+and owner, it names the page where that owner deletes the App, and otherwise the page listing the
+account's Apps. It writes no setting, says the App remains and that a later run does not keep it, and
+exits non-zero. On the last row it creates no App, writes no setting, names why, and exits non-zero. No live row names either state.
+
+Where the sink refuses an event of either call, the App side still reads the call's result. It hands the
+verb the same answer, with the unrecorded events beside it, and the verb names them and goes on. It
+hands on no failure carrying the call's result, since that result can hold the App's secrets.
+
+**From the answer to the first setting.** Only the table's first row reaches this order. The verb takes
+the App's owner from GitHub's answer, with no further request. The second spike measured that object in the answer for a user (U1). The run then keeps
+this order:
+
+1. It names the App, and the page where that App's owner deletes it (`R-GATE-46`).
+2. It compares the owner's login with the owner in the config's repository, ignoring case. It compares the
+   owner's kind with the kind `readVisibility` answered. Where either differs, it does what `R-GATE-90`
+   gives.
+3. It sends its first write of a setting ("What the owner provisions").
+
+**The owner's kind.** GitHub's answer gives the kind as `User` or `Organization`, and `readVisibility`
+gives it as `user` or `organization`. `src/substrate/forge/read.mjs` exports the one mapping between
+them, and the App side imports it. The App side hands the verb the kind in `readVisibility`'s terms. An
+answer whose owner is `User` thus matches a repository `readVisibility` answered as owned by a `user`,
+and passes the second step. A kind outside the two is an owner the answer lacks, on the third row.
+
+Of the two credentials, it writes the key first where `gate` already holds `GATE_APP_PRIVATE_KEY`, and
+the App's id first where it does not. It sends the second only once the forge confirms the first. So no
+old credential stands beside a new one for another App (`R-GATE-53`).
+
+**Waiting for the installation.** Only a waiting run reads the installation (`R-GATE-117`), through the
+App side. The verb names the page (`R-GATE-113`), times the hour, and sends its first read as the wait
+begins. GitHub's answer sorts so:
+
+| The answer | What it shows |
+|---|---|
+| A whole 200 whose `app_id` is the App the run created | The App installed on the configured repository |
+| A 404, whole or not | No installation |
+| Any other 4xx, or a 5xx, whole or not | A read the forge refused |
+| No answer, by the rules above | A read the forge refused |
+| Any other answer: a redirect, a 200 that is not whole, or a whole 200 naming no such App | No installation |
+
+An answer that is not whole never shows the App installed.
+
+A refused read stops the run unsure (`R-GATE-87`). Each read has its deadline, by "Each call's deadline".
+So a read unanswered at 60 seconds is refused, though the hour has not passed. A read still outstanding
+as the hour passes is refused, whatever its command returns afterwards (`R-GATE-119`).
+
+The verb waits 10 seconds after one read's answer before it starts the next read. It starts no read in
+the hour's last 10 seconds. It sends none after a read shows the App installed. Both figures are
+judgments:
+
+- **The 10-second wait.** Its premise: the second spike's owner took under three minutes to install the
+  App, so 10 seconds is a small part of the wait. It also holds the wait to 360 reads at most. What limit
+  GitHub sets on requests made with an App's signed token is unmeasured.
+- **The last 10 seconds.** Its premise: GitHub ends a request after 10 seconds, so a read started before
+  them is usually answered by the hour, and does not stop the run unsure only for being in flight then.
+
+**The App's token.** The App side signs a token with the App's key for each read, just before it sends it.
+It is signed as the second spike's was: issued 60 seconds in the past, and expiring 540 seconds after
+it is signed. A read lasts 60 seconds at most, so no read of the hour carries an expired token. That
+holds where the host's clock is right. A clock more than 60 seconds ahead of GitHub's, or 480 behind,
+could have GitHub refuse the read.
+
+**Where each secret goes.** Each passes in memory, inside the run's process, and over the standard input
+or output of a command the run started.
+
+| Secret | Which modules hold it, in order | When it is dropped |
+|---|---|---|
+| The confirmation's code | The receiver, the verb, the App side, its runner, the process adapter, then `curl`'s standard input | The verb drops it once the App side answers |
+| The private key | `curl`'s standard output, the process adapter, the runner and the App side, then the verb. The verb hands it to the settings-write side, which puts it on `gh`'s standard input (boundary rule 2), and to the App side for each read | The verb drops it when the wait ends, or at the run's exit where the run does not wait |
+| The webhook secret and the client secret | `curl`'s standard output, the process adapter, the runner and the App side | The App side drops both as it reads the answer, and hands neither on |
+| The signed token | The App side, its runner, the process adapter, then `curl`'s standard input | The App side drops it as the read settles, and hands it to no other module |
+
+None of the five enters a command line, an environment variable, an event, a failure's message or a file.
+The App side builds each failure itself, from the kind of request, `curl`'s exit status and GitHub's HTTP
+status. It quotes neither `curl`'s output nor any text of GitHub's answer.
+
+**The pages the run names.** The App side composes the pages for installing and deleting the App from
+the App's slug, and its owner's login and kind, as GitHub's answer gives them. It composes the page
+listing the account's Apps from the repository's owner: the login the config names, and the kind
+`readVisibility` answered before the run asked. A run names that page before an App is known
+(`R-GATE-102`), and where its request to create the App stays unconfirmed.
+
+| Page | For a user's account | For an organization's account |
+|---|---|---|
+| Installing the App (`R-GATE-85`, `R-GATE-113`) | `https://github.com/apps/<slug>/installations/new`, measured by both spikes | The same form, unmeasured |
+| Deleting it (`R-GATE-46`) | `https://github.com/settings/apps/<slug>/advanced`, measured by both spikes | `https://github.com/organizations/<organization>/settings/apps/<slug>/advanced`, unmeasured |
+| Listing the account's Apps (`R-GATE-102`, for a user alone; the unconfirmed request in `### R-GATE-119 — Creating the gate App`, for either) | `https://github.com/settings/apps`. The first spike's owner opened it once the Apps were gone. That it lists an App that exists is unmeasured | `https://github.com/organizations/<organization>/settings/apps`, unmeasured |
+
+**What would reverse each choice:**
+
+| Choice | What would reverse it |
+|---|---|
+| The receiver on `127.0.0.1`, at a port the system picks | GitHub refusing such a `redirect_url`, or a browser the owner uses that does not follow a redirect there |
+| `state` as the test of the run's own confirmation | GitHub returning a confirmation without the `state` it was sent |
+| `/usr/bin/open`, on macOS alone | A browser found ended with `open`'s group. A measurement on Linux or WSL2 of an opener whose browser outlives its group would add that host |
+| `curl` for both requests, configured on standard input | `gh` taking a request's path and headers on standard input, or a supported host on which `curl`'s command line shows them |
+| One App side for both requests, apart from the settings-write side | A second verb or a layer needing either request, or the App's own credentials writing a setting |
+| The order of the two credentials' writes | The forge taking both in one request |
+| A token signed for each read | GitHub limiting how many tokens an App signs |
+| 10 seconds after an answer before the next read, and none started in the last 10 | GitHub refusing a waiting run's reads for their rate, or runs stopping unsure on a read in flight at the hour |
+| 60 seconds for the request that creates the App | A creation GitHub answers later than that |
 
 ### Promotion on a release
 
@@ -1223,6 +2315,70 @@ to the owner at its next note. Where the forge refuses the routing comment, L3 d
 The card is then an escalation whose write the forge refused, a case L3 keeps out of later pulls.
 No code of Rigger's removes the routing comment. A person who deletes it lets the card go to a
 role again.
+
+**An answered escalation.** L2 reads whether the owner has answered a card's escalations, and what
+each answer holds, from the card's issue alone (`R-ESCALATE-30`). It reads them through the read
+side's read of the issue's timeline, and `src/workflow/escalation.mjs` parses that timeline as it
+parses notes. L2 makes the read for a card carrying no escalation label, wherever its next action
+would otherwise be one of these:
+
+- a maker's dispatch;
+- a refusal under `R-WORK-55`;
+- a loop-raised escalation because the card's rounds are spent;
+- a loop-raised escalation for a verdict that the work has a fault that must not merge;
+- a dispatch of the card's judges.
+
+L2 makes it for no other action, so a card's moves and its merge cost no read. Where the read
+before a dispatch of the judges fails, L2 dispatches them anyway. Their rulings come before any
+answer no `escalation.answers` yet records. An answer already recorded keeps its place, so a judge
+started after it rules after it.
+
+L2 names each answer by its ordinal among the removals of the escalation label from the issue, in
+the order the timeline read answers them. That order is the forge's, and no time sets it, so two
+removals the forge gives the same time stay apart.
+
+L2 records `escalation.answers` under the card when a read first shows an answer, the escalation
+label's removal, whatever its next action. That event names the answer's ordinal. A maker's
+instruction holds the card's answered escalations (`R-ESCALATE-31`), and L1 delivers it unread. So
+L2 also records `escalation.answers` before L3 dispatches a maker, naming the maker's dispatch id
+and each answer's ordinal. L3 hands L2 the card's events unread, and L2 reads three facts from
+them, ordering events by their lines in the event record:
+
+- **A maker's exit since an answer.** A maker has exited since an answer where an
+  `escalation.answers` names that answer, and L1's `dispatch.end` for the same dispatch id carries
+  the command's exit code. L1 records an exit code only for a command that started, so a dispatch
+  whose command could not start, whose end carries `reason`, is no exit. L2 reads `R-WORK-64`'s
+  maker "dispatched since that answer" as such an exit.
+- **A ruling's order.** L2 orders a ruling only by the dispatch id its marker carries, joined to
+  L1's `dispatch.start` for that id. A ruling comes after an answer only where that start follows
+  the first `escalation.answers` naming the answer. A marker carrying no dispatch id, or one whose
+  id has no `dispatch.start` in the record, comes before the answer. A critical ruling takes its
+  order the same way, so `R-ESCALATE-34` reaches it only where it comes before the answer. A judge
+  started after L2 first recorded the answer, with no maker between, rules after the answer, and
+  its critical ruling keeps its ordinary effect.
+- **A round's order against that exit.** `R-LOOP-30` counts a round only where the `dispatch.start`
+  of each ruling in it, joined as above, follows the `dispatch.end` of that exit. When L2 first read
+  a marker plays no part.
+
+L2 compares no time the forge gives with a time the event record holds, because the two come from
+different clocks.
+
+Where the timeline read fails, L2 falls back on facts read without the timeline. The read side
+answers them from a read apart from the timeline read: the issue's events, which hold its label
+changes. Where that read succeeds and shows the escalation label neither added to the issue nor
+removed from it, the issue never held the label. L2 then answers as for a card with no answered
+escalation. Those facts are the label's own changes on the issue, so no card whose issue ever held
+the escalation label meets them. For every other card, L2 answers as `R-ESCALATE-33` requires:
+
+- it dispatches no maker;
+- it names the card and the read that failed;
+- it reads again at a later pull.
+
+A card whose escalation label a person added by hand, which no Rigger escalation records, takes
+that answer too. The residual is a card never escalated whose two reads both fail: its maker waits
+for a later pull, though no answer exists. What would reverse this: such waits in the event record
+often enough to cost a card's throughput, which would move the label's history into the read of
+the board.
 
 ## Failure model
 
@@ -1592,7 +2748,7 @@ Existing direct set-asides and maker bars still take precedence. A changed ident
 
 An identical remembered action is omitted before pull order, without claim or refusal. For a mixed judge answer, L3 offers only unmatched judge identities, in L2's order. Other L2 actions remain eligible unless direct set-aside memory or the maker bar below excludes them.
 
-After a non-zero maker exit, L2 reads both the card's line and its open, merged and closed pull requests. It answers **absent** only when both reads succeeded and the forge holds nothing of the card's line of work: no branch of it, and no open or merged pull request from it. It answers **present** when either read establishes a branch, or an open or merged pull request. Otherwise it answers **unreadable**, without claiming absence. L3 bars every later maker for that card in this invocation, including `continue` and `remove.following`, when L2 answered absent under `R-LOOP-19`. It also defers later maker work on unreadable facts, without asserting that `R-LOOP-19` applies. `R-WORK-41` permits deferral of an eligible removal in either case.
+After a non-zero maker exit, L2 reads both the card's line and its open, merged and closed pull requests. It answers **absent** only when both reads succeeded and the forge holds nothing of the card's line of work: no branch of it, and no open or merged pull request from it. It answers **present** when either read establishes a branch, or an open or merged pull request. Otherwise it answers **unreadable**, without claiming absence. L3 bars every later maker for that card in this invocation, including `continue` and `remove.following`, when L2 answered absent under `R-LOOP-19`. It also defers later maker work on unreadable facts, without asserting that `R-LOOP-19` applies. `R-WORK-56` permits deferral of an eligible removal in either case.
 
 L3 increments a card's claim generation synchronously when it takes any claim, before awaiting its start. Each pull fixes its original facts-call offer and those cards' generations. After the facts call returns, only an originally offered card that remains unclaimed, is not directly set aside, and retains that generation may reach the returned `decide` or pull order. An intervening claim therefore invalidates an older read even when its maker or removal never starts. An omitted card creates no claim, refusal or queue position; a fresh read reevaluates it.
 
@@ -1656,7 +2812,7 @@ the pull request and on what the forge holds of the card's line of work:
 - **No pull request, and nothing of the line of work on the forge.** The card stays in Coding, and
   the maker's next attempt starts from the beginning.
 - **No pull request, but the maker pushed its line of work.** The card stays in Coding.
-  `R-WORK-19` refuses the next attempt's start from the beginning, and `R-ESCALATE-12` sends the
+  `R-WORK-55` refuses the next attempt's start from the beginning, and `R-ESCALATE-12` sends the
   card to the owner.
 
 Two other ends of the role's dispatch escalate the card. L2 answers each with raiser `loop`, so
@@ -1666,14 +2822,14 @@ Two other ends of the role's dispatch escalate the card. L2 answers each with ra
 - **A non-zero exit** (`R-ESCALATE-25`). L2 answers it as `ambiguous`.
 
 While L2 reads a continuing attempt's pull request at a head other than the tip L1 read, L3 has L2
-read it again under the same claim and slot, until the bound `R-WORK-43` sets has passed. Every wait for the forge to show a write runs this way:
+read it again under the same claim and slot, until the bound `R-WORK-58` sets has passed. Every wait for the forge to show a write runs this way:
 L3 owns the pause, the clock and the bound, and L2 owns what each read shows.
 
-Where a continuing maker exits 0 at the head L2 gave it, L2 answers a loop-raised `ambiguous` escalation in place of the move to Review (`R-LOOP-20`). L3 hands L2 that head unread. The comparison lies within one settle, so it needs no memory.
+Where a continuing maker exits 0 at the head L2 gave it, L2 answers a loop-raised `ambiguous` escalation in place of the move to Review (`R-LOOP-32`). L3 hands L2 that head unread. The comparison lies within one settle, so it needs no memory.
 
 Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
 
-L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-41`.
+L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`.
 
 Once L2 reads a card's pull request as merged, whoever merged it, L3 has L1 remove the card's
 directories: its workspace, and each of its roles' judge, escalation and scratch directories
@@ -1681,20 +2837,20 @@ directories: its workspace, and each of its roles' judge, escalation and scratch
 refuses is left and named, and does not hold the move back. Where a removal failed, the card stays
 where it is, and the next pull that reads it removes again.
 
-For a card satisfying `R-WORK-41` and `R-WORK-37` to `R-WORK-40`, L2 answers removal carrying the action it would otherwise answer. L2 chooses that following action before L3 acts. Its qualifying forge-refusal escalation carries `raiser: 'loop'`. L3 treats removal as pullable work and follows this order:
+For a card satisfying `R-WORK-56` and `R-WORK-37` to `R-WORK-40`, L2 answers removal carrying the action it would otherwise answer. L2 chooses that following action before L3 acts. Its qualifying forge-refusal escalation carries `raiser: 'loop'`. L3 treats removal as pullable work and follows this order:
 
 1. L3 claims the card and records the claim's start without moving the card to Coding.
 2. L3 invokes L1's removal and retains its remaining paths, failures and unrecorded events for its caller.
 3. L3 performs L2's following action under the same claim, even where the removal failed or its event could not be recorded.
 4. L3 releases the claim once the following action ends, and reports the retained removal failures with that action's outcome.
 
-When `R-WORK-41` defers removal, L3 takes no claim and performs neither removal nor its following action. Every admitted removal retains the four-step order above, including the following action after a removal failure.
+When `R-WORK-59` defers removal, L3 takes no claim and performs neither removal nor its following action. Every admitted removal retains the four-step order above, including the following action after a removal failure.
 
 A following attempt moves the card to Coding only after removal, through L2's existing claim operation. Its own start and event boundaries still apply. A sink that continues refusing records therefore prevents the following action's unrecordable start; the removal failure alone does not.
 
 L2 preserves an ordinary refusal's reason and precedence. It converts only the qualifying forge refusal into an ambiguous escalation; it does not convert a form, tier or provider refusal. L3 applies the following action's existing retry exclusions as well as the removal row above.
 
-L3 rechecks claim availability after asynchronous reads and holds one claim through removal and the following action. The decision uses the facts L2 read. Reopening after that read follows `R-WORK-41`'s table; L3 creates no restoration or persisted cleanup state.
+L3 rechecks claim availability after asynchronous reads and holds one claim through removal and the following action. The decision uses the facts L2 read. Reopening after that read follows `R-WORK-56`'s table; L3 creates no restoration or persisted cleanup state.
 
 L3 hands L2 each outcome unread, and L2 answers the next action. A provisioning step is a
 dispatch, so L1 records its group as it records any dispatch's. L2 classifies six failures as
@@ -1896,6 +3052,36 @@ the forge held it when L1 made the directory, and the judge's agent CLI runs the
 the head of the card's pull request, and L3 dispatches the card's provisioning steps there.
 A role's escalation directory holds `main`, and the role's agent CLI runs there, as a judge's does.
 It holds `head` only where the card has an open pull request.
+
+L1 removes a judge's leftovers from the judge's directory (`R-WORK-67`). The operation lives beside
+L1's directory-removal operation in `src/execution/workspace.mjs`, and it runs in this order:
+
+1. **The listing.** Once the card's steps in `head` have run, and before the judge's command
+   starts, L1 lists every path in the directory, at any depth, outside `main` and `head`. It
+   records each path's device and inode, and the directory's own real path, device and inode.
+2. **The leftovers.** Once L0 has settled the dispatch, L1 lists the directory again the same way.
+   A leftover is a path the first listing did not hold, or held with another device or another
+   inode. A leftover nested inside a directory the first listing held is still a leftover. L1 reads
+   nothing inside `main` or `head`, and removes nothing there.
+3. **The removal.** L1 removes each leftover without following a symbolic link, with these
+   exceptions:
+   - L1 removes no git checkout and no worktree it did not create through L0's workspace adapter.
+     In a judge's directory, that adapter creates only `main` and `head`. So L1 keeps every other
+     checkout or worktree, and every directory holding one.
+   - Any worktree L1 removes, it removes through L0's workspace adapter, so its registration goes
+     with it.
+   - L1 removes nothing where the directory at its path is no longer the one the first listing
+     recorded.
+4. **The names.** L1 records the dispatch's end after the removal. The end names each leftover
+   L1 did not remove, with its card, its role and why. L3 hands those names to the verb, which
+   prints each with its card and role, so Rigger's output and the event record both carry it.
+5. **The outcome.** L3 hands L2 the dispatch's outcome only after that end.
+
+Removing a plain leftover depends on nothing but the two listings. The escalation directory gets no
+such removal.
+
+What would reverse this: checkouts a judge's dispatch made, kept and named often enough that a
+person's cleanup costs more than evidence Rigger records of what each dispatch created.
 
 Where a process that left its group holds the command's output open once the group is empty, L0 stops
 reading after a bound it sets and records that it did. A dispatch's containment settles once L0
@@ -2101,6 +3287,40 @@ nothing, and so does a signal's answer. A read that lists no process at the pid 
 whether or not a start time was recorded. Where the read lists a live process at the pid, and no
 start time was recorded or the read gives none, L0 cannot tell, and the sign stands.
 
+**Whether the CLI's own process descends from a dispatch.** `R-GATE-76` has `setup-gate` refuse
+in each case `### R-GATE-76 — The dispatch descendants setup-gate refuses` marks in scope. L1 answers
+it, in `src/execution/run.mjs`, from two tests. The verb asks before it reads or writes anything,
+and refuses where either holds:
+
+1. **The variable.** At the one point above, `dispatch` sets `RIGGER_DISPATCH` in the environment
+   of every dispatch's command, holding the dispatch's id. A process inherits its parent's
+   environment, so a descendant carries it after its parent exits, in whatever group or directory
+   it runs. One function in the module answers whether an environment holds a dispatch's mark, as
+   that heading defines one.
+2. **The record.** The verb's process, or one of its live ancestors, is in a dispatch's group or
+   tracked set that a record of process groups names, in an entry marked `settled` or not. L1 reads
+   that from one whole-table read L0's process adapter makes, walking the parent of each process
+   from the verb's own. It reads the record in the state directory of each working tree git lists
+   for the repository the verb runs in. Every workspace L1 makes is a linked worktree of the
+   repository the engine works, so the engine's record is among them.
+
+The variable covers a descendant whose ancestors have exited. The record covers one whose environment
+was replaced, where it places that process or a live ancestor of it. The first row of
+`### R-STATE-29 — A dispatch's descendants` puts in scope a descendant a read showed. The tracker
+adds such a process to its dispatch's tracked set, so the record names it once L1 has written it,
+whatever its environment. One module writes the variable and reads both, so the tests cannot drift
+from what L1 records.
+
+A descendant whose environment was replaced, and that the record places neither itself nor through a
+live ancestor, escapes both tests. `### R-GATE-76 — The dispatch descendants setup-gate refuses`
+marks each such case out of scope.
+
+The dispatched agent can write the settings through `gh` regardless (`R-GATE-76`).
+
+That each provider's CLI passes the variable to the commands its agent runs is an assumption. A
+command run through either shipped adapter that does not see it falsifies the assumption. The
+record still covers that agent's commands while they run in a recorded group or tracked set.
+
 **What would reverse each choice:**
 
 - **L1's `dispatch` as the one point:** a path that starts a dispatch's command without passing it.
@@ -2110,6 +3330,73 @@ start time was recorded or the read gives none, L0 cannot tell, and the sign sta
   a sign, which would have L2 answer the refusal.
 - **An entry marked `settled` reaped for its signs alone:** a process found working in a settled
   dispatch's directory at a later start that no sign named.
+- **The variable and the record as the answer to descent:** a run of `setup-gate` by a descendant
+  of a dispatch, in a case `### R-GATE-76 — The dispatch descendants setup-gate refuses` marks in
+  scope, that the verb did not refuse.
+
+### Redo on Temporal
+
+From #1602's merge, each redo records its cause. L2 decides each redo from the board, as in v0, so a
+redo after any cause below starts from what the board shows (`D1`).
+
+| Cause | What produces it | What follows |
+|---|---|---|
+| `heartbeat` | The Service ended a dispatch and recorded the timeout type heartbeat. Its `run` exiting, its worker stopping or its host sleeping is only a reason the timeout passed | A judge's dispatch is first settled as below. Unless that set the card aside, the card workflow's next `decide` then answers from the board, and the dispatch is done again only where that answer still owes it. L1 ends any group of the earlier attempt still running before a redone dispatch starts |
+| `failure` | A claim's run ended by a typed failure: a failed `decide`, write or merge, a dispatch the Service ended and recorded the timeout type start-to-close for, or the catch-all | A judge's dispatch so ended is first settled as below, before the claim ends. Unless that set the card aside, the engine then reads the board again, and claims the card only where the board still owes it work |
+| `release` | A start's release check terminated the claim's run | The engine reads the board again and claims the card only where the board still owes it work; a merge terminated after its Done move is not claimed again |
+| `cancel` | The owner cancelled or terminated the claim's run | The dispatch ends its group; the engine reads the board again and claims the card only where the board still owes it work |
+
+**A judge's dispatch ended by a timeout.** A judge's dispatch the Service ends by either timeout is
+settled exactly as v0 settles a judge's dispatch, through v0's whole judge-panel path:
+
+- L1 awaits the group's exit after ending it, so the outcome keeps its exit code.
+- A dead engine's group is reaped at a later start, and not settled.
+- A dispatch that never started takes v0's path for an attempt it could not make.
+- `settledJudge` settles each dispatch. Once every judge dispatched has settled, L2 makes its panel
+  decision, then `remember` runs, then the escalation's write, in v0's loop order.
+
+The Service's timeout type names only the redo cause. The rendered reason stays on the host, and the
+activity that settles returns only a typed result from a closed set. The mechanism and its proof
+land with #1602.
+
+A dispatch other than a judge's takes its cause's path alone.
+
+**Two restart cases.** #1602 settles each, with its restart proof:
+
+- open dispatching claims beyond the new invocation's concurrency, or beyond `once`'s one card;
+- a side effect the card workflow scheduled but no worker started before the restart, which is
+  checked against the board before it runs.
+
+Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both
+("The card workflow").
+
+A host asleep past a dispatch's deadline ends that dispatch, and the timeout type the Service
+records for it decides the cause, as "Redo on Temporal" gives (`D40` rule 7): heartbeat is a
+`heartbeat` redo, and start-to-close is a `failure`. A judge's dispatch is settled first, by the
+rule stated there. The sleep names no cause of its own. In v0 such a dispatch carried on after the
+wake, so either is a change of behaviour. On waking, each such dispatch has L1 end its group first,
+and the time asleep counts toward no cleanup bound ("When a worker loses the Service").
+
+**The Service unreachable.** Where `run` cannot reach the Service, at its start or later, it stays
+up. No claim can start while the Service is unreachable, so the claims held when the outage began
+are those `run` holds at its first failed call to the Service. For each card it held no claim on
+then, it reads nothing from the board, claims nothing and merges nothing. It records the refusal
+once per outage naming the address, and tries the Service again at each of the run's intervals,
+whether or not a clock trigger keeps `run` up. It reads the board again at the first try that
+reaches the Service. Each bound on how soon Rigger acts on such a card starts again in full then.
+
+A standing sign comes first. Where a sign under `R-STATE-30` stands, `run` does not stay up through
+the outage: `R-STATE-36` and `R-STATE-37` govern the run instead, outage or not, and it ends as they
+give ("Signs of an earlier dispatch's process").
+
+A claim held when the outage began is outside that. Each of its activities in flight carries on:
+the merge activity's reads of mergeability and the merge itself among them, under `R-SCHED-26`,
+with that row's deadlines and thresholds measured at each read. What the claim's workflow would
+schedule next waits for the Service. `once` claims nothing where it cannot reach the Service,
+and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs on until
+the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker loses the
+Service"). The Service times it out once it returns, if the timeout has passed (#1599, #1602).
+#1638 settles what an outage does to a clock trigger.
 
 ## Telemetry
 
@@ -2311,10 +3598,11 @@ naming. It adds no lock. It places no recovery machinery in L1, since the reader
 ### L0's call events
 
 L0 records one `call.end` as each forge call and each git call ends. A forge call is a `gh`
-command, and a git call is a `git` command, each run through L0's process adapter. Two paths emit
+command, or a `curl` command the App side sends. A git call is a `git` command. Each runs through
+L0's process adapter. Two paths emit
 it, and no other:
 
-- **Forge:** `src/substrate/forge/runners.mjs`'s `throughL0`, the one spawn all four runners send
+- **Forge:** `src/substrate/forge/runners.mjs`'s `throughL0`, the one spawn all six runners send
   through.
 - **Git:** `src/substrate/worktrees.mjs`'s `call`, the one path every git call in that module takes.
   `answer` and `fetched` reach it through `call`, so neither emits one of its own.
@@ -2324,10 +3612,33 @@ The emitting layer gives `call.end` these fields:
 | Field | What it holds | Absent from the line |
 |---|---|---|
 | `system` | `forge` or `git` | Never |
-| `side` | The runner that sent a forge call: `read`, `schema-write`, `item-write` or `repository-write` | On a git call |
+| `side` | The runner that sent a forge call: `read`, `schema-write`, `item-write`, `repository-write`, `settings-write` or `app` | On a git call |
 | `operation` | A git call's subcommand, its first argument after any `-C` and the path that names | On a forge call |
 | `ms` | The milliseconds from L0 handing the command to the process adapter until the call settles or rejects | Never |
 | `outcome` | How the call ended: `ok`, `failed` or `timed-out` | Never |
+
+No call event carries the gate App's private key, or any part of it (`R-GATE-21`). `call.end`
+holds none of a call's arguments or input. L0 records a process its kill ended by its command line
+("Failure model"), so the key never enters a command line. The settings-write side's runner hands
+it to `gh` on standard input alone, never in an argument or a variable. A failure that side reports
+names a request by its arguments, which hold no key.
+
+**The App side's calls.** The request that creates the gate App, and each read of its installation,
+records one `call.end` with `system` `forge` and `side` `app`. The App side records no other event. The
+process adapter still records its own events for the call's group, as for any call, such as a survivor
+or the group killed at its timeout. The `outcome` follows `curl`'s exit alone, apart from how the App
+side reads GitHub's answer and from each call's deadline. A call whose result comes after its deadline
+can record `ok`, while the App side reads it as no answer. A `curl` that exits 0 records `ok`, and it does so on a whole answer of any
+HTTP status, a 404 included. One that exits non-zero records `failed`, a cut-short answer included, and
+one its timeout ended records `timed-out`. Each call's command line is
+`curl -q --config -` alone, so a record of a process L0's kill ended names no credential.
+
+Beside `call.end`, the settings-write side records one `settings.created` for each ruleset or
+event policy the forge answers it created. It holds `kind`, `ruleset` or `policy`, and `id`, the
+id the forge answered, and no other field. Where the sink refuses it, the side's failure is marked
+`made`, as for any write side, and carries the unrecorded event. The verb names that event, and
+then reports and exits as `R-GATE-92` gives. "What the owner provisions" sets out what a later run
+does with that ruleset or policy.
 
 The outcome takes three values, and two of them count as a fault:
 
@@ -2379,7 +3690,7 @@ never names a state directory. So that sink holds every `call.end`, never refuse
 them to standard error when it ends. The gate's standard output and exit status carry its ruling,
 so a call event never changes the gate's ruling.
 
-Three kinds of call record no `call.end`:
+Four kinds of call record no `call.end`:
 
 - **A git call through `src/cli/doctor.mjs`'s `asked`.** That is an engine verb's guard (`settled`,
   through `sourceTreeGuard`), `once`'s read of the main working tree, `init`'s git calls, and
@@ -2392,10 +3703,12 @@ Three kinds of call record no `call.end`:
 - **An agent CLI's probe outside a dispatch**, as the Codex adapter's skill probe. Its failure
   already reaches L2 as `judge.withheld` or `attempt.failed`, whose reason names the probe. So the
   fault rate gains no third system, and the first reversal below excludes the probe by name.
+- **The command that opens the owner's browser**, in `src/substrate/browser.mjs`. It is no forge or
+  git call, and the verb tells the owner where it failed (`R-GATE-57`).
 
 Any other end of a call on the two emitting paths takes the table's row for the ending it shares. A
 rejection the table names nowhere, as the process adapter's refusal of a call given no emitter, is
-the caller's defect and records nothing. A `gh` or `git` command run on any path other than
+the caller's defect and records nothing. A `gh`, `git` or `curl` command run on any path other than
 `throughL0`, `call` or `asked` records no `call.end` until a delta here places it.
 
 Any one of these would reverse the placement:
@@ -2478,7 +3791,7 @@ L2 records `class` at each of these sites, and at no other:
 |---|---|
 | A card-local refusal `failedAttempt` escalates, an attempt pair holding one included (`R-ESCALATE-12`) | `card-local` |
 | A judge's directory refused under `R-WORK-20`, or a judge's scratch directory under `R-WORK-26` (`R-ESCALATE-12`) | `card-local` |
-| The forge's hold on the card's line of work, refused as `R-FAIL-8`'s card-local rows name it, and raised as a loop `ambiguous` on the removal path (`R-WORK-41`) | `card-local` |
+| The forge's hold on the card's line of work, refused as `R-FAIL-8`'s card-local rows name it, and raised as a loop `ambiguous` on the removal path (`R-WORK-56`) | `card-local` |
 | The second non-start of a dispatch of the role an escalation goes to, the fifth environment failure (`R-ESCALATE-26`) | `environment` |
 | A role's escalation directory refused under `R-WORK-32`, or that role's scratch directory under `R-WORK-26` | `card-local` |
 
@@ -2641,7 +3954,7 @@ next push builds on the tip it then reads. The report measured that an update wh
 tip needed no forced write ("Whether an update needed a forced write").
 
 **Sign-ins and tools.** The push uses `git` alone, and whatever credential `git` already uses for
-`origin` (`R-SAFE-1`, `R-SAFE-2`). On the measured host that was `gh`, as `git`'s credential helper
+`origin` (`R-SAFE-1`, `R-SAFE-11`). On the measured host that was `gh`, as `git`'s credential helper
 for github.com ("Host tools each mechanism needed"). The push side stores no credential, passes
 none, and sets no credential helper. It sets `GIT_TERMINAL_PROMPT=0`, so that a missing credential
 fails rather than waits for a prompt; that `git` then fails at once is a judgment.
@@ -2833,7 +4146,7 @@ L2's section:
   An `attempt.failed` carrying `class: 'card-local'` or `class: 'out'` is not counted. One carrying
   `class: 'environment'` and `maker` records the fault its `maker.failed` already counts. The
   denominator is the work claims, by `run` and `card`, as "Redos after an interruption" defines
-  them. It excludes every merge claim, which dispatches nothing.
+  them. It excludes every merge claim, which dispatches no role.
 - **Escalation rate, and why**, per run and across the stream. Its numerator is the cards under
   which a `review.escalate` is recorded. Its denominator is the cards under which a `pull` is
   recorded, and it excludes none. Each escalation shows why by its `category`, `raiser` and
@@ -2934,9 +4247,28 @@ say what went unrecorded. Any one of these would reverse the derivation:
 The fix would then be a field on L1's `dispatch.end`, recorded by its exit-cleanup path in
 `src/execution/run.mjs`, and the redo derivation would read it.
 
+**On Temporal.** From #1602's merge, a redo also carries its cause, as "Redo on Temporal" names it:
+
+- L3 records `pull` with `redo: <cause>` where the card's previous run ended by `failure`, `release`
+  or `cancel`. The engine reads that ending by describing the run.
+- L1 records `dispatch.start` with `redo: 'heartbeat'` where the card workflow redoes a dispatch after
+  a heartbeat timeout. The workflow hands the dispatch that cause.
+- `report` counts redos by cause.
+
+From #1602's merge, L3 also records `merge.release` under the card as it releases a merge claim,
+once the claim's run has closed and rule 2 of "Activities" holds. The release check stops at it
+("The release check"). No existing event fits: `merge.end` comes before the removal and the settle
+the claim still runs, and `slot.release` feeds throughput and utilization, which count slots. A
+`merge.release` the sink refuses leaves that card described at each start until its next `pull`,
+and `R-RECORD-9` already has Rigger say what went unrecorded.
+
+From #1603's merge, each start's release check records `release` `{ version, replayed, terminated }`:
+the identity's version, each workflow it replayed with whether the replay passed, and the id of each
+run it terminated.
+
 ### Acceptance changes and who made them
 
-`R-CARD-6`, `R-CARD-11` and `R-CARD-5` ask what changed in a card's acceptance, and who changed it.
+`R-CARD-6`, `R-CARD-42` and `R-CARD-5` ask what changed in a card's acceptance, and who changed it.
 `report` derives the answers across the stream, from L2's `acceptance.history` and the dispatch
 events that bound each dispatch's window. It reads these events by these fields, and no other:
 
@@ -2955,7 +4287,7 @@ The derivation's terms:
   `dispatch.end`.
 - **Who made a change** is the revision's `editor`, and each role dispatch whose window holds its
   `editedAt`, by id and `role`. Those dispatches are `D20` rule 3's session.
-- An acceptance **grew after admission** (`R-CARD-11`) where a revision after the card's first
+- An acceptance **grew after admission** (`R-CARD-42`) where a revision after the card's first
   `pull` holds more `items` than the revision current at that pull. The revision current at a pull
   is the newest whose `editedAt` is at or before the pull's `ts`.
 - An acceptance **changed during the maker's dispatch** (`R-CARD-5`) where a change's `editedAt`
@@ -3034,17 +4366,35 @@ acceptance, escalation and merge events"). The process adapter carries the one r
 process gone ("Signs of an earlier dispatch's process"). The gate's row is the smallest, because
 the gate is one rule that holds no opinion ("The gate").
 
+The forge adapter's settings-write side counts against L0's row, as every side of the forge
+adapter does. The `setup-gate` verb counts against the CLI and config row, and the two tests that
+answer descent count against L1's.
+
+The App side, `src/substrate/forge/app.mjs`, the receiver, `src/substrate/confirmation.mjs`, and the
+opener, `src/substrate/browser.mjs`, count against L0's row. The order of a run that creates the gate
+App, its waits and its output are the verb's, in `src/cli/setup-gate.mjs`, so they count against the
+CLI and config row.
+
 | Budget | Production lines |
 |---|---|
-| L0 | 3,370 |
-| L1 | 1,300 |
-| L2 | 1,600 |
-| The gate | 100 |
-| L3 | 1,700 |
-| L5 | 800 |
-| L6 | 760 |
-| CLI and config | 2,370 |
-| **Package** | **12,000** |
+| L0 | 3,960 |
+| L1 | 1,430 |
+| L2 | 1,800 |
+| The gate | 50 |
+| L3 | 2,000 |
+| L5 | 550 |
+| L6 | 110 |
+| CLI and config | 2,830 |
+| **Package** | **12,730** |
+
+The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
+the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
+moves are judgments, and that move left the package total unchanged.
+
+`rigger setup-gate` raises L0's row by 340, L1's by 30 and the CLI and config row by 460. The gate's
+row and L5's each give 50 they do not spend, and the package total rises by 730. The sizes are
+judgments. Their premise is the estimate in card 1763's journal entry, beside the lines measured there.
+L0's and L3's rows keep what the re-platform moved to them, since its cards are still landing.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.

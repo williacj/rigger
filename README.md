@@ -147,7 +147,7 @@ Otherwise, Rigger ends a process of yours working in a running dispatch's direct
 that dispatch ends. A process that leaves its group and works elsewhere is outside that
 containment. While Rigger holds a sign that a dispatch's process may have outlived the dispatch,
 it starts no further dispatch for your repository and names the sign;
-`docs/spec/requirements.md` says what counts as a sign. Rigger cannot make an agent more
+`docs/spec/requirements/` says what counts as a sign. Rigger cannot make an agent more
 restricted than the account it runs under.
 An agent running as you can still post a verdict in your name with `gh`, or confirm one with
 `rigger verdict` at a terminal it opens itself, and the gate cannot tell either from yours.
@@ -158,7 +158,7 @@ that an agent acts on through your own login. A dispatched agent never uses a co
 connected to your own account unless your repository declares it. Where your repository allows a
 Bash command that runs an agent CLI, such as `claude` or `codex`, a dispatched agent running it
 acts with your account. So that rule gives the agent your account.
-`docs/spec/requirements.md` says what counts as declared.
+`docs/spec/requirements/` says what counts as declared.
 
 **Telemetry is yours.** See [Telemetry](#telemetry).
 
@@ -200,8 +200,13 @@ evidence that would bring it back.
   repository and board.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
+- A Temporal Service for Rigger to connect to: one on your Mac, Temporal Cloud, or one you host.
+  A Service on your Mac also needs the [`temporal`](https://docs.temporal.io/cli) CLI, which runs it.
 - **macOS** today. **Windows** is planned through WSL2, pending a spike; native Windows is not in
-  v0. Linux is untested as a host in its own right, though the WSL2 route runs on it.
+  v0.
+- Linux and WSL2 are not hosts Rigger supports. `D39` records an experimental systemd user unit
+  supervising unattended runs on Linux, and on WSL2 with systemd enabled. Whole-tree containment
+  on Linux is unproven until [#1502](https://github.com/williacj/rigger/issues/1502) reports.
 - The owner provisions the forge settings needed by the required check; see
   [What the owner provisions](ARCHITECTURE.md#what-the-owner-provisions). Run `rigger doctor` to
   check that setup.
@@ -308,6 +313,18 @@ and only an ambiguity a maker raises goes to a role. Scheduled work is declared 
 creates a card on your board, and that card goes through the loop like any other.
 [`ARCHITECTURE.md`](ARCHITECTURE.md) lists every extension point; there are no others.
 
+The `temporal` key says which Temporal Service Rigger connects to, and how:
+
+- `address`, the Service's host and port. It is required.
+- `namespace`, your repository's own Namespace. It is required, and has no default.
+- `tls`, required: `false` for no TLS, `true` for TLS, or an object of the optional keys `caFile`,
+  `certFile`, `keyFile` and `serverName`. Give `certFile` and `keyFile` together or not at all.
+  Where `address` names its host by an IP address, TLS also needs `serverName`.
+- `apiKeyEnv`, optional: the environment variable holding an API key. Rigger refuses it while `tls`
+  is `false`.
+
+A change to any of these takes effect at the next start of `rigger run`.
+
 Almost every feature is optional. A project with a dozen roles and binding decision documents runs
 the full set. A project with one command that checks its work runs the minimum, and an absent
 block is a tested state, not a degraded one. The exception is acceptance: no card is admitted
@@ -333,7 +350,7 @@ so a card reaches you only through an escalation category you configured.
 
 Three documents hold the rest, and they read in this order:
 
-1. [`docs/spec/requirements.md`](docs/spec/requirements.md) — what must be true of Rigger.
+1. [`docs/spec/requirements/`](docs/spec/requirements/) — what must be true of Rigger.
 2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — the structure that satisfies them: what each layer
    decides, what it may never decide, what it emits, who may change it, and every extension point
    a consumer has.
@@ -359,7 +376,8 @@ the engine on its own. The improvement loops land after v0; the measurement is t
 Rigger writes one JSONL event stream to your repository's state directory: dispatches, verdicts,
 merges, escalations, holds, and every other layer's events. It is sent to nobody. If you turn it
 on, Rigger also pushes that stream to a data ref in your own repository so it survives the machine.
-Rigger makes no network calls except through `gh`, `git` and your agent CLI.
+Rigger makes no network calls except through `gh`, `git` and your agent CLI, and to the Temporal
+Service your configuration names.
 
 ## Contributing
 

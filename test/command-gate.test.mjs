@@ -123,7 +123,6 @@ export const RESERVED_SPELLINGS = [
   'git push origin +main',
   'git push origin :topic',
   'git branch --delete topic',
-  'git branch -d topic',
   'git branch -D topic',
   'git push --force-with-lease=main:abc',
   'git -c core.hooksPath=/dev/null commit -m msg',
@@ -456,7 +455,7 @@ test('a command the gate cannot read is refused', () => {
 export const KEYWORD_CONSTRUCT_PAYLOADS = [
   ['a brace group', '{ git push --force; }', 'a force push'],
   ['if / then', 'if true; then git push --force; fi', 'a force push'],
-  ['for / do', 'for x in 1; do git branch -D topic; done', 'deleting a branch'],
+  ['for / do', 'for x in 1; do git branch -D topic; done', 'a forced branch delete'],
   ['while / do', 'while true; do git push -f; break; done', 'a force push'],
   ['case', 'case x in x) git push --force;; esac', 'a force push'],
   ['a group after &&', 'true && { git commit --no-verify -m x; }', 'a commit that skips the hooks'],
@@ -606,7 +605,7 @@ export const REDIRECTION_PAYLOADS = [
   ['before an assignment', '{ >/dev/null X=1 git push --force; }', 'a force push'],
   ['no keyword at all', '>/dev/null git push --force', 'a force push'],
   ['two redirections', '{ <<<x >/dev/null git push --force; }', 'a force push'],
-  ['a for body', 'for x in 1; do >/dev/null git branch -D t; done', 'deleting a branch'],
+  ['a for body', 'for x in 1; do >/dev/null git branch -D t; done', 'a forced branch delete'],
   ['a while body', 'while true; do >/dev/null git push -f; break; done', 'a force push'],
   ['an until body', 'until false; do >/dev/null git push -f; break; done', 'a force push'],
   ['after negation', '! >/dev/null git push --force', 'a force push'],
@@ -685,7 +684,7 @@ export const PREFIX_PROGRAM_PAYLOADS = [
   // and the command is still inside one word.
   ['env -S in a brace group', "{ env -S'git push --force'; }", 'a force push'],
   ['env -S after then', "if true; then env -S'git push --force'; fi", 'a force push'],
-  ['env -S in a for body', "for x in 1; do env -S'git branch -D topic'; done", 'deleting a branch'],
+  ['env -S in a for body', "for x in 1; do env -S'git branch -D topic'; done", 'a forced branch delete'],
   ['env -S in a while body', "while true; do env -S'git push -f'; break; done", 'a force push'],
   ['env -S in a case body', "case x in x) env -S'git push --force';; esac", 'a force push'],
   ['env -S in a group after &&', "true && { env -S'git commit --no-verify -m x'; }", 'a commit that skips the hooks (--no-verify)'],
@@ -708,7 +707,7 @@ export const PREFIX_PROGRAM_PAYLOADS = [
   ['env --split-strin=, one letter short of the name', "env --split-strin='git push --force'", 'a force push'],
   ['env --s, an abbreviation whose argument is the next word', "env --s 'git push --force'", 'a force push'],
   ['env --split, an abbreviation whose argument is the next word', "env --split 'git push --force'", 'a force push'],
-  ['env --s= deleting a branch', "env --s='git branch -D topic'", 'deleting a branch'],
+  ['env --s= deleting a branch', "env --s='git branch -D topic'", 'a forced branch delete'],
   ['env --s= skipping the hooks', "env --s='git commit --no-verify -m x'", 'a commit that skips the hooks (--no-verify)'],
   ['env --s= in a brace group', "{ env --s='git push --force'; }", 'a force push'],
   ['env --s= after then', "if true; then env --s='git push --force'; fi", 'a force push'],
@@ -724,7 +723,7 @@ export const PREFIX_PROGRAM_PAYLOADS = [
   ['flock --command=', "flock --command='git push --force' /tmp/l", 'a force push'],
   ['flock --com=, an unambiguous abbreviation', "flock --com='git push --force' /tmp/l", 'a force push'],
   ['flock -nc, the option clustered behind a flag', "flock -nc 'git push --force' /tmp/l", 'a force push'],
-  ['flock --command deleting a branch', "flock /tmp/l --command 'git branch -D topic'", 'deleting a branch'],
+  ['flock --command deleting a branch', "flock /tmp/l --command 'git branch -D topic'", 'a forced branch delete'],
   // A real option behind a `--` word, which ends option parsing. Both were refused from round 3
   // on, and they are here because they are the shapes a reader that stops at the `--` would miss.
   // Reading every match rather than the first is what keeps them refused now.
@@ -754,7 +753,7 @@ export const PREFIX_PROGRAM_PAYLOADS = [
   ['sudo --login', "sudo --login 'git push --force'", 'a force push'],
   ['sudo --sh, an abbreviation', "sudo --sh 'git push --force'", 'a force push'],
   ['sudo --lo, an abbreviation', "sudo --lo 'git push --force'", 'a force push'],
-  ['sudo -s deleting a branch', "sudo -s 'git branch -D topic'", 'deleting a branch'],
+  ['sudo -s deleting a branch', "sudo -s 'git branch -D topic'", 'a forced branch delete'],
   ['sudo -i skipping the hooks', "sudo -i 'git commit --no-verify -m x'", 'a commit that skips the hooks (--no-verify)'],
   ['sudo -s in a brace group', "{ sudo -s 'git push --force'; }", 'a force push'],
   ['sudo -s behind another prefix', "nohup sudo -s 'git push --force'", 'a force push'],
@@ -849,5 +848,121 @@ test('a redirection or a prefix program beside nothing reserved is still permitt
   // and these pin that.
   for (const [shape, command] of PREFIX_WORDS_CARRYING_NOTHING_RESERVED) {
     permits(command, `${shape}, which bash runs no reserved git command from`);
+  }
+});
+
+/**
+ * The decision the gate printed, parsed as Claude Code parses a hook's stdout, or null where it
+ * printed none. The shape is Claude Code's documented PreToolUse output: `hookSpecificOutput`
+ * holding `permissionDecision` and `permissionDecisionReason`.
+ */
+const decisionOf = (stdout) => (stdout.trim() === '' ? null : JSON.parse(stdout).hookSpecificOutput);
+
+/**
+ * Deny, with a decision reason holding every one of `expected`. The decision is what Claude Code
+ * reads, and its reason is what tells the session which spelling it may use instead.
+ */
+const refusesWith = (command, ...expected) => {
+  const { code, decision } = rule(command);
+  assert.equal(code, 2, `the gate permitted \`${command}\`, which it should refuse (${expected})`);
+  const parsed = decisionOf(decision);
+  assert.equal(parsed?.permissionDecision, 'deny', `no deny decision for \`${command}\`: ${decision}`);
+  for (const words of expected) {
+    assert.ok(
+      parsed.permissionDecisionReason.includes(words),
+      `the decision refusing \`${command}\` does not say ${words}: ${parsed.permissionDecisionReason}`,
+    );
+  }
+};
+
+test('an unforced local branch delete spelled -d is permitted, wherever the -d stands', () => {
+  // git refuses -d on a branch not merged into its upstream (git-branch, -d), and that refusal is
+  // the safety the gate leans on. A session removes a local branch it made under AGENTS.md.
+  for (const command of [
+    'git branch -d a',
+    'git branch -d a b',
+    'git branch a -d',
+    'git branch -qd a',
+    'bash -c "git branch -d a"',
+  ]) {
+    const { code, decision, reason } = rule(command);
+    assert.equal(code, 0, `the gate refused \`${command}\`: ${reason}`);
+    assert.notEqual(decisionOf(decision)?.permissionDecision, 'deny', `a deny decision for \`${command}\``);
+  }
+});
+
+/**
+ * The prefixes git resolves to each long option the gate reads. git accepts any unique prefix of a
+ * long option (gitcli). Written out by hand from the long options `git branch -h` lists on git
+ * 2.54.0: `--fo` and `--for` also begin `--format`, and `--r` and `--re` also begin
+ * `--recurse-submodules`, so those resolve to nothing and are not here.
+ */
+const DELETE_PREFIXES = ['--d', '--de', '--del', '--dele', '--delet', '--delete'];
+const FORCE_PREFIXES = ['--forc', '--force'];
+const REMOTES_PREFIXES = ['--rem', '--remo', '--remot', '--remote', '--remotes'];
+
+/**
+ * Every forced delete the card enumerates, each once. git documents -D as "Shortcut for --delete
+ * --force", and --force with --delete deletes "irrespective of its merged status" (git-branch), so
+ * each of these is -D under another spelling.
+ */
+const FORCED_DELETES = [
+  ...new Set([
+    ...['-d', '-qd', '--delete', '--del'].flatMap((del) =>
+      ['-f', '--force', '--forc'].flatMap((force) => [
+        `git branch ${force} ${del} a`,
+        `git branch ${del} ${force} a`,
+        `git branch ${del} a ${force}`,
+      ]),
+    ),
+    'git branch -df a',
+    'git branch -fd a',
+    'git branch -qdf a',
+    'git branch -D a',
+    'bash -c "git branch -d -f a"',
+    ...DELETE_PREFIXES.flatMap((del) => FORCE_PREFIXES.map((force) => `git branch ${del} a ${force}`)),
+  ]),
+];
+
+test('a forced branch delete is refused as forced, however it is spelled', () => {
+  for (const command of FORCED_DELETES) refusesWith(command, 'force');
+});
+
+/** Every delete of remote-tracking branches the card enumerates, each once. */
+const REMOTE_TRACKING_DELETES = [
+  ...new Set([
+    'git branch -d -r a',
+    'git branch -dr a',
+    'git branch -rd a',
+    'git branch -d --remotes a',
+    'git branch -d --remote a',
+    'git branch -d --rem a',
+    'git branch -d a -r',
+    'git branch --delete -r a',
+    ...REMOTES_PREFIXES.flatMap((remotes) => [`git branch -d ${remotes} a`, `git branch -d a ${remotes}`]),
+  ]),
+];
+
+test('a delete of remote-tracking branches is refused as remote-tracking', () => {
+  // -r makes -d delete remote-tracking refs (git-branch), which AGENTS.md's rule for a session's
+  // own local branches does not reach.
+  for (const command of REMOTE_TRACKING_DELETES) refusesWith(command, 'remote-tracking');
+});
+
+test('an unforced delete spelled --delete, or a prefix of it, is refused naming git branch -d', () => {
+  // One permitted spelling is enough.
+  for (const del of DELETE_PREFIXES) refusesWith(`git branch ${del} a`, 'git branch -d');
+});
+
+test('a forced delete of remote-tracking branches is refused naming both', () => {
+  // Either condition alone is refused with its own reason, so a delete carrying both must say both,
+  // rather than send the session to a local -d that does not reach remote-tracking refs.
+  for (const command of [
+    'git branch -d -f -r a',
+    'git branch -D -r a',
+    'git branch -dfr a',
+    'git branch --delete --force --remotes a',
+  ]) {
+    refusesWith(command, 'force', 'remote-tracking');
   }
 });

@@ -144,6 +144,11 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
   const held = structuredClone({ branches, pullRequests: pullRequests.map(heldPull), issues: issues.map(heldIssue) });
   const current = (candidate) => {
     if (candidate === undefined) return null;
+    // GitHub keeps a pull request closed without merging at the head it was closed at, whatever its branch holds since.
+    // Measured with gh 2.105.0 on 2026-12-10: `gh api graphql -f query='query { repository(owner: "williacj", name: "rigger")
+    // { pullRequest(number: 877) { state headRefName headRefOid headRef { target { oid } } } } }'` answered state CLOSED,
+    // headRefOid 01e331e02681671e3030e7461885330c78d5c60d, and its branch rigger-813 at 54b26bc7e0d6a3ed8a64405a06f178a17e8d52da.
+    if (candidate.closed) return candidate;
     if (origin !== undefined && !candidate.merged) candidate.sha = headIn(origin, candidate.head) ?? candidate.sha;
     return candidate;
   };
@@ -248,6 +253,20 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
         return { kind: 'comment', body: node.body, createdAt: node.createdAt, id: node.id, author, permission: author === null ? 'none' : permissions === undefined ? 'write' : permissions[author] ?? 'none', edited: node.lastEditedAt !== null || node.includesCreatedEdit };
       }));
     },
+    /**
+     * Issue `number`'s label changes, as the label-change read answers them, from `timelineNodes`.
+     * An issue the fake does not hold answers none: a card held only on the fake board has no
+     * label change the fake could answer.
+     */
+    readIssueLabelChanges: async (number) => {
+      const found = issue(number);
+      if (!found) return [];
+      const kinds = { LabeledEvent: 'labeled', UnlabeledEvent: 'unlabeled' };
+      return timelineNodes(found).filter((node) => Object.hasOwn(kinds, node.__typename))
+        .map((node) => ({ kind: kinds[node.__typename], label: node.label.name, actor: node.actor?.login ?? null, createdAt: node.createdAt }));
+    },
+    /** The commit the test's `origin` holds `branch` at, or null where it holds none or there is no `origin`. */
+    readBranchHead: async (branch) => (origin === undefined ? null : headIn(origin, branch)),
     readDefaultBranch: async () => {
       const branch = origin === undefined ? null : defaultBranchIn(origin);
       if (!branch) throw new Error('the fake repository holds no default branch');
