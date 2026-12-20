@@ -123,8 +123,10 @@ export function cloneInto(from, into) {
  * only the blobs its checkout needs, with `from` as its promisor remote. Git fetches any other blob
  * from `from` the moment a command reads it, unless told not to, which is what a test of a read
  * that must fetch nothing needs. The clone goes over `file://`, because a local path ignores
- * `--filter`, and runs `from`'s upload-pack allowing a filter, which it refuses by default, without
- * writing to `from`'s config.
+ * `--filter`, and its fetch runs `from`'s upload-pack allowing a filter, which it refuses by default,
+ * without writing to `from`'s config. The checkout that follows fetches the blobs it needs through the
+ * default upload-pack, which warns that it ignores the filter and sends just those blobs, so the
+ * clone still lacks every other one (traced with `GIT_TRACE=1`, git 2.54.0, 2026-12-20).
  */
 export function partialCloneInto(from, into) {
   try {
