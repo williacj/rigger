@@ -503,12 +503,12 @@ function loopEscalation(maker, ran) {
 }
 
 /** A statement that something could not be read, in any of the ways English commonly says it. */
-const NOT_READ = /\b(?:could not|couldn't|cannot|can't|(?:was|is) unable to|failed to)\s+(?:be\s+)?read\b/i;
+const NOT_READ = /\bRigger (?:could not|couldn't|cannot|can't|(?:was|is) unable to|failed to) read\b/i;
 
 /**
  * What `reason` says of each of `notes`: the sentences from the one naming its node id up to the one
- * naming the next note's, however they are wrapped, with the note's id, author and time taken out, so
- * an author's login is never read as the explanation.
+ * naming the next note's, each run of whitespace made one space however they are wrapped, with the
+ * note's id, author and time taken out, so an author's login is never read as the explanation.
  */
 function explanations(reason, notes) {
   const sentences = reason.split(/(?<=[.!?])\s+/);
@@ -517,7 +517,7 @@ function explanations(reason, notes) {
     const start = naming(id);
     const next = notes.map((other) => naming(other.id)).filter((at) => at > start);
     return sentences.slice(start, next.length === 0 ? sentences.length : Math.min(...next)).join(' ')
-      .replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
+      .replace(/\s+/g, ' ').replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
   });
 }
 
