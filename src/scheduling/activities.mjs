@@ -168,6 +168,9 @@ function storable(fields, columns) {
   return Object.fromEntries(held);
 }
 
+/** How long the merge's write waits before reading again a Service that holds no heartbeat of it yet, in milliseconds: the `rigger-merge` worker's throttle. */
+const HEARD = 1_000;
+
 /** How many heartbeats a merge sends in each heartbeat timeout, so one late or lost beat leaves it standing. */
 const BEATS = 5;
 
@@ -265,7 +268,14 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     const fenced = async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
       const activity = { ...workflowExecution, activityId };
-      const beat = confirmed ? await beaten(activity) : undefined;
+      let beat = confirmed ? await beaten(activity) : undefined;
+      // A heartbeat sent reaches the Service over the worker's own connection, after this read may
+      // have answered. While the Service still awaits the activity and holds none, read it again: it
+      // ends the activity itself a heartbeat timeout after the attempt's start where none arrives.
+      while (confirmed && beat !== false && beat !== undefined && ending(beat) === undefined && !ended()) {
+        await pause(HEARD);
+        beat = await beaten(activity);
+      }
       const standing = confirmed ? (beat === false || beat === undefined ? beat : true) : await awaited(activity);
       const ends = standing === true && confirmed ? ending(beat) : until;
       const left = ends - now();
