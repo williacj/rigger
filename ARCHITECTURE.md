@@ -3091,7 +3091,9 @@ L0 has sent the group its kill.
 
 L0's process adapter reaches the operating system through one host. No other module under `src/`
 starts a process, sends a signal, or reads the process table. The host gives the adapter a clock
-and the identity of a path. Code outside the process adapter may read a path's identity, or the
+and the identity of a path. It also tells the adapter that its own process is ending,
+by its exit or by a signal the exit cleanup handles.
+Code outside the process adapter may read a path's identity, or the
 time, directly. The adapter decides everything else from the host's answers: what it reads,
 what it kills, in what order, what it records, and when it stops waiting. Rigger runs on the
 host the operating system gives it, and `D29` holds how Rigger's own tests stand in for it.

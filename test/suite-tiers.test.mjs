@@ -11,10 +11,6 @@ import { BACKSTOP } from './process-fixtures.mjs';
 import { gitIn, repositoryAt } from './git-repository.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 
-if (process.env.RIGGER_SUITE_IMPORT_MARKER) {
-  writeFileSync(process.env.RIGGER_SUITE_IMPORT_MARKER, 'loaded');
-}
-
 function runProbe(t, source, files = {}, extraEnvironment = {}) {
   const directory = temporaryDirectory('rigger-suite-probe-', { context: t });
   for (const [name, content] of Object.entries(files)) {
@@ -178,6 +174,7 @@ expectedLists.host.push('test/escalation-loop-host.test.mjs');
 expectedLists.host.push('test/escalation-once-host.test.mjs');
 expectedLists.host.push('test/launchd-host.test.mjs');
 expectedLists.host.push('test/hold-close-verbs.test.mjs');
+expectedLists.host.push('test/host-contract.test.mjs');
 expectedLists.host.push('test/loop-host.test.mjs');
 expectedLists.host.push('test/in-process-fixtures-host.test.mjs');
 expectedLists.host.push('test/check-host-declarations-host.test.mjs');
@@ -285,7 +282,7 @@ test('host mode forwards node test options to a named fixture outside test', (t)
 // The host tier names a global setup module; this fixture's tests need no Temporal dev server.
 const HOST_SETUP_STUB = '// ABOUTME: Stands in for the Temporal dev-server global setup in a host-tier fixture.\nexport async function globalSetup() {}\n';
 
-function isolatedHostTree(t) {
+function isolatedSuiteTree(t, host, awaiting) {
   const directory = temporaryDirectory('rigger-host-default-', { context: t });
   const tests = join(directory, 'test');
   mkdirSync(tests);
@@ -293,17 +290,22 @@ function isolatedHostTree(t) {
     symlinkSync(resolve('test', name), join(tests, name));
   }
   writeFileSync(join(tests, 'temporal-dev-server.mjs'), HOST_SETUP_STUB);
-  const host = 'test/host.test.mjs';
-  const marker = join(directory, 'non-host-ran');
-  writeFileSync(join(directory, host), "import { test } from 'node:test';\ntest('selected host fixture', () => {});\n");
-  writeFileSync(join(tests, 'other.test.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\n`);
   const source = readFileSync('test/suite.sh', 'utf8')
     .replace(/host_tests='[\s\S]*?'/, `host_tests='\n${host}\n'`)
-    .replace(/awaiting_tests='[\s\S]*?'/, `awaiting_tests='\n${host}\n'`)
+    .replace(/awaiting_tests='[\s\S]*?'/, `awaiting_tests='\n${awaiting}\n'`)
     .replace(/converting_tests='[\s\S]*?'/, "converting_tests='' ");
   const suite = join(tests, 'suite.sh');
   writeFileSync(suite, source);
   const { NODE_TEST_CONTEXT, ...environment } = process.env;
+  return { directory, environment };
+}
+
+function isolatedHostTree(t) {
+  const host = 'test/host.test.mjs';
+  const { directory, environment } = isolatedSuiteTree(t, host, host);
+  const marker = join(directory, 'non-host-ran');
+  writeFileSync(join(directory, host), "import { test } from 'node:test';\ntest('selected host fixture', () => {});\n");
+  writeFileSync(join(directory, 'test/other.test.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\n`);
   return { directory, marker, environment };
 }
 
@@ -417,15 +419,40 @@ test('host mode refuses a case-varied name for an unlisted test', () => {
 });
 
 test('the deterministic runner exits a host file before its test loads', (t) => {
-  const directory = temporaryDirectory('rigger-suite-skip-', { context: t });
+  const host = 'test/suite-tiers.test.mjs';
+  const { directory, environment } = isolatedSuiteTree(t, host, '');
   const marker = join(directory, 'loaded');
-  const { NODE_TEST_CONTEXT, ...environment } = process.env;
+  const positive = join(directory, 'ran');
+  writeFileSync(join(directory, host), `// ABOUTME: Signal any import of the excluded host file.
+import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(marker)}, 'loaded');
+`);
+  writeFileSync(join(directory, 'test/other.test.mjs'), `// ABOUTME: Confirm the matching deterministic test ran.
+import { test } from 'node:test';
+import { writeFileSync } from 'node:fs';
+test('only-this-probe', () => {
+  writeFileSync(${JSON.stringify(positive)}, 'ran');
+});
+`);
+  const workers = join(directory, 'workers');
+  const preload = join(directory, 'record.cjs');
+  writeFileSync(preload, `// ABOUTME: Record discovered workers before the suite guard can exit them.
+if (process.env.NODE_TEST_CONTEXT === 'child-v8' && process.argv[1]?.endsWith('.test.mjs')) {
+  const file = require('node:path').relative(process.cwd(), process.argv[1]);
+  require('node:fs').appendFileSync(${JSON.stringify(workers)}, file + '\\n');
+}
+`);
+  environment.NODE_OPTIONS = `${environment.NODE_OPTIONS ?? ''} --require=${JSON.stringify(preload)}`;
   const result = spawnSync('sh', ['test/suite.sh', '--test-name-pattern=only-this-probe'], {
     encoding: 'utf8',
     timeout: 120_000,
-    env: { ...environment, RIGGER_SUITE_IMPORT_MARKER: marker },
+    cwd: directory, env: environment,
   });
   assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readFileSync(workers, 'utf8').trim().split('\n').sort(),
+    ['test/other.test.mjs', 'test/suite-tiers.test.mjs']);
+  assert.ok(reportsPassedTest(result.stdout, 'only-this-probe'), result.stdout);
+  assert.ok(existsSync(positive), 'missing deterministic marker');
   assert.equal(existsSync(marker), false, 'a host file loaded in the deterministic tier');
 });
 
@@ -2267,4 +2294,123 @@ test('timer bound names the test in the record when its worker closes stderr and
     { file: probe.file, api: 'setTimeout', delay: 5 },
     { file: probe.file, test: title, api: 'setTimeout', delay: 5 },
   ]);
+});
+
+import { statSync } from 'node:fs';
+
+// A test file's process that exits 0 before the runner has a result for every test it selected
+// leaves Node's runner nothing to fail, so the suite itself must fail the run and name the file.
+const EARLY_END = /process ended before all its tests had reported/;
+
+const EARLY_END_PREFIX = 'npm test: ';
+const EARLY_END_SUFFIX = ': its process ended before all its tests had reported';
+
+/**
+ * The real path of the file an early-end `line` names: the whole path between the line's fixed
+ * prefix and suffix, read from where `npm test` ran. A path holding a space or a colon stays one
+ * path, and one that names no existing file is returned as written, so it matches no fixture.
+ */
+function namedFile(line) {
+  if (!line.startsWith(EARLY_END_PREFIX) || !line.endsWith(EARLY_END_SUFFIX)) return line;
+  const path = resolve(line.slice(EARLY_END_PREFIX.length, -EARLY_END_SUFFIX.length));
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ? realpathSync.native(path) : path;
+}
+
+const oneTurn = 'await new Promise((resolve) => setImmediate(resolve));';
+
+/** Three tests whose second waits one turn and then runs `exit`; the third throws if it is reached. */
+const exitsInSecondOfThree = (exit) => [
+  "test('reports first', () => {});",
+  `test('exits', async () => { ${oneTurn} ${exit} });`,
+  "test('never reached', () => { throw new Error('unreported failure'); });",
+].join('\n');
+
+const threePassing = [
+  "test('passes', () => {});",
+  `test('passes after a turn', async () => { ${oneTurn} });`,
+  "test('passes last', () => {});",
+].join('\n');
+
+/** Writes each of `files` to a directory of its own and answers `npm test`'s run over all of them. */
+function runFiles(t, files, options = []) {
+  const directory = realpathSync.native(temporaryDirectory('rigger-early-end-', { context: t }));
+  const paths = Object.entries(files).map(([name, source]) => {
+    const path = join(directory, name);
+    writeFileSync(path, `import { after, before, test } from 'node:test';\n${source}\n`);
+    return path;
+  });
+  const { NODE_TEST_CONTEXT, ...environment } = process.env;
+  const result = spawnSync('npm', ['test', '--', ...options, ...paths], { encoding: 'utf8', timeout: BACKSTOP, env: environment });
+  const output = result.stdout + result.stderr;
+  assert.equal(result.error, undefined, output);
+  return {
+    status: result.status,
+    output,
+    endedEarly: output.split('\n').filter((line) => EARLY_END.test(line)),
+    files: paths,
+  };
+}
+
+// D29 reason: OS behaviour. Ordinary counterpart: how this repository's suite reports decides no Rigger behaviour, so its claim depends on no decision Rigger makes.
+test('a test file whose process exits 0 before all its tests have reported fails the suite, which names it', async (t) => {
+  for (const [title, source] of [
+    ['X1: process.exit(0) in the second of three tests', exitsInSecondOfThree('process.exit(0);')],
+    ['X2: process.exit(0) in a second subtest', [
+      "test('parent', async (t) => {",
+      "  await t.test('first subtest', () => {});",
+      `  await t.test('exits', async () => { ${oneTurn} process.exit(0); });`,
+      '});',
+    ].join('\n')],
+    ['X3: process.exit(0) as the file loads', "process.exit(0);\ntest('never reached', () => { throw new Error('unreported failure'); });"],
+    ['X4: process.exit(0) in a file-level before hook', "before(() => process.exit(0));\ntest('never reached', () => { throw new Error('unreported failure'); });"],
+    ['X5: process.exit(0) in a file-level after hook', "test('passes', () => {});\nafter(() => process.exit(0));"],
+    ['X6: process.exit(0) in a microtask a throwing test queued', "test('passes', () => {});\ntest('throws', () => { queueMicrotask(() => process.exit(0)); throw new Error('unreported failure'); });"],
+    ['X7: process.reallyExit(0) in the second of three tests', exitsInSecondOfThree('process.reallyExit(0);')],
+    ['X8: process.exit() with no code in the second of three tests', exitsInSecondOfThree('process.exit();')],
+    ['X9: process.exit(0) in a file-level after hook behind a failed test', "test('passes', () => {});\ntest('fails', () => { throw new Error('unreported failure'); });\nafter(() => process.exit(0));"],
+  ]) {
+    await t.test(title, (t) => {
+      const run = runFiles(t, { 'early.test.mjs': source });
+      assert.notEqual(run.status, 0, `the run must exit nonzero\n${run.output}`);
+      assert.equal(run.endedEarly.length, 1, `one line must say the process ended early\n${run.output}`);
+      assert.equal(namedFile(run.endedEarly[0]), run.files[0], `that line must name ${run.files[0]} and no other file\n${run.output}`);
+    });
+  }
+});
+
+// D29 reason: OS behaviour. Ordinary counterpart: how this repository's suite reports decides no Rigger behaviour, so its claim depends on no decision Rigger makes.
+test('a test file that runs to its end is not called ended early, and passes the suite unless a test failed', async (t) => {
+  for (const [title, source, reported, options, passes = true] of [
+    ['C1: three passing tests', threePassing, ['passes', 'passes after a turn', 'passes last']],
+    ['C2: a subtest, a skipped test and a todo test', [
+      "test('has a subtest', async (t) => { await t.test('subtest', () => {}); });",
+      "test('skipped', { skip: true }, () => {});",
+      "test('to do', { todo: true }, () => {});",
+    ].join('\n'), ['has a subtest']],
+    ['C3: a name pattern that matches one of three tests', threePassing, ['passes last'], ['--test-name-pattern=passes last']],
+    ['C4: a worker thread that calls process.exit(0)', [
+      "import { Worker } from 'node:worker_threads';",
+      "test('outlives its worker thread', async () => {",
+      "  const worker = new Worker('process.exit(0)', { eval: true });",
+      "  await new Promise((resolve, reject) => { worker.once('exit', resolve); worker.once('error', reject); });",
+      '});',
+      "test('passes', () => {});",
+    ].join('\n'), ['outlives its worker thread', 'passes']],
+    ['one passing and one failing test', "test('passes', () => {});\ntest('fails', () => { throw new Error('reported failure'); });", ['passes'], [], false],
+  ]) {
+    await t.test(title, (t) => {
+      const run = runFiles(t, { 'whole.test.mjs': source }, options);
+      assert.equal(run.status === 0, passes, run.output);
+      for (const name of reported) assert.ok(reportsPassedTest(run.output, name), `${name} must be reported passed\n${run.output}`);
+      assert.deepEqual(run.endedEarly, [], run.output);
+    });
+  }
+});
+
+// D29 reason: OS behaviour. Ordinary counterpart: how this repository's suite reports decides no Rigger behaviour, so its claim depends on no decision Rigger makes.
+test('a run over a file that ends early and a file that does not names only the first', (t) => {
+  const run = runFiles(t, { 'early.test.mjs': exitsInSecondOfThree('process.exit(0);'), 'whole.test.mjs': threePassing });
+  assert.notEqual(run.status, 0, run.output);
+  assert.equal(run.endedEarly.length, 1, run.output);
+  assert.equal(namedFile(run.endedEarly[0]), run.files[0], `the line must name ${run.files[0]}, not ${run.files[1]}\n${run.output}`);
 });
