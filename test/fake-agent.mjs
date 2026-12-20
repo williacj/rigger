@@ -232,7 +232,7 @@ export async function checkSession(adapter, { live, controlled, probeOnly = fals
   const codex = adapter.name === 'codex';
   const probe = { chunks: [] };
   if (codex) env.HOME = scratch();
-  const skills = codex ? [skill(directory, 'local-contract'), skill(env.HOME, 'external-contract')] : [];
+  const skills = codex && probeOnly ? [skill(directory, 'local-contract'), skill(env.HOME, 'external-contract')] : [];
   const session = await adapter.invocation({
     agent: 'agent.md', tier: 'standard', prompt, directory, scratch: scratch(), environment: env,
     emitter: { emit() {} }, host: codex ? probeHost(live, env.HOME, skills, probe, controlled) : undefined,
@@ -243,8 +243,7 @@ export async function checkSession(adapter, { live, controlled, probeOnly = fals
     assert.deepEqual(session.args.slice(0, 4), ['exec', '--json', '-C', directory]);
     const at = session.args.indexOf('--disable');
     assert.deepEqual(session.args.slice(at, at + disabled.length), disabled);
-    checkSkills(probe, session, directory, ...skills);
-    if (probeOnly) return;
+    if (probeOnly) return checkSkills(probe, session, directory, ...skills);
   } else {
     assert.deepEqual(session.args.slice(0, 5), ['-p', '--output-format', 'stream-json', '--verbose', '--include-hook-events']);
     assert.ok(session.args.includes('--no-session-persistence'));
