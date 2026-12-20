@@ -246,3 +246,49 @@ The commit hook's run at `e893bdf2`: `ℹ tests 6883`, `ℹ pass 6881`, `ℹ fai
 table above is a further `npm test` at `e893bdf2` exiting 0. The host tier, `npm run test:host` at `e893bdf2` on
 `macos-27.2.1-arm64-node26`: `ℹ tests 3124`, `ℹ pass 3020`, `ℹ fail 0`, `ℹ skipped 104`, exit 0. The deterministic
 baseline at the merge base `042a4209`: `ℹ tests 6876`, `ℹ pass 6874`, `ℹ fail 0`, exit 0.
+
+## After merging main at `d05176a1` (#1772 among it)
+
+`091de27c` merges `d05176a1` into the branch. Two files conflicted:
+
+- `test/suite-tiers.test.mjs`: both host pushes are kept, this card's `file-end-report-host` line and main's
+  `activities-host` line, before `expectedLists.host.sort();`.
+- `.github/workflows/ci.yml`: the `projectSources` pins. The pin for `test/suite.sh` is now
+  `5575ece548f17109cc4084d6619f9126353cbaeb400469b2122128d3c7481e4f`, the merged file's SHA-256 by `shasum -a 256`.
+  `test/suite-guard.cjs` keeps main's pin, `b0dc77406a515521d11ec805a30bf2e2fb6323a495d794302229fa0109309169`,
+  because this branch does not change that file.
+
+`test/suite.sh` merged without conflict. #1762 added a check that names a file whose process exited 0 before all its
+tests had reported. This card's reporter names a file whose process ended with a failing exit code or a signal. The
+two do not overlap. `npm run matrix` left the matrix unchanged.
+
+Evidence re-run at `091de27c`:
+
+- The E cases, each in a clean detached worktree with `npm test -- <file>` and reverted after (`git status` clean).
+  Every run exited 1 and printed the line this card asks for:
+
+  | Case | Summary | The line |
+  |---|---|---|
+  | E1 | `ℹ tests 11`, `ℹ pass 10`, `ℹ fail 1` | `npm test: test/judge-dispatch.test.mjs: its process ended with exit code 1; test "for each judge, L3 hands roleDispatch the card's scratch base ..." started and not finished` |
+  | E2 | the same counts | `... ended by signal SIGKILL; test "for each judge, L3 hands roleDispatch the card's scratch base ..." started and not finished` |
+  | E3 | the same counts | `... ended by signal SIGKILL; the last test to finish was "for each judge, L3 has L1 make the judge's directory before any of that judge's dispatches start", and no test was running` |
+  | E4 | `ℹ tests 178`, `ℹ pass 177`, `ℹ fail 1` | `npm test: test/loop.test.mjs: its process ended with exit code 1; test "given a dispatch already running when the sink starts refusing appends, the loop still hands that dispatch's outcome to L2" started and not finished` |
+  | E5 | the same counts | `... ended by signal SIGKILL; test "given a dispatch already running ..." started and not finished` |
+  | E6 | the same counts | `... ended by signal SIGKILL; the last test to finish was "given a sink that refuses every append, the loop with an injected dispatch never calls that dispatch, from a run or from a pull", and no test was running` |
+
+- `npm run test:host -- test/suite-tiers.test.mjs test/file-end-report-host.test.mjs` on the merged tree, before the
+  merge commit was made and with the same content: `ℹ tests 572`, `ℹ pass 572`, `ℹ fail 0`, exit 0.
+  An earlier run of the same files failed one test (`the deterministic runner exits a host file before its test
+  loads`), naming `test/activities.test.mjs: its process ended with exit code 7; it wrote no test trace`. The tree's
+  installed packages were still those of `042a4209`, without the `@temporalio` packages main added. After `npm ci`, the
+  same files passed.
+- `npm test -- test/ci-source-pins.test.mjs test/file-end-report.test.mjs test/judge-dispatch.test.mjs
+  test/loop.test.mjs` on the merged tree, run before that `npm ci`: `ℹ tests 410`, `ℹ pass 409`, `ℹ fail 0`, `ℹ todo 1`,
+  exit 0. None of these four files names a `@temporalio` package (`git grep`).
+- The commit hook's `npm test` for `091de27c`: `ℹ tests 7171`, `ℹ pass 7169`, `ℹ fail 0`, `ℹ todo 2`, exit 0, with no
+  `its process ended` line.
+- Item 10's search, `git grep -l "RIGGER_TEST_" -- . ':!docs'` at `091de27c`, has the same eight hits as before. Its
+  only writer is still `test/file-trace.mjs`.
+
+Under owner ruling PV-U81, no further full `npm test` runs were made as evidence. The full deterministic run for the
+pushed head is CI's `fast` job.
