@@ -137,7 +137,7 @@ function nativeRead(t, name, body, { missingSh = false, importOnly = false } = {
   const reply = join(root, 'term.reply');
   const called = join(root, 'import.called');
   const files = {
-    'docs/spec/requirements.md': '| id | checked by |\n|---|---|\n| R-ONE-1 | the test suite |\n',
+    'docs/spec/requirements/R-ONE-1.md': '| id | checked by |\n|---|---|\n| R-ONE-1 | the test suite |\n',
     'docs/spec/requirements-retired.md': '| id |\n|---|\n',
     'test/a.test.mjs': "import { test } from 'node:test';\n// proves R-ONE-1\ntest('the native host proof', () => {});\n",
     'test/suite.sh': '#!/bin/sh\n# ABOUTME: Supplies one native list-command outcome.\n'

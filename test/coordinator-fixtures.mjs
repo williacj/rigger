@@ -1,5 +1,6 @@
 // ABOUTME: Fixtures for the tests of the coordinator's tooling in tools/coordinator/: stub `codex`,
 // `gh` and `sleep`, a scratch environment that reaches no real forge or agent, and local git remotes.
+// It also builds a second host for mini.sh, reached through an `ssh` stand-in.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { cloneInto } from './git-repository.mjs';
+import { GIT, fixture } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { COMMANDS } from '../tools/coordinator/post-check.mjs';
 
 /** The checkout these tests run in, and the tooling directory in it. */
 export const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,18 +46,115 @@ printf '%s\\n' "$*" >> "$CODEX_STUB_DIR/sleeps"
 `;
 
 /**
+ * For each command in the table of `gh` 2.105.0 in `tools/coordinator/post-check.mjs`, each spelling
+ * of each of its options that takes no value, and under `''` each spelling that takes none in any
+ * command that has it.
+ */
+const SWITCHES = (() => {
+  const named = Object.entries(COMMANDS).map(([path, flags]) => [path, flags.split(' ').filter(Boolean).flatMap((spec) => {
+    const [long, short] = spec.replace('=', '').split('/');
+    return (short ? [`--${long}`, `-${short}`] : [`--${long}`]).map((name) => [name, !spec.endsWith('=')]);
+  })]);
+  const everywhere = new Map();
+  for (const [, names] of named) for (const [name, bare] of names) everywhere.set(name, (everywhere.get(name) ?? true) && bare);
+  return { ...Object.fromEntries(named.map(([path, names]) => [path, names.filter(([, bare]) => bare).map(([name]) => name)])),
+    '': [...everywhere].filter(([, bare]) => bare).map(([name]) => name) };
+})();
+
+/**
+ * A `gh` command read from its arguments, `gh` itself left out: its `words` in order, which are the
+ * noun, the verb and any operand, and its `options` as `[name, value]` pairs. As in `gh` 2.105.0, an
+ * option stands anywhere, before the noun included, and takes its value after a space, after an
+ * equals sign or, with a one-letter name, directly. An option `SWITCHES` gives the command its words
+ * so far name, or any command where those name none yet, takes no value after a space. The stub `gh`
+ * below runs this same function, and defines `SWITCHES` too, so it names nothing else outside itself.
+ */
+export function ghCommand(args, switches = SWITCHES) {
+  const words = [], options = [], left = [...args];
+  const bare = (name) => {
+    const path = [3, 2, 1].map((count) => words.slice(0, count).join(' ')).find((each) => words.length > 0 && Object.hasOwn(switches, each));
+    return (path === undefined ? switches[''] : switches[path]).includes(name);
+  };
+  while (left.length > 0) {
+    const arg = left.shift();
+    const joined = /^(--[a-z][a-z-]*)=(.*)$/i.exec(arg) || /^(-[a-z])=?(.+)$/i.exec(arg);
+    if (joined) options.push([joined[1], joined[2]]);
+    else if (!/^--?[a-z]/i.test(arg)) words.push(arg);
+    else options.push([arg, bare(arg) ? undefined : left.shift()]);
+  }
+  return { words, options };
+}
+
+/**
+ * Each `gh` command written in `text`, a script or prose, as `ghCommand` reads it. As in a shell, a
+ * backslash ending a line joins the next line to it; a command runs to a backtick, a pipe, a
+ * semicolon, an ampersand or the line's end.
+ */
+export function ghCommandsIn(text) {
+  const joined = text.replace(/\\\r?\n/g, '');
+  return [...joined.matchAll(/\bgh(?=\s)/g)].map(({ index }) => /^gh([^`|;&\n]*)/.exec(joined.slice(index))[1])
+    .map((rest) => ghCommand(rest.replace(/["']/g, '').split(/\s+/).filter(Boolean)));
+}
+
+/**
+ * Every option `gh` 2.105.0 has for `run list` and for `run view`, in each spelling its name has, with
+ * the one name the stand-in below reads it by: its long name, except `-R` for `--repo`.
+ */
+const RUN_OPTIONS = Object.fromEntries(['list', 'view'].map((verb) => [verb, Object.fromEntries(COMMANDS[`run ${verb}`].split(' ')
+  .flatMap((spec) => {
+    const [long, short] = spec.replace('=', '').split('/');
+    const name = long === 'repo' ? '-R' : `--${long}`;
+    return short ? [[`--${long}`, name], [`-${short}`, name]] : [[`--${long}`, name]];
+  }))]));
+
+/**
  * A `gh` stand-in answering from the JSON file `$GH_FIXTURE`, in the shapes the real `gh` prints
  * for these calls: `pr view <n> --json headRefOid -q .headRefOid` prints the sha, `pr view <n>
  * --json state --jq .state` prints OPEN, MERGED or CLOSED, `issue view <n> --json body -q .body`
  * prints the body, and `pr list --head <branch> --state all --json number,state` prints a JSON
  * array, newest first and no longer than `--limit` (30 where it is not given), as `gh` cuts it. A repository other than the fixture's, or a pull request it does not hold, fails as `gh`
  * fails. Every call is appended to `$GH_FIXTURE.calls`. A number in `hang` never answers.
+ *
+ * The workflow runs in `runs`, newest first, answer as `gh` 2.105.0 answered for
+ * `.github/workflows/rigger-gate.yml` on 2026-12-13: `run list --workflow rigger-gate.yml --json
+ * <fields>` prints a JSON array of objects holding those fields, newest first and no longer than
+ * `--limit` (20 where it is not given), kept to the runs whose `headSha`, `event` or `headBranch`
+ * equals the `--commit`, `--event` or `--branch` given, as `gh run list --help` documents those
+ * filters; and `run view <id> --log` prints each of the run's `log` lines, in the
+ * `<job>\t<step>\t<timestamp> <line>` form it printed for run 48989722771. A run whose `log` is
+ * null is still in progress, and fails as `gh run view 49171618467 --log` failed on 2026-12-13.
+ * A `run` command is read by `ghCommand`, each option by the one name `RUN_OPTIONS` gives it. An
+ * option `gh` does not have for that command, by the table in `tools/coordinator/post-check.mjs`, fails as
+ * `gh` fails on it.
+ *
+ * `run view <id>` with `--log` answers each option as `gh` 2.105.0 did for run 49964042253 on 2026-12-17,
+ * whose log holds a marker block. `--log=true`, `--attempt 1`, `--exit-status` and `--verbose` printed the
+ * same log. `--json <fields>` printed one line of JSON holding those fields, keys sorted, and no log;
+ * `--jq .<field>` beside it printed that field's value, and `--jq` or `--template` without `--json` failed
+ * with "cannot use `--jq` without specifying `--json`". `--log=false` printed the run's summary.
+ * `--attempt 2` failed with "HTTP 404: Not Found". `--log-failed` beside `--log` failed with "specify only one
+ * of --log or --log-failed", and alone printed nothing for a run with no failed step. `--web` beside `--log`
+ * failed with "specify only one of --web or --log", and beside `--json` with "cannot use `--web` with
+ * `--json`". `--verbose`, `-v`, `--exit-status`, `--log=true` and a second `--log`, each before or after
+ * `--json`, left the JSON as it was. `--job <id>` printed that job's log alone, and `--help` the command's
+ * help. This stand-in answers the summary, `--job`, `--template` and any other `--jq` by failing, so a
+ * script asking for them reads no log here.
  */
 const GH = (node) => `#!${node}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const file = process.env.GH_FIXTURE;
 fs.appendFileSync(file + '.calls', args.join(' ') + '\\n');
+const SWITCHES = ${JSON.stringify(SWITCHES)};
+${ghCommand}
+const command = ghCommand(args);
+if (command.words[0] === 'run') {
+  const known = ${JSON.stringify(RUN_OPTIONS)}[command.words[1]] || {};
+  const unknown = command.options.find(([name]) => !Object.hasOwn(known, name));
+  if (unknown) { process.stderr.write('unknown flag: ' + unknown[0] + '\\n'); process.exit(1); }
+  command.options = command.options.map(([name, value]) => [known[name], value]);
+  args.splice(0, args.length, ...command.words, ...command.options.flat());
+}
 const world = JSON.parse(fs.readFileSync(file, 'utf8'));
 const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const fail = (message) => { process.stderr.write(message + '\\n'); process.exit(1); };
@@ -74,6 +174,37 @@ else if (noun === 'pr' && verb === 'view') {
     .map(([number, pr]) => ({ number: Number(number), state: pr.state }))
     .sort((a, b) => b.number - a.number).slice(0, Number(flag('--limit') ?? 30));
   process.stdout.write(JSON.stringify(list) + '\\n');
+} else if (noun === 'run' && verb === 'list') {
+  if (!['rigger-gate.yml', 'rigger-gate'].includes(flag('--workflow'))) fail('could not find any workflows named ' + flag('--workflow'));
+  const filters = [['--commit', 'headSha'], ['--event', 'event'], ['--branch', 'headBranch']];
+  const fields = (flag('--json') || '').split(',');
+  const list = (world.runs || []).filter((run) => filters.every(([name, key]) => flag(name) === undefined || run[key] === flag(name)))
+    .slice(0, Number(flag('--limit') ?? 20)).map((run) => Object.fromEntries(fields.map((field) => [field, run[field]])));
+  process.stdout.write(JSON.stringify(list, null, 2) + '\\n');
+} else if (noun === 'run' && verb === 'view') {
+  const given = new Map(command.options);
+  const on = (name) => given.has(name) && given.get(name) !== 'false';
+  if (on('--help')) fail('this stand-in prints no help');
+  if (on('--log') && on('--log-failed')) fail('specify only one of --log or --log-failed');
+  if (on('--web') && given.has('--json')) fail('cannot use \\x60--web\\x60 with \\x60--json\\x60');
+  if (on('--web') && (on('--log') || on('--log-failed'))) fail('specify only one of --web or --log');
+  for (const name of ['--jq', '--template']) if (given.has(name) && !given.has('--json')) fail('cannot use \\x60' + name + '\\x60 without specifying \\x60--json\\x60');
+  const run = (world.runs || []).find((each) => String(each.databaseId) === subject);
+  if (!run) fail('could not find any workflow run with ID ' + subject);
+  if (given.has('--attempt') && given.get('--attempt') !== '1') fail('failed to get run: HTTP 404: Not Found');
+  if (given.has('--json')) {
+    const fields = Object.fromEntries(given.get('--json').split(',').sort().map((field) => [field, run[field]]));
+    if (given.has('--template')) fail('this stand-in runs no --template');
+    if (!given.has('--jq')) process.stdout.write(JSON.stringify(fields) + '\\n');
+    else if (/^\\.[A-Za-z]+$/.test(given.get('--jq'))) process.stdout.write(String(fields[given.get('--jq').slice(1)]) + '\\n');
+    else fail('this stand-in reads no --jq but .<field>');
+  } else if (given.has('--job')) fail('this stand-in holds no job ' + given.get('--job'));
+  else if (on('--log-failed')) process.exit(0);
+  else if (!on('--log')) fail('this stand-in prints no summary of run ' + subject);
+  else {
+    if (run.log === null) fail('run ' + subject + ' is still in progress; logs will be available when it is complete');
+    for (const line of run.log) process.stdout.write('Rule and post\\tRun the gate check on each pull request\\t' + run.createdAt.replace('.000Z', '.1503844Z') + ' ' + line + '\\n');
+  }
 } else fail('unknown command ' + args.join(' '));
 `;
 
@@ -275,4 +406,155 @@ export function referenceHeadings(reference) {
     found.push({ command: words.join(' '), line });
   }
   return found;
+}
+
+/**
+ * An `ssh` stand-in for the second host. Its source is ssh's documented contract, read from
+ * ssh(1) and sshd(8) of OpenSSH_10.5p1 on macOS on 2026-12-13: the first argument is the
+ * destination; "if supplied, the arguments will be appended to the command, separated by spaces,
+ * before it is sent to the server to be executed"; sshd "changes to user's home directory" and runs
+ * the command under the user's login shell, here `/bin/sh -c`; the server sends the exit status
+ * once "the user program terminates and all forwarded ... connections have been closed", so the
+ * stand-in returns only once that shell has exited and its standard output and error have closed;
+ * and "ssh exits with the exit status of the remote command or with 255 if an error occurred".
+ * The command runs under the fixed environment in `ssh-world.json` beside it, never the caller's;
+ * that environment names the user's shell in `SHELL`, as sshd's "basic environment" does.
+ * Each call's arguments are appended as one JSON line to `ssh-calls` beside it. With `unreachable`
+ * set in that world it runs nothing and exits 255, as a refused connection does. It takes no
+ * option, and exits 255 on an argument that would be one.
+ */
+const SSH = (node) => `#!${node}
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const here = path.dirname(process.argv[1]);
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(here, 'ssh-calls'), JSON.stringify(args) + '\\n');
+const world = JSON.parse(fs.readFileSync(path.join(here, 'ssh-world.json'), 'utf8'));
+const [destination, ...command] = args;
+if (world.unreachable) {
+  process.stderr.write('ssh: connect to host ' + destination + ' port 22: Connection refused\\n');
+  process.exit(255);
+}
+if (destination === undefined || destination.startsWith('-') || command.length === 0) {
+  process.stderr.write('ssh stand-in: takes a destination and a command, and no option\\n');
+  process.exit(255);
+}
+const shell = spawn('/bin/sh', ['-c', command.join(' ')], { cwd: world.home, env: world.env, stdio: ['inherit', 'pipe', 'pipe'] });
+shell.stdout.pipe(process.stdout);
+shell.stderr.pipe(process.stderr);
+shell.on('close', (code) => process.exit(code ?? 255));
+`;
+
+/**
+ * An `npm` stand-in on the second host. Call n records, under `npm-calls/<n>/` beside it, its
+ * working directory, its environment and the `package-lock.json` it finds there, then its
+ * arguments, one per line and last, so a record holding `args` is whole and keeps each boundary. It prints one line naming its arguments.
+ * `ci` fails while `npm-ci-fails` exists beside it; any other call, while the named pipe
+ * `npm-hold` exists beside it, waits for a line on that pipe before it exits 0.
+ */
+const NPM = [
+  'mkdir -p "$here/npm-calls"',
+  'n=1; until mkdir "$here/npm-calls/$n" 2>/dev/null; do n=$((n + 1)); done',
+  'd="$here/npm-calls/$n"',
+  'pwd -P > "$d/cwd"; env > "$d/env"; cat package-lock.json > "$d/lock" 2>/dev/null',
+  'for a do printf \'%s\\n\' "$a"; done > "$d/args.part" && mv "$d/args.part" "$d/args"',
+  'echo "npm stand-in ran: $*"',
+  'if [ "$1" = ci ]; then',
+  '  [ -e "$here/npm-ci-fails" ] && { echo "npm stand-in: ci failed" >&2; exit 1; }',
+  'elif [ -p "$here/npm-hold" ]; then',
+  '  read line < "$here/npm-hold"',
+  'fi',
+  'exit 0',
+].join('\n');
+
+/**
+ * A `git` stand-in on the second host that records each call's arguments, one per line, under
+ * `git-calls/<n>/args` beside it, then hands the call to the real git. It keeps each argument's
+ * boundaries, which `gitRecording` in process-fixtures.mjs, recording `$*` on one line, loses.
+ */
+const GIT_ARGV = [
+  'mkdir -p "$here/git-calls"',
+  'n=1; until mkdir "$here/git-calls/$n" 2>/dev/null; do n=$((n + 1)); done',
+  'for a do printf \'%s\\n\' "$a"; done > "$here/git-calls/$n/args"',
+  `exec '${GIT}' "$@"`,
+].join('\n');
+
+/**
+ * The second host user's shell: it appends its arguments, one call per line, to `shell-calls`
+ * beside it, then runs them as `/bin/sh` would, its login option `-l` dropped, since `/bin/sh` here
+ * reads no profile a login would.
+ */
+const LOGIN_SHELL = [
+  'printf \'%s\\n\' "$*" >> "$here/shell-calls"',
+  '[ "$1" = -l ] && shift',
+  'exec /bin/sh "$@"',
+].join('\n');
+
+/**
+ * A second host for `tools/coordinator/mini.sh`, in the world `w`: a home holding the main
+ * repository `~/GitHub/rigger`, a clone of a local bare `origin` whose `main` carries the checkout's
+ * `tools/coordinator/suite-slot.sh`, a `package-lock.json` and a `.gitignore` ignoring `ignored/`;
+ * an empty `~/GitHub/rigger-worktrees`; and a `bin` holding the recording `git` (`GIT_ARGV`),
+ * the `npm` stand-in and the recording login shell. The `ssh` stand-in goes first on the world's
+ * PATH, and runs every command with `HOME` that home, `PATH` that `bin` before the system's,
+ * `SHELL` that login shell, and a load command reading 1.
+ * `hooksPath` is the repository's `core.hooksPath`, or none where it is null.
+ */
+export function secondHost(w, { hooksPath = '.githooks' } = {}) {
+  const home = join(w.base, 'second-home');
+  const bin = join(w.base, 'second-bin');
+  mkdirSync(join(home, 'GitHub', 'rigger-worktrees'), { recursive: true });
+  mkdirSync(bin);
+  const seed = repositoryAt(join(w.base, 'second-seed'), {
+    README: 'seed\n', 'package-lock.json': '{ "lock": 1 }\n', '.gitignore': 'ignored/\n',
+  });
+  mkdirSync(join(seed, 'tools', 'coordinator'), { recursive: true });
+  copyFileSync(join(TOOLS, 'suite-slot.sh'), join(seed, 'tools', 'coordinator', 'suite-slot.sh'));
+  chmodSync(join(seed, 'tools', 'coordinator', 'suite-slot.sh'), 0o755);
+  gitIn(seed, 'add', '-A');
+  gitIn(seed, 'commit', '-qm', 'the slot');
+  gitIn(seed, 'branch', '-M', 'main');
+  const origin = bareCloneInto(seed, join(w.base, 'second-origin.git'));
+  const repo = cloneInto(origin, join(home, 'GitHub', 'rigger'));
+  if (hooksPath !== null) gitIn(repo, 'config', 'core.hooksPath', hooksPath);
+  fixture(bin, 'git', GIT_ARGV);
+  fixture(bin, 'npm', NPM);
+  fixture(bin, 'login-shell', LOGIN_SHELL);
+  executable(join(w.bin, 'ssh'), SSH(process.execPath));
+  const sshWorld = { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: join(bin, 'login-shell'), SUITE_SLOT_LOAD_CMD: 'echo 1' } };
+  writeFileSync(join(w.bin, 'ssh-world.json'), JSON.stringify(sshWorld));
+
+  /** Commits `files` on `branch` of the seed, starting from `from`, and pushes it to `origin`; returns the commit. */
+  const advance = (branch, files, from = 'main') => {
+    gitIn(seed, 'checkout', '-q', '-B', branch, `${from}`);
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(seed, name), text);
+    gitIn(seed, 'add', '-A');
+    gitIn(seed, 'commit', '-qm', `advance ${branch}`);
+    gitIn(seed, 'push', '-q', origin, `HEAD:refs/heads/${branch}`);
+    return gitIn(seed, 'rev-parse', 'HEAD').trim();
+  };
+  const unreachable = () => writeFileSync(join(w.bin, 'ssh-world.json'), JSON.stringify({ ...sshWorld, unreachable: true }));
+  const sshCalls = () => {
+    const file = join(w.bin, 'ssh-calls');
+    return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+  };
+  const npmCalls = () => {
+    const dir = join(bin, 'npm-calls');
+    const calls = [];
+    for (let n = 1; existsSync(join(dir, String(n), 'args')); n += 1) {
+      const at = (name) => readFileSync(join(dir, String(n), name), 'utf8');
+      calls.push({ args: at('args').split('\n').slice(0, -1), cwd: at('cwd').trim(), env: at('env'), lock: at('lock') });
+    }
+    return calls;
+  };
+  const shellCalls = () => (existsSync(join(bin, 'shell-calls')) ? readFileSync(join(bin, 'shell-calls'), 'utf8').split('\n').filter(Boolean) : []);
+  const gitCalls = () => {
+    const calls = [];
+    for (let n = 1; existsSync(join(bin, 'git-calls', String(n), 'args')); n += 1) {
+      calls.push(readFileSync(join(bin, 'git-calls', String(n), 'args'), 'utf8').split('\n').slice(0, -1));
+    }
+    return calls;
+  };
+  return { home, bin, repo, origin, advance, unreachable, sshCalls, npmCalls, shellCalls, gitCalls };
 }

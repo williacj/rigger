@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { dirname, isAbsolute, join, relative } from 'node:path';
 
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
-import { WORKSPACE_NOT_MADE, makeJudgeDirectory, makeWorkspace } from '../src/execution/workspace.mjs';
+import { WORKSPACE_NOT_MADE, makeJudgeDirectory, makeScratch, makeWorkspace } from '../src/execution/workspace.mjs';
 import { clonedFromOrigin, detachedWorktreeAt, gitIn, worktreeAt, worktreeList } from './git-repository.mjs';
 import { scratch } from './process-fixtures.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
@@ -16,6 +16,16 @@ import { spawnSync } from 'node:child_process';
 import { roleDispatch } from '../src/execution/role.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { WORKSPACE_REFUSED } from '../src/execution/workspace.mjs';
+import { workspaces } from '../src/substrate/worktrees.mjs';
+import { HEAD_LINKED, UNRESOLVED, UNRESOLVED_LOCKED, linkedElsewhere, replaceWithJudges, unsearchableElsewhere } from './unresolved-trees.mjs';
+import { lstatSync, rmdirSync } from 'node:fs';
+import { loop } from '../src/scheduling/loop.mjs';
+import { ownerWrites } from './card-local-world.mjs';
+import { removeWorktreeAt } from './git-repository.mjs';
+import { damagedRecord, inProcessGit, recordOf, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
+import { KINDS, cardIn, judgeWorld, pullFor, recorded } from './judge-world.mjs';
+import { COLUMNS } from './loop-world.mjs';
+import { fixture, gitFailingDetachedAdd, withFirstOnPath } from './process-fixtures.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, with card 42's pull request head pushed
@@ -37,7 +47,7 @@ function world(t) {
   const events = () => (existsSync(streamPath(state)) ? readEvents(state) : []);
   const main = () => gitIn(origin, 'rev-parse', 'refs/heads/main').trim();
   const path = join(root, 'judges', 'rigger-42', 'reviewer');
-  const make = (over = {}) => makeJudgeDirectory({ root, topic: 'rigger-{number}', card: 42, role: 'reviewer', head, repository, sink, ...over });
+  const make = (over = {}) => makeJudgeDirectory({ root, topic: 'rigger-{number}', card: 42, role: 'reviewer', head, repository, sink, record: events, ...over });
   /** Commits on `branch` in `source` and pushes it to `origin`, handing back the commit. */
   const push = (branch, message) => {
     gitIn(source, 'switch', '-q', branch);
@@ -190,6 +200,7 @@ test('given a file at the path that is not a worktree, L1 fails naming the path,
 test('given a directory at the path holding a worktree of the repository on a branch, L1 fails naming the path, and that worktree\'s files and branch are unchanged afterwards', async (t) => {
   const here = world(t);
   const owner = worktreeAt(here.repository, join(here.path, 'head'), 'owner');
+  startRecorded(here.sink, here.path);
   writeFileSync(join(owner, 'uncommitted'), 'the owner\'s work\n');
   const branch = gitIn(here.repository, 'rev-parse', 'refs/heads/owner').trim();
   advanced(here);
@@ -220,6 +231,8 @@ test('given a judge directory whose main was deleted without git and replaced by
   rmSync(made.main, { recursive: true, force: true });
   mkdirSync(made.main);
   writeFileSync(join(made.main, 'kept'), 'not Rigger\'s\n');
+  // A make that began there is latest, so no identity L1 recorded refuses main; only its check that main is a worktree does.
+  startRecorded(here.sink, here.path);
   assert.match(worktreeList(here.repository), /\ndetached\n[\s\S]*\ndetached\n/);
   advanced(here);
   const before = unchanged(here, here.path);
@@ -233,6 +246,7 @@ test('given the worktree L1 was handed as the repository inside the judge direct
   const here = world(t);
   detachedWorktreeAt(here.repository, join(here.path, 'main'), here.main());
   const handed = detachedWorktreeAt(here.repository, join(here.path, 'head'), here.main());
+  startRecorded(here.sink, here.path);
   writeFileSync(join(handed, 'uncommitted'), 'the handed worktree\'s work\n');
   advanced(here);
   const before = unchanged(here, here.path);
@@ -299,6 +313,7 @@ test('given a judge directory whose head is a detached worktree locked with Rigg
   const here = world(t);
   detachedWorktreeAt(here.repository, join(here.path, 'main'), here.main());
   detachedWorktreeAt(here.repository, join(here.path, 'head'), here.main(), '--lock', '--reason', ADDING);
+  startRecorded(here.sink, here.path);
   const head = here.push('rigger-42', 'the maker pushes again');
   const made = await here.make({ head });
   assert.equal(headOf(made.head), head);
@@ -311,6 +326,7 @@ test('given a judge directory holding main, where git still lists head locked wi
   const here = world(t);
   detachedWorktreeAt(here.repository, join(here.path, 'main'), here.main());
   detachedWorktreeAt(here.repository, join(here.path, 'head'), here.main(), '--lock', '--reason', ADDING);
+  startRecorded(here.sink, here.path);
   rmSync(join(here.path, 'head'), { recursive: true, force: true });
   const made = await here.make();
   assert.equal(headOf(made.head), here.head);
@@ -323,6 +339,7 @@ test('given a judge directory whose head is a detached worktree locked with a re
   const here = world(t);
   detachedWorktreeAt(here.repository, join(here.path, 'main'), here.main());
   const locked = detachedWorktreeAt(here.repository, join(here.path, 'head'), here.main(), '--lock', '--reason', 'a person is reading it');
+  startRecorded(here.sink, here.path);
   writeFileSync(join(locked, 'uncommitted'), 'a person\'s work\n');
   advanced(here);
   const before = unchanged(here, here.path);
@@ -501,4 +518,440 @@ test('L1\'s judge-directory make answers repository, the path of the repository 
   const here = world(t);
   const made = await here.make();
   assert.equal(made.repository, here.repository);
+});
+
+/**
+ * One pull of L3's loop over card 42 in Review, judged by `reviewer` alone, whose directory L1's
+ * real make makes in `here`'s root, handed `over`: what the pull answered as `outcome`, the judge's
+ * directory's own outcome as `made`, how many judge commands L1 started as `started`, and the fake
+ * forge's issue comments as `comments`.
+ */
+async function judged(here, over = {}) {
+  const built = ownerWrites(judgeWorld({
+    cards: [cardIn(42, COLUMNS.review)], forge: { pullRequests: [pullFor(42)] }, kinds: { change: { ...KINDS.change, judges: ['reviewer'] } },
+  }));
+  let made;
+  const judgeDirectory = async (card, role) => {
+    [made] = await Promise.allSettled([here.make({ card, role, ...over })]);
+    if (made.status === 'rejected') throw made.reason;
+    return made.value;
+  };
+  const [outcome] = await Promise.allSettled([loop({ ...built.handed, judgeDirectory }).pull(1)]);
+  return { outcome, made, built, started: recorded(built, 'L1', 'dispatch.start').length, comments: built.owner.held().issues[0].comments };
+}
+
+/** Asserts that the next make in `here` makes the judge's directory and dispatches the judge, and answers the pull. */
+async function dispatched(here, over) {
+  const pulled = await judged(here, over);
+  assert.equal(pulled.made.status, 'fulfilled', pulled.made.reason?.stack);
+  assert.equal(pulled.started, 1);
+  return pulled;
+}
+
+/** Asserts that the next make in `here` is refused under `R-WORK-20`, naming `named`, that no judge command starts, and that nothing there changed. */
+async function refusedMake(here, named, over) {
+  const before = unchanged(here, here.path);
+  const pulled = await judged(here, over);
+  assert.equal(pulled.made.status, 'rejected', 'L1 made the judge\'s directory');
+  assert.equal(pulled.made.reason.code, WORKSPACE_REFUSED, pulled.made.reason.stack);
+  assert.ok(pulled.made.reason.message.includes(named), pulled.made.reason.message);
+  assert.equal(pulled.started, 0);
+  assert.deepEqual(unchanged(here, here.path), before);
+  return pulled;
+}
+
+/** Replaces the worktree `tree` of the judge's directory in `here` with one a judge makes there, holding a sentinel. */
+function replacedByJudge(here, tree) {
+  const at = join(here.path, tree);
+  const was = treeAsRead(at);
+  replaceWithJudges(here.repository, at, here.main());
+  assert.notDeepEqual(treeAsRead(at), was, 'the replacement has the identity of the tree L1 made');
+}
+
+// proves R-WORK-20, R-WORK-67
+test('the next make of a judge\'s directory is refused, naming the tree or entry, starts no judge command and changes nothing there, for each record and entry that leaves L1 unable to show it made what is there', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const cells = [
+    ['C1, main replaced', 'main', (here) => replacedByJudge(here, 'main')],
+    ['C2, head replaced', 'head', (here) => replacedByJudge(here, 'head')],
+    ['C3, main whose .git file cannot be read', 'main', () => ({ unread: 'main' })],
+    ['C4, head whose .git file cannot be read', 'head', () => ({ unread: 'head' })],
+    ['C5, a workspace.made holding no digest', 'head', (here) => ({ record: withoutDigests(here.events, ['main', 'head']) })],
+    ['C5, a workspace.made recorded before any digest was', 'head', (here) => ({ record: () => here.events().filter(({ event }) => event !== 'workspace.making').map(({ identities, ...event }) => event) })],
+    ['C5, no workspace.made and no workspace.making', 'head', (here) => ({ record: withoutMakes(here.events) })],
+    ['R3, a workspace.made holding main\'s digest alone', 'head', (here) => ({ record: withoutDigests(here.events, ['head']) })],
+    ['R3, a workspace.made holding head\'s digest alone', 'main', (here) => ({ record: withoutDigests(here.events, ['main']) })],
+    ['C6, a record that cannot be read', 'head', (here) => ({ record: damagedRecord(here.directory) })],
+    ['C7, made by another engine', 'head', (here) => ({ record: secondEngineRecord(here.directory) })],
+    ['C8, no record handed to L1', 'head', () => ({ record: undefined })],
+    ['C9, a detached worktree beside main and head', 'extra', (here) => { detachedWorktreeAt(here.repository, join(here.path, 'extra'), here.main()); }],
+    ['C10, a plain file alone', 'notes', (here) => {
+      for (const tree of ['main', 'head']) removeWorktreeAt(here.repository, join(here.path, tree), true);
+      writeFileSync(join(here.path, 'notes'), 'the judge\'s\n');
+    }],
+  ];
+  for (const [cell, named, arrange] of cells) {
+    await t.test(cell, async (each) => {
+      const here = world(each);
+      await here.make();
+      const { unread, ...over } = arrange(here) ?? {};
+      const refuse = () => refusedMake(here, join(here.path, named), over);
+      if (unread === undefined) await refuse();
+      else await whileUnreadable(each, `/reviewer/${unread}/.git`, refuse);
+    });
+  }
+});
+
+/** The directory `aside` in `here`'s scratch directory, outside its root, made. */
+function asideIn(here) {
+  const aside = join(here.directory, 'aside');
+  mkdirSync(aside);
+  return aside;
+}
+
+/** Records the end of the reviewer's dispatch in `here`, naming its tree `named` as left, as a judge's end that ran normally does. */
+function endedNaming(here, named) {
+  const left = { path: join(here.path, named), card: 42, role: 'reviewer', reason: `${named} was changed by the judge, so L1 keeps it as it is` };
+  here.sink.emitter({ layer: 'L1', card: 42, dispatch: 'd-judge' }).emit('dispatch.end', { judgeLeft: [left] });
+}
+
+// proves R-WORK-20, R-WORK-21, R-WORK-67
+test('the next make of a judge\'s directory is refused, naming the tree the judge changed, starts no judge command and changes nothing there, where git lists a worktree whose path cannot be resolved, after an end that named what was left and after one that recorded nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  for (const [change, named, arrange] of [...UNRESOLVED, ...UNRESOLVED_LOCKED]) {
+    for (const ended of ['recorded', 'killed']) {
+      await t.test(`${change}, its end ${ended}`, async (each) => {
+        const here = world(each);
+        const made = await here.make();
+        arrange({ repository: here.repository, main: made.main, head: made.head, aside: asideIn(here) });
+        if (ended === 'recorded') endedNaming(here, named);
+        await refusedMake(here, join(here.path, named));
+      });
+    }
+  }
+});
+
+// proves R-WORK-20
+test('the next make of a judge\'s directory whose trees are as L1 made them fails, starts no judge command and changes nothing there, where git lists a worktree elsewhere under a directory that cannot be searched', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  await here.make();
+  const elsewhere = unsearchableElsewhere(here.repository, asideIn(here));
+  const before = unchanged(here, here.path);
+
+  const pulled = await judged(here);
+
+  assert.equal(pulled.made.status, 'rejected', 'L1 made the judge\'s directory');
+  assert.equal(pulled.made.reason.code, WORKSPACE_NOT_MADE, pulled.made.reason.stack);
+  assert.ok(pulled.made.reason.message.includes(elsewhere), pulled.made.reason.message);
+  assert.equal(pulled.started, 0);
+  assert.deepEqual(unchanged(here, here.path), before);
+});
+
+// proves R-WORK-20
+test('a make beside a path git lists that leads nowhere, a link to itself, makes what it is asked for: a second judge\'s directory and a scratch directory beside a judge\'s head linked to itself, and a judge\'s directory whose trees are as L1 made them beside a worktree elsewhere linked to itself', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  /** Makes the reviewer's directory in `here`, then makes its head a link to itself, its dispatch's end recorded, as cell U1 has it. */
+  const besideLinkedHead = async (here) => {
+    const made = await here.make();
+    HEAD_LINKED[2]({ head: made.head });
+    endedNaming(here, 'head');
+    return made;
+  };
+  const cells = [
+    ['a second judge\'s directory beside a head linked to itself', async (here) => {
+      await besideLinkedHead(here);
+      await dispatched(here, { role: 'architect' });
+    }],
+    ['a scratch directory beside a head linked to itself', async (here) => {
+      const made = await besideLinkedHead(here);
+      const scratchDirectory = await makeScratch({ base: made.scratch, role: 'reviewer', card: 42, repository: here.repository, sink: here.sink });
+      assert.equal(lstatSync(scratchDirectory).isDirectory(), true);
+    }],
+    ['trees as L1 made them beside a worktree elsewhere linked to itself', async (here) => {
+      await here.make();
+      linkedElsewhere(here.repository, asideIn(here));
+      await dispatched(here);
+    }],
+  ];
+  for (const [cell, act] of cells) await t.test(cell, (each) => act(world(each)));
+});
+
+// proves R-ESCALATE-12
+test('a judge\'s directory the record shows no make of escalates the card as ambiguous, naming the refusal', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  for (const record of [(here) => withoutDigests(here.events, ['main', 'head']), () => () => []]) {
+    const here = world(t);
+    await here.make();
+    const pulled = await refusedMake(here, join(here.path, 'head'), { record: record(here) });
+    assert.equal(pulled.outcome.status, 'fulfilled', pulled.outcome.reason?.stack);
+    assert.equal(pulled.comments.length, 1);
+    assert.match(pulled.comments[0].body, /\(ambiguous\)/);
+    assert.ok(pulled.comments[0].body.includes(pulled.made.reason.message), pulled.comments[0].body);
+  }
+});
+
+// proves R-WORK-20
+test('a judge\'s directory made twice, its trees unchanged since, is made again and its judge dispatched, whatever an earlier dispatch\'s end says was left there', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  await here.make();
+  const made = await here.make();
+  assert.equal(l1(here.events(), 42, 'workspace.made').length, 2);
+  const head = lstatSync(made.head, { bigint: true });
+  // What an end recorded as left in the judge's directory names leftovers alone, and refuses nothing.
+  here.sink.emitter({ layer: 'L1', card: 42, dispatch: 'd-earlier' }).emit('dispatch.end', { judgeLeft: [{ path: made.head, card: 42, role: 'reviewer', reason: 'head was changed by the judge', identity: `${head.dev}:${head.ino}`, real: realpathSync.native(made.head) }] });
+  await dispatched(here);
+});
+
+// proves R-WORK-20
+test('an absent or empty judge\'s directory is made and its judge dispatched whatever the record holds', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const records = [
+    ['a workspace.made', (here) => here.events],
+    ['a workspace.making', (here) => recordOf(here.directory, (sink) => startRecorded(sink, here.path))],
+    ['a workspace.made holding no digest', (here) => withoutDigests(here.events, ['main', 'head'])],
+    ['nothing of it', () => () => []],
+    ['a record that cannot be read', (here) => damagedRecord(here.directory)],
+    ['another engine\'s', (here) => secondEngineRecord(here.directory)],
+  ];
+  for (const [name, record] of records) for (const shape of ['absent', 'empty']) {
+    await t.test(`${shape}, ${name}`, async (each) => {
+      const here = world(each);
+      await here.make();
+      for (const tree of ['main', 'head']) removeWorktreeAt(here.repository, join(here.path, tree), true);
+      if (shape === 'absent') rmdirSync(here.path);
+      await dispatched(here, { record: record(here) });
+    });
+  }
+});
+
+/** Everything in `value` that is a string, at any depth. */
+const strings = (value) => (typeof value === 'string' ? [value] : typeof value === 'object' && value !== null ? Object.values(value).flatMap(strings) : []);
+
+// proves R-WORK-20, R-WORK-67
+test('a judge\'s workspace.making and workspace.made each hold the directory\'s real path as path, the workspace.made a digest of each tree, and neither any .git contents or other absolute path, and from them a make through another spelling of the root replaces the trees L1 made and refuses a head the judge replaced', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  mkdirSync(here.root);
+  const alias = join(here.directory, 'alias');
+  symlinkSync(here.root, alias);
+  const made = await here.make({ root: alias });
+  const real = realpathSync.native(here.path);
+  assert.notEqual(made.path, real);
+  const [making] = l1(here.events(), 42, 'workspace.making');
+  const [recordedMake] = l1(here.events(), 42, 'workspace.made');
+  assert.deepEqual({ role: making?.role, path: making?.path }, { role: 'reviewer', path: real });
+  assert.equal(recordedMake.path, real);
+  const { main, head, ...others } = recordedMake.identities;
+  assert.deepEqual(others, {});
+  for (const digest of [main, head]) assert.ok(typeof digest === 'string' && digest !== '', JSON.stringify(digest));
+  assert.notEqual(main, head, 'the two trees were given one digest');
+  const contentsOf = ['main', 'head'].map((tree) => readFileSync(join(made.path, tree, '.git'), 'utf8').trim());
+  for (const event of [making, recordedMake]) {
+    assert.deepEqual(strings(event).filter((each) => isAbsolute(each)), [real]);
+    for (const held of contentsOf) assert.equal(JSON.stringify(event).includes(held), false);
+  }
+
+  await dispatched(here);
+  replacedByJudge(here, 'head');
+  await refusedMake(here, made.head, { root: alias });
+});
+
+// proves R-WORK-20, R-WORK-67
+test('a judge\'s workspace.made holds no digest for a tree whose identity L1 cannot read just after making it, and the next make is refused, naming that tree', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  await whileUnreadable(t, '/reviewer/head/.git', () => here.make());
+  const [event] = l1(here.events(), 42, 'workspace.made');
+  assert.deepEqual(Object.keys(event.identities), ['main']);
+
+  await refusedMake(here, join(here.path, 'head'));
+});
+
+/** A `git` first on the path, while `act` runs, that fails `worktree add` at any path ending in `tree`, having changed nothing. */
+async function failingToAdd(t, tree, act) {
+  const stand = scratch(t);
+  gitFailingDetachedAdd(stand, tree);
+  return withFirstOnPath(stand, act);
+}
+
+// proves R-WORK-20
+test('the make after one that did not finish makes the judge\'s directory and dispatches the judge, at each point a make or a clear can end', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const ends = [
+    ['H3, the sink refuses the start', [], (each, here) => refusedNaming(here.make({ sink: refusing(here.sink, 'workspace.making') }), here.path, EVENT_REFUSED)],
+    ['H4, main is not added', [], (each, here) => failingToAdd(each, 'main', () => refusedNaming(here.make(), here.path, WORKSPACE_NOT_MADE))],
+    ['H4, an empty directory is left', [], async (each, here) => {
+      await failingToAdd(each, 'main', () => refusedNaming(here.make(), here.path, WORKSPACE_NOT_MADE));
+      mkdirSync(here.path, { recursive: true });
+    }],
+    ['H5, head is not added', ['main'], (each, here) => failingToAdd(each, 'head', () => refusedNaming(here.make(), here.path, WORKSPACE_NOT_MADE))],
+    ['H6, the sink refuses workspace.made', ['head', 'main'], (each, here) => refusedNaming(here.make({ sink: refusing(here.sink, 'workspace.made') }), '', EVENT_REFUSED)],
+  ];
+  const cells = [
+    ...ends.flatMap(([name, left, end]) => [[`${name}, on a first make`, left, false, end], [`${name}, over an earlier recorded directory`, left, true, end]]),
+    ...[['main', 'head'], ['head', 'main']].map(([gone, stays]) => [`H2, ${gone} gone and ${stays} as L1 made it`, [stays], true, (each, here) => removeWorktreeAt(here.repository, join(here.path, gone), true)]),
+  ];
+  for (const [name, left, earlier, end] of cells) {
+    await t.test(name, async (each) => {
+      const here = world(each);
+      if (earlier) await here.make();
+      await end(each, here);
+      assert.deepEqual(existsSync(here.path) ? readdirSync(here.path).sort() : [], left);
+      await dispatched(here);
+    });
+  }
+});
+
+// proves R-RECORD-9
+test('a refused workspace.making rejects the make as a refused event naming it, and L1 adds neither main nor head', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const before = worktreeList(here.repository);
+  const failure = await refusedNaming(here.make({ sink: refusing(here.sink, 'workspace.making') }), here.path, EVENT_REFUSED, 'workspace.making');
+  assert.deepEqual(failure.unrecorded.map(({ event }) => event), ['workspace.making']);
+  assert.equal(existsSync(here.path), false);
+  assert.equal(worktreeList(here.repository), before);
+});
+
+// proves R-RECORD-9
+test('given a sink that refuses a judge\'s workspace.made, the make rejects as a refused event and no judge command starts in that directory', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const pulled = await judged(here, { sink: refusing(here.sink, 'workspace.made') });
+  assert.equal(pulled.made.reason?.code, EVENT_REFUSED);
+  assert.equal(pulled.started, 0);
+});
+
+// proves R-WORK-20, R-WORK-67
+test('something at a judge\'s directory\'s path once L1 has cleared it and before it records the start fails the make, records no start and is left byte-identical, and the next make is refused unless L1 may replace it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const worktree = (here, name) => {
+    detachedWorktreeAt(here.repository, join(here.path, name), here.main());
+    writeFileSync(join(here.path, name, 'sentinel'), 'another process\'s\n');
+  };
+  const things = {
+    file: { put: (here) => writeFileSync(here.path, 'another process\'s\n'), named: '', entry: true },
+    extra: { put: (here) => worktree(here, 'extra'), named: 'extra', entry: true },
+    'head beside a plain file': { put: (here) => { worktree(here, 'head'); writeFileSync(join(here.path, 'notes'), 'another process\'s\n'); }, named: 'notes', entry: true },
+    main: { put: (here) => worktree(here, 'main'), named: 'main' },
+    head: { put: (here) => worktree(here, 'head'), named: 'head' },
+  };
+  for (const [name, { put, named, entry = false }] of Object.entries(things)) for (const latest of ['workspace.made', 'workspace.making', 'neither']) {
+    await t.test(`${name}, latest ${latest}`, async (each) => {
+      const here = world(each);
+      await here.make();
+      if (latest === 'workspace.making') startRecorded(here.sink, here.path);
+      const record = latest === 'neither' ? withoutMakes(here.events) : here.events;
+      const starts = () => l1(here.events(), 42, 'workspace.making').length;
+      const before = starts();
+      // L1 records the removal of the old directory once it has cleared it, so what the sink does
+      // as it takes that event happens after the clear and before the start.
+      const under = name === 'file' ? dirname(here.path) : here.path;
+      let left;
+      const sink = { emitter: (context) => {
+        const emitter = here.sink.emitter(context);
+        return { emit: (event, fields) => {
+          emitter.emit(event, fields);
+          if (event === 'workspace.removed') { put(here); left = contents(under); }
+        } };
+      } };
+
+      await refusedNaming(here.make({ sink }), here.path, WORKSPACE_NOT_MADE);
+
+      assert.ok(left !== undefined && Object.keys(left).length > 0, 'nothing was put there');
+      assert.equal(starts(), before);
+      assert.deepEqual(contents(under), left);
+      if (entry || latest !== 'workspace.making') {
+        await refusedNaming(here.make({ record }), join(here.path, named));
+        assert.deepEqual(contents(under), left);
+      }
+    });
+  }
+});
+
+/**
+ * The requests L1's make and check of a judge's directory put to L0's worktree adapter, and what a test
+ * may put to it as the judge, in an order that meets each answer and refusal `inProcessGit` models. Each
+ * is a name and what it asks of `git`, with `at` a path in the judge's directory.
+ */
+const REQUESTS = [
+  ['the top level', ({ git }) => git.topLevel()],
+  ['the main line', ({ git }) => git.fetchMainLine()],
+  ['a commit it holds', ({ git, head }) => git.holdsAfterFetch(head)],
+  ['a branch\'s name', ({ git }) => git.holdsAfterFetch('main')],
+  ['an abbreviation', ({ git, head }) => git.holdsAfterFetch(head.slice(0, 12))],
+  ['an object name in capitals', ({ git }) => git.holdsAfterFetch('A'.repeat(40))],
+  ['a commit origin does not hold', async ({ git }) => {
+    const { held, why } = await git.holdsAfterFetch('a'.repeat(40));
+    // Versions of git word the start of this line differently.
+    return { held, why: why.slice(why.indexOf('not our ref')) };
+  }],
+  ['the list with no linked worktree', ({ git }) => git.listing()],
+  ['whether an absent path is one', ({ git, at }) => git.isWorktree(at('main'))],
+  ['an add at a commit it does not hold', ({ git, at }) => git.makeDetached(at('main'), 'a'.repeat(40))],
+  ['an add of main', ({ git, at, main }) => git.makeDetached(at('main'), main)],
+  ['an add of head', ({ git, at, head }) => git.makeDetached(at('head'), head)],
+  ['the two .git files', ({ at }) => ['main', 'head'].map((tree) => readFileSync(join(at(tree), '.git'), 'utf8'))],
+  ['the list with both', ({ git }) => git.listing()],
+  ['whether each is one', async ({ git, at }) => [await git.isWorktree(at('main')), await git.isWorktree(at('head'))]],
+  ['whether the directory above and the repository are', async ({ git, at, repository }) => [await git.isWorktree(at('')), await git.isWorktree(repository)]],
+  ['an add over a worktree', ({ git, at, head }) => git.makeDetached(at('head'), head)],
+  ['an add over a directory holding a file, at a commit it holds', ({ git, aside, head }) => { mkdirSync(aside('full')); writeFileSync(join(aside('full'), 'file'), 'x'); return git.makeDetached(aside('full'), head); }],
+  ['the same at a commit it does not hold', ({ git, aside }) => git.makeDetached(aside('full'), 'a'.repeat(40))],
+  ['an add over a file', ({ git, aside, head }) => git.makeDetached(join(aside('full'), 'file'), head)],
+  ['an add over an empty directory', ({ git, aside, head }) => { mkdirSync(aside('empty')); return git.makeDetached(aside('empty'), head); }],
+  ['an add over a link to an empty directory', ({ git, aside, head }) => { mkdirSync(aside('bare')); symlinkSync(aside('bare'), aside('link')); return git.makeDetached(aside('link'), head); }],
+  ['a second worktree of one name', async ({ git, aside, head }) => { await git.makeDetached(join(aside('other'), 'head'), head); return readFileSync(join(aside('other'), 'head', '.git'), 'utf8'); }],
+  ['the list with those', ({ git }) => git.listing()],
+  ['whether a worktree moved away is one', ({ git, at, aside }) => { renameSync(at('head'), aside('made')); return git.isWorktree(aside('made')); }],
+  ['the list with its directory gone', ({ git }) => git.listing()],
+  ['whether a plain directory in its place is one', ({ git, at }) => { mkdirSync(at('head')); return git.isWorktree(at('head')); }],
+  ['whether one whose .git names no registration is', ({ git, at }) => { writeFileSync(join(at('head'), '.git'), 'gitdir: /elsewhere\n'); return git.isWorktree(at('head')); }],
+  ['whether a link to nothing is', ({ git, at }) => { rmSync(at('head'), { recursive: true }); symlinkSync(at('missing'), at('head')); return git.isWorktree(at('head')); }],
+  ['an add over that link', ({ git, at, head }) => git.makeDetached(at('head'), head)],
+  ['whether a link to itself is', ({ git, at }) => { rmSync(at('head')); symlinkSync(at('head'), at('head')); return git.isWorktree(at('head')); }],
+  ['an add over a link to itself', ({ git, at, head }) => git.makeDetached(at('head'), head)],
+  ['the list with that link, and once pruned', async ({ git }) => [await git.listing(), await git.prune(), await git.listing()]],
+  ['an add where a registration\'s directory is gone', async ({ git, at, head }) => { rmSync(at('head')); await git.makeDetached(at('head'), head); rmSync(at('head'), { recursive: true }); return git.makeDetached(at('head'), head); }],
+  ['the list after it', ({ git }) => git.listing()],
+  ['a remove of a worktree holding a file', ({ git, at }) => { writeFileSync(join(at('head'), 'file'), 'x'); return git.remove(at('head')); }],
+  ['what is left of it', ({ at }) => existsSync(at('head'))],
+  ['a remove of a path git does not list', ({ git, at }) => git.remove(at('head'))],
+  ['a remove of one whose directory is gone', async ({ git, at, head }) => { await git.makeDetached(at('head'), head); rmSync(at('head'), { recursive: true }); await git.remove(at('head')); return git.listing(); }],
+  ['a remove of the repository', ({ git, repository }) => git.remove(repository)],
+  ['an add through a link to the root', ({ git, at, root, head, aside }) => { symlinkSync(root, aside('alias')); return git.makeDetached(join(aside('alias'), relative(root, at('head'))), head); }],
+  ['whether it is one, through the link', ({ git, at, root, aside }) => git.isWorktree(join(aside('alias'), relative(root, at('head'))))],
+  ['an add at a path holding a newline', ({ git, aside, head }) => git.makeDetached(join(aside('two\n\tlines'), 'head'), head)],
+  ['whether that is one', ({ git, aside }) => git.isWorktree(join(aside('two\n\tlines'), 'head'))],
+  ['the list at the end', ({ git }) => git.listing()],
+];
+
+test('the in-process git answers each request of L1\'s judge make and check as L0\'s adapter does on real git', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const [main, head] = [here.main(), here.head];
+  /** What each of `REQUESTS` is answered through `git`, or is refused with, each field the refusal carries included, with its own temporary directory read as one name. */
+  const answers = async (git, directory, repository) => {
+    const base = realpathSync.native(directory);
+    const root = join(base, 'trees');
+    const given = { git, main, head, root, repository, at: (name) => join(root, 'judges', 'rigger-42', 'reviewer', name), aside: (name) => join(base, name) };
+    const answered = {};
+    for (const [name, ask] of REQUESTS) {
+      const outcome = await Promise.resolve().then(() => ask(given)).then((answer) => ({ answer }), (error) => ({ message: error.message, ...error }));
+      answered[name] = JSON.parse(JSON.stringify(outcome).replaceAll(JSON.stringify(base).slice(1, -1), '<base>'));
+    }
+    return answered;
+  };
+  const beside = scratch(t);
+  mkdirSync(join(beside, 'repository'));
+  const { git } = inProcessGit(join(beside, 'repository'), { main, head });
+  const l0 = workspaces({ repository: here.repository, emitter: here.sink.emitter({ layer: 'L0', card: 42 }) });
+
+  const modelled = await answers(git, beside, join(beside, 'repository'));
+  const real = await answers(l0, here.directory, here.repository);
+
+  assert.deepEqual(modelled, real);
+  assert.deepEqual(Object.keys(real), REQUESTS.map(([name]) => name));
 });
