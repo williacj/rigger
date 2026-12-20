@@ -271,7 +271,12 @@ test('timeout retains every byte in its original stream', async () => {
   child.stdout.write(stdout.subarray(11));
   await advance(10);
   await turn();
-  assert.deepEqual(await result, { exit: 137, timedOut: true, stdout, stderr });
+  const ended = await result;
+  assert.equal(ended.exit, 137);
+  assert.equal(ended.timedOut, true);
+  assert.ok(stdout.equals(ended.stdout), 'timeout lost or changed standard output');
+  assert.ok(stderr.equals(ended.stderr), 'timeout lost or changed standard error');
+  assert.deepEqual(Object.keys(ended).sort(), ['exit', 'stderr', 'stdout', 'timedOut']);
 });
 
 // proves R-STATE-12
