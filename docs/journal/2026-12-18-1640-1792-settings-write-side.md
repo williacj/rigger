@@ -43,8 +43,8 @@ C3. Done means every acceptance item met at the head and `npm test` exiting 0 th
   /repos/{owner}/{repo}/actions/policies` creates one and answers 201 with its `id`, and `PUT
   /repos/{owner}/{repo}/actions/policies/{policy_id}` changes one.
 - **Budget.** `npm run budget:package`, summed by directory: `src/substrate/` holds 3,350 lines at
-  `fe3d23d7` and 3,563 at this card's head, 213 more, against #1763's estimate of 250. The package
-  holds 11,481 production lines against 12,730.
+  `fe3d23d7` and 3,575 at this card's head, 225 more, against #1763's estimate of 250. The package
+  holds 11,493 production lines against 12,730.
 
 ## Round 2: the tests' doubles and changes under `D33` rule 3
 
@@ -82,6 +82,24 @@ C3. Done means every acceptance item met at the head and `npm test` exiting 0 th
   The behaviour it checked, no `settings.created` for such a success, is checked by "Table A and
   Table S: a success to a creation whose answer lacks the id or is not JSON is refused at entry,
   naming the write, with no settings.created".
+
+## Round 4: Table M
+
+- **Each read refuses Table M's answers where it enters.** The rulesets list refuses a page that is
+  not a list, or holds an entry that is not an object or lacks a positive integer id, before any
+  ruleset's detail is read. A ruleset's detail refuses a required-status-checks rule whose checks
+  lack a string `context`, whatever the ruleset's enforcement. Classic protection refuses an answer
+  that is not an object, `null` included, and a `required_status_checks` that is present and not
+  an object; protection without it is still no rule, and the 404 still absence. Each refusal names
+  the field. `doctor`'s read is unchanged.
+- **The malformed-answer test is rewritten as Table M's, one case to a cell.** It is this card's own
+  test (`R-CARD-42`), and `D33` rule 3, condition 2 maps what it checked: each case it held is a
+  cell of the rewritten test, "Table M: each read refuses each malformed answer its row names,
+  naming the read and the field, and sends no further gh request", which also asserts the field
+  named and that the last request sent is the malformed answer's. The assertion that a policy with
+  no `workflow_path` answers `workflowPath: null` moved from the detail test to "classic protection
+  without required_status_checks, and a policy's detail without workflow_path, are each answered
+  rather than refused".
 
 ## Left for later cards
 
