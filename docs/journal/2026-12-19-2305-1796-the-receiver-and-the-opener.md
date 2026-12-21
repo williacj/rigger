@@ -344,3 +344,4 @@ failure was an assertion. The judges' probe names are kept; `image`, `nonzero`, 
 | host-nonzero | F4 | the same, on the real macOS case | killed | `the real /usr/bin/open, given an address no application opens, …` | the same |
 | timeout-lost | F4 | the timeout ignored, the kill's exit reported | killed | `Table B: on macOS, /usr/bin/open reaching 10 seconds answers that it could not` | "the reason names the 10-second bound: \"/usr/bin/open exited 137\"" |
 | linux | F4 | `/usr/bin/open` run on linux | killed | `Table B: on any host but macOS, …` | "linux: nothing runs, yet /usr/bin/open ran" |
+| nested | F5 | `<form method="get">` before the page's own form, at `51d5d29e`, where a second form start tag is refused as unreadable | killed | both page tests, both Table W tests, `Table H: GET / gets the page` | "Table W, unreadable: the page holds more than one form" |
