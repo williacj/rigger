@@ -345,3 +345,34 @@ failure was an assertion. The judges' probe names are kept; `image`, `nonzero`, 
 | timeout-lost | F4 | the timeout ignored, the kill's exit reported | killed | `Table B: on macOS, /usr/bin/open reaching 10 seconds answers that it could not` | "the reason names the 10-second bound: \"/usr/bin/open exited 137\"" |
 | linux | F4 | `/usr/bin/open` run on linux | killed | `Table B: on any host but macOS, …` | "linux: nothing runs, yet /usr/bin/open ran" |
 | nested | F5 | `<form method="get">` before the page's own form, at `51d5d29e`, where a second form start tag is refused as unreadable | killed | both page tests, both Table W tests, `Table H: GET / gets the page` | "Table W, unreadable: the page holds more than one form" |
+
+## Post-pass fixes (G1–G4)
+
+The scoped final pass at `b18ec94f` found F2, F3 and F5 met, and F1 and F4 unmet. The reviewer also
+found two regressions. The card's author narrowed Table W and Table B and set the fix bar G1 to G4
+(1796#issuecomment-7915642633). `93407858` makes the fixes:
+- **G1.** The check refuses, as unreadable, any attribute it does not know on an element it knows.
+  It knows the attributes the receiver's page writes and the ones Table W names as a defect, so each
+  such page still reaches its own row. A page whose form carries `id="gate"`, with
+  `<input type="submit" form="gate">` after `</form>`, is now among the unreadable pages for each
+  destination. The served page, and the served page with its label in a `span`, pass.
+- **G2.** The opener's tests check that it could not, that it says why, the command where one ran,
+  and that no call is made off macOS. They no longer read any number or platform spelling from the
+  reason. The test of the 10,000 ms timeout handed to the adapter is unchanged.
+- **G3.** The no-form check on a success answer now requires the answer to be read with certainty.
+  A test shows a comment followed by the whole form fails it.
+- **G4.** The tag reader refuses markup that ends inside a tag, and reads each character once, so it
+  ends on every page. `<!DOCTYPE html`, and the page cut inside its form tag, are now among the
+  unreadable pages. The test ends, and the check refuses both.
+
+### Receipts
+
+Each row below is one `npm run mutation:receipt` run at `93407858`, through the suite slot. In
+every receipt the anchor was found 1 of 1, the restored run passed, and every failure was an
+assertion.
+
+| Name | Fix | Mutation | Status | Killing tests | Assertion |
+|---|---|---|---|---|---|
+| g1-joined | G1 | the receiver's form given `id="gate"`, and `<input type="submit" form="gate">` written after `</form>` | killed | both page tests, both Table W tests, `Table H: GET / gets the page` | "Table W, unreadable: the page holds an attribute the check does not know: id on <form>" |
+| g3-unread | G3 | the no-form check's read-with-certainty assertion removed | killed | `the no-form check on a success answer fails a body it cannot read, as a comment followed by the whole form` | "Missing expected exception." |
+| g4-truncated | G4 | the receiver answering `/` with its page cut to `<!DOCTYPE html` | killed, and the run ended | `Table H: GET / gets the page`, where the check refuses the page; and the two page tests and two Table W tests, which fail building their variants from it | "Table W, unreadable: the page holds markup that ends inside a tag" |
