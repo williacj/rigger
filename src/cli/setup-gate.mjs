@@ -27,6 +27,18 @@ const SELECTED = { protected_branches: false, custom_branch_policies: true };
 /** What the verb prints and exits with: its first line, then each of `lines` indented. */
 const said = (first, lines, code) => ({ text: [`rigger setup-gate: ${first}`, ...lines.map((line) => `  ${line}`)].join('\n'), code });
 
+/** The line `R-GATE-55` and `R-GATE-56` have every run given the App id `app` print. */
+const ownerSteps = (app) => `left to you: creating the gate App, and installing it on the repository; it cannot tell whether the App ${app} is installed there`;
+
+/** The first line of what the forge printed for a read whose `call.end` went unrecorded, found on the failure or its causes. */
+function answered(failure) {
+  let held = failure;
+  while (held && held.result === undefined) held = held.cause;
+  const result = held?.result;
+  if (!result) return 'no answer it observed';
+  return result.timedOut ? 'no answer before the run stopped waiting' : String(result.stderr).trim().split('\n')[0] || `status ${result.exit}`;
+}
+
 /** Thrown to stop a run unsure (`R-GATE-82`), naming the refused read or the unconfirmed write. */
 class Unsure extends Error {}
 
@@ -59,7 +71,7 @@ async function settingUp(opened, { args = [], target = process.cwd(), send, env 
   if (descended.outcome === 'unread') return said(`could not read the ${descended.input} to tell whether its process descends from a dispatch: ${printable(descended.reason)}; so it wrote no setting`, [], 1);
   if (args.length !== 2) {
     const extra = args.length > 2 ? `, and was also given ${args.slice(2).map(printable).join(' ')}` : '';
-    return said(`takes the gate App's id and the file holding its private key${extra}; so it wrote no setting and read nothing of the forge`, [], 1);
+    return said(`takes the gate App's id and the file holding its private key${extra}; so it wrote no setting and read nothing of the forge`, args.length > 0 ? [ownerSteps(printable(args[0]))] : [], 1);
   }
   try {
     return await judgedAndWritten(named, sink, args, send);
@@ -72,10 +84,16 @@ async function settingUp(opened, { args = [], target = process.cwd(), send, env 
 /** The run past descent and its arguments: its inputs, its reads and tests, and its writes. */
 async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   const refusals = [];
+  // The App is its number: `0424242` names the App 424242, and a number past exact integers names none for certain.
+  const app = Number(appId);
+  const valid = /^[0-9]+$/.test(appId) && Number.isSafeInteger(app);
   if (!/^[0-9]+$/.test(appId)) refusals.push(`the App id ${printable(appId)} is not decimal digits`);
+  else if (!valid) refusals.push(`the App id ${appId} is larger than any whole number rigger setup-gate can carry exactly`);
+  const id = valid ? String(app) : printable(appId);
   let key;
   try {
     key = readFileSync(resolve(keyFile), 'utf8');
+    if (key === '') refusals.push(`the key file ${printable(keyFile)} is empty`);
   } catch (cause) {
     refusals.push(`the key file ${printable(keyFile)} could not be read: ${printable(cause.message)}`);
   }
@@ -87,20 +105,27 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   } catch (cause) {
     if (cause.code !== 'ENOENT') refusals.push(`what earlier runs kept could not be read: ${printable(cause.message)}`);
   }
-  const owner = `left to you: creating the gate App, and installing it on the repository; it cannot tell whether the App ${printable(appId)} is installed there`;
+  const owner = ownerSteps(id);
   if (invalid) return said('wrote no setting', [printable(invalid), ...refusals, owner], 1);
 
   const board = { repo: config.repo, ...config.board };
   const emitter = sink.emitter({ layer: 'L0' });
   const reads = repositoryReads(board, { send, emitter });
   let carried = false;
+  const sent = [];
+  const notes = [];
+  const lost = [];
   const read = async (name, ...on) => {
     try {
       return await reads[name](...on);
     } catch (failure) {
-      if (failure?.code === EVENT_REFUSED) throw failure;
-      if (carried) throw new Unsure(`the forge refused a read after its first write: ${printable(failure.message)}`);
-      refusals.push(`the forge refused a read: ${printable(failure.message)}`);
+      let why = printable(failure.message);
+      if (failure?.code === EVENT_REFUSED) {
+        notes.push(`the event sink refused to record call.end of the read ${name}`);
+        why = `${why}; the forge answered: ${printable(answered(failure))}`;
+      }
+      if (carried) throw new Unsure(`the forge refused a read after its first write: ${why}`);
+      refusals.push(`the forge refused a read: ${why}`);
       return undefined;
     }
   };
@@ -121,16 +146,16 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   const named_ = (ruleset) => `the ruleset "${printable(ruleset.name)}" (${ruleset.id})`;
   const unshown = 'and nothing earlier runs kept shows rigger setup-gate wrote it';
   for (const ruleset of rulesets.filter(({ id }) => !kept.ruleset.includes(id))) {
-    const conflicting = rules.some((rule) => rule.ruleset === ruleset.id && rule.checks.some(({ context, integrationId }) => context === GATE_CONTEXT && integrationId !== null && String(integrationId) !== appId));
+    const conflicting = rules.some((rule) => rule.ruleset === ruleset.id && rule.checks.some(({ context, integrationId }) => context === GATE_CONTEXT && integrationId !== null && Number(integrationId) !== app));
     if (ruleset.name === RULESET_NAME) refusals.push(`${named_(ruleset)} holds the name rigger setup-gate gives its own, ${unshown}`);
     else if (requiresGate(ruleset.rules) && !conflicting) refusals.push(`${named_(ruleset)} requires ${GATE_CONTEXT}, ${unshown}`);
   }
-  if (/^[0-9]+$/.test(appId)) {
+  if (valid) {
     for (const rule of rules.filter((each) => !(each.source === 'ruleset' && each.sourceType === 'Repository' && kept.ruleset.includes(each.ruleset)))) {
       const where = rule.source === 'protection' ? `classic branch protection on ${printable(branch.name)}`
         : rule.sourceType === 'Repository' ? named_(rulesets.find(({ id }) => id === rule.ruleset) ?? { name: '', id: rule.ruleset }) : `the ${printable(rule.sourceType)} ruleset ${rule.ruleset}`;
-      for (const { integrationId } of rule.checks.filter(({ context, integrationId: pin }) => context === GATE_CONTEXT && pin !== null && String(pin) !== appId)) {
-        refusals.push(`${where} requires ${GATE_CONTEXT} pinned to integration ${integrationId}, not the App ${appId}, and rigger setup-gate did not write it`);
+      for (const { integrationId } of rule.checks.filter(({ context, integrationId: pin }) => context === GATE_CONTEXT && pin !== null && Number(pin) !== app)) {
+        refusals.push(`${where} requires ${GATE_CONTEXT} pinned to integration ${integrationId}, not the App ${id}, and rigger setup-gate did not write it`);
       }
     }
   }
@@ -141,12 +166,9 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
       refusals.push(`${named} may cover ${GATE_WORKFLOW} and does not allow every one of ${GATE_EVENTS.join(', ')}, and rigger setup-gate did not write it`);
     }
   }
-  if (refusals.length > 0) return said('wrote no setting', [...refusals, owner], 1);
+  if (refusals.length > 0) return said('wrote no setting', [...refusals, ...notes, owner], 1);
 
   const side = settingsWriteSide(board, { emitter, send });
-  const sent = [];
-  const notes = [];
-  const lost = [];
   const write = async (what, call, creates) => {
     let reply;
     let failure;
@@ -156,7 +178,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
       failure = thrown;
       if (failure?.code === NOT_STARTED) reply = { outcome: 'unconfirmed' };
       else if (failure?.made !== undefined) reply = { outcome: 'confirmed', id: failure.made.answer?.id };
-      else if (failure?.code === EVENT_REFUSED && failure.answer) reply = failure.answer;
+      else if (failure?.code === EVENT_REFUSED) reply = failure.answer ?? { outcome: 'unconfirmed' };
       else throw failure;
     }
     sent.push({ what, reply });
@@ -181,9 +203,9 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
       await write(`the removal of the deployment-branch policy for the ${printable(policy.type)} ${printable(policy.name)} from ${GATE_ENVIRONMENT}`, () => side.removeBranchPolicy(policy.id));
     }
     const variable = await read('readEnvironmentVariable', GATE_ENVIRONMENT, 'GATE_APP_ID');
-    if (variable === undefined) return said('wrote no setting', [...refusals, ...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), owner], 1);
-    if (variable === null) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${appId}`, () => side.createVariable(appId));
-    else if (variable !== appId) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${appId}`, () => side.updateVariable(appId));
+    if (variable === undefined) return said('wrote no setting', [...refusals, ...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...notes, ...lost, owner], 1);
+    if (variable === null) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`, () => side.createVariable(id));
+    else if (variable !== id) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`, () => side.updateVariable(id));
     await write(`the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`, () => side.writeKey(key));
     if (visibility === 'public') {
       const body = { name: POLICY_NAME, enforcement: 'active', conditions: { workflow_path: { include: [GATE_WORKFLOW], exclude: [] } }, rules: [{ type: 'restrict_action_events', parameters: { allowed_events: GATE_EVENTS } }] };
@@ -196,12 +218,14 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     }
     const body = {
       name: RULESET_NAME, target: 'branch', enforcement: 'active', conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
-      rules: [{ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: GATE_CONTEXT, integration_id: Number(appId) }] } }],
+      rules: [{ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: GATE_CONTEXT, integration_id: app }] } }],
     };
     const mine = rulesets.find(({ id }) => kept.ruleset.includes(id));
-    const holding = mine && rules.some((rule) => rule.ruleset === mine.id && rule.checks.some(({ context, integrationId }) => context === GATE_CONTEXT && String(integrationId) === appId));
+    // It holds only where every pin the default branch's rules give the gate from it is the App's (`R-GATE-14`).
+    const pins = rules.filter((rule) => rule.ruleset === mine?.id).flatMap((rule) => rule.checks.filter(({ context }) => context === GATE_CONTEXT).map(({ integrationId }) => integrationId));
+    const holding = mine && pins.length > 0 && pins.every((pin) => Number(pin) === app);
     if (!mine) await write(`the ruleset "${RULESET_NAME}" requiring ${GATE_CONTEXT} on the default branch`, () => side.createRuleset(body), 'ruleset');
-    else if (!holding) await write(`${named_(mine)}, active and requiring ${GATE_CONTEXT} pinned to ${appId}`, () => side.changeRuleset(mine.id, { ...body, name: mine.name }));
+    else if (!holding) await write(`${named_(mine)}, active and requiring ${GATE_CONTEXT} pinned to ${id}`, () => side.changeRuleset(mine.id, { ...body, name: mine.name }));
   } catch (stop) {
     if (!(stop instanceof Unsure)) throw stop;
     return said(`stopped unsure: ${stop.message}`, ['it cannot tell what state the repository is in', 'the writes it sent, with the answer it observed:', ...sent.map(({ what, reply }) => `  ${what}: ${observed(reply)}`), ...notes, ...lost, owner], 1);

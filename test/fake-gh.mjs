@@ -898,10 +898,11 @@ const COMMANDS = {
   // The repository's own rulesets, listed without their conditions and rules, as gh 2.105.0 printed
   // this repository's on 2026-12-18.
   // Where real gh can differ (D29 rule 12.5): the rulesets are the test's seed, `[]` where none are
-  // seeded; the contract ties a listed ruleset's form for the live repository.
+  // seeded; the contract ties a listed ruleset's form for the live repository. A seeded ruleset whose
+  // `source_type` is not `Repository` is an inherited one, which `includes_parents=false` leaves out.
   [commandOf(['api', 'repos/_/_/rulesets?includes_parents=false&per_page=100&page=_', '-X', 'GET'])]: async (board, state, args) => {
     const number = Number(new URLSearchParams(pathIn(state, args).split('?')[1]).get('page'));
-    const listed = (state.repository?.rulesets ?? []).map(({ conditions, rules, bypass_actors, current_user_can_bypass, ...ruleset }) => ruleset);
+    const listed = (state.repository?.rulesets ?? []).filter(({ source_type: source = 'Repository' }) => source === 'Repository').map(({ conditions, rules, bypass_actors, current_user_can_bypass, ...ruleset }) => ruleset);
     return JSON.stringify(listed.slice((number - 1) * 100, number * 100));
   },
   // A ruleset's detail, which alone holds its conditions and rules, as gh 2.105.0 printed this

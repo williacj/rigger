@@ -56,6 +56,14 @@ const refusal = (status, message) => (request) => (request.args[0] === 'secret' 
 const notStarted = () => Object.assign(new Error('gh never started: spawn gh ENOENT'), { code: NOT_STARTED });
 
 /**
+ * The process adapter's failure where the sink refused `call.end` of a call that ran, carrying its
+ * result as `runCommand` hands it (`ARCHITECTURE.md`, "L0's call events").
+ */
+const callEndRefused = ({ status, stdout = '', stderr = '' }) => Object.assign(new Error('the sink refused L0\'s call.end, so it went unrecorded: EIO'), {
+  code: EVENT_REFUSED, result: { exit: status, timedOut: false, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) }, unrecorded: [{ event: 'call.end', cause: new Error('EIO') }],
+});
+
+/**
  * A repository and a stand-in forge for one `rigger setup-gate` run or more: the fake gh's state,
  * seeded with `seed` over a repository whose default branch is `main` and holds the gate workflow
  * unless `workflow` is false, and a `send` that records each request with its standard input in
@@ -118,29 +126,44 @@ const writesOf = (requests) => requests.filter(({ args }) => !(args[0] === 'api'
 /** The settings R-GATE-106 names, as the stand-in holds them after a run that made them hold. */
 const HELD_ENVIRONMENT = { can_admins_bypass: false, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
 
-// proves R-GATE-106, R-GATE-11, R-GATE-37, R-GATE-12, R-GATE-13, R-GATE-14, R-GATE-15, R-GATE-24, R-GATE-25
-test('every setting absent, the workflow on the default branch: the run makes its settings hold, names each, and exits 0', async (t) => {
-  const world = gateWorld(t);
-  const { text, code } = await world.run();
-  assert.equal(code, 0, text);
+/** The gate's events as R-GATE-15 names them, written out rather than imported. */
+const EVENTS = ['pull_request_target', 'issue_comment', 'issues'];
+
+/**
+ * Asserts the stand-in holds every setting R-GATE-106 names for a run given `APP` and the world's
+ * key file: `gate` and its one policy, the variable, the secret sent the key file's bytes, one
+ * ruleset of the repository's own pinning the gate to the App, and, where `open`, the event policy.
+ */
+function assertHolds(world, { open = true } = {}) {
   const held = world.forge();
   const gate = held.environments.gate;
   assert.deepEqual({ can_admins_bypass: gate.can_admins_bypass, deployment_branch_policy: gate.deployment_branch_policy }, HELD_ENVIRONMENT);
   assert.deepEqual(gate.branch_policies.map(({ name, type }) => ({ name, type })), [{ name: 'main', type: 'branch' }]);
   assert.deepEqual(gate.variables, { GATE_APP_ID: APP });
   assert.deepEqual(gate.secrets, ['GATE_APP_PRIVATE_KEY']);
-  assert.equal(held.rulesets.length, 1);
-  const [ruleset] = held.rulesets;
-  assert.equal(ruleset.name, RULESET_NAME);
-  assert.equal(ruleset.enforcement, 'active');
-  assert.deepEqual(ruleset.conditions.ref_name.include, ['~DEFAULT_BRANCH']);
-  assert.deepEqual(ruleset.rules.flatMap((rule) => rule.parameters?.required_status_checks ?? []), [{ context: 'rigger/gate', integration_id: Number(APP) }]);
-  assert.equal(held.policies.length, 1);
-  const [policy] = held.policies;
-  assert.equal(policy.name, POLICY_NAME);
-  assert.equal(policy.enforcement, 'active');
-  assert.deepEqual(policy.conditions.workflow_path, { include: [WORKFLOW], exclude: [] });
-  assert.deepEqual(policy.rules, [{ type: 'restrict_action_events', parameters: { allowed_events: ['pull_request_target', 'issue_comment', 'issues'] } }]);
+  const keys = world.requests.filter(({ args }) => args[0] === 'secret');
+  assert.equal(keys.at(-1)?.input, world.key.text, 'the secret was not sent the key file\'s bytes');
+  const own = held.rulesets.filter(({ source_type: source }) => source === 'Repository' && source !== undefined);
+  assert.deepEqual(own.map(({ name, enforcement, conditions, rules }) => ({ name, enforcement, include: conditions.ref_name.include, checks: rules.flatMap((rule) => rule.parameters?.required_status_checks ?? []) })),
+    [{ name: RULESET_NAME, enforcement: 'active', include: ['~DEFAULT_BRANCH'], checks: [{ context: 'rigger/gate', integration_id: Number(APP) }] }]);
+  if (!open) return;
+  const policies = (held.policies ?? []).filter(({ name }) => name === POLICY_NAME);
+  assert.deepEqual(policies.map(({ enforcement, conditions, rules }) => ({ enforcement, paths: conditions.workflow_path, rules })),
+    [{ enforcement: 'active', paths: { include: [WORKFLOW], exclude: [] }, rules: [{ type: 'restrict_action_events', parameters: { allowed_events: EVENTS } }] }]);
+}
+
+/** The lines R-GATE-55 and R-GATE-56 have every run given `app` print. */
+const OWNER_STEPS = /left to you: creating the gate App, and installing it on the repository/;
+const cannotTell = (app = APP) => new RegExp(`it cannot tell whether the App ${app} is installed there`);
+
+// proves R-GATE-106, R-GATE-11, R-GATE-37, R-GATE-12, R-GATE-13, R-GATE-14, R-GATE-15, R-GATE-24, R-GATE-25
+test('every setting absent, the workflow on the default branch: the run makes its settings hold, names each, and exits 0', async (t) => {
+  const world = gateWorld(t);
+  const { text, code } = await world.run();
+  assert.equal(code, 0, text);
+  assertHolds(world);
+  assert.equal(world.forge().rulesets.length, 1);
+  assert.equal(world.forge().policies.length, 1);
   for (const named of ['environment gate', 'deployment-branch policy admitting main', 'variable GATE_APP_ID', 'secret GATE_APP_PRIVATE_KEY', `Actions event policy "${POLICY_NAME}"`, `ruleset "${RULESET_NAME}"`]) {
     assert.match(text, new RegExp(named.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), `the output does not name ${named}`);
   }
@@ -215,26 +238,28 @@ test('the gate workflow not on the default branch: the run writes no setting, na
 
 /** Each read the first table names, by what the run sends for it. */
 const READS = {
-  'the default branch': is('graphql defaultBranchRef'),
-  'the visibility': is('graphql visibility'),
-  'the workflow': is('graphql object'),
-  'a ruleset': is('GET rulesets?includes_parents=false&per_page=100&page=1'),
-  'branch protection': is('GET branches/main/protection'),
-  'an Actions event policy': is('GET actions/policies?per_page=100&page=1'),
-  'a setting the verb writes': is('GET environments/gate'),
+  'the default branch': [is('graphql defaultBranchRef'), 'readDefaultBranch'],
+  'the visibility': [is('graphql visibility'), 'readVisibility'],
+  'the workflow': [is('graphql object'), 'readFileAt'],
+  'a ruleset': [is('GET rulesets?includes_parents=false&per_page=100&page=1'), 'readRulesets'],
+  'branch protection': [is('GET branches/main/protection'), 'readBranchRules'],
+  'an Actions event policy': [is('GET actions/policies?per_page=100&page=1'), 'readEventPolicyList'],
+  'a setting the verb writes': [is('GET environments/gate'), 'readEnvironment'],
 };
 
 // proves R-GATE-79
 test('a read the forge refuses before the first write, of each kind the first table names, with 403, a 5xx or no answer: no setting written, the read named, non-zero', async (t) => {
-  for (const [kind, matches] of Object.entries(READS)) {
+  for (const [kind, [matches, operation]] of Object.entries(READS)) {
     for (const [answer, shown] of [[printed(403, 'Resource not accessible by integration'), /HTTP 403/], [printed(502, 'Bad Gateway'), /HTTP 502/], [TIMED_OUT, /refused a read/]]) {
       await t.test(`${kind}, ${shown.source}`, async (t) => {
         const world = gateWorld(t, { script: answering(matches, answer) });
         const { text, code } = await world.run();
         assert.notEqual(code, 0);
         wroteNothing(world, kind);
-        assert.match(text, /the forge refused a read: read\w+ on board 3 failed/);
-        assert.match(text, shown);
+        const [refused] = text.split('\n').filter((line) => line.includes('the forge refused a read'));
+        assert.ok(refused?.includes(`the forge refused a read: ${operation} on board 3 failed`), text);
+        assert.match(refused, shown);
+        assert.match(text, OWNER_STEPS);
       });
     }
   }
@@ -243,7 +268,7 @@ test('a read the forge refuses before the first write, of each kind the first ta
 // proves R-GATE-79
 test('a private repository on a plan without rulesets or environments, the forge refusing a read with 403, and a token whose reads are all refused: no setting written, the read named', async (t) => {
   await t.test('the plan', async (t) => {
-    const world = gateWorld(t, { seed: { visibility: 'PRIVATE' }, script: answering(READS['a ruleset'], printed(403, 'Upgrade to GitHub Pro or make this repository public to enable this feature.')) });
+    const world = gateWorld(t, { seed: { visibility: 'PRIVATE' }, script: answering(READS['a ruleset'][0], printed(403, 'Upgrade to GitHub Pro or make this repository public to enable this feature.')) });
     const { text, code } = await world.run();
     assert.notEqual(code, 0);
     wroteNothing(world, 'the plan');
@@ -258,15 +283,24 @@ test('a private repository on a plan without rulesets or environments, the forge
   });
 });
 
-// proves R-GATE-87, R-GATE-84, R-GATE-82, R-GATE-91
+// proves R-GATE-87, R-GATE-84, R-GATE-82, R-GATE-91, R-GATE-55, R-GATE-56
 test('a run given an App id whose read after its first write is refused stops unsure, naming that read, and sends nothing after it', async (t) => {
-  const world = gateWorld(t, { script: answering(is('GET environments/gate/variables/GATE_APP_ID'), printed(503, 'Service Unavailable')) });
-  const { text, code } = await world.run();
-  assert.notEqual(code, 0);
-  assert.match(text, /^rigger setup-gate: stopped unsure: the forge refused a read after its first write: readEnvironmentVariable on board 3 failed: .*HTTP 503/);
-  assert.match(text, /it cannot tell what state the repository is in/);
-  assert.equal(spelled(world.requests.at(-1)), 'GET environments/gate/variables/GATE_APP_ID', 'a request followed the refused read');
-  assert.match(text, /the environment gate, with can_admins_bypass false and selected branches: confirmed/);
+  const refused = printed(503, 'Service Unavailable');
+  for (const [name, answer, unrecorded] of [['the read answered', () => refused, false], ['the read\'s call.end refused besides', () => { throw callEndRefused(refused); }, true]]) {
+    await t.test(name, async (t) => {
+      const world = gateWorld(t, { script: answering(is('GET environments/gate/variables/GATE_APP_ID'), answer) });
+      const { text, code } = await world.run();
+      assert.notEqual(code, 0);
+      assert.match(text, /^rigger setup-gate: stopped unsure: the forge refused a read after its first write: readEnvironmentVariable on board 3 failed: .*HTTP 503/);
+      assert.match(text, /it cannot tell what state the repository is in/);
+      assert.equal(spelled(world.requests.at(-1)), 'GET environments/gate/variables/GATE_APP_ID', 'a request followed the refused read');
+      assert.match(text, /the environment gate, with can_admins_bypass false and selected branches: confirmed/);
+      assert.match(text, /the deployment-branch policy admitting main in gate: confirmed/);
+      assert.match(text, OWNER_STEPS);
+      assert.match(text, cannotTell());
+      if (unrecorded) assert.match(text, /the event sink refused to record call\.end of the read readEnvironmentVariable/);
+    });
+  }
 });
 
 // proves R-GATE-88, R-GATE-84, R-GATE-82, R-GATE-91
@@ -297,6 +331,15 @@ test('while a write awaits its answer, the stand-in holds no other request the r
   assert.equal(code, 0, text);
   assert.ok(writesOf(world.requests).length >= 6, 'the premise: the run sent its writes');
   assert.deepEqual(world.overlaps, [], 'a request was sent while another awaited its answer');
+});
+
+// proves R-GATE-12, R-GATE-14, R-GATE-29
+test('an App id given with leading zeros names the same App: its pin is no conflict, and the variable and ruleset hold the App by its number', async (t) => {
+  const world = gateWorld(t, { seed: protection([check(Number(APP))]) });
+  const { text, code } = await world.run([`0${APP}`, world.keyPath]);
+  assert.equal(code, 0, text);
+  assertHolds(world);
+  assert.match(text, cannotTell());
 });
 
 // proves R-GATE-106
@@ -364,24 +407,40 @@ test('an Actions event policy the run did not write, holding no conflict, is lef
   assert.equal(code, 0, text);
   assert.deepEqual(world.forge().policies.find(({ id }) => id === 41), theirs);
   assert.ok(!writesOf(world.requests).includes('PUT actions/policies/41'));
-  assert.ok(writesOf(world.requests).includes('POST actions/policies'));
+  assertHolds(world);
 });
 
 // proves R-GATE-20, R-GATE-24, R-GATE-25, R-GATE-81
 test('a plan or token refusing a write with 403: each accepted setting written, each refused one named with the forge\'s reason, no ruleset, non-zero', async (t) => {
   const reason = 'Upgrade to GitHub Pro or make this repository public to enable this feature.';
+  const api = `refused, 403: gh: ${reason} (HTTP 403)`;
+  const secret = `refused, 403: failed to set secret "GATE_APP_PRIVATE_KEY": HTTP 403: ${reason} (https://api.github.com/repos/${REPO}/environments/gate/secrets/GATE_APP_PRIVATE_KEY)`;
+  const environment = 'the environment gate, with can_admins_bypass false and selected branches';
+  const branchPolicy = 'the deployment-branch policy admitting main in gate';
+  const variable = 'the variable GATE_APP_ID in gate, holding 424242';
+  const key = 'the secret GATE_APP_PRIVATE_KEY in gate';
+  const eventPolicy = `the Actions event policy "${POLICY_NAME}"`;
   const cases = {
-    'a private repository on a plan without environments': [{ visibility: 'PRIVATE' }, (request) => (request.args[0] === 'secret' || spelled(request).includes('environments/gate')) && writesOf([request]).length > 0],
-    'a token that can read and not write': [{}, (request) => writesOf([request]).length > 0],
+    'a private repository on a plan without environments': [{ visibility: 'PRIVATE' }, (request) => (request.args[0] === 'secret' || spelled(request).includes('environments/gate')) && writesOf([request]).length > 0,
+      [`${environment}: ${api}`, `${branchPolicy}: ${api}`, `${variable}: ${api}`, `${key}: ${secret}`]],
+    'a token that can read and not write': [{}, (request) => writesOf([request]).length > 0,
+      [`${environment}: ${api}`, `${branchPolicy}: ${api}`, `${variable}: ${api}`, `${key}: ${secret}`, `${eventPolicy}: ${api}`]],
+    'a key the forge refuses, every other write accepted': [{}, (request) => request.args[0] === 'secret',
+      [`${environment}: confirmed`, `${branchPolicy}: confirmed`, `${variable}: confirmed`, `${key}: ${secret}`, `${eventPolicy}: confirmed`]],
   };
-  for (const [name, [seed, refused]] of Object.entries(cases)) await t.test(name, async (t) => {
+  for (const [name, [seed, refused, lines]] of Object.entries(cases)) await t.test(name, async (t) => {
     const world = gateWorld(t, { seed, script: answering(refused, refusal(403, reason)) });
     const { text, code } = await world.run();
     assert.notEqual(code, 0);
     assert.ok(!writesOf(world.requests).includes('POST rulesets'), 'a ruleset was written');
     assert.deepEqual(world.forge().rulesets, []);
-    assert.ok(text.includes(`the environment gate, with can_admins_bypass false and selected branches: refused, 403: gh: ${reason} (HTTP 403)`), text);
+    for (const line of lines) assert.ok(text.includes(`\n  ${line}`), `${line}\n---\n${text}`);
+    assert.match(text, OWNER_STEPS);
     assert.match(text, /wrote no ruleset requiring rigger\/gate, because the forge refused a write above/);
+    if (lines.some((line) => line.endsWith('confirmed'))) {
+      assert.deepEqual(world.forge().environments.gate.variables, { GATE_APP_ID: APP });
+      assert.deepEqual(world.forge().policies.map(({ name: held }) => held), [POLICY_NAME]);
+    }
   });
 });
 
@@ -391,7 +450,8 @@ test('a private repository: no Actions event policy read, written or changed, no
   const { text, code } = await world.run();
   assert.equal(code, 0, text);
   assert.ok(!world.requests.some(({ args }) => args[1]?.includes('actions/policies')), 'an Actions policy was read or written');
-  assert.equal(world.forge().rulesets.length, 1);
+  assertHolds(world, { open: false });
+  assert.deepEqual(world.forge().policies, [policy(41, { name: POLICY_NAME, events: [['push']] })]);
 });
 
 // proves R-GATE-15
@@ -399,8 +459,9 @@ test('a public repository owned by an organization whose own policy covers the g
   const world = gateWorld(t, { seed: { owner: 'Organization', policies: [policy(51, { source_type: 'Organization' })] } });
   const { text, code } = await world.run();
   assert.equal(code, 0, text);
-  assert.ok(writesOf(world.requests).includes('POST actions/policies'));
+  assertHolds(world);
   assert.deepEqual(world.forge().policies.filter(({ source_type: source }) => source === 'Repository').map(({ name }) => name), [POLICY_NAME]);
+  assert.deepEqual(world.forge().policies.find(({ id }) => id === 51), policy(51, { source_type: 'Organization' }));
 });
 
 // proves R-GATE-23
@@ -412,6 +473,8 @@ test('a config absent, unreadable or refused, a key file absent or unreadable, a
     'the key file absent': [() => {}, (world) => [APP, join(world.root, 'absent.pem')], /the key file .*absent\.pem could not be read: ENOENT/],
     'the key file unreadable': [(world) => mkdirSync(join(world.root, 'a-directory.pem')), (world) => [APP, join(world.root, 'a-directory.pem')], /the key file .*a-directory\.pem could not be read: EISDIR/],
     'the App id not decimal digits': [() => {}, (world) => ['42a', world.keyPath], /the App id 42a is not decimal digits/],
+    'the key file empty': [(world) => writeFileSync(world.keyPath, ''), undefined, /the key file .*gate-app\.pem is empty/],
+    'the App id past the integers a number holds exactly': [() => {}, (world) => ['9007199254740993', world.keyPath], /the App id 9007199254740993 is larger than any whole number rigger setup-gate can carry exactly/],
   };
   for (const [name, [arrange, args, named]] of Object.entries(cases)) await t.test(name, async (t) => {
     const world = gateWorld(t);
@@ -420,6 +483,7 @@ test('a config absent, unreadable or refused, a key file absent or unreadable, a
     assert.notEqual(code, 0);
     wroteNothing(world, name);
     assert.match(text, named);
+    assert.match(text, OWNER_STEPS);
     if (name.startsWith('the config')) assert.deepEqual(world.requests, [], 'a refused config still let the run read the repository');
   });
 });
@@ -430,6 +494,7 @@ test('a run that ended partway through a refused write: a later run does what th
   const world = gateWorld(t, { script: (request) => (refuse && is('POST rulesets')(request) ? printed(422, 'Validation Failed') : undefined) });
   const first = await world.run();
   assert.notEqual(first.code, 0);
+  assert.ok(first.text.includes(`\n  the ruleset "${RULESET_NAME}" requiring rigger/gate on the default branch: refused, 422: gh: Validation Failed (HTTP 422)`), first.text);
   assert.equal(world.forge().policies.length, 1, 'the premise: the first run created its policy');
   refuse = false;
   world.requests.length = 0;
@@ -476,23 +541,39 @@ const refuseStream = (repository) => {
   mkdirSync(stream, { recursive: true });
 };
 
-// proves R-GATE-92, R-GATE-96, R-GATE-97, R-GATE-98, R-GATE-74
+/** The warning R-GATE-92 has a run give for the `kind` `id` it created and could not keep. */
+const lostFact = (kind, id) => `the ${kind}${id === undefined ? '' : ` ${id}`} it created could not be kept as written by rigger setup-gate, so a later run cannot show rigger setup-gate wrote it`;
+
+// proves R-GATE-92, R-GATE-96, R-GATE-97, R-GATE-98
 test('a confirmed creation whose settings.created the sink refuses: the run names that ruleset or policy, says it could not keep the fact and a later run cannot show it wrote it, and exits non-zero', async (t) => {
-  for (const [created, request, named] of [['ruleset', 'POST rulesets', /the ruleset 9\d{3} it created could not be kept as written by rigger setup-gate, so a later run cannot show rigger setup-gate wrote it/], ['policy', 'POST actions/policies', /the policy 9\d{3} it created could not be kept as written by rigger setup-gate, so a later run cannot show rigger setup-gate wrote it/]]) {
+  for (const [created, request, held] of [['ruleset', 'POST rulesets', 'rulesets'], ['policy', 'POST actions/policies', 'policies']]) {
     await t.test(created, async (t) => {
       let world;
+      let id;
       world = gateWorld(t, {
         script: async (sent) => {
           if (!is(request)(sent)) return undefined;
           const answer = await answerFakeGh(world.statePath, sent.args, { input: () => sent.input });
+          id = JSON.parse(answer.stdout).id;
           refuseStream(world.main);
           return { timedOut: false, ...answer };
         },
       });
       const { text, code } = await world.run();
       assert.notEqual(code, 0);
-      assert.match(text, named);
+      assert.ok(text.includes(`\n  ${lostFact(created, id)}`), text);
       assert.match(text, /the event sink refused to record settings\.created of/);
+      assert.equal(writesOf(world.requests).filter((each) => each === request).length, 1, 'the creation was sent again');
+      assert.equal(world.forge()[held].length, 1);
+    });
+  }
+  for (const [name, answer] of [['refused', printed(422, 'Validation Failed')], ['unconfirmed', TIMED_OUT]]) {
+    await t.test(`a creation the forge ${name}, the stream refusing every event`, async (t) => {
+      let world;
+      world = gateWorld(t, { script: (sent) => { if (is('POST rulesets')(sent)) { refuseStream(world.main); return answer; } } });
+      const { text, code } = await world.run();
+      assert.notEqual(code, 0);
+      assert.doesNotMatch(text, /could not be kept/);
     });
   }
 });
@@ -519,8 +600,8 @@ test('across five runs on one repository, one from a checkout holding nothing ke
 });
 
 // proves R-GATE-18, R-GATE-30, R-GATE-31, R-GATE-32, R-GATE-33
-test('a run ending with every setting holding, the workflow present and the App taken as installed, leaves doctor\'s gate line passing', async (t) => {
-  const world = gateWorld(t);
+test('a run ending with every setting holding, the workflow present and the App installed on the stand-in, leaves doctor\'s gate line passing', async (t) => {
+  const world = gateWorld(t, { seed: { installations: [Number(APP)] } });
   const { code, text } = await world.run();
   assert.equal(code, 0, text);
   const line = await gateCheck({ target: world.main, ask: world.send });
@@ -553,11 +634,20 @@ test('each run given an App id names the two steps it leaves to the owner and sa
     'one that makes its settings hold': {},
     'one refused for a conflict': { seed: protection([check(OTHER_APP)]) },
     'one that stops unsure': { script: answering(is('PUT environments/gate'), TIMED_OUT) },
+    'one given the App id alone': { args: () => [APP] },
+    'one given three arguments': { args: (world) => [APP, world.keyPath, 'extra'] },
   };
-  for (const [name, options] of Object.entries(runs)) await t.test(name, async (t) => {
-    const { text } = await gateWorld(t, options).run();
-    assert.match(text, /left to you: creating the gate App, and installing it on the repository/);
-    assert.match(text, /it cannot tell whether the App 424242 is installed there/);
+  for (const [name, { args = () => undefined, seed = {}, ...options }] of Object.entries(runs)) await t.test(name, async (t) => {
+    const texts = [];
+    for (const installations of [[Number(APP)], []]) {
+      const world = gateWorld(t, { ...options, seed: { ...seed, installations } });
+      const { text } = await world.run(args(world));
+      assert.match(text, OWNER_STEPS);
+      assert.match(text, cannotTell());
+      assert.ok(!world.requests.some(({ args: sent }) => sent.some((arg) => arg.includes('installation'))), 'the run asked whether the App is installed');
+      texts.push(text.replaceAll(world.root, '<root>'));
+    }
+    assert.equal(texts[0], texts[1], 'the run told an installed App from one not installed');
   });
 });
 
@@ -581,6 +671,7 @@ test('second table: a ruleset the run can show it wrote, not active or pinned to
   const cases = {
     'a ruleset not active': [rulesetSeed(21, { enforcement: 'disabled' }), 'PUT rulesets/21'],
     'a ruleset pinned to another App': [rulesetSeed(21, { checks: [check(OTHER_APP)] }), 'PUT rulesets/21'],
+    'a ruleset pinned to the App and to another App besides': [rulesetSeed(21, { checks: [check(Number(APP)), check(OTHER_APP)] }), 'PUT rulesets/21'],
     'a policy no longer allowing the gate\'s events': [{ policies: [policy(41, { events: [['push']] })] }, `PUT actions/policies/41`],
   };
   for (const [name, [seed, change]] of Object.entries(cases)) await t.test(name, async (t) => {
@@ -595,6 +686,8 @@ test('second table: a ruleset the run can show it wrote, not active or pinned to
       const [ruleset] = world.forge().rulesets;
       assert.equal(ruleset.enforcement, 'active');
       assert.deepEqual(ruleset.rules[0].parameters.required_status_checks, [check(Number(APP))]);
+      const line = await gateCheck({ target: world.main, ask: world.send });
+      assert.equal(line.ok, true, line.detail);
     } else {
       const [held] = world.forge().policies;
       assert.equal(held.enforcement, 'active');
@@ -625,10 +718,16 @@ test('second table: a ruleset of its own the run cannot show it wrote, holding t
 
 // proves R-GATE-28, R-GATE-34
 test('second table, the column "Holds a conflict": an active ruleset of its own requiring rigger/gate pinned to another App is a conflict, and the same ruleset inactive is refused for ownership instead', async (t) => {
-  const active = await gateWorld(t, { seed: rulesetSeed(21, { checks: [check(OTHER_APP)] }) }).run();
+  const activeWorld = gateWorld(t, { seed: rulesetSeed(21, { checks: [check(OTHER_APP)] }) });
+  const before = activeWorld.forge();
+  const active = await activeWorld.run();
+  wroteNothing(activeWorld, 'active');
+  assert.deepEqual(activeWorld.forge(), before);
   assert.match(active.text, /the ruleset "ruleset 21" \(21\) requires rigger\/gate pinned to integration 777, not the App 424242, and rigger setup-gate did not write it/);
   assert.doesNotMatch(active.text, /requires rigger\/gate, and nothing earlier runs kept/);
-  const inactive = await gateWorld(t, { seed: rulesetSeed(21, { enforcement: 'disabled', checks: [check(OTHER_APP)] }) }).run();
+  const inactiveWorld = gateWorld(t, { seed: rulesetSeed(21, { enforcement: 'disabled', checks: [check(OTHER_APP)] }) });
+  const inactive = await inactiveWorld.run();
+  wroteNothing(inactiveWorld, 'inactive');
   assert.doesNotMatch(inactive.text, /pinned to integration 777/);
   assert.match(inactive.text, /requires rigger\/gate, and nothing earlier runs kept/);
   assert.deepEqual([active.code === 0, inactive.code === 0], [false, false]);
@@ -640,6 +739,10 @@ test('second table: an inherited ruleset, whatever its name, requiring rigger/ga
     'an inherited ruleset requiring another check': { rules: { main: [branchRule(31, [check(null, 'ci')], 'Organization')] } },
     'an inherited ruleset requiring rigger/gate pinned to the App': { rules: { main: [branchRule(31, [check(Number(APP))], 'Enterprise')] } },
     'an inherited ruleset requiring rigger/gate unpinned': { rules: { main: [branchRule(31, [check(null)], 'Organization')] } },
+    'an inherited ruleset holding the name rigger setup-gate gives its own': {
+      rulesets: [{ ...ownRuleset(31, { name: RULESET_NAME, checks: [check(null)] }), source_type: 'Organization', source: 'acme' }],
+      rules: { main: [branchRule(31, [check(null)], 'Organization')] },
+    },
     'classic protection requiring rigger/gate pinned to the App': protection([check(Number(APP))]),
     'classic protection requiring rigger/gate unpinned': protection([check(null)]),
   };
@@ -647,8 +750,11 @@ test('second table: an inherited ruleset, whatever its name, requiring rigger/ga
     const world = gateWorld(t, { seed });
     const { text, code } = await world.run();
     assert.equal(code, 0, text);
-    assert.ok(writesOf(world.requests).includes('POST rulesets'));
+    assertHolds(world);
+    assert.ok(!writesOf(world.requests).some((each) => each.endsWith('rulesets/31') || each.includes('protection')), 'the inherited ruleset or protection was written');
     if (seed.protections) assert.deepEqual(world.forge().protections, seed.protections);
+    for (const rule of seed.rules?.main ?? []) assert.ok(world.forge().rules.main.some((held) => held.ruleset_id === rule.ruleset_id && held.ruleset_source_type === rule.ruleset_source_type), 'the inherited rule is gone');
+    for (const inherited of seed.rulesets ?? []) assert.deepEqual(world.forge().rulesets.find(({ id }) => id === inherited.id), inherited);
   });
 });
 
@@ -679,16 +785,28 @@ test('each cell of the conflicts table: a run given that source finds a conflict
     'an inactive inherited ruleset pinned to another App': [{ rules: { main: [branchRule(31, [check(OTHER_APP)], 'Organization', 'disabled')] } }, false],
     'classic protection pinned to another App': [protection([check(OTHER_APP)]), true],
     'classic protection pinned to the App or none': [protection([check(Number(APP)), check(null, 'lint')]), false],
+    'classic protection pinned to the App, the App id given with a leading zero': [protection([check(Number(APP))]), false, (world) => [`0${APP}`, world.keyPath]],
+    'an active inherited ruleset pinned to the App, the App id given with a leading zero': [{ rules: { main: [branchRule(31, [check(Number(APP))], 'Organization')] } }, false, (world) => [`00${APP}`, world.keyPath]],
     'an active public policy that may cover the workflow and lacks an event': [{ policies: [policy(41, { include: ['.github/workflows/*.yml'], events: [['pull_request_target', 'issues']] })] }, true],
     'an active public policy that cannot cover the workflow': [{ policies: [policy(41, { include: ['.github/workflows/other.yml'], events: [['push']] })] }, false],
     'an active public policy lacking none of the gate\'s events': [{ policies: [policy(41, { include: null, events: [['pull_request_target', 'issue_comment', 'issues', 'push']] })] }, false],
     'an inactive public policy that covers and lacks an event': [{ policies: [policy(41, { enforcement: 'disabled', events: [['push']] })] }, false],
     'a private repository\'s policy that covers and lacks an event': [{ visibility: 'PRIVATE', policies: [policy(41, { events: [['push']] })] }, false],
   };
-  for (const [name, [seed, found]] of Object.entries(cells)) await t.test(name, async (t) => {
-    const { text } = await gateWorld(t, { seed }).run();
-    if (found) assert.match(text, conflict);
-    else assert.doesNotMatch(text, conflict);
+  for (const [name, [seed, found, args = () => undefined]] of Object.entries(cells)) await t.test(name, async (t) => {
+    const world = gateWorld(t, { seed });
+    const before = world.forge();
+    const { text, code } = await world.run(args(world));
+    if (found) {
+      assert.match(text, conflict);
+      assert.notEqual(code, 0);
+      wroteNothing(world, name);
+      assert.deepEqual(world.forge(), before, 'the forge changed');
+    } else assert.doesNotMatch(text, conflict);
+    if (args(world)) {
+      assert.equal(code, 0, text);
+      assertHolds(world);
+    }
   });
 });
 
@@ -703,7 +821,14 @@ test('each term of the event-policy table: a policy that has it and one that doe
     return !writesOf(world.requests).includes(`PUT actions/policies/${held.id}`);
   };
   /** Whether an active policy the run cannot show it wrote, `theirs`, is found in conflict. */
-  const inConflict = async (t, theirs) => conflict.test((await gateWorld(t, { seed: { policies: [theirs] } }).run()).text);
+  const inConflict = async (t, theirs) => {
+    const world = gateWorld(t, { seed: { policies: [theirs] } });
+    const { text } = await world.run();
+    if (!conflict.test(text)) return false;
+    wroteNothing(world, 'a policy in conflict');
+    assert.deepEqual(world.forge().policies, [theirs]);
+    return true;
+  };
   const terms = {
     'surely covers the gate\'s workflow': [
       [(t) => leftAsItIs(t, policy(41, { include: null })), true],
@@ -792,16 +917,23 @@ test('Table V: given no argument or only the App id, the run writes no setting, 
     assert.notEqual(code, 0);
     assert.deepEqual(world.requests, [], `${args.length} argument(s): a request reached the forge`);
     assert.match(text, /takes the gate App's id and the file holding its private key/);
+    if (args.length > 0) {
+      assert.match(text, OWNER_STEPS);
+      assert.match(text, cannotTell());
+    }
   }
 });
 
 // Table V's row for three or more arguments. The break: the third argument ignored.
 test('Table V: given three or more arguments, the run writes no setting, reads nothing of the forge, and names the extra arguments', async (t) => {
-  const world = gateWorld(t);
-  const { text, code } = await world.run([APP, world.keyPath, 'extra-one', 'extra-two']);
-  assert.notEqual(code, 0);
-  assert.deepEqual(world.requests, []);
-  assert.match(text, /takes the gate App's id and the file holding its private key, and was also given extra-one extra-two/);
+  for (const extra of [['extra-one'], ['extra-one', 'extra-two']]) {
+    const world = gateWorld(t);
+    const { text, code } = await world.run([APP, world.keyPath, ...extra]);
+    assert.notEqual(code, 0);
+    assert.deepEqual(world.requests, [], `${2 + extra.length} arguments: a request reached the forge`);
+    assert.ok(text.includes(`takes the gate App's id and the file holding its private key, and was also given ${extra.join(' ')};`), text);
+    assert.match(text, OWNER_STEPS);
+  }
 });
 
 // Table X's rows for an unread descent. The break: `unread` handled as `unplaced`.
@@ -836,14 +968,6 @@ test('Table X: a write whose command never started is unconfirmed with no answer
   assert.equal(spelled(world.requests.at(-1)), 'PUT environments/gate');
 });
 
-/**
- * The process adapter's failure where the sink refused `call.end` of a call that ran, carrying its
- * result as `runCommand` hands it (`ARCHITECTURE.md`, "L0's call events").
- */
-const callEndRefused = ({ status, stdout = '', stderr = '' }) => Object.assign(new Error('the sink refused L0\'s call.end, so it went unrecorded: EIO'), {
-  code: EVENT_REFUSED, result: { exit: status, timedOut: false, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) }, unrecorded: [{ event: 'call.end', cause: new Error('EIO') }],
-});
-
 // proves R-GATE-25
 test('Table X: the sink refusing an event of a write other than a creation: the run sorts it by its answer, names the unrecorded event, and goes on as for that answer', async (t) => {
   for (const [name, refused, sorted] of [['confirmed', false, /wrote the environment gate/], ['refused', true, /selected branches: refused, 422/]]) {
@@ -862,6 +986,26 @@ test('Table X: the sink refusing an event of a write other than a creation: the 
       assert.ok(writesOf(world.requests).includes('secret set GATE_APP_PRIVATE_KEY'), 'the run did not go on');
     });
   }
+  await t.test('refused, then a refused write and a refused read', async (t) => {
+    const world = gateWorld(t, {
+      script: (request) => {
+        if (is('PUT environments/gate')(request)) throw callEndRefused(printed(403, 'Forbidden'));
+        if (is('POST environments/gate/deployment-branch-policies')(request)) return printed(404, 'Not Found');
+        if (is('GET environments/gate/variables/GATE_APP_ID')(request)) return printed(403, 'Forbidden');
+      },
+    });
+    const { text, code } = await world.run();
+    assert.notEqual(code, 0);
+    assert.match(text, /^rigger setup-gate: wrote no setting/);
+    for (const line of [
+      'the environment gate, with can_admins_bypass false and selected branches: refused, 403: gh: Forbidden (HTTP 403)',
+      'the deployment-branch policy admitting main in gate: refused, 404: gh: Not Found (HTTP 404)',
+      'the event sink refused to record call.end of the environment gate, with can_admins_bypass false and selected branches',
+    ]) assert.ok(text.includes(`\n  ${line}`), `${line}\n---\n${text}`);
+    assert.match(text, /the forge refused a read: readEnvironmentVariable on board 3 failed: .*HTTP 403/);
+    assert.match(text, OWNER_STEPS);
+    assert.equal(spelled(world.requests.at(-1)), 'GET environments/gate/variables/GATE_APP_ID');
+  });
 });
 
 // proves R-GATE-92, R-GATE-96, R-GATE-97, R-GATE-98
@@ -872,7 +1016,7 @@ test('Table X: a confirmed creation answered with no JSON or no id: the run name
       const { text, code } = await world.run();
       assert.notEqual(code, 0);
       const kind = request.includes('rulesets') ? 'ruleset' : 'policy';
-      assert.match(text, new RegExp(`the ${kind} it created could not be kept as written by rigger setup-gate, so a later run cannot show rigger setup-gate wrote it`));
+      assert.ok(text.includes(`\n  ${lostFact(kind)}`), text);
     });
   }
 });
@@ -913,10 +1057,12 @@ test('Table X: the sink refusing call.end of a confirmed creation: the run names
   });
   await t.test('settings.created unrecorded', async (t) => {
     let world;
+    let id;
     world = gateWorld(t, {
       script: async (request) => {
         if (!is('POST rulesets')(request)) return undefined;
         const answer = await answerFakeGh(world.statePath, request.args, { input: () => request.input });
+        id = JSON.parse(answer.stdout).id;
         refuseStream(world.main);
         throw callEndRefused(answer);
       },
@@ -924,17 +1070,18 @@ test('Table X: the sink refusing call.end of a confirmed creation: the run names
     const { text, code } = await world.run();
     assert.notEqual(code, 0);
     assert.match(text, /the event sink refused to record call\.end, settings\.created of the ruleset/);
-    assert.match(text, /the ruleset 9\d{3} it created could not be kept as written by rigger setup-gate/);
+    assert.ok(text.includes(`\n  ${lostFact('ruleset', id)}`), text);
   });
 });
 
-// proves R-GATE-106, R-GATE-82, R-GATE-84, R-GATE-91
+// proves R-GATE-106, R-GATE-76
 test('order rule 1: a process R-GATE-76 covers, whose config is refused and whose forge would refuse every read, gets that refusal alone', async (t) => {
   const world = gateWorld(t, { script: () => printed(403, 'Forbidden') });
   rmSync(join(world.main, 'rigger.config.mjs'));
   const { text, code } = await world.run(undefined, { env: { RIGGER_DISPATCH: `d-${randomUUID()}` } });
   assert.notEqual(code, 0);
   assert.equal(text, 'rigger setup-gate: refuses, because its process descends from a dispatch (by its mark), so it wrote no setting');
+  assert.deepEqual(world.requests, [], 'a request reached the forge');
 });
 
 // proves R-GATE-106, R-GATE-84, R-GATE-91
@@ -946,6 +1093,7 @@ test('order rule 2: a run that stops unsure after a refused write does what R-GA
   assert.match(text, /it cannot tell what state the repository is in/);
   assert.match(text, /the secret GATE_APP_PRIVATE_KEY in gate: refused, 403: failed to set secret/);
   assert.doesNotMatch(text, /made the gate's settings hold/);
+  assert.equal(spelled(world.requests.at(-1)), 'POST actions/policies', 'a request followed the unconfirmed write');
 });
 
 // proves R-GATE-106, R-GATE-23, R-GATE-29
