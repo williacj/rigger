@@ -47,49 +47,72 @@ or the judges and pulls the card once", `test timed out after 60000ms`, with `ju
 cancelled under it (`ℹ fail 0`, `ℹ cancelled 2`). The same commit, retried unchanged, passed:
 `ℹ tests 7164`, `ℹ pass 7162`, `ℹ fail 0`, `ℹ cancelled 0`.
 
-## Evidence at `7c146cc0`
+## Round 4 (restricted)
 
-`git diff 7c146cc0..HEAD` changes only this file. The commit hook at `7c146cc0`, the merge base's
+Round 3's judges found a test file named with a tab was skipped. It was the fourth finding in one
+class, after a space, an encoded name and a query, so this round fixes the invariant: every path
+the hook reads from git reaches npm byte for byte, whatever characters it holds.
+
+Two readers broke it. `git ls-files -s -z` entries were split at every tab, so a tab in the path cut
+it short; each entry is now split at its first tab only. The selection then passed through the
+shell as text split at newlines; `touched-tests.mjs` now runs `npm test` itself, with each path as
+one argument, and tells the hook by its exit status whether the run was green, red, or whether the
+whole tier must run. The hook keeps the refusal text and the whole-tier run and record. Every other
+path list the selector reads, the change and H3's deletions, already came from `git diff -z`. A
+name whose bytes are not UTF-8 is still read as UTF-8; no case here holds one.
+
+A new H1 test commits, each in its own fixture, a test file named with a tab, a double quote, a
+backslash, `é` and a newline, and expects each to run alone as one argument, named before the run.
+The fixture's stub `npm` now records each run's argument count and arguments NUL-terminated, so a
+newline in an argument survives.
+
+## Evidence at `1454d712`
+
+`git diff 1454d712..HEAD` changes only this file. The commit hook at `1454d712`, the merge base's
 full hook because this worktree's `core.hooksPath` names the main checkout's `.githooks/`:
 `ℹ tests 7164`, `ℹ pass 7162`, `ℹ fail 0`, `ℹ cancelled 0`.
 
 `npm run test:host -- test/push-hook.test.mjs test/suite-record.test.mjs`, merge base `d05176a1`:
 
 ```text
-ℹ tests 119
+ℹ tests 120
 ℹ suites 0
-ℹ pass 119
+ℹ pass 120
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 98298.391666
+ℹ duration_ms 107178.805125
 exit=0
 ```
 
 The same test file with `.githooks/` restored to the merge base and the tests kept
-(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `7c146cc0`
+(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `1454d712`
 with `git status` clean afterwards. The revert is not in the head.
 
 ```text
 M  .githooks/refuse-if-suite-red
 D  .githooks/touched-tests.mjs
 ✖ H1: a change to one deterministic test file runs npm test with that file alone and records nothing
+✖ H1: a test file named with a tab, a double quote, a backslash, a non-ASCII letter or a newline runs alone, whole
 ✖ H2: a change to a module runs npm test with the tests importing it directly and through a helper
 ✖ H3: deleting a module a test still imports runs npm test with that test
 ✖ H4: a change to a test file the host list names alone runs no test, says so on one line, and lands
 ✖ H4: a change to a file under docs/ that no test imports alone runs no test, says so on one line, and lands
+✔ H5: a change to a runner file runs npm test with no file argument and records the tree
+✔ H5: the repository's first commit runs npm test with no file argument
+✔ H5: a file in the index whose static imports cannot be read runs npm test with no file argument
 ✖ H6: a merge commit whose first parent lacks a module one test imports runs npm test with that test
 ✖ a red run of the files a change touches refuses the commit with the existing text
 ✖ a commit whose hook runs the files a change touches leaves the record as it was
-ℹ tests 41
+ℹ tests 42
 ℹ suites 0
 ℹ pass 33
-ℹ fail 8
+ℹ fail 9
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 35093.003084
+ℹ duration_ms 43235.986583
 exit=1
 ```
 
@@ -97,15 +120,22 @@ The three H5 tests pass there, as they should: the old hook runs the whole tier 
 
 ## Mutation receipts
 
-`npm run mutation:receipt -- … --test test/suite-record.test.mjs --timeout 300`, R1–M8 at
-`607853fa` and S1–S5 at `7c146cc0`,
-one mutation each. Every receipt reported `mutated=true`, the unmutated run exiting 0 with the
-same test count as the mutant, and the restored run exiting 0. R1, R2 and S4 are the judges'
-mutants, which change only what the card leaves open, and must survive. R2 ran against the H4
-check this round replaced; S4 is its successor.
+`npm run mutation:receipt -- … --test test/suite-record.test.mjs --timeout 300`, T1–T6 at
+`1454d712`, S1–S5 at `7c146cc0`, R1–M8 at `607853fa`. Every receipt reported `mutated=true`, the
+unmutated run exiting 0 with the same test count as the mutant, and the restored run exiting 0.
+R1, R2, S4 and T6 are the judges' mutants, which change only what the card leaves open, and must
+survive. Receipts whose code this round moved from the hook into `touched-tests.mjs` (R4–R6, M3, M8)
+have successors in T2–T5; M8's record check still holds, since a selected run returns before the
+record code.
 
 | Receipt | Mutation | Status | Tests that failed |
 |---|---|---|---|
+| T1 | `touched-tests.mjs`: the round-3 reader, `entry.slice(tab + 1).split('\t')[0]` | killed | H1, named with a tab and others |
+| T2 | `touched-tests.mjs`: npm operands split at newlines, as the round-3 shell did | killed | H1, named with a tab and others |
+| T3 | `touched-tests.mjs`: `run.status === 0 ? 0 : 10` → `0` | killed | the red-run refusal test |
+| T4 | `touched-tests.mjs`: the listing of selected paths removed | killed | both H1 tests |
+| T5 | `touched-tests.mjs`: `if (selected.length === 0) {` → `if (false) {` | killed | H4, both cases |
+| T6 | `touched-tests.mjs`: the notice → `This hook ran no test. The deterministic tier runs in CI's fast job.` | survived | none (both H4) |
 | R1 | `touched-tests.mjs`: `.sort();` → `.sort().reverse();` | survived | none (H2) |
 | R2 | `refuse-if-suite-red`: `this change touches no deterministic test file` → `no deterministic test file was touched` | survived | none (both H4) |
 | R3 | `touched-tests.mjs`: unparseable file's `all();` → `return [];` | killed | H5, imports cannot be read |
@@ -130,6 +160,8 @@ check this round replaced; S4 is its successor.
 No registered requirement covers this repository's own git hooks; the card says so under
 "Claims". Each test below is a harness diagnostic in `test/suite-record.test.mjs`.
 
+- **H1, characters**: a test file named with a tab, a double quote, a backslash, `é` or a
+  newline runs alone, as one argument, and is named before the run.
 - **H1**: a commit changing one deterministic test file, named with a space, runs
   `npm test -- <that file>` with the name as one operand, names it whole before the run, and
   records nothing.
