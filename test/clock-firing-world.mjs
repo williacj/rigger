@@ -98,6 +98,7 @@ export function firingWorld({ clock = manualClock(), triggers = { hourly: cardTr
       return { stdout: { destroy() {} }, stderr: { destroy() {} } };
     },
     spawn: (command, args, options) => {
+      if (command === 'git') return realHost.spawn(command, args, options);
       if (command !== 'claude') throw new Error(`unexpected controlled command ${command}`);
       const role = basename(args[args.indexOf('--append-system-prompt-file') + 1], '.md');
       const number = Number(/\/rigger-(\d+)(?:\/|$)/.exec(options.cwd)[1]);

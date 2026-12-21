@@ -133,8 +133,7 @@ export function optionalWorld(t, key, {
     },
   });
   const start = (verb = once, { stopAtDrain = false } = {}) => {
-    // The verbs use L0's default host for dispatch. Retain real git while substituting
-    // the same descriptor seam failed-maker.test.mjs and maker-git.test.mjs exercise.
+    // Read the installed spawn at call time so holdingStep can intercept a later provision.
     const nativeSpawn = realHost.spawn;
     const replacement = { ...host, spawn: (command, args, options) => command === 'git'
       ? nativeSpawn(command, args, options) : host.spawn(command, args, options) };
@@ -151,7 +150,7 @@ export function optionalWorld(t, key, {
         assert.equal(command, 'gh');
         return store.answer(args, { now, cwd: consumer });
       },
-      clock: host.clock, host, stop: controller.signal, push,
+      clock: host.clock, host: { ...host, spawn: (...args) => realHost.spawn(...args) }, stop: controller.signal, push,
       write: (text) => {
         written.push(text);
         if (stopAtDrain && events().some(({ event, trigger }) => event === 'trigger' && trigger === 'drain')) controller.abort();

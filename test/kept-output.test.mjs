@@ -1,5 +1,6 @@
 // ABOUTME: Proves local retention of role CLI bytes through L3, without putting them in the record or judge evidence.
 
+import { isCodexProbe } from './stub-claude.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -110,6 +111,7 @@ function outputWorld(t, { stdout = OUT, stderr = ERR, exit = 0, fault, route = '
       return { stdout: { destroy() {} }, stderr: { destroy() {} } };
     },
     spawn(command, args, options) {
+      if (command === 'git' || (command === 'codex' && isCodexProbe(args))) return realHost.spawn(command, args, options);
       if (command === '/bin/sh') return childFor(OUT, ERR, 0);
       assert.equal(command, provider);
       if (fault === 'start') throw Object.assign(new Error('the fixture executable is missing'), { code: 'ENOENT' });

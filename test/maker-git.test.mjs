@@ -1,6 +1,7 @@
 // ABOUTME: Tests the maker-only git-directory handoff through L1 and the provider adapters,
 // using real git fixtures and controlled process-table answers without an agent session.
 
+import { isCodexProbe } from './stub-claude.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
@@ -226,6 +227,7 @@ async function scheduledMaker(t, { missingGit = false, routed = false, continuin
   const sessions = [];
   const host = { ...realHost,
     spawn(command, args, options) {
+      if (command === 'git' || (command === 'codex' && isCodexProbe(args))) return realHost.spawn(command, args, options);
       if (command === '/bin/sh') return recordedChild(sessions, command, args, options);
       assert.equal(command, provider);
       if (provider === 'codex') assert.equal(args[0], 'exec');
@@ -540,6 +542,7 @@ async function scheduledJudge(t, { step = false } = {}) {
   const invocations = [];
   const sessions = [];
   const host = { ...realHost, spawn(command, args, options) {
+    if (command === 'git' || (command === 'codex' && isCodexProbe(args))) return realHost.spawn(command, args, options);
     if (command === '/bin/sh') return recordedChild(sessions, command, args, options);
     assert.equal(command, 'codex');
     invocations.push(args);

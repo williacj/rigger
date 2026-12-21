@@ -6,7 +6,7 @@ point a consumer has, the failure model, and the CI-enforced budgets.
 Read this before changing anything. It fixes boundaries, contracts and budgets, and the few
 internals a boundary depends on. It is not a design document for any one module.
 
-`docs/spec/requirements.md` says what must be true of Rigger. This document is the structure that
+`docs/spec/requirements/` says what must be true of Rigger. This document is the structure that
 satisfies it, and it is one structure among the several that could. Where the two disagree, the
 requirement is right and this document is wrong. What must be true is therefore stated there and
 never repeated here; what follows is how it is met.
@@ -3091,7 +3091,9 @@ L0 has sent the group its kill.
 
 L0's process adapter reaches the operating system through one host. No other module under `src/`
 starts a process, sends a signal, or reads the process table. The host gives the adapter a clock
-and the identity of a path. Code outside the process adapter may read a path's identity, or the
+and the identity of a path. It also tells the adapter that its own process is ending,
+by its exit or by a signal the exit cleanup handles.
+Code outside the process adapter may read a path's identity, or the
 time, directly. The adapter decides everything else from the host's answers: what it reads,
 what it kills, in what order, what it records, and when it stops waiting. Rigger runs on the
 host the operating system gives it, and `D29` holds how Rigger's own tests stand in for it.

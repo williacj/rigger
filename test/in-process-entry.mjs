@@ -107,7 +107,7 @@ export function matrixFixture(files) {
   return dir;
 }
 
-/** A register of requirements, written the way `docs/spec/requirements.md` writes one. */
+/** A register of requirements, written the way a file in `docs/spec/requirements/` writes one. */
 export const registerOf = (...rows) => lines(
   'ABOUTME: a fixture register.',
   '',
@@ -135,7 +135,7 @@ export const proving = (declaration, title) =>
 
 /** A fixture repository with two requirements, one of them proved by a test. */
 export const matrixRepository = () => matrixFixture({
-  'docs/spec/requirements.md': registerOf(['R-ONE-1', 'the test suite'], ['R-ONE-2', 'the gate']),
+  'docs/spec/requirements/R-ONE-1.md': registerOf(['R-ONE-1', 'the test suite'], ['R-ONE-2', 'the gate']),
   'docs/spec/requirements-retired.md': retiredOf(),
   'test/first.test.mjs': proving('// proves R-ONE-1', 'the first thing holds'),
 });

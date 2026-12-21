@@ -99,6 +99,15 @@ A test in any class is unhealthy.
    the head do not refuse. A test added to a file on `D30`'s conversion list may still read the real
    clock (`D30` rule 2), so this class does not bind its clock reads.
 
+Where the repository defines `npm run mutation:receipt`, each added test is, before handoff,
+among those a `survived` receipt from it ran, at a commit where the test's file equals the
+head's. A receipt counts only where its replacement keeps every behaviour the card, a
+requirement or the test's title names, and changes a fact the test reads that none fixes; name
+that fact beside it. Where the test reads no such fact, or only one outside the files the head
+holds, record that, naming the test, instead. A `killed` receipt puts the test in class 1,
+"Implementation": change it before handoff. Keep each receipt and record with that test's
+defect.
+
 ## A mutation claim
 
 Deleting a line, flipping a condition or breaking a value and watching a test red is how you
@@ -163,15 +172,10 @@ needs synchronization or ordered observation, never concatenation.
 ## A bug fix
 
 Reproduce the bug as a test first (`AGENTS.md`, "When you write code"), watch it fail for the
-reason you think it fails, and only then fix it. If the test passes before you touch the code,
-you have not reproduced the bug and you do not yet know what it is.
-
-Root cause only (`AGENTS.md`, "Any role"). Where a fix did not work, revert it before testing
-the next hypothesis.
+reason you think it fails, and only then fix it.
 
 ## Never delete a failing test
 
-A failing test is a claim that something is wrong. Deleting it deletes the claim, not the fault.
 Fix the code, or raise the test with the owner (`AGENTS.md`) unless `D33` rule 3 permits
 deleting it. Never weaken an assertion until it passes.
 
@@ -180,10 +184,6 @@ permits it. Either way, removed host proof without replacement remains unmet. A 
 claim must still be resolved; calling it redundant does not resolve it.
 
 ## No sleeps
-
-`AGENTS.md`, "When you write code", bars a sleep in a test. A sleep is either too short, and
-the test is flaky, or too long, and the suite is slow — and it is usually both on different
-machines. If a component needs the time, it takes a clock.
 
 Prefer fast and deterministic, and log clearly enough that the failure message alone says what
 broke.
@@ -207,7 +207,7 @@ A declaration is a `// proves R-GROUP-#` comment on the line directly above the 
 for, naming as many ids as that test proves, separated by commas. Where the repository defines
 them, `npm run matrix` rebuilds the matrix and `npm run matrix:check` refuses a stale one, so work
 regenerates and commits it with its declarations. A declaration naming an id
-`docs/spec/requirements.md` does not hold is refused by name, and so is one standing above no
+`docs/spec/requirements/` does not hold is refused by name, and so is one standing above no
 test — a call that is commented out is not a test.
 
 Where the repository defines it, the block comment above `declarationsIn` in

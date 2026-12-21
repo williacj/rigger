@@ -236,23 +236,17 @@ async function claiming(verb, limit, opened, {
   if (inside !== undefined) return { text: inside, code: 1 };
   let workspace;
   try {
-    workspace = await workspaceHandle({ root, topic: worktreeTopic(config), repository: named, sink });
+    workspace = await workspaceHandle({ host, root, topic: worktreeTopic(config), repository: named, sink });
   } catch (failure) {
     return { text: `rigger ${verb}: ${failure.message}`, code: 1 };
   }
-  // What L1 kept in judges' directories, from the ends the event record holds, so a judge's next
-  // make refuses a tree the judge replaced. A record that cannot be read names nothing kept.
-  const kept = () => {
-    try {
-      return readRecord().filter((event) => event.layer === 'L1' && event.event === 'dispatch.end').flatMap((event) => event.judgeLeft ?? []);
-    } catch {
-      return [];
-    }
-  };
-  const judgeDirectory = judgeDirectoryHandle({ root, topic: worktreeTopic(config), repository: named, sink, kept });
-  const escalationDirectory = escalationDirectoryHandle({ root, topic: worktreeTopic(config), repository: named, sink });
+  // L1 replaces or removes a judge's directory only where the event record shows it made what is
+  // there, so a record that cannot be read is L1's to answer, and is never taken for an empty one.
+  const record = () => readRecord();
+  const judgeDirectory = judgeDirectoryHandle({ host, root, topic: worktreeTopic(config), repository: named, sink, record });
+  const escalationDirectory = escalationDirectoryHandle({ host, root, topic: worktreeTopic(config), repository: named, sink });
   const workspaceTip = workspace.tip;
-  const removeDirectories = (card) => removeCardDirectories({ root, topic: worktreeTopic(config), card, repository: named, sink });
+  const removeDirectories = (card) => removeCardDirectories({ host, root, topic: worktreeTopic(config), card, repository: named, sink, record });
 
   const forge = { ...config.board, repo: config.repo };
   const board = readSide(forge, { send, emitter: sink.emitter({ layer: 'L0' }) });
@@ -496,7 +490,7 @@ async function claiming(verb, limit, opened, {
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
-    const l3 = loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord, environment: process.env, run: opened.run, clock, drained });
+    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord, environment: process.env, run: opened.run, clock, drained });
     return verb === 'run' ? l3.run({ handOver, stop }) : l3.pull(limit);
   })()]);
   if (handed.code === undefined) return rendered(settledRun);

@@ -7,10 +7,11 @@ import { renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolve } from 'node:path';
 
-import { stubGh } from './stub-gh.mjs';
+import { codexProbeAct, codexProbeRecord, codexProbed, codexSessionRecord, isCodexProbe, standInAct, standInReply, installClaude, installCodex } from './fake-agent.mjs';
+export { codexProbeAct, codexProbeRecord, codexProbed, codexSessionRecord, isCodexProbe, standInAct, standInReply, codexSkillAnswer, stubClaude, stubCodex } from './fake-agent.mjs';
 import { execFileSync } from 'node:child_process';
 import { spawn } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { watch } from 'node:fs';
 import { closeSync, constants, lstatSync, openSync, rmSync, writeSync } from 'node:fs';
@@ -18,22 +19,7 @@ import { Socket } from 'node:net';
 import { basename, delimiter, dirname } from 'node:path';
 import { sweep } from './process-fixtures.mjs';
 import { composeMarker } from '../src/workflow/marker.mjs';
-import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-
-/**
- * A directory holding an executable named `claude` that records every call it receives and
- * answers `answer`, as `stubGh` builds one named `gh`: `first(path)` puts it ahead of `path`,
- * and `calls()` lists what it was asked.
- *
- * It is `stubGh`'s stand-in under the other name, because the stand-in reads its record and its
- * answer beside its own path, whatever it is called.
- */
-export function stubClaude(answer) {
-  const stub = stubGh(answer);
-  renameSync(join(stub.dir, 'gh'), join(stub.dir, 'claude'));
-  return stub;
-}
 
 /** The files the stand-in agent keeps beside itself: what the test set, and what each run did. */
 const PLAN = 'plan.json';
@@ -110,13 +96,7 @@ export function standInAgent(plan = {}) {
 export function installStandInAgent(dir, plan = {}) {
   writePlan(dir, plan);
   const entry = `process.env.RIGGER_FIXTURE_WARMING || import(${JSON.stringify(import.meta.url)}).then(({ standInMain }) => standInMain());\n`;
-  writeFileSync(join(dir, 'claude'), `#!${process.execPath}\n${entry}`);
-  // A plan to exec a command under every card installs a shell in its place, which `exec`s the
-  // command: the shell path works when a test removes `process.execve` from the stand-in.
-  const exec = Object.values(plan['*'] ?? {}).find((act) => act.exec !== undefined)?.exec;
-  if (exec !== undefined) writeFileSync(join(dir, 'claude'), `#!/bin/sh\n${EXIT_IF_WARMING}\nexec ${exec.map(quoted).join(' ')}\n`);
-  chmodSync(join(dir, 'claude'), 0o755);
-  warmed(join(dir, 'claude'));
+  installClaude(dir, plan, entry);
   const read = () => JSON.parse(readFileSync(join(dir, PLAN), 'utf8'));
   return {
     dir,
@@ -171,9 +151,6 @@ function writePlan(dir, plan) {
   writeFileSync(join(dir, `${PLAN}.partial`), JSON.stringify(plan));
   renameSync(join(dir, `${PLAN}.partial`), join(dir, PLAN));
 }
-
-/** `word` quoted for a shell, so it reaches the command as one argument whatever it holds. */
-const quoted = (word) => `'${String(word).replaceAll("'", "'\\''")}'`;
 
 /**
  * The pid of the run for `card` in `role` that holds, as its `held` file in `dir` names it. A file
@@ -437,22 +414,6 @@ export function standInRecord({ executable, args, input, cwd, env, pid }) {
   return { name: basename(executable), args, cwd, card, role, input, env: recordedEnv, pid };
 }
 
-/** The existing per-card/per-role lookup; an absent act is the existing empty act. */
-export const standInAct = (plan, { card, role }) => plan[card]?.[role] ?? {};
-
-/** Existing print/exit decisions, invoked at their original positions through explicit ports. */
-export function standInReply(act, { output, exit, keepAlive, registerCleanup }) {
-  return {
-    print: () => { if (act.print !== undefined) output(act.print); },
-    finish: () => {
-      if (!act.forever) return exit(act.exit ?? 0);
-      const resource = keepAlive();
-      if (registerCleanup !== undefined) registerCleanup(resource);
-      return resource;
-    },
-  };
-}
-
 /** Commits and pushes for a `pr` or `push` act through the `git` port, answering the `gh` arguments a `pr` still owes. */
 export function standInPush(act, card, git) {
   if (!(act.pr || act.push) || !inWorktree(git)) return undefined;
@@ -545,41 +506,9 @@ function instructedMarker(input) {
   };
 }
 
-/**
- * A directory holding an executable named `codex` that records every call it receives and answers
- * `answer`, as `stubClaude` builds one named `claude`.
- */
-export function stubCodex(answer) {
-  const stub = stubGh(answer);
-  renameSync(join(stub.dir, 'gh'), join(stub.dir, 'codex'));
-  return stub;
-}
-
 /** The file the stand-in agent installed as `codex` reads its answer to the skill probe from. */
 const PROBED = 'probed.json';
 
-/**
- * The skill list `skills`, each an absolute `SKILL.md` path, as `codex debug prompt-input` prints
- * one: a JSON array of model-visible messages whose first, a developer message, holds the
- * `<skills_instructions>` block, with each skill root numbered `rN` in a table and each skill's
- * file written under its root's number. The shape is copied from codex-cli 0.159.2's own answer,
- * recorded at `test/fixtures/codex-prompt-input-0.159.2.json`; a skill's root is the directory two
- * above its `SKILL.md`, as Codex reports `<root>/<name>/SKILL.md`.
- */
-export function codexSkillAnswer(skills) {
-  const roots = [...new Set(skills.map((path) => dirname(dirname(path))))];
-  const text = [
-    '<skills_instructions>',
-    '## Skills',
-    'A skill is a set of local instructions to follow that is stored in a `SKILL.md` file.',
-    '### Skill roots',
-    ...roots.map((root, at) => `- \`r${at}\` = \`${root}\``),
-    '### Available skills',
-    ...skills.map((path) => `- ${basename(dirname(path))}: A skill the test names. (file: r${roots.indexOf(dirname(dirname(path)))}/${basename(dirname(path))}/SKILL.md)`),
-    '</skills_instructions>',
-  ].join('\n');
-  return `${JSON.stringify([{ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] }], null, 2)}\n`;
-}
 
 /**
  * The stand-in agent `standInAgent` describes, installed as `codex` beside `claude` in its own
@@ -589,27 +518,11 @@ export function codexSkillAnswer(skills) {
  * session: it reads its standard input to its end, records itself as the stand-in agent's runs are
  * recorded, with `home` beside them, and exits 0.
  */
-/** What the stand-in `codex` answers its skill probe with. */
-export const codexProbed = ({ skills = [], answer, exit = 0, hang = false } = {}) => ({ text: answer ?? codexSkillAnswer(skills), exit, hang });
-
-/** Whether `args` are a skill probe: `debug` and `prompt-input` both among them, anywhere. */
-export const isCodexProbe = (args) => args.includes('debug') && args.includes('prompt-input');
-
-/** The reply act of a probe answering `probed`: a hang keeps running and prints nothing. */
-export const codexProbeAct = ({ text, exit, hang }) => (hang ? { forever: true } : { print: text, exit });
-
-/** What a probe records. */
-export const codexProbeRecord = ({ args, cwd, home, pid }) => ({ name: 'codex', probe: true, args, cwd, home, pid });
-
-/** What a session records. */
-export const codexSessionRecord = ({ args, cwd, input, home, pid }) => ({ name: 'codex', args, cwd, input, home, pid });
-
 export function standInCodex({ skills = [], answer, exit = 0, hang = false } = {}) {
   const agent = standInAgent();
   writeFileSync(join(agent.dir, PROBED), JSON.stringify(codexProbed({ skills, answer, exit, hang })));
   const entry = `import(${JSON.stringify(import.meta.url)}).then(({ standInCodexMain }) => standInCodexMain());\n`;
-  writeFileSync(join(agent.dir, 'codex'), `#!${process.execPath}\n${entry}`);
-  chmodSync(join(agent.dir, 'codex'), 0o755);
+  installCodex(agent.dir, entry);
   return {
     ...agent,
     /** Every probe the stand-in answered, oldest first. */

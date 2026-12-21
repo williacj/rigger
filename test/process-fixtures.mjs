@@ -502,6 +502,30 @@ export function gitUnansweredAdd(directory, branch, times) {
   ].join('\n'));
 }
 
+/**
+ * A `git` stand-in in `directory` that fails each `git worktree add --detach` of a path whose last
+ * segment is `tree`, in whatever order it names them, having changed nothing, and hands every other
+ * call to the real git. Its answer is git's own where it may not write in the directory the worktree
+ * goes in: `git worktree add --quiet --detach <path> HEAD` under a parent of mode 555, captured with
+ * git 2.54.0 on macOS 27.2 on 2026-12-16 under `LC_ALL=C`, exited 128, left nothing at the path and
+ * wrote this line, naming the path it was given.
+ */
+export function gitFailingDetachedAdd(directory, tree) {
+  return fixture(directory, 'git', [
+    'detached= path=',
+    'for each in "$@"; do',
+    `  case "$each" in --detach | -d) detached=1 ;; */'${tree}') path=$each ;; esac`,
+    'done',
+    'case " $* " in *" worktree add "*)',
+    '  if [ -n "$detached" ] && [ -n "$path" ]; then',
+    '    echo "fatal: could not create leading directories of \'$path/.git\': Permission denied" >&2',
+    '    exit 128',
+    '  fi ;;',
+    'esac',
+    `exec '${GIT}' "$@"`,
+  ].join('\n'));
+}
+
 /** Lets the first `times` replace-rule git checks of `branch` fail, then delegates to real git. */
 export function gitUnansweredWorktreeCheck(directory, branch, times) {
   writeFileSync(join(directory, 'unanswered-branch'), branch);
@@ -886,12 +910,13 @@ export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, se
   const tip = gitIn(main, 'rev-parse', 'HEAD').trim();
   const state = join(main, '.rigger');
   const clock = manualClock(0);
-  // Workspace git calls use L0's default host; their scheduling uses this same injected clock.
+  // Capture native git before the verb installs its controlled default host.
   const { realHost } = await import('../src/substrate/host.mjs');
   const originals = new Map(['clock', 'signal'].map((key) => [key, Object.getOwnPropertyDescriptor(realHost, key)]));
   Object.defineProperty(realHost, 'clock', { configurable: true, value: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) } });
   Object.defineProperty(realHost, 'signal', { configurable: true, value: () => { throw Object.assign(new Error('controlled git group is absent'), { code: 'ESRCH' }); } });
   const table = new Map();
+  const nativeSpawn = realHost.spawn;
   const base = trackerWorld(clock, 900_010_000, table);
   const models = [];
   const signals = [];
@@ -937,13 +962,17 @@ export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, se
     for (const role of Object.keys(config.roles)) writeFileSync(join(path, config.roles[role].agent), '# Role\nDo the work.\n');
     return { path, branch: `rigger-${number}`, scratch: join(root, 'scratch', String(number)), repository: main };
   };
+  // Tests replace host.spawn to refuse or hold dispatches after setup. Git is never a dispatch.
+  const routed = Object.create(host);
+  routed.spawn = (command, args, options) => command === 'git'
+    ? nativeSpawn(command, args, options) : host.spawn(command, args, options);
   const engine = loop({ config, board: { ...handleOn(fake, { columns: config.board.columns }), readItems: fake.operations.readItems }, decide, facts: async (...args) => {
     assert.ok(events().filter(({ event }) => event === 'pull').length < 8, 'fixture guard: repeated claims');
     return facts(...args);
   }, l2, sink, kill: () => killRecordedGroups({ directory: state, sink, host }), workspace, workspaceTip: () => tip,
     judgeDirectory: async (number, role) => { const made = await workspace(`${number}-${role}`); return { ...made, main: made.path, head: made.path }; },
     escalationDirectory: async (number, role) => { const made = await workspace(`${number}-${role}`); return { ...made, main: made.path }; },
-    removeDirectories: async () => {}, state, readRecord: events, environment: { HOME: root, CLAUDE_CONFIG_DIR: join(root, 'home') }, run: 'r-sign', host, clock });
+    removeDirectories: async () => {}, state, readRecord: events, environment: { HOME: root, CLAUDE_CONFIG_DIR: join(root, 'home') }, run: 'r-sign', host: routed, clock });
   let running;
   let completed = false;
   let failure;
@@ -953,7 +982,7 @@ export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, se
     for (const row of table.values()) row.state = 'Z';
     for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor);
   });
-  return { root, state, consumer: main, config, clock, table, host, models, signals, events, sink, repository, fake, l2, engine, start, tip,
+  return { root, state, consumer: main, config, clock, table, host, routed, models, signals, events, sink, repository, fake, l2, engine, start, tip,
     decisions, completed: () => completed, failure: () => failure, inject: base.inject, refuse: (event) => { refusal = event; },
     open: (number) => repository.open({ ...pullFor(number), sha: tip }),
   };
@@ -990,7 +1019,7 @@ export async function signVerbWorld(t, options = {}) {
   const startVerb = () => {
     for (const key of originals.keys()) Object.defineProperty(realHost, key, { configurable: true, value: key === 'spawn'
       ? (command, args, given) => command === 'git' ? native(command, args, given) : world.host.spawn(command, args, given) : world.host[key] });
-    running = run({ target: world.consumer, host: world.host, clock: world.clock, stop: controller.signal,
+    running = run({ target: world.consumer, host: world.routed, clock: world.clock, stop: controller.signal,
       ask: (command, args) => { assert.equal(command, 'git'); return rawSpawnSync(command, args, { encoding: 'utf8', env: gitEnvironment() }); },
       send: (command, args) => { assert.equal(command, 'gh'); return store.answer(args); }, write: (line) => text.push(line),
     }).finally(() => { ended = true; for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor); });

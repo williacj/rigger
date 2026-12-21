@@ -17,6 +17,13 @@ export const realHost = {
   access: (path) => fs.accessSync(path, fs.constants.X_OK),
   uid: () => process.getuid(),
   pid: () => process.pid,
+  ending: {
+    on: (name, listener) => { process.on(name, listener); },
+    prependListener: (name, listener) => { process.prependListener(name, listener); },
+    removeListener: (name, listener) => { process.removeListener(name, listener); },
+    listeners: name => process.listeners(name),
+    listenerCount: name => process.listenerCount(name),
+  },
   signal: (target, name) => process.kill(target, name),
   // ARCHITECTURE.md defines the four-method L0 clock; these are Node's native timers.
   clock: { get now() { return Date.now; }, pause, get schedule() { return setTimeout; }, get cancel() { return clearTimeout; } },
