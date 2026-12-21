@@ -60,7 +60,7 @@ function world(t) {
   return { directory, source, origin, repository, root, state, sink, events, head, main, path, make, push };
 }
 
-test('L1 makes a fresh reviewer directory for card 42 with topic rigger-{number}', async (t) => {
+test('given card 42, topic rigger-{number} and judge role reviewer, L1 makes the judge\'s directory at the real path of <root>/judges/rigger-42/reviewer', async (t) => {
   const here = world(t);
   const before = gitIn(here.repository, 'for-each-ref', 'refs/heads');
   const made = await here.make();
