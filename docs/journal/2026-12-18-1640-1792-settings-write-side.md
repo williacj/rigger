@@ -53,9 +53,12 @@ C3. Done means every acceptance item met at the head and `npm test` exiting 0 th
   `R-CARD-42` makes `test/settings-reads.test.mjs` this card's own. `test/fake-gh.mjs` now answers
   seeded `rulesets`, each ruleset's detail, seeded `policies` and scripted `policyFailures`. The
   test takes every refusal the fake models from it, a branch's rules through `ruleFailures` and a
-  policy's detail through `policyFailures`, and answers by path only what the fake does not model:
-  an answer lacking a field or holding one unusable, a refusal of the rulesets list, the policy
-  list or classic protection, which the fake never refuses, and a call L0's timeout ended.
+  policy's detail through `policyFailures`, and every answer a seed can hold, malformed ones among
+  them. It answers by path only what no seed makes the fake give: a list page that is not the
+  list's form, an entry that is not an object, a detail lacking the id the fake finds it by, a
+  refusal of the rulesets list, the policy list or classic protection, which the fake never
+  refuses, and a call L0's timeout ended. A path answered locally is answered only once the fake
+  has checked the command as one it models, the policy reads' API version header included.
 - **`test/fake-gh.mjs`'s existing lines.** `D33` rule 3 reaches the fixture that test loads, and
   binds every test loading it. The policy list and detail handlers, and their comments, changed to
   answer a seed. No test loading the fake seeds `policies` or `policyFailures` but
@@ -100,6 +103,29 @@ C3. Done means every acceptance item met at the head and `npm test` exiting 0 th
   no `workflow_path` answers `workflowPath: null` moved from the detail test to "classic protection
   without required_status_checks, and a policy's detail without workflow_path, are each answered
   rather than refused".
+
+## Round 5: the Table M test over the fake gh
+
+- **Each Table M cell a seed can hold is answered by the fake gh.** The round-4 test answered each
+  malformed record, and the valid pages before it, from a path table of its own, past the fake's
+  checks of the command and the policy reads' version header (the `tdd` skill's class 3, in this
+  card's own test). Each case now seeds the fake. The cases still answered locally are the six
+  no seed produces: the rulesets list, the branch's rules and the policy list answered in another
+  form, a listed ruleset that is not an object, and a ruleset's and a policy's detail lacking the
+  id the fake finds it by. `doctor`'s lenient case seeds a policy with no rules and one with no
+  source type in place of its local list and detail.
+- **`D33` rule 3, condition 2.** No assertion changed. Each case keeps its read, its cell, its
+  field and its final-request check; only where its answer comes from moved:
+
+  | Case at `e112db43` | Answered at this head by |
+  |---|---|
+  | Listed ruleset with no id, or a string id; ruleset detail lacking name, enforcement or rules, rules not a list, an untyped rule, a check with no context | the fake, seeded `rulesets`; the list page from the same seed |
+  | Each branch rule cell but the page in another form | the fake, seeded `rules` |
+  | Each classic protection cell | the fake, seeded `protections`, the branch's page `[]` from the fake |
+  | Each policy list cell but the page in another form | the fake, seeded `policies` |
+  | Each policy detail cell but the one lacking its id | the fake, seeded `policies` |
+  | `doctor`'s lenient list and detail | the fake, seeded `policies` |
+  | Pages in another form, a non-object entry, a detail lacking its id | the local table, after the fake checks the command |
 
 ## Left for later cards
 

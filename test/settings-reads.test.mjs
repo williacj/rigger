@@ -40,10 +40,12 @@ const policy = (id, source_type = 'Repository') => ({
 });
 const refusal = (status, message) => ({ message, status: String(status) });
 
-// What the fake gh does not model is answered here alone, by path: an answer lacking a field or
-// holding one unusable, a refusal of a request the fake never refuses (the rulesets list, the
-// policy list and classic protection), and a call L0's timeout ended, as `throughL0` hands one
-// back. The fake refuses a branch's rules (`ruleFailures`) and a policy's detail (`policyFailures`).
+// The fake gh answers every request from its seed: each answer it can give, malformed ones its seed
+// can hold among them, and its refusals of a branch's rules (`ruleFailures`) and a policy's detail
+// (`policyFailures`). Answered here alone, by path, is what no seed makes it give: a list page that
+// is not the list's form, an entry that is not an object, a detail lacking the id it is found by, a
+// refusal of a request the fake never refuses (the rulesets list, the policy list and classic
+// protection), and a call L0's timeout ended, as `throughL0` hands one back.
 // A failure is printed as the fake's `GhPrinted` prints one: `gh: <message> (HTTP nnn)` on stderr,
 // the body on stdout, exit 1.
 const ok = (value) => ({ status: 0, timedOut: false, timeout: 60_000, stdout: JSON.stringify(value), stderr: '' });
@@ -52,7 +54,8 @@ const TIMED_OUT = { status: 143, timedOut: true, timeout: 60_000, stdout: '', st
 
 /**
  * The reads over the fake gh, its repository seeded with `seed`, recording what they sent. A path
- * in `unmodelled` is answered with what it holds instead, for an answer the fake gh does not give.
+ * in `unmodelled` is answered with what it holds instead, for an answer the fake gh does not give,
+ * once the fake has checked the command, its headers included, as one it models.
  */
 function forge(seed = {}, unmodelled = {}) {
   const statePath = join(temporaryDirectory('rigger-settings-reads-'), 'board.json');
@@ -62,7 +65,8 @@ function forge(seed = {}, unmodelled = {}) {
   const send = async (command, args) => {
     sent.push(args);
     const path = args[1].slice(`repos/${BOARD.repo}/`.length);
-    return Object.hasOwn(unmodelled, path) ? unmodelled[path] : { ...(await answerFakeGh(statePath, args)), timedOut: false };
+    const answered = { ...(await answerFakeGh(statePath, args)), timedOut: false };
+    return Object.hasOwn(unmodelled, path) && !/does not model/.test(answered.stderr) ? unmodelled[path] : answered;
   };
   return { reads: repositoryReads(BOARD, { send }), sent };
 }
@@ -144,7 +148,8 @@ test('readEventPolicies answers doctor as at the merge base, on a list with no r
   const refused = forge({ policies, policyFailures: { 1: refusal(404, 'Not Found') } });
   await assert.rejects(refused.reads.readEventPolicies(), /^Error: readEventPolicies on board 6 failed: reading the Actions event policies in acme\/widgets, policy 1, gh: Not Found \(HTTP 404\)$/);
   const { rules, ...ruleless } = policy(1);
-  const lenient = forge({}, { [policyPage(1)]: ok({ total_count: 2, policies: [{ id: 1, source_type: 'Repository' }, { id: 5 }] }), 'actions/policies/1': ok(ruleless) });
+  const { source_type, ...sourceless } = policy(5);
+  const lenient = forge({ policies: [ruleless, sourceless] });
   assert.deepEqual(await lenient.reads.readEventPolicies().catch((error) => error.message), [{ id: 1, name: 'policy 1', enforcement: 'active', workflowPath: { include: ['.github/workflows/rigger-gate.yml'], exclude: [] }, events: [] }]);
 });
 
@@ -186,43 +191,47 @@ test('Table R: each read whose answer runs past one page reads every page and jo
 test('Table M: each read refuses each malformed answer its row names, naming the read and the field, and sends no further gh request', async () => {
   const without = (value, field) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== field));
   const listed = ({ conditions, rules, bypass_actors, current_user_can_bypass, ...held }) => held;
-  const twoRulesets = { [rulesetPage(1)]: ok([listed(ruleset(21)), listed(ruleset(22))]) };
-  const detail = (held) => ({ ...twoRulesets, 'rulesets/21': ok(held) });
+  const rulesets = (first) => ({ rulesets: [first, ruleset(22)] });
   const contextless = (enforcement) => ({ ...ruleset(21, enforcement), rules: [{ type: 'required_status_checks', parameters: { required_status_checks: [{ integration_id: 1001 }] } }] });
-  const rulesPage = (rules) => ({ [rulePage(1)]: ok(rules) });
-  const guarded = (answer) => ({ [rulePage(1)]: ok([]), 'branches/main/protection': ok(answer) });
-  const policyDetail = (held) => ({ 'actions/policies/12504': ok(held) });
+  const branch = (rules) => ({ rules: { main: rules } });
+  const guarded = (answer) => ({ protections: { main: answer } });
+  const policies = (...held) => ({ policies: held });
+  const detail = (held) => policies(held);
+  // Each cell: the read, the cell, the fake's seed, what no seed makes the fake answer, the
+  // malformed answer's path, and the field the refusal names.
   const cells = [
-    ['readRulesets', 'the list is not a list', { [rulesetPage(1)]: ok({ rulesets: [] }) }, rulesetPage(1), /no list of rulesets$/],
-    ['readRulesets', 'a listed ruleset is not an object', { [rulesetPage(1)]: ok([21, listed(ruleset(22))]) }, rulesetPage(1), /a ruleset that is not an object$/],
-    ['readRulesets', 'a listed ruleset lacks a positive integer id', { [rulesetPage(1)]: ok([without(listed(ruleset(21)), 'id'), listed(ruleset(22))]) }, rulesetPage(1), /a ruleset with no id$/],
-    ['readRulesets', 'a listed ruleset\'s id is not a positive integer', { [rulesetPage(1)]: ok([{ ...listed(ruleset(21)), id: '21' }, listed(ruleset(22))]) }, rulesetPage(1), /a ruleset with no id$/],
-    ...[['id', 'id'], ['name', 'name'], ['enforcement', 'enforcement'], ['rules', 'list of rules']].map(([field, named]) => ['readRulesets', `a ruleset lacks ${field}`, detail(without(ruleset(21), field)), 'rulesets/21', new RegExp(`ruleset 21, gh answered no ${named}$`)]),
-    ['readRulesets', 'a ruleset\'s rules are not a list', detail({ ...ruleset(21), rules: {} }), 'rulesets/21', /ruleset 21, gh answered no list of rules$/],
-    ['readRulesets', 'a ruleset\'s rule lacks a string type', detail({ ...ruleset(21), rules: [{ type: 7 }] }), 'rulesets/21', /ruleset 21, gh answered a rule with no type$/],
-    ['readRulesets', 'an active ruleset\'s required check lacks a string context', detail(contextless('active')), 'rulesets/21', /ruleset 21, gh answered a required check with no context$/],
-    ['readRulesets', 'a disabled ruleset\'s required check lacks a string context', detail(contextless('disabled')), 'rulesets/21', /ruleset 21, gh answered a required check with no context$/],
-    ['readBranchRules', 'the rules are not a list', rulesPage({ rules: [] }), rulePage(1), /gh answered no list of rules$/],
-    ['readBranchRules', 'a rule lacks a string type', rulesPage([without(branchRule(21, [{ context: 'ci' }]), 'type')]), rulePage(1), /gh answered a rule with no type$/],
-    ['readBranchRules', 'a required-status-checks rule lacks its ruleset id', rulesPage([without(branchRule(21, [{ context: 'ci' }]), 'ruleset_id')]), rulePage(1), /gh answered a rule with no ruleset id$/],
-    ['readBranchRules', 'a required-status-checks rule lacks its ruleset source type', rulesPage([without(branchRule(21, [{ context: 'ci' }]), 'ruleset_source_type')]), rulePage(1), /gh answered a rule with no ruleset source type$/],
-    ['readBranchRules', 'a ruleset rule\'s required check lacks a string context', rulesPage([branchRule(21, [{ integration_id: 1 }])]), rulePage(1), /gh answered a required check with no context$/],
-    ...[null, [], 'protected', 7].map((answer) => ['readBranchRules', `classic protection answered ${JSON.stringify(answer)}`, guarded(answer), 'branches/main/protection', /gh answered protection that is not an object$/]),
-    ...[null, [], 'ci', false].map((held) => ['readBranchRules', `classic required_status_checks answered ${JSON.stringify(held)}`, guarded({ required_status_checks: held }), 'branches/main/protection', /gh answered required_status_checks that is not an object$/]),
-    ['readBranchRules', 'classic required_status_checks hold no list of checks', guarded({ required_status_checks: { strict: false, contexts: ['ci'] } }), 'branches/main/protection', /gh answered a required check with no context$/],
-    ['readBranchRules', 'a classic required check lacks a string context', guarded(protection([{ app_id: 1 }], [])), 'branches/main/protection', /gh answered a required check with no context$/],
-    ['readEventPolicyList', 'the policies are not a list', { [policyPage(1)]: ok({ total_count: 1 }) }, policyPage(1), /gh answered no policies$/],
-    ['readEventPolicyList', 'an own policy lacks a positive integer id', { [policyPage(1)]: ok({ total_count: 1, policies: [without(listed(policy(12504)), 'id')] }) }, policyPage(1), /gh answered a policy with no id$/],
-    ['readEventPolicyList', 'an inherited policy lacks a positive integer id', { [policyPage(1)]: ok({ total_count: 2, policies: [without(listed(policy(7, 'Organization')), 'id'), listed(policy(12504))] }) }, policyPage(1), /gh answered a policy with no id$/],
-    ['readEventPolicyList', 'a policy lacks its source type', { [policyPage(1)]: ok({ total_count: 1, policies: [without(listed(policy(12504)), 'source_type')] }) }, policyPage(1), /gh answered a policy with no source type$/],
-    ...['id', 'name', 'enforcement'].map((field) => ['readEventPolicy', `a policy's detail lacks ${field}`, policyDetail(without(policy(12504), field)), 'actions/policies/12504', /gh answered no policy id, name, enforcement or list of rules$/]),
-    ...[undefined, [], null, 'all'].map((conditions) => ['readEventPolicy', `a policy's conditions answered ${JSON.stringify(conditions) ?? 'absent'}`, policyDetail({ ...policy(12504), conditions }), 'actions/policies/12504', /gh answered conditions that are not an object$/]),
-    ...[null, false, [], 'a.yml', { include: 'a.yml' }, { include: [7] }].map((path) => ['readEventPolicy', `a policy's workflow_path answered ${JSON.stringify(path)}`, policyDetail({ ...policy(12504), conditions: { workflow_path: path } }), 'actions/policies/12504', /gh answered a workflow_path that is not lists of patterns$/]),
-    ...[undefined, {}, 'rules'].map((rules) => ['readEventPolicy', `a policy's rules answered ${JSON.stringify(rules) ?? 'absent'}`, policyDetail({ ...policy(12504), rules }), 'actions/policies/12504', /gh answered no list of rules$/]),
-    ...[[null], ['restrict_action_events'], [{ parameters: { allowed_events: ['issues'] } }], [{ type: 7 }]].map((rules) => ['readEventPolicy', `a policy's rule answered ${JSON.stringify(rules[0])}`, policyDetail({ ...policy(12504), rules }), 'actions/policies/12504', /gh answered a rule with no type$/]),
+    ['readRulesets', 'the list is not a list', {}, { [rulesetPage(1)]: ok({ rulesets: [] }) }, rulesetPage(1), /no list of rulesets$/],
+    ['readRulesets', 'a listed ruleset is not an object', {}, { [rulesetPage(1)]: ok([21, listed(ruleset(22))]) }, rulesetPage(1), /a ruleset that is not an object$/],
+    ['readRulesets', 'a listed ruleset lacks a positive integer id', rulesets(without(ruleset(21), 'id')), {}, rulesetPage(1), /a ruleset with no id$/],
+    ['readRulesets', 'a listed ruleset\'s id is not a positive integer', rulesets({ ...ruleset(21), id: '21' }), {}, rulesetPage(1), /a ruleset with no id$/],
+    ['readRulesets', 'a ruleset lacks id', rulesets(ruleset(21)), { 'rulesets/21': ok(without(ruleset(21), 'id')) }, 'rulesets/21', /ruleset 21, gh answered no id$/],
+    ...[['name', 'name'], ['enforcement', 'enforcement'], ['rules', 'list of rules']].map(([field, named]) => ['readRulesets', `a ruleset lacks ${field}`, rulesets(without(ruleset(21), field)), {}, 'rulesets/21', new RegExp(`ruleset 21, gh answered no ${named}$`)]),
+    ['readRulesets', 'a ruleset\'s rules are not a list', rulesets({ ...ruleset(21), rules: {} }), {}, 'rulesets/21', /ruleset 21, gh answered no list of rules$/],
+    ['readRulesets', 'a ruleset\'s rule lacks a string type', rulesets({ ...ruleset(21), rules: [{ type: 7 }] }), {}, 'rulesets/21', /ruleset 21, gh answered a rule with no type$/],
+    ['readRulesets', 'an active ruleset\'s required check lacks a string context', rulesets(contextless('active')), {}, 'rulesets/21', /ruleset 21, gh answered a required check with no context$/],
+    ['readRulesets', 'a disabled ruleset\'s required check lacks a string context', rulesets(contextless('disabled')), {}, 'rulesets/21', /ruleset 21, gh answered a required check with no context$/],
+    ['readBranchRules', 'the rules are not a list', {}, { [rulePage(1)]: ok({ rules: [] }) }, rulePage(1), /gh answered no list of rules$/],
+    ['readBranchRules', 'a rule lacks a string type', branch([without(branchRule(21, [{ context: 'ci' }]), 'type')]), {}, rulePage(1), /gh answered a rule with no type$/],
+    ['readBranchRules', 'a required-status-checks rule lacks its ruleset id', branch([without(branchRule(21, [{ context: 'ci' }]), 'ruleset_id')]), {}, rulePage(1), /gh answered a rule with no ruleset id$/],
+    ['readBranchRules', 'a required-status-checks rule lacks its ruleset source type', branch([without(branchRule(21, [{ context: 'ci' }]), 'ruleset_source_type')]), {}, rulePage(1), /gh answered a rule with no ruleset source type$/],
+    ['readBranchRules', 'a ruleset rule\'s required check lacks a string context', branch([branchRule(21, [{ integration_id: 1 }])]), {}, rulePage(1), /gh answered a required check with no context$/],
+    ...[null, [], 'protected', 7].map((answer) => ['readBranchRules', `classic protection answered ${JSON.stringify(answer)}`, guarded(answer), {}, 'branches/main/protection', /gh answered protection that is not an object$/]),
+    ...[null, [], 'ci', false].map((held) => ['readBranchRules', `classic required_status_checks answered ${JSON.stringify(held)}`, guarded({ required_status_checks: held }), {}, 'branches/main/protection', /gh answered required_status_checks that is not an object$/]),
+    ['readBranchRules', 'classic required_status_checks hold no list of checks', guarded({ required_status_checks: { strict: false, contexts: ['ci'] } }), {}, 'branches/main/protection', /gh answered a required check with no context$/],
+    ['readBranchRules', 'a classic required check lacks a string context', guarded(protection([{ app_id: 1 }], [])), {}, 'branches/main/protection', /gh answered a required check with no context$/],
+    ['readEventPolicyList', 'the policies are not a list', {}, { [policyPage(1)]: ok({ total_count: 1 }) }, policyPage(1), /gh answered no policies$/],
+    ['readEventPolicyList', 'an own policy lacks a positive integer id', policies(without(policy(12504), 'id')), {}, policyPage(1), /gh answered a policy with no id$/],
+    ['readEventPolicyList', 'an inherited policy lacks a positive integer id', policies(without(policy(7, 'Organization'), 'id'), policy(12504)), {}, policyPage(1), /gh answered a policy with no id$/],
+    ['readEventPolicyList', 'a policy lacks its source type', policies(without(policy(12504), 'source_type')), {}, policyPage(1), /gh answered a policy with no source type$/],
+    ['readEventPolicy', 'a policy\'s detail lacks id', detail(policy(12504)), { 'actions/policies/12504': ok(without(policy(12504), 'id')) }, 'actions/policies/12504', /gh answered no policy id, name, enforcement or list of rules$/],
+    ...['name', 'enforcement'].map((field) => ['readEventPolicy', `a policy's detail lacks ${field}`, detail(without(policy(12504), field)), {}, 'actions/policies/12504', /gh answered no policy id, name, enforcement or list of rules$/]),
+    ...[undefined, [], null, 'all'].map((conditions) => ['readEventPolicy', `a policy's conditions answered ${JSON.stringify(conditions) ?? 'absent'}`, detail({ ...policy(12504), conditions }), {}, 'actions/policies/12504', /gh answered conditions that are not an object$/]),
+    ...[null, false, [], 'a.yml', { include: 'a.yml' }, { include: [7] }].map((path) => ['readEventPolicy', `a policy's workflow_path answered ${JSON.stringify(path)}`, detail({ ...policy(12504), conditions: { workflow_path: path } }), {}, 'actions/policies/12504', /gh answered a workflow_path that is not lists of patterns$/]),
+    ...[undefined, {}, 'rules'].map((rules) => ['readEventPolicy', `a policy's rules answered ${JSON.stringify(rules) ?? 'absent'}`, detail({ ...policy(12504), rules }), {}, 'actions/policies/12504', /gh answered no list of rules$/]),
+    ...[[null], ['restrict_action_events'], [{ parameters: { allowed_events: ['issues'] } }], [{ type: 7 }]].map((rules) => ['readEventPolicy', `a policy's rule answered ${JSON.stringify(rules[0])}`, detail({ ...policy(12504), rules }), {}, 'actions/policies/12504', /gh answered a rule with no type$/]),
   ];
-  for (const [name, cell, unmodelled, at, field] of cells) {
-    const { reads, sent } = forge({}, unmodelled);
+  for (const [name, cell, seed, unmodelled, at, field] of cells) {
+    const { reads, sent } = forge(seed, unmodelled);
     await assert.rejects(READS[name].call(reads), (error) => error.message.startsWith(`${name} on board 6 failed: `) && field.test(error.message), `${name}, ${cell}`);
     assert.equal(sent.findIndex((request) => request[1] === `repos/${BOARD.repo}/${at}`), sent.length - 1, `${name}, ${cell}: a request after the malformed answer`);
   }
