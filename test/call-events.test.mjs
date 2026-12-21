@@ -624,6 +624,9 @@ test('each settings-write call records one call.end with side settings-write, an
 test("each App side call records one call.end with side app and the outcome curl's exit gives, and the code and token reach curl on standard input alone", async (t) => {
   const { text } = keyFile();
   const code = 'Code-Never-Issued_0123';
+  // Each exit and output pair is curl 8.7.1's on macOS, as #1763 measured it with `curl -q --config -`
+  // (docs/journal/2026-12-16-1839-1763-creating-the-gate-app.md, "What was measured for it"): a 404
+  // exits 0, a 201 cut short prints its status and exits 18, and a refused connection prints 000 and exits 7.
   const cases = [
     ['a whole 404', `printf '{"message":"Not Found"}\\n404'`, 'ok'],
     ['a 201 cut short', `printf '{"id":\\n201'; exit 18`, 'failed'],

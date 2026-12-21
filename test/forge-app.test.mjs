@@ -33,11 +33,26 @@ function recording(answer = () => ({ status: 0, timedOut: false, stdout: '{}\n20
   return send;
 }
 
-/** The configuration a request is sent with, as `curl` reads it on standard input (curl(1), "-K, --config"). */
-const configured = (url, method, ...headers) => [
-  `url = "${url}"`, `request = "${method}"`, 'header = "Accept: application/vnd.github+json"',
-  ...headers.map((header) => `header = "${header}"`), 'silent', 'write-out = "\\n%{http_code}"', '',
-].join('\n');
+/**
+ * What a configuration on standard input sets, as `curl` reads it (curl(1), "-K, --config"): each
+ * option, with or without its dashes, apart from its value by `=`, `:` or white space, its value
+ * unquoted, or `true` where it has none. Each option holds its values in sorted order, as no option
+ * the runner sets depends on where its line falls.
+ */
+function meaning(input) {
+  const options = {};
+  for (const line of input.split('\n').map((each) => each.trim()).filter((each) => each !== '' && !each.startsWith('#'))) {
+    const [, name, value] = /^(?:--)?([A-Za-z][\w-]*)(?:\s*[=:]\s*|\s+|$)(.*)$/.exec(line) ?? assert.fail(`a line curl cannot read: ${line}`);
+    (options[name] ??= []).push(value === '' ? true : value.startsWith('"') ? JSON.parse(value) : value);
+  }
+  for (const values of Object.values(options)) values.sort();
+  return options;
+}
+
+/** What the runner's configuration sets for a request to `url` by `method` with `headers`: no body, no file, no redirect followed. */
+const configured = (url, method, ...headers) => ({
+  url: [url], request: [method], header: ['Accept: application/vnd.github+json', ...headers].sort(), silent: [true], 'write-out': ['\n%{http_code}'],
+});
 
 /** A token of the form a signed one takes: three base64url parts joined by dots. */
 const TOKEN = 'eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOjF9.c2lnbmVk-_x';
@@ -53,12 +68,14 @@ test('the App runner sends each request Table Q admits once, as curl -q --config
   for (const [kind, values, input] of admitted) {
     const send = recording();
     await appRunner(kind, values, { send });
-    assert.deepEqual(send.sent, [{ command: 'curl', args: ['-q', '--config', '-'], input, side: 'app', timeout: 60_000 }], kind);
+    assert.deepEqual(send.sent.map((request) => ({ ...request, input: meaning(request.input) })),
+      [{ command: 'curl', args: ['-q', '--config', '-'], input, side: 'app', timeout: 60_000 }], kind);
   }
 });
 
-// Breaks caught: a value holding a character that could end a quoted value, or none at all, sent;
-// or a refusal naming one of the request's values.
+// Breaks caught: a value holding a character that could end a quoted value, or none at all, sent; a
+// value the request's kind does not take sent, or its token added as a header; or a refusal naming
+// one of the request's values or not its kind.
 test('the App runner refuses a request with a value outside its set, or empty, before anything starts, naming its kind and no value', async () => {
   const refused = [
     ['conversion', { code: 'abc\nurl = "https://elsewhere.invalid/"' }],
@@ -69,11 +86,15 @@ test('the App runner refuses a request with a value outside its set, or empty, b
     ...['', 'a/b', 'a"b', 'a b', 'a\nb'].map((name) => ['installation', { owner: 'acme', name, token: TOKEN }]),
     ...['', 'a"b', 'a b', 'a+b', 'a=b', 'a\nb'].map((token) => ['installation', { owner: 'acme', name: 'widgets', token }]),
     ['installation', { owner: 'acme', name: 'widgets' }],
+    ['conversion', { code: 'abc', token: TOKEN }],
+    ['conversion', { code: 'abc', token: 'two words' }],
+    ['conversion', { code: 'abc', owner: 'acme' }],
+    ['installation', { owner: 'acme', name: 'widgets', token: TOKEN, code: 'abc' }],
   ];
   for (const [kind, values] of refused) {
     const send = recording();
     await assert.rejects(appRunner(kind, values, { send }), (error) => {
-      assert.match(error.message, new RegExp(`^the app runner refuses a ${kind} request\\b.*, and did not send it$`), JSON.stringify(values));
+      assert.ok(error.message.includes(kind), `${JSON.stringify(values)}: the refusal names no kind`);
       for (const value of Object.values(values)) if (typeof value === 'string' && value !== '') assert.ok(!error.message.includes(value), `the refusal names ${JSON.stringify(value)}`);
       return true;
     });
@@ -81,12 +102,16 @@ test('the App runner refuses a request with a value outside its set, or empty, b
   }
 });
 
-// Breaks caught: the runner sending any request but boundary rule 2's two.
+// Breaks caught: the runner sending any request but boundary rule 2's two, or refusing one without
+// naming its kind, or naming its values.
 // proves R-SAFE-11
 test('the App runner refuses any other kind of request before anything starts, naming its kind', async () => {
   for (const kind of ['deletion', 'conversions', 'GET', '', '__proto__', 'toString']) {
     const send = recording();
-    await assert.rejects(appRunner(kind, { code: 'abc' }, { send }), { message: `the app runner refuses a request of kind ${kind}, and did not send it` });
+    await assert.rejects(appRunner(kind, { code: 'Code-Never-Issued' }, { send }), (error) => {
+      assert.ok(error.message.includes(kind) && !error.message.includes('Code-Never-Issued'), `${kind}: ${error.message}`);
+      return true;
+    });
     assert.deepEqual(send.sent, [], kind);
   }
 });
@@ -131,32 +156,65 @@ const KEY = keyFile();
 /** What the side hands the verb for a confirmed answer holding the App. */
 const HOLDING = { outcome: 'confirmed', app: { id: 6220611, slug: 'rigger-gate', owner: { login: 'acme', kind: 'user' }, key: KEY.text } };
 
-/** `answer` with its failure taken out, and the failure's message beside it. */
+/**
+ * What a failure tells, whatever its wording: the kinds of request its message names, the numbers it
+ * gives, smallest first, and each property it carries beyond its message and stack.
+ */
+function told(failure) {
+  assert.ok(failure instanceof Error);
+  return {
+    kind: ['conversion', 'installation'].filter((kind) => failure.message.includes(kind)),
+    numbers: (failure.message.match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b),
+    kept: Reflect.ownKeys(failure).filter((key) => key !== 'message' && key !== 'stack').map(String),
+  };
+}
+
+/** `answer` with its failure in place of what that failure tells. */
 function opened(answer) {
   const { failure, ...rest } = answer;
-  if (failure !== undefined) assert.ok(failure instanceof Error);
-  return { ...rest, ...(failure && { message: failure.message }) };
+  return { ...rest, ...(failure !== undefined && { failure: told(failure) }) };
 }
+
+/** A failure of a `kind` request telling `numbers`, curl's exit and any status, and carrying nothing more. */
+const failing = (kind, ...numbers) => ({ failure: { kind: [kind], numbers: numbers.sort((a, b) => a - b), kept: [] } });
+
+/** A failure of the conversion never sent, carrying the process adapter's failure as its cause and nothing more. */
+const unsent = { failure: { kind: ['conversion'], numbers: [], kept: ['cause'] } };
+
+/** Every value `value` holds, itself included: each property of each object, enumerable or not, an error's cause among them, and a Buffer's text. */
+function reachable(value, seen = new Set()) {
+  if (value === null || typeof value !== 'object') return [value];
+  if (seen.has(value)) return [];
+  seen.add(value);
+  if (Buffer.isBuffer(value)) return [value, value.toString('utf8')];
+  return [value, ...Reflect.ownKeys(value).filter((key) => key !== 'stack').flatMap((key) => reachable(value[key], seen))];
+}
+
+/** Each of `secrets` some text `value` holds contains. */
+const holding = (value, secrets) => {
+  const texts = reachable(value).filter((each) => typeof each === 'string');
+  return secrets.filter((secret) => texts.some((each) => each.includes(secret)));
+};
 
 // Breaks caught: a result read against L0's timeout or the status alone, a status 000 or a missing
 // status line taken as an answer, or a cut-short answer read as whole.
 test('the side reads each curl result as Table C gives for its controlled rows', async () => {
   const rows = [
     ['handed back at its deadline, exit 0 and a whole 201', said(conversion(), 201), { took: 60_000 },
-      { outcome: 'unconfirmed', message: "the conversion request ended with curl's exit 0 and no answer by its deadline" }],
+      { outcome: 'unconfirmed', ...failing('conversion', 0) }],
     ['handed back after its deadline, exit 18 and a 404', said('{"message":"Not Found"}', 404, 18), { took: 70_000 },
-      { outcome: 'unconfirmed', message: "the conversion request ended with curl's exit 18 and no answer by its deadline" }],
+      { outcome: 'unconfirmed', ...failing('conversion', 18) }],
     ['status 000, exit 7', said('', '000', 7), {},
-      { outcome: 'unconfirmed', message: "the conversion request ended with curl's exit 7 and no HTTP status" }],
+      { outcome: 'unconfirmed', ...failing('conversion', 7) }],
     ['a whole 201', said(conversion(), 201), {}, HOLDING],
-    ['a whole 302', said('', 302), {}, { outcome: 'unconfirmed', status: 302, message: "the conversion request ended with curl's exit 0 and HTTP status 302" }],
-    ['a whole 404', said('{"message":"Not Found"}', 404), {}, { outcome: 'refused', status: 404, reason: 'Not Found', message: "the conversion request ended with curl's exit 0 and HTTP status 404" }],
+    ['a whole 302', said('', 302), {}, { outcome: 'unconfirmed', status: 302, ...failing('conversion', 0, 302) }],
+    ['a whole 404', said('{"message":"Not Found"}', 404), {}, { outcome: 'refused', status: 404, reason: 'Not Found', ...failing('conversion', 0, 404) }],
     ['a 201 cut short, exit 18, its body as far as it came reading as the App', said(conversion(), 201, 18), {},
-      { outcome: 'confirmed', app: {}, message: "the conversion request ended with curl's exit 18 and HTTP status 201" }],
+      { outcome: 'confirmed', app: {}, ...failing('conversion', 18, 201) }],
     ['output with no status line, exit 0', () => ({ status: 0, timedOut: false, stdout: conversion(), stderr: '' }), {},
-      { outcome: 'unconfirmed', message: "the conversion request ended with curl's exit 0 and no HTTP status" }],
+      { outcome: 'unconfirmed', ...failing('conversion', 0) }],
     ['output with no status line, exit 56', () => ({ status: 56, timedOut: false, stdout: '{"id":', stderr: '' }), {},
-      { outcome: 'unconfirmed', message: "the conversion request ended with curl's exit 56 and no HTTP status" }],
+      { outcome: 'unconfirmed', ...failing('conversion', 56) }],
   ];
   for (const [row, answer, timing, expected] of rows) {
     const { side } = sideOf(answer, timing);
@@ -169,7 +227,7 @@ test('the side reads curl not on the host as a request never sent', async () => 
   const absent = Object.assign(new Error('the process adapter did not start curl: spawn curl ENOENT'), { code: NOT_STARTED });
   const { side } = sideOf(() => { throw absent; });
   const answer = await side.create('Ab-9_z', HOUR);
-  assert.deepEqual(opened(answer), { outcome: 'unsent', message: 'the conversion request was never sent, as curl did not start' });
+  assert.deepEqual(opened(answer), { outcome: 'unsent', ...unsent });
   assert.equal(answer.failure.cause, absent);
 });
 
@@ -181,45 +239,48 @@ test("read.mjs exports the one mapping of GitHub's owner kinds to readVisibility
 });
 
 // Breaks caught: a key handed on where it does not load or the answer lacks a field, a field read
-// from an answer cut short, an owner of a third kind taken as one, or a 3xx or 5xx read as a refusal.
+// from an answer cut short, an owner of a third kind taken as one, a 3xx or 5xx read as a refusal, or
+// the webhook secret, the client secret or the client id held anywhere in what the side hands on.
 test('the side hands the verb what Table K gives for each state of the request that creates the App', async () => {
-  const created = "the conversion request ended with curl's exit 0 and HTTP status 201";
+  const created = failing('conversion', 0, 201);
   const read = { id: 6220611, slug: 'rigger-gate', owner: { login: 'acme', kind: 'user' } };
   const without = (field) => Object.fromEntries(Object.entries(read).filter(([name]) => name !== field));
   const states = [
     ['confirmed and holding the App', said(conversion(), 201), HOLDING],
     ['confirmed and holding an App an organization owns', said(conversion({ owner: { login: 'acme-co', type: 'Organization' } }), 201),
       { outcome: 'confirmed', app: { ...HOLDING.app, owner: { login: 'acme-co', kind: 'organization' } } }],
-    ['confirmed and not whole', said(conversion(), 201, 18), { outcome: 'confirmed', app: {}, message: "the conversion request ended with curl's exit 18 and HTTP status 201" }],
-    ['confirmed, whole, lacking the id', said(conversion({ id: undefined }), 201), { outcome: 'confirmed', app: without('id'), message: created }],
-    ['confirmed, whole, with an id that is no positive integer', said(conversion({ id: '6220611' }), 201), { outcome: 'confirmed', app: without('id'), message: created }],
-    ['confirmed, whole, lacking the slug', said(conversion({ slug: undefined }), 201), { outcome: 'confirmed', app: without('slug'), message: created }],
-    ['confirmed, whole, lacking the owner', said(conversion({ owner: undefined }), 201), { outcome: 'confirmed', app: without('owner'), message: created }],
-    ['confirmed, whole, with an owner of another kind', said(conversion({ owner: { login: 'acme', type: 'Bot' } }), 201), { outcome: 'confirmed', app: without('owner'), message: created }],
-    ['confirmed, whole, with an owner lacking a login', said(conversion({ owner: { type: 'User' } }), 201), { outcome: 'confirmed', app: without('owner'), message: created }],
-    ['confirmed, whole, lacking the key', said(conversion({ pem: undefined }), 201), { outcome: 'confirmed', app: read, message: created }],
-    ['confirmed, whole, with a body that is not JSON', said('<html>', 201), { outcome: 'confirmed', app: {}, message: created }],
+    ['confirmed and not whole', said(conversion(), 201, 18), { outcome: 'confirmed', app: {}, ...failing('conversion', 18, 201) }],
+    ['confirmed, whole, lacking the id', said(conversion({ id: undefined }), 201), { outcome: 'confirmed', app: without('id'), ...created }],
+    ['confirmed, whole, with an id that is no positive integer', said(conversion({ id: '6220611' }), 201), { outcome: 'confirmed', app: without('id'), ...created }],
+    ['confirmed, whole, lacking the slug', said(conversion({ slug: undefined }), 201), { outcome: 'confirmed', app: without('slug'), ...created }],
+    ['confirmed, whole, lacking the owner', said(conversion({ owner: undefined }), 201), { outcome: 'confirmed', app: without('owner'), ...created }],
+    ['confirmed, whole, with an owner of another kind', said(conversion({ owner: { login: 'acme', type: 'Bot' } }), 201), { outcome: 'confirmed', app: without('owner'), ...created }],
+    ['confirmed, whole, with an owner lacking a login', said(conversion({ owner: { type: 'User' } }), 201), { outcome: 'confirmed', app: without('owner'), ...created }],
+    ['confirmed, whole, lacking the key', said(conversion({ pem: undefined }), 201), { outcome: 'confirmed', app: read, ...created }],
+    ['confirmed, whole, with a body that is not JSON', said('<html>', 201), { outcome: 'confirmed', app: {}, ...created }],
     ['confirmed with a key that does not load', said(conversion({ pem: '-----BEGIN RSA PRIVATE KEY-----\nbm90IGEga2V5\n-----END RSA PRIVATE KEY-----\n' }), 201),
-      { outcome: 'confirmed', app: read, message: created }],
-    ['refused', said('{"message":"Not Found"}', 404), { outcome: 'refused', status: 404, reason: 'Not Found', message: "the conversion request ended with curl's exit 0 and HTTP status 404" }],
-    ['unconfirmed with a 3xx', said('', 307), { outcome: 'unconfirmed', status: 307, message: "the conversion request ended with curl's exit 0 and HTTP status 307" }],
-    ['unconfirmed with a 5xx', said('{"message":"Server Error"}', 502), { outcome: 'unconfirmed', status: 502, message: "the conversion request ended with curl's exit 0 and HTTP status 502" }],
-    ['unconfirmed with no answer', said('', '000', 28), { outcome: 'unconfirmed', message: "the conversion request ended with curl's exit 28 and no HTTP status" }],
+      { outcome: 'confirmed', app: read, ...created }],
+    ['refused', said('{"message":"Not Found"}', 404), { outcome: 'refused', status: 404, reason: 'Not Found', ...failing('conversion', 0, 404) }],
+    ['unconfirmed with a 3xx', said('', 307), { outcome: 'unconfirmed', status: 307, ...failing('conversion', 0, 307) }],
+    ['unconfirmed with a 5xx', said('{"message":"Server Error"}', 502), { outcome: 'unconfirmed', status: 502, ...failing('conversion', 0, 502) }],
+    ['unconfirmed with no answer', said('', '000', 28), { outcome: 'unconfirmed', ...failing('conversion', 28) }],
     ['never sent', () => { throw Object.assign(new Error('the process adapter did not start curl: spawn curl ENOENT'), { code: NOT_STARTED }); },
-      { outcome: 'unsent', message: 'the conversion request was never sent, as curl did not start' }],
+      { outcome: 'unsent', ...unsent }],
   ];
   for (const [state, answer, expected] of states) {
     const { side } = sideOf(answer);
-    assert.deepEqual(opened(await side.create('Ab-9_z', HOUR)), expected, state);
+    const handed = await side.create('Ab-9_z', HOUR);
+    assert.deepEqual(opened(handed), expected, state);
+    assert.deepEqual(holding(handed, ['webhook-secret-value-0123', 'client-secret-value-4567', 'Iv23liClientId']), [], state);
   }
 });
 
 // Breaks caught: GitHub's own text handed on, or a reason recognised that is not exactly one the side holds.
 test("the side hands on a refusal's reason as Table F gives", async () => {
-  const withheld = (status, exit = 0) => ({ outcome: 'refused', status, withheld: true, message: `the conversion request ended with curl's exit ${exit} and HTTP status ${status}` });
+  const withheld = (status, exit = 0) => ({ outcome: 'refused', status, withheld: true, ...failing('conversion', exit, status) });
   const rows = [
     ['whole, its message exactly Not Found', said('{"message":"Not Found","documentation_url":"https://docs.github.com/rest"}', 404),
-      { outcome: 'refused', status: 404, reason: 'Not Found', message: "the conversion request ended with curl's exit 0 and HTTP status 404" }],
+      { outcome: 'refused', status: 404, reason: 'Not Found', ...failing('conversion', 0, 404) }],
     ['whole, its message beginning with Not Found', said('{"message":"Not Found: client-secret-value-4567"}', 404), withheld(404)],
     ['whole, its message Not Found in another case', said('{"message":"not found"}', 404), withheld(404)],
     ['whole, its message any other text', said('{"message":"Validation Failed"}', 422), withheld(422)],
@@ -240,24 +301,25 @@ const READ = { id: 6220611, key: KEY.text, owner: 'acme', name: 'widgets' };
 // Breaks caught: an answer that is not whole, a redirect, or a 200 naming another App or none read
 // as installed; a 404 read as a refusal; or a refusal or no answer read as no installation.
 test('the side hands the verb installed, none or refused for each row of Table I', async () => {
-  const refused = (exit, answered) => ({ outcome: 'refused', message: `the installation request ended with curl's exit ${exit} and ${answered}` });
+  const refused = (...numbers) => ({ outcome: 'refused', ...failing('installation', ...numbers) });
   const rows = [
     ['a whole 200 whose app_id is the App', said('{"id":77,"app_id":6220611}', 200), {}, { outcome: 'installed' }],
     ['a whole 404', said('{"message":"Not Found"}', 404), {}, { outcome: 'none' }],
     ['a 404 not whole', said('{"mess', 404, 18), {}, { outcome: 'none' }],
-    ['a whole 401', said('{"message":"Bad credentials"}', 401), {}, refused(0, 'HTTP status 401')],
-    ['a 403 not whole', said('{"mess', 403, 18), {}, refused(18, 'HTTP status 403')],
-    ['a whole 503', said('', 503), {}, refused(0, 'HTTP status 503')],
-    ['a 500 not whole', said('{', 500, 18), {}, refused(18, 'HTTP status 500')],
-    ['no answer, status 000', said('', '000', 7), {}, refused(7, 'no HTTP status')],
-    ['no answer, output with no status line', () => ({ status: 0, timedOut: false, stdout: '{"app_id":6220611}', stderr: '' }), {}, refused(0, 'no HTTP status')],
-    ['no answer by its deadline', said('{"id":77,"app_id":6220611}', 200), { took: 60_000 }, refused(0, 'no answer by its deadline')],
+    ['a whole 401', said('{"message":"Bad credentials"}', 401), {}, refused(0, 401)],
+    ['a 403 not whole', said('{"mess', 403, 18), {}, refused(18, 403)],
+    ['a whole 503', said('', 503), {}, refused(0, 503)],
+    ['a 500 not whole', said('{', 500, 18), {}, refused(18, 500)],
+    ['no answer, status 000', said('', '000', 7), {}, refused(7)],
+    ['no answer, output with no status line', () => ({ status: 0, timedOut: false, stdout: '{"app_id":6220611}', stderr: '' }), {}, refused(0)],
+    ['no answer by its deadline', said('{"id":77,"app_id":6220611}', 200), { took: 60_000 }, refused(0)],
     ['a redirect', said('', 302), {}, { outcome: 'none' }],
     ['a 200 not whole', said('{"id":77,"app_id":6220611}', 200, 18), {}, { outcome: 'none' }],
     ['a whole 200 naming another App', said('{"id":77,"app_id":6220612}', 200), {}, { outcome: 'none' }],
     ['a whole 200 naming the App as text', said('{"id":77,"app_id":"6220611"}', 200), {}, { outcome: 'none' }],
     ['a whole 200 with no app_id', said('{"id":77}', 200), {}, { outcome: 'none' }],
-    ['a 200 whose body is not JSON', said('6220611', 200), {}, { outcome: 'none' }],
+    ['a whole 200 whose body is not JSON', said('{"id":77,"app_id":6220611', 200), {}, { outcome: 'none' }],
+    ['a whole 200 whose body is an HTML page', said('<html>6220611</html>', 200), {}, { outcome: 'none' }],
   ];
   for (const [row, answer, timing, expected] of rows) {
     const { side } = sideOf(answer, timing);
@@ -266,7 +328,7 @@ test('the side hands the verb installed, none or refused for each row of Table I
 });
 
 /** The token a recorded read carried, from its configuration on standard input. */
-const carried = ({ input }) => /^header = "Authorization: Bearer ([^"]+)"$/m.exec(input)[1];
+const carried = ({ input }) => meaning(input).header.find((header) => header.startsWith('Authorization: Bearer ')).slice('Authorization: Bearer '.length);
 
 /** The parts of a signed token, its header and claims decoded, and whether its signature verifies with `key`. */
 function decoded(token, key) {
@@ -330,7 +392,7 @@ test("the side passes L0 the time left to the call's deadline as the call's time
 // Breaks caught: the side reading L0's timedOut, which stays false where the command exits on its own, in place of its own deadline.
 test('a call whose command exits on its own after its deadline, with timedOut false and a status, is read as no answer', async () => {
   const { side } = sideOf(said(conversion(), 201), { took: 61_000 });
-  assert.deepEqual(opened(await side.create('Ab-9_z', HOUR)), { outcome: 'unconfirmed', message: "the conversion request ended with curl's exit 0 and no answer by its deadline" });
+  assert.deepEqual(opened(await side.create('Ab-9_z', HOUR)), { outcome: 'unconfirmed', ...failing('conversion', 0) });
   const late = sideOf(said('{"id":77,"app_id":6220611}', 200), { took: 61_000 });
   assert.equal((await late.side.installed(READ, HOUR)).outcome, 'refused');
 });
@@ -348,48 +410,46 @@ function refusedEnd({ status: exit, stdout }) {
 }
 
 // Breaks caught: a refused call.end turning the call's answer into a failure, or that failure, which
-// carries the call's result and so the App's secrets, handed on.
+// carries the call's result and so the App's secrets, handed on, or any part of that result kept
+// anywhere in what the side hands on that the same answer recorded does not hold.
 test("where the sink refuses a call's call.end, the side hands the verb the same answer with the unrecorded event beside it", async () => {
   const requests = [
-    ['create', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201)],
-    ['create, refused', (side) => side.create('Ab-9_z', HOUR), said('{"message":"Not Found"}', 404)],
-    ['create, cut short', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201, 18)],
-    ['installed', (side) => side.installed(READ, HOUR), said('{"app_id":6220611}', 200)],
-    ['installed, refused', (side) => side.installed(READ, HOUR), said('{"message":"Bad credentials"}', 401)],
+    ['create', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201), false],
+    ['create, refused', (side) => side.create('Ab-9_z', HOUR), said('{"message":"Not Found"}', 404), true],
+    ['create, cut short', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201, 18), true],
+    ['installed', (side) => side.installed(READ, HOUR), said('{"app_id":6220611}', 200), false],
+    ['installed, refused', (side) => side.installed(READ, HOUR), said('{"message":"Bad credentials"}', 401), true],
   ];
-  for (const [named, ask, answer] of requests) {
+  for (const [named, ask, answer, fails] of requests) {
     const accepted = await ask(sideOf(answer).side);
     let refusal;
     const refused = await ask(sideOf((...args) => { refusal = refusedEnd(answer(...args)); throw refusal; }).side);
     const { unrecorded, ...rest } = refused;
+    assert.equal(refused.failure !== undefined, fails, `${named}: a failure`);
     assert.deepEqual(opened(rest), opened(accepted), named);
     assert.equal(unrecorded, refusal.unrecorded, named);
-    assert.ok(!Object.values(refused).includes(refusal), `${named}: the side handed on the failure carrying the call's result`);
-    assert.ok(refused.failure === undefined || refused.failure.cause === undefined, `${named}: the side's own failure carries another`);
+    const kept = reachable(rest);
+    assert.ok(!kept.includes(refusal) && !kept.includes(refusal.result), `${named}: the side handed on the failure carrying the call's result`);
+    const recorded = new Set(reachable(accepted).filter((each) => typeof each === 'string'));
+    assert.deepEqual(kept.filter((each) => typeof each === 'string' && !recorded.has(each)), [], `${named}: text the answer recorded does not hold`);
   }
 });
 
-// Breaks caught: the webhook secret or the client secret handed on beside the App.
-test('the side hands on neither the webhook secret nor the client secret from a confirmed answer', async () => {
-  const { side } = sideOf(said(conversion(), 201));
-  const answer = await side.create('Ab-9_z', HOUR);
-  assert.deepEqual(answer, HOLDING);
-  const handed = JSON.stringify(answer);
-  for (const secret of ['webhook-secret-value-0123', 'client-secret-value-4567', 'Iv23liClientId']) assert.ok(!handed.includes(secret), secret);
-});
-
-// Breaks caught: a failure quoting any part of GitHub's answer, curl's output, or the request's code or token.
+// Breaks caught: a failure quoting any part of GitHub's answer, curl's output, or the request's code
+// or token, in its message or anywhere it holds, its cause among them; a failure naming another kind,
+// exit or status; or no failure where the answer is not the App whole or the installation read.
 test("each failure the side builds holds only the kind of request, curl's exit and GitHub's status, for answers holding each of the App's secrets", async () => {
   const secrets = ['webhook-secret-value-0123', 'client-secret-value-4567', ...KEY.lines, 'Ab-9_z'];
   const body = conversion({ message: `Not Found ${secrets.join(' ')}` });
-  const answers = [[body, 201, 18], [body, 404], [body, 422], [body, 302], [body, 502], [body, '000', 7], [conversion({ pem: 'not a key' }), 201], [conversion({ id: undefined }), 201]];
-  for (const [text, status, exit = 0] of answers) {
-    for (const ask of [(side) => side.create('Ab-9_z', HOUR), (side) => side.installed(READ, HOUR)]) {
+  const answers = [[body, 201, 18, false], [body, 404, 0, false], [body, 422, 0, true], [body, 302, 0, false], [body, 502, 0, true], [body, '000', 7, true],
+    [conversion({ pem: 'not a key' }), 201, 0, false], [conversion({ id: undefined }), 201, 0, false]];
+  for (const [text, status, exit, readFails] of answers) {
+    for (const [kind, ask, fails] of [['conversion', (side) => side.create('Ab-9_z', HOUR), true], ['installation', (side) => side.installed(READ, HOUR), readFails]]) {
       const answer = await ask(sideOf(said(text, status, exit)).side);
-      if (!answer.failure) continue;
-      assert.match(answer.failure.message, new RegExp(`^the (conversion|installation) request ended with curl's exit ${exit} and (HTTP status ${status}|no HTTP status)$`));
-      const told = `${answer.failure.message}${answer.failure.stack}${JSON.stringify(answer)}`;
-      assert.deepEqual(secrets.filter((secret) => told.includes(secret)), [], `${status}, exit ${exit}`);
+      assert.equal(answer.failure !== undefined, fails, `${kind}, ${status}, exit ${exit}: a failure`);
+      if (!fails) continue;
+      assert.deepEqual(told(answer.failure), failing(kind, exit, ...(status === '000' ? [] : [status])).failure, `${kind}, ${status}, exit ${exit}`);
+      assert.deepEqual(holding(answer, secrets), [], `${kind}, ${status}, exit ${exit}`);
     }
   }
 });

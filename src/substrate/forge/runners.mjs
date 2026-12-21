@@ -1,4 +1,4 @@
-// ABOUTME: The forge adapter's runners, read, schema-write, item-write, repository-write and settings-write. Each
+// ABOUTME: The forge adapter's runners, read, schema-write, item-write, repository-write, settings-write and app. Each
 // admits one operation of its own side and refuses everything else by name before anything is sent.
 
 import { gitEnvironment } from '../git-environment.mjs';
@@ -17,11 +17,11 @@ import { literal, parseDocument } from './graphql.mjs';
 export const FORGE_TIMEOUT = 60_000;
 
 /**
- * The one spawn every runner makes, through L0's process adapter: `gh` runs in a process group of
- * its own, the group is ended at `timeout`, and every process it leaves behind is killed and
- * recorded through `emitter`. It hands back `gh`'s exit code as `status`, its output as text, and
- * whether the timeout ended it. A command that never started, and a kill the sink refused, reject
- * as the adapter rejects, each failure's `code` naming which.
+ * The one spawn every runner makes, through L0's process adapter: its command, `gh`, or `curl` for
+ * the App runner, runs in a process group of its own, the group is ended at `timeout`, and every
+ * process it leaves behind is killed and recorded through `emitter`. It hands back the command's exit
+ * code as `status`, its output as text, and whether the timeout ended it. A command that never
+ * started, and a kill the sink refused, reject as the adapter rejects, each failure's `code` naming which.
  * Each settled call records call.end with its runner's side and duration. A refused end carries
  * the adapter's raw result, so the caller can still tell whether its action was made.
  *
@@ -60,7 +60,7 @@ async function throughL0(command, args, { emitter, timeout, side, input }) {
   return { status: exit, timedOut, timeout, stdout: stdout.toString('utf8'), stderr: stderr.toString('utf8') };
 }
 
-/** Every command a runner sends is this one (`R-SAFE-11`). */
+/** Every command a runner but the App runner sends is this one; the App runner sends `curl` (boundary rule 2; `R-SAFE-11`). */
 const FORGE = 'gh';
 
 /** Throws the refusal every runner gives: which runner, what it refused, and that nothing went. */
@@ -603,15 +603,17 @@ const APP_REQUESTS = {
 /**
  * Sends one request of `kind` the App side makes, with `values`, as `curl -q --config -`: the address,
  * method and headers go on standard input as `curl` configuration, with no body, no file and no
- * redirect followed, and `curl` writes the HTTP status after the body. Any other request, or a value
- * outside its set, is refused before anything starts, naming the kind of request and none of its values.
+ * redirect followed, and `curl` writes the HTTP status after the body. Any other request, a value
+ * outside its set, or a value its kind does not take, is refused before anything starts, naming the
+ * kind of request and none of its values.
  */
 export async function appRunner(kind, values, { send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {
   const request = Object.hasOwn(APP_REQUESTS, kind) ? APP_REQUESTS[kind] : refuse('app', `a request of kind ${kind}`);
   for (const [name, set] of Object.entries(request.sets)) {
     if (typeof values?.[name] !== 'string' || !set.test(values[name])) refuse('app', `a ${kind} request whose ${name} is empty or outside its set`);
   }
-  const headers = ['Accept: application/vnd.github+json', ...(values.token ? [`Authorization: Bearer ${values.token}`] : [])];
+  if (Object.keys(values).some((name) => !Object.hasOwn(request.sets, name))) refuse('app', `a ${kind} request holding a value its kind does not take`);
+  const headers = ['Accept: application/vnd.github+json', ...(request.sets.token ? [`Authorization: Bearer ${values.token}`] : [])];
   const input = [`url = "${request.url(values)}"`, `request = "${request.method}"`, ...headers.map((header) => `header = "${header}"`), 'silent', 'write-out = "\\n%{http_code}"', ''];
   return send('curl', ['-q', '--config', '-'], { emitter, timeout, side: 'app', input: input.join('\n') });
 }

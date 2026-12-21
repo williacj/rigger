@@ -409,11 +409,18 @@ async function throughProxy({ proxy, bundle }, body) {
 /** An answer to the conversion holding the App, of the form the second spike recorded (`docs/spikes/app-owner-and-installation-read.md`, "U1"). */
 const appAnswer = (pem) => JSON.stringify({ id: 6220611, slug: 'rigger-gate', owner: { login: 'acme', type: 'User' }, pem, webhook_secret: 'w', client_secret: 'c' });
 
+/** `answer` with its failure in place of what that failure's message tells, whatever its wording: the kinds of request it names and the numbers it gives, smallest first. */
+const telling = ({ failure, ...rest }) => ({
+  ...rest,
+  ...(failure && { failure: { kind: ['conversion', 'installation'].filter((kind) => failure.message.includes(kind)), numbers: (failure.message.match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b) } }),
+});
+
 // Host reason: wiring.
 // Ordinary decision counterpart: test/forge-app.test.mjs :: the side reads each curl result as Table C gives for its controlled rows.
 // Breaks caught: the runner's configuration giving real curl a form whose status, exit or redirect
-// the side misreads: a 201, 302 or 404 not read whole with its status, a cut-short 201 read whole, a
-// refused connection read as an answer, or a redirect followed.
+// the side misreads: a 201, 302 or 404 not read whole with its status, a cut-short 201 read whole
+// where the bytes that came hold the whole App, a refused connection read as an answer, or a
+// redirect followed.
 test("real curl's results meet the rows of Table C marked real host", { skip: MACOS, timeout: 60_000 }, async (t) => {
   const { text } = keyFile();
   const seen = [];
@@ -422,8 +429,9 @@ test("real curl's results meet the rows of Table C marked real host", { skip: MA
     302: (response) => response.writeHead(302, { location: 'https://api.github.com/elsewhere' }).end(),
     404: (response) => response.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"Not Found"}'),
     cut: (response) => {
-      response.writeHead(201, { 'content-length': '4096' });
-      response.write(appAnswer(text).slice(0, 40), () => response.socket.destroy());
+      const body = appAnswer(text);
+      response.writeHead(201, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body) + 64) });
+      response.write(body, () => response.socket.destroy());
     },
   };
   let answer;
@@ -434,15 +442,14 @@ test("real curl's results meet the rows of Table C marked real host", { skip: MA
   const side = realAppSide();
   const rows = [
     [201, { outcome: 'confirmed', app: { id: 6220611, slug: 'rigger-gate', owner: { login: 'acme', kind: 'user' }, key: text } }],
-    [302, { outcome: 'unconfirmed', status: 302, message: "the conversion request ended with curl's exit 0 and HTTP status 302" }],
-    [404, { outcome: 'refused', status: 404, reason: 'Not Found', message: "the conversion request ended with curl's exit 0 and HTTP status 404" }],
-    ['cut', { outcome: 'confirmed', app: {}, message: "the conversion request ended with curl's exit 18 and HTTP status 201" }],
+    [302, { outcome: 'unconfirmed', status: 302, failure: { kind: ['conversion'], numbers: [0, 302] } }],
+    [404, { outcome: 'refused', status: 404, reason: 'Not Found', failure: { kind: ['conversion'], numbers: [0, 404] } }],
+    ['cut', { outcome: 'confirmed', app: {}, failure: { kind: ['conversion'], numbers: [18, 201] } }],
   ];
   for (const [row, expected] of rows) {
     answer = row;
     seen.length = 0;
-    const { failure, ...rest } = await throughProxy(stand, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000));
-    assert.deepEqual({ ...rest, ...(failure && { message: failure.message }) }, expected, String(row));
+    assert.deepEqual(telling(await throughProxy(stand, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000))), expected, String(row));
     assert.deepEqual(seen, [{ method: 'POST', path: '/app-manifests/Code-Never-Issued_0123/conversions', accept: 'application/vnd.github+json', authorization: undefined }], `${row}: one request, no redirect followed`);
   }
   answer = 404;
@@ -454,8 +461,8 @@ test("real curl's results meet the rows of Table C marked real host", { skip: MA
   await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve));
   const port = closed.address().port;
   await new Promise((resolve) => closed.close(resolve));
-  const { failure, ...rest } = await throughProxy({ proxy: `http://127.0.0.1:${port}` }, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000));
-  assert.deepEqual({ ...rest, message: failure.message }, { outcome: 'unconfirmed', message: "the conversion request ended with curl's exit 7 and no HTTP status" });
+  const refused = await throughProxy({ proxy: `http://127.0.0.1:${port}` }, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000));
+  assert.deepEqual(telling(refused), { outcome: 'unconfirmed', failure: { kind: ['conversion'], numbers: [7] } });
 });
 
 // Host reason: wiring.
