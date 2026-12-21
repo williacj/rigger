@@ -1,6 +1,10 @@
-// ABOUTME: Prints, one to a line, the deterministic test files the change being committed touches,
-// or `all` where the whole tier must run. Temporary under owner ruling PV-U82 (card #1816); #1820
-// removes it. Run as `node --experimental-vm-modules --no-warnings` from the worktree's top.
+// ABOUTME: Runs `npm test` with the deterministic test files the change being committed touches,
+// or says it ran none, or exits 3 where the whole tier must run. Temporary under owner ruling
+// PV-U82 (card #1816); #1820 removes it. Run as `node --experimental-vm-modules --no-warnings` from
+// the worktree's top. It exits 0 where it ran no test or a green run, and 10 where the run is red.
+//
+// Every path comes from git NUL-separated and reaches npm as one argument, so no character a name
+// holds, a tab, a quote, a newline or a non-ASCII letter, changes which file runs.
 //
 // The change is every path whose index entry differs from HEAD's tree, and HEAD is a merge's
 // first parent. A deterministic test file is a `.test.mjs` under `test/` that `test/suite.sh`'s
@@ -8,7 +12,7 @@
 // and `export … from` with relative specifiers, read from the index, is in the change. A file the
 // change or that walk holds whose static imports cannot be read sends `all`.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { SourceTextModule } from 'node:vm';
 import { posix } from 'node:path';
 
@@ -16,10 +20,9 @@ const RUNNER = ['test/suite.sh', 'test/suite-guard.cjs', 'test/suite-path.cjs', 
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
 
-/** The whole tier: printed, and the process ends. */
+/** The whole tier: the hook runs it once this process ends. */
 function all() {
-  process.stdout.write('all\n');
-  process.exit(0);
+  process.exit(3);
 }
 
 let change;
@@ -34,8 +37,9 @@ if (change.some((path) => RUNNER.includes(path) || path.startsWith('.githooks/')
 /** Each index entry by path: its mode and object id. */
 const index = new Map();
 for (const entry of git('ls-files', '-s', '-z').split('\0').filter(Boolean)) {
-  const [meta, path] = entry.split('\t');
-  const [mode, oid] = meta.split(' ');
+  const tab = entry.indexOf('\t');
+  const path = entry.slice(tab + 1);
+  const [mode, oid] = entry.slice(0, tab).split(' ');
   index.set(path, { mode, oid });
 }
 
@@ -100,4 +104,10 @@ function touches(start) {
 }
 
 const selected = tests.filter(touches);
-process.stdout.write(selected.map((path) => `${path}\n`).join(''));
+if (selected.length === 0) {
+  process.stderr.write("ran no test: this change touches no deterministic test file, and CI's fast job runs the deterministic tier.\n");
+  process.exit(0);
+}
+process.stderr.write(`running the deterministic test files this change touches:\n${selected.map((path) => `  ${path}\n`).join('')}`);
+const run = spawnSync('npm', ['test', '--', ...selected], { stdio: 'inherit' });
+process.exit(run.status === 0 ? 0 : 10);

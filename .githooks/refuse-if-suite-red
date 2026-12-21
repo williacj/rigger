@@ -8,9 +8,9 @@
 # records that tree under the git dir, so `pre-push` can skip a suite already passed on it.
 # `pre-push` passes --no-record, because a push commits no tree, and always runs the whole tier.
 #
-# Without --no-record, it runs only the deterministic test files `touched-tests.mjs` selects and
-# records nothing after such a run, and runs no test where none is selected. It runs and records
-# the whole tier where that script says `all` or fails.
+# Without --no-record, `touched-tests.mjs` runs only the deterministic test files the change
+# touches, or none, and this records nothing after it. It refuses where that run is red, and runs
+# and records the whole tier where that script asks for it or fails.
 
 set -u
 
@@ -25,23 +25,11 @@ refuse() {
 record=
 if [ "${1-}" != --no-record ]; then
   record="$(git rev-parse --git-dir)/rigger-suite-green-trees"
-  selected=$(node --experimental-vm-modules --no-warnings "$(dirname "$0")/touched-tests.mjs") || selected=all
-  if [ -z "$selected" ]; then
-    echo "ran no test: this change touches no deterministic test file, and CI's fast job runs the deterministic tier." >&2
-    exit 0
-  fi
-  if [ "$selected" != all ]; then
-    # One path to a line, each kept whole as one operand: split on newlines alone, no globbing.
-    set -f
-    IFS='
-'
-    set -- $selected
-    unset IFS
-    echo "running the deterministic test files this change touches:" >&2
-    printf '  %s\n' "$@" >&2
-    npm test -- "$@" || refuse
-    exit 0
-  fi
+  node --experimental-vm-modules --no-warnings "$(dirname "$0")/touched-tests.mjs"
+  case $? in
+    0) exit 0 ;;
+    10) refuse ;;
+  esac
 fi
 
 # The tree the index the hook was handed holds, when the working tree holds exactly that: no

@@ -54,8 +54,7 @@ function fixture() {
   writeFileSync(join(stub, 'bin', 'npm'), [
     '#!/bin/sh',
     '# ABOUTME: Stands in for the suite in this fixture: records the run, runs any script queued for it, exits as told.',
-    'printf "%s\\037" "$@" >> "$SUITE_STUB/calls"',
-    'printf "\\n" >> "$SUITE_STUB/calls"',
+    'printf "%s\\000" "$#" "$@" >> "$SUITE_STUB/calls"',
     'printf "%s\\n" "$STUB_RAN" >&2',
     'if [ -f "$SUITE_STUB/during" ]; then sh "$SUITE_STUB/during"; fi',
     'exit "$(cat "$SUITE_STUB/status" 2>/dev/null || echo 0)"',
@@ -75,12 +74,22 @@ function fixture() {
     record,
     /** Every line the record holds, or none where there is no record. */
     recorded: () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').filter(Boolean) : []),
-    /** The arguments of each run of `npm` since the last `reset`, one array a run, each argument whole. */
-    calls: () => (existsSync(join(stub, 'calls'))
-      ? readFileSync(join(stub, 'calls'), 'utf8').split('\n').filter(Boolean).map((line) => line.split('\x1f').slice(0, -1))
-      : []),
+    /**
+     * The arguments of each run of `npm` since the last `reset`, one array a run, each argument
+     * whole: the stub writes each run's argument count and then each argument, each ended by a NUL.
+     */
+    calls: () => {
+      if (!existsSync(join(stub, 'calls'))) return [];
+      const fields = readFileSync(join(stub, 'calls'), 'utf8').split('\0').slice(0, -1);
+      const calls = [];
+      while (fields.length > 0) {
+        const count = Number(fields.shift());
+        calls.push(fields.splice(0, count));
+      }
+      return calls;
+    },
     /** How many times the suite has run since the last `reset`. */
-    runs: () => (existsSync(join(stub, 'calls')) ? readFileSync(join(stub, 'calls'), 'utf8').split('\n').filter(Boolean).length : 0),
+    runs() { return this.calls().length; },
     reset: () => rmSync(join(stub, 'calls'), { force: true }),
     red: () => writeFileSync(join(stub, 'status'), '1\n'),
     during: (script) => writeFileSync(join(stub, 'during'), script),
@@ -534,6 +543,21 @@ test('H1: a change to one deterministic test file runs npm test with that file a
   ranFiles(f, ['test/two words.test.mjs']);
   namedBefore(result, ['test/two words.test.mjs']);
   assert.deepEqual(f.recorded(), []);
+});
+
+// Host reason: wiring; git's index and the real hook hand npm each name whole, with no decision Rigger makes.
+test('H1: a test file named with a tab, a double quote, a backslash, a non-ASCII letter or a newline runs alone, whole', () => {
+  for (const name of ['test/tab\there.test.mjs', 'test/quote"here.test.mjs', 'test/back\\slash.test.mjs',
+    'test/caf\u00e9.test.mjs', 'test/new\nline.test.mjs']) {
+    const f = graph();
+    f.write(name, "import { test } from 'node:test';\n");
+    ok(f, 'add', '-A');
+    const result = landed(f);
+    ranFiles(f, [name]);
+    const ran = result.stderr.indexOf(STUB_RAN);
+    const at = result.stderr.indexOf(name);
+    assert.ok(at >= 0 && at < ran, `${JSON.stringify(name)} is not named whole before the run: ${result.stderr}`);
+  }
 });
 
 // Host reason: wiring; the real hook reads imports from git's index, with no decision Rigger makes.
