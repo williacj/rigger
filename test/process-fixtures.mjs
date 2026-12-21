@@ -887,6 +887,18 @@ export function workingProcess(world, pid, directory) {
 }
 
 /** A real L2/L3 loop over the shared forge and process-table doubles, with no executable agent. */
+/**
+ * Gives `host` the manual `clock`, its pauses advancing it, and a signal that answers each of L0's
+ * git groups is gone, so a real git call settles under the clock. Returns the descriptors it
+ * replaced, for the caller's own restoration.
+ */
+export function controlGitHost(host, clock) {
+  const originals = new Map(['clock', 'signal'].map((key) => [key, Object.getOwnPropertyDescriptor(host, key)]));
+  Object.defineProperty(host, 'clock', { configurable: true, value: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) } });
+  Object.defineProperty(host, 'signal', { configurable: true, value: () => { throw Object.assign(new Error('controlled git group is absent'), { code: 'ESRCH' }); } });
+  return originals;
+}
+
 export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, settings, observe = () => {}, accepted = () => {}, beforeWorkspace } = {}) {
   const { minimalConfig } = await import('./optional-config.mjs');
   const { pullFor } = await import('./judge-world.mjs');
@@ -912,9 +924,7 @@ export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, se
   const clock = manualClock(0);
   // Capture native git before the verb installs its controlled default host.
   const { realHost } = await import('../src/substrate/host.mjs');
-  const originals = new Map(['clock', 'signal'].map((key) => [key, Object.getOwnPropertyDescriptor(realHost, key)]));
-  Object.defineProperty(realHost, 'clock', { configurable: true, value: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) } });
-  Object.defineProperty(realHost, 'signal', { configurable: true, value: () => { throw Object.assign(new Error('controlled git group is absent'), { code: 'ESRCH' }); } });
+  const originals = controlGitHost(realHost, clock);
   const table = new Map();
   const nativeSpawn = realHost.spawn;
   const base = trackerWorld(clock, 900_010_000, table);

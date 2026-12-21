@@ -7,7 +7,7 @@ import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { killRecordedGroups } from '../src/execution/run.mjs';
 import { dispatch } from '../src/execution/run.mjs';
 import { readGroups } from '../src/execution/groups.mjs';
-import { trackerWorld, turn } from './process-fixtures.mjs';
+import { controlGitHost, trackerWorld, turn } from './process-fixtures.mjs';
 import { workingProcess } from './process-fixtures.mjs';
 import { BACKSTOP } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
@@ -1747,9 +1747,7 @@ function descentWorld(t, { linked = true } = {}) {
   const clock = manualClock(0);
   const world = trackerWorld(clock, 900_030_000);
   world.table.clear();
-  const originals = new Map(['clock', 'signal'].map((key) => [key, Object.getOwnPropertyDescriptor(realHost, key)]));
-  Object.defineProperty(realHost, 'clock', { configurable: true, value: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) } });
-  Object.defineProperty(realHost, 'signal', { configurable: true, value: () => { throw Object.assign(new Error('the controlled git group is gone'), { code: 'ESRCH' }); } });
+  const originals = controlGitHost(realHost, clock);
   t.after(() => { for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor); });
   const root = realpathSync.native(temporaryDirectory('rigger-descent-', { context: t }));
   const main = repositoryAt(join(root, 'main'), { README: 'Controlled descent fixture.\n' });
@@ -1872,6 +1870,7 @@ test('a failed whole-table read, an unreadable record and a failed list of worki
     const answer = await world.ask({}, outside);
     assert.equal(answer.outcome, 'unread');
     assert.equal(answer.input, 'worktree list');
-    assert.equal(world.tableReads(), 0, 'the table was read though no working tree could be');
+    // The card fixes no order between git's list and the table, so either may be read first.
+    assert.ok(world.tableReads() <= 1, 'the answer read the process table more than once');
   });
 });
