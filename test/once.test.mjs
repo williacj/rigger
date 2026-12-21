@@ -598,7 +598,10 @@ test('once run against the source tree it is running from exits non-zero, names 
     return { status: 1, stdout: '', stderr: 'no board here' };
   };
 
-  const ran = await onceVerb({ target: consumer, packageRoot: consumer, ask: asked, send });
+  // A broken refusal must reach the assertions without a native timer or signal.
+  const { host } = fakeHost();
+  Object.assign(host, { stat: realHost.stat, realpath: realHost.realpath, access: realHost.access });
+  const ran = await onceVerb({ target: consumer, packageRoot: consumer, ask: asked, send, host, clock: host.clock });
 
   assert.notEqual(ran.code, 0, ran.text);
   assert.match(ran.text, /R-SAFE-5/);
@@ -629,6 +632,9 @@ test('given an event stream that refuses every append from the start, once leave
 
 test('given an event stream that refuses every append after the board read, once says in a line of its own which card it did not start, and the sink\'s error', async () => {
   const ran = await once({ items: [card(10, 'Ready'), card(20, 'Ready')] }, { record: 'refusing-after-board' });
+
+  assert.deepEqual(await columnsOf(ran), { 10: 'Ready', 20: 'Ready' });
+  assert.deepEqual(await movesOf(ran), []);
 
   const line = ran.err.split('\n').find((held) => /#10\b/.test(held));
   assert.ok(line, ran.err);
