@@ -137,6 +137,13 @@ const FAKE_REPOSITORY = {
   checks: { [FACTS.pull.head]: [{ id: 1, name: 'check (26)', status: 'completed', conclusion: 'success', app: { id: 15368 } }] },
   statuses: { [FACTS.pull.head]: [{ context: 'rigger/gate', state: 'success', creator: { login: 'rigger-gate[bot]', id: 341662075 } }] },
   rules: { main: [{ type: 'deletion' }] },
+  // The live ruleset's form, as gh 2.105.0 printed `rulesets/<id>` on 2026-12-18, with its id, node
+  // id and rules other than one deletion left out, so no pin is held here.
+  rulesets: [{
+    id: 1, name: 'Main', target: 'branch', source_type: 'Repository', source: BOARD.repo, enforcement: 'active',
+    conditions: { ref_name: { exclude: [], include: ['~DEFAULT_BRANCH', 'refs/heads/main'] } }, rules: [{ type: 'deletion' }],
+    created_at: '2026-09-24T19:18:26.505-04:00', updated_at: '2026-12-07T15:04:38.173-05:00', bypass_actors: [], current_user_can_bypass: 'never',
+  }],
   environments: {
     [FACTS.environment.name]: {
       can_admins_bypass: false,

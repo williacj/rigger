@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { PassThrough } from 'node:stream';
 import { realHost } from '../src/substrate/host.mjs';
-import { manualClock } from './clock-report-world.mjs';
+import { manualClock } from './loop-clock.mjs';
 
 function unexpected() {
   throw new Error('unscripted host operation');
@@ -31,7 +31,7 @@ export function fakeHost({
     if (!paths.has(target)) throw Object.assign(new Error(path), { code: 'ENOENT' });
     return target;
   }
-  const commands = [...starts];
+  const planned = typeof starts === 'function' ? starts : [...starts];
   const children = [];
   // The spawned child and missing and non-executable command cases observe Node spawn events.
   function spawn(command, args, options) {
@@ -39,7 +39,11 @@ export function fakeHost({
       if (command === 'tar' && (args.length !== 1 || args[0] !== '--version')) unexpected();
       return realHost.spawn(command, args, programOptions(options));
     }
-    const plan = commands.shift() ?? unexpected();
+    return scriptedChild(command, options);
+  }
+
+  function scriptedChild(command, options) {
+    const plan = (typeof planned === 'function' ? planned() : planned.shift()) ?? unexpected();
     // The OS and Node decide whether startup fails immediately or asynchronously.
     // A real E2BIG depends on both the environment and the platform argument limit.
     const failure = code => Object.assign(new Error('spawn ' + command + ' ' + code), { code });
@@ -207,7 +211,7 @@ export function fakeHost({
     ending: new EventEmitter(),
     clock: { now, pause, schedule, cancel },
   };
-  return { host, advance, exit, close, killedReads, pending, signals, children };
+  return { host, advance, exit, close, killedReads, pending, signals, children, scriptedChild };
 }
 
 // Keep the workspace and pipes from L0. Neither the caller's PATH nor its Git configuration

@@ -1,5 +1,5 @@
 // ABOUTME: The maker escalation note's syntax, its selection from issue comments, the escalation
-// answer L2 gives for the selected note, L2's one function answering each escalation's
+// answer L2 gives for the selected note, the notes it could not read, L2's one function answering each escalation's
 // destination, the routing post and the escalation role's instruction, and the owner's answers
 // read from a card's issue timeline with the facts L2 orders rulings and makers by.
 
@@ -45,6 +45,33 @@ export function parseEscalationNote(body, count) {
   const item = Number(fields.item);
   if (!CATEGORIES.includes(fields.category) || !POSITIVE.test(fields.item) || !Number.isSafeInteger(item) || item > count || !fields.reason || !DISPATCH.test(fields.dispatch)) return null;
   return { category: fields.category, item, reason: fields.reason, dispatch: fields.dispatch };
+}
+
+/** A fence line closing a block, as GitHub reads one. */
+const CLOSING = /^ {0,3}`{3,}[ \t]*$/;
+
+/** Whether `body` holds a note's block whose `dispatch` line names `dispatch`, readable as a note or not. */
+function namesDispatch(body, dispatch) {
+  let inside = false;
+  for (const line of String(body).split(/\r?\n/)) {
+    if (line === '```rigger-escalation') inside = true;
+    else if (CLOSING.test(line)) inside = false;
+    else if (inside && line === `dispatch: ${dispatch}`) return true;
+  }
+  return false;
+}
+
+/**
+ * The writers' comments holding a block under `dispatch`, in the forge's oldest-first order. Where
+ * `makerNote` answers none for that dispatch, these are the notes Rigger could not read.
+ */
+export const unreadNotes = (comments, dispatch) => comments.filter(({ permission, body }) => WRITERS.includes(permission) && namesDispatch(body, dispatch));
+
+/** `reason`, then one line for each of `unread`, naming it by its node id, author and time, since a comment read answers no URL. */
+export function reasonNaming(reason, unread) {
+  if (unread.length === 0) return reason;
+  return [/[.]$/.test(reason) ? reason : `${reason}.`,
+    ...unread.map(({ id, author, createdAt }) => `Rigger could not read comment ${id}, by ${author} at ${createdAt}, as the maker's escalation note.`)].join('\n');
 }
 
 /** The first unedited writer's note under `dispatch`, from comments in the forge's oldest-first order. */

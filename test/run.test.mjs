@@ -408,8 +408,11 @@ test('given an event stream that refuses every append from the start, run leaves
   assert.match(ran.err, /EISDIR/);
 });
 
-test('given an event stream that refuses every append after the board read, run says in a line of its own each card it did not start, and the sink\'s error', () => {
+test('given an event stream that refuses every append after the board read, run says in a line of its own each card it did not start, and the sink\'s error', async () => {
   const ran = run(TWO_READY, { concurrency: 3, record: 'refusing-after-board-read' });
+
+  assert.deepEqual(await columnsOf(ran), { 10: 'Ready', 20: 'Ready' });
+  assert.deepEqual(await movesOf(ran), []);
 
   for (const number of [10, 20]) {
     const line = ran.err.split('\n').find((held) => new RegExp(`#${number}\\b`).test(held));
@@ -985,32 +988,25 @@ test('P1: over the refusal a run paused during its maker finishes the claimed ca
 
 // Host reason: wiring. Controlled counterpart: 'L2 moves a Review card to Owner over the refusal,
 // where its kind ends with the owner or names the owner alone' in test/private-free-policy.test.mjs.
-test('P2: over the refusal a new run under a persisted closer exits 0 naming it and claims no Review card a stopped run left', async () => {
+test('P2: a paused restart names the closer and leaves Review untouched over the refusal, P3: after resume the next run moves it to Owner without remake, rejudging or merge', async () => {
   const world = await leftInReview();
   assert.equal(world.verb('pause').code, 0);
-  const before = await forgeOf(world);
-  const roles = world.agent.runs().length;
+  const beforePauseRestart = await forgeOf(world);
+  const pausedRoles = world.agent.runs().length;
 
-  const ran = world.verb('run');
+  const paused = world.verb('run');
 
-  assert.equal(ran.code, 0, ran.out + ran.err);
-  assert.match(ran.out, /admission is closed by owner/, ran.out);
-  assert.deepEqual(await forgeOf(world), before);
-  assert.equal(world.agent.runs().length, roles);
+  assert.equal(paused.code, 0, paused.out + paused.err);
+  assert.match(paused.out, /admission is closed by owner/, paused.out);
+  assert.deepEqual(await forgeOf(world), beforePauseRestart);
+  assert.equal(world.agent.runs().length, pausedRoles);
   const [first, second, ...others] = runsIn(world);
   assert.deepEqual(others, []);
   assert.notEqual(first, second, 'a second run identity holds the restart');
-  assert.notEqual(ran.pid, world.stopped.pid, 'a second process holds the restart');
+  assert.notEqual(paused.pid, world.stopped.pid, 'a second process holds the restart');
   assert.deepEqual(streamOf(world, second).filter(({ layer, event }) => layer === 'L3' && ['pull', 'dispatch'].includes(event)), []);
   assert.ok(streamOf(world, first).some(({ event, role }) => event === 'dispatch' && role === 'architect'), 'the first run\'s stream is whole');
-});
 
-// Host reason: wiring. Controlled counterpart: 'L2 moves a Review card to Owner over the refusal,
-// where its kind ends with the owner or names the owner alone' in test/private-free-policy.test.mjs.
-test('P3: over the refusal, after the owner resumes, a stopped run\'s Review card moves to Owner without a remake or a rejudging, and no merge follows', async () => {
-  const world = await leftInReview();
-  assert.equal(world.verb('pause').code, 0);
-  assert.equal(world.verb('run').code, 0);
   assert.equal(world.verb('resume').code, 0);
   const before = await forgeOf(world);
   const roles = world.agent.runs().length;
