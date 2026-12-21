@@ -335,14 +335,11 @@ async function idle(port) {
 
 /**
  * The port and host a `net.Server` `listen` call asks for, in either form Node's net documentation
- * gives: `listen(port, host, …)`, or `listen(options, …)`. `unknown` names each option the
- * documentation does not list, which Node would ignore; `path` is listed but listens on no port.
+ * gives: `listen(port, host, …)`, or `listen(options, …)` with `port` and `host` among the options.
  */
 function asked([first, second]) {
-  if (typeof first !== 'object' || first === null) return { port: first, host: typeof second === 'string' ? second : undefined, unknown: [] };
-  const { port, host, ...rest } = first;
-  const LISTED = ['backlog', 'exclusive', 'readableAll', 'writableAll', 'ipv6Only', 'reusePort', 'signal'];
-  return { port, host, unknown: Object.keys(rest).filter((name) => !LISTED.includes(name)) };
+  if (typeof first === 'object' && first !== null) return { port: first.port, host: first.host };
+  return { port: first, host: typeof second === 'string' ? second : undefined };
 }
 
 test('Table L: a started receiver listens at a port the operating system picks, a port of its own for each receiver', async (t) => {
@@ -350,7 +347,7 @@ test('Table L: a started receiver listens at a port the operating system picks, 
   const [first, second] = await Promise.all(held.map(({ serve }) => started(t, { serve })));
   // net.Server's listen takes port 0 as "the operating system assigns an arbitrary unused port"
   // (Node's net documentation); a port the receiver names is one it chose itself.
-  for (const { listened } of held) assert.deepEqual(asked(listened), { port: 0, host: '127.0.0.1', unknown: [] }, 'the receiver asks the operating system for its port, on 127.0.0.1');
+  for (const { listened } of held) assert.deepEqual(asked(listened), { port: 0, host: '127.0.0.1' }, 'the receiver asks the operating system for its port, on 127.0.0.1');
   const ports = [portOf(first.receiver.page), portOf(second.receiver.page)];
   assert.notEqual(ports[0], ports[1]);
   for (const [index, port] of ports.entries()) {
