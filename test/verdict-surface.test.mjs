@@ -607,7 +607,8 @@ test('the Temporal adapter importing the verdict verb is named by the check abov
 test('the receiver importing node:http is no importer of the verdict verb, and any other module under src/ importing node:http is named by the check above', () => {
   const RECEIVER = 'src/substrate/confirmation.mjs';
   const tree = new Map(sourceTree(ROOT));
-  assert.match(tree.get(RECEIVER), /from 'node:http';/, 'the receiver imports node:http');
+  const { body } = parse(tree.get(RECEIVER), { ecmaVersion: 'latest', sourceType: 'module' });
+  assert.ok(body.some((node) => node.type === 'ImportDeclaration' && fixed(node.source) === 'node:http'), 'the receiver imports node:http');
   tree.set('src/substrate/serves-it.mjs', "import { createServer } from 'node:http';\nexport const served = createServer;\n");
   tree.set('src/cli/listens.mjs', "export * from 'http';\n");
   const named = importersOf(tree, VERB);

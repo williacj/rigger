@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { openBrowser } from '../src/substrate/browser.mjs';
-import { EVENT_REFUSED, NOT_STARTED } from '../src/substrate/process.mjs';
+import { NOT_STARTED } from '../src/substrate/process.mjs';
+import { keeping } from './provider-codex-fixtures.mjs';
+import { refusedCall, unrecordedKill } from './write-made-fixtures.mjs';
 
 const ADDRESS = 'http://127.0.0.1:49152/';
 
@@ -28,15 +30,9 @@ function adapter(settle) {
 
 const result = (exit, timedOut = false) => ({ exit, timedOut, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) });
 
-/** An emitter recording every event handed to it, as L0's sink would take them. */
-function recorder() {
-  const events = [];
-  return { events, emit: (event, fields) => events.push({ event, ...fields }) };
-}
-
 const opened = (settle, platform = 'darwin') => {
   const { calls, run } = adapter(settle);
-  const emitter = recorder();
+  const emitter = keeping();
   return openBrowser(ADDRESS, { emitter, platform, run }).then((answer) => ({ answer, calls, emitter }));
 };
 
@@ -83,11 +79,13 @@ test('Table B: on macOS, /usr/bin/open ended by a signal answers that it could n
 });
 
 test('Table B: on macOS, a refused event of the adapter\'s own answers as the result the failure carries, with the unrecorded events beside it', async () => {
-  const unrecorded = [{ event: 'survivor.killed', group: 4242, cause: new Error('the sink is closed') }];
-  for (const [carried, expected] of [[result(0), true], [result(1), false], [result(137, true), false]]) {
-    const { answer } = await opened(() => { throw Object.assign(new Error('the sink refused 1 L0 event(s)'), { code: EVENT_REFUSED, unrecorded, result: carried }); });
-    assert.equal(answer.opened, expected, `for exit ${carried.exit}`);
-    assert.deepEqual(answer.unrecorded, unrecorded);
+  // L0 records a named survivor's kill with its pid, name and command line, and an unnamed group's
+  // kill as a group (`src/substrate/process.mjs`, `killsOf`); the opener hands both on whole.
+  const events = () => [...unrecordedKill(), { event: 'survivor.killed', group: 4242, cause: new Error('the sink is closed') }];
+  for (const [ending, expected] of [[{ exit: 0 }, true], [{ exit: 1 }, false], [{ exit: 137, timedOut: true }, false]]) {
+    const { answer } = await opened(() => { throw refusedCall('', { ...ending, unrecorded: events() }); });
+    assert.equal(answer.opened, expected, `for exit ${ending.exit}`);
+    assert.deepEqual(answer.unrecorded, events(), 'every unrecorded event, each with every field L0 gave it');
   }
 });
 

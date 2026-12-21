@@ -5,6 +5,8 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { URLSearchParams } from 'node:url';
 
+import { TIMER_MAX } from './process.mjs';
+
 /** The text an HTML attribute value holds, with every character that could end or open markup escaped. */
 const attribute = (text) => String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -45,8 +47,10 @@ function refusal(method, states, codes, state) {
  * the run's own confirmation, and `stop`, which closes every connection the receiver holds. It stops
  * itself once it has answered the request it took. Where it cannot listen, it answers `why` alone.
  *
- * It arms no timer: every connection it holds ends when it stops, at the confirmation or where the
- * verb stops it.
+ * node:http arms a repeating connection check on every listen, at `connectionsCheckingInterval`,
+ * and offers no way to arm none; 0 repeats it every millisecond. The receiver asks for the longest
+ * delay Node's timers take, which never fires within the verb's hour: every connection it holds
+ * ends when it stops, at the confirmation or where the verb stops it.
  */
 export async function receiveConfirmation({ form, refused, draw = randomBytes, serve = createServer }) {
   const state = draw(32).toString('hex');
@@ -58,7 +62,7 @@ export async function receiveConfirmation({ form, refused, draw = randomBytes, s
     response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
     response.end(`${text}\n`);
   };
-  const server = serve({ connectionsCheckingInterval: 0 }, (request, response) => {
+  const server = serve({ connectionsCheckingInterval: TIMER_MAX }, (request, response) => {
     // An absolute-form target, or any target not opening with `/`, names no path of this receiver.
     const target = request.url;
     const at = target.indexOf('?');
@@ -72,7 +76,9 @@ export async function receiveConfirmation({ form, refused, draw = randomBytes, s
     if (path !== '/confirmed') return answer(response, 404, 'Rigger serves no such page.');
     if (taken) return answer(response, 409, 'Rigger has already taken this run\'s confirmation.');
     if (stopping) return answer(response, 503, 'Rigger has stopped waiting for this run\'s confirmation.');
-    const values = new URLSearchParams(at === -1 ? '' : target.slice(at + 1));
+    // A string handed to URLSearchParams loses one leading `?`, so a doubled `?` would turn `?state`
+    // into `state`. The `&` before the query keeps every key as the request spelled it.
+    const values = new URLSearchParams(`&${at === -1 ? '' : target.slice(at + 1)}`);
     const codes = values.getAll('code');
     const why = refusal(request.method, values.getAll('state'), codes, state);
     if (why !== undefined) {

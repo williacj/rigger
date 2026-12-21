@@ -6,17 +6,26 @@ import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
-import { networkInterfaces } from 'node:os';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 
 import { receiveConfirmation } from '../src/substrate/confirmation.mjs';
 
 const MANIFEST = { name: 'rigger gate', url: 'https://github.com/owner/name', public: false, note: 'a "quoted" <tag> & more' };
 const GITHUB = 'https://github.com/settings/apps/new';
 
+/**
+ * node:http arms its connection check, `setInterval(check, connectionsCheckingInterval)`, on every
+ * listen (Node v26.13.0's `setupConnectionsTracking`). The deterministic tier refuses a delay above
+ * zero (`D29` rule 3.5), so a receiver a test starts serves through the real `createServer` with that
+ * one option at 0. The interval the receiver asks for is its own test's claim.
+ */
+const tierServe = (options, handler) => createServer({ ...options, connectionsCheckingInterval: 0 }, handler);
+
 /** A receiver for one test, stopped when the test ends; refused confirmations' reasons gather in `reasons`. */
 async function started(t, options = {}) {
   const reasons = [];
-  const receiver = await receiveConfirmation({ form: () => ({ manifest: MANIFEST, address: GITHUB }), refused: (reason) => reasons.push(reason), ...options });
+  const receiver = await receiveConfirmation({ form: () => ({ manifest: MANIFEST, address: GITHUB }), refused: (reason) => reasons.push(reason), serve: tierServe, ...options });
   if (receiver.stop) t.after(() => receiver.stop());
   return { receiver, reasons };
 }
@@ -41,35 +50,70 @@ function send(port, { method = 'GET', path = '/', host = `127.0.0.1:${port}` } =
 /** The entity decoding HTML gives an attribute's value, for the five forms a page may write. */
 const decoded = (text) => text.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 
-/** The forms, hidden fields and buttons the page holds, read with the browser's attribute rules for these tags. */
-function formsOf(body) {
-  const forms = [...body.matchAll(/<form\b([^>]*)>/g)].map(([, attributes]) => attributes);
-  const attribute = (attributes, name) => decoded(attributes.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1] ?? '');
-  const inputs = [...body.matchAll(/<input\b([^>]*)>/g)].map(([, attributes]) => ({ type: attribute(attributes, 'type'), name: attribute(attributes, 'name'), value: attribute(attributes, 'value') }));
-  return {
-    forms: forms.map((attributes) => ({ method: attribute(attributes, 'method'), action: attribute(attributes, 'action') })),
-    inputs,
-    buttons: [...body.matchAll(/<button\b/g)].length,
-  };
+/**
+ * A tag's attributes as HTML reads them: a name, then a value double-quoted, single-quoted, bare or
+ * absent, names folded to lower case (the HTML standard's "Attributes" in its syntax section).
+ */
+function attributesOf(text) {
+  const attributes = {};
+  for (const [, name, double, single, bare] of text.matchAll(/([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+    attributes[name.toLowerCase()] ??= decoded(double ?? single ?? bare ?? '');
+  }
+  return attributes;
 }
+
+/**
+ * The page's forms, each with the fields and buttons it owns, read in document order: a field or a
+ * button between a form's start and end tags is that form's, and one outside every form is in `loose`.
+ */
+function formsOf(body) {
+  const forms = [];
+  const loose = { inputs: [], buttons: [] };
+  let open;
+  for (const [, end, tag, text] of body.matchAll(/<(\/?)(form|input|button)\b([^>]*)>/gi)) {
+    const name = tag.toLowerCase();
+    if (name === 'form') {
+      if (end) open = undefined;
+      else forms.push((open = { ...attributesOf(text), inputs: [], buttons: [] }));
+    } else if (!end) (open ?? loose)[`${name}s`].push(attributesOf(text));
+  }
+  return { forms, loose };
+}
+
+/**
+ * Whether a button submits the form that owns it, with that form's own method and action: the HTML
+ * standard makes a button a submit button unless its type is button or reset, and its form, formaction,
+ * formmethod, formenctype and disabled attributes would send elsewhere, otherwise or not at all.
+ */
+const submits = (button) => !['button', 'reset'].includes((button.type ?? 'submit').toLowerCase())
+  && ['form', 'formaction', 'formmethod', 'formenctype', 'disabled'].every((name) => !(name in button));
 
 const portOf = (address) => Number(new URL(address).port);
 
-test('the page at / holds the manifest in a form with one button, posting it with the run\'s state to the address given', async (t) => {
-  const { receiver } = await started(t);
-  const answer = await send(portOf(receiver.page));
-  assert.equal(answer.status, 200);
-  const { forms, inputs, buttons } = formsOf(answer.body);
-  assert.equal(forms.length, 1, 'one form');
-  assert.equal(forms[0].method, 'post');
-  const action = new URL(forms[0].action);
-  assert.equal(`${action.origin}${action.pathname}`, GITHUB, 'the form posts to the address given');
-  assert.deepEqual([...action.searchParams.keys()], ['state'], 'the state is the one parameter the address gains');
-  assert.match(action.searchParams.get('state'), /^[0-9a-f]{64}$/);
-  assert.deepEqual(inputs.map(({ type, name }) => ({ type, name })), [{ type: 'hidden', name: 'manifest' }]);
-  assert.deepEqual(JSON.parse(inputs[0].value), MANIFEST, 'the form carries the manifest given, whole');
-  assert.equal(buttons, 1, 'one button');
-});
+/** The two destinations "Creating the gate App" names: an owner's own account and an organization. */
+const DESTINATIONS = [GITHUB, 'https://github.com/organizations/rigger-org/settings/apps/new'];
+
+for (const address of DESTINATIONS) {
+  test(`the page at / holds the manifest in a form whose one button submits it with the run's state to the address given: ${address}`, async (t) => {
+    const { receiver } = await started(t, { form: () => ({ manifest: MANIFEST, address }) });
+    const answer = await send(portOf(receiver.page));
+    assert.equal(answer.status, 200);
+    const { forms, loose } = formsOf(answer.body);
+    assert.deepEqual([forms.length, loose.inputs.length, loose.buttons.length], [1, 0, 0], 'one form, and no field or button outside it');
+    const [form] = forms;
+    assert.equal((form.method ?? '').toLowerCase(), 'post', 'the form posts');
+    assert.equal(form.enctype, undefined, 'the form sends its fields url-encoded, the way the manifest flow reads them');
+    const action = new URL(form.action);
+    assert.equal(`${action.origin}${action.pathname}`, address, 'the form posts to the address given');
+    assert.deepEqual([...action.searchParams.keys()], ['state'], 'the state is the one parameter the address gains');
+    assert.match(action.searchParams.get('state'), /^[0-9a-f]{64}$/);
+    assert.deepEqual(form.inputs.map(({ type, name }) => ({ type, name })), [{ type: 'hidden', name: 'manifest' }]);
+    assert.ok(!('disabled' in form.inputs[0]), 'a disabled field is not sent');
+    assert.deepEqual(JSON.parse(form.inputs[0].value), MANIFEST, 'the form carries the manifest given, whole');
+    assert.equal(form.buttons.length, 1, 'one button');
+    assert.ok(submits(form.buttons[0]), `the button submits its form: ${JSON.stringify(form.buttons[0])}`);
+  });
+}
 
 /** The run's state, as the page's form carries it to GitHub. */
 async function stateOf(receiver) {
@@ -88,6 +132,29 @@ test('the run\'s state is the 32 bytes node:crypto draws for it, and two receive
   const states = [await stateOf(first.receiver), await stateOf(second.receiver)];
   for (const state of states) assert.equal(Buffer.from(state, 'hex').length, 32);
   assert.notEqual(states[0], states[1], 'two receivers in one process draw two states');
+});
+
+test('on its default path the receiver\'s state is the hex of the 32 bytes node:crypto\'s randomBytes answered it', async (t) => {
+  // Node's documentation of syncBuiltinESMExports: it carries a change to a built-in's exports
+  // object into that built-in's named ES module exports, so the receiver's import of randomBytes
+  // reaches this observer, which passes each call to node:crypto's own and keeps what it answered.
+  const original = crypto.randomBytes;
+  const drawn = [];
+  crypto.randomBytes = (...args) => {
+    const bytes = original(...args);
+    drawn.push({ args, bytes: Buffer.from(bytes) });
+    return bytes;
+  };
+  syncBuiltinESMExports();
+  let receiver;
+  try {
+    ({ receiver } = await started(t));
+  } finally {
+    crypto.randomBytes = original;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(drawn.map(({ args }) => args), [[32]], 'the receiver asks node:crypto for 32 bytes once');
+  assert.equal(await stateOf(receiver), drawn[0].bytes.toString('hex'), 'the state is the bytes node:crypto drew');
 });
 
 test('the confirmation address is the run\'s port\'s /confirmed on 127.0.0.1, handed to the verb and to the form', async (t) => {
@@ -135,6 +202,8 @@ const TABLE_H = [
   ['two states, the run\'s first', 'refused', { path: `/confirmed?${query([['state', 'S'], ['state', 'f00d'], ['code', CODE]])}` }],
   ['one state, not the run\'s', 'refused', { path: `/confirmed?${query([['state', 'f00d'], ['code', CODE]])}` }],
   ['no code', 'refused', { path: `/confirmed?${query([['state', 'S']])}` }],
+  ['a doubled ? before the state, so the key is ?state', 'refused', { path: `/confirmed??${query([['state', 'S'], ['code', CODE]])}` }],
+  ['a doubled ? before the code, so the key is ?code', 'refused', { path: `/confirmed??${query([['code', CODE], ['state', 'S']])}` }],
   ['an empty code', 'refused', { path: `/confirmed?${query([['state', 'S'], ['code', '']])}` }],
   ['two codes', 'refused', { path: `/confirmed?${query([['state', 'S'], ['code', CODE], ['code', CODE]])}` }],
   ['a code holding a .', 'refused', { path: `/confirmed?${query([['state', 'S'], ['code', 'a1.b2']])}` }],
@@ -198,10 +267,17 @@ async function idle(port) {
 }
 
 test('Table L: a started receiver listens at a port the operating system picks, a port of its own for each receiver', async (t) => {
-  const [first, second] = await Promise.all([started(t), started(t)]);
+  const held = [kept(), kept()];
+  const [first, second] = await Promise.all(held.map(({ serve }) => started(t, { serve })));
+  // net.Server's listen takes port 0 as "the operating system assigns an arbitrary unused port"
+  // (Node's net documentation); a port the receiver names is one it chose itself.
+  for (const { listened } of held) assert.deepEqual(listened.slice(0, 2), [0, '127.0.0.1'], 'the receiver asks the operating system for its port');
   const ports = [portOf(first.receiver.page), portOf(second.receiver.page)];
   assert.notEqual(ports[0], ports[1]);
-  for (const port of ports) assert.equal((await send(port)).status, 200);
+  for (const [index, port] of ports.entries()) {
+    assert.equal(held[index].server.address().port, port, 'the page names the port the operating system assigned');
+    assert.equal((await send(port)).status, 200);
+  }
 });
 
 test('Table L: a receiver that cannot listen hands the verb that, and why', async () => {
@@ -249,12 +325,26 @@ test('Table L: the verb stopping the receiver closes every connection it holds',
 function kept() {
   const held = {};
   held.serve = (options, handler) => {
+    held.options = options;
     held.handler = handler;
-    held.server = createServer(options, handler);
+    held.server = tierServe(options, handler);
+    const listen = held.server.listen.bind(held.server);
+    held.server.listen = (...args) => {
+      held.listened = args;
+      return listen(...args);
+    };
     return held.server;
   };
   return held;
 }
+
+test('the receiver asks node:http for a connection check no longer than Node\'s timers allow, so it never fires in the receiver\'s life', async (t) => {
+  const held = kept();
+  await started(t, { serve: held.serve });
+  // 2 ** 31 - 1 ms is the longest delay Node's timers take (Node's timers documentation: a larger
+  // delay is set to 1), about 24.8 days against the verb's hour.
+  assert.equal(held.options.connectionsCheckingInterval, 2 ** 31 - 1);
+});
 
 test('the listener\'s own address is 127.0.0.1 alone', async (t) => {
   const held = kept();
@@ -262,24 +352,6 @@ test('the listener\'s own address is 127.0.0.1 alone', async (t) => {
   const { address, family, port } = held.server.address();
   assert.deepEqual({ address, family }, { address: '127.0.0.1', family: 'IPv4' });
   assert.equal(port, portOf(receiver.page));
-});
-
-// The bound is node:test's own, so a host whose address drops the connection fails the test rather
-// than holding the suite; no connect waits on a timer.
-test('the receiver answers no request sent to ::1 or to any of the host\'s IPv4 non-loopback addresses', { timeout: 30_000 }, async (t) => {
-  const { receiver } = await started(t);
-  const port = portOf(receiver.page);
-  // ::1 and IPv4 addresses refused a connection to a closed port within 6 ms on the maker's host;
-  // scoped IPv6 addresses dropped it, and the listener's own address covers them.
-  const addresses = ['::1', ...Object.values(networkInterfaces()).flat().filter(({ internal, family }) => !internal && family === 'IPv4').map(({ address }) => address)];
-  const outcomes = await Promise.all(addresses.map((address) => new Promise((resolve) => {
-    const socket = connect({ host: address, port });
-    socket.once('connect', () => { socket.destroy(); resolve('answered'); });
-    socket.once('error', (error) => resolve(error.code));
-  })));
-  // Each address is named by its place in the list, so no address of the host reaches the output.
-  outcomes.forEach((outcome, index) => assert.notEqual(outcome, 'answered', `address ${index} of ${addresses.length} reached the receiver`));
-  assert.equal((await send(port)).status, 200, 'the receiver still answers on 127.0.0.1');
 });
 
 /**
@@ -377,7 +449,8 @@ test('Table O: a refused confirmation, then A: A is the run\'s confirmation', as
   const port = portOf(receiver.page);
   const state = await stateOf(receiver);
   assert.equal((await send(port, { path: `/confirmed?state=f00d&code=codeB` })).status, 400);
-  assert.equal(reasons.length, 1);
+  assert.equal((await send(port, { path: `/confirmed??state=${state}&code=codeC` })).status, 400);
+  assert.equal(reasons.length, 2);
   assert.equal((await send(port, { path: `/confirmed?state=${state}&code=codeA` })).status, 200);
   assert.equal(await receiver.confirmed, 'codeA');
 });

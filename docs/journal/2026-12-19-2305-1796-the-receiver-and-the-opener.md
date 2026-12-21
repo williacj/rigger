@@ -15,14 +15,21 @@ refusing them. A test that waited on each address would therefore wait on real t
 
 The card's author split the address item on that measurement. One test reads the listener's own
 address through the receiver's `serve` seam and finds `127.0.0.1`, family IPv4, alone; that covers
-the addresses that drop. A second test connects to the receiver's port on `::1` and on each IPv4
-non-loopback address, all at once, and finds none answered.
+the addresses that drop. A second test probes `::1` and every non-loopback address of both families.
 
-The second test runs in the deterministic tier and is applied to `::1` and the IPv4 addresses alone,
-the choice the coordinator offered beside a host-tier probe of every address. No connect waits on a
-timer. The test's bound is `node:test`'s own 30-second `timeout`, so a host whose IPv4 address drops
-the connection fails that test rather than holding the suite. The host-tier probe would have needed
-a real timer for every address and a process start to satisfy the host runner.
+The second test runs in the host tier, in `test/call-events.test.mjs`. Round 1 ran it in the
+deterministic tier on `::1` and the IPv4 addresses alone. Both judges ruled that choosing by family
+is not choosing by refusal, and that an IPv4 address that dropped would hold the test to its
+timeout. Telling a dropping address from a refusing one takes a real bound, which the deterministic
+tier refuses (`D29` rule 3.5). So a child Node takes the receiver's port and the addresses on its input.
+For each address it binds a port there, frees it, and connects to it, bounded at 2 seconds. Where
+that connect is refused, it connects to the receiver's port on the same address. The child writes
+its outcomes by place in the list, never an address, and its exit ends every connect still pending.
+
+Measured with the same probe on 2026-12-20, counting by family and printing no address: one IPv4
+address and two scoped IPv6 addresses refused a closed port, and nine scoped IPv6 addresses dropped
+it. The refusing set therefore holds IPv6 addresses. The host test took 2.1 seconds, the droppers
+ending at the probe's bound.
 
 On the same laptop, `/usr/bin/open` given `rigger-no-such-scheme-1796://confirmation` printed that no
 application knows how to open it and exited 1, as #1763's journal measured. The host test in
@@ -30,9 +37,18 @@ application knows how to open it and exited 1, as #1763's journal measured. The 
 
 ## Choices inside the card
 
-- `node:http`'s server arms a 30-second connection check unless `connectionsCheckingInterval` is 0.
-  The receiver sets it to 0: every connection it holds ends when it stops, at the confirmation or
-  where the verb stops it, and L0 code under a deterministic test arms no timer (`D29` rule 3.5).
+- `node:http`'s server arms a repeating connection check on every listen, and offers no setting that
+  arms none. Round 1 claimed `connectionsCheckingInterval: 0` armed no timer. That was wrong: the
+  architect observed a repeating 1 ms timer under Node v26.13.0. Node's own source shows why.
+  `setupConnectionsTracking` calls `setInterval(checkConnections, connectionsCheckingInterval)`
+  unconditionally, and its comment says the check starts whatever the request timeouts are.
+- The receiver asks for `TIMER_MAX` (2 ** 31 - 1 ms, about 24.8 days), the longest delay Node's
+  timers take, imported from `src/substrate/process.mjs`. The check cannot fire within the verb's
+  hour, and every connection the receiver holds ends when it stops.
+- The deterministic tier's guard refused that interval. Observed 2026-12-20: "cannot arm
+  node:timers.setInterval with delay 2147483647". Tests that start a receiver therefore serve
+  through the real `createServer` with that one option set to 0, as the suite's own tier test does.
+  A test reads the interval the receiver asks for.
 - The verb hands the receiver a `form` function, which is handed the confirmation address once the
   port is known and answers the manifest and the GitHub address. The App side composes the manifest
   from that address (#1795), so the page cannot be composed before the receiver listens.
@@ -41,6 +57,13 @@ application knows how to open it and exited 1, as #1763's journal measured. The 
 - Table O's rows that need a request placed while an answer is in flight drive the receiver's
   request listener directly, through the `serve` seam, with a response that emits `'close'` only
   when the test does. The two-at-once row also runs over the real loopback.
+- The query is parsed with `&` before it, so a doubled `?` keeps its keys as `?state` and `?code`.
+  The architect found that `URLSearchParams` drops one leading `?` from a string. A request whose
+  only keys are those is refused for having no state, and the receiver waits on.
+- The state test observes the default draw through node:crypto itself. It replaces the exports
+  object's `randomBytes` with an observer that calls the original, and `syncBuiltinESMExports`
+  carries the change into the receiver's named import. The page's state is the hex of the bytes
+  that call answered.
 - The receiver uses only built-ins and globals `test/network-boundary.test.mjs` admits, so C6's
   entries need no new map rows: `URLSearchParams` comes from `node:url`, and no `URL` is mentioned.
 - No `REVIEWED_SITES` entry is added. Nothing imports either module, so both sit outside the
