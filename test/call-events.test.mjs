@@ -32,6 +32,10 @@ import rigger from '../rigger.config.mjs';
 import { openBrowser } from '../src/substrate/browser.mjs';
 import { receiveConfirmation } from '../src/substrate/confirmation.mjs';
 import { networkInterfaces } from 'node:os';
+import { settingsWriteRunner } from '../src/substrate/forge/runners.mjs';
+import { settingsWriteSide } from '../src/substrate/forge/settings-write.mjs';
+import { keyFile } from './settings-key.mjs';
+import { readFileSync } from 'node:fs';
 
 const moduleAt = (path) => JSON.stringify(new URL(path, import.meta.url).href);
 
@@ -641,4 +645,51 @@ test('the receiver answers no request sent to ::1 or to any of the host\'s non-l
   outcomes.forEach(({ closed, receiver: reached }, index) => {
     if (closed === 'ECONNREFUSED') assert.notEqual(reached, 'answered', `address ${index} of ${addresses.length} refuses a closed port, yet the receiver answered on it`);
   });
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/settings-write.test.mjs :: the settings-write side writes GATE_APP_PRIVATE_KEY through gh secret set, with the key on standard input alone.
+// Breaks caught: throughL0 dropping a call's standard input, or giving a call that has none a stream to read.
+test('throughL0 hands a call its standard input, and a call given none reads none, as before', async (t) => {
+  const directory = holding(t);
+  fixture(directory, 'gh', '/bin/cat; printf "|%s" "$#"');
+  const args = ['secret', 'set', 'GATE_APP_PRIVATE_KEY', '--env', 'gate', '--repo', 'acme/widgets'];
+  const given = await withFirstOnPath(directory, () => settingsWriteRunner(args, { repo: 'acme/widgets', input: 'line one\nline two\n', emitter: recorder() }));
+  assert.equal(given.stdout, 'line one\nline two\n|7');
+  const none = await withFirstOnPath(directory, () => readRunner(['auth', 'status'], { emitter: recorder() }));
+  assert.deepEqual(none, { status: 0, timedOut: false, timeout: 60_000, stdout: '|2', stderr: '' });
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/settings-write.test.mjs :: the settings-write side writes GATE_APP_PRIVATE_KEY through gh secret set, with the key on standard input alone.
+// Breaks caught: a settings-write call recording no call.end or another side, or the key reaching
+// an argument, a variable or an event of the call.
+test('each settings-write call records one call.end with side settings-write, and the key reaches gh on standard input alone', async (t) => {
+  const { text, lines } = keyFile();
+  const directory = holding(t);
+  fixture(directory, 'gh', '/bin/cat > "$here/input"; printf "%s\\n" "$@" > "$here/args"; /usr/bin/env > "$here/variables"; printf \'{"id":7}\\n\'');
+  const emitter = recorder();
+  const side = settingsWriteSide({ repo: 'acme/widgets' }, { emitter });
+  const writes = [
+    () => side.writeEnvironment({ protected_branches: false, custom_branch_policies: true }), () => side.addBranchPolicy('main'),
+    () => side.removeBranchPolicy(31), () => side.createVariable('101'), () => side.updateVariable('101'), () => side.writeKey(text),
+    () => side.createRuleset({ name: 'rigger gate' }), () => side.changeRuleset(7, { name: 'rigger gate' }),
+    () => side.createPolicy({ name: 'rigger gate events' }), () => side.changePolicy(7, { enforcement: 'active' }),
+  ];
+  for (const [index, write] of writes.entries()) {
+    const before = emitter.events.filter(({ event }) => event === 'call.end').length;
+    const began = performance.now();
+    assert.equal((await withFirstOnPath(directory, write)).outcome, 'confirmed', `write ${index}`);
+    const ends = emitter.events.filter(({ event }) => event === 'call.end');
+    assert.equal(ends.length, before + 1, `write ${index}`);
+    callEnd(ends.at(-1), { system: 'forge', side: 'settings-write', outcome: 'ok' }, performance.now() - began);
+    if (write === writes[5]) {
+      assert.equal(readFileSync(join(directory, 'input'), 'utf8'), text);
+      const held = `${readFileSync(join(directory, 'args'), 'utf8')}${readFileSync(join(directory, 'variables'), 'utf8')}`;
+      assert.deepEqual(lines.filter((line) => held.includes(line)), [], 'no argument or variable of the command holds a line of the key');
+    }
+  }
+  assert.deepEqual(emitter.events.filter(({ event }) => event === 'settings.created'), [{ event: 'settings.created', kind: 'ruleset', id: 7 }, { event: 'settings.created', kind: 'policy', id: 7 }]);
+  const recorded = JSON.stringify(emitter.events);
+  assert.deepEqual(lines.filter((line) => recorded.includes(line)), [], 'no event of a call holds a line of the key');
 });

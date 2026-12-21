@@ -8,7 +8,8 @@ import { seedRepositoryAt } from './fake-gh.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { clonedFromOrigin, gitIn } from './git-repository.mjs';
 import { fixedAnswer } from './stub-gh.mjs';
-import { codexProbeAct, codexProbeRecord, codexProbed, codexSessionRecord, isCodexProbe, standInAct, standInFindings, standInPush, standInRecord, standInReply } from './stub-claude.mjs';
+import { standInFindings, standInPush, standInRecord } from './stub-claude.mjs';
+import { codexProbeAct, codexProbeRecord, codexProbed, codexSessionRecord, isCodexProbe, standInAct, standInReply } from './fake-agent.mjs';
 
 export function fixedCommand(options) {
   const answer = fixedAnswer(options);
@@ -572,6 +573,34 @@ export const FORGE_MANIFEST = {
    "status": 0,
    "stdout": "{\"data\":{\"repository\":{\"visibility\":\"PUBLIC\",\"owner\":{\"__typename\":\"User\"}}}}\n",
    "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-66",
+   "key": 66,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets?includes_parents=false&per_page=100&page=1",
+    "-X",
+    "GET"
+   ],
+   "status": 0,
+   "stdout": "[]",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-67",
+   "key": 67,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets/1",
+    "-X",
+    "GET"
+   ],
+   "status": 1,
+   "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/repos/rules#get-a-repository-ruleset\",\"status\":\"404\"}",
+   "stderr": "gh: Not Found (HTTP 404)\n",
    "after": "unchanged"
   },
   {

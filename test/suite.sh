@@ -44,6 +44,7 @@ test/forge-spawn.test.mjs
 test/gh-contract-host.test.mjs
 test/guard-probe-kill.test.mjs
 test/hold-close-verbs.test.mjs
+test/host-contract.test.mjs
 test/in-process-fixtures-host.test.mjs
 test/init.test.mjs
 test/judge-head-live.test.mjs
@@ -67,6 +68,7 @@ test/provider-claude-live.test.mjs
 test/provider-claude-reach-live.test.mjs
 test/provider-codex-host.test.mjs
 test/provider-codex-live.test.mjs
+test/provider-contract-live.test.mjs
 test/push-hook.test.mjs
 test/read-deadline.test.mjs
 test/record-commit.test.mjs
@@ -282,6 +284,13 @@ export TMPDIR
 RIGGER_SUITE_TIMER_REFUSALS="$run/timer-refusals"
 : > "$RIGGER_SUITE_TIMER_REFUSALS" || exit 1
 export RIGGER_SUITE_TIMER_REFUSALS
+# Where test/suite-guard.cjs keeps a marker for each test file still reporting, and names each
+# file whose process exited 0 while it held one (#1762). Both are this run's alone.
+RIGGER_SUITE_UNFINISHED="$run/unfinished"
+mkdir "$RIGGER_SUITE_UNFINISHED" || exit 1
+RIGGER_SUITE_EARLY_ENDS="$run/early-ends"
+: > "$RIGGER_SUITE_EARLY_ENDS" || exit 1
+export RIGGER_SUITE_UNFINISHED RIGGER_SUITE_EARLY_ENDS
 allowed="$run/allowed"
 mkdir "$allowed" || exit 1
 ln -s /usr/bin/git "$allowed/git" || exit 1
@@ -458,6 +467,13 @@ fi
 if [ -s "$RIGGER_SUITE_TIMER_REFUSALS" ]; then
   printf '%s\n' 'npm test: these deterministic tests refused timer arms:' >&2
   cat "$RIGGER_SUITE_TIMER_REFUSALS" >&2
+  status=1
+fi
+
+if [ -s "$RIGGER_SUITE_EARLY_ENDS" ]; then
+  while IFS= read -r early; do
+    printf '%s\n' "npm test: $early: its process ended before all its tests had reported" >&2
+  done < "$RIGGER_SUITE_EARLY_ENDS"
   status=1
 fi
 
