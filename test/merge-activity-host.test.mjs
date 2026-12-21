@@ -200,7 +200,7 @@ test('a merge whose heartbeats stop reaching the Service while its merge call is
   const settled = Promise.withResolvers();
   const here = mergeWorld({
     now: Date.now,
-    // The merge's first heartbeat reaches the Service, and its timer sends no other.
+    // The merge's first heartbeat and the one its write sends reach the Service, and its timer sends no other.
     timers: { schedule: () => ({}), cancel: () => {} },
     beaten: (activity) => activityBeat(connection, { namespace, ...activity }),
     before: (call) => (mergeCall(call) ? Promise.race([gate.hold(), endedAtTimeout(call)]) : undefined),

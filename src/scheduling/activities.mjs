@@ -168,7 +168,7 @@ function storable(fields, columns) {
   return Object.fromEntries(held);
 }
 
-/** How long the merge's write waits before reading again a Service that holds no heartbeat of it yet, in milliseconds: the `rigger-merge` worker's throttle. */
+/** How long the merge's write waits before reading again a Service that holds no heartbeat it sent for the write yet, in milliseconds: the `rigger-merge` worker's throttle. */
 const HEARD = 1_000;
 
 /** How many heartbeats a merge sends in each heartbeat timeout, so one late or lost beat leaves it standing. */
@@ -242,8 +242,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    *
    * `last` is told how each forge call ended: its failure, or undefined.
    *
-   * Where `confirmed` is set, as for an activity that heartbeats, every deadline is the Service's
-   * own, read just before the write, and none is a time this worker picks. No write starts unless
+   * Where `confirmed` is set, as for an activity that heartbeats, it is that heartbeat: it sends one
+   * and answers when it sent it. Every deadline is then the Service's own, read once the Service
+   * holds the heartbeat sent for the write or a later one, and none is a time this worker picks, so
+   * a busy worker that runs its heartbeat timer late costs the write no time. No write starts unless
    * the Service answers that it still awaits the activity and holds a heartbeat of it, nor once the
    * activity's cancellation says the Service no longer does. The Service ends the activity at its
    * start-to-close timeout counted from when the Service started the attempt, which excludes the
@@ -255,7 +257,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * the start taken back by that much is no later, on this host's clock, than the Service's own. The
    * write is given no more than what is left of the earlier deadline, short of `MARGIN`.
    */
-  const guarded = (last = () => {}, { confirmed = false } = {}) => {
+  const guarded = (last = () => {}, { confirmed } = {}) => {
     const { workflowExecution, activityId, startToCloseTimeoutMs, heartbeatTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
     const until = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
     /** When the Service ends the activity, on this host's clock, as `beat`, its record of the activity, gives it. */
@@ -268,11 +270,16 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     const fenced = async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
       const activity = { ...workflowExecution, activityId };
+      // A heartbeat sent now gives the write the Service's whole heartbeat timeout, however late the
+      // worker's own timer ran.
+      const sent = confirmed?.();
       let beat = confirmed ? await beaten(activity) : undefined;
       // A heartbeat sent reaches the Service over the worker's own connection, after this read may
-      // have answered. While the Service still awaits the activity and holds none, read it again: it
-      // ends the activity itself a heartbeat timeout after the attempt's start where none arrives.
-      while (confirmed && beat !== false && beat !== undefined && ending(beat) === undefined && !ended()) {
+      // have answered. While the Service still awaits the activity and holds none, or only one sent
+      // before the write's whose deadline is still ahead, read it again: it ends the activity itself
+      // a heartbeat timeout after the last heartbeat it holds, or the attempt's start where none.
+      const unheard = (held) => ending(held) === undefined || (held.details.sent < sent && ending(held) > now());
+      while (confirmed && beat !== false && beat !== undefined && unheard(beat) && !ended()) {
         await pause(HEARD);
         beat = await beaten(activity);
       }
@@ -415,12 +422,12 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       } catch (refusal) {
         throw refused(`card #${card}'s merge of pull request #${pull} was not started, because the event sink refused to record its start`, refusal);
       }
-      const stop = beating();
+      const { beat, stop } = beating();
       let ended;
       let answer;
       let failure;
       try {
-        ({ ended, answer, failure } = await merging(card, target));
+        ({ ended, answer, failure } = await merging(card, target, beat));
       } finally {
         stop();
       }
@@ -434,26 +441,32 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     },
   };
 
-  /** Heartbeats now and at every `BEATS`th of the activity's heartbeat timeout, until what it answers is called. */
+  /**
+   * Heartbeats now and at every `BEATS`th of the activity's heartbeat timeout after the last, until
+   * its `stop` is called. Its `beat` heartbeats at once, answering when it sent it.
+   */
   const beating = () => {
     const { heartbeatTimeoutMs } = activityInfo();
-    if (!(heartbeatTimeoutMs > 0)) return () => {};
-    let stop;
+    if (!(heartbeatTimeoutMs > 0)) return { beat: () => undefined, stop: () => {} };
+    let stop = () => {};
     const beat = () => {
-      heartbeat({ sent: now() });
+      const sent = now();
+      stop();
+      heartbeat({ sent });
       stop = whenElapsed(heartbeatTimeoutMs / BEATS, beat, timers);
+      return sent;
     };
     beat();
-    return () => stop();
+    return { beat, stop: () => stop() };
   };
 
   /**
    * The merge of `target` for card `card`, as v0's lane runs it: what `merge.end` names of it,
    * `ended`; L2's answer to the merge call, `answer`, where it made one; and the failure to report,
-   * `failure`, or null.
+   * `failure`, or null. `beat` is the merge's heartbeat, which its write sends one of first.
    */
-  const merging = async (card, target) => {
-    const l2 = guarded(undefined, { confirmed: true });
+  const merging = async (card, target, beat) => {
+    const l2 = guarded(undefined, { confirmed: beat });
     const began = now();
     let answer;
     let ended;
