@@ -30,9 +30,26 @@ deterministic tier, not the exact sentence. Each added host test now carries its
 declaration: the reason is wiring, and the claim depends on no decision Rigger makes, because the
 hook is this repository's own tooling.
 
-## Evidence at `607853fa`
+## Round 3
 
-`git diff 607853fa..HEAD` changes only this file. The commit hook at `607853fa`, the merge base's
+Both round-2 judges found that a direct importer spelling its specifier with a query,
+`'../src/module.mjs?direct'`, was not selected when the module changed, though Node loads that
+file. The selector now drops a query and fragment and decodes percent-escapes before it resolves a
+relative specifier; one that does not decode sends the whole tier. H2 now also commits an importer
+using `?v=1` and one using `%6D` for `m`, and expects all four importers.
+
+They also found H4 still fixed the order of the notice's two phrases. H4 now checks only that
+stderr holds exactly one non-empty line, that npm was not called, and that the line names `fast`.
+
+The first try at the round-3 code commit was refused by its hook's full run, on a test outside
+this card: `test/verb-facts.test.mjs:221`, "run names every refused escalation write at an attempt
+or the judges and pulls the card once", `test timed out after 60000ms`, with `judges / label`
+cancelled under it (`ℹ fail 0`, `ℹ cancelled 2`). The same commit, retried unchanged, passed:
+`ℹ tests 7164`, `ℹ pass 7162`, `ℹ fail 0`, `ℹ cancelled 0`.
+
+## Evidence at `7c146cc0`
+
+`git diff 7c146cc0..HEAD` changes only this file. The commit hook at `7c146cc0`, the merge base's
 full hook because this worktree's `core.hooksPath` names the main checkout's `.githooks/`:
 `ℹ tests 7164`, `ℹ pass 7162`, `ℹ fail 0`, `ℹ cancelled 0`.
 
@@ -46,12 +63,12 @@ full hook because this worktree's `core.hooksPath` names the main checkout's `.g
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 100194.189541
+ℹ duration_ms 98298.391666
 exit=0
 ```
 
 The same test file with `.githooks/` restored to the merge base and the tests kept
-(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `607853fa`
+(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `7c146cc0`
 with `git status` clean afterwards. The revert is not in the head.
 
 ```text
@@ -72,7 +89,7 @@ D  .githooks/touched-tests.mjs
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 34859.511541
+ℹ duration_ms 35093.003084
 exit=1
 ```
 
@@ -80,10 +97,12 @@ The three H5 tests pass there, as they should: the old hook runs the whole tier 
 
 ## Mutation receipts
 
-`npm run mutation:receipt -- … --test test/suite-record.test.mjs --timeout 300` at `607853fa`,
+`npm run mutation:receipt -- … --test test/suite-record.test.mjs --timeout 300`, R1–M8 at
+`607853fa` and S1–S5 at `7c146cc0`,
 one mutation each. Every receipt reported `mutated=true`, the unmutated run exiting 0 with the
-same test count as the mutant, and the restored run exiting 0. R1 and R2 are the judges' mutants,
-which change only what the card leaves open, and must survive.
+same test count as the mutant, and the restored run exiting 0. R1, R2 and S4 are the judges'
+mutants, which change only what the card leaves open, and must survive. R2 ran against the H4
+check this round replaced; S4 is its successor.
 
 | Receipt | Mutation | Status | Tests that failed |
 |---|---|---|---|
@@ -100,6 +119,11 @@ which change only what the card leaves open, and must survive.
 | M4 | `touched-tests.mjs`: `RUNNER.includes(path) \|\| ` removed | killed | H5, runner file |
 | M5 | `touched-tests.mjs`: no HEAD's `all();` → `change = [];` | killed | H5, first commit |
 | M8 | `refuse-if-suite-red`: append `git write-tree >> "$record"` after the selected run | killed | the record test |
+| S1 | `touched-tests.mjs`: `filePart(specifier)` → `specifier`, the round-2 resolver | killed | H2 |
+| S2 | `touched-tests.mjs`: the query and fragment strip removed | killed | H2 |
+| S3 | `touched-tests.mjs`: `decodeURIComponent` removed | killed | H2 |
+| S4 | `refuse-if-suite-red`: the notice → `This hook ran no test. The deterministic tier runs in CI's fast job.` | survived | none (both H4) |
+| S5 | `refuse-if-suite-red`: `CI's fast job runs the deterministic tier.` → `CI runs the deterministic tier.` | killed | H4, both cases |
 
 ## Tests added without `// proves`
 
@@ -110,10 +134,11 @@ No registered requirement covers this repository's own git hooks; the card says 
   `npm test -- <that file>` with the name as one operand, names it whole before the run, and
   records nothing.
 - **H2**: a change to a module runs the test importing it directly and the one importing it
-  through a helper under `test/`, in either order, and no other.
+  through a helper under `test/`, and the ones importing it with a query and percent-encoded, in
+  any order, and no other.
 - **H3**: deleting a module a test still imports runs that test.
 - **H4** (two tests): a change only to a host-listed test, or only to an unimported file under
-  `docs/`, runs no `npm test`, lands, and prints the one line saying so and naming CI's `fast` job.
+  `docs/`, runs no `npm test`, lands, and prints exactly one line, which names CI's `fast` job.
 - **H5** (three tests): a runner-file change runs `npm test` with no file argument and records the
   tree; so does a first commit; so does a commit holding a test, or a `src/` module, whose imports
   cannot be parsed.
