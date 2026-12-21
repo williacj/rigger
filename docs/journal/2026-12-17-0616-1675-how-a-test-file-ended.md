@@ -3,9 +3,16 @@ running; the evidence for each acceptance item, and what the runs and the code s
 
 # #1675 — How a test file's process ended
 
-Every run below names the commit it ran at. The code commit is `e893bdf2`; the head adds only this entry, so
-`git diff e893bdf2 <head>` changes nothing outside `docs/journal/`. The merge base is `042a4209`. All local runs were on
-macOS (Darwin 27.2.0, arm64) with Node v26.13.0, unless a row names the second Mac.
+Every run below names the commit it ran at. The branch's history, in order:
+
+- `e893bdf2` is the first code commit, on the merge base of that time, `042a4209`. The sections up to "After merging
+  main" ran at `e893bdf2` or `042a4209`.
+- `091de27c` merges main at `d05176a1`, which includes #1772. It brought in main's changes to the suite
+  (`test/suite.sh`, `test/suite-guard.cjs`), to `src/substrate/process.mjs` and to the dependencies. So the head differs
+  from `e893bdf2` by much more than this entry. The merge base is now `d05176a1`.
+- The round-2 commit after `cc899c98` changes the reporter's tests (see "Round 2").
+
+All local runs were on macOS (Darwin 27.2.0, arm64) with Node v26.13.0, unless a row names the second Mac.
 
 ## What changed
 
@@ -69,7 +76,8 @@ fell where the card places it.
 
 ## The same mutants at the merge base (items 7 and 8)
 
-At `042a4209`, E1 and E2 (the same lines, in the test at `:207`) and E5 each exited 1. The whole of what the output says
+The runs at the current merge base, `d05176a1`, are in "Round 2" below. The first runs were at the merge base of
+that time. At `042a4209`, E1 and E2 (the same lines, in the test at `:207`) and E5 each exited 1. The whole of what the output says
 of the failure, for E1 and for E2:
 
 ```
@@ -121,7 +129,7 @@ the output of `npm test`. Each was shown to discriminate by a mutation run with 
 
 | Test | Behaviour it checks | Mutation, and the assertion that failed |
 |---|---|---|
-| `test/file-end-report.test.mjs`: a file killed while a traced test runs is named with that test and its signal | a killed file's line names its signal and the test started and not finished | M3, every file's trace read under one key: this test's equality failed, the line saying `it wrote no test trace` |
+| `test/file-end-report.test.mjs`: a file killed while a traced test runs is named with that test and its signal | a killed file's line names its signal and the test started and not finished, its title escaped | Escape, the running test's title quoted without escaping its own quotes; only this test catches it (see "Round 2"). M3, every file's trace read under one key, fails it too, as it does two other tests |
 | …: a file that exits nonzero between tests is named with the last finished test and no running test | an exit code is named as one, and a death between tests names the last finished test | M1, `trace.finished = name;` removed: the line said `the last test to finish was null` |
 | …: each file keeps its own trace, read across messages that split a line | a trace line split over two messages is read whole, and each file's lines stay its own | M2, the unfinished part of a message dropped: the line said `it wrote no test trace` |
 | …: a file with no trace is named with its ending and that it wrote no trace | a file that loads no trace still gets its ending named | M5, `!trace?.traced` read as `!trace`: the line said `the last test to finish was null` |
@@ -183,8 +191,9 @@ repos/williacj/rigger/actions/jobs/<id>/logs`). Measured:
   already running when the sink starts refusing appends …" in 896.0 ms. The judge-dispatch `:191` test passed in 731.7 to
   783.1 ms in all four logs, and `:207` in 713.1 to 792.6 ms in the three where it ran.
 
-So each loop death came 2.5 to 2.9 s after its test started, two to three times the test's longest passing run: the
-test was still waiting when the process ended.
+So each loop death came 2.5 to 2.9 s after its test started, two to three times the test's longest passing run. That
+measures how long the test had been running. It does not show what the test was doing when the process ended: a test
+that has finished its awaits and assertions but not yet returned is still "started and not finished" in the trace.
 
 **Why the exit line is missing.** `test/file-trace.mjs` writes it from a `process.once('exit')` listener. At the head,
 E4 shows that a `process.exit(1)` inside a test does write it (`"exitCode":1`), and E5 and E6 that a `SIGKILL` writes
@@ -216,25 +225,49 @@ signal they or their helpers send, as read:
 
 None of these reaches the worker that died, or a sibling worker. That is a reading of the code, not a run.
 
-**The most likely cause, for each file.** For `test/loop.test.mjs` (P1 to P3) and for `test/judge-dispatch.test.mjs`
-(job 148865021572), the same: the worker was ended by a signal from outside the code its tests reach, while a test that
-had started stand-in processes through L1 was still waiting on them. This is a judgment from the evidence above. The
-sender is not established. The candidates are the runner host killing the process, or the kernel's out-of-memory
-killer, though a measured peak resident size of 331 776 000 bytes for a whole `npm test -- test/loop.test.mjs` run at
-`e893bdf2` (`/usr/bin/time -l`, macOS) makes this file an unlikely target on its own. For job 148865021572 the log
-cannot say whether `:207` was running or had just passed, since Node can drop the report of a test that passed just
-before its process died. The file ran 9.9 s; at the head, E2 reached the same test in 8.8 s on the first Mac.
+**The most likely cause, for each file, as a hypothesis.** For `test/loop.test.mjs` (P1 to P3) and for
+`test/judge-dispatch.test.mjs` (job 148865021572), the hypothesis is the same: something outside the code these tests
+reach ended the worker by a signal. This is a judgment from the evidence above, and two parts of it are not established.
+The sender is unknown. The candidates are the runner host killing the process, or the kernel's out-of-memory killer,
+though a measured peak resident size of 331 776 000 bytes for a whole `npm test -- test/loop.test.mjs` run at
+`e893bdf2` (`/usr/bin/time -l`, macOS) makes this file an unlikely target on its own. Nor is it known whether the
+running test was still waiting on a stand-in when the worker died. For job 148865021572 the log cannot even say whether
+`:207` was running or had just passed, since Node can drop the report of a test that passed just before its process
+died. The file ran 9.9 s; at the head, E2 reached the same test in 8.8 s on the first Mac.
 
-**What a future trace must show.** The line this card adds names the signal or code and the running test.
+**What the line establishes, and what it cannot.** The line this card adds is made from two things the parent sees:
+how the worker's process ended, and the last state of the worker's trace.
 
-- `by signal SIGKILL` with a stand-in test running past its usual duration confirms an outside kill while it waited.
-  A kernel or runner record of a kill at that time would name the sender.
-- A catchable signal (`SIGTERM`, `SIGHUP`, `SIGINT` and the others in L0's `HANDLED`) points at L0's re-raise, and a
-  sender other than the host. `SIGSEGV`, or `SIGABRT` with a native stack on stderr, points at a fault in Node itself.
-- `with exit code N` and no exit line points at an exit called before the trace wrote; with an exit line, at a
-  `process.exit` call. Either rejects a signal.
-- A running test that starts no stand-in, or a death within that test's usual duration, rejects the link to waiting on
-  stand-ins.
+- It establishes whether the process ended by a signal, and which, or by an exit code, and which. An exit code rejects
+  signal termination outright.
+- It establishes the last trace state: which top-level test had started and not finished, or which test finished last
+  with none running. With the trace's timestamps in the job log, it also gives how long that test had been running.
+- It cannot show who sent a signal. The parent sees only the signal's name.
+- It cannot show whether a wait was outstanding. A test that has completed every await and assertion but not returned
+  still reads as started and not finished.
+
+Both judges showed the last two limits on #1773 by forcing endings at `cc899c98`. Each ran the whole body of the
+judge-dispatch `:210` test (the card's `:207`), or of the loop `:3549` test, to completion, several times over, and then
+had the worker send itself `SIGKILL` inside the same test. Each run printed the same line as the immediate kill (E2,
+E5): `by signal SIGKILL`, that test started and not finished, past the test's usual duration, with no exit line. So
+that line fits a worker killing itself after its waits had ended. It is not evidence of an outside sender or of an
+outstanding wait.
+
+**What would corroborate or falsify each part of the hypothesis.**
+
+| Claim | What would corroborate it | What would falsify it |
+|---|---|---|
+| The signal came from outside the code the tests reach | A host record naming a kill of that worker's pid at that time, such as a kernel out-of-memory entry or the runner agent's log of ending a process | An exit code in the line instead of a signal. Or a record from inside the worker of a kill sent to its own pid or group: from L0's kill paths, `sweep`, or a test helper. Or a catchable signal that L0's handler caught and re-raised, with its send recorded inside the worker |
+| A wait on a stand-in was outstanding when the worker died | A dispatch timeline for the running test: L1's dispatch records, or the stand-ins' own records, showing an operation it started had not finished by the time of death, such as a stand-in still holding | A timeline showing every dispatch the test started had finished and its awaits had returned before the death, as in the judges' forced late kills. Or a running test that starts no stand-in |
+
+Neither record exists for the four CI failures, so both claims stay open. A future failure that this card's line
+reports, together with such a record, could settle them.
+
+- A catchable signal (`SIGTERM`, `SIGHUP`, `SIGINT` and the others in L0's `HANDLED`) points at L0's re-raise, and so
+  at a sender that is not the kernel. `SIGSEGV`, or `SIGABRT` with a native stack on stderr, points at a fault in Node
+  itself.
+- `with exit code N` and no exit line points at an exit called before the trace wrote. With an exit line, it points at
+  a `process.exit` call.
 
 **One cause or two (item 20).** The evidence settles neither. Both files die silently, by what looks like a signal,
 during a test that runs stand-ins through L1, and that is consistent with one cause. But the tests differ, nothing was
@@ -292,3 +325,25 @@ Evidence re-run at `091de27c`:
 
 Under owner ruling PV-U81, no further full `npm test` runs were made as evidence. The full deterministic run for the
 pushed head is CI's `fast` job.
+
+## Round 2
+
+The judges' round 1 on #1773 at `cc899c98` found four things to fix. This section records the fixes. The runs that
+prove them are added in a later commit, each naming the commit it ran at.
+
+- **Items 7 and 8, the merge base.** The opening above now names `d05176a1` as the merge base, and says how the head
+  differs from `e893bdf2`. E1, E2 and E5 are re-run at `d05176a1`.
+- **Items 18 and 19, the inference.** "The cause, argued" now separates what the ending line establishes from what it
+  cannot show, and says what would corroborate or falsify each part of the hypothesis.
+- **The separator.** The reporter's tests compared whole lines, so changing only the `; ` between the process ending
+  and the trace state failed four deterministic equalities and the host inclusion check, though every fact was kept.
+  This was a test fault in lines this branch added (`R-CARD-42`). `test/file-end-line.mjs` now finds the one line that
+  names a file's process ending, and checks that it holds each required fact. The deterministic tests also check how
+  many lines the reporter wrote. Search: `git grep -nE 'its process ended (by signal|with exit code).*;' -- test/`.
+  At `cc899c98` its hits were `test/file-end-report.test.mjs:39,48,63,64,71` and `test/file-end-report-host.test.mjs:31`.
+  After the change it has no hits.
+- **The duplicate proof.** The journal recorded M3, every file's trace read under one key, as the defect the killed-file
+  test catches, but two other tests catch M3 too. The defect only the killed-file test catches is a running test's
+  title written without escaping its own quotes: its title is `second "quoted"`, and the line must hold
+  `test "second \"quoted\"" started and not finished`. The test is kept for that defect, and the host test's `D29`
+  rule 11 declaration still names it.

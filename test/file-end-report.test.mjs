@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fileEndReport from './file-end-report.mjs';
+import { assertEnding } from './file-end-line.mjs';
 
 const ROOT = '/repository';
 const FILE = 'test/subject.test.mjs';
@@ -30,13 +31,17 @@ async function reported(events) {
   return output;
 }
 
+/** The number of lines `output` holds. */
+const lineCount = (output) => output.split('\n').filter(Boolean).length;
+
 // Without the running test, a killed file's failure names only the file (#1675's record).
 test('a file killed while a traced test runs is named with that test and its signal', async () => {
   const output = await reported([
     stdout(started('first') + finished('first') + started('second "quoted"')),
     ended({ signal: 'SIGKILL' }),
   ]);
-  assert.equal(output, `npm test: ${FILE}: its process ended by signal SIGKILL; test "second \\"quoted\\"" started and not finished\n`);
+  assert.equal(lineCount(output), 1, output);
+  assertEnding(output, FILE, ['by signal SIGKILL', 'test "second \\"quoted\\"" started and not finished']);
 });
 
 // A kill between two tests must not be blamed on either; an exit code must be named as one.
@@ -45,7 +50,8 @@ test('a file that exits nonzero between tests is named with the last finished te
     stdout(started('first') + finished('first') + started('second') + finished('second', 'failed')),
     ended({ exitCode: 1 }),
   ]);
-  assert.equal(output, `npm test: ${FILE}: its process ended with exit code 1; the last test to finish was "second", and no test was running\n`);
+  assert.equal(lineCount(output), 1, output);
+  assertEnding(output, FILE, ['with exit code 1', 'the last test to finish was "second"', 'no test was running']);
 });
 
 // Joining all output, or splitting each message alone, would mix files or lose a split line.
@@ -59,16 +65,16 @@ test('each file keeps its own trace, read across messages that split a line', as
     ended({ signal: 'SIGKILL' }),
     ended({ exitCode: 7, name: other }),
   ]);
-  assert.equal(output, [
-    `npm test: ${FILE}: its process ended by signal SIGKILL; test "long running" started and not finished`,
-    `npm test: ${other}: its process ended with exit code 7; test "elsewhere" started and not finished`,
-  ].map((each) => each + '\n').join(''));
+  assert.equal(lineCount(output), 2, output);
+  assertEnding(output, FILE, ['by signal SIGKILL', 'test "long running" started and not finished']);
+  assertEnding(output, other, ['with exit code 7', 'test "elsewhere" started and not finished']);
 });
 
 // A file that loads no trace must still be named with how its process ended.
 test('a file with no trace is named with its ending and that it wrote no trace', async () => {
   const output = await reported([stdout('plain output\n'), ended({ exitCode: 1 })]);
-  assert.equal(output, `npm test: ${FILE}: its process ended with exit code 1; it wrote no test trace\n`);
+  assert.equal(lineCount(output), 1, output);
+  assertEnding(output, FILE, ['with exit code 1', 'it wrote no test trace']);
 });
 
 // A test's own failure, or a passing file, is not a process ending and must add no line.
