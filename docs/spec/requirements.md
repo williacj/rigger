@@ -6,7 +6,7 @@ allocating and withdrawing an id. The requirements themselves live one to a file
 **Every row in `docs/spec/requirements/` binds**, so a reader never has to check a column before
 trusting one — a row proposed and not yet ratified lives in its pull request, never there. The
 owner ratifies a proposed requirement by writing a sound owner marker on its pull request, and the
-row binds from that pull request's merge (`D35` rule 4).
+row binds from that pull request's merge (`D37` rule 4).
 
 A requirement states what must be true. It is observable from outside, and it names no mechanism;
 `ARCHITECTURE.md` holds the structure that implements it. A requirement survives a redesign where

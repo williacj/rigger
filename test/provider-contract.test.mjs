@@ -131,7 +131,7 @@ const specialized = [
   ['maker-dispatch.test.mjs', 'accountAgent', 'writeFileSync', 'claude,codex'],
   ['provider-claude-live.test.mjs', 'claudeAfterPush', 'writeFileSync', 'claude'],
   ['provider-codex-host.test.mjs', 'given a Codex role dispatch through L1, a file the session writes under its TMPDIR lands in the role\'s temporary directory (O93)', 'writeFileSync', 'codex'],
-  ['once.test.mjs', 'installAgentCli', 'writeFileSync', 'claude'],
+  ['once-host.test.mjs', 'installAgentCli', 'writeFileSync', 'claude'],
   ['run.test.mjs', 'installAgentCli', 'writeFileSync', 'claude'],
   ['run.test.mjs', 'afterAgentRun', 'writeFileSync', 'claude'],
   ['run.test.mjs', 'afterRole', 'writeFileSync', 'claude'],
