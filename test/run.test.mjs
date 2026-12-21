@@ -408,8 +408,11 @@ test('given an event stream that refuses every append from the start, run leaves
   assert.match(ran.err, /EISDIR/);
 });
 
-test('given an event stream that refuses every append after the board read, run says in a line of its own each card it did not start, and the sink\'s error', () => {
+test('given an event stream that refuses every append after the board read, run says in a line of its own each card it did not start, and the sink\'s error', async () => {
   const ran = run(TWO_READY, { concurrency: 3, record: 'refusing-after-board-read' });
+
+  assert.deepEqual(await columnsOf(ran), { 10: 'Ready', 20: 'Ready' });
+  assert.deepEqual(await movesOf(ran), []);
 
   for (const number of [10, 20]) {
     const line = ran.err.split('\n').find((held) => new RegExp(`#${number}\\b`).test(held));
