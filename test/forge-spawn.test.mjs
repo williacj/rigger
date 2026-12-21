@@ -409,18 +409,31 @@ async function throughProxy({ proxy, bundle }, body) {
 /** An answer to the conversion holding the App, of the form the second spike recorded (`docs/spikes/app-owner-and-installation-read.md`, "U1"). */
 const appAnswer = (pem) => JSON.stringify({ id: 6220611, slug: 'rigger-gate', owner: { login: 'acme', type: 'User' }, pem, webhook_secret: 'w', client_secret: 'c' });
 
-/** `answer` with its failure in place of what that failure's message tells, whatever its wording: the kinds of request it names and the numbers it gives, smallest first. */
-const telling = ({ failure, ...rest }) => ({
-  ...rest,
-  ...(failure && { failure: { kind: ['conversion', 'installation'].filter((kind) => failure.message.includes(kind)), numbers: (failure.message.match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b) } }),
-});
+/**
+ * `answer` with its failure in place of what that failure's message tells, whatever its wording: the
+ * kinds of request it names, the number it gives as curl's exit and the number it gives as the HTTP
+ * status, each the first after the word naming its role.
+ */
+function telling({ failure, ...rest }) {
+  const after = (role) => { const found = new RegExp(`\\b${role}\\D*?(\\d+)`).exec(failure.message); return found ? Number(found[1]) : undefined; };
+  return { ...rest, ...(failure && { failure: { kind: ['conversion', 'installation'].filter((kind) => failure.message.includes(kind)), exit: after('exit'), status: after('status') } }) };
+}
+
+/** Each value `body`'s JSON holds at any depth, as text, by its lines, four characters or longer, as a failure might quote it. */
+function quotable(body) {
+  const found = [];
+  const walk = (value) => (value !== null && typeof value === 'object' ? Object.values(value).forEach(walk) : found.push(...String(value).split('\n')));
+  walk(JSON.parse(body));
+  return found.filter((each) => each.length >= 4);
+}
 
 // Host reason: wiring.
 // Ordinary decision counterpart: test/forge-app.test.mjs :: the side reads each curl result as Table C gives for its controlled rows.
 // Breaks caught: the runner's configuration giving real curl a form whose status, exit or redirect
 // the side misreads: a 201, 302 or 404 not read whole with its status, a cut-short 201 read whole
-// where the bytes that came hold the whole App, a refused connection read as an answer, or a
-// redirect followed.
+// where the bytes that came hold the whole App, a refused connection read as an answer, a redirect
+// followed, or a path with a dot segment sent otherwise than admitted; or a failure giving curl's
+// exit and GitHub's status swapped, or holding the answer's text.
 test("real curl's results meet the rows of Table C marked real host", { skip: MACOS, timeout: 60_000 }, async (t) => {
   const { text } = keyFile();
   const seen = [];
@@ -442,27 +455,31 @@ test("real curl's results meet the rows of Table C marked real host", { skip: MA
   const side = realAppSide();
   const rows = [
     [201, { outcome: 'confirmed', app: { id: 6220611, slug: 'rigger-gate', owner: { login: 'acme', kind: 'user' }, key: text } }],
-    [302, { outcome: 'unconfirmed', status: 302, failure: { kind: ['conversion'], numbers: [0, 302] } }],
-    [404, { outcome: 'refused', status: 404, reason: 'Not Found', failure: { kind: ['conversion'], numbers: [0, 404] } }],
-    ['cut', { outcome: 'confirmed', app: {}, failure: { kind: ['conversion'], numbers: [18, 201] } }],
+    [302, { outcome: 'unconfirmed', status: 302, failure: { kind: ['conversion'], exit: 0, status: 302 } }],
+    [404, { outcome: 'refused', status: 404, reason: 'Not Found', failure: { kind: ['conversion'], exit: 0, status: 404 } }],
+    ['cut', { outcome: 'confirmed', app: {}, failure: { kind: ['conversion'], exit: 18, status: 201 } }],
   ];
   for (const [row, expected] of rows) {
     answer = row;
     seen.length = 0;
-    assert.deepEqual(telling(await throughProxy(stand, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000))), expected, String(row));
+    const handed = await throughProxy(stand, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000));
+    assert.deepEqual(telling(handed), expected, String(row));
+    if (handed.failure) assert.deepEqual(quotable(appAnswer(text)).filter((each) => handed.failure.message.includes(each)), [], `${row}: the failure quotes the answer`);
     assert.deepEqual(seen, [{ method: 'POST', path: '/app-manifests/Code-Never-Issued_0123/conversions', accept: 'application/vnd.github+json', authorization: undefined }], `${row}: one request, no redirect followed`);
   }
   answer = 404;
-  seen.length = 0;
-  assert.deepEqual(await throughProxy(stand, () => side.installed({ id: 6220611, key: text, owner: 'acme', name: 'widgets' }, Date.now() + 60_000)), { outcome: 'none' });
-  assert.deepEqual(seen, [{ method: 'GET', path: '/repos/acme/widgets/installation', accept: 'application/vnd.github+json', authorization: 'Bearer' }]);
+  for (const name of ['widgets', '.', '..']) {
+    seen.length = 0;
+    assert.deepEqual(await throughProxy(stand, () => side.installed({ id: 6220611, key: text, owner: 'acme', name }, Date.now() + 60_000)), { outcome: 'none' }, name);
+    assert.deepEqual(seen, [{ method: 'GET', path: `/repos/acme/${name}/installation`, accept: 'application/vnd.github+json', authorization: 'Bearer' }], name);
+  }
 
   const closed = createServer();
   await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve));
   const port = closed.address().port;
   await new Promise((resolve) => closed.close(resolve));
   const refused = await throughProxy({ proxy: `http://127.0.0.1:${port}` }, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000));
-  assert.deepEqual(telling(refused), { outcome: 'unconfirmed', failure: { kind: ['conversion'], numbers: [7] } });
+  assert.deepEqual(telling(refused), { outcome: 'unconfirmed', failure: { kind: ['conversion'], exit: 7, status: undefined } });
 });
 
 // Host reason: wiring.

@@ -37,21 +37,26 @@ function recording(answer = () => ({ status: 0, timedOut: false, stdout: '{}\n20
  * What a configuration on standard input sets, as `curl` reads it (curl(1), "-K, --config"): each
  * option, with or without its dashes, apart from its value by `=`, `:` or white space, its value
  * unquoted, or `true` where it has none. Each option holds its values in sorted order, as no option
- * the runner sets depends on where its line falls.
+ * the runner sets depends on where its line falls. A write-out naming `%{response_code}` names the
+ * status `%{http_code}` does, its former name (curl(1), "-w, --write-out").
  */
 function meaning(input) {
   const options = {};
   for (const line of input.split('\n').map((each) => each.trim()).filter((each) => each !== '' && !each.startsWith('#'))) {
     const [, name, value] = /^(?:--)?([A-Za-z][\w-]*)(?:\s*[=:]\s*|\s+|$)(.*)$/.exec(line) ?? assert.fail(`a line curl cannot read: ${line}`);
-    (options[name] ??= []).push(value === '' ? true : value.startsWith('"') ? JSON.parse(value) : value);
+    const read = value === '' ? true : value.startsWith('"') ? JSON.parse(value) : value;
+    (options[name] ??= []).push(name === 'write-out' ? read.replaceAll('%{response_code}', '%{http_code}') : read);
   }
   for (const values of Object.values(options)) values.sort();
   return options;
 }
 
-/** What the runner's configuration sets for a request to `url` by `method` with `headers`: no body, no file, no redirect followed. */
+/**
+ * What the runner's configuration sets for a request to `url` by `method` with `headers`: no body,
+ * no file, no redirect followed, and the path sent as it is, its dot segments kept.
+ */
 const configured = (url, method, ...headers) => ({
-  url: [url], request: [method], header: ['Accept: application/vnd.github+json', ...headers].sort(), silent: [true], 'write-out': ['\n%{http_code}'],
+  url: [url], request: [method], header: ['Accept: application/vnd.github+json', ...headers].sort(), 'path-as-is': [true], silent: [true], 'write-out': ['\n%{http_code}'],
 });
 
 /** A token of the form a signed one takes: three base64url parts joined by dots. */
@@ -64,6 +69,8 @@ test('the App runner sends each request Table Q admits once, as curl -q --config
     ['conversion', { code: 'Ab-9_z' }, configured('https://api.github.com/app-manifests/Ab-9_z/conversions', 'POST')],
     ['installation', { owner: 'acme-co', name: 'wid.get_s-1', token: TOKEN },
       configured('https://api.github.com/repos/acme-co/wid.get_s-1/installation', 'GET', `Authorization: Bearer ${TOKEN}`)],
+    ['installation', { owner: 'acme-co', name: '..', token: TOKEN },
+      configured('https://api.github.com/repos/acme-co/../installation', 'GET', `Authorization: Bearer ${TOKEN}`)],
   ];
   for (const [kind, values, input] of admitted) {
     const send = recording();
@@ -157,14 +164,17 @@ const KEY = keyFile();
 const HOLDING = { outcome: 'confirmed', app: { id: 6220611, slug: 'rigger-gate', owner: { login: 'acme', kind: 'user' }, key: KEY.text } };
 
 /**
- * What a failure tells, whatever its wording: the kinds of request its message names, the numbers it
- * gives, smallest first, and each property it carries beyond its message and stack.
+ * What a failure tells, whatever its wording: the kinds of request its message names, the number it
+ * gives as curl's exit and the number it gives as the HTTP status, each the first after the word
+ * naming its role, and each property it carries beyond its message and stack.
  */
 function told(failure) {
   assert.ok(failure instanceof Error);
+  const after = (role) => { const found = new RegExp(`\\b${role}\\D*?(\\d+)`).exec(failure.message); return found ? Number(found[1]) : undefined; };
   return {
     kind: ['conversion', 'installation'].filter((kind) => failure.message.includes(kind)),
-    numbers: (failure.message.match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b),
+    exit: after('exit'),
+    status: after('status'),
     kept: Reflect.ownKeys(failure).filter((key) => key !== 'message' && key !== 'stack').map(String),
   };
 }
@@ -175,24 +185,28 @@ function opened(answer) {
   return { ...rest, ...(failure !== undefined && { failure: told(failure) }) };
 }
 
-/** A failure of a `kind` request telling `numbers`, curl's exit and any status, and carrying nothing more. */
-const failing = (kind, ...numbers) => ({ failure: { kind: [kind], numbers: numbers.sort((a, b) => a - b), kept: [] } });
+/** A failure of a `kind` request telling curl's `exit` and any HTTP `status`, and carrying nothing more. */
+const failing = (kind, exit, status) => ({ failure: { kind: [kind], exit, status, kept: [] } });
 
 /** A failure of the conversion never sent, carrying the process adapter's failure as its cause and nothing more. */
-const unsent = { failure: { kind: ['conversion'], numbers: [], kept: ['cause'] } };
+const unsent = { failure: { kind: ['conversion'], exit: undefined, status: undefined, kept: ['cause'] } };
 
-/** Every value `value` holds, itself included: each property of each object, enumerable or not, an error's cause among them, and a Buffer's text. */
-function reachable(value, seen = new Set()) {
+/**
+ * Every value `value` holds, itself included: each property of each object at any depth, enumerable
+ * or not, an error's cause among them, and a Buffer's text. An error's stack is left out unless
+ * `stacks`, as it differs between two calls that build the same failure.
+ */
+function reachable(value, { stacks = false } = {}, seen = new Set()) {
   if (value === null || typeof value !== 'object') return [value];
   if (seen.has(value)) return [];
   seen.add(value);
   if (Buffer.isBuffer(value)) return [value, value.toString('utf8')];
-  return [value, ...Reflect.ownKeys(value).filter((key) => key !== 'stack').flatMap((key) => reachable(value[key], seen))];
+  return [value, ...Reflect.ownKeys(value).filter((key) => stacks || key !== 'stack').flatMap((key) => reachable(value[key], { stacks }, seen))];
 }
 
-/** Each of `secrets` some text `value` holds contains. */
+/** Each of `secrets` some text `value` holds anywhere, its stacks included, contains. */
 const holding = (value, secrets) => {
-  const texts = reachable(value).filter((each) => typeof each === 'string');
+  const texts = reachable(value, { stacks: true }).filter((each) => typeof each === 'string');
   return secrets.filter((secret) => texts.some((each) => each.includes(secret)));
 };
 
@@ -397,59 +411,93 @@ test('a call whose command exits on its own after its deadline, with timedOut fa
   assert.equal((await late.side.installed(READ, HOUR)).outcome, 'refused');
 });
 
+/** The error the sink throws where it refuses a call's `call.end`. */
+const SINK = new Error('fixture: append refused');
+
 /**
- * The failure `throughL0` rejects with where the sink refuses a call's `call.end`
- * (`src/substrate/forge/runners.mjs`; `ARCHITECTURE.md`, "L0's call events"): code `EVENT_REFUSED`,
- * the process adapter's raw result, its output as bytes, and the unrecorded event.
+ * The failure `throughL0` rejects with where the sink refuses a call's `call.end`, in the shape
+ * `src/substrate/forge/runners.mjs` gives it (`ARCHITECTURE.md`, "L0's call events"): code
+ * `EVENT_REFUSED`; as its cause, the sink's error for a command that ran, or the process adapter's
+ * `NOT_STARTED` failure for one that never started; the adapter's raw result, its output as bytes,
+ * where the command ran; and the unrecorded event.
  */
-function refusedEnd({ status: exit, stdout }) {
-  const unrecorded = [{ event: 'call.end', system: 'forge', side: 'app', ms: 3, outcome: exit === 0 ? 'ok' : 'failed', cause: new Error('fixture: append refused') }];
-  return Object.assign(new Error('the sink refused L0\'s call.end {"system":"forge","side":"app"}, so it went unrecorded: fixture: append refused'), {
-    code: EVENT_REFUSED, result: { exit, timedOut: false, stdout: Buffer.from(stdout), stderr: Buffer.from('') }, unrecorded,
+function refusedEnd(answer) {
+  let ran, never;
+  try { ran = answer(); } catch (failure) { never = failure; }
+  const fields = { system: 'forge', side: 'app', ms: 3, outcome: ran?.status === 0 ? 'ok' : 'failed' };
+  const result = ran && { exit: ran.status, timedOut: false, stdout: Buffer.from(ran.stdout), stderr: Buffer.from(ran.stderr) };
+  return Object.assign(new Error(`the sink refused L0's call.end ${JSON.stringify(fields)}, so it went unrecorded: ${SINK.message}`, { cause: never ?? SINK }), {
+    code: EVENT_REFUSED, result, unrecorded: [{ event: 'call.end', ...fields, cause: SINK }],
   });
 }
 
-// Breaks caught: a refused call.end turning the call's answer into a failure, or that failure, which
-// carries the call's result and so the App's secrets, handed on, or any part of that result kept
-// anywhere in what the side hands on that the same answer recorded does not hold.
+// Breaks caught: a refused call.end turning the call's answer into a failure, or a refused record of
+// a command that ran read as one never started; the unrecorded event dropped, altered or emptied; or
+// the refusal, the call's result or its raw output, which carry the App's secrets, held anywhere in
+// what the side hands on, or text the same answer recorded does not hold.
 test("where the sink refuses a call's call.end, the side hands the verb the same answer with the unrecorded event beside it", async () => {
   const requests = [
-    ['create', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201), false],
-    ['create, refused', (side) => side.create('Ab-9_z', HOUR), said('{"message":"Not Found"}', 404), true],
-    ['create, cut short', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201, 18), true],
-    ['installed', (side) => side.installed(READ, HOUR), said('{"app_id":6220611}', 200), false],
-    ['installed, refused', (side) => side.installed(READ, HOUR), said('{"message":"Bad credentials"}', 401), true],
+    ['create', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201), false, 'ok'],
+    ['create, refused', (side) => side.create('Ab-9_z', HOUR), said('{"message":"Not Found"}', 404), true, 'ok'],
+    ['create, cut short', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201, 18), true, 'failed'],
+    ['installed', (side) => side.installed(READ, HOUR), said('{"app_id":6220611}', 200), false, 'ok'],
+    ['installed, refused', (side) => side.installed(READ, HOUR), said('{"message":"Bad credentials"}', 401), true, 'ok'],
+    ['create, never started', (side) => side.create('Ab-9_z', HOUR),
+      () => { throw Object.assign(new Error('the process adapter did not start curl: spawn curl ENOENT'), { code: NOT_STARTED }); }, true, 'failed'],
   ];
-  for (const [named, ask, answer, fails] of requests) {
+  for (const [named, ask, answer, fails, outcome] of requests) {
     const accepted = await ask(sideOf(answer).side);
     let refusal;
-    const refused = await ask(sideOf((...args) => { refusal = refusedEnd(answer(...args)); throw refusal; }).side);
+    const refused = await ask(sideOf(() => { refusal = refusedEnd(answer); throw refusal; }).side);
     const { unrecorded, ...rest } = refused;
+    assert.deepEqual(unrecorded, [{ event: 'call.end', system: 'forge', side: 'app', ms: 3, outcome, cause: new Error('fixture: append refused') }], `${named}: the unrecorded event`);
     assert.equal(refused.failure !== undefined, fails, `${named}: a failure`);
     assert.deepEqual(opened(rest), opened(accepted), named);
-    assert.equal(unrecorded, refusal.unrecorded, named);
-    const kept = reachable(rest);
-    assert.ok(!kept.includes(refusal) && !kept.includes(refusal.result), `${named}: the side handed on the failure carrying the call's result`);
+    const kept = reachable(refused, { stacks: true });
+    const raw = refusal.result && String(refusal.result.stdout);
+    assert.deepEqual(kept.filter((each) => each === refusal || (each !== undefined && each === refusal.result) || Buffer.isBuffer(each) || (raw && each === raw)), [],
+      `${named}: the side handed on the refusal, the call's result or its raw output`);
     const recorded = new Set(reachable(accepted).filter((each) => typeof each === 'string'));
-    assert.deepEqual(kept.filter((each) => typeof each === 'string' && !recorded.has(each)), [], `${named}: text the answer recorded does not hold`);
+    assert.deepEqual(reachable(rest).filter((each) => typeof each === 'string' && !recorded.has(each)), [], `${named}: text the answer recorded does not hold`);
   }
 });
 
-// Breaks caught: a failure quoting any part of GitHub's answer, curl's output, or the request's code
-// or token, in its message or anywhere it holds, its cause among them; a failure naming another kind,
-// exit or status; or no failure where the answer is not the App whole or the installation read.
+/**
+ * Table T's strings, as a failure test plants them in an answer's body: the App's id, slug, name,
+ * owner login and html_url, its client_id, client_secret, webhook_secret and pem, and a marker in a
+ * field outside those. `answer` is the body holding all of them; `strings`, each as text, the pem by
+ * each of its lines.
+ */
+const TABLE_T = (() => {
+  const planted = {
+    id: 7340119, slug: 'planted-slug-t2', name: 'planted name t3', owner: { login: 'planted-login-t4', type: 'User' },
+    html_url: 'https://github.com/apps/planted-url-t5', client_id: 'Iv23liPlantedT6', client_secret: 'planted-client-secret-t7',
+    webhook_secret: 'planted-webhook-secret-t8', pem: KEY.text,
+  };
+  const marker = 'planted-marker-outside-t10';
+  return {
+    answer: (changes = {}) => conversion({ ...planted, description: marker, message: `Not Found ${marker}`, ...changes }),
+    strings: [String(planted.id), planted.slug, planted.name, planted.owner.login, planted.html_url, planted.client_id, planted.client_secret,
+      planted.webhook_secret, ...KEY.lines, marker],
+  };
+})();
+
+// Breaks caught: a failure holding any of Table T's strings, or the request's code, in its message,
+// its stack, its cause or any property at any depth; a failure naming another kind, or giving curl's
+// exit and GitHub's status swapped or either wrong; or no failure where the answer is not the App
+// whole or the installation read.
 test("each failure the side builds holds only the kind of request, curl's exit and GitHub's status, for answers holding each of the App's secrets", async () => {
-  const secrets = ['webhook-secret-value-0123', 'client-secret-value-4567', ...KEY.lines, 'Ab-9_z'];
-  const body = conversion({ message: `Not Found ${secrets.join(' ')}` });
+  const body = TABLE_T.answer();
   const answers = [[body, 201, 18, false], [body, 404, 0, false], [body, 422, 0, true], [body, 302, 0, false], [body, 502, 0, true], [body, '000', 7, true],
-    [conversion({ pem: 'not a key' }), 201, 0, false], [conversion({ id: undefined }), 201, 0, false]];
+    [TABLE_T.answer({ pem: 'not a key' }), 201, 0, false], [TABLE_T.answer({ id: undefined }), 201, 0, false]];
   for (const [text, status, exit, readFails] of answers) {
     for (const [kind, ask, fails] of [['conversion', (side) => side.create('Ab-9_z', HOUR), true], ['installation', (side) => side.installed(READ, HOUR), readFails]]) {
       const answer = await ask(sideOf(said(text, status, exit)).side);
       assert.equal(answer.failure !== undefined, fails, `${kind}, ${status}, exit ${exit}: a failure`);
       if (!fails) continue;
-      assert.deepEqual(told(answer.failure), failing(kind, exit, ...(status === '000' ? [] : [status])).failure, `${kind}, ${status}, exit ${exit}`);
-      assert.deepEqual(holding(answer, secrets), [], `${kind}, ${status}, exit ${exit}`);
+      assert.deepEqual(told(answer.failure), failing(kind, exit, status === '000' ? undefined : status).failure, `${kind}, ${status}, exit ${exit}`);
+      assert.deepEqual(holding(answer.failure, [...TABLE_T.strings, 'Ab-9_z']), [], `${kind}, ${status}, exit ${exit}: the failure holds`);
+      assert.deepEqual(holding(answer, ['planted-client-secret-t7', 'planted-webhook-secret-t8', ...KEY.lines, 'planted-marker-outside-t10']), [], `${kind}, ${status}, exit ${exit}: the answer holds`);
     }
   }
 });

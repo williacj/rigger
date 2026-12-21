@@ -602,10 +602,10 @@ const APP_REQUESTS = {
 
 /**
  * Sends one request of `kind` the App side makes, with `values`, as `curl -q --config -`: the address,
- * method and headers go on standard input as `curl` configuration, with no body, no file and no
- * redirect followed, and `curl` writes the HTTP status after the body. Any other request, a value
- * outside its set, or a value its kind does not take, is refused before anything starts, naming the
- * kind of request and none of its values.
+ * method and headers go on standard input as `curl` configuration, with no body, no file, no redirect
+ * followed and the path sent as it is, and `curl` writes the HTTP status after the body. Any other
+ * request, a value outside its set, or a value its kind does not take, is refused before anything
+ * starts, naming the kind of request and none of its values.
  */
 export async function appRunner(kind, values, { send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {
   const request = Object.hasOwn(APP_REQUESTS, kind) ? APP_REQUESTS[kind] : refuse('app', `a request of kind ${kind}`);
@@ -614,6 +614,6 @@ export async function appRunner(kind, values, { send = throughL0, emitter, timeo
   }
   if (Object.keys(values).some((name) => !Object.hasOwn(request.sets, name))) refuse('app', `a ${kind} request holding a value its kind does not take`);
   const headers = ['Accept: application/vnd.github+json', ...(request.sets.token ? [`Authorization: Bearer ${values.token}`] : [])];
-  const input = [`url = "${request.url(values)}"`, `request = "${request.method}"`, ...headers.map((header) => `header = "${header}"`), 'silent', 'write-out = "\\n%{http_code}"', ''];
+  const input = [`url = "${request.url(values)}"`, `request = "${request.method}"`, ...headers.map((header) => `header = "${header}"`), 'path-as-is', 'silent', 'write-out = "\\n%{http_code}"', ''];
   return send('curl', ['-q', '--config', '-'], { emitter, timeout, side: 'app', input: input.join('\n') });
 }
