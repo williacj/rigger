@@ -823,12 +823,12 @@ test('given the owner closed a release\'s promotion card and no promotion pull r
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('given an earlier run left some but not all of its writes, running again leaves exactly one promotion card and pull request for the release', () => {
   // A card alone, where the push was refused; a card and its branch, where the pull request was.
-  for (const leftover of ['push', 'pull']) {
-    const world = standardWorld();
-    if (leftover === 'push') refusePushes(world);
-    else changeForge(world, (state) => { state.refuse.pull = 422; });
-    const first = runRelease(world);
-    checkObservations((observe) => {
+  checkObservations((observe) => {
+    for (const leftover of ['push', 'pull']) {
+      const world = standardWorld();
+      if (leftover === 'push') refusePushes(world);
+      else changeForge(world, (state) => { state.refuse.pull = 422; });
+      const first = runRelease(world);
       const check = (label, assertion) => observe(`${leftover}: ${label}`, assertion);
       check('first failure', () => assert.equal(first.failed, true));
       check('one card', () => assert.equal(promotions(world).open.length, 1));
@@ -839,8 +839,8 @@ test('given an earlier run left some but not all of its writes, running again le
       if (leftover === 'pull') checkRestrictions(check, world, first, run);
       check('retry success', () => assert.equal(run.failed, false));
       check('one promotion', () => assertOnePromotion(world, 'v0.1.1', run.log));
-    });
-  }
+    }
+  });
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
@@ -895,18 +895,18 @@ function refusePushes(world, refuse = true) {
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('given the forge refuses minting the release App\'s token, the run fails and its log names the mint', () => {
-  for (const route of ['installation', 'mint']) {
-    const world = standardWorld();
-    changeForge(world, (state) => { state.refuse[route] = 403; });
-    const run = runRelease(world);
-    checkObservations((observe) => {
+  checkObservations((observe) => {
+    for (const route of ['installation', 'mint']) {
+      const world = standardWorld();
+      changeForge(world, (state) => { state.refuse[route] = 403; });
+      const run = runRelease(world);
       const check = (label, assertion) => observe(`${route}: ${label}`, assertion);
       if (route === 'mint') checkRestrictions(check, world, run);
       check('failure', () => assert.equal(run.failed, true));
       check('mint diagnostic', () => assert.match(failedOutput(run), /\bmint/i));
       check('nothing opened', () => assertNothingOpened(world, run.log));
-    });
-  }
+    }
+  });
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.

@@ -71,3 +71,25 @@ Rows with sampled CI activity are excluded from the medians.
 | head | 3-0 | 218.600 | 186.159 | passed |
 
 Median child CPU fell from 216.557 to 186.159 seconds. No timing run failed.
+
+## Independent reporting across scenarios
+
+The first revision reported each scenario before trying the next one.
+A push retry failure could hide pull restrictions. An installation failure
+could hide mint restrictions. The recovery and token tests now report their
+labelled observations after both scenarios run. Each still owns separate
+worlds and checks restrictions at the same point in its sequence.
+
+Repeating the startRun probe on Git blob
+`0bb10fe162a438f8a5788bbaaf5c0b4faeac5045` yielded 101 starts,
+including two seeded read attempts. The same host command and timing
+method as above gave these results for that blob.
+
+| Attempt | Elapsed s | Child CPU s | Result |
+| --- | ---: | ---: | --- |
+| 1-0 | 230.865 | 189.255 | passed |
+| 2-0 | 226.027 | 188.356 | passed |
+| 3-0 | 224.649 | 188.629 | passed |
+
+Median child CPU fell from the original 216.557 to 188.629 seconds.
+All trials passed 36 tests with zero skips.
