@@ -60,10 +60,46 @@ function world(t) {
   return { directory, source, origin, repository, root, state, sink, events, head, main, path, make, push };
 }
 
-test('given card 42, topic rigger-{number} and judge role reviewer, L1 makes the judge\'s directory at the real path of <root>/judges/rigger-42/reviewer', async (t) => {
+test('L1 makes a fresh reviewer directory for card 42 with topic rigger-{number}', async (t) => {
   const here = world(t);
+  const before = gitIn(here.repository, 'for-each-ref', 'refs/heads');
   const made = await here.make();
-  assert.equal(realpathSync.native(made.path), realpathSync.native(join(here.root, 'judges', 'rigger-42', 'reviewer')));
+
+  await t.test('directory resolves to <root>/judges/rigger-42/reviewer', () => {
+    assert.equal(realpathSync.native(made.path), realpathSync.native(join(here.root, 'judges', 'rigger-42', 'reviewer')));
+  });
+
+  await t.test('head worktree is detached at the supplied commit', () => {
+    assert.equal(realpathSync.native(made.head), realpathSync.native(join(made.path, 'head')));
+    assert.equal(headOf(made.head), here.head);
+    assert.equal(detached(made.head), true);
+  });
+
+  await t.test('local branches are unchanged', () => {
+    assert.equal(gitIn(here.repository, 'for-each-ref', 'refs/heads'), before);
+  });
+
+  await t.test('workspace.made records the reviewer, path and both commits', () => {
+    const recorded = l1(here.events(), 42, 'workspace.made');
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0].role, 'reviewer');
+    assert.equal(recorded[0].path, made.path);
+    assert.equal(recorded[0].main, here.main());
+    assert.equal(recorded[0].head, here.head);
+  });
+
+  await t.test('scratch points to <root>/scratch/rigger-42 without creating the base', () => {
+    assert.equal(made.scratch, join(here.root, 'scratch', 'rigger-42'));
+    assert.equal(existsSync(join(here.root, 'scratch')), false, 'the make created the scratch base');
+  });
+
+  await t.test('main points inside the judge directory', () => {
+    assert.equal(made.main, join(here.path, 'main'));
+  });
+
+  await t.test('repository identifies the source checkout', () => {
+    assert.equal(made.repository, here.repository);
+  });
 });
 
 /** The commit a checkout's `HEAD` is at, and whether its `HEAD` is detached. */
@@ -80,21 +116,6 @@ test('the judge\'s directory holds a worktree main with HEAD detached at the com
   assert.equal(realpathSync.native(made.main), realpathSync.native(join(made.path, 'main')));
   assert.equal(headOf(made.main), here.main());
   assert.equal(detached(made.main), true);
-});
-
-test('the judge\'s directory holds a worktree head with HEAD detached at the head commit L1 was handed', async (t) => {
-  const here = world(t);
-  const made = await here.make();
-  assert.equal(realpathSync.native(made.head), realpathSync.native(join(made.path, 'head')));
-  assert.equal(headOf(made.head), here.head);
-  assert.equal(detached(made.head), true);
-});
-
-test('making a judge\'s directory creates no branch: git for-each-ref refs/heads prints the same before and after', async (t) => {
-  const here = world(t);
-  const before = gitIn(here.repository, 'for-each-ref', 'refs/heads');
-  await here.make();
-  assert.equal(gitIn(here.repository, 'for-each-ref', 'refs/heads'), before);
 });
 
 // proves R-WORK-12
@@ -392,17 +413,6 @@ test('given a judge directory at a path whose real path cannot be resolved, its 
 /** L1's events under `card` named `event` in the stream. */
 const l1 = (events, card, event) => events.filter((each) => each.layer === 'L1' && each.card === card && each.event === event);
 
-test('L1 records a workspace.made event under the card for a judge\'s directory, carrying the judge\'s role, the path, and the main and head commits', async (t) => {
-  const here = world(t);
-  const made = await here.make();
-  const recorded = l1(here.events(), 42, 'workspace.made');
-  assert.equal(recorded.length, 1);
-  assert.equal(recorded[0].role, 'reviewer');
-  assert.equal(recorded[0].path, made.path);
-  assert.equal(recorded[0].main, here.main());
-  assert.equal(recorded[0].head, here.head);
-});
-
 test('L1 records a workspace.removed event under the card, carrying the judge\'s role and the path, for the judge directory it replaces', async (t) => {
   const here = world(t);
   await here.make();
@@ -458,14 +468,6 @@ test('a refused workspace.made, workspace.removed or workspace.failed while L1 m
   }
 });
 
-test('L1\'s judge-directory make for card 42 answers scratch, the absolute path <root>/scratch/rigger-42, beside main and head, and makes nothing there', async (t) => {
-  const here = world(t);
-  const made = await here.make();
-  assert.equal(made.scratch, join(here.root, 'scratch', 'rigger-42'));
-  assert.equal(made.main, join(here.path, 'main'));
-  assert.equal(existsSync(join(here.root, 'scratch')), false, 'the make created the scratch base');
-});
-
 /**
  * Card 42's workspace and reviewer's judge directory in `here`, made by L1's makes, and the
  * scratch directory `roleDispatch` hands a stand-in adapter for the maker, `engineer`, dispatched
@@ -512,12 +514,6 @@ test('given a maker\'s dispatch and a judge\'s dispatch of one card, neither scr
     const found = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: scratchDirectory, encoding: 'utf8', env: { ...gitEnvironment(process.env), GIT_CEILING_DIRECTORIES: dirname(here.root) } });
     assert.notEqual(found.status, 0, `${scratchDirectory} lies in the worktree ${found.stdout}`);
   }
-});
-
-test('L1\'s judge-directory make answers repository, the path of the repository it made from, beside scratch', async (t) => {
-  const here = world(t);
-  const made = await here.make();
-  assert.equal(made.repository, here.repository);
 });
 
 /**
