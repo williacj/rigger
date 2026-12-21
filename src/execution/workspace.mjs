@@ -235,7 +235,7 @@ async function makeDetachedDirectory({ root, topic, card, role, head, repository
  * Each names the path and why. A refused sink event rejects with `EVENT_REFUSED`, as in
  * `makeWorkspace`.
  */
-export async function makeScratch({ base, role, card, dispatch, repository, sink }) {
+export async function makeScratch({ base, role, card, dispatch, repository, sink, stopping }) {
   const events = sink.emitter({ layer: 'L1', card, dispatch });
   const path = join(base, role);
   const step = steps((cause) => {
@@ -244,7 +244,7 @@ export async function makeScratch({ base, role, card, dispatch, repository, sink
       : { code: WORKSPACE_NOT_MADE };
     return notMade(events, `role ${role}'s scratch directory for card #${card}`, { role, path }, cause, report);
   });
-  const there = await step(() => scratchReplaceable({ base, path, repository, adapter: workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }) }) }));
+  const there = await step(() => scratchReplaceable({ base, path, repository, adapter: workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }), stopping }) }));
   if (there) {
     await step(async () => {
       writable(path);

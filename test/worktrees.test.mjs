@@ -12,7 +12,7 @@ import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { FETCH_TRIES, workspaces } from '../src/substrate/worktrees.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { clonedFromOrigin, gitIn, repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
-import { fixture, GIT, gitCalls, gitHanging, gitRacing, gitRecording, holding, OUTLIVED, read, scratch, withFirstOnPath } from './process-fixtures.mjs';
+import { alive, fixture, GIT, gitCalls, gitHanging, gitRacing, gitRecording, holding, OUTLIVED, read, scratch, until, withFirstOnPath } from './process-fixtures.mjs';
 import { previousCheckout } from './git-repository.mjs';
 import { ADDING } from '../src/substrate/worktrees.mjs';
 import { makeWorkspace } from '../src/execution/workspace.mjs';
@@ -961,4 +961,23 @@ test('the push side permits unrelated config-count keys and pushes the stream on
   assert.equal(gitIn(origin, 'rev-parse', 'refs/rigger/events').trim(), answer.commit);
   assert.equal(gitIn(origin, 'cat-file', 'blob', `${answer.commit}:events.jsonl`), stream.toString('utf8'));
   assert.equal(gitIn(target, 'for-each-ref'), before);
+});
+
+test('a git call whose caller has stopped starts no git, and one running as its caller stops is ended at once', { timeout: 60_000 }, async (t) => {
+  const { repository } = world(t);
+  const recording = gitRecording(holding(t));
+  const stoppedFirst = await workspaces({ repository, emitter: recorder(), git: recording, stopping: AbortSignal.abort() }).registered().then(() => undefined, (error) => error);
+  assert.ok(stoppedFirst, 'the stopped call answered as though git had run');
+  assert.deepEqual(gitCalls(dirname(recording)), [], 'a stopped caller started git');
+
+  const hanging = gitHanging(holding(t));
+  const stopping = new AbortController();
+  const asked = workspaces({ repository, emitter: recorder(), git: hanging, timeout: 30_000, stopping: stopping.signal }).isWorktree(repository).then(() => undefined, (error) => error);
+  await until(() => existsSync(join(dirname(hanging), 'ready')), t);
+  const git = Number(read(dirname(hanging), 'git.pid'));
+  stopping.abort();
+  const ended = await asked;
+  assert.ok(ended, 'the stopped call answered as though git had run');
+  assert.doesNotMatch(ended.message, /ran past its timeout/, 'git ran to its timeout');
+  assert.equal(alive(git), false, 'git outlived its caller\'s stop');
 });

@@ -97,6 +97,34 @@ test('H6: an unmapped tier rejects before the supplied host starts any probe', a
   assert.deepEqual(host.starts, [], 'an unmapped tier must start no probe');
 });
 
+test('H7: a dispatch stopped while the adapter awaits its git directories starts no probe', async (t) => {
+  const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+  onPath({ skills: [] });
+  const stopping = new AbortController();
+  const gitDirectories = async () => { stopping.abort(); return []; };
+  await assert.rejects(codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, gitDirectories, emitter: keeping(), host, stopping: stopping.signal }), (failure) => {
+    assert.equal(failure.code, NOT_STARTED, `it rejects as not started: ${failure.message}`);
+    return true;
+  });
+  assert.deepEqual(host.starts, [], 'a stopped dispatch must start no probe');
+});
+
+test('H8: a probe running when its dispatch is stopped has its group ended at once, before the probe\'s bound', { timeout: 20_000 }, async (t) => {
+  const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+  onPath({ hang: true });
+  const stopping = new AbortController();
+  let outcome;
+  codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host, stopping: stopping.signal })
+    .then((value) => { outcome = { value }; }, (failure) => { outcome = { failure }; });
+  assert.deepEqual(host.starts.map(({ command }) => command), ['codex'], 'the premise: the probe started');
+  const [{ pid }] = host.starts;
+  stopping.abort();
+  // The controlled host answers in microtasks, and no clock moves, so the probe's bound never passes.
+  while (outcome === undefined) await new Promise((done) => setImmediate(done));
+  assert.ok(host.signals.some(([target, name]) => Math.abs(target) === pid && name === 'SIGKILL'), `the probe's group was sent no kill: ${JSON.stringify(host.signals)}`);
+  assert.ok(outcome.failure, 'the stopped probe answered an invocation');
+});
+
 test('the Codex module answers to the name `codex` in the adapter map, and exports what the Claude Code module exports, with `signedIn` beside `auth`', () => {
   assert.equal(ADAPTERS.codex, codex);
   assert.equal(codex.name, 'codex');

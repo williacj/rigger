@@ -584,7 +584,7 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
         // L1 ends what an earlier attempt left before the role's preparation starts anything (`R-STATE-51`).
         await earlierEnded(held, { id });
         await unstopped(stopping, `dispatch ${id}'s role preparation`);
-        const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink, id, card });
+        const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink, id, card, stopping });
         await unstopped(stopping, `dispatch ${id}`);
         const [settled] = await Promise.allSettled([dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink, host, readTimeout, ...handed })]);
         // Both streams are kept under the dispatch's id whenever L1 settled with them, a cancelled dispatch's too.

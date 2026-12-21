@@ -2070,6 +2070,29 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
 }
 
 /**
+ * Runs `runCommand(options)` for a caller whose dispatch `stopping` stops: where it is already
+ * aborted, it starts nothing and rejects as not started; where it aborts while the command runs, it
+ * kills the command's group at once, and `runCommand` then contains what is left as it does after
+ * any exit. With no `stopping`, it is `runCommand` itself (`R-STATE-50`).
+ */
+export async function runUntilStopped(stopping, options) {
+  if (stopping === undefined) return runCommand(options);
+  if (stopping.aborted) throw notStarted(options.command, 'its dispatch was stopped before it started');
+  const { signal } = options.host ?? realHost;
+  let group;
+  const end = () => {
+    if (group === undefined) return;
+    try { signal(-group, 'SIGKILL'); } catch { /* The group has ended. */ }
+  };
+  stopping.addEventListener('abort', end, { once: true });
+  try {
+    return await runCommand({ ...options, onGroup: (leader, ...rest) => { group = leader; options.onGroup?.(leader, ...rest); if (stopping.aborted) end(); } });
+  } finally {
+    stopping.removeEventListener('abort', end);
+  }
+}
+
+/**
  * Kills the process group `group` that L1 recorded with a leader that started at `started`, once
  * it has confirmed from each live process's start time that the group is the one recorded. It
  * leaves a group it finds is not, and does nothing where the group has no live process. A kill

@@ -202,3 +202,53 @@ Not awaiting the stop survived the refused-kill test, because that kill finished
 settled. 661306ab adds a test in which the stop's read answers late while the command exits on its
 own, and that test kills it.
 
+
+## Round 3 of review
+
+The round-2 attack found two faults, and both are fixed.
+
+**B1: a give-up discharged the dispatch's obligation.** Once `STOP_BOUND` had passed, L1 settled
+the entry with the group as its only unread sign. L0's `killRecordedGroup` reads a settled entry
+as done apart from its unread signs, so a later start ended the group alone and dropped the
+entry's tracked processes and its directory census (`R-STATE-10`, `R-STATE-19`). The give-up now
+adds the group as an unread sign and leaves the entry unsettled. A later start therefore owes the
+whole dispatch. The give-up test now asserts the entry stays unsettled. Its command leaves a
+tracked process outside the group, and a next start's `killRecordedGroups` must end that process
+and empty the record.
+
+**B2: role preparation was not covered by the stop.** L3 checked the stop before and after
+`role`, but `role` itself awaits and starts processes. These are the await points in role
+preparation and what now covers each:
+- `makeScratch` lists worktrees with git through `workspaces`;
+- the Codex adapter's `gitDirectories` reads git directories through `workspaces`;
+- the Codex adapter's skill probe runs `codex`;
+- the Claude adapter starts no process.
+
+Each of the three process starts now runs through L0's `runUntilStopped`, to which `roleDispatch`
+hands the dispatch's stop. Where the stop has already come, it starts nothing and rejects as not
+started. Where the stop comes while the command runs, it kills the command's group at once, and
+`runCommand` contains what is left as after any exit. With no stop given, it is `runCommand`.
+The tests:
+- the pre-start-cancel test gains a role that awaits and then starts a process;
+- `provider-codex` H7 stops a dispatch during `gitDirectories` and H8 stops a running probe;
+- `role-dispatch` checks the stop reaches the scratch make, the adapter and its git-directory read;
+- `worktrees` checks a stopped git call starts nothing and a running one is ended.
+
+`test/network-boundary.test.mjs` changes under `D33` rule 3.3. The rows for the changed lines in
+`worktrees.mjs`, `providers/codex.mjs`, `role.mjs` and `workspace.mjs` take the new text. The new
+wrapper `runUntilStopped` gets a row for each line that mentions a protected name. Its two
+process starts declare `git` and `codex`, the programs its callers run. `roleDispatch`'s pinned
+statement is re-pinned. No row is removed and no count lowered.
+
+The first full run also refused lines in files this card did not change, such as
+`transitions.mjs` and `once.mjs`. Rows match on text and mention count, and a function is a
+wrapper only through a reviewed call. The unreviewed `runUntilStopped` calls had stopped `workspaces` and `probed` being
+wrappers, so lines that mention their callers counted fewer mentions than their rows declared.
+The check passes on a clean checkout of b459e147, and the rows for this card's lines restore it.
+
+Carried, not fixed here:
+- An engine that is SIGKILLed leaves the group of a probe or a role-preparation git call
+  unrecorded. `codex.mjs` documented the unrecorded probe before this card.
+- `STOP_BOUND` is read from the wall clock.
+- A confirmed group can leave a tracked process whose read failed to L0.
+- L3 records a dispatch event for a dispatch that was stopped before L1 began.

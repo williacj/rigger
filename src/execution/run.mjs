@@ -519,7 +519,9 @@ const STOP_RETRY = 1_000;
  * Ends a stopped dispatch's running group from `entry`, what L1 holds of it in memory, trying again
  * while L0 cannot confirm it the one recorded, until `STOP_BOUND` has passed. It keeps in `ending`
  * the kills the sink refused and the entry's signs of what outlived the kill. Where the bound passes
- * first, it records the group in `directory`'s record as unread (`R-STATE-19`) and rejects
+ * first, it records the group in `directory`'s record as unread (`R-STATE-19`), leaving the entry
+ * unsettled, so the next start still ends its group, its tracked processes and its directories as
+ * a dead engine's (`R-STATE-10`), and it rejects
  * `givenUp`, so the dispatch waits on the command no further. It stops trying once L0 has settled
  * the command, whose containment then ends the group. It never rejects.
  */
@@ -540,7 +542,7 @@ async function endedOrUnread({ entry, directory, sink, host, readTimeout, ending
     if (now() >= deadline) {
       const reason = `L1 could not show it ended within ${STOP_BOUND} ms of the dispatch's stop: ${unconfirmed.join('; ')}`;
       let unkept = '';
-      try { settleGroup(directory, entry.group, { unread: [{ kind: 'group', group: entry.group, reason }] }); }
+      try { markUnread(directory, entry.group, { kind: 'group', group: entry.group, reason }); }
       catch (cause) { unkept = `, and the record of process groups in ${directory} did not take it as unread: ${cause.message}`; }
       givenUp.reject(new Error(`${under} was stopped, and its group ${entry.group} was not shown ended: ${reason}${unkept}`));
       return;
@@ -548,6 +550,9 @@ async function endedOrUnread({ entry, directory, sink, host, readTimeout, ending
     await pause(STOP_RETRY);
   }
 }
+
+/** Adds `sign` to the unread signs of the entry for `group` in `directory`'s record, leaving the entry as unsettled as it was. */
+const markUnread = (directory, group, sign) => writeGroups(directory, readGroups(directory).map((entry) => (entry.group === group ? { ...entry, unread: [...(entry.unread ?? []), sign] } : entry)));
 
 /** The signs of `one` and `other`, either of which may be absent, as `settleGroup` keeps them. */
 const joinedSigns = (one, other) => ({ unended: [...(one?.unended ?? []), ...(other?.unended ?? [])], unread: [...(one?.unread ?? []), ...(other?.unread ?? [])] });

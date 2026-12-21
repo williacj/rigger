@@ -12,10 +12,10 @@ import { PassThrough } from 'node:stream';
 
 import { readGroups } from '../src/execution/groups.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
-import { RECORD_REFUSED, dispatch } from '../src/execution/run.mjs';
+import { RECORD_REFUSED, dispatch, killRecordedGroups } from '../src/execution/run.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runCommand } from '../src/substrate/process.mjs';
-import { OUTLIVED, TAIL, alive, bytes, fixture, holding, leave, outliving, read, ready, running, scratch, startOf, until } from './process-fixtures.mjs';
+import { OUTLIVED, TAIL, alive, bytes, fixture, gone, holding, leave, outliving, read, ready, running, scratch, startOf, until } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
 // A bound on the test alone, so that a dispatch which never settles fails here rather than
@@ -918,15 +918,22 @@ test('a dispatch stopped while a read of its group\'s start times fails tries ag
   assert.deepEqual(readGroups(stateOf(directory)), [], 'the record keeps its entry');
 });
 
-test('a dispatch stopped whose group\'s start times cannot be read until its stop\'s bound has passed waits on its command no further, and its record names the group as unread', SETTLES_WITHIN, async (t) => {
+test('a dispatch stopped whose group\'s start times cannot be read until its stop\'s bound has passed waits on its command no further, its record names the group as unread, and the next start still ends the whole dispatch', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const state = stateOf(directory);
   const { host, failing } = failingStartReads({ skipping: true });
+  // The command's group leader, and a process it starts in a group of its own, which L0 tracks.
+  const command = fixture(directory, 'command', [
+    'echo $$ > "$here/group.tmp" && /bin/mv "$here/group.tmp" "$here/group"',
+    `/usr/bin/perl -e 'setpgrp(0, 0); open(my $f, ">", "$ARGV[0]/outside.tmp") or die; print $f $$; close $f; rename "$ARGV[0]/outside.tmp", "$ARGV[0]/outside" or die; exec "/usr/bin/tail", "-f", "$ARGV[0]/group"' "$here" &`,
+    'while [ ! -f "$here/release" ]; do :; done',
+  ].join('\n'));
   const stopping = new AbortController();
-  const settled = dispatchIn(directory, { id: 'd-unread', card: 1599, command: holdingCommand(directory), stopping: stopping.signal, host }).then((value) => ({ value }), (reason) => ({ reason }));
-  await until(() => existsSync(join(directory, 'group')) && readGroups(state).length === 1, t);
+  const settled = dispatchIn(directory, { id: 'd-unread', card: 1599, command, stopping: stopping.signal, host }).then((value) => ({ value }), (reason) => ({ reason }));
+  await until(() => existsSync(join(directory, 'outside')) && readGroups(state)[0]?.tracked?.some(({ pid }) => pid === Number(read(directory, 'outside'))), t);
   const group = Number(read(directory, 'group'));
-  t.after(() => { try { process.kill(-group, 'SIGKILL'); } catch { /* It has ended. */ } });
+  const outside = Number(read(directory, 'outside'));
+  t.after(() => { for (const target of [-group, outside]) try { process.kill(target, 'SIGKILL'); } catch { /* It has ended. */ } });
   failing.reads = Infinity;
   stopping.abort();
 
@@ -938,8 +945,16 @@ test('a dispatch stopped whose group\'s start times cannot be read until its sto
   const [entry] = readGroups(state);
   assert.equal(entry?.group, group, 'the record keeps the group\'s entry');
   assert.deepEqual(entry.unread?.map(({ kind, group: named }) => ({ kind, group: named })), [{ kind: 'group', group }], 'and names the group as unread');
-  assert.equal(entry.settled, true, 'and waits on it no further');
+  assert.notEqual(entry.settled, true, 'and leaves the dispatch\'s whole obligation, its tracked processes and directories with its group, to the next start');
+  assert.ok(alive(outside), 'the premise: the tracked process outside the group still runs');
+
+  // The engine is killed outright here; the next start ends what the record names.
   failing.reads = 0;
+  await killRecordedGroups({ directory: state, sink: openSink({ directory: state, run: 'r-next', now: () => 0 }), host: realHost });
+
+  assert.ok(eventsIn(state).some((each) => each.layer === 'L0' && each.event === 'recorded.killed' && each.pid === outside), `the next start killed the tracked process outside the group: ${JSON.stringify(eventsIn(state).filter((each) => each.layer === 'L0'))}`);
+  assert.ok(await gone(outside), 'the tracked process outside the group is alive');
+  assert.deepEqual(readGroups(state), [], 'the record keeps an entry');
 });
 
 test('a dispatch stopped whose kill the sink refuses rejects as a refused event naming it, once its group has ended', SETTLES_WITHIN, async (t) => {

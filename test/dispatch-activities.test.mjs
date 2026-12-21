@@ -4,15 +4,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
 import { DISPATCH_LIMITS, dispatchLimits } from '../src/scheduling/activities.mjs';
+import { runUntilStopped } from '../src/substrate/process.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { turn } from './process-fixtures.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 
 // The tests of the limits, the heartbeat details and the end of a dispatch on its own read of the
 // Service declare no `// proves`: card #1599's "Tests with no requirement to claim" names them, and
@@ -202,6 +204,34 @@ test('a dispatch cancelled before it starts, while L1 ends what an earlier attem
     assert.deepEqual(handed, [], `${what}: L1 was handed a dispatch`);
     assert.deepEqual(order, held === undefined ? [] : held === 'endEarlier' ? ['endEarlier'] : ['endEarlier', 'role'], `${what}: what it started`);
   }
+
+  // A role whose adapter starts a process after an await of its own, as the Codex adapter's probe
+  // follows its read of the git directories: the stop it is handed keeps the process from starting.
+  const directory = realpathSync.native(temporaryDirectory('rigger-adapter-stop-', { context: t }));
+  const marker = join(directory, 'started');
+  const awaiting = Promise.withResolvers();
+  const reached = Promise.withResolvers();
+  const { here, handed } = dispatching(MAKER, { given: {
+    endEarlier: async () => {},
+    role: async ({ answer, cwd, stopping }) => {
+      reached.resolve();
+      await awaiting.promise;
+      await runUntilStopped(stopping, { command: '/bin/sh', args: ['-c', `: > '${marker}'`], cwd: directory, env: {}, timeout: 10_000, emitter: { emit: () => {} } });
+      return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout };
+    },
+  } });
+  const { env } = context();
+  await env.run(here.acts.decide, { card: CARD });
+  await env.run(here.dispatches.prepareWorkspace, { card: CARD });
+  const running = env.run(here.dispatches.dispatchRole, { card: CARD, interval: READ.interval }).then((value) => ({ value }), (reason) => ({ reason }));
+  await reached.promise;
+  env.cancel();
+  await turn(t);
+  awaiting.resolve();
+  const settled = await running;
+  assert.equal(settled.reason?.name, 'CancelledFailure', `an adapter's process after an await: it leaves as the cancellation: ${settled.reason ?? JSON.stringify(settled.value)}`);
+  assert.equal(existsSync(marker), false, 'an adapter\'s process after an await: the adapter started its process after the cancel');
+  assert.deepEqual(handed, [], 'an adapter\'s process after an await: L1 was handed a dispatch');
 });
 
 test('a dispatch whose reads have not reached the Service for its heartbeat timeout has L1 end its group, and leaves only once the SDK delivers its end', async (t) => {
