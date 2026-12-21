@@ -1,11 +1,23 @@
-// ABOUTME: What the config-pin tests share: a pin's text, the objects of a repository a pin can name,
-// and each refusing row of card #1586's "Pin states" table with the pin that causes it and the reason
-// every reader names.
+// ABOUTME: What the config-pin tests share: a pin's text, a repository's head and what git holds in it,
+// the objects a pin can name, each refusing row of card #1586's "Pin states" table with the pin that
+// causes it and the reason every reader names, and a config importing a module.
+
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { gitIn } from './git-repository.mjs';
 
 /** The text of a pin naming `commit`. */
 export const pinning = (commit) => JSON.stringify({ config: commit });
+
+/** The commit `HEAD` names in `dir`. */
+export const headOf = (dir) => gitIn(dir, 'rev-parse', 'HEAD').trim();
+
+/** What git holds in `dir`: every ref and every object file, packed or loose. */
+export const stored = (dir) => ({
+  refs: gitIn(dir, 'for-each-ref', '--format=%(refname) %(objectname)'),
+  objects: readdirSync(join(dir, '.git', 'objects'), { recursive: true }).sort(),
+});
 
 /** A commit SHA no fixture repository holds. */
 export const ABSENT = 'e'.repeat(40);
@@ -46,3 +58,6 @@ export const REFUSED_ROWS = [
   { row: 'an annotated tag', pin: ({ tag }) => pinning(tag), reason: ({ tag }) => new RegExp(`names the commit ${tag}, which`) },
   { row: 'a commit holding no config', pin: ({ empty }) => pinning(empty), reason: ({ empty }) => new RegExp(`names the commit ${empty}, which holds no \`rigger\\.config\\.mjs\``) },
 ];
+
+/** The text of a config whose only content is `sibling.mjs`'s, imported by `specifier`. */
+export const importing = (specifier) => `import sibling from ${JSON.stringify(specifier)};\nexport default sibling;\n`;

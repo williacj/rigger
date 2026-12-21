@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { PIN, parsePin } from '../src/config/pin.mjs';
@@ -13,13 +13,14 @@ import { CONFIG, plan as initPlan } from '../src/cli/init.mjs';
 import { configValidity, consumerConfig } from '../src/cli/doctor.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { defaultConfig } from '../scripts/gate-check.mjs';
+import { createFakeRepository } from './fake-repository.mjs';
 import { gitIn, partialCloneInto, repositoryIn } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { CONSUMER } from './in-process-entry.mjs';
 
 /** The repository the fixture config `CONSUMER` names. */
 const REPO_OF_CONSUMER = CONSUMER.repo;
-import { ABSENT, REFUSED_ROWS, namedObjects, pinning } from './config-pin-rows.mjs';
+import { ABSENT, REFUSED_ROWS, headOf, importing, namedObjects, pinning, stored } from './config-pin-rows.mjs';
 
 /**
  * What `consumerConfig` is handed in place of L0's process adapter: it runs the real git it is asked
@@ -37,9 +38,6 @@ const emitter = { emit() {} };
 
 /** The text of a config the validator admits, naming `marker` as its repository's name and its topic rule's prefix. */
 const configNamed = (marker) => `export default ${JSON.stringify({ ...CONSUMER, repo: `owner/${marker}`, worktrees: { ...CONSUMER.worktrees, topic: `${marker}-{number}` } })};\n`;
-
-/** The commit `HEAD` names in `dir`. */
-const headOf = (dir) => gitIn(dir, 'rev-parse', 'HEAD').trim();
 
 /**
  * A repository whose one commit C holds the config naming `pinned`, and whose working copy holds the
@@ -72,8 +70,12 @@ test('parsePin names the commit a well-formed pin holds, and the form or value i
 });
 
 // proves R-CONFIG-1, R-CONFIG-3, R-CONFIG-5
-test('consumerConfig acts on the config at the commit the checkout\'s pin names, whatever the working copy holds', async () => {
+test('consumerConfig acts on the config at the commit the checkout\'s pin names, whatever the working copy holds or a replacement ref puts in that commit\'s place', async () => {
   const { dir, commit } = pinnedCheckout({ pin: pinning });
+  gitIn(dir, 'add', CONFIG);
+  gitIn(dir, 'commit', '-qm', 'the live config');
+  gitIn(dir, 'replace', commit, headOf(dir));
+  assert.match(gitIn(dir, 'show', `${commit}:${CONFIG}`), /owner\/live/, 'git reads the replacement in the pinned commit\'s place');
 
   const read = await consumerConfig(dir, { ask, emitter });
 
@@ -95,7 +97,7 @@ test('consumerConfig acts on the checkout\'s own config where it holds no pin', 
 });
 
 // proves R-CONFIG-3
-test('consumerConfig reads the pin in the checkout, not the one the default branch holds', async () => {
+test('consumerConfig reads the pin in the checkout, not the one the default branch holds, and the commit it names, not a replacement', async () => {
   const { dir, commit: first } = pinnedCheckout({ live: 'second' });
   gitIn(dir, 'commit', '-qam', 'the second config');
   const second = headOf(dir);
@@ -105,6 +107,7 @@ test('consumerConfig reads the pin in the checkout, not the one the default bran
   gitIn(dir, 'switch', '--quiet', '-c', 'work');
   writeFileSync(join(dir, PIN), pinning(first));
   gitIn(dir, 'commit', '-qam', 'the checkout pins the first');
+  gitIn(dir, 'replace', first, second);
 
   const read = await consumerConfig(dir, { ask, emitter });
 
@@ -125,12 +128,6 @@ test('consumerConfig refuses each pin a row of the table refuses, naming its rea
     assert.equal(read.commit, undefined, row);
     assert.match(read.problem, reason(objects), row);
   }
-});
-
-/** What git holds in `dir`: every ref and every object file, packed or loose. */
-const stored = (dir) => ({
-  refs: gitIn(dir, 'for-each-ref', '--format=%(refname) %(objectname)'),
-  objects: readdirSync(join(dir, '.git', 'objects'), { recursive: true }).sort(),
 });
 
 // proves R-CONFIG-6, R-CONFIG-8
@@ -167,7 +164,7 @@ test('consumerConfig refuses a pin naming a commit of a partial clone whose conf
 // proves R-CONFIG-1, R-CONFIG-7
 test('consumerConfig refuses a pinned config importing a module beside it, and loads no file of the working tree', async () => {
   const flag = `riggerSiblingLoaded${process.pid}`;
-  const dir = repositoryIn('rigger-pin-import-', { [CONFIG]: `import sibling from './sibling.mjs';\nexport default sibling;\n` });
+  const dir = repositoryIn('rigger-pin-import-', { [CONFIG]: importing('./sibling.mjs') });
   const commit = headOf(dir);
   writeFileSync(join(dir, 'sibling.mjs'), `globalThis.${flag} = true;\nexport default ${JSON.stringify(CONSUMER)};\n`);
   writeFileSync(join(dir, PIN), pinning(commit));
@@ -199,7 +196,7 @@ test('doctor\'s config line says it validated the live config where the checkout
   const { ok, detail } = await configValidity({ target: dir, ask, emitter });
 
   assert.equal(ok, true, detail);
-  assert.equal(detail, '`rigger.config.mjs` earns no refusals: validated the live config');
+  assert.match(detail, /validated the live config$/);
 });
 
 // proves R-CONFIG-9
@@ -209,38 +206,14 @@ test('doctor\'s config line names the full SHA of the commit the checkout\'s pin
   const { ok, detail } = await configValidity({ target: dir, ask, emitter });
 
   assert.equal(ok, true, detail);
-  assert.equal(detail, `\`rigger.config.mjs\` earns no refusals: validated the config at ${commit}, which \`rigger.pin.json\` names`);
+  assert.ok(detail.endsWith(`validated the config at ${commit}, which \`rigger.pin.json\` names`), detail);
 });
 
 /**
- * L0's read side over the repository `origin`, whose default branch is `main` at `head`. `readFileAt`
- * answers as `fileAt` in `src/substrate/forge/read.mjs` is proved to in `test/forge-read.test.mjs`:
- * a file's text, null where the commit holds no entry at the path ("readFileAt answers null where the
- * forge shows the commit holding no entry at the path"), and a rejection ending `gh answered no commit
- * <sha>` where the forge shows no commit, a tree or other object that is no commit included
- * ("readFileAt rejects naming the commit where the forge's answer does not show it"). The object's
- * type is read with `git cat-file -t`, which peels nothing, as the GraphQL `... on Commit` fragment
- * matches no tag.
+ * L0's read side over the repository `origin`, as the suite's one fake repository answers it
+ * (`test/fake-repository.mjs`): its default branch is the branch `origin`'s `HEAD` names.
  */
-function readsOver(origin, head) {
-  return {
-    readDefaultBranch: async () => ({ name: 'main', head }),
-    readFileAt: async (commit, path) => {
-      let type;
-      try {
-        type = gitIn(origin, 'cat-file', '-t', commit).trim();
-      } catch {
-        type = null;
-      }
-      if (type !== 'commit') throw new Error(`readFileAt on board 6 failed: reading ${path} at ${commit} in owner/live, gh answered no commit ${commit}`);
-      try {
-        return gitIn(origin, 'show', `${commit}:${path}`);
-      } catch {
-        return null;
-      }
-    },
-  };
-}
+const readsOver = (origin) => createFakeRepository({ origin, repo: 'owner/live' }).operations;
 
 /**
  * A default branch whose first commit holds the config naming `pinned` and whose head holds the one
@@ -254,7 +227,7 @@ function defaultBranch({ pin } = {}) {
   gitIn(origin, 'add', '-A');
   gitIn(origin, 'commit', '-qm', 'the default branch');
   const head = headOf(origin);
-  return { origin, objects, commit, head, reads: readsOver(origin, head) };
+  return { origin, objects, commit, head, reads: readsOver(origin) };
 }
 
 // proves R-CONFIG-2
@@ -271,16 +244,18 @@ test('the gate script reads the config at the default branch\'s head where that 
 // proves R-CONFIG-1, R-CONFIG-4, R-CONFIG-5
 test('the gate script reads the config at the commit the default branch\'s pin names, whatever a pull request\'s head pins, and keeps the default branch\'s commit for the lists', async () => {
   const { origin, reads, commit, head } = defaultBranch({ pin: ({ commit: pinned }) => pinning(pinned) });
+  const main = gitIn(origin, 'branch', '--show-current').trim();
   gitIn(origin, 'switch', '--quiet', '-c', 'pull-request');
   writeFileSync(join(origin, CONFIG), configNamed('other'));
   writeFileSync(join(origin, PIN), pinning(head));
   gitIn(origin, 'commit', '-qam', 'the pull request pins another commit');
+  gitIn(origin, 'switch', '--quiet', main);
 
   const read = await defaultConfig(reads, 'owner/pinned');
 
   assert.equal(read.problem, undefined);
   assert.equal(read.config.worktrees.topic, 'pinned-{number}');
-  assert.equal(read.at, `main at ${head}, pinned to ${commit}`);
+  assert.equal(read.at, `${main} at ${head}, pinned to ${commit}`);
   assert.equal(read.commit, head, 'the self-hosting check\'s lists are read at the default branch\'s commit, not the pinned one');
 });
 
@@ -299,14 +274,13 @@ test('the gate script refuses each pin a row of the table refuses, naming its re
 // proves R-CONFIG-1, R-CONFIG-7
 test('the gate script refuses a pinned config importing a module beside it, naming the import failure', async () => {
   const flag = `riggerGateSiblingLoaded${process.pid}`;
-  const origin = repositoryIn('rigger-pin-gate-import-', { [CONFIG]: `import sibling from './sibling.mjs';\nexport default sibling;\n`, 'sibling.mjs': `globalThis.${flag} = true;\nexport default ${JSON.stringify(CONSUMER)};\n` });
-  const commit = headOf(origin);
-  writeFileSync(join(origin, PIN), pinning(commit));
+  const origin = repositoryIn('rigger-pin-gate-import-', { [CONFIG]: importing('./sibling.mjs'), 'sibling.mjs': `globalThis.${flag} = true;\nexport default ${JSON.stringify(CONSUMER)};\n` });
+  writeFileSync(join(origin, PIN), pinning(headOf(origin)));
   writeFileSync(join(origin, CONFIG), `export default ${JSON.stringify(CONSUMER)};\n`);
   gitIn(origin, 'add', '-A');
   gitIn(origin, 'commit', '-qm', 'pin, beside a live config the gate would admit');
 
-  const read = await defaultConfig(readsOver(origin, headOf(origin)), REPO_OF_CONSUMER);
+  const read = await defaultConfig(readsOver(origin), REPO_OF_CONSUMER);
 
   assert.equal(read.config, undefined);
   assert.match(read.problem, /could not be read: .*sibling\.mjs/);

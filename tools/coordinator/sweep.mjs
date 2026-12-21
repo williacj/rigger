@@ -36,6 +36,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { PIN, parsePin, pinnedText } from '../../src/config/pin.mjs';
+import { gitEnvironment } from '../../src/substrate/git-environment.mjs';
 
 const ROLES = '(?:architect|engineer|pm|reviewer|spike-engineer)';
 const PATTERNS = [
@@ -58,9 +59,13 @@ function fail(message) {
   process.exit(2);
 }
 
-/** Runs a command, returning its status, output, and whether it failed to start or to answer. */
+/**
+ * Runs a command, returning its status, output, and whether it failed to start or to answer. The
+ * child inherits no variable that redirects git, so each git or gh it runs acts on the repository the
+ * call names (`src/substrate/git-environment.mjs`).
+ */
 function call(command, args, { cwd, timeout } = {}) {
-  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, maxBuffer: 256 * 1024 * 1024 });
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout, env: gitEnvironment({ ...process.env, GIT_OPTIONAL_LOCKS: '0' }), maxBuffer: 256 * 1024 * 1024 });
   if (result.error?.code === 'ETIMEDOUT') return { silent: true };
   if (result.error) return { missing: result.error.code === 'ENOENT', error: result.error.message };
   return { status: result.status, stdout: result.stdout, stderr: result.stderr.trim() };
@@ -173,10 +178,10 @@ class Sweep {
     if (remote.status !== 0) return `cannot read the forge's refs: ${remote.stderr || remote.error}`;
     const refs = remote.stdout.split('\n').filter(Boolean).map((line) => line.split('\t')).filter(([, ref]) => !ref.endsWith('^{}'));
     const advertised = [...new Set(refs.map(([sha]) => sha))];
-    const present = spawnSync('git', ['-C', dir, 'cat-file', '--batch-check=%(objectname) %(objecttype)'], { input: advertised.join('\n') + '\n', encoding: 'utf8' });
+    const present = spawnSync('git', ['-C', dir, 'cat-file', '--batch-check=%(objectname) %(objecttype)'], { input: advertised.join('\n') + '\n', encoding: 'utf8', env: gitEnvironment() });
     const local = new Set(present.stdout.split('\n').filter((line) => line.endsWith(' commit')).map((line) => line.split(' ')[0]));
     const heads = git('rev-parse', '--verify', '-q', 'HEAD').status === 0 ? ['HEAD'] : [];
-    const unheld = spawnSync('git', ['-C', dir, 'rev-list', '--branches', '--tags', ...heads, '--stdin'], { input: [...local].map((sha) => `^${sha}`).join('\n') + '\n', encoding: 'utf8' });
+    const unheld = spawnSync('git', ['-C', dir, 'rev-list', '--branches', '--tags', ...heads, '--stdin'], { input: [...local].map((sha) => `^${sha}`).join('\n') + '\n', encoding: 'utf8', env: gitEnvironment() });
     if (unheld.status !== 0) return `cannot list its commits: ${unheld.stderr.trim()}`;
     const commits = unheld.stdout.split('\n').filter(Boolean);
     if (commits.length === 0) return null;

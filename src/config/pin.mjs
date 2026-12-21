@@ -34,9 +34,11 @@ export function parsePin(text) {
  * after git's own name, and answers `{ stdout }` where git exited 0 or `{ why }` otherwise. Every
  * call passes `--no-lazy-fetch`, so git reads only objects the repository already holds: a partial
  * clone fetches nothing from its promisor remote, and no read adds a ref or an object (`D38` rule 3).
+ * Every call passes `--no-replace-objects` too, so git reads the objects the pin names, never ones a
+ * replacement ref puts in their place (`D38` rules 1 and 2).
  */
 export async function pinnedText(commit, path, git) {
-  const reading = (...args) => git(['--no-lazy-fetch', ...args]);
+  const reading = (...args) => git(['--no-replace-objects', '--no-lazy-fetch', ...args]);
   const named = `\`${PIN}\` names the commit ${commit}`;
   const kind = await reading('cat-file', '-t', commit);
   if (kind.why !== undefined) return { problem: `${named}, which cannot be read here: ${kind.why}` };
