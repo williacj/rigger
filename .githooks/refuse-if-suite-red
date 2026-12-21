@@ -31,10 +31,15 @@ if [ "${1-}" != --no-record ]; then
     exit 0
   fi
   if [ "$selected" != all ]; then
+    # One path to a line, each kept whole as one operand: split on newlines alone, no globbing.
+    set -f
+    IFS='
+'
+    set -- $selected
+    unset IFS
     echo "running the deterministic test files this change touches:" >&2
-    printf '  %s\n' $selected >&2
-    # shellcheck disable=SC2086 # one path to a line, none holding a space
-    npm test -- $selected || refuse
+    printf '  %s\n' "$@" >&2
+    npm test -- "$@" || refuse
     exit 0
   fi
 fi

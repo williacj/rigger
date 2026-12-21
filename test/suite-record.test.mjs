@@ -54,7 +54,8 @@ function fixture() {
   writeFileSync(join(stub, 'bin', 'npm'), [
     '#!/bin/sh',
     '# ABOUTME: Stands in for the suite in this fixture: records the run, runs any script queued for it, exits as told.',
-    'printf "%s\\n" "$*" >> "$SUITE_STUB/calls"',
+    'printf "%s\\037" "$@" >> "$SUITE_STUB/calls"',
+    'printf "\\n" >> "$SUITE_STUB/calls"',
     'printf "%s\\n" "$STUB_RAN" >&2',
     'if [ -f "$SUITE_STUB/during" ]; then sh "$SUITE_STUB/during"; fi',
     'exit "$(cat "$SUITE_STUB/status" 2>/dev/null || echo 0)"',
@@ -74,8 +75,10 @@ function fixture() {
     record,
     /** Every line the record holds, or none where there is no record. */
     recorded: () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').filter(Boolean) : []),
-    /** The arguments of each run of `npm` since the last `reset`, one string a run. */
-    calls: () => (existsSync(join(stub, 'calls')) ? readFileSync(join(stub, 'calls'), 'utf8').split('\n').filter(Boolean) : []),
+    /** The arguments of each run of `npm` since the last `reset`, one array a run, each argument whole. */
+    calls: () => (existsSync(join(stub, 'calls'))
+      ? readFileSync(join(stub, 'calls'), 'utf8').split('\n').filter(Boolean).map((line) => line.split('\x1f').slice(0, -1))
+      : []),
     /** How many times the suite has run since the last `reset`. */
     runs: () => (existsSync(join(stub, 'calls')) ? readFileSync(join(stub, 'calls'), 'utf8').split('\n').filter(Boolean).length : 0),
     reset: () => rmSync(join(stub, 'calls'), { force: true }),
@@ -458,17 +461,16 @@ test('a push whose suite runs red is refused with the existing text', () => {
 });
 
 // The commit and merge hooks run only the deterministic test files a change touches: card #1816,
-// temporary under owner ruling PV-U82. Each case below is a row of that card's table.
-
-/** The line the hook gives when it runs no test, read off the card's acceptance by hand. */
-const NO_TEST = "ran no test: this change touches no deterministic test file, and CI's fast job runs the deterministic tier.";
+// temporary under owner ruling PV-U82. Each case below is a row of that card's table. Each runs
+// the real hook through `sh` and git, with the stub `npm` above; no deterministic test covers the
+// selection, because the hook is this repository's own tooling and not a decision Rigger makes.
 
 /**
  * A fixture holding a small module graph, committed without the hooks so no test starts from a
  * run: `src/module.mjs`, imported by `test/direct.test.mjs` directly and by
- * `test/indirect.test.mjs` through `test/helper.mjs`; `test/alone.test.mjs`, importing nothing;
- * `test/host.test.mjs`, which the `test/suite.sh` it commits names in its host list; and
- * `docs/notes.md`, which nothing imports.
+ * `test/indirect.test.mjs` through `test/helper.mjs`; `test/alone.test.mjs` and
+ * `test/two words.test.mjs`, importing nothing; `test/host.test.mjs`, which the `test/suite.sh`
+ * it commits names in its host list; and `docs/notes.md`, which nothing imports.
  */
 function graph() {
   const f = fixture();
@@ -478,6 +480,7 @@ function graph() {
     'test/direct.test.mjs': "import { value } from '../src/module.mjs';\n",
     'test/indirect.test.mjs': "import { value } from './helper.mjs';\n",
     'test/alone.test.mjs': "import { test } from 'node:test';\n",
+    'test/two words.test.mjs': "import { test } from 'node:test';\n",
     'test/host.test.mjs': "import { value } from '../src/module.mjs';\n",
     'test/suite.sh': "host_tests='\ntest/host.test.mjs\n'\n",
     'docs/notes.md': 'notes\n',
@@ -497,36 +500,54 @@ function landed(f) {
   return result;
 }
 
-/** Each selected path appears on stderr, before the stub says it ran. */
+/** The hook ran `npm test` once, with exactly `files` as its file operands, in any order. */
+function ranFiles(f, files) {
+  const calls = f.calls();
+  assert.equal(calls.length, 1, `npm ran ${calls.length} times: ${JSON.stringify(calls)}`);
+  const [script, separator, ...operands] = calls[0];
+  assert.deepEqual([script, separator], ['test', '--'], JSON.stringify(calls));
+  assert.deepEqual([...operands].sort(), [...files].sort());
+}
+
+/** The hook ran `npm test` once, with no file argument. */
+function ranAll(f) {
+  assert.deepEqual(f.calls(), [['test']]);
+}
+
+/** Each selected path appears whole within one stderr line, before the stub says it ran. */
 function namedBefore(result, paths) {
-  const ran = result.stderr.indexOf(STUB_RAN);
+  const lines = result.stderr.split('\n');
+  const ran = lines.indexOf(STUB_RAN);
   assert.ok(ran >= 0, result.stderr);
   for (const path of paths) {
-    const at = result.stderr.indexOf(path);
-    assert.ok(at >= 0 && at < ran, `${path} is not named before the run: ${result.stderr}`);
+    const at = lines.findIndex((line) => line.includes(path));
+    assert.ok(at >= 0 && at < ran, `${path} is not named whole on a line before the run: ${result.stderr}`);
   }
 }
 
+// Host reason: wiring; the real hook, sh and git hand npm its operands, with no decision Rigger makes.
 test('H1: a change to one deterministic test file runs npm test with that file alone and records nothing', () => {
   const f = graph();
-  f.write('test/alone.test.mjs', "import { test } from 'node:test';\n// changed\n");
+  f.write('test/two words.test.mjs', "import { test } from 'node:test';\n// changed\n");
   ok(f, 'add', '-A');
   const result = landed(f);
-  assert.deepEqual(f.calls(), ['test -- test/alone.test.mjs']);
-  namedBefore(result, ['test/alone.test.mjs']);
+  ranFiles(f, ['test/two words.test.mjs']);
+  namedBefore(result, ['test/two words.test.mjs']);
   assert.deepEqual(f.recorded(), []);
 });
 
+// Host reason: wiring; the real hook reads imports from git's index, with no decision Rigger makes.
 test('H2: a change to a module runs npm test with the tests importing it directly and through a helper', () => {
   const f = graph();
   f.write('src/module.mjs', 'export const value = 2;\n');
   ok(f, 'add', '-A');
   const result = landed(f);
-  assert.deepEqual(f.calls(), ['test -- test/direct.test.mjs test/indirect.test.mjs']);
+  ranFiles(f, ['test/direct.test.mjs', 'test/indirect.test.mjs']);
   namedBefore(result, ['test/direct.test.mjs', 'test/indirect.test.mjs']);
   assert.deepEqual(f.recorded(), []);
 });
 
+// Host reason: wiring; the real hook reads a deletion from git's index, with no decision Rigger makes.
 test('H3: deleting a module a test still imports runs npm test with that test', () => {
   const f = graph();
   f.write('src/gone.mjs', 'export const gone = 1;\n');
@@ -536,7 +557,7 @@ test('H3: deleting a module a test still imports runs npm test with that test', 
   f.reset();
   ok(f, 'rm', '-q', 'src/gone.mjs');
   const result = landed(f);
-  assert.deepEqual(f.calls(), ['test -- test/gone.test.mjs']);
+  ranFiles(f, ['test/gone.test.mjs']);
   namedBefore(result, ['test/gone.test.mjs']);
 });
 
@@ -544,27 +565,32 @@ for (const [what, path, content] of [
   ['a test file the host list names', 'test/host.test.mjs', "import { value } from '../src/module.mjs';\n// changed\n"],
   ['a file under docs/ that no test imports', 'docs/notes.md', 'changed\n'],
 ]) {
+  // Host reason: wiring; the real hook's exit and stderr reach git, with no decision Rigger makes.
   test(`H4: a change to ${what} alone runs no test, says so on one line, and lands`, () => {
     const f = graph();
     f.write(path, content);
     ok(f, 'add', '-A');
     const result = landed(f);
     assert.deepEqual(f.calls(), []);
-    assert.equal(result.stderr.split('\n').filter((line) => line.includes(NO_TEST)).length, 1, result.stderr);
-    assert.equal(result.stderr.trim(), NO_TEST);
+    const lines = result.stderr.split('\n').filter((line) => line.trim() !== '');
+    assert.equal(lines.length, 1, result.stderr);
+    assert.match(lines[0], /\bno test\b/i, 'the line does not say the hook ran no test');
+    assert.match(lines[0], /\bfast\b.*\bdeterministic tier\b/i, "the line does not say CI's fast job runs the deterministic tier");
     assert.deepEqual(f.recorded(), []);
   });
 }
 
+// Host reason: wiring; the real hook falls back to the whole tier through npm, with no decision Rigger makes.
 test('H5: a change to a runner file runs npm test with no file argument and records the tree', () => {
   const f = graph();
   f.write('test/suite.sh', "host_tests='\ntest/host.test.mjs\ntest/alone.test.mjs\n'\n");
   ok(f, 'add', '-A');
   landed(f);
-  assert.deepEqual(f.calls(), ['test']);
+  ranAll(f);
   assert.deepEqual(f.recorded(), [f.tree()]);
 });
 
+// Host reason: wiring; the real hook meets git's unborn HEAD, with no decision Rigger makes.
 test("H5: the repository's first commit runs npm test with no file argument", () => {
   const f = graph();
   ok(f, 'switch', '-q', '--orphan', 'first');
@@ -572,17 +598,21 @@ test("H5: the repository's first commit runs npm test with no file argument", ()
   ok(f, 'add', 'test/alone.test.mjs');
   ok(f, 'commit', '-qm', 'first');
   assert.equal(gitIn(f.clone, 'rev-list', '--count', 'HEAD').trim(), '1', 'the commit is not a first commit');
-  assert.deepEqual(f.calls(), ['test']);
+  ranAll(f);
 });
 
+// Host reason: wiring; the real hook parses files from git's index, with no decision Rigger makes.
 test('H5: a file in the index whose static imports cannot be read runs npm test with no file argument', () => {
-  const f = graph();
-  f.write('test/broken.test.mjs', "import { value from '../src/module.mjs';\n");
-  ok(f, 'add', '-A');
-  landed(f);
-  assert.deepEqual(f.calls(), ['test']);
+  for (const path of ['test/broken.test.mjs', 'src/broken.mjs']) {
+    const f = graph();
+    f.write(path, "import { value from '../src/module.mjs';\n");
+    ok(f, 'add', '-A');
+    landed(f);
+    assert.deepEqual(f.calls(), [['test']], `${path}: ${JSON.stringify(f.calls())}`);
+  }
 });
 
+// Host reason: wiring; the real hook reads a merge's index against its first parent, with no decision Rigger makes.
 test('H6: a merge commit whose first parent lacks a module one test imports runs npm test with that test', () => {
   const f = graph();
   f.write('test/added.test.mjs', "import { added } from '../src/added.mjs';\n");
@@ -597,11 +627,12 @@ test('H6: a merge commit whose first parent lacks a module one test imports runs
   const head = gitIn(f.clone, 'rev-parse', 'HEAD');
   const result = ok(f, 'merge', '-q', '--no-ff', '-m', 'merge topic', 'topic');
   assert.notEqual(gitIn(f.clone, 'rev-parse', 'HEAD'), head, 'the merge did not land');
-  assert.deepEqual(f.calls(), ['test -- test/added.test.mjs']);
+  ranFiles(f, ['test/added.test.mjs']);
   namedBefore(result, ['test/added.test.mjs']);
   assert.deepEqual(f.recorded(), []);
 });
 
+// Host reason: wiring; npm's exit reaches git through the real hook, with no decision Rigger makes.
 test('a red run of the files a change touches refuses the commit with the existing text', () => {
   const f = graph();
   f.red();
@@ -612,10 +643,11 @@ test('a red run of the files a change touches refuses the commit with the existi
   assert.notEqual(result.status, 0);
   assert.ok(result.stderr.includes(RED), result.stderr);
   assert.ok(result.stderr.includes('--no-verify needs the owner\'s approval first.'), result.stderr);
-  assert.deepEqual(f.calls(), ['test -- test/alone.test.mjs']);
+  ranFiles(f, ['test/alone.test.mjs']);
   assert.equal(gitIn(f.clone, 'rev-parse', 'HEAD'), head, 'the commit landed despite the red run');
 });
 
+// Host reason: wiring; the real hook and git's directory hold the record, with no decision Rigger makes.
 test('a commit whose hook runs the files a change touches leaves the record as it was', () => {
   const f = graph();
   commit(f, 'one', 'one\n');
