@@ -102,11 +102,14 @@ test('H7: a dispatch stopped while the adapter awaits its git directories starts
   onPath({ skills: [] });
   const stopping = new AbortController();
   const gitDirectories = async () => { stopping.abort(); return []; };
-  await assert.rejects(codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, gitDirectories, emitter: keeping(), host, stopping: stopping.signal }), (failure) => {
-    assert.equal(failure.code, NOT_STARTED, `it rejects as not started: ${failure.message}`);
-    return true;
-  });
+  let outcome;
+  codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, gitDirectories, emitter: keeping(), host, stopping: stopping.signal })
+    .then((value) => { outcome = { value }; }, (failure) => { outcome = { failure }; });
+  // A probe started under the controlled host never answers, so the turns are bounded: such a probe
+  // fails the test rather than hangs it.
+  for (let turns = 0; outcome === undefined && turns < 1000; turns += 1) await new Promise((done) => setImmediate(done));
   assert.deepEqual(host.starts, [], 'a stopped dispatch must start no probe');
+  assert.equal(outcome?.failure?.code, NOT_STARTED, `it rejects as not started: ${outcome?.failure?.message ?? JSON.stringify(outcome)}`);
 });
 
 test('H8: a probe running when its dispatch is stopped has its group ended at once, before the probe\'s bound', { timeout: 20_000 }, async (t) => {

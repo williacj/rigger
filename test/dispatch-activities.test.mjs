@@ -4,12 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
 import { DISPATCH_LIMITS, dispatchLimits } from '../src/scheduling/activities.mjs';
+import { realHost } from '../src/substrate/host.mjs';
 import { runUntilStopped } from '../src/substrate/process.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
@@ -207,8 +208,15 @@ test('a dispatch cancelled before it starts, while L1 ends what an earlier attem
 
   // A role whose adapter starts a process after an await of its own, as the Codex adapter's probe
   // follows its read of the git directories: the stop it is handed keeps the process from starting.
+  // This tier starts no native process, so the adapter starts through a host that records each
+  // spawn L0 asks of it and starts nothing.
   const directory = realpathSync.native(temporaryDirectory('rigger-adapter-stop-', { context: t }));
-  const marker = join(directory, 'started');
+  const spawns = [];
+  const host = { ...realHost, spawn(command) { spawns.push(command); throw new Error('the recording host starts no process'); } };
+  const starting = { command: '/bin/sh', args: ['-c', ':'], cwd: directory, env: {}, timeout: 10_000, emitter: { emit: () => {} }, host };
+  await runUntilStopped(undefined, starting).catch(() => {});
+  assert.deepEqual(spawns, ['/bin/sh'], 'the premise: L0 asks the recording host to spawn where nothing stops it');
+  spawns.length = 0;
   const awaiting = Promise.withResolvers();
   const reached = Promise.withResolvers();
   const prepared = Promise.withResolvers();
@@ -218,7 +226,7 @@ test('a dispatch cancelled before it starts, while L1 ends what an earlier attem
       try {
         reached.resolve();
         await awaiting.promise;
-        await runUntilStopped(stopping, { command: '/bin/sh', args: ['-c', `: > '${marker}'`], cwd: directory, env: {}, timeout: 10_000, emitter: { emit: () => {} } });
+        await runUntilStopped(stopping, starting);
         return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout };
       } finally {
         prepared.resolve();
@@ -235,9 +243,9 @@ test('a dispatch cancelled before it starts, while L1 ends what an earlier attem
   awaiting.resolve();
   const settled = await running;
   assert.equal(settled.reason?.name, 'CancelledFailure', `an adapter's process after an await: it leaves as the cancellation: ${settled.reason ?? JSON.stringify(settled.value)}`);
-  // The activity may leave before the role's preparation settles, so the marker is read once it has.
+  // The activity may leave before the role's preparation settles, so the spawns are read once it has.
   await prepared.promise;
-  assert.equal(existsSync(marker), false, 'an adapter\'s process after an await: the adapter started its process after the cancel');
+  assert.deepEqual(spawns, [], 'an adapter\'s process after an await: L0 was asked to spawn it after the cancel');
   assert.deepEqual(handed, [], 'an adapter\'s process after an await: L1 was handed a dispatch');
 });
 

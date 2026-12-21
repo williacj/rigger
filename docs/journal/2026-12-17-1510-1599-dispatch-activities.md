@@ -229,7 +229,8 @@ hands the dispatch's stop. Where the stop has already come, it starts nothing an
 started. Where the stop comes while the command runs, it kills the command's group at once, and
 `runCommand` contains what is left as after any exit. With no stop given, it is `runCommand`.
 The tests:
-- the pre-start-cancel test gains a role that awaits and then starts a process;
+- the pre-start-cancel test gains a role that awaits and then starts a process, through a host
+  that records the spawns L0 asks of it;
 - `provider-codex` H7 stops a dispatch during `gitDirectories` and H8 stops a running probe;
 - `role-dispatch` checks the stop reaches the scratch make, the adapter and its git-directory read;
 - `worktrees` checks a stopped git call starts nothing and a running one is ended.
@@ -252,3 +253,27 @@ Carried, not fixed here:
 - `STOP_BOUND` is read from the wall clock.
 - A confirmed group can leave a tracked process whose read failed to L0.
 - L3 records a dispatch event for a dispatch that was stopped before L1 began.
+
+Measured by the host file at 99a651a2 and again at e137e7c2, the merge of main, macOS,
+2026-12-21: 10/10, each row within its bound. At e137e7c2, E1 1,130 ms; E1 with a failed read
+2,133 ms; E1 with the record unreadable 180 ms; E7 20,046 ms; W2 23,190 ms.
+
+Guarded receipts at e137e7c2, run inside the suite slot:
+- Killed: the give-up writing `settled: true`; the give-up settling the group as before; no
+  kill when the stop comes, by H8 and by the `worktrees` test; the probe, the scratch make, the
+  git-directory read and the adapter each handed no stop.
+- Survived: the start refusal removed, by the `worktrees` test. The kill at the group's start
+  still ends git before it writes, so the stop's two guards back each other there.
+- Survived, and the tests were then tightened: the start refusal removed, by the role case of the
+  pre-start-cancel test, and L3 handing `role` no stop. The deterministic tier starts no native
+  process, so the role case's process had never started either way. It now starts through a host
+  that records each spawn L0 asks of it, proves L0 asks where nothing stops it, and asserts L0 is
+  asked nothing after the cancel.
+- No verdict, and the test was then tightened: the start refusal removed, by H7, which waited
+  without bound on a probe the controlled host never ends. H7 now bounds its turns, as H8 does.
+
+The receipts run on the tightened tests are in the pull request.
+
+Two receipts at 99a651a2 gave no verdict for reasons of their own. One replacement left the source
+unbalanced, and was rerun at e137e7c2 as above. H8 waited without bound on a probe left running,
+and now bounds its turns.
