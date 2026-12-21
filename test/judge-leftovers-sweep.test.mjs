@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import fs from 'node:fs';
@@ -486,6 +486,9 @@ test('L1 replaces the head it made itself, though the record names a head it kep
   assert.deepEqual(kept.map((entry) => entry.identity), [earlier]);
   const replaced = identity(join(path, 'head'));
   assert.notEqual(earlier, replaced);
+  // Held open across the make, the head it replaces keeps its inode, which no head made later can take.
+  const open = openSync(join(path, 'head'), 'r');
+  t.after(() => closeSync(open));
 
   await assert.doesNotReject(maker.make());
 

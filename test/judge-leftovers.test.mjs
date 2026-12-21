@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { symlinkSync } from 'node:fs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -1238,6 +1238,9 @@ test('a head L1 made, which no judge replaced, is replaced by the next make, and
   assert.deepEqual(keptEarlier.map((entry) => entry.identity), [earlier]);
   const replaced = identity(second.head);
   assert.notEqual(earlier, replaced);
+  // Held open across the make, the head it replaces keeps its inode, which no head made later can take.
+  const open = openSync(second.head, 'r');
+  t.after(() => closeSync(open));
 
   const third = await here.make();
   // The head the make left is a new worktree, detached at the head it was asked for, at neither inode before it.
