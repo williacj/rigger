@@ -47,6 +47,18 @@ const tests = [...index.keys()]
   .filter((path) => path.startsWith('test/') && path.endsWith('.test.mjs') && !hostList.includes(path))
   .sort();
 
+/**
+ * The path a relative specifier names, as Node loads it: a URL whose query and fragment name no
+ * file, and whose percent-escapes decode. One that does not decode sends the whole tier.
+ */
+function filePart(specifier) {
+  try {
+    return decodeURIComponent(specifier.replace(/[?#].*$/s, ''));
+  } catch {
+    return all();
+  }
+}
+
 /** The index paths a file imports statically by relative specifier, memoised. */
 const imported = new Map();
 function importsOf(path) {
@@ -64,7 +76,7 @@ function importsOf(path) {
       const specifiers = module.moduleRequests?.map((request) => request.specifier) ?? module.dependencySpecifiers;
       found = specifiers
         .filter((specifier) => specifier.startsWith('./') || specifier.startsWith('../'))
-        .map((specifier) => posix.normalize(posix.join(posix.dirname(path), specifier)));
+        .map((specifier) => posix.normalize(posix.join(posix.dirname(path), filePart(specifier))));
     }
     imported.set(path, found);
   }

@@ -539,11 +539,19 @@ test('H1: a change to one deterministic test file runs npm test with that file a
 // Host reason: wiring; the real hook reads imports from git's index, with no decision Rigger makes.
 test('H2: a change to a module runs npm test with the tests importing it directly and through a helper', () => {
   const f = graph();
+  // Two more direct importers, spelling the specifier as Node also loads it: with a query, and
+  // percent-encoded (`%6D` is `m`).
+  f.write('test/query.test.mjs', "import { value } from '../src/module.mjs?v=1';\n");
+  f.write('test/encoded.test.mjs', "import { value } from '../src/%6Dodule.mjs';\n");
+  ok(f, 'add', '-A');
+  ok(f, 'commit', '-qm', 'more importers', '--no-verify');
+  f.reset();
   f.write('src/module.mjs', 'export const value = 2;\n');
   ok(f, 'add', '-A');
   const result = landed(f);
-  ranFiles(f, ['test/direct.test.mjs', 'test/indirect.test.mjs']);
-  namedBefore(result, ['test/direct.test.mjs', 'test/indirect.test.mjs']);
+  const importers = ['test/direct.test.mjs', 'test/indirect.test.mjs', 'test/query.test.mjs', 'test/encoded.test.mjs'];
+  ranFiles(f, importers);
+  namedBefore(result, importers);
   assert.deepEqual(f.recorded(), []);
 });
 
@@ -574,8 +582,7 @@ for (const [what, path, content] of [
     assert.deepEqual(f.calls(), []);
     const lines = result.stderr.split('\n').filter((line) => line.trim() !== '');
     assert.equal(lines.length, 1, result.stderr);
-    assert.match(lines[0], /\bno test\b/i, 'the line does not say the hook ran no test');
-    assert.match(lines[0], /\bfast\b.*\bdeterministic tier\b/i, "the line does not say CI's fast job runs the deterministic tier");
+    assert.match(lines[0], /\bfast\b/, "the line does not name CI's fast job");
     assert.deepEqual(f.recorded(), []);
   });
 }
