@@ -411,12 +411,12 @@ const appAnswer = (pem) => JSON.stringify({ id: 6220611, slug: 'rigger-gate', ow
 
 /**
  * `answer` with its failure in place of what that failure's message tells, whatever its wording: the
- * kinds of request it names, the number it gives as curl's exit and the number it gives as the HTTP
- * status, each the first after the word naming its role.
+ * kinds of request it names, the number it gives as curl's exit, the first after `exit`, and as the
+ * HTTP status, the first after `status` or `HTTP`.
  */
 function telling({ failure, ...rest }) {
-  const after = (role) => { const found = new RegExp(`\\b${role}\\D*?(\\d+)`).exec(failure.message); return found ? Number(found[1]) : undefined; };
-  return { ...rest, ...(failure && { failure: { kind: ['conversion', 'installation'].filter((kind) => failure.message.includes(kind)), exit: after('exit'), status: after('status') } }) };
+  const after = (role) => { const found = new RegExp(`\\b(?:${role})\\D*?(\\d+)`).exec(failure.message); return found ? Number(found[1]) : undefined; };
+  return { ...rest, ...(failure && { failure: { kind: ['conversion', 'installation'].filter((kind) => failure.message.includes(kind)), exit: after('exit'), status: after('status|HTTP') } }) };
 }
 
 /** Each value `body`'s JSON holds at any depth, as text, by its lines, four characters or longer, as a failure might quote it. */

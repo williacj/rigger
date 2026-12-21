@@ -51,13 +51,16 @@ function meaning(input) {
   return options;
 }
 
-/**
- * What the runner's configuration sets for a request to `url` by `method` with `headers`: no body,
- * no file, no redirect followed, and the path sent as it is, its dot segments kept.
- */
+/** What the runner's configuration sets for a request to `url` by `method` with `headers`: no body, no file, no redirect followed. */
 const configured = (url, method, ...headers) => ({
-  url: [url], request: [method], header: ['Accept: application/vnd.github+json', ...headers].sort(), 'path-as-is': [true], silent: [true], 'write-out': ['\n%{http_code}'],
+  url: [url], request: [method], header: ['Accept: application/vnd.github+json', ...headers].sort(), silent: [true], 'write-out': ['\n%{http_code}'],
 });
+
+/** What it sets for an installation read, whose name may be a dot segment: the path sent as it is, as admitted. */
+const read = (url, ...headers) => ({ ...configured(url, 'GET', ...headers), 'path-as-is': [true] });
+
+/** The meaning of a conversion's configuration, which sends its path the same with or without `path-as-is`, as its code holds no dot. */
+const asConverted = ({ 'path-as-is': kept, ...rest }) => rest;
 
 /** A token of the form a signed one takes: three base64url parts joined by dots. */
 const TOKEN = 'eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOjF9.c2lnbmVk-_x';
@@ -67,15 +70,14 @@ const TOKEN = 'eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOjF9.c2lnbmVk-_x';
 test('the App runner sends each request Table Q admits once, as curl -q --config - with its configuration on standard input', async () => {
   const admitted = [
     ['conversion', { code: 'Ab-9_z' }, configured('https://api.github.com/app-manifests/Ab-9_z/conversions', 'POST')],
-    ['installation', { owner: 'acme-co', name: 'wid.get_s-1', token: TOKEN },
-      configured('https://api.github.com/repos/acme-co/wid.get_s-1/installation', 'GET', `Authorization: Bearer ${TOKEN}`)],
-    ['installation', { owner: 'acme-co', name: '..', token: TOKEN },
-      configured('https://api.github.com/repos/acme-co/../installation', 'GET', `Authorization: Bearer ${TOKEN}`)],
+    ['installation', { owner: 'acme-co', name: 'wid.get_s-1', token: TOKEN }, read('https://api.github.com/repos/acme-co/wid.get_s-1/installation', `Authorization: Bearer ${TOKEN}`)],
+    ['installation', { owner: 'acme-co', name: '..', token: TOKEN }, read('https://api.github.com/repos/acme-co/../installation', `Authorization: Bearer ${TOKEN}`)],
   ];
   for (const [kind, values, input] of admitted) {
     const send = recording();
     await appRunner(kind, values, { send });
-    assert.deepEqual(send.sent.map((request) => ({ ...request, input: meaning(request.input) })),
+    const sense = kind === 'conversion' ? (request) => asConverted(meaning(request.input)) : (request) => meaning(request.input);
+    assert.deepEqual(send.sent.map((request) => ({ ...request, input: sense(request) })),
       [{ command: 'curl', args: ['-q', '--config', '-'], input, side: 'app', timeout: 60_000 }], kind);
   }
 });
@@ -157,6 +159,13 @@ function conversion(changes = {}) {
   return JSON.stringify(Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)));
 }
 
+/**
+ * The process adapter's failure for `curl` not on the host, in the shape its spawn gives it
+ * (`src/substrate/process.mjs`, `spawnFailure`): code `NOT_STARTED` and the start cause naming the missing command.
+ */
+const missingCurl = () => Object.assign(new Error('the process adapter did not start curl: spawn curl ENOENT'),
+  { code: NOT_STARTED, startCause: { kind: 'command-missing', command: 'curl' } });
+
 /** The App's key, made for the test. */
 const KEY = keyFile();
 
@@ -165,16 +174,16 @@ const HOLDING = { outcome: 'confirmed', app: { id: 6220611, slug: 'rigger-gate',
 
 /**
  * What a failure tells, whatever its wording: the kinds of request its message names, the number it
- * gives as curl's exit and the number it gives as the HTTP status, each the first after the word
- * naming its role, and each property it carries beyond its message and stack.
+ * gives as curl's exit, the first after `exit`, and as the HTTP status, the first after `status` or
+ * `HTTP`, and each property it carries beyond its message and stack.
  */
 function told(failure) {
   assert.ok(failure instanceof Error);
-  const after = (role) => { const found = new RegExp(`\\b${role}\\D*?(\\d+)`).exec(failure.message); return found ? Number(found[1]) : undefined; };
+  const after = (role) => { const found = new RegExp(`\\b(?:${role})\\D*?(\\d+)`).exec(failure.message); return found ? Number(found[1]) : undefined; };
   return {
     kind: ['conversion', 'installation'].filter((kind) => failure.message.includes(kind)),
     exit: after('exit'),
-    status: after('status'),
+    status: after('status|HTTP'),
     kept: Reflect.ownKeys(failure).filter((key) => key !== 'message' && key !== 'stack').map(String),
   };
 }
@@ -238,7 +247,7 @@ test('the side reads each curl result as Table C gives for its controlled rows',
 
 // Breaks caught: a command that never started read as an answer, or passed on as the adapter's failure.
 test('the side reads curl not on the host as a request never sent', async () => {
-  const absent = Object.assign(new Error('the process adapter did not start curl: spawn curl ENOENT'), { code: NOT_STARTED });
+  const absent = missingCurl();
   const { side } = sideOf(() => { throw absent; });
   const answer = await side.create('Ab-9_z', HOUR);
   assert.deepEqual(opened(answer), { outcome: 'unsent', ...unsent });
@@ -278,7 +287,7 @@ test('the side hands the verb what Table K gives for each state of the request t
     ['unconfirmed with a 3xx', said('', 307), { outcome: 'unconfirmed', status: 307, ...failing('conversion', 0, 307) }],
     ['unconfirmed with a 5xx', said('{"message":"Server Error"}', 502), { outcome: 'unconfirmed', status: 502, ...failing('conversion', 0, 502) }],
     ['unconfirmed with no answer', said('', '000', 28), { outcome: 'unconfirmed', ...failing('conversion', 28) }],
-    ['never sent', () => { throw Object.assign(new Error('the process adapter did not start curl: spawn curl ENOENT'), { code: NOT_STARTED }); },
+    ['never sent', () => { throw missingCurl(); },
       { outcome: 'unsent', ...unsent }],
   ];
   for (const [state, answer, expected] of states) {
@@ -431,73 +440,77 @@ function refusedEnd(answer) {
   });
 }
 
-// Breaks caught: a refused call.end turning the call's answer into a failure, or a refused record of
-// a command that ran read as one never started; the unrecorded event dropped, altered or emptied; or
-// the refusal, the call's result or its raw output, which carry the App's secrets, held anywhere in
-// what the side hands on, or text the same answer recorded does not hold.
+// Breaks caught: a refused call.end turning the call's answer into a failure, a refused record of a
+// command that ran read as one never started, or one that never started read otherwise; the
+// unrecorded event dropped, altered or emptied; or the refusal or the call's result held anywhere in
+// what the side hands on, its raw output held in any text there, a stack or a cause's included, or
+// text the same answer recorded does not hold.
 test("where the sink refuses a call's call.end, the side hands the verb the same answer with the unrecorded event beside it", async () => {
   const requests = [
-    ['create', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201), false, 'ok'],
-    ['create, refused', (side) => side.create('Ab-9_z', HOUR), said('{"message":"Not Found"}', 404), true, 'ok'],
-    ['create, cut short', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201, 18), true, 'failed'],
-    ['installed', (side) => side.installed(READ, HOUR), said('{"app_id":6220611}', 200), false, 'ok'],
-    ['installed, refused', (side) => side.installed(READ, HOUR), said('{"message":"Bad credentials"}', 401), true, 'ok'],
-    ['create, never started', (side) => side.create('Ab-9_z', HOUR),
-      () => { throw Object.assign(new Error('the process adapter did not start curl: spawn curl ENOENT'), { code: NOT_STARTED }); }, true, 'failed'],
+    ['create', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201), false, 'ok', 'confirmed'],
+    ['create, refused', (side) => side.create('Ab-9_z', HOUR), said('{"message":"Not Found"}', 404), true, 'ok', 'refused'],
+    ['create, cut short', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201, 18), true, 'failed', 'confirmed'],
+    ['installed', (side) => side.installed(READ, HOUR), said('{"app_id":6220611}', 200), false, 'ok', 'installed'],
+    ['installed, refused', (side) => side.installed(READ, HOUR), said('{"message":"Bad credentials"}', 401), true, 'ok', 'refused'],
+    ['create, never started', (side) => side.create('Ab-9_z', HOUR), () => { throw missingCurl(); }, true, 'failed', 'unsent'],
   ];
-  for (const [named, ask, answer, fails, outcome] of requests) {
+  for (const [named, ask, answer, fails, outcome, handed] of requests) {
     const accepted = await ask(sideOf(answer).side);
     let refusal;
     const refused = await ask(sideOf(() => { refusal = refusedEnd(answer); throw refusal; }).side);
     const { unrecorded, ...rest } = refused;
     assert.deepEqual(unrecorded, [{ event: 'call.end', system: 'forge', side: 'app', ms: 3, outcome, cause: new Error('fixture: append refused') }], `${named}: the unrecorded event`);
+    assert.equal(refused.outcome, handed, `${named}: the outcome`);
     assert.equal(refused.failure !== undefined, fails, `${named}: a failure`);
     assert.deepEqual(opened(rest), opened(accepted), named);
     const kept = reachable(refused, { stacks: true });
     const raw = refusal.result && String(refusal.result.stdout);
-    assert.deepEqual(kept.filter((each) => each === refusal || (each !== undefined && each === refusal.result) || Buffer.isBuffer(each) || (raw && each === raw)), [],
-      `${named}: the side handed on the refusal, the call's result or its raw output`);
+    assert.deepEqual(kept.filter((each) => each === refusal || (each !== undefined && each === refusal.result) || Buffer.isBuffer(each)), [],
+      `${named}: the side handed on the refusal or the call's result`);
+    assert.deepEqual(raw ? kept.filter((each) => typeof each === 'string' && each.includes(raw)) : [], [], `${named}: a text holding the call's raw output`);
     const recorded = new Set(reachable(accepted).filter((each) => typeof each === 'string'));
     assert.deepEqual(reachable(rest).filter((each) => typeof each === 'string' && !recorded.has(each)), [], `${named}: text the answer recorded does not hold`);
   }
 });
 
 /**
- * Table T's strings, as a failure test plants them in an answer's body: the App's id, slug, name,
- * owner login and html_url, its client_id, client_secret, webhook_secret and pem, and a marker in a
- * field outside those. `answer` is the body holding all of them; `strings`, each as text, the pem by
- * each of its lines.
+ * An answer's body planting Table T's strings, with `changes` made to its fields: the App's id, slug,
+ * name, owner login and html_url, its client_id, client_secret, webhook_secret and pem, and a marker in
+ * a field outside those. `strings` are the ones this body planted, each as text, its pem by each of its
+ * lines; `secrets` are those no answer the side hands on holds at all.
  */
-const TABLE_T = (() => {
-  const planted = {
+function planting(changes = {}) {
+  const marker = 'planted-marker-outside-t10';
+  const fields = {
     id: 7340119, slug: 'planted-slug-t2', name: 'planted name t3', owner: { login: 'planted-login-t4', type: 'User' },
     html_url: 'https://github.com/apps/planted-url-t5', client_id: 'Iv23liPlantedT6', client_secret: 'planted-client-secret-t7',
-    webhook_secret: 'planted-webhook-secret-t8', pem: KEY.text,
+    webhook_secret: 'planted-webhook-secret-t8', pem: KEY.text, ...changes,
   };
-  const marker = 'planted-marker-outside-t10';
+  const pem = fields.pem.split('\n').filter((line) => line !== '');
+  const secrets = [fields.client_secret, fields.webhook_secret, ...pem, marker];
   return {
-    answer: (changes = {}) => conversion({ ...planted, description: marker, message: `Not Found ${marker}`, ...changes }),
-    strings: [String(planted.id), planted.slug, planted.name, planted.owner.login, planted.html_url, planted.client_id, planted.client_secret,
-      planted.webhook_secret, ...KEY.lines, marker],
+    body: conversion({ ...fields, description: marker, message: `Not Found ${marker}` }),
+    strings: [fields.id, fields.slug, fields.name, fields.owner.login, fields.html_url, fields.client_id].filter((each) => each !== undefined).map(String).concat(secrets),
+    secrets,
   };
-})();
+}
 
 // Breaks caught: a failure holding any of Table T's strings, or the request's code, in its message,
 // its stack, its cause or any property at any depth; a failure naming another kind, or giving curl's
 // exit and GitHub's status swapped or either wrong; or no failure where the answer is not the App
 // whole or the installation read.
 test("each failure the side builds holds only the kind of request, curl's exit and GitHub's status, for answers holding each of the App's secrets", async () => {
-  const body = TABLE_T.answer();
-  const answers = [[body, 201, 18, false], [body, 404, 0, false], [body, 422, 0, true], [body, 302, 0, false], [body, 502, 0, true], [body, '000', 7, true],
-    [TABLE_T.answer({ pem: 'not a key' }), 201, 0, false], [TABLE_T.answer({ id: undefined }), 201, 0, false]];
-  for (const [text, status, exit, readFails] of answers) {
+  const whole = planting();
+  const answers = [[whole, 201, 18, false], [whole, 404, 0, false], [whole, 422, 0, true], [whole, 302, 0, false], [whole, 502, 0, true], [whole, '000', 7, true],
+    [planting({ pem: 'not a key' }), 201, 0, false], [planting({ id: undefined }), 201, 0, false]];
+  for (const [planted, status, exit, readFails] of answers) {
     for (const [kind, ask, fails] of [['conversion', (side) => side.create('Ab-9_z', HOUR), true], ['installation', (side) => side.installed(READ, HOUR), readFails]]) {
-      const answer = await ask(sideOf(said(text, status, exit)).side);
+      const answer = await ask(sideOf(said(planted.body, status, exit)).side);
       assert.equal(answer.failure !== undefined, fails, `${kind}, ${status}, exit ${exit}: a failure`);
       if (!fails) continue;
       assert.deepEqual(told(answer.failure), failing(kind, exit, status === '000' ? undefined : status).failure, `${kind}, ${status}, exit ${exit}`);
-      assert.deepEqual(holding(answer.failure, [...TABLE_T.strings, 'Ab-9_z']), [], `${kind}, ${status}, exit ${exit}: the failure holds`);
-      assert.deepEqual(holding(answer, ['planted-client-secret-t7', 'planted-webhook-secret-t8', ...KEY.lines, 'planted-marker-outside-t10']), [], `${kind}, ${status}, exit ${exit}: the answer holds`);
+      assert.deepEqual(holding(answer.failure, [...planted.strings, 'Ab-9_z']), [], `${kind}, ${status}, exit ${exit}: the failure holds`);
+      assert.deepEqual(holding(answer, planted.secrets), [], `${kind}, ${status}, exit ${exit}: the answer holds`);
     }
   }
 });
