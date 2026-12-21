@@ -79,13 +79,15 @@ test('Table B: on macOS, /usr/bin/open ended by a signal answers that it could n
 });
 
 test('Table B: on macOS, a refused event of the adapter\'s own answers as the result the failure carries, with the unrecorded events beside it', async () => {
-  // L0 records a named survivor's kill with its pid, name and command line, and an unnamed group's
-  // kill as a group (`src/substrate/process.mjs`, `killsOf`); the opener hands both on whole.
-  const events = () => [...unrecordedKill(), { event: 'survivor.killed', group: 4242, cause: new Error('the sink is closed') }];
+  // `killsOf` in src/substrate/process.mjs gives a named member's kill as `survivor.killed` with its
+  // pid, name and command line, and the kill of the group whole as `group.killed` with the group and
+  // its census; `record` hands each event the sink refused back with its fields and the refusal's cause.
+  const group = { event: 'group.killed', group: 4242, census: 'a read after the kill found a process in the group that the read just before the kill had not listed' };
+  const events = () => [...unrecordedKill(), { ...group, cause: new Error('EISDIR: illegal operation on a directory, open') }];
   for (const [ending, expected] of [[{ exit: 0 }, true], [{ exit: 1 }, false], [{ exit: 137, timedOut: true }, false]]) {
     const { answer } = await opened(() => { throw refusedCall('', { ...ending, unrecorded: events() }); });
     assert.equal(answer.opened, expected, `for exit ${ending.exit}`);
-    assert.deepEqual(answer.unrecorded, events(), 'every unrecorded event, each with every field L0 gave it');
+    assert.deepEqual(answer.unrecorded, events(), 'every unrecorded event, the named kill and the group\'s, each with every field L0 gave it');
   }
 });
 

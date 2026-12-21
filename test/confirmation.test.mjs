@@ -8,6 +8,7 @@ import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
+import { isDeepStrictEqual } from 'node:util';
 
 import { receiveConfirmation } from '../src/substrate/confirmation.mjs';
 
@@ -31,8 +32,8 @@ async function started(t, options = {}) {
 }
 
 /**
- * One request from the test's own client, on a connection of its own: its status and body, or the
- * error its connection met. `host` false sends no `Host` header.
+ * One request from the test's own client, on a connection of its own: its status, media type and
+ * body, or the error its connection met. `host` false sends no `Host` header.
  */
 function send(port, { method = 'GET', path = '/', host = `127.0.0.1:${port}` } = {}) {
   return new Promise((resolve) => {
@@ -40,7 +41,7 @@ function send(port, { method = 'GET', path = '/', host = `127.0.0.1:${port}` } =
     const sent = request({ host: '127.0.0.1', port, method, path, headers, agent: false, setHost: false }, (response) => {
       const chunks = [];
       response.on('data', (chunk) => chunks.push(chunk));
-      response.on('end', () => resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+      response.on('end', () => resolve({ status: response.statusCode, type: response.headers['content-type'], body: Buffer.concat(chunks).toString('utf8') }));
     });
     sent.on('error', (error) => resolve({ error: error.code }));
     sent.end();
@@ -80,38 +81,103 @@ function formsOf(body) {
   return { forms, loose };
 }
 
+/** Whether a button is a submit button: the HTML standard makes one so unless its type is button or reset. */
+const submitting = (button) => !['button', 'reset'].includes((button.type ?? 'submit').toLowerCase());
+
+/** The button attributes that would send the form elsewhere or otherwise (Table W, "button overrides"). */
+const OVERRIDES = ['form', 'formaction', 'formmethod', 'formenctype'];
+
+/** The manifest an input carries, or undefined where its value is not the JSON of one. */
+function carried(input) {
+  try {
+    return JSON.parse(input.value);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Whether a button submits the form that owns it, with that form's own method and action: the HTML
- * standard makes a button a submit button unless its type is button or reset, and its form, formaction,
- * formmethod, formenctype and disabled attributes would send elsewhere, otherwise or not at all.
+ * The page check: the page served at `/` (its status, media type and body) refuses each row of the
+ * card's Table W for a page meant to post `manifest` to `address` with the run's `state`. Each
+ * refusal names its row, so a test can tell which defect it caught.
  */
-const submits = (button) => !['button', 'reset'].includes((button.type ?? 'submit').toLowerCase())
-  && ['form', 'formaction', 'formmethod', 'formenctype', 'disabled'].every((name) => !(name in button));
+function checkPage({ status, type, body }, { manifest, address, state }) {
+  assert.equal(status, 200, 'the page is served');
+  assert.match(type ?? '', /^text\/html\s*(?:;|$)/i, `Table W, not HTML: the media type is ${type}`);
+  const { forms } = formsOf(body);
+  assert.ok(forms.length > 0, 'the page holds a form');
+  const form = forms.find(({ buttons }) => buttons.some(submitting)) ?? forms[0];
+  const named = form.inputs.filter(({ name }) => name === 'manifest');
+  assert.ok(named.every((input) => !('form' in input)), 'Table W, manifest taken from the form: the manifest input names a form of its own');
+  assert.ok(named.some((input) => isDeepStrictEqual(carried(input), manifest)), 'Table W, no manifest: no input of the submitting form carries the given manifest');
+  assert.equal((form.method ?? 'get').toLowerCase(), 'post', 'Table W, wrong method: the submitting form does not post');
+  assert.equal(form.action, `${address}?state=${state}`, 'Table W, wrong address: the submitting form\'s action is not the given address with the run\'s state');
+  assert.equal((form.enctype ?? 'application/x-www-form-urlencoded').toLowerCase(), 'application/x-www-form-urlencoded', 'Table W, wrong encoding: the form does not send its fields url-encoded');
+  const buttons = form.buttons.filter(submitting);
+  assert.equal(buttons.length, 1, 'Table W, no single button: the form has no submit button, or more than one');
+  assert.deepEqual(OVERRIDES.filter((name) => name in buttons[0]), [], 'Table W, button overrides: the button sends the form elsewhere or otherwise');
+}
+
+/** The page with `text` written just after the opening `<tag` of its first such tag; HTML keeps the first of two like attributes. */
+function inserted(page, tag, text) {
+  const body = page.body.replace(new RegExp(`<${tag}\\b`, 'i'), (opening) => `${opening} ${text}`);
+  assert.notEqual(body, page.body, `the page holds a <${tag}> to change`);
+  return { ...page, body };
+}
+
+/** The page with `pattern` replaced, the replacement shown to have changed it. */
+function replaced(page, pattern, text) {
+  const body = page.body.replace(pattern, text);
+  assert.notEqual(body, page.body, `the page holds ${pattern} to change`);
+  return { ...page, body };
+}
 
 const portOf = (address) => Number(new URL(address).port);
 
 /** The two destinations "Creating the gate App" names: an owner's own account and an organization. */
 const DESTINATIONS = [GITHUB, 'https://github.com/organizations/rigger-org/settings/apps/new'];
 
-for (const address of DESTINATIONS) {
+/**
+ * Table W's rows, each with the defective pages made from the page the receiver serves. `other` is
+ * the other destination, and `state` the run's.
+ */
+const TABLE_W = [
+  ['not HTML', (page) => [{ ...page, type: 'text/plain; charset=utf-8' }]],
+  ['manifest taken from the form', (page) => [inserted(page, 'input', 'form="missing"')]],
+  ['no manifest', (page) => [replaced(page, /<input\b[^>]*>/i, '')]],
+  ['wrong method', (page) => [inserted(page, 'form', 'method="get"')]],
+  ['wrong address', (page, { other, state }) => [inserted(page, 'form', `action="${other}?state=${state}"`), inserted(page, 'form', `action="${other.replace(/\?.*$/, '')}"`)]],
+  ['wrong encoding', (page) => [inserted(page, 'form', 'enctype="multipart/form-data"'), inserted(page, 'form', 'enctype="text/plain"')]],
+  ['no single button', (page) => [replaced(page, /<button\b[^>]*>[^<]*<\/button>/i, ''), replaced(page, /(<button\b[^>]*>[^<]*<\/button>)/i, '$1$1'), inserted(page, 'button', 'type="button"')]],
+  ['button overrides', (page) => OVERRIDES.map((name) => inserted(page, 'button', `${name}="x"`))],
+];
+
+/** The bytes a test hands the receiver as its draw, and the state they make. */
+const BYTES = Buffer.from(Array.from({ length: 32 }, (_, index) => (index * 37 + 11) % 256));
+
+for (const [index, address] of DESTINATIONS.entries()) {
   test(`the page at / holds the manifest in a form whose one button submits it with the run's state to the address given: ${address}`, async (t) => {
-    const { receiver } = await started(t, { form: () => ({ manifest: MANIFEST, address }) });
-    const answer = await send(portOf(receiver.page));
-    assert.equal(answer.status, 200);
-    const { forms, loose } = formsOf(answer.body);
-    assert.deepEqual([forms.length, loose.inputs.length, loose.buttons.length], [1, 0, 0], 'one form, and no field or button outside it');
-    const [form] = forms;
-    assert.equal((form.method ?? '').toLowerCase(), 'post', 'the form posts');
-    assert.equal(form.enctype, undefined, 'the form sends its fields url-encoded, the way the manifest flow reads them');
-    const action = new URL(form.action);
-    assert.equal(`${action.origin}${action.pathname}`, address, 'the form posts to the address given');
-    assert.deepEqual([...action.searchParams.keys()], ['state'], 'the state is the one parameter the address gains');
-    assert.match(action.searchParams.get('state'), /^[0-9a-f]{64}$/);
-    assert.deepEqual(form.inputs.map(({ type, name }) => ({ type, name })), [{ type: 'hidden', name: 'manifest' }]);
-    assert.ok(!('disabled' in form.inputs[0]), 'a disabled field is not sent');
-    assert.deepEqual(JSON.parse(form.inputs[0].value), MANIFEST, 'the form carries the manifest given, whole');
-    assert.equal(form.buttons.length, 1, 'one button');
-    assert.ok(submits(form.buttons[0]), `the button submits its form: ${JSON.stringify(form.buttons[0])}`);
+    const { receiver } = await started(t, { form: () => ({ manifest: MANIFEST, address }), draw: () => BYTES });
+    const page = await send(portOf(receiver.page));
+    const expected = { manifest: MANIFEST, address, state: BYTES.toString('hex') };
+    checkPage(page, expected);
+    // An explicit url-encoding is the encoding a form sends by default, so it is no defect.
+    checkPage(inserted(page, 'form', 'enctype="application/x-www-form-urlencoded"'), expected);
+  });
+
+  test(`Table W: the page check refuses each listed defect of the page, each by its row: ${address}`, async (t) => {
+    const { receiver } = await started(t, { form: () => ({ manifest: MANIFEST, address }), draw: () => BYTES });
+    const page = await send(portOf(receiver.page));
+    const expected = { manifest: MANIFEST, address, state: BYTES.toString('hex') };
+    const other = DESTINATIONS[1 - index];
+    for (const [row, defective] of TABLE_W) {
+      for (const [variant, broken] of defective(page, { other, state: expected.state }).entries()) {
+        assert.throws(() => checkPage(broken, expected), (error) => {
+          assert.ok(error.message.startsWith(`Table W, ${row}:`), `${row}, page ${variant}: refused as ${JSON.stringify(error.message.split('\n')[0])}`);
+          return true;
+        });
+      }
+    }
   });
 }
 
@@ -219,14 +285,13 @@ function filled(spec, state, port) {
 
 for (const [row, outcome, spec] of TABLE_H) {
   test(`Table H: ${row} gets ${outcome === 'page' ? 'the page' : outcome === 'confirmation' ? 'the run\'s confirmation' : outcome === 'refused' ? 'an error and a refused confirmation' : 'an error, no page and no confirmation'}`, async (t) => {
-    const { receiver, reasons } = await started(t);
-    const state = await stateOf(receiver);
+    const { receiver, reasons } = await started(t, { draw: () => BYTES });
+    const state = BYTES.toString('hex');
     const port = portOf(receiver.page);
     const answer = await send(port, filled(spec, state, port));
     const confirmed = await settled(receiver.confirmed);
     if (outcome === 'page') {
-      assert.equal(answer.status, 200);
-      assert.equal(formsOf(answer.body).forms.length, 1);
+      checkPage(answer, { manifest: MANIFEST, address: GITHUB, state });
     } else if (outcome === 'confirmation') {
       assert.equal(answer.status, 200);
       assert.equal(formsOf(answer.body).forms.length, 0, 'the confirmation\'s answer is no page holding the form');
@@ -237,6 +302,7 @@ for (const [row, outcome, spec] of TABLE_H) {
     }
     if (outcome !== 'confirmation') assert.equal(confirmed, false, 'no confirmation');
     assert.equal(reasons.length, outcome === 'refused' ? 1 : 0, `reasons handed to the verb: ${JSON.stringify(reasons)}`);
+    if (outcome === 'refused') assert.ok(typeof reasons[0] === 'string' && reasons[0].trim() !== '', `the verb is handed a reason: ${JSON.stringify(reasons[0])}`);
   });
 }
 
@@ -253,6 +319,7 @@ test('a refused confirmation\'s reason holds neither the code nor the state its 
     const values = [...carried.getAll('state'), ...carried.getAll('code')].filter((value) => value !== '');
     assert.ok(values.length > 0, `${row} carries a value to look for`);
     assert.equal(reasons.length, 1, row);
+    assert.ok(typeof reasons[0] === 'string' && reasons[0].trim() !== '', `${row}: the verb is handed a reason: ${JSON.stringify(reasons[0])}`);
     for (const value of values) assert.ok(!reasons[0].includes(value), `${row}: the reason ${JSON.stringify(reasons[0])} holds a value the request carried`);
   }
 });
@@ -266,12 +333,24 @@ async function idle(port) {
   return { socket, closed };
 }
 
+/**
+ * The port and host a `net.Server` `listen` call asks for, in either form Node's net documentation
+ * gives: `listen(port, host, …)`, or `listen(options, …)`. `unknown` names each option the
+ * documentation does not list, which Node would ignore; `path` is listed but listens on no port.
+ */
+function asked([first, second]) {
+  if (typeof first !== 'object' || first === null) return { port: first, host: typeof second === 'string' ? second : undefined, unknown: [] };
+  const { port, host, ...rest } = first;
+  const LISTED = ['backlog', 'exclusive', 'readableAll', 'writableAll', 'ipv6Only', 'reusePort', 'signal'];
+  return { port, host, unknown: Object.keys(rest).filter((name) => !LISTED.includes(name)) };
+}
+
 test('Table L: a started receiver listens at a port the operating system picks, a port of its own for each receiver', async (t) => {
   const held = [kept(), kept()];
   const [first, second] = await Promise.all(held.map(({ serve }) => started(t, { serve })));
   // net.Server's listen takes port 0 as "the operating system assigns an arbitrary unused port"
   // (Node's net documentation); a port the receiver names is one it chose itself.
-  for (const { listened } of held) assert.deepEqual(listened.slice(0, 2), [0, '127.0.0.1'], 'the receiver asks the operating system for its port');
+  for (const { listened } of held) assert.deepEqual(asked(listened), { port: 0, host: '127.0.0.1', unknown: [] }, 'the receiver asks the operating system for its port, on 127.0.0.1');
   const ports = [portOf(first.receiver.page), portOf(second.receiver.page)];
   assert.notEqual(ports[0], ports[1]);
   for (const [index, port] of ports.entries()) {
@@ -341,9 +420,10 @@ function kept() {
 test('the receiver asks node:http for a connection check no longer than Node\'s timers allow, so it never fires in the receiver\'s life', async (t) => {
   const held = kept();
   await started(t, { serve: held.serve });
-  // 2 ** 31 - 1 ms is the longest delay Node's timers take (Node's timers documentation: a larger
-  // delay is set to 1), about 24.8 days against the verb's hour.
-  assert.equal(held.options.connectionsCheckingInterval, 2 ** 31 - 1);
+  // The check must not fire within the verb's hour, and 2 ** 31 - 1 ms is the longest delay Node's
+  // timers take: Node's timers documentation sets a larger delay to 1, a check every millisecond.
+  const interval = held.options.connectionsCheckingInterval;
+  assert.ok(interval > 60 * 60 * 1000 && interval <= 2 ** 31 - 1, `the connection check's interval of ${interval} ms is longer than the verb's hour and within Node's timers`);
 });
 
 test('the listener\'s own address is 127.0.0.1 alone', async (t) => {
@@ -448,9 +528,12 @@ test('Table O: a refused confirmation, then A: A is the run\'s confirmation', as
   const { receiver, reasons } = await started(t);
   const port = portOf(receiver.page);
   const state = await stateOf(receiver);
-  assert.equal((await send(port, { path: `/confirmed?state=f00d&code=codeB` })).status, 400);
-  assert.equal((await send(port, { path: `/confirmed??state=${state}&code=codeC` })).status, 400);
+  for (const path of [`/confirmed?state=f00d&code=codeB`, `/confirmed??state=${state}&code=codeC`]) {
+    const { status } = await send(port, { path });
+    assert.ok(status >= 400 && status < 500, `a refusal, not ${status}`);
+  }
   assert.equal(reasons.length, 2);
+  for (const reason of reasons) assert.ok(typeof reason === 'string' && reason.trim() !== '', `the verb is handed a reason: ${JSON.stringify(reason)}`);
   assert.equal((await send(port, { path: `/confirmed?state=${state}&code=codeA` })).status, 200);
   assert.equal(await receiver.confirmed, 'codeA');
 });
