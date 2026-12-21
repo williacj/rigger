@@ -28,6 +28,7 @@ export function loopAgent(clock, codex, plans = {}, store) {
     table.push(row);
     async function dispatch() {
       if (command === '/bin/sh') {
+        if (controller.step) return controller.step(args, options.cwd, options.env);
         assert.deepEqual(args, ['-c', 'true']);
         return 0;
       }
@@ -39,7 +40,13 @@ export function loopAgent(clock, codex, plans = {}, store) {
       const chunks = [];
       if (child.stdin) for await (const bytes of child.stdin) chunks.push(bytes);
       const run = agent.start({ executable: command, args, input: Buffer.concat(chunks).toString(), cwd: options.cwd, env: options.env, pid });
-      run.held.then(({ release }) => held.set(pid, release));
+      run.held.then(({ release }) => {
+        held.set(pid, release);
+        child.once('exit', () => {
+          held.delete(pid);
+          release();
+        });
+      });
       await run.completed;
       for (const text of run.output()) child.stdout.write(text);
       return run.exits().at(-1);
@@ -53,8 +60,8 @@ export function loopAgent(clock, codex, plans = {}, store) {
     return child;
   };
   const holder = (card, role = 'engineer') => agent.runs().find(run => run.card === card && run.role === role && held.has(run.pid))?.pid;
-  return {
-    host, holder, held: (card, role) => holder(card, role) !== undefined, runs: agent.runs,
+  const controller = {
+    host, table, holder, wrote: agent.wrote, held: (card, role) => holder(card, role) !== undefined, runs: agent.runs,
     first: () => process.env.PATH,
     plan(card, role, act) { (plans[card] ??= {})[role] = act; },
     release(card, role) {
@@ -67,6 +74,7 @@ export function loopAgent(clock, codex, plans = {}, store) {
       if (failures.length) throw new AggregateError(failures);
     },
   };
+  return controller;
 }
 
 /** Use real Git and the same serialized forge transactions for the verb and its agents. */
@@ -145,4 +153,30 @@ export function nativeCalls(t) {
     syncBuiltinESMExports();
   });
   return calls;
+}
+
+/** Keep Git real while controlling the default adapter's timer and group probe. */
+export function controlJudgeCleanup(test) {
+  const nativeClock = realHost.clock;
+  const nativeSignal = realHost.signal;
+  test.after(() => {
+    assert.strictEqual(realHost.clock, nativeClock);
+    assert.strictEqual(realHost.signal, nativeSignal);
+  });
+
+  // L1 judge cleanup opens its own Git adapter on the default host.
+  test.beforeEach(t => {
+    if (t.fullName !== t.name) return;
+    assert.strictEqual(realHost.clock, nativeClock);
+    assert.strictEqual(realHost.signal, nativeSignal);
+    realHost.clock = manualClock();
+    realHost.signal = fakeHost().host.signal;
+  });
+  test.afterEach(t => {
+    // Register last so the transcript's own restoration and world teardown run first.
+    if (t.fullName === t.name) t.after(() => {
+      realHost.clock = nativeClock;
+      realHost.signal = nativeSignal;
+    });
+  });
 }
