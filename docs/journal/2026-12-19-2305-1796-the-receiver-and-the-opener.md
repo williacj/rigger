@@ -184,3 +184,111 @@ The probe was measured on 2026-12-20, counting by family and outcome and printin
 the non-loopback addresses, one IPv4 and two scoped IPv6 refused a connection to a closed port, and
 nine scoped IPv6 dropped it. The host test probes `::1` and those twelve, so its messages count
 13. It ran in 2.1 seconds, the dropped addresses ending at the probe's 2-second bound.
+
+## Round 3's evidence
+
+Round 2's judges found four kinds of test fault in this card's tests:
+- a page that could not post the manifest passed (served as `text/plain`, or with the manifest input
+  given `form="missing"`);
+- an empty reason passed every refusal;
+- Table B's refused event modelled the group's kill as a named survivor;
+- four assertions refused equivalent receivers.
+
+The card's author then bounded item 6 by Table W, and relayed the rest as invariants
+(1796#issuecomment-7907868288).
+
+What changed in the tests:
+- **Table W.** A page check, `checkPage`, refuses each Table W row with an assertion that names the
+  row. For each destination, one test runs it over the page the receiver serves, and over that page
+  with an explicit url-encoding, which passes. A second test builds the defective pages for every row
+  from the served page and requires each refusal to name its row. Table H's page row runs the same
+  check.
+- **Reasons.** Each refused Table H row, the redaction test and Table O's refused-then-A row now
+  require a reason that is not empty. The redaction, no-confirmation and still-waiting checks are
+  kept.
+- **Table B.** The refused-event row hands the opener a named `survivor.killed`, with pid, name and
+  command line, and a `group.killed`, with group and census. Each carries the refusal's cause, as
+  `killsOf` and `record` in `src/substrate/process.mjs` give them, and the row requires both whole.
+- **Four assertions.**
+  - The page's encoding may be absent or an explicit `application/x-www-form-urlencoded`.
+  - The start row reads port and host from either form of `listen`.
+  - The interval may be anything longer than the verb's hour and no greater than `2 ** 31 - 1` ms.
+  - Table O's refusals may be any 4xx before the recovery it tests.
+
+### Mutation receipts
+
+Each row is one `npm run mutation:receipt` run at `9b241a09`, one after another through the suite
+slot. In every receipt:
+- the anchor was found 1 of 1;
+- the mutant ran the same tests as the unmutated and restored runs;
+- the restored run passed;
+- every failure was an assertion.
+
+A test that runs once per destination is counted once per destination. The assertion is the first
+line of the first `failures[].error`.
+
+| Name | Mutation in the receiver or opener | Status | Killing tests | Assertion |
+|---|---|---|---|---|
+| w-content | the page served as `text/plain; charset=utf-8` | killed | both page tests and `Table H: GET / gets the page` | "Table W, not HTML: the media type is text/plain; charset=utf-8" |
+| w-field | `form="missing"` on the manifest input | killed | the same three | "Table W, manifest taken from the form: the manifest input names a form of its own" |
+| w-nomanifest | the manifest input named `other` | killed | the same three | "Table W, no manifest: no input of the submitting form carries the given manifest" |
+| w-method | `method="get"` | killed | the same three | "Table W, wrong method: the submitting form does not post" |
+| w-address | the action fixed to the user route | killed | the organization destination's page test | "Table W, wrong address: the submitting form's action is not the given address with the run's state" |
+| w-encoding | `enctype="multipart/form-data"` | killed | the same three | "Table W, wrong encoding: the form does not send its fields url-encoded" |
+| w-button | `<button type="button">` | killed | the same three | "Table W, no single button: the form has no submit button, or more than one" |
+| w-twobuttons | a second submit button | killed | the same three | the same |
+| w-override | `formaction` on the button | killed | the same three | "Table W, button overrides: the button sends the form elsewhere or otherwise" |
+| encoding | an explicit `enctype="application/x-www-form-urlencoded"` | survived, as meant | none | none |
+| empty | `refused('')` | killed | 14 refused Table H rows, the redaction test and Table O's refused-then-A row | "the verb is handed a reason: \"\"" |
+| group | every `group.killed` filtered out of `unrecorded` | killed | Table B's refused-event row | "every unrecorded event, the named kill and the group's, each with every field L0 gave it" |
+| lost | pid, name and command stripped from `unrecorded` | killed | the same | the same |
+| census | the census stripped from `unrecorded` | killed | the same | the same |
+| listen-object | `listen({ port: 0, host: '127.0.0.1' }, cb)` | survived, as meant | none | none |
+| listen-event | `once('listening', cb)`, then `listen({ port: 0, host: '127.0.0.1' })` | survived, as meant | none | none |
+| osport | `listen` handed 51621 and on | killed | `Table L: a started receiver listens at a port the operating system picks, …` | "the receiver asks the operating system for its port, on 127.0.0.1" |
+| ports | `listen` handed 49112 and on, the judges' probe | killed | the same | the same |
+| delay | `connectionsCheckingInterval: TIMER_MAX - 1` | survived, as meant | none | none |
+| interval | `connectionsCheckingInterval: 7_200_000` | survived, as meant | none | none |
+| interval-zero | `connectionsCheckingInterval: 0` | killed | `the receiver asks node:http for a connection check no longer than Node's timers allow, …` | "the connection check's interval of 0 ms is longer than the verb's hour and within Node's timers" |
+| interval-short | `connectionsCheckingInterval: 60_000` | killed | the same | the same, of 60000 ms |
+| interval-over | `connectionsCheckingInterval: TIMER_MAX + 1` | killed | the same | the same, of 2147483648 ms |
+| refusal-403 | a refusal answered 403 | survived, as meant | none | none |
+| refusal-200 | a refusal answered 200 | killed | `Table O: a refused confirmation, then A: …` | "a refusal, not 200" |
+
+### Class searches
+
+These ran over `test/` at `9b241a09`.
+
+```sh
+git grep -nE 'networkInterfaces\(|function formsOf|port the operating system picks|draw: \(size\)|event: .survivor.killed., group: [[:digit:]]+, cause:|from .node:http.;/' HEAD -- 'test/*.mjs'
+rg -n 'networkInterfaces\(|<button\b|<form\b|draw: \(size\)|port the operating system picks|receiver imports node:http|connectionsCheckingInterval' test
+rg -n 'survivor\.killed., group: [[:digit:]]+, cause:|listened\.slice\(0, 2\)|form\.enctype|function formsOf\(|held\.options\.connectionsCheckingInterval|/confirmed\?.*status, 400' test -g '*.mjs'
+git grep -nE 'form\.inputs|form\.enctype|listened\.slice|held\.options\.connectionsCheckingInterval|formsOf\(answer\.body\)|reasons\[0\]\.includes|event: .survivor.killed., group: [0-9]+, cause:|outcome === .refused. \? 1|assert.equal\(reasons.length, 2\)' HEAD -- test
+rg -n 'networkInterfaces\(|<button\\b|<form\\b|draw: \(size\)|port the operating system picks|receiver imports node:http' test
+```
+
+| Hit | Why it is no longer an instance |
+|---|---|
+| `test/confirmation.test.mjs:70` | `formsOf` reads attributes in any quote style; the Table W check owns what it concludes. |
+| `test/confirmation.test.mjs:110` | The manifest inputs of the submitting form, read by the check that refuses a `form` attribute on one. |
+| `test/confirmation.test.mjs:115` | The encoding check accepts an absent or explicit url-encoding. |
+| `test/confirmation.test.mjs:151` | Table W's "no single button" pages. |
+| `test/confirmation.test.mjs:194` | The injected-draw test, beside the default-path test that observes node:crypto. |
+| `test/confirmation.test.mjs:297`, `:301` | The confirmation's answer and an error hold no form. |
+| `test/confirmation.test.mjs:304` | The count of reasons, now beside the check that the reason is not empty. |
+| `test/confirmation.test.mjs:323` | The redaction check, now beside the check that the reason is not empty. |
+| `test/confirmation.test.mjs:345` | The start row, reading port and host from either form of `listen`. |
+| `test/confirmation.test.mjs:422` | The interval check, a range rather than one value. |
+| `test/confirmation.test.mjs:532` | Table O's two refusals, each now any 4xx with a reason that is not empty. |
+| `test/confirmation.test.mjs:19`, `:24` | The tier serve, which keeps the deterministic tier's guard satisfied. |
+| `test/call-events.test.mjs:621`, `:641` | The host address probe over both families, and its independent count. |
+| `test/verdict-surface.test.mjs:611` | The parsed import. |
+| `test/suite-tiers.test.mjs:2152` | Not this card's: left as the coordinator ruled. |
+
+The event-shape searches find no `survivor.killed` that carries a group. The recording-double copies
+are not rerun here; the coordinator files their card.
+
+### The host address test's counts
+
+These are unchanged from round 2's evidence. The host test at this head probes `::1` and 12
+non-loopback addresses, 13 in all.
