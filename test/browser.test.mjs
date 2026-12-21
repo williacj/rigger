@@ -90,6 +90,7 @@ test('Table B: on macOS, a refused event of the adapter\'s own answers as the re
   for (const [ending, expected] of [[{ exit: 0 }, true], [{ exit: 1 }, false], [{ exit: 137, timedOut: true }, false]]) {
     const { answer } = await opened(() => { throw refusedCall('', { ...ending, unrecorded: events() }); });
     assert.equal(answer.opened, expected, `for exit ${ending.exit}`);
+    if (!expected) couldNot(answer);
     assert.deepEqual(answer.unrecorded, events(), 'every unrecorded event, the named kill and the group\'s, each with every field L0 gave it');
   }
 });

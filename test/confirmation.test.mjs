@@ -107,6 +107,12 @@ const BUTTON = /<button\b[\s\S]*?<\/button>/i;
 /** The page with its button's label wrapped in a `span`, a page Table W requires the check to pass. */
 const spanned = (page) => replaced(page, /(<button\b[^>]*>)([\s\S]*?)(<\/button>)/i, '$1<span>$2</span>$3');
 
+/** The page with one `span` around its button's label taken off, where it has one; otherwise the page. */
+const plain = (page) => ({ ...page, body: page.body.replace(/(<button\b[^>]*>)<span>([^<]*)<\/span>(<\/button>)/i, '$1$2$3') });
+
+/** The two label variants Table W permits, each built from the page's plain label: plain, and in one `span`. */
+const variants = (page) => [['the page with its label plain', plain(page)], ['the page with its label in a span', spanned(plain(page))]];
+
 const portOf = (address) => Number(new URL(address).port);
 
 /** The two destinations "Creating the gate App" names: an owner's own account and an organization. */
@@ -174,10 +180,11 @@ for (const [index, address] of DESTINATIONS.entries()) {
     const { receiver } = await started(t, { form: () => ({ manifest: MANIFEST, address }), draw: () => BYTES });
     const page = await send(portOf(receiver.page));
     const expected = { manifest: MANIFEST, address, state: BYTES.toString('hex') };
-    // The served page, and the same page with its label wrapped in other markup, both pass.
-    for (const base of [page, spanned(page)]) {
-      checkPage(base, expected);
-    }
+    // The served page passes, and so do both label variants Table W permits, built from its plain label.
+    checkPage(page, expected);
+    for (const [, base] of variants(page)) checkPage(base, expected);
+    // A label in two spans is neither variant.
+    assert.throws(() => checkPage(spanned(spanned(plain(page))), expected), /Table W, not the template/);
   });
 
   test(`Table W: the page check refuses each listed defect of the page, each by its row: ${address}`, async (t) => {
@@ -189,7 +196,7 @@ for (const [index, address] of DESTINATIONS.entries()) {
       assert.ok(error.message.startsWith('Table W, '), `${label}: refused as ${JSON.stringify(error.message.split('\n')[0])}`);
       return true;
     });
-    for (const [label, base] of [['the served page', page], ['the page with its label in a span', spanned(page)]]) {
+    for (const [label, base] of variants(page)) {
       for (const [row, defective] of TABLE_W) {
         for (const [variant, broken] of defective(base, { other, state: expected.state }).entries()) refuses(broken, `${label}, ${row}, page ${variant}`);
       }
@@ -211,7 +218,7 @@ test('the no-form check on a success answer fails a body holding a form behind a
 async function stateOf(receiver) {
   const { body } = await send(portOf(receiver.page));
   const state = /\?state=([0-9a-f]{64})"/.exec(body)?.[1];
-  assert.equal(body, template({ address: GITHUB, state, manifest: MANIFEST }, LABEL), 'the page is the template filled with the run\'s state');
+  assert.ok(LABELS.some((label) => body === template({ address: GITHUB, state, manifest: MANIFEST }, label)), 'the page is the template filled with the run\'s state');
   return state;
 }
 
