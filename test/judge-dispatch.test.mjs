@@ -522,7 +522,9 @@ test('given one judge\'s dispatch that runs past its time, the other judges\' ou
   await waitFor(() => built.agent.held(7, 'reviewer') && recorded(built, 'L1', 'dispatch.end').length > 0);
   const { clock } = built.handed;
   await clock.advance(clock.now() + 1999);
-  assert.ok(built.agent.held(7, 'reviewer'));
+  // Let any early timeout propagate through the process group before observing the child.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(built.agent.held(7, 'reviewer'), 'reviewer must still be running at 1999 ms');
   await clock.advance(clock.now() + 1);
   const [reached] = await pulled;
 
