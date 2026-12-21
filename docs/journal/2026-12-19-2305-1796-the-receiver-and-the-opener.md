@@ -376,3 +376,45 @@ assertion.
 | g1-joined | G1 | the receiver's form given `id="gate"`, and `<input type="submit" form="gate">` written after `</form>` | killed | both page tests, both Table W tests, `Table H: GET / gets the page` | "Table W, unreadable: the page holds an attribute the check does not know: id on <form>" |
 | g3-unread | G3 | the no-form check's read-with-certainty assertion removed | killed | `the no-form check on a success answer fails a body it cannot read, as a comment followed by the whole form` | "Missing expected exception." |
 | g4-truncated | G4 | the receiver answering `/` with its page cut to `<!DOCTYPE html` | killed, and the run ended | `Table H: GET / gets the page`, where the check refuses the page; and the two page tests and two Table W tests, which fail building their variants from it | "Table W, unreadable: the page holds markup that ends inside a tag" |
+
+## Template check (J1–J4)
+
+An independent attack on `a7603a06` found four more pages that the hand-written HTML reader passed
+and a browser submits otherwise:
+- a non-ASCII space before an attribute;
+- a tag name ending at a quote;
+- a `</form>` inside a `span`;
+- the form inside the raw-text `title`.
+
+The card's author stopped asking for a reader (1796#issuecomment-7917853620). `f727f401` makes the
+change:
+- **J1.** The page check compares the page with a template the test writes for itself. It is filled
+  with the given address, the run's state and the given manifest, each escaped as an attribute value
+  must be, and its label is plain or wrapped in one `span`. The tag reader, its element, attribute
+  and type lists, the entity decoder and `formsOf` are removed. `stateOf` reads the state from the
+  page only where the page is the template filled with it.
+- **J2.** The template is one `form` with method `post`. Its action is the address with the state
+  as its query, its one field is the manifest, and its one submit control is a `button` of type
+  `submit`.
+- **J3.** For both destinations, each of these is refused:
+  - each Table W row's pages;
+  - every page earlier listed as unreadable;
+  - the attack's four pages.
+
+  The served page and its `span`-label variant pass. A page with an explicit url-encoding is not the
+  template, so it is now refused, as Table W's "refuses every other page" gives.
+- **J4.** A success answer must hold no `<form` at all, so a comment followed by the whole form
+  fails. The opener's tests (G2) are unchanged.
+
+### Receipts
+
+Each row below is one `npm run mutation:receipt` run at `f727f401`, through the suite slot, the
+receiver serving the attack's page. In every receipt the anchor was found 1 of 1, the restored run
+passed, and every failure was an assertion. Each killed the two page tests, one per destination,
+and `Table H: GET / gets the page`.
+
+| Name | Mutation in the receiver's page | Status | Assertion |
+|---|---|---|---|
+| nbsp | a no-break space in place of the space before `method` | killed | "Table W, not the template: the page is not, character for character, the page the test writes for the given address, state and manifest" |
+| misnested | `<span></form></span>` before the button | killed | the same |
+| title | the form moved inside `title` | killed | the same |
