@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { PIN, parsePin } from '../src/config/pin.mjs';
@@ -20,7 +20,7 @@ import { CONSUMER } from './in-process-entry.mjs';
 
 /** The repository the fixture config `CONSUMER` names. */
 const REPO_OF_CONSUMER = CONSUMER.repo;
-import { ABSENT, REFUSED_ROWS, headOf, importing, namedObjects, pinning, stored } from './config-pin-rows.mjs';
+import { ABSENT, REFUSED_ROWS, headOf, importing, namedObjects, outsideImports, pinning, stored, writing } from './config-pin-rows.mjs';
 
 /**
  * What `consumerConfig` is handed in place of L0's process adapter: it runs the real git it is asked
@@ -162,18 +162,33 @@ test('consumerConfig refuses a pin naming a commit of a partial clone whose conf
 });
 
 // proves R-CONFIG-1, R-CONFIG-7
-test('consumerConfig refuses a pinned config importing a module beside it, and loads no file of the working tree', async () => {
-  const flag = `riggerSiblingLoaded${process.pid}`;
-  const dir = repositoryIn('rigger-pin-import-', { [CONFIG]: importing('./sibling.mjs') });
-  const commit = headOf(dir);
-  writeFileSync(join(dir, 'sibling.mjs'), `globalThis.${flag} = true;\nexport default ${JSON.stringify(CONSUMER)};\n`);
-  writeFileSync(join(dir, PIN), pinning(commit));
+test('consumerConfig refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config\'s own code runs, loads no file of the working tree, and admits its imports of built-ins', async () => {
+  const dir = repositoryIn('rigger-pin-import-', { [CONFIG]: `export default ${JSON.stringify(CONSUMER)};\n` });
+  const loaded = join(dir, 'sibling-loaded');
+  const ran = join(dir, 'config-ran');
+  writeFileSync(join(dir, 'sibling.mjs'), writing(loaded, CONSUMER));
+  for (const { shape, specifier } of outsideImports(join(dir, 'sibling.mjs'))) {
+    writeFileSync(join(dir, CONFIG), importing(specifier, ran));
+    gitIn(dir, 'commit', '-qam', `a config importing its sibling, ${shape}`);
+    const commit = headOf(dir);
+    writeFileSync(join(dir, PIN), pinning(commit));
+
+    const read = await consumerConfig(dir, { ask, emitter });
+
+    assert.equal(read.config, undefined, shape);
+    assert.ok(read.problem.startsWith(`\`rigger.config.mjs\` at ${commit}, which \`rigger.pin.json\` names: \`rigger.config.mjs\` could not be read: `), `${shape}: ${read.problem}`);
+    assert.ok(read.problem.includes(`imports ${JSON.stringify(specifier)}`), `${shape}: ${read.problem}`);
+    assert.equal(existsSync(ran), false, `${shape}: the pinned config's own code ran`);
+    assert.equal(existsSync(loaded), false, `${shape}: the working tree's sibling.mjs was loaded`);
+  }
+  writeFileSync(join(dir, CONFIG), `import { join } from 'node:path';\nimport { sep } from 'path';\nexport default { ...${JSON.stringify(CONSUMER)}, repo: join('acme', 'widgets').split(sep).join('/') };\n`);
+  gitIn(dir, 'commit', '-qam', 'a config importing built-ins alone');
+  writeFileSync(join(dir, PIN), pinning(headOf(dir)));
 
   const read = await consumerConfig(dir, { ask, emitter });
 
-  assert.equal(read.config, undefined);
-  assert.match(read.problem, new RegExp(`\`rigger\\.config\\.mjs\` at ${commit}, which \`rigger\\.pin\\.json\` names: \`rigger\\.config\\.mjs\` could not be read: .*sibling\\.mjs`));
-  assert.equal(globalThis[flag], undefined, 'the working tree\'s sibling.mjs was loaded');
+  assert.equal(read.problem, undefined, read.problem);
+  assert.equal(read.config.repo, 'acme/widgets', 'a pinned config importing built-ins alone is read');
 });
 
 // proves R-CONFIG-5
@@ -272,19 +287,28 @@ test('the gate script refuses each pin a row of the table refuses, naming its re
 });
 
 // proves R-CONFIG-1, R-CONFIG-7
-test('the gate script refuses a pinned config importing a module beside it, naming the import failure', async () => {
-  const flag = `riggerGateSiblingLoaded${process.pid}`;
-  const origin = repositoryIn('rigger-pin-gate-import-', { [CONFIG]: importing('./sibling.mjs'), 'sibling.mjs': `globalThis.${flag} = true;\nexport default ${JSON.stringify(CONSUMER)};\n` });
-  writeFileSync(join(origin, PIN), pinning(headOf(origin)));
-  writeFileSync(join(origin, CONFIG), `export default ${JSON.stringify(CONSUMER)};\n`);
-  gitIn(origin, 'add', '-A');
-  gitIn(origin, 'commit', '-qm', 'pin, beside a live config the gate would admit');
+test('the gate script refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config\'s own code runs', async () => {
+  const origin = repositoryIn('rigger-pin-gate-import-', { [CONFIG]: `export default ${JSON.stringify(CONSUMER)};\n` });
+  const loaded = join(origin, 'sibling-loaded');
+  const ran = join(origin, 'config-ran');
+  writeFileSync(join(origin, 'sibling.mjs'), writing(loaded, CONSUMER));
+  gitIn(origin, 'add', 'sibling.mjs');
+  gitIn(origin, 'commit', '-qm', 'a module the gate would admit as a config');
+  for (const { shape, specifier } of outsideImports(join(origin, 'sibling.mjs'))) {
+    writeFileSync(join(origin, CONFIG), importing(specifier, ran));
+    gitIn(origin, 'commit', '-qam', `a config importing its sibling, ${shape}`);
+    writeFileSync(join(origin, PIN), pinning(headOf(origin)));
+    writeFileSync(join(origin, CONFIG), `export default ${JSON.stringify(CONSUMER)};\n`);
+    gitIn(origin, 'add', '-A');
+    gitIn(origin, 'commit', '-qm', `pin it, beside a live config the gate would admit, ${shape}`);
 
-  const read = await defaultConfig(readsOver(origin), REPO_OF_CONSUMER);
+    const read = await defaultConfig(readsOver(origin), REPO_OF_CONSUMER);
 
-  assert.equal(read.config, undefined);
-  assert.match(read.problem, /could not be read: .*sibling\.mjs/);
-  assert.equal(globalThis[flag], undefined);
+    assert.equal(read.config, undefined, shape);
+    assert.ok(read.problem.includes(`could not be read: `) && read.problem.includes(`imports ${JSON.stringify(specifier)}`), `${shape}: ${read.problem}`);
+    assert.equal(existsSync(ran), false, `${shape}: the pinned config's own code ran`);
+    assert.equal(existsSync(loaded), false, `${shape}: the working tree's sibling.mjs was loaded`);
+  }
 });
 
 // proves R-INIT-16

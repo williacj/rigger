@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { PIN, parsePin, pinnedText } from '../../src/config/pin.mjs';
+import { PIN, parsePin, pinnedText, refusingImports } from '../../src/config/pin.mjs';
 import { gitEnvironment } from '../../src/substrate/git-environment.mjs';
 
 const ROLES = '(?:architect|engineer|pm|reviewer|spike-engineer)';
@@ -267,7 +267,8 @@ class Sweep {
  * Where the config at `file` is imported from, as `{ url, copy }`: the file itself where its directory
  * holds no config pin, and otherwise `copy`, a directory of its own holding only rigger.config.mjs at
  * the commit the pin names, read with git from the repository holding that directory, for the caller
- * to remove once imported. A pin it refuses ends the run.
+ * to remove once imported, and spelled by its real path, which the guard refusing its imports names.
+ * A pin it refuses ends the run.
  */
 async function configUrl(file) {
   const directory = dirname(file);
@@ -289,7 +290,7 @@ async function configUrl(file) {
   if (read.problem) fail(read.problem);
   const copy = mkdtempSync(join(tmpdir(), 'sweep-config-'));
   writeFileSync(join(copy, 'rigger.config.mjs'), read.text);
-  return { url: pathToFileURL(join(copy, 'rigger.config.mjs')).href, copy };
+  return { url: pathToFileURL(join(realpathSync(copy), 'rigger.config.mjs')).href, copy };
 }
 
 async function main() {
@@ -302,7 +303,8 @@ async function main() {
   let config;
   const { url, copy } = await configUrl(resolve(configPath));
   let unread;
-  try { config = (await import(url)).default; } catch (error) { unread = error; }
+  const load = async () => (await import(url)).default;
+  try { config = copy === undefined ? await load() : await refusingImports(url, load); } catch (error) { unread = error; }
   if (copy !== undefined) rmSync(copy, { recursive: true, force: true });
   if (unread !== undefined) fail(`cannot read the config ${configPath}: ${unread.message}`);
   const repo = config?.repo;

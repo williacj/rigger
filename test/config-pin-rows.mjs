@@ -1,9 +1,11 @@
 // ABOUTME: What the config-pin tests share: a pin's text, a repository's head and what git holds in it,
 // the objects a pin can name, each refusing row of card #1586's "Pin states" table with the pin that
-// causes it and the reason every reader names, and a config importing a module.
+// causes it and the reason every reader names, and a config importing a module of the working tree.
 
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { gitIn } from './git-repository.mjs';
 
@@ -59,5 +61,27 @@ export const REFUSED_ROWS = [
   { row: 'a commit holding no config', pin: ({ empty }) => pinning(empty), reason: ({ empty }) => new RegExp(`names the commit ${empty}, which holds no \`rigger\\.config\\.mjs\``) },
 ];
 
-/** The text of a config whose only content is `sibling.mjs`'s, imported by `specifier`. */
-export const importing = (specifier) => `import sibling from ${JSON.stringify(specifier)};\nexport default sibling;\n`;
+/**
+ * The text of a config that writes the file `ran` when its own code runs, and whose content is
+ * `sibling.mjs`'s, imported by `specifier`.
+ */
+export const importing = (specifier, ran) => `import sibling from ${JSON.stringify(specifier)};\nimport { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(ran)}, '');\nexport default sibling;\n`;
+
+/** The text of a module that writes the file `loaded` when it runs, and whose content is `value`. */
+export const writing = (loaded, value) => `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(loaded)}, '');\nexport default ${JSON.stringify(value)};\n`;
+
+/**
+ * Each specifier by which a config that a reader writes alone into a directory of its own, just below
+ * `temporary`, the reader's directory for temporary files, reaches `sibling`, a file of the working
+ * tree, with the shape it takes. A module's own URL is its real path, so the parent-relative
+ * specifier climbs from there to `sibling`'s real path, which must exist.
+ */
+export function outsideImports(sibling, temporary = tmpdir()) {
+  const climbed = relative(join(realpathSync(temporary), 'reader'), realpathSync(sibling)).split(sep).join('/');
+  return [
+    { shape: 'beside it', specifier: './sibling.mjs' },
+    { shape: 'parent-relative', specifier: climbed },
+    { shape: 'absolute', specifier: sibling },
+    { shape: 'file: URL', specifier: pathToFileURL(sibling).href },
+  ];
+}

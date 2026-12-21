@@ -13,12 +13,12 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { consumerConfig } from '../src/cli/doctor.mjs';
 import { CONFIG } from '../src/cli/init.mjs';
 import { recording } from '../src/cli/recording.mjs';
-import { PIN, parsePin } from '../src/config/pin.mjs';
+import { PIN, parsePin, refusingImports } from '../src/config/pin.mjs';
 import { sameLabel, validate, worktreeTopic } from '../src/config/validate.mjs';
 import { cardOfBranch, topicFor } from '../src/execution/workspace.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
@@ -74,7 +74,8 @@ export async function defaultConfig(reads, repository) {
   let loaded;
   try {
     writeFileSync(join(directory, CONFIG), text);
-    loaded = await consumerConfig(directory);
+    const read = () => consumerConfig(directory);
+    loaded = pin === null ? await read() : await refusingImports(pathToFileURL(join(realpathSync(directory), CONFIG)).href, read);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

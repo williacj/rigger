@@ -12,7 +12,7 @@ import { GH_MINIMUM, boardOf, readGhVersion, readSide } from '../substrate/forge
 import { COLUMNS, FORGE_TIMEOUT, readRunner } from '../substrate/forge/runners.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runCommand } from '../substrate/process.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
-import { PIN, parsePin, pinnedText } from '../config/pin.mjs';
+import { PIN, parsePin, pinnedText, refusingImports } from '../config/pin.mjs';
 import { launchdExitTimeout, validate } from '../config/validate.mjs';
 import { CONFIG } from './init.mjs';
 import { STATE, recording } from './recording.mjs';
@@ -462,8 +462,8 @@ export async function consumerConfig(target, options = {}) {
 /**
  * The config the pin at `pin` names, as `consumerConfig` answers it, with the `commit` it names. The
  * commit's text is written alone into a directory of its own and imported there as a live config is,
- * so an import it makes of a module beside it finds none and refuses, and no file of the working
- * tree is loaded. The validator rules on it here, because the refusal must name the commit.
+ * with every import it makes of a module not built in refused, so no file of the working tree is
+ * loaded. The validator rules on it here, because the refusal must name the commit.
  */
 async function pinnedConfig(target, pin, options) {
   let parsed;
@@ -481,7 +481,7 @@ async function pinnedConfig(target, pin, options) {
     const directory = mkdtempSync(join(tmpdir(), 'rigger-pinned-config-'));
     try {
       writeFileSync(join(directory, CONFIG), read.text);
-      held.set(kept, await consumerConfig(directory));
+      held.set(kept, await refusingImports(pathToFileURL(join(real(directory), CONFIG)).href, () => consumerConfig(directory)));
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -14,7 +14,7 @@ import { PIN } from '../src/config/pin.mjs';
 import { CONFIG } from '../src/cli/init.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { answer, forge, ghCalls, run, world as sweepWorld } from './coordinator-fixtures.mjs';
-import { ABSENT, REFUSED_ROWS, headOf, importing, namedObjects, pinning, stored } from './config-pin-rows.mjs';
+import { ABSENT, REFUSED_ROWS, headOf, importing, namedObjects, outsideImports, pinning, stored, writing } from './config-pin-rows.mjs';
 import { cloneInto, gitIn, partialCloneInto, repositoryAt, repositoryIn } from './git-repository.mjs';
 import { COLUMNS, CONSUMER, FIELDS, PROJECT, REPO } from './in-process-entry.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -89,16 +89,15 @@ test('rigger plan refuses a pin naming a commit absent from the checkout, and le
 
 // D29 reason: wiring. Ordinary counterpart: init plans no config pin, whatever the values a run learns.
 // proves R-INIT-16
-test('rigger init, with or without a starter named, leaves a repository holding no config holding no pin', () => {
-  for (const args of [['init'], ['init', '--starter', 'engineering']]) {
-    const dir = repositoryIn('rigger-pin-init-');
-    gitIn(dir, 'remote', 'add', 'origin', 'https://github.com/acme/widgets.git');
+test('rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin', () => {
+  const dir = repositoryIn('rigger-pin-init-');
+  gitIn(dir, 'remote', 'add', 'origin', 'https://github.com/acme/widgets.git');
+  assert.equal(existsSync(join(dir, CONFIG)), false, 'the repository already holds a config');
 
-    const ran = spawnSync(process.execPath, [BIN, ...args], { cwd: dir, encoding: 'utf8' });
+  const ran = spawnSync(process.execPath, [BIN, 'init'], { cwd: dir, encoding: 'utf8' });
 
-    assert.equal(existsSync(join(dir, CONFIG)), true, `${args.join(' ')} wrote no config: ${ran.stdout}${ran.stderr}`);
-    assert.equal(existsSync(join(dir, PIN)), false, args.join(' '));
-  }
+  assert.equal(existsSync(join(dir, CONFIG)), true, `init wrote no config: ${ran.stdout}${ran.stderr}`);
+  assert.equal(existsSync(join(dir, PIN)), false);
 });
 
 /** The lists a self-hosting check rules by, as `AGENTS.md` lays them out, naming `path` as the one path needing the marker. */
@@ -183,8 +182,9 @@ test('the gate script run as a process refuses each pin a row of the table refus
     assert.match(ran.shown, reason(objects), row);
   }
   const { where, origin } = pinnedForge();
+  const wrote = join(origin, 'config-ran');
   writeFileSync(join(origin, 'sibling.mjs'), `export default {};\n`);
-  writeFileSync(join(origin, CONFIG), importing('./sibling.mjs'));
+  writeFileSync(join(origin, CONFIG), importing('./sibling.mjs', wrote));
   gitIn(origin, 'add', '-A');
   gitIn(origin, 'commit', '-qm', 'a config importing its sibling');
   writeFileSync(join(origin, PIN), pinning(headOf(origin)));
@@ -196,7 +196,8 @@ test('the gate script run as a process refuses each pin a row of the table refus
 
   assert.notEqual(ran.status, 0, ran.shown);
   assert.doesNotMatch(ran.shown, /admit/i);
-  assert.match(ran.shown, /could not be read: .*sibling\.mjs/);
+  assert.ok(ran.shown.includes('could not be read: ') && ran.shown.includes('imports "./sibling.mjs"'), ran.shown);
+  assert.equal(existsSync(wrote), false, 'the pinned config\'s own code ran');
 });
 
 // D29 reason: wiring. Ordinary counterpart: the gate script reads the config at the commit the default branch's pin names, whatever a pull request's head pins, and keeps the default branch's commit for the lists.
@@ -341,19 +342,25 @@ test('the sweep refuses each pin a row of the table refuses, exiting non-zero be
   }
 });
 
-// D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pinned config importing a module beside it, and loads no file of the working tree.
+// D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pinned config importing a module that is not built in, naming the import before the config's own code runs, and loads no file of the working tree.
 // proves R-CONFIG-7
-test('the sweep refuses a pinned config importing a module beside it, loading no file of the working tree, before any forge read or removal', () => {
-  const { dir, config } = sweepCheckout();
-  const marker = join(dir, 'sibling-loaded');
-  writeFileSync(join(dir, CONFIG), importing('./sibling.mjs'));
-  gitIn(dir, 'commit', '-qam', 'a config importing its sibling');
-  writeFileSync(join(dir, PIN), pinning(headOf(dir)));
-  writeFileSync(join(dir, 'sibling.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, '');\nexport default { repo: 'pinned/repo', worktrees: { topic: 'pinned-{number}' } };\n`);
-  const before = stored(dir);
+test('the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config\'s own code runs, loading no file of the working tree, before any forge read or removal', () => {
+  for (const shape of ['beside it', 'parent-relative', 'absolute', 'file: URL']) {
+    const { dir, config } = sweepCheckout();
+    const loaded = join(dir, 'sibling-loaded');
+    const ran = join(dir, 'config-ran');
+    writeFileSync(join(dir, 'sibling.mjs'), writing(loaded, { repo: 'pinned/repo', worktrees: { topic: 'pinned-{number}' } }));
+    const world = sweepWorldWithEntries();
+    const { specifier } = outsideImports(join(dir, 'sibling.mjs'), world.w.base).find((each) => each.shape === shape);
+    writeFileSync(join(dir, CONFIG), importing(specifier, ran));
+    gitIn(dir, 'commit', '-qam', `a config importing its sibling, ${shape}`);
+    writeFileSync(join(dir, PIN), pinning(headOf(dir)));
+    const before = stored(dir);
 
-  assertRefusedFirst(sweeping(SWEEP, { RIGGER_CONFIG: config }), /cannot read the config .*sibling\.mjs/, dir, before, 'beside it');
-  assert.equal(existsSync(marker), false, 'the working tree\'s sibling.mjs was loaded');
+    assertRefusedFirst(sweeping(SWEEP, { RIGGER_CONFIG: config }, world), `imports ${JSON.stringify(specifier)}`, dir, before, shape);
+    assert.equal(existsSync(ran), false, `${shape}: the pinned config's own code ran`);
+    assert.equal(existsSync(loaded), false, `${shape}: the working tree's sibling.mjs was loaded`);
+  }
 });
 
 // D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing.

@@ -1,5 +1,8 @@
-// ABOUTME: The config pin, `rigger.pin.json` (`D38`): parses its text into the commit it names, and
-// reads a file at that commit through a git the caller runs, or says why Rigger refuses it.
+// ABOUTME: The config pin, `rigger.pin.json` (`D38`): parses its text into the commit it names, reads a
+// file at that commit through a git the caller runs, or says why Rigger refuses it, and guards the
+// import of a pinned config against its imports of modules not built in.
+
+import { isBuiltin, registerHooks } from 'node:module';
 
 /** The config pin's name, at the top level of a repository, beside the config. */
 export const PIN = 'rigger.pin.json';
@@ -50,4 +53,29 @@ export async function pinnedText(commit, path, git) {
   const blob = await reading('cat-file', 'blob', object);
   if (blob.why !== undefined) return { problem: `${named}, whose \`${path}\` cannot be read here: ${blob.why}` };
   return { text: blob.stdout };
+}
+
+/**
+ * What `load()` answers, while every import that the module at `url` makes of a module not built in
+ * is refused before it resolves, with an error naming the import. `url` is the module's real path as
+ * a `file:` URL, because Node resolves a module's URL through its real path. A static import is
+ * resolved before the module's own code runs, so a refused one leaves that code unrun and loads no
+ * other file. A pinned config is the text of one file at the commit the pin names, so an import
+ * reaching past it would read the working tree in the commit's place (`D38` rule 2). The hook only
+ * refuses or passes the import on unchanged, and it is removed once `load()` settles.
+ */
+export async function refusingImports(url, load) {
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL === url && !isBuiltin(specifier)) {
+        throw new Error(`the pinned \`rigger.config.mjs\` imports ${JSON.stringify(specifier)}, a module that is not built in, and a pinned config is read alone`);
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  try {
+    return await load();
+  } finally {
+    hooks.deregister();
+  }
 }
