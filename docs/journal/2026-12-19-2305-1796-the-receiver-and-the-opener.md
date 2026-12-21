@@ -418,3 +418,26 @@ and `Table H: GET / gets the page`.
 | nbsp | a no-break space in place of the space before `method` | killed | "Table W, not the template: the page is not, character for character, the page the test writes for the given address, state and manifest" |
 | misnested | `<span></form></span>` before the button | killed | the same |
 | title | the form moved inside `title` | killed | the same |
+
+## Final-pass fixes (K1–K2)
+
+The final pass at `999d7b70` found G1, G3, G4 and J1–J4 met, and two faults left in this card's
+tests. `5cbfe5f0` fixes both:
+- **K1.** The page tests built the `span` variant by wrapping the served label again, and `stateOf`
+  accepted only the plain label. So a receiver serving the `span` label Table W permits failed the
+  file.
+  - The tests now build both label variants from the page's plain label, and `stateOf` accepts
+    either.
+  - The served page and both variants pass throughout, and a label in two spans is still refused.
+- **K2.** The refused-event rows that could not open read only `opened`. They now also require a
+  reason that names the command, and keep the event assertions.
+
+### Receipts
+
+Each row below is one `npm run mutation:receipt` run at `5cbfe5f0`, through the suite slot, with
+the judges' probe and the anchor found 1 of 1.
+
+| Name | Fix | Mutation | Status | Result |
+|---|---|---|---|---|
+| k1-span | K1 | the receiver serving its label as `<span>Create the gate App on GitHub</span>` | survived, as meant | 47 of 47 tests in `test/confirmation.test.mjs` pass unmutated, mutated and restored |
+| k2-reason | K2 | the opener's refused-event answer reduced to `opened` and the unrecorded events | killed | `Table B: on macOS, a refused event of the adapter's own answers …` fails on its assertion "the opener says why: undefined" |
