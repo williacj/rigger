@@ -426,14 +426,17 @@ const settingId = (state) => {
 
 /**
  * `ruleset`, once the default branch's rules hold what it requires there: each of its required
- * checks, where it is active on `~DEFAULT_BRANCH`, as GitHub applies a repository ruleset.
+ * checks, where it is active and its `ref_name` condition includes `~DEFAULT_BRANCH` and excludes
+ * neither `~DEFAULT_BRANCH` nor the branch's own ref, as GitHub applies a repository ruleset. Other
+ * patterns, as `~ALL` or a glob, are not modelled: a ruleset naming one applies nowhere here.
  */
 function appliedRuleset(state, ruleset) {
   const branch = originOf(state) ? defaultBranchIn(originOf(state))?.name : undefined;
   if (branch === undefined) return ruleset;
   const rules = (state.repository.rules ??= {});
   rules[branch] = (rules[branch] ?? []).filter((rule) => rule.ruleset_id !== ruleset.id);
-  if (ruleset.enforcement === 'active' && ruleset.conditions?.ref_name?.include?.includes('~DEFAULT_BRANCH')) {
+  const { include = [], exclude = [] } = ruleset.conditions?.ref_name ?? {};
+  if (ruleset.enforcement === 'active' && include.includes('~DEFAULT_BRANCH') && !exclude.some((ref) => ref === '~DEFAULT_BRANCH' || ref === `refs/heads/${branch}`)) {
     for (const rule of ruleset.rules ?? []) rules[branch].push({ ...rule, ruleset_source_type: 'Repository', ruleset_source: state.repo, ruleset_id: ruleset.id });
   }
   return ruleset;

@@ -30,11 +30,16 @@ const said = (first, lines, code) => ({ text: [`rigger setup-gate: ${first}`, ..
 /** The line `R-GATE-55` and `R-GATE-56` have every run given the App id `app` print. */
 const ownerSteps = (app) => `left to you: creating the gate App, and installing it on the repository; it cannot tell whether the App ${app} is installed there`;
 
-/** The first line of what the forge printed for a read whose `call.end` went unrecorded, found on the failure or its causes. */
-function answered(failure) {
+/** What `failure`, or the first of its causes holding one, carries as `field`. */
+function onCauses(failure, field) {
   let held = failure;
-  while (held && held.result === undefined) held = held.cause;
-  const result = held?.result;
+  while (held && held[field] === undefined) held = held.cause;
+  return held?.[field];
+}
+
+/** The first line of what the forge printed for a read whose events went unrecorded. */
+function answered(failure) {
+  const result = onCauses(failure, 'result');
   if (!result) return 'no answer it observed';
   return result.timedOut ? 'no answer before the run stopped waiting' : String(result.stderr).trim().split('\n')[0] || `status ${result.exit}`;
 }
@@ -86,9 +91,11 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   const refusals = [];
   // The App is its number: `0424242` names the App 424242, and a number past exact integers names none for certain.
   const app = Number(appId);
-  const valid = /^[0-9]+$/.test(appId) && Number.isSafeInteger(app);
-  if (!/^[0-9]+$/.test(appId)) refusals.push(`the App id ${printable(appId)} is not decimal digits`);
-  else if (!valid) refusals.push(`the App id ${appId} is larger than any whole number rigger setup-gate can carry exactly`);
+  const digits = /^[0-9]+$/.test(appId);
+  const valid = digits && Number.isSafeInteger(app) && app > 0;
+  if (!digits) refusals.push(`the App id ${printable(appId)} is not decimal digits`);
+  else if (!Number.isSafeInteger(app)) refusals.push(`the App id ${appId} is larger than any whole number rigger setup-gate can carry exactly`);
+  else if (app === 0) refusals.push(`the App id ${appId} names no App, as an App's id is at least 1`);
   const id = valid ? String(app) : printable(appId);
   let key;
   try {
@@ -121,7 +128,8 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     } catch (failure) {
       let why = printable(failure.message);
       if (failure?.code === EVENT_REFUSED) {
-        notes.push(`the event sink refused to record call.end of the read ${name}`);
+        const events = [...new Set((onCauses(failure, 'unrecorded') ?? []).map(({ event }) => event))];
+        notes.push(`the event sink refused to record ${events.join(', ') || 'an event'} of the read ${name}`);
         why = `${why}; the forge answered: ${printable(answered(failure))}`;
       }
       if (carried) throw new Unsure(`the forge refused a read after its first write: ${why}`);
@@ -133,15 +141,28 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   const visibility = (await read('readVisibility'))?.visibility;
   const workflow = branch && await read('readFileAt', branch.head, GATE_WORKFLOW);
   if (workflow === null) refusals.push(`${GATE_WORKFLOW} is not on the default branch ${printable(branch.name)}, and the gate needs it there`);
-  const rulesets = await read('readRulesets') ?? [];
-  const rules = (branch && await read('readBranchRules', branch.name)) ?? [];
+  const listed = await read('readRulesets');
+  const rulesets = listed ?? [];
+  const ruled = branch && await read('readBranchRules', branch.name);
+  const rules = ruled ?? [];
+  const ids = visibility === 'public' ? await read('readEventPolicyList') : [];
   const policies = [];
-  for (const id of visibility === 'public' ? await read('readEventPolicyList') ?? [] : []) {
+  for (const id of ids ?? []) {
     const policy = await read('readEventPolicy', id);
     if (policy) policies.push(policy);
   }
   const gate = await read('readEnvironment', GATE_ENVIRONMENT);
   if (gate?.policies === null) refusals.push(`the forge answered no deployment-branch policy list for the environment ${GATE_ENVIRONMENT}`);
+
+  // What the reads show of each setting the run makes hold, which its writes and a refusal both use.
+  const gateHolds = gate?.canAdminsBypass === false && gate.deploymentBranchPolicy?.protectedBranches === false && gate.deploymentBranchPolicy?.customBranchPolicies === true;
+  const held = (gate?.deploymentBranchPolicy?.customBranchPolicies === true ? gate.policies : null) ?? [];
+  const keep = branch && held.find(({ name, type }) => type === 'branch' && name === branch.name);
+  const myPolicy = policies.find(({ id }) => kept.policy.includes(id));
+  const mine = rulesets.find(({ id }) => kept.ruleset.includes(id));
+  // It holds only where every pin the default branch's rules give the gate from it is the App's (`R-GATE-14`).
+  const pins = rules.filter((rule) => rule.ruleset === mine?.id).flatMap((rule) => rule.checks.filter(({ context }) => context === GATE_CONTEXT).map(({ integrationId }) => integrationId));
+  const holding = mine && pins.length > 0 && pins.every((pin) => Number(pin) === app);
 
   const named_ = (ruleset) => `the ruleset "${printable(ruleset.name)}" (${ruleset.id})`;
   const unshown = 'and nothing earlier runs kept shows rigger setup-gate wrote it';
@@ -166,7 +187,17 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
       refusals.push(`${named} may cover ${GATE_WORKFLOW} and does not allow every one of ${GATE_EVENTS.join(', ')}, and rigger setup-gate did not write it`);
     }
   }
-  if (refusals.length > 0) return said('wrote no setting', [...refusals, ...notes, owner], 1);
+  const none = 'the repository holds none rigger setup-gate wrote';
+  const unheld = [
+    gate !== undefined && !gateHolds && [`the environment ${GATE_ENVIRONMENT}`, gate === null ? 'it is absent' : 'admins can bypass it, or it admits more than selected branches'],
+    gate !== undefined && gate?.policies !== null && branch && !keep && [`the deployment-branch policy admitting ${printable(branch.name)} in ${GATE_ENVIRONMENT}`, `${GATE_ENVIRONMENT} ${gate === null ? 'is absent' : 'holds no such policy'}`],
+    ...(gate === null ? ['variable GATE_APP_ID', 'secret GATE_APP_PRIVATE_KEY'].map((setting) => [`the ${setting} in ${GATE_ENVIRONMENT}`, `${GATE_ENVIRONMENT} is absent`]) : []),
+    visibility === 'public' && ids !== undefined && policies.length === ids.length && !(myPolicy && holdsPolicy(myPolicy))
+      && [myPolicy ? `the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})` : `the Actions event policy "${POLICY_NAME}"`, myPolicy ? 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events' : none],
+    listed !== undefined && ruled !== undefined && branch && !holding
+      && [mine ? named_(mine) : `the ruleset "${RULESET_NAME}"`, mine ? `it does not require ${GATE_CONTEXT} pinned to the App ${id} alone, active on the default branch` : none],
+  ].filter(Boolean).map(([setting, why]) => `it left ${setting} not holding: ${why}`);
+  if (refusals.length > 0) return said('wrote no setting', [...refusals, ...unheld, ...notes, owner], 1);
 
   const side = settingsWriteSide(board, { emitter, send });
   const write = async (what, call, creates) => {
@@ -193,11 +224,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     return reply;
   };
   try {
-    if (gate === null || gate.canAdminsBypass !== false || gate.deploymentBranchPolicy?.protectedBranches !== false || gate.deploymentBranchPolicy?.customBranchPolicies !== true) {
-      await write(`the environment ${GATE_ENVIRONMENT}, with can_admins_bypass false and selected branches`, () => side.writeEnvironment(SELECTED));
-    }
-    const held = gate?.deploymentBranchPolicy?.customBranchPolicies === true ? gate.policies : [];
-    const keep = held.find(({ name, type }) => type === 'branch' && name === branch.name);
+    if (!gateHolds) await write(`the environment ${GATE_ENVIRONMENT}, with can_admins_bypass false and selected branches`, () => side.writeEnvironment(SELECTED));
     if (!keep) await write(`the deployment-branch policy admitting ${printable(branch.name)} in ${GATE_ENVIRONMENT}`, () => side.addBranchPolicy(branch.name));
     for (const policy of held.filter((each) => each !== keep)) {
       await write(`the removal of the deployment-branch policy for the ${printable(policy.type)} ${printable(policy.name)} from ${GATE_ENVIRONMENT}`, () => side.removeBranchPolicy(policy.id));
@@ -209,21 +236,23 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     await write(`the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`, () => side.writeKey(key));
     if (visibility === 'public') {
       const body = { name: POLICY_NAME, enforcement: 'active', conditions: { workflow_path: { include: [GATE_WORKFLOW], exclude: [] } }, rules: [{ type: 'restrict_action_events', parameters: { allowed_events: GATE_EVENTS } }] };
-      const mine = policies.find(({ id }) => kept.policy.includes(id));
-      if (!mine) await write(`the Actions event policy "${POLICY_NAME}"`, () => side.createPolicy(body), 'policy');
-      else if (!holdsPolicy(mine)) await write(`the Actions event policy "${printable(mine.name)}" (${mine.id})`, () => side.changePolicy(mine.id, { ...body, name: mine.name }));
+      if (!myPolicy) await write(`the Actions event policy "${POLICY_NAME}"`, () => side.createPolicy(body), 'policy');
+      else if (!holdsPolicy(myPolicy)) await write(`the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})`, () => side.changePolicy(myPolicy.id, { ...body, name: myPolicy.name }));
     }
     if (sent.some(({ reply }) => reply.outcome === 'refused')) {
       return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), `wrote no ruleset requiring ${GATE_CONTEXT}, because the forge refused a write above`, ...notes, ...lost, owner], 1);
     }
+    // A repair keeps every rule and other required check the ruleset holds, the gate's pinned to the App once.
+    const pinned = { context: GATE_CONTEXT, integration_id: app };
+    const repinned = (mine?.rules ?? []).map(({ type, parameters }) => {
+      if (parameters === null) return { type };
+      if (!requiresGate([{ type, parameters }])) return { type, parameters };
+      return { type, parameters: { ...parameters, required_status_checks: [pinned, ...parameters.required_status_checks.filter(({ context }) => context !== GATE_CONTEXT)] } };
+    });
     const body = {
       name: RULESET_NAME, target: 'branch', enforcement: 'active', conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
-      rules: [{ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: GATE_CONTEXT, integration_id: app }] } }],
+      rules: requiresGate(repinned) ? repinned : [...repinned, { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: [pinned] } }],
     };
-    const mine = rulesets.find(({ id }) => kept.ruleset.includes(id));
-    // It holds only where every pin the default branch's rules give the gate from it is the App's (`R-GATE-14`).
-    const pins = rules.filter((rule) => rule.ruleset === mine?.id).flatMap((rule) => rule.checks.filter(({ context }) => context === GATE_CONTEXT).map(({ integrationId }) => integrationId));
-    const holding = mine && pins.length > 0 && pins.every((pin) => Number(pin) === app);
     if (!mine) await write(`the ruleset "${RULESET_NAME}" requiring ${GATE_CONTEXT} on the default branch`, () => side.createRuleset(body), 'ruleset');
     else if (!holding) await write(`${named_(mine)}, active and requiring ${GATE_CONTEXT} pinned to ${id}`, () => side.changeRuleset(mine.id, { ...body, name: mine.name }));
   } catch (stop) {
