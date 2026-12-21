@@ -395,3 +395,42 @@ Each row is a `npm run -s mutation:receipt` run in a separate worktree at `64769
 So each deterministic test now has a defect that only it catches: Escape for the killed-file test, M1, M2, M4 and M5
 for the other four. The separator mutants survive and dropping either fact dies, in both files. In the same run,
 `npm run -s test:host -- test/file-end-report-host.test.mjs` at `64769ef8` passed: 2 tests, 2 pass, 0 fail.
+
+## Twenty full runs at `e2fd6b8c` (item 17)
+
+The owner ruled that item 17 needs 20 fresh full-run summaries at the judged tree. Each run below is `npm test` in a
+separate worktree at `e2fd6b8c` after its own `npm ci`, queued alone through the suite slot and requeued after each
+run, so other jobs ran between them. Each row's header was printed before the run: `uname`, `node -v`, `hw.ncpu`, and
+the one-minute load from `vm.loadavg`. "Ending lines" counts lines holding `its process ended`.
+
+| Run | Start (UTC) | OS | Node | CPUs | Load at start | tests / pass / fail | Ending lines | Exit |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 2026-12-21T08:19:59Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 10.29 | 7227 / 7225 / 0 | 0 | 0 |
+| 2 | 2026-12-21T09:21:25Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 9.60 | 7227 / 7225 / 0 | 0 | 0 |
+| 3 | 2026-12-21T09:45:51Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 6.45 | 7227 / 7225 / 0 | 0 | 0 |
+| 4 | 2026-12-21T10:30:54Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 8.27 | 7227 / 7225 / 0 | 0 | 0 |
+| 5 | 2026-12-21T11:05:31Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 6.11 | 7227 / 7225 / 0 | 0 | 0 |
+| 6 | 2026-12-21T11:28:24Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 9.78 | 7227 / 7225 / 0 | 0 | 0 |
+| 7 | 2026-12-21T11:51:07Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 12.35 | 7227 / 7225 / 0 | 0 | 0 |
+| 8 | 2026-12-21T12:27:11Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 10.78 | 7227 / 7225 / 0 | 0 | 0 |
+| 9 | 2026-12-21T13:00:48Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 9.68 | 7227 / 7225 / 0 | 0 | 0 |
+| 10 | 2026-12-21T13:34:39Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 9.92 | 7227 / 7225 / 0 | 0 | 0 |
+| 11 | 2026-12-21T14:18:59Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 8.04 | 7227 / 7225 / 0 | 0 | 0 |
+| 12 | 2026-12-21T14:42:58Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 8.69 | 7227 / 7225 / 0 | 0 | 0 |
+| 13 | 2026-12-21T15:05:32Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 9.07 | 7227 / 7225 / 0 | 0 | 0 |
+| 14 | 2026-12-21T15:31:49Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 13.19 | 7227 / 7225 / 0 | 0 | 0 |
+| 15 | 2026-12-21T16:22:58Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 5.85 | 7227 / 7225 / 0 | 0 | 0 |
+| 16 | 2026-12-21T17:54:01Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 8.01 | 7227 / 7225 / 0 | 0 | 0 |
+| 17 | 2026-12-21T19:32:34Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 22.68 | 7227 / 7225 / 0 | 0 | 0 |
+| 18 | 2026-12-21T20:28:57Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 7.89 | 7227 / 7225 / 0 | 0 | 0 |
+| 19 | 2026-12-21T21:28:41Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 10.63 | 7227 / 7225 / 0 | 0 | 0 |
+| 20 | 2026-12-21T22:18:21Z | Darwin-27.2.0-arm64 | v26.13.0 | 12 | 21.91 | 7227 / 7222 / 1 | 0 | 1 |
+
+Nineteen runs exited 0. Run 20 exited 1, at a load of 21.91, but it did not show the crash this card is about. Its
+failure names a test: V220, `test/verb-facts.test.mjs:221`, "run names every refused escalation write at an attempt or
+the judges and pulls the card once", gave `'test timed out after 60000ms'`, and two of its subtests (`judges / move`,
+`judges / label`) were cancelled with it (`ℹ cancelled 2`). No line holds `its process ended`, and the run names no
+file-level failure. So item 17's reproduction branch does not apply. The open card #1561 covers this failure family:
+V220 waiting on real processes against a 60-second wall clock under load. Run 20 also printed the suite's
+`these tests called an agent CLI with no stand-in of their own, and the suite refused each` block, with one `claude -p`
+call. The output does not name the test that made the call, and I don't know which test it was.
