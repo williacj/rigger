@@ -51,38 +51,78 @@ function send(port, { method = 'GET', path = '/', host = `127.0.0.1:${port}` } =
 /** The entity decoding HTML gives an attribute's value, for the five forms a page may write. */
 const decoded = (text) => text.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 
+/** The elements the page check reads: those the receiver's page holds, and a `span` a label may sit in. */
+const KNOWN_ELEMENTS = ['html', 'head', 'meta', 'title', 'body', 'form', 'input', 'button', 'span'];
+
+/** The input types the page check reads: a hidden field, and the two input submit controls. */
+const KNOWN_INPUTS = ['hidden', 'submit', 'image'];
+
+/** The button types the page check reads; an absent type is a submit button's. */
+const KNOWN_BUTTONS = ['submit', 'button', 'reset'];
+
 /**
- * A tag's attributes as HTML reads them: a name, then a value double-quoted, single-quoted, bare or
- * absent, names folded to lower case (the HTML standard's "Attributes" in its syntax section).
+ * The page's tags in document order, each its name, whether it ends an element, and its attributes
+ * as HTML reads them: a name, then a value double-quoted, single-quoted, bare or absent, names folded
+ * to lower case, the first of two like attributes kept (the HTML standard's "Attributes"). Where the
+ * page holds what this reader cannot read with certainty (a `<` opening no tag, a comment among them,
+ * or an attribute value holding `<` or `>`), `why` says so and no tags are read.
  */
-function attributesOf(text) {
-  const attributes = {};
-  for (const [, name, double, single, bare] of text.matchAll(/([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
-    attributes[name.toLowerCase()] ??= decoded(double ?? single ?? bare ?? '');
+function tagsOf(body) {
+  const tags = [];
+  let at = 0;
+  while ((at = body.indexOf('<', at)) !== -1) {
+    if (/^<!doctype\b/i.test(body.slice(at, at + 9))) {
+      at = body.indexOf('>', at) + 1;
+      continue;
+    }
+    const opening = /^<(\/?)([A-Za-z][A-Za-z0-9-]*)/.exec(body.slice(at));
+    if (opening === null) return { why: 'a < that opens no tag the check reads, as a comment does' };
+    const attributes = {};
+    let next = at + opening[0].length;
+    for (;;) {
+      const read = /^\s*(?:(\/?>)|([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?)/.exec(body.slice(next));
+      if (read === null || read[0] === '') return { why: `a <${opening[2]}> tag the check cannot read` };
+      next += read[0].length;
+      if (read[1] !== undefined) break;
+      const value = read[3] ?? read[4] ?? read[5] ?? '';
+      if (/[<>]/.test(value)) return { why: 'an attribute value holding < or >' };
+      attributes[read[2].toLowerCase()] ??= decoded(value);
+    }
+    tags.push({ end: opening[1] === '/', name: opening[2].toLowerCase(), attributes });
+    at = next;
   }
-  return attributes;
+  return { tags };
 }
+
+/** Whether a field or button is a submit control, as Table W defines one. */
+const submitting = ({ tag, type }) => (tag === 'button' ? (type ?? 'submit').toLowerCase() === 'submit' : ['submit', 'image'].includes((type ?? '').toLowerCase()));
 
 /**
  * The page's forms, each with the fields and buttons it owns, read in document order: a field or a
  * button between a form's start and end tags is that form's, and one outside every form is in `loose`.
+ * `why` says where the page holds what the check cannot read with certainty, as `tagsOf` and Table W
+ * give it: an element, an input type or a button type it does not know.
  */
 function formsOf(body) {
   const forms = [];
   const loose = { inputs: [], buttons: [] };
+  const { tags, why } = tagsOf(body);
+  if (why !== undefined) return { forms, loose, why };
   let open;
-  for (const [, end, tag, text] of body.matchAll(/<(\/?)(form|input|button)\b([^>]*)>/gi)) {
-    const name = tag.toLowerCase();
-    if (name === 'form') {
-      if (end) open = undefined;
-      else forms.push((open = { ...attributesOf(text), inputs: [], buttons: [] }));
-    } else if (!end) (open ?? loose)[`${name}s`].push(attributesOf(text));
+  for (const { end, name, attributes } of tags) {
+    if (!KNOWN_ELEMENTS.includes(name)) return { forms, loose, why: `an element the check does not know: <${name}>` };
+    if (end) {
+      if (name === 'form') open = undefined;
+      continue;
+    }
+    const type = attributes.type?.toLowerCase();
+    if (name === 'input' && !KNOWN_INPUTS.includes(type)) return { forms, loose, why: `an input type the check does not know: ${type}` };
+    if (name === 'button' && type !== undefined && !KNOWN_BUTTONS.includes(type)) return { forms, loose, why: `a button type the check does not know: ${type}` };
+    if (name === 'form') forms.push((open = { ...attributes, inputs: [], buttons: [] }));
+    else if (name === 'input' || name === 'button') (open ?? loose)[`${name}s`].push({ ...attributes, tag: name });
   }
   return { forms, loose };
 }
-
-/** Whether a button is a submit button: the HTML standard makes one so unless its type is button or reset. */
-const submitting = (button) => !['button', 'reset'].includes((button.type ?? 'submit').toLowerCase());
 
 /** The button attributes that would send the form elsewhere or otherwise (Table W, "button overrides"). */
 const OVERRIDES = ['form', 'formaction', 'formmethod', 'formenctype'];
@@ -104,17 +144,19 @@ function carried(input) {
 function checkPage({ status, type, body }, { manifest, address, state }) {
   assert.equal(status, 200, 'the page is served');
   assert.match(type ?? '', /^text\/html\s*(?:;|$)/i, `Table W, not HTML: the media type is ${type}`);
-  const { forms } = formsOf(body);
+  const { forms, why } = formsOf(body);
+  assert.equal(why, undefined, `Table W, unreadable: the page holds ${why}`);
   assert.ok(forms.length > 0, 'the page holds a form');
-  const form = forms.find(({ buttons }) => buttons.some(submitting)) ?? forms[0];
+  const controls = (form) => [...form.buttons, ...form.inputs].filter(submitting);
+  const form = forms.find((candidate) => controls(candidate).length > 0) ?? forms[0];
   const named = form.inputs.filter(({ name }) => name === 'manifest');
   assert.ok(named.every((input) => !('form' in input)), 'Table W, manifest taken from the form: the manifest input names a form of its own');
   assert.ok(named.some((input) => isDeepStrictEqual(carried(input), manifest)), 'Table W, no manifest: no input of the submitting form carries the given manifest');
   assert.equal((form.method ?? 'get').toLowerCase(), 'post', 'Table W, wrong method: the submitting form does not post');
   assert.equal(form.action, `${address}?state=${state}`, 'Table W, wrong address: the submitting form\'s action is not the given address with the run\'s state');
   assert.equal((form.enctype ?? 'application/x-www-form-urlencoded').toLowerCase(), 'application/x-www-form-urlencoded', 'Table W, wrong encoding: the form does not send its fields url-encoded');
-  const buttons = form.buttons.filter(submitting);
-  assert.equal(buttons.length, 1, 'Table W, no single button: the form has no submit button, or more than one');
+  const buttons = controls(form);
+  assert.equal(buttons.length, 1, 'Table W, no single button: the form has no submit control, or more than one');
   assert.deepEqual(OVERRIDES.filter((name) => name in buttons[0]), [], 'Table W, button overrides: the button sends the form elsewhere or otherwise');
 }
 
@@ -132,6 +174,12 @@ function replaced(page, pattern, text) {
   return { ...page, body };
 }
 
+/** The page's first button element whole, its start tag, whatever markup its label holds, and its end tag. */
+const BUTTON = /<button\b[\s\S]*?<\/button>/i;
+
+/** The page with its button's label wrapped in a `span`, a page Table W requires the check to pass. */
+const spanned = (page) => replaced(page, /(<button\b[^>]*>)([\s\S]*?)(<\/button>)/i, '$1<span>$2</span>$3');
+
 const portOf = (address) => Number(new URL(address).port);
 
 /** The two destinations "Creating the gate App" names: an owner's own account and an organization. */
@@ -148,8 +196,29 @@ const TABLE_W = [
   ['wrong method', (page) => [inserted(page, 'form', 'method="get"')]],
   ['wrong address', (page, { other, state }) => [inserted(page, 'form', `action="${other}?state=${state}"`), inserted(page, 'form', `action="${other.replace(/\?.*$/, '')}"`)]],
   ['wrong encoding', (page) => [inserted(page, 'form', 'enctype="multipart/form-data"'), inserted(page, 'form', 'enctype="text/plain"')]],
-  ['no single button', (page) => [replaced(page, /<button\b[^>]*>[^<]*<\/button>/i, ''), replaced(page, /(<button\b[^>]*>[^<]*<\/button>)/i, '$1$1'), inserted(page, 'button', 'type="button"')]],
+  ['no single button', (page) => [
+    replaced(page, BUTTON, ''),
+    inserted(page, 'button', 'type="button"'),
+    replaced(page, BUTTON, (button) => `${button}${button}`),
+    replaced(page, BUTTON, (button) => `${button}<input type="submit" value="Again">`),
+    replaced(page, BUTTON, (button) => `<input type="submit" value="Also submit">${button}`),
+    replaced(page, BUTTON, (button) => `${button}<input type="image" src="again.png" alt="Again">`),
+  ]],
   ['button overrides', (page) => OVERRIDES.map((name) => inserted(page, 'button', `${name}="x"`))],
+];
+
+/**
+ * Pages made from the page the receiver serves that the check cannot read with certainty, each of
+ * which Table W lets it refuse as unreadable: a quoted `>` before a button override, as round 3's
+ * architect found, a comment, a script, an element it does not know, and an input type it does not know.
+ */
+const UNREADABLE = (page) => [
+  inserted(page, 'button', 'title="Create > confirm" formmethod="get"'),
+  inserted(page, 'button', 'title="a < b"'),
+  replaced(page, BUTTON, (button) => `<!-- ${button} -->${button}`),
+  replaced(page, BUTTON, (button) => `${button}<script>document.forms[0].method = 'get'</script>`),
+  replaced(page, BUTTON, (button) => `<div>${button}</div>`),
+  replaced(page, BUTTON, (button) => `${button}<input type="text" name="extra">`),
 ];
 
 /** The bytes a test hands the receiver as its draw, and the state they make. */
@@ -160,9 +229,12 @@ for (const [index, address] of DESTINATIONS.entries()) {
     const { receiver } = await started(t, { form: () => ({ manifest: MANIFEST, address }), draw: () => BYTES });
     const page = await send(portOf(receiver.page));
     const expected = { manifest: MANIFEST, address, state: BYTES.toString('hex') };
-    checkPage(page, expected);
-    // An explicit url-encoding is the encoding a form sends by default, so it is no defect.
-    checkPage(inserted(page, 'form', 'enctype="application/x-www-form-urlencoded"'), expected);
+    // The served page, and the same page with its label wrapped in other markup, both pass.
+    for (const base of [page, spanned(page)]) {
+      checkPage(base, expected);
+      // An explicit url-encoding is the encoding a form sends by default, so it is no defect.
+      checkPage(inserted(base, 'form', 'enctype="application/x-www-form-urlencoded"'), expected);
+    }
   });
 
   test(`Table W: the page check refuses each listed defect of the page, each by its row: ${address}`, async (t) => {
@@ -170,13 +242,16 @@ for (const [index, address] of DESTINATIONS.entries()) {
     const page = await send(portOf(receiver.page));
     const expected = { manifest: MANIFEST, address, state: BYTES.toString('hex') };
     const other = DESTINATIONS[1 - index];
-    for (const [row, defective] of TABLE_W) {
-      for (const [variant, broken] of defective(page, { other, state: expected.state }).entries()) {
-        assert.throws(() => checkPage(broken, expected), (error) => {
-          assert.ok(error.message.startsWith(`Table W, ${row}:`), `${row}, page ${variant}: refused as ${JSON.stringify(error.message.split('\n')[0])}`);
-          return true;
-        });
+    const refuses = (broken, row, label) => assert.throws(() => checkPage(broken, expected), (error) => {
+      assert.ok(error.message.startsWith(`Table W, ${row}:`), `${label}: refused as ${JSON.stringify(error.message.split('\n')[0])}`);
+      return true;
+    });
+    for (const [label, base] of [['the served page', page], ['the page with its label in a span', spanned(page)]]) {
+      for (const [row, defective] of TABLE_W) {
+        for (const [variant, broken] of defective(base, { other, state: expected.state }).entries()) refuses(broken, row, `${label}, ${row}, page ${variant}`);
       }
+      // A page the check cannot read with certainty is refused as unreadable, which Table W counts as refusing it.
+      for (const [variant, broken] of UNREADABLE(base).entries()) refuses(broken, 'unreadable', `${label}, unreadable page ${variant}`);
     }
   });
 }

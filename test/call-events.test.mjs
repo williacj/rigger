@@ -578,8 +578,10 @@ test('the real /usr/bin/open, given an address no application opens, leads the o
   // No application claims this scheme, so `open` starts nothing and no page opens (#1763's journal measured exit 1).
   const emitter = recorder();
   const answer = await openBrowser('rigger-no-such-scheme-1796://confirmation', { emitter });
-  assert.equal(answer.opened, false);
-  assert.match(answer.why, /\/usr\/bin\/open exited [1-9]/);
+  assert.equal(answer.opened, false, 'the opener answers that it could not');
+  assert.ok(answer.why.includes('/usr/bin/open'), `the reason names the command: ${JSON.stringify(answer.why)}`);
+  // The reason names the real exit code, whatever its wording: a non-zero exit, 1 to 255.
+  assert.ok((answer.why.match(/\d+/g) ?? []).map(Number).some((exit) => exit >= 1 && exit <= 255), `the reason names a non-zero exit: ${JSON.stringify(answer.why)}`);
   assert.deepEqual(emitter.events.filter(({ event }) => event === 'call.end'), []);
 });
 

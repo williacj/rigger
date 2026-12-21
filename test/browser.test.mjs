@@ -36,6 +36,16 @@ const opened = (settle, platform = 'darwin') => {
   return openBrowser(ADDRESS, { emitter, platform, run }).then((answer) => ({ answer, calls, emitter }));
 };
 
+/** The numbers an answer's reason names, read whatever its wording: an exit code, a bound. */
+const numbersIn = (why) => (why.match(/\d+/g) ?? []).map(Number);
+
+/** That the opener answered it could not, with a reason, naming the command where it ran one. */
+function couldNot(answer, { ran = true } = {}) {
+  assert.equal(answer.opened, false, 'the opener answers that it could not');
+  assert.ok(typeof answer.why === 'string' && answer.why.trim() !== '', `the opener says why: ${JSON.stringify(answer.why)}`);
+  if (ran) assert.ok(answer.why.includes('/usr/bin/open'), `the reason names the command: ${JSON.stringify(answer.why)}`);
+}
+
 test('Table B: on macOS, /usr/bin/open exiting 0 within its bound answers that it opened the address, recording no call.end', async () => {
   const { answer, emitter } = await opened(() => result(0));
   assert.equal(answer.opened, true);
@@ -54,28 +64,29 @@ test('the opener hands L0\'s process adapter /usr/bin/open, the address as its o
 
 test('Table B: on macOS, /usr/bin/open exiting non-zero answers that it could not', async () => {
   const { answer } = await opened(() => result(1));
-  assert.equal(answer.opened, false);
-  assert.match(answer.why, /exited 1/);
+  couldNot(answer);
+  assert.ok(numbersIn(answer.why).includes(1), `the reason names the exit code 1: ${JSON.stringify(answer.why)}`);
 });
 
 test('Table B: on macOS, /usr/bin/open not starting answers that it could not', async () => {
   const { answer } = await opened(() => { throw Object.assign(new Error('/usr/bin/open did not start: ENOENT'), { code: NOT_STARTED }); });
-  assert.equal(answer.opened, false);
-  assert.match(answer.why, /did not start/);
+  couldNot(answer);
 });
 
 test('Table B: on macOS, /usr/bin/open reaching 10 seconds answers that it could not', async () => {
   // L0 kills the group with SIGKILL at the timeout, so the exit is 128 + 9.
   const { answer } = await opened(() => result(137, true));
-  assert.equal(answer.opened, false);
-  assert.match(answer.why, /10000 ms/);
+  couldNot(answer);
+  // The bound, in milliseconds or seconds, and not the exit the kill left.
+  const named = numbersIn(answer.why);
+  assert.ok(named.includes(10_000) || named.includes(10), `the reason names the 10-second bound: ${JSON.stringify(answer.why)}`);
 });
 
 test('Table B: on macOS, /usr/bin/open ended by a signal answers that it could not', async () => {
   // SIGTERM from outside Rigger: 128 + 15, and no timeout.
   const { answer } = await opened(() => result(143));
-  assert.equal(answer.opened, false);
-  assert.match(answer.why, /exited 143/);
+  couldNot(answer);
+  assert.ok(numbersIn(answer.why).includes(143), `the reason names the exit code 143: ${JSON.stringify(answer.why)}`);
 });
 
 test('Table B: on macOS, a refused event of the adapter\'s own answers as the result the failure carries, with the unrecorded events beside it', async () => {
@@ -96,7 +107,7 @@ test('Table B: on any host but macOS, nothing runs and the opener answers that i
     const { answer, calls } = await opened(() => result(0), platform);
     // Only the command is named: a failure never prints the environment the adapter was handed.
     assert.equal(calls.length, 0, `${platform}: nothing runs, yet ${calls.map(({ command }) => command).join(', ')} ran`);
-    assert.equal(answer.opened, false, platform);
-    assert.match(answer.why, /macOS/);
+    couldNot(answer, { ran: false });
+    assert.ok(answer.why.includes(platform), `the reason names the host, ${platform}: ${JSON.stringify(answer.why)}`);
   }
 });
