@@ -1236,9 +1236,18 @@ test('a head L1 made, which no judge replaced, is replaced by the next make, and
   const keptEarlier = here.events().filter(({ layer, event }) => layer === 'L1' && event === 'dispatch.end')
     .flatMap(({ judgeLeft }) => judgeLeft ?? []).filter(({ path, role }) => path === second.head && role === 'reviewer');
   assert.deepEqual(keptEarlier.map((entry) => entry.identity), [earlier]);
-  assert.notEqual(earlier, identity(second.head));
+  const replaced = identity(second.head);
+  assert.notEqual(earlier, replaced);
 
   const third = await here.make();
+  // The head the make left is a new worktree, detached at the head it was asked for, at neither inode before it.
+  assert.ok(existsSync(third.head), 'the make left no head');
+  assert.notEqual(identity(third.head), replaced);
+  assert.notEqual(identity(third.head), earlier);
+  assert.equal(gitIn(third.head, 'rev-parse', '--show-toplevel').trim(), realpathSync.native(third.head));
+  assert.equal(gitIn(third.head, 'rev-parse', 'HEAD').trim(), here.head);
+  assert.equal(gitIn(third.head, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'HEAD');
+  assert.ok(listed(here.repository, third.head), 'git does not list the head the make left');
   await here.judge(third, 'true', { id: 'd-next' });
 
   const makes = here.events().filter(({ layer, event, role }) => layer === 'L1' && ['workspace.removed', 'workspace.made'].includes(event) && role === 'reviewer').map(({ event }) => event);
