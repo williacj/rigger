@@ -12,6 +12,9 @@ import { commandOf } from './fake-gh.mjs';
 import { BOARD, BOARD_CASES, FACTS, GH_CASES, contractAsk, liveSides, runBoardCase } from './gh-contract-cases.mjs';
 import { UNKILLED } from './process-fixtures.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
+import { appSide } from '../src/substrate/forge/app.mjs';
+import { keyFile } from './settings-key.mjs';
+import rigger from '../rigger.config.mjs';
 
 /**
  * The directory of the real gh, which `test/suite.sh` sets only where the run opts in with
@@ -85,4 +88,36 @@ test('the reads setup-gate makes before its first write answer for the live repo
   t.diagnostic(`readBranchRules(${branch}): ${JSON.stringify(rules.map(({ checks, ...rule }) => ({ ...rule, checks: pins(checks) })))}`);
   t.diagnostic(`readEventPolicyList: ${JSON.stringify(policies)}`);
   t.diagnostic(`readEventPolicy(${policies[0]}): ${JSON.stringify(detail)}`);
+});
+
+/** The App side on this host's clock, sending through the real runner and L0, for the live checks below. */
+const realAppSide = () => appSide({ clock: { now: () => Date.now() }, emitter: UNKILLED });
+
+/** What the side handed on, with its failure's message in place of the failure, as the live checks print it. */
+const shown = ({ failure, ...rest }) => ({ ...rest, ...(failure && { message: failure.message }) });
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/forge-app.test.mjs :: the side hands on a refusal's reason as Table F gives.
+// Breaks caught: GitHub's answer to a code it never issued read as anything but a refusal, or its
+// reason handed on otherwise than Table F gives. It can create nothing: GitHub never issued the code.
+test('live: a conversion with a code GitHub never issued is read as refused, its reason as Table F gives', { skip, timeout: 120_000 }, async (t) => {
+  const answer = shown(await realAppSide().create('rigger-1795-never-issued-0000', Date.now() + 60_000));
+  t.diagnostic(`conversion: ${JSON.stringify(answer)}`);
+  assert.equal(answer.outcome, 'refused');
+  assert.ok(answer.status >= 400 && answer.status < 500);
+  assert.ok(answer.reason === 'Not Found' || answer.withheld === true);
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/forge-app.test.mjs :: the side hands the verb installed, none or refused for each row of Table I.
+// Breaks caught: GitHub's answer to a token no App can have signed read as anything but a refusal.
+// It changes nothing: it is a read, signed by a key made for the test.
+// GitHub answered this read 404, "Integration not found", on 2026-12-20, which Table I reads as no
+// installation. The card's acceptance asks for refused, so the item is escalated on #1795 and this
+// test stays a todo until its author settles it.
+test('live: an installation read signed for an App id no App holds is read as refused', { skip, todo: 'escalated as ambiguous on #1795', timeout: 120_000 }, async (t) => {
+  const [owner, name] = rigger.repo.split('/');
+  const answer = shown(await realAppSide().installed({ id: 2_000_000_000, key: keyFile().text, owner, name }, Date.now() + 60_000));
+  t.diagnostic(`installation: ${JSON.stringify(answer)}`);
+  assert.equal(answer.outcome, 'refused');
 });

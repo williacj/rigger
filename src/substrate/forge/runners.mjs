@@ -590,3 +590,28 @@ export async function settingsWriteRunner(args, { repo, input, send = throughL0,
   if (kind) refuse('settings-write', `${kind}, ${commandOf(args)}`);
   return send(FORGE, args, { emitter, timeout, side: 'settings-write', input });
 }
+
+/**
+ * Each request the App runner admits ("The tool"; boundary rule 2): its method, its address, and the
+ * set each of its values is drawn from, none holding a character that could end a quoted value.
+ */
+const APP_REQUESTS = {
+  conversion: { method: 'POST', url: ({ code }) => `https://api.github.com/app-manifests/${code}/conversions`, sets: { code: /^[\w-]+$/ } },
+  installation: { method: 'GET', url: ({ owner, name }) => `https://api.github.com/repos/${owner}/${name}/installation`, sets: { owner: /^[A-Za-z0-9-]+$/, name: /^[\w.-]+$/, token: /^[\w.-]+$/ } },
+};
+
+/**
+ * Sends one request of `kind` the App side makes, with `values`, as `curl -q --config -`: the address,
+ * method and headers go on standard input as `curl` configuration, with no body, no file and no
+ * redirect followed, and `curl` writes the HTTP status after the body. Any other request, or a value
+ * outside its set, is refused before anything starts, naming the kind of request and none of its values.
+ */
+export async function appRunner(kind, values, { send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {
+  const request = Object.hasOwn(APP_REQUESTS, kind) ? APP_REQUESTS[kind] : refuse('app', `a request of kind ${kind}`);
+  for (const [name, set] of Object.entries(request.sets)) {
+    if (typeof values?.[name] !== 'string' || !set.test(values[name])) refuse('app', `a ${kind} request whose ${name} is empty or outside its set`);
+  }
+  const headers = ['Accept: application/vnd.github+json', ...(values.token ? [`Authorization: Bearer ${values.token}`] : [])];
+  const input = [`url = "${request.url(values)}"`, `request = "${request.method}"`, ...headers.map((header) => `header = "${header}"`), 'silent', 'write-out = "\\n%{http_code}"', ''];
+  return send('curl', ['-q', '--config', '-'], { emitter, timeout, side: 'app', input: input.join('\n') });
+}

@@ -924,7 +924,7 @@ const LOCAL_PROGRAMS = new Map([
 
 // proves R-SAFE-11
 test('N8: every process-starting inventory entry declares only programs in the closed set', () => {
-  const closed = new Set(['gh', 'git', 'claude', 'codex', '/bin/sh', ...LOCAL_PROGRAMS.keys()]);
+  const closed = new Set(['gh', 'git', 'claude', 'codex', '/bin/sh', 'curl', ...LOCAL_PROGRAMS.keys()]);
   const report = packageReport();
   assert.deepEqual(report.violations, [], 'Program declarations belong to an admitted real closure');
   const starts = new Set();
@@ -936,6 +936,7 @@ test('N8: every process-starting inventory entry declares only programs in the c
   for (const site of REVIEWED_SITES) {
     if (starts.has(JSON.stringify([site.file, site.text]))) assert.ok(site.programs?.length, `Declare the program of ${site.file}:${site.line}`);
     if (site.programs) for (const program of site.programs) assert.ok(closed.has(program), `${site.file}:${site.line} declares an unreviewed program ${program}`);
+    if (site.programs?.includes('curl')) assert.ok(['src/substrate/forge/runners.mjs', 'src/substrate/forge/app.mjs', 'src/cli/setup-gate.mjs'].includes(site.file), `${site.file}:${site.line} declares curl outside the App side and the verb that sends its two requests`);
   }
   for (const [program, reason] of LOCAL_PROGRAMS) assert.ok(reason.trim(), `${program} has a local-operation reason`);
 });
@@ -1426,12 +1427,13 @@ const REVIEWED_SITES = [
   { file: 'src/substrate/forge/runners.mjs', text: 'import { gitEnvironment } from \'../git-environment.mjs\';', mentions: 1, reason: 'Import the safe environment copier for forge tool execution.', line: 4 },
   { file: 'src/substrate/forge/runners.mjs', text: 'import { EVENT_REFUSED, NOT_STARTED, runCommand } from \'../process.mjs\';', mentions: 1, reason: 'Import the sole L0 starter for authenticated gh operations.', line: 5 },
   { file: 'src/substrate/forge/runners.mjs', text: 'async function throughL0(command, args, { emitter, timeout, side, input }) {', mentions: 2, reason: 'Receive the reviewed forge command and arguments for a bounded L0 call.', line: 35 },
-  { file: 'src/substrate/forge/runners.mjs', text: '    result = await runCommand({ command, args, cwd: process.cwd(), env: gitEnvironment(), input, timeout, emitter });', mentions: 4, reason: 'Execute gh with a copied engine environment through the sole L0 starter.', line: 39, programs: ['gh'] },
+  { file: 'src/substrate/forge/runners.mjs', text: '    result = await runCommand({ command, args, cwd: process.cwd(), env: gitEnvironment(), input, timeout, emitter });', mentions: 4, reason: 'Execute gh with a copied engine environment through the sole L0 starter.', line: 39, programs: ['gh', 'curl'] },
   { file: 'src/substrate/forge/runners.mjs', text: 'export async function readRunner(args, { send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {', mentions: 1, reason: 'Default the read-only forge runner to the reviewed gh process wrapper.', line: 163 },
   { file: 'src/substrate/forge/runners.mjs', text: 'export async function schemaWriteRunner(args, { send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {', mentions: 1, reason: 'Default the schema-write forge runner to the reviewed gh process wrapper.', line: 398 },
   { file: 'src/substrate/forge/runners.mjs', text: 'export async function itemWriteRunner(args, { send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {', mentions: 1, reason: 'Default the item-write forge runner to the reviewed gh process wrapper.', line: 471 },
   { file: 'src/substrate/forge/runners.mjs', text: 'export async function repositoryWriteRunner(args, { send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {', mentions: 1, reason: 'Default the repository-write runner to the reviewed gh process wrapper.', line: 487 },
   { file: 'src/substrate/forge/runners.mjs', text: 'export async function settingsWriteRunner(args, { repo, input, send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {', mentions: 1, reason: 'Default the settings-write runner to the reviewed gh process wrapper.', line: 575 },
+  { file: 'src/substrate/forge/runners.mjs', text: 'export async function appRunner(kind, values, { send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {', mentions: 1, reason: 'Default the App runner to the reviewed process wrapper, which sends its two requests with curl.', line: 609 },
   { file: 'src/substrate/forge/read.mjs', text: "    reading: () => 'the Actions event policies',", mentions: 1, reason: 'Describe the Actions event-policy list read.', line: 886 },
   { file: 'src/substrate/forge/read.mjs', text: '    reading: (id) => `the Actions event policy ${id}`,', mentions: 1, reason: 'Describe the selected Actions event-policy detail read.', line: 891 },
   { file: 'src/substrate/forge/read.mjs', text: "    reading: () => 'the rulesets',", mentions: 1, reason: "Describe the read of the repository's own rulesets.", line: 901 },
