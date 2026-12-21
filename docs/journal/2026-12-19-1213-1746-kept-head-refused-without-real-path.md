@@ -13,9 +13,11 @@ check and changes no source.
 Each row has a deterministic test in `test/judge-leftovers-sweep.test.mjs`, over the in-process git,
 and a host test in `test/judge-leftovers.test.mjs`, with real git. Each test asserts its premises
 first: a read of the head's real path failed with `ENOENT`, however many reads L1 made, the kept
-entry has no `real`, and its `identity` is the head's device and inode. Then it asserts the next
-make, handed the root itself, is refused, and that the message names the head's whole path as
-handed, whatever words surround it (`namesPath`). The directory is unchanged. In P1 the link has
+entry has no `real`, and its `identity` is the head's device and inode. The deterministic fixture
+then records the dispatch's end with that entry, as the host's dispatch does, so both next makes
+read it. Then each test asserts the next make, handed the root itself, is refused, and that the
+message names the head's whole path as handed, bare or quoted, whatever words surround it
+(`namesPath`). The directory is unchanged. In P1 the link has
 come to name another directory holding a `head` of its own, and that directory is unchanged too. In
 P2 the link goes from inside the next make's call to the adapter's `listing`. The host tests also
 assert that the head's directory and the administrative directory `git rev-parse --absolute-git-dir`
@@ -28,7 +30,9 @@ records the sweep's kept entry through `endRecorded`, in the form L1's dispatch 
 host test shows the same with real git and a real dispatch, and names it as its counterpart. Both
 move the earlier directory aside rather than remove it, so no later head can take the kept head's
 inode number. Before the next make, both assert that the recorded identity is a fresh `lstat` of
-that earlier head, still on disk, and that it differs from the head L1 made.
+that earlier head, still on disk, and that it differs from the head L1 made. After it, both assert
+the make left a head at an inode differing from both, which git lists as a detached worktree; the
+host test also reads its commit as the one the make was asked for.
 
 `realPathUnread`, in `test/judge-record.mjs`, makes the real-path read fail as the file system
 answers it. It moves the link away for each such read only. The deterministic and host tests share
@@ -192,3 +196,115 @@ D1 and D2 are the per-row receipts the acceptance asks for. Each kills its row o
 the next make is refused. Dword, Hword and Dreads survive, as they should: the tests no longer
 depend on the verb or on how many reads fail. Dveto kills the deterministic counterpart on its
 assertion that the next make does not reject. Its host test fails only on the refusal itself.
+
+## Round 3
+
+Round 2's judges found three faults in the proof at `df62438a`, and commit `e2684b6e` answers them:
+
+- `namesPath` refused the head's path quoted whole, and took `head,backup` for `head`, since any
+  comma counted as the end of the name. It now accepts the path bare, followed by the end, white
+  space, or a comma, semicolon, colon or full stop that itself ends there or before white space, or
+  quoted whole in one kind of quote mark or backtick.
+- The deterministic P1 and P2 fixtures asserted the sweep's kept entry but never recorded it, so
+  their next make read no such entry. `keptUnderLink` now records the dispatch's end with it through
+  `endRecorded` and asserts the record holds it.
+- Both stale-entry tests inferred the replacement from the events alone. They now assert the head
+  the make left exists, at an inode differing from the head it replaced and from the earlier one,
+  and that git lists it as a detached worktree. The host test also asks real git for its top level,
+  its commit and that its HEAD is detached.
+
+A first batch of the receipts below measured `df62438a`, as the receipt tool reads the committed
+head and these changes were not yet committed. It was stopped and its logs discarded, and every
+receipt was run again at `e2684b6e`.
+
+The judges' searches for each fault class, rerun at `e2684b6e` over `test/`:
+
+```text
+$ rg -n -F 'namesPath(' test
+test/judge-leftovers-sweep.test.mjs:424:const refusesHead = (failure, path) => failure.code === WORKSPACE_REFUSED && namesPath(failure.message, join(path, 'head'));
+test/judge-leftovers.test.mjs:1159:  assert.ok(namesPath(failure.message, join(path, 'head')), failure.message);
+test/judge-record.mjs:279:export function namesPath(message, at) {
+$ rg -n -F '[,;:]' test
+$ rg -n -F "['workspace.made', 'workspace.made', 'workspace.removed', 'workspace.made']" test
+test/judge-leftovers.test.mjs:1254:  assert.deepEqual(makes, ['workspace.made', 'workspace.made', 'workspace.removed', 'workspace.made']);
+test/judge-leftovers-sweep.test.mjs:493:  assert.deepEqual(makes, ['workspace.made', 'workspace.made', 'workspace.removed', 'workspace.made']);
+$ rg -n 'keptUnderLink|Ordinary decision counterpart: .*P[12]: L1 refuses|endRecorded\(' test
+test/judge-leftovers.test.mjs:1126:async function keptUnderLinkOnHost(here) {
+test/judge-leftovers.test.mjs:1167:// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: P1: L1 refuses …
+test/judge-leftovers.test.mjs:1171:  const kept = await keptUnderLinkOnHost(here);
+test/judge-leftovers.test.mjs:1189:// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: P2: L1 refuses …
+test/judge-leftovers.test.mjs:1193:  const kept = await keptUnderLinkOnHost(here);
+test/judge-leftovers-sweep.test.mjs:392:async function keptUnderLink(t) {
+test/judge-leftovers-sweep.test.mjs:416:  endRecorded(maker.sink, 'd-swept', left);
+test/judge-leftovers-sweep.test.mjs:428:  const { maker, root, alias, under, through, path } = await keptUnderLink(t);
+test/judge-leftovers-sweep.test.mjs:446:  const { maker, root, alias, through, path } = await keptUnderLink(t);
+test/judge-leftovers-sweep.test.mjs:477:  endRecorded(maker.sink, 'd-kept', left);
+```
+
+The first finds the helper and its only two callers, both of which take its new form. The second
+finds nothing: the old boundary is gone. The third finds the two stale-entry tests, both of which
+now assert the head itself after that line. The fourth shows both deterministic fixtures, P1's and
+P2's through `keptUnderLink` and the stale-entry test's, record their end.
+
+### Runs at `e2684b6e`
+
+Each run went through the coordinator's suite slot on the maker's Mac, with Node v26.13.0.
+
+The commit hook's `npm test` on `e2684b6e` exited 0. Its summary, whole:
+
+```text
+ℹ tests 7138
+ℹ suites 0
+ℹ pass 7136
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 615904.438167
+```
+
+`npm run test:host -- test/judge-leftovers.test.mjs` at `e2684b6e` exited 0. Its summary, whole:
+
+```text
+ℹ tests 59
+ℹ suites 0
+ℹ pass 59
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 103142.547333
+```
+
+### Receipts at `e2684b6e`
+
+Each ran as those above, with `--source src/execution/workspace.mjs` and `--count 1`. Every anchor
+was found once, all three runs reported the same number of tests with no file verdict, each restored
+run passed, and the source's hash before and after it matched its preimage. "Line" is the failing
+test's line; the assertion is named beside it.
+
+| Receipt | Test file and pattern | Anchor → replacement | Tests | Status | Mutant's failure |
+|---|---|---|---:|---|---|
+| D1 | D, `^P1: L1 refuses` | `const changed = names.filter((tree) => now[tree] !== digests[tree]);` → `const changed = names.filter(() => false);` | 1 | killed | D:438, `Missing expected rejection.` |
+| D2 | D, `^P2: L1 refuses` | the same | 1 | killed | D:461, `Missing expected rejection.` |
+| Drecord | D, `^P[12]:` | the same anchor → keep `head` out of `changed` where a recorded kept `head` entry with no `real` now resolves elsewhere or not at all (the architect's Drecord) | 2 | killed | D:438 and D:461, `Missing expected rejection.` |
+| Hrecord | H, `^P[12]:` | the same | 2 | killed | H:1158, `undefined` for `WORKSPACE_REFUSED` |
+| Dquote | D, `^P[12]:` | `holding(changed)` → the same with the head's path in double quotes | 2 | survived | none: the quoted path is the path |
+| Dbacktick | D, `^P[12]:` | `holding(changed)` → the same with the head's path in backticks | 2 | survived | none |
+| Hquote | H, `^P[12]:` | as Dquote | 2 | survived | none |
+| Hbacktick | H, `^P[12]:` | as Dbacktick | 2 | survived | none |
+| Dcomma | D, `^P[12]:` | `holding(changed)` → `holding(changed.map(t => t + ',backup'))` | 2 | killed | D:438 and D:461, the validation function returned false |
+| Dbak | D, `^P[12]:` | the same with `.bak` | 2 | killed | the same |
+| Dold | D, `^P[12]:` | the same with `-old` | 2 | killed | the same |
+| Hcomma | H, `^P[12]:` | as Dcomma | 2 | killed | H:1159, the message names `head,backup` |
+| Hbak | H, `^P[12]:` | as Dbak | 2 | killed | H:1159, the message names `head.bak` |
+| Hold | H, `^P[12]:` | as Dold | 2 | killed | H:1159, the message names `head-old` |
+| Dword | D, `^P[12]:` | `` `holds ${trees.map `` → `` `contains ${trees.map `` | 2 | survived | none: the other verb still names the head |
+| Hword | H, `^P[12]:` | the same | 2 | survived | none |
+| Dmissing | D, `^L1 replaces the head it made itself` | `if (trees.head !== undefined) await adapter.makeDetached(trees.head, head);` → the same only where nothing was found there (the reviewer's Dmissing) | 1 | killed | D:496, `the make left no head` |
+| Hmissing | H, `^a head L1 made,` | the same | 1 | killed | H:1244, `the make left no head` |
+| Dveto | D, `^L1 replaces the head it made itself` | `const digests = latest.identities ?? {};` → a throw of `leaves('stale kept head')` where an end in the record keeps the head, before it | 1 | killed | D:490, `Got unwanted rejection.` |
+
+Drecord now dies in both deterministic rows, as Hrecord does on the host: their next make reads the
+kept entry. Dmissing and Hmissing die on the new assertion that the head is there. The quoted and
+backticked paths survive in both tiers, and every longer name dies.
