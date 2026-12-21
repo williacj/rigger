@@ -95,7 +95,6 @@ const originalHost = [
   'test/record-commit.test.mjs',
   'test/restart-concurrency.test.mjs',
   'test/restart-kill.test.mjs',
-  'test/run.test.mjs',
   'test/stand-in-agent.test.mjs',
   'test/step-restart-kill.test.mjs',
   'test/suite-reaper.test.mjs',
@@ -187,6 +186,7 @@ expectedLists.host.push('test/gh-contract-host.test.mjs');
 expectedLists.host.push('test/judge-leftovers.test.mjs');
 expectedLists.host.push('test/activities-host.test.mjs');
 expectedLists.host.push('test/once-host.test.mjs');
+expectedLists.host.push('test/run.test.mjs');
 expectedLists.host.sort();
 expectedLists.awaiting.push('test/claude-folder-live.test.mjs');
 expectedLists.awaiting.sort();
