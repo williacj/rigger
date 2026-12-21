@@ -211,13 +211,18 @@ test('a dispatch cancelled before it starts, while L1 ends what an earlier attem
   const marker = join(directory, 'started');
   const awaiting = Promise.withResolvers();
   const reached = Promise.withResolvers();
+  const prepared = Promise.withResolvers();
   const { here, handed } = dispatching(MAKER, { given: {
     endEarlier: async () => {},
     role: async ({ answer, cwd, stopping }) => {
-      reached.resolve();
-      await awaiting.promise;
-      await runUntilStopped(stopping, { command: '/bin/sh', args: ['-c', `: > '${marker}'`], cwd: directory, env: {}, timeout: 10_000, emitter: { emit: () => {} } });
-      return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout };
+      try {
+        reached.resolve();
+        await awaiting.promise;
+        await runUntilStopped(stopping, { command: '/bin/sh', args: ['-c', `: > '${marker}'`], cwd: directory, env: {}, timeout: 10_000, emitter: { emit: () => {} } });
+        return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout };
+      } finally {
+        prepared.resolve();
+      }
     },
   } });
   const { env } = context();
@@ -230,6 +235,8 @@ test('a dispatch cancelled before it starts, while L1 ends what an earlier attem
   awaiting.resolve();
   const settled = await running;
   assert.equal(settled.reason?.name, 'CancelledFailure', `an adapter's process after an await: it leaves as the cancellation: ${settled.reason ?? JSON.stringify(settled.value)}`);
+  // The activity may leave before the role's preparation settles, so the marker is read once it has.
+  await prepared.promise;
   assert.equal(existsSync(marker), false, 'an adapter\'s process after an await: the adapter started its process after the cancel');
   assert.deepEqual(handed, [], 'an adapter\'s process after an await: L1 was handed a dispatch');
 });

@@ -119,8 +119,9 @@ test('H8: a probe running when its dispatch is stopped has its group ended at on
   assert.deepEqual(host.starts.map(({ command }) => command), ['codex'], 'the premise: the probe started');
   const [{ pid }] = host.starts;
   stopping.abort();
-  // The controlled host answers in microtasks, and no clock moves, so the probe's bound never passes.
-  while (outcome === undefined) await new Promise((done) => setImmediate(done));
+  // The controlled host answers in microtasks, and no clock moves, so the probe's bound never passes:
+  // a probe left running never answers, and the turns are bounded so that it fails rather than hangs.
+  for (let turns = 0; outcome === undefined && turns < 1000; turns += 1) await new Promise((done) => setImmediate(done));
   assert.ok(host.signals.some(([target, name]) => Math.abs(target) === pid && name === 'SIGKILL'), `the probe's group was sent no kill: ${JSON.stringify(host.signals)}`);
   assert.ok(outcome.failure, 'the stopped probe answered an invocation');
 });
