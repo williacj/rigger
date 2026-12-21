@@ -292,3 +292,55 @@ are not rerun here; the coordinator files their card.
 
 These are unchanged from round 2's evidence. The host test at this head probes `::1` and 12
 non-loopback addresses, 13 in all.
+
+## Round-cap fixes (F1–F4)
+
+Round 3 met every item but item 6. Its judges found:
+- the page check's tag reader stopped at a quoted `>`, so a later `formmethod` passed;
+- it counted only `button` elements as submit controls;
+- the no-button and two-button pages assumed a label with no markup;
+- the opener's tests pinned English phrases.
+
+The card's author let Table W refuse any page the check cannot read with certainty, defined a submit
+control, and set the fix bar F1 to F4 (1796#issuecomment-7911178849). `6da14fd6` makes the fixes:
+- **F1.** The check counts every submit control Table W defines: a `button` whose type is absent or
+  `submit`, and an `input` of type `submit` or `image`. The "no single button" row's pages now
+  include a second control in each spelling, before and after the button.
+- **F2.** Tags are read with quoted values. A page holding an attribute value with `<` or `>`, a
+  comment, a script, or an element, input type or button type the check does not know is refused
+  as unreadable. The table-driven test refuses six such pages for each destination, the architect's
+  quoted `>` before `formmethod` among them. `formmethod` alone is still refused as a button override.
+- **F3.** The no-button and two-button pages take the button element whole, whatever its label
+  holds. For each destination, the served page and the same page with its label in a `span` both
+  pass, and each Table W row and unreadable page is refused from both.
+- **F4.** The opener's tests check the outcome: that it could not, that its reason names the command
+  where one ran, and the exit code or the bound as a number, in milliseconds or seconds. Off macOS
+  they check that nothing ran and that the reason names the host. The real macOS case requires a
+  non-zero exit, 1 to 255. Any wording passes.
+
+### Receipts
+
+Each row below is one `npm run mutation:receipt` run at `6da14fd6`, one after another through the
+suite slot. In every receipt the anchor was found 1 of 1, the restored run passed, and every
+failure was an assertion. The judges' probe names are kept; `image`, `nonzero`, `host-nonzero`,
+`timeout-lost` and `linux` are the real breaks that must still fail.
+
+| Name | Fix | Mutation | Status | Killing tests | Assertion |
+|---|---|---|---|---|---|
+| twoSubmits | F1 | `<input type="submit">` after the button | killed | both page tests, both Table W tests, `Table H: GET / gets the page` | "Table W, no single button: the form has no submit control, or more than one" |
+| submit | F1 | `<input type="submit">` before the button | killed | the same five | the same |
+| image | F1 | `<input type="image">` after the button | killed | the same five | the same |
+| twice | F1 | a second `<button type="submit">` | killed | the same five | the same |
+| quoted | F2 | `title="Create > confirm" formmethod="get"` on the button | killed | the same five | "Table W, unreadable: the page holds an attribute value holding < or >" |
+| override | F2 | `formmethod="get"` on the button | killed | both page tests, `Table H: GET / gets the page` | "Table W, button overrides: the button sends the form elsewhere or otherwise" |
+| title | F2 | `title="Create > confirm"` alone | killed, as Table W now allows | the same five as quoted | "Table W, unreadable: the page holds an attribute value holding < or >" |
+| label | F3 | the label wrapped in a `span` | survived, as meant | none | none |
+| wording | F4 | "exited with status" for "exited" | survived, as meant | none | none |
+| host-wording | F4 | the same, on the real macOS case | survived, as meant | none | none |
+| timeoutText | F4 | the bound in seconds rather than milliseconds | survived, as meant | none | none |
+| startText | F4 | "failed to start (NOT_STARTED)" | survived, as meant | none | none |
+| platformText | F4 | "Darwin" for "macOS" | survived, as meant | none | none |
+| nonzero | F4 | exit 1 read as opened | killed | `Table B: on macOS, /usr/bin/open exiting non-zero answers that it could not` | "the opener answers that it could not" |
+| host-nonzero | F4 | the same, on the real macOS case | killed | `the real /usr/bin/open, given an address no application opens, …` | the same |
+| timeout-lost | F4 | the timeout ignored, the kill's exit reported | killed | `Table B: on macOS, /usr/bin/open reaching 10 seconds answers that it could not` | "the reason names the 10-second bound: \"/usr/bin/open exited 137\"" |
+| linux | F4 | `/usr/bin/open` run on linux | killed | `Table B: on any host but macOS, …` | "linux: nothing runs, yet /usr/bin/open ran" |
