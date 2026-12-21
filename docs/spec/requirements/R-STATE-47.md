@@ -2,7 +2,7 @@ ABOUTME: Requirement R-STATE-47 of Rigger's requirement register, with any rows 
 
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
-| R-STATE-47 | A dispatch is running once its command has started. A dispatch running when a sign arises runs to its own end, whatever role or card it is for. A Rigger that finds a sign while running claims no card while a sign stands. It claims again from the first claim it would make once no sign stands. It ends its run once no dispatch it started still runs while a sign still stands. `### R-STATE-47 — Work beside a sign` bounds this. | the engine | the test suite | |
+| R-STATE-47 | A dispatch is running once its command has started. A dispatch running when a sign arises runs to its own end, whatever role or card it is for. A Rigger that finds a sign while running claims no card while a sign stands. It claims again from the first claim it would make once no sign stands. It ends its run once no dispatch it started still runs while a sign still stands. `### R-STATE-47 — Work beside a sign` bounds this. | the engine | nothing yet | |
 
 ### R-STATE-47 — Work beside a sign
 

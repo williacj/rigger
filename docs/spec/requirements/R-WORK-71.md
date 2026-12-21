@@ -2,7 +2,7 @@ ABOUTME: Requirement R-WORK-71 of Rigger's requirement register, with any rows t
 
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
-| R-WORK-71 | Once a dispatch has ended, and before Rigger acts on its outcome, Rigger removes the dispatch's scratch directory and every leftover in it, whatever role the dispatch was for. A leftover is anything under that directory, a git repository among them, that was not there when the dispatch began. Rigger removes a git checkout, or a worktree of the repository Rigger works, only where it shows that the dispatch made it. A dispatch has ended once Rigger has ended its processes, or recorded those it could not end, as `R-STATE-17`, `R-STATE-19` and `R-STATE-29` oblige. Rigger retains only what a row of `### R-WORK-71 — A dispatch's scratch directory once it ends` retains. | the engine | the test suite | |
+| R-WORK-71 | Once a dispatch has ended, and before Rigger acts on its outcome, Rigger removes the dispatch's scratch directory and every leftover in it, whatever role the dispatch was for. A leftover is anything under that directory, a git repository among them, that was not there when the dispatch began. Rigger removes a git checkout, or a worktree of the repository Rigger works, only where it shows that the dispatch made it. A dispatch has ended once Rigger has ended its processes, or recorded those it could not end, as `R-STATE-17`, `R-STATE-19` and `R-STATE-29` oblige. Rigger retains only what a row of `### R-WORK-71 — A dispatch's scratch directory once it ends` retains. | the engine | nothing yet | |
 
 ### R-WORK-71 — A dispatch's scratch directory once it ends
 
