@@ -1,5 +1,6 @@
 // ABOUTME: Shares the real and callable drains’ boards, interval calculation and expected presentation.
 
+import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PROJECT, card } from './verb-consumer.mjs';
@@ -41,5 +42,16 @@ const judgeLine = (number, role, outcome) => `rigger run: card #${number}'s judg
 /** The line `run` prints for card `number` whose maker opened a pull request, which put it in review, whatever that pull request's number. */
 const reviewLine = (consumer, number) => new RegExp(`^rigger run: claimed #${number} from board ${PROJECT}; its maker exited 0 and pull request #\\d+ is open from rigger-${number}, so the card is in review, in its workspace, ${join(dirname(realpathSync(consumer)), 'widgets-worktrees', `rigger-${number}`).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
 
+export function assertNestedOutcomes(ran) {
+  assert.equal(ran.code, 1, ran.out + ran.err);
+  const lines = ran.err.split('\n');
+  const outcomes = lines.filter((line) => /^rigger run: (claimed|card) #/.test(line) && !line.includes('slot was released'));
+  assert.equal(outcomes.length, 4, ran.err);
+  assert.ok(reviewLine(ran.consumer, 10).test(outcomes[0]), ran.err);
+  assert.equal(outcomes[1], 'rigger run: card #10 moved to owner', ran.err);
+  assert.ok(reviewLine(ran.consumer, 20).test(outcomes[2]), ran.err);
+  assert.equal(outcomes[3], 'rigger run: card #20 moved to owner', ran.err);
+  assert.equal(lines.filter((line) => line.includes('nested release record refused')).length, 1, ran.err);
+}
 
 export { mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine };

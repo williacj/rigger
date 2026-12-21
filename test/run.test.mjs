@@ -22,7 +22,7 @@ import { COLUMNS, FIELDS, KINDS, PROJECT, REPO, card, consumerConfig } from './v
 import { assertPushEnd, held as heldStream } from './push-fixtures.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { fixture, shellQuote } from './process-fixtures.mjs';
-import { mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
+import { assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
 import { columnsOf, movesOf, eventsOf, consumerHolding } from './claim-world.mjs';
 import { consumerRepository as freshConsumer } from './once-consumer.mjs';
 
@@ -368,7 +368,7 @@ test('a no-clock real-bin run at N two records one run.start before its first pu
 
 // A nested pull's unrecorded release must retain its outcome beside earlier completed claims.
 // Host reason: wiring.
-// Ordinary decision counterpart: test/run-decisions.test.mjs :: given run where the stand-in maker opens a pull request with only an owner judge, run prints Review then Owner and exits 0
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run preserves both delivered cards in claim order when the nested release record fails
 // proves R-SCHED-6, R-RECORD-9
 test('a no-clock real-bin run retains nested failed and successful pull outcomes in claim order and fails despite delivered cards', () => {
   const preload = join(temporaryDirectory('rigger-run-nested-release-'), 'refuse-release.mjs');
@@ -391,15 +391,7 @@ test('a no-clock real-bin run retains nested failed and successful pull outcomes
     if (previous === undefined) delete process.env.NODE_OPTIONS;
     else process.env.NODE_OPTIONS = previous;
   }
-  assert.equal(ran.code, 1, ran.out + ran.err);
-  const lines = ran.err.split('\n');
-  const outcomes = lines.filter((line) => /^rigger run: (claimed|card) #/.test(line) && !line.includes('slot was released'));
-  assert.equal(outcomes.length, 4, ran.err);
-  assert.ok(reviewLine(ran.consumer, 10).test(outcomes[0]), ran.err);
-  assert.equal(outcomes[1], 'rigger run: card #10 moved to owner', ran.err);
-  assert.ok(reviewLine(ran.consumer, 20).test(outcomes[2]), ran.err);
-  assert.equal(outcomes[3], 'rigger run: card #20 moved to owner', ran.err);
-  assert.equal(lines.filter((line) => line.includes('nested release record refused')).length, 1, ran.err);
+  assertNestedOutcomes(ran);
 });
 
 // A board emptied over several claims is one idle period, whichever claim ended last.

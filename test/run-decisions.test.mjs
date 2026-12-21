@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { run as runVerb } from '../src/cli/run.mjs';
 import { admissionOf, closerText, seed, TIME } from './admission-world.mjs';
 import { KINDS, PROJECT, REFUSED, REPO, card, consumerConfig } from './verb-consumer.mjs';
-import { mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
+import { assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
 import { columnsOf, movesOf, eventsOf, claimBoard, claimWithAgent, plannedAgent, refusingJudgeStart as refuseJudge } from './claim-world.mjs';
 import { run as surface } from '../src/cli/verbs.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
@@ -554,3 +554,21 @@ test('acceptance-first: run C3 gives no work to only fenced bullets', (t) => acc
 
 // proves R-CARD-1
 test('acceptance-first: run C4 gives no work to every item comparing to the title', (t) => acceptedSibling(t, 'C4', runVerb));
+
+// proves R-SCHED-6, R-RECORD-9
+test('run preserves both delivered cards in claim order when the nested release record fails', async () => {
+  const settings = { ...config(1), kinds: { change: { ...KINDS.change, judges: ['owner'] } } };
+  const agent = plannedAgent({ 10: { engineer: { pr: true } }, 20: { engineer: { pr: true } } });
+  let refused = false;
+  const ran = await runWithAgent(agent, TWO_READY, {
+    settings,
+    refuse(row) {
+      if (!refused && row.layer === 'L3' && row.event === 'slot.release' && row.card === 20) {
+        refused = true;
+        throw new Error('nested release record refused');
+      }
+    },
+  });
+  assert.equal(refused, true);
+  assertNestedOutcomes(ran);
+});
