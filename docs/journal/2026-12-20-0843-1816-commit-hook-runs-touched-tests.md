@@ -13,9 +13,28 @@ passes `--no-record`, so a push runs the whole tier as before. #1820 removes all
 This worktree's `core.hooksPath` names the main checkout's `.githooks/` by absolute path, so every
 commit on this branch ran the merge base's full hook, not this one. Both code commits passed it.
 
-## Evidence at `db261cdf`
+## Round 2
 
-`git diff db261cdf..HEAD` changes only this file.
+Both round-1 judges found two defects, and both are fixed at `607853fa`:
+
+- A selected path holding a space reached npm as two operands, printed on two lines. The hook now
+  splits the selection on newlines alone, with globbing off, and quotes both uses. H1 now changes
+  `test/two words.test.mjs`, and the stub `npm` records each argument whole.
+- A changed source module whose imports cannot be parsed skipped every test when no test reached
+  it. The selector now parses every changed file before the walk. H5's unreadable case now commits
+  both a broken test and a broken `src/` module, each in its own fixture.
+
+They also found two test faults. H2 now accepts either order of the selected files. Both H4 cases
+now check that the notice is one line saying no test ran and that CI's `fast` job runs the
+deterministic tier, not the exact sentence. Each added host test now carries its `D29` rule 11
+declaration: the reason is wiring, and the claim depends on no decision Rigger makes, because the
+hook is this repository's own tooling.
+
+## Evidence at `607853fa`
+
+`git diff 607853fa..HEAD` changes only this file. The commit hook at `607853fa`, the merge base's
+full hook because this worktree's `core.hooksPath` names the main checkout's `.githooks/`:
+`ℹ tests 7164`, `ℹ pass 7162`, `ℹ fail 0`, `ℹ cancelled 0`.
 
 `npm run test:host -- test/push-hook.test.mjs test/suite-record.test.mjs`, merge base `d05176a1`:
 
@@ -27,12 +46,12 @@ commit on this branch ran the merge base's full hook, not this one. Both code co
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 81853.051708
+ℹ duration_ms 100194.189541
 exit=0
 ```
 
 The same test file with `.githooks/` restored to the merge base and the tests kept
-(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `db261cdf`
+(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `607853fa`
 with `git status` clean afterwards. The revert is not in the head.
 
 ```text
@@ -47,9 +66,13 @@ D  .githooks/touched-tests.mjs
 ✖ a red run of the files a change touches refuses the commit with the existing text
 ✖ a commit whose hook runs the files a change touches leaves the record as it was
 ℹ tests 41
+ℹ suites 0
 ℹ pass 33
 ℹ fail 8
 ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 34859.511541
 exit=1
 ```
 
@@ -57,36 +80,43 @@ The three H5 tests pass there, as they should: the old hook runs the whole tier 
 
 ## Mutation receipts
 
-`npm run mutation:receipt -- … --test test/suite-record.test.mjs --timeout 300` at `db261cdf`,
-one mutation each. Every receipt reported `mutated=true`, `status=killed`, the unmutated run
-exiting 0 with the same test count as the mutant, and the restored run exiting 0.
+`npm run mutation:receipt -- … --test test/suite-record.test.mjs --timeout 300` at `607853fa`,
+one mutation each. Every receipt reported `mutated=true`, the unmutated run exiting 0 with the
+same test count as the mutant, and the restored run exiting 0. R1 and R2 are the judges' mutants,
+which change only what the card leaves open, and must survive.
 
-| Receipt | Mutation | Tests that failed |
-|---|---|---|
-| M1 | `touched-tests.mjs`: the import walk `for (const next of importsOf(path)) seen.add(next);` → `void importsOf(path);` | H2, H3, H6 |
-| M2 | `touched-tests.mjs`: `!hostList.includes(path)` → `true` | H4, host-list case |
-| M3 | `refuse-if-suite-red`: `if [ -z "$selected" ]; then` → `if false; then` | H4, both cases |
-| M4 | `touched-tests.mjs`: `RUNNER.includes(path) \|\| ` removed | H5, runner file |
-| M5 | `touched-tests.mjs`: no HEAD's `all();` → `change = [];` | H5, first commit |
-| M6 | `touched-tests.mjs`: unparseable file's `all();` → `return [];` | H5, imports cannot be read |
-| M7 | `refuse-if-suite-red`: `npm test -- $selected \|\| refuse` → `… \|\| :` | the red-run refusal test |
-| M8 | `refuse-if-suite-red`: append `git write-tree >> "$record"` after the selected run | the record test |
-| M9 | `refuse-if-suite-red`: the `printf` naming each selected file → `:` | H1 |
+| Receipt | Mutation | Status | Tests that failed |
+|---|---|---|---|
+| R1 | `touched-tests.mjs`: `.sort();` → `.sort().reverse();` | survived | none (H2) |
+| R2 | `refuse-if-suite-red`: `this change touches no deterministic test file` → `no deterministic test file was touched` | survived | none (both H4) |
+| R3 | `touched-tests.mjs`: unparseable file's `all();` → `return [];` | killed | H5, imports cannot be read |
+| R4 | `refuse-if-suite-red`: `npm test -- "$@" \|\| refuse` → `… \|\| :` | killed | the red-run refusal test |
+| R5 | `refuse-if-suite-red`: `npm test -- "$@"` → `npm test -- $@` | killed | H1 |
+| R6 | `refuse-if-suite-red`: `printf '  %s\n' "$@"` → `… $@` | killed | H1 |
+| R7 | `touched-tests.mjs`: `for (const path of change) importsOf(path);` removed | killed | H5, imports cannot be read (`src/broken.mjs`) |
+| M1 | `touched-tests.mjs`: the import walk's `seen.add(next)` loop → `void importsOf(path);` | killed | H2, H3, H6 |
+| M2 | `touched-tests.mjs`: `!hostList.includes(path)` → `true` | killed | H4, host-list case |
+| M3 | `refuse-if-suite-red`: `if [ -z "$selected" ]; then` → `if false; then` | killed | H4, both cases |
+| M4 | `touched-tests.mjs`: `RUNNER.includes(path) \|\| ` removed | killed | H5, runner file |
+| M5 | `touched-tests.mjs`: no HEAD's `all();` → `change = [];` | killed | H5, first commit |
+| M8 | `refuse-if-suite-red`: append `git write-tree >> "$record"` after the selected run | killed | the record test |
 
 ## Tests added without `// proves`
 
 No registered requirement covers this repository's own git hooks; the card says so under
 "Claims". Each test below is a harness diagnostic in `test/suite-record.test.mjs`.
 
-- **H1**: a commit changing one deterministic test file runs `npm test -- <that file>`, names the
-  file before the run, and records nothing.
+- **H1**: a commit changing one deterministic test file, named with a space, runs
+  `npm test -- <that file>` with the name as one operand, names it whole before the run, and
+  records nothing.
 - **H2**: a change to a module runs the test importing it directly and the one importing it
-  through a helper under `test/`, and no other.
+  through a helper under `test/`, in either order, and no other.
 - **H3**: deleting a module a test still imports runs that test.
 - **H4** (two tests): a change only to a host-listed test, or only to an unimported file under
   `docs/`, runs no `npm test`, lands, and prints the one line saying so and naming CI's `fast` job.
 - **H5** (three tests): a runner-file change runs `npm test` with no file argument and records the
-  tree; so does a first commit; so does a commit holding a test whose imports cannot be parsed.
+  tree; so does a first commit; so does a commit holding a test, or a `src/` module, whose imports
+  cannot be parsed.
 - **H6**: a merge commit bringing a module its first parent lacks runs the test importing it.
 - **Red-run refusal**: a red run of selected files refuses the commit with the existing text,
   including the `--no-verify` line.
