@@ -201,16 +201,18 @@ const failing = (kind, exit, status) => ({ failure: { kind: [kind], exit, status
 const unsent = { failure: { kind: ['conversion'], exit: undefined, status: undefined, kept: ['cause'] } };
 
 /**
- * Every value `value` holds, itself included: each property of each object at any depth, enumerable
- * or not, an error's cause among them, and a Buffer's text. An error's stack is left out unless
- * `stacks`, as it differs between two calls that build the same failure.
+ * Every value `value` holds, itself included: each own property of each object at any depth,
+ * enumerable or not, its key as text beside its value, an error's cause among them, and each byte
+ * array's bytes as text. An error's stack is left out unless `stacks`, as it differs between two calls
+ * that build the same failure. What a prototype holds is out of scope.
  */
 function reachable(value, { stacks = false } = {}, seen = new Set()) {
   if (value === null || typeof value !== 'object') return [value];
   if (seen.has(value)) return [];
   seen.add(value);
-  if (Buffer.isBuffer(value)) return [value, value.toString('utf8')];
-  return [value, ...Reflect.ownKeys(value).filter((key) => stacks || key !== 'stack').flatMap((key) => reachable(value[key], { stacks }, seen))];
+  if (ArrayBuffer.isView(value)) return [value, Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('utf8')];
+  return [value, ...Reflect.ownKeys(value).filter((key) => stacks || key !== 'stack')
+    .flatMap((key) => [typeof key === 'symbol' ? key.description : key, ...reachable(value[key], { stacks }, seen)])];
 }
 
 /** Each of `secrets` some text `value` holds anywhere, its stacks included, contains. */
@@ -443,18 +445,21 @@ function refusedEnd(answer) {
 // Breaks caught: a refused call.end turning the call's answer into a failure, a refused record of a
 // command that ran read as one never started, or one that never started read otherwise; the
 // unrecorded event dropped, altered or emptied; or the refusal or the call's result held anywhere in
-// what the side hands on, its raw output held in any text there, a stack or a cause's included, or
-// text the same answer recorded does not hold.
+// what the side hands on, its raw output or a Table T string planted in it held in any text there,
+// a stack, a cause or an own property's key included, or in any byte array, beyond what the same
+// answer recorded hands on as the App; or text the same answer recorded does not hold.
 test("where the sink refuses a call's call.end, the side hands the verb the same answer with the unrecorded event beside it", async () => {
+  const whole = planting();
+  const read = planting({ app_id: READ.id });
   const requests = [
-    ['create', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201), false, 'ok', 'confirmed'],
-    ['create, refused', (side) => side.create('Ab-9_z', HOUR), said('{"message":"Not Found"}', 404), true, 'ok', 'refused'],
-    ['create, cut short', (side) => side.create('Ab-9_z', HOUR), said(conversion(), 201, 18), true, 'failed', 'confirmed'],
-    ['installed', (side) => side.installed(READ, HOUR), said('{"app_id":6220611}', 200), false, 'ok', 'installed'],
-    ['installed, refused', (side) => side.installed(READ, HOUR), said('{"message":"Bad credentials"}', 401), true, 'ok', 'refused'],
-    ['create, never started', (side) => side.create('Ab-9_z', HOUR), () => { throw missingCurl(); }, true, 'failed', 'unsent'],
+    ['create', (side) => side.create('Ab-9_z', HOUR), said(whole.body, 201), false, 'ok', 'confirmed', whole],
+    ['create, refused', (side) => side.create('Ab-9_z', HOUR), said(whole.body, 404), true, 'ok', 'refused', whole],
+    ['create, cut short', (side) => side.create('Ab-9_z', HOUR), said(whole.body, 201, 18), true, 'failed', 'confirmed', whole],
+    ['installed', (side) => side.installed(READ, HOUR), said(read.body, 200), false, 'ok', 'installed', read],
+    ['installed, refused', (side) => side.installed(READ, HOUR), said(whole.body, 401), true, 'ok', 'refused', whole],
+    ['create, never started', (side) => side.create('Ab-9_z', HOUR), () => { throw missingCurl(); }, true, 'failed', 'unsent', whole],
   ];
-  for (const [named, ask, answer, fails, outcome, handed] of requests) {
+  for (const [named, ask, answer, fails, outcome, handed, planted] of requests) {
     const accepted = await ask(sideOf(answer).side);
     let refusal;
     const refused = await ask(sideOf(() => { refusal = refusedEnd(answer); throw refusal; }).side);
@@ -465,9 +470,11 @@ test("where the sink refuses a call's call.end, the side hands the verb the same
     assert.deepEqual(opened(rest), opened(accepted), named);
     const kept = reachable(refused, { stacks: true });
     const raw = refusal.result && String(refusal.result.stdout);
-    assert.deepEqual(kept.filter((each) => each === refusal || (each !== undefined && each === refusal.result) || Buffer.isBuffer(each)), [],
-      `${named}: the side handed on the refusal or the call's result`);
+    assert.deepEqual(kept.filter((each) => each === refusal || (each !== undefined && each === refusal.result) || ArrayBuffer.isView(each)), [],
+      `${named}: the side handed on the refusal, the call's result or bytes`);
     assert.deepEqual(raw ? kept.filter((each) => typeof each === 'string' && each.includes(raw)) : [], [], `${named}: a text holding the call's raw output`);
+    const asApp = holding(accepted, planted.strings);
+    assert.deepEqual(holding(refused, planted.strings.filter((each) => !asApp.includes(each))), [], `${named}: a planted string beyond the App handed on`);
     const recorded = new Set(reachable(accepted).filter((each) => typeof each === 'string'));
     assert.deepEqual(reachable(rest).filter((each) => typeof each === 'string' && !recorded.has(each)), [], `${named}: text the answer recorded does not hold`);
   }
@@ -496,19 +503,23 @@ function planting(changes = {}) {
 }
 
 // Breaks caught: a failure holding any of Table T's strings, or the request's code, in its message,
-// its stack, its cause or any property at any depth; a failure naming another kind, or giving curl's
-// exit and GitHub's status swapped or either wrong; or no failure where the answer is not the App
-// whole or the installation read.
+// its stack, its cause, or any own property's key or value at any depth, byte arrays included, for
+// each answer the side builds a failure from, late and without a status line among them; a failure
+// naming another kind, or giving curl's exit and GitHub's status swapped or either wrong; or no
+// failure where the answer is not the App whole or the installation read.
 test("each failure the side builds holds only the kind of request, curl's exit and GitHub's status, for answers holding each of the App's secrets", async () => {
   const whole = planting();
   const answers = [[whole, 201, 18, false], [whole, 404, 0, false], [whole, 422, 0, true], [whole, 302, 0, false], [whole, 502, 0, true], [whole, '000', 7, true],
-    [planting({ pem: 'not a key' }), 201, 0, false], [planting({ id: undefined }), 201, 0, false]];
+    [planting({ pem: 'not a key' }), 201, 0, false], [planting({ id: undefined }), 201, 0, false],
+    [whole, 'late', 0, true], [whole, 'no status line', 0, true]];
   for (const [planted, status, exit, readFails] of answers) {
+    const answered = status === 'no status line' ? () => ({ status: exit, timedOut: false, stdout: planted.body, stderr: '' }) : said(planted.body, status === 'late' ? 201 : status, exit);
+    const given = typeof status === 'number' ? status : undefined;
     for (const [kind, ask, fails] of [['conversion', (side) => side.create('Ab-9_z', HOUR), true], ['installation', (side) => side.installed(READ, HOUR), readFails]]) {
-      const answer = await ask(sideOf(said(planted.body, status, exit)).side);
+      const answer = await ask(sideOf(answered, { took: status === 'late' ? 60_000 : 1_000 }).side);
       assert.equal(answer.failure !== undefined, fails, `${kind}, ${status}, exit ${exit}: a failure`);
       if (!fails) continue;
-      assert.deepEqual(told(answer.failure), failing(kind, exit, status === '000' ? undefined : status).failure, `${kind}, ${status}, exit ${exit}`);
+      assert.deepEqual(told(answer.failure), failing(kind, exit, given).failure, `${kind}, ${status}, exit ${exit}`);
       assert.deepEqual(holding(answer.failure, [...planted.strings, 'Ab-9_z']), [], `${kind}, ${status}, exit ${exit}: the failure holds`);
       assert.deepEqual(holding(answer, planted.secrets), [], `${kind}, ${status}, exit ${exit}: the answer holds`);
     }
