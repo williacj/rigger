@@ -54,6 +54,17 @@ const decoded = (text) => text.replace(/&quot;/g, '"').replace(/&lt;/g, '<').rep
 /** The elements the page check reads: those the receiver's page holds, and a `span` a label may sit in. */
 const KNOWN_ELEMENTS = ['html', 'head', 'meta', 'title', 'body', 'form', 'input', 'button', 'span'];
 
+/**
+ * The attributes the page check reads on each element it knows: those the receiver's page writes, and
+ * those Table W names as a defect, so each such page reaches its own row.
+ */
+const KNOWN_ATTRIBUTES = {
+  html: [], head: [], meta: ['charset'], title: [], body: [], span: [],
+  form: ['method', 'action', 'enctype'],
+  input: ['type', 'name', 'value', 'form', 'src', 'alt'],
+  button: ['type', 'form', 'formaction', 'formmethod', 'formenctype'],
+};
+
 /** The input types the page check reads: a hidden field, and the two input submit controls. */
 const KNOWN_INPUTS = ['hidden', 'submit', 'image'];
 
@@ -65,14 +76,17 @@ const KNOWN_BUTTONS = ['submit', 'button', 'reset'];
  * as HTML reads them: a name, then a value double-quoted, single-quoted, bare or absent, names folded
  * to lower case, the first of two like attributes kept (the HTML standard's "Attributes"). Where the
  * page holds what this reader cannot read with certainty (a `<` opening no tag, a comment among them,
- * or an attribute value holding `<` or `>`), `why` says so and no tags are read.
+ * an attribute value holding `<` or `>`, or markup that ends inside a tag), `why` says so and no tags
+ * are read. It reads each character once, so it ends on every page.
  */
 function tagsOf(body) {
   const tags = [];
   let at = 0;
   while ((at = body.indexOf('<', at)) !== -1) {
     if (/^<!doctype\b/i.test(body.slice(at, at + 9))) {
-      at = body.indexOf('>', at) + 1;
+      const end = body.indexOf('>', at);
+      if (end === -1) return { why: 'markup that ends inside a tag' };
+      at = end + 1;
       continue;
     }
     const opening = /^<(\/?)([A-Za-z][A-Za-z0-9-]*)/.exec(body.slice(at));
@@ -94,6 +108,13 @@ function tagsOf(body) {
   return { tags };
 }
 
+/** That `body` is read with certainty and holds no form: a body the check cannot read may hold one. */
+function noForm(body) {
+  const { forms, why } = formsOf(body);
+  assert.equal(why, undefined, `the answer is read with certainty, not holding ${why}`);
+  assert.equal(forms.length, 0, 'the answer holds no form');
+}
+
 /** Whether a field or button is a submit control, as Table W defines one. */
 const submitting = ({ tag, type }) => (tag === 'button' ? (type ?? 'submit').toLowerCase() === 'submit' : ['submit', 'image'].includes((type ?? '').toLowerCase()));
 
@@ -101,7 +122,7 @@ const submitting = ({ tag, type }) => (tag === 'button' ? (type ?? 'submit').toL
  * The page's forms, each with the fields and buttons it owns, read in document order: a field or a
  * button between a form's start and end tags is that form's, and one outside every form is in `loose`.
  * `why` says where the page holds what the check cannot read with certainty, as `tagsOf` and Table W
- * give it: an element, an input type or a button type it does not know, or more than one form.
+ * give it: an element, an attribute, an input type or a button type it does not know, or more than one form.
  */
 function formsOf(body) {
   const forms = [];
@@ -111,6 +132,8 @@ function formsOf(body) {
   let open;
   for (const { end, name, attributes } of tags) {
     if (!KNOWN_ELEMENTS.includes(name)) return { forms, loose, why: `an element the check does not know: <${name}>` };
+    const unknown = Object.keys(attributes).filter((attribute) => !KNOWN_ATTRIBUTES[name].includes(attribute));
+    if (unknown.length > 0) return { forms, loose, why: `an attribute the check does not know: ${unknown[0]} on <${name}>` };
     if (end) {
       if (name === 'form') open = undefined;
       continue;
@@ -212,7 +235,8 @@ const TABLE_W = [
  * Pages made from the page the receiver serves that the check cannot read with certainty, each of
  * which Table W lets it refuse as unreadable: a quoted `>` before a button override, as round 3's
  * architect found, a comment, a script, an element it does not know, an input type it does not know,
- * and a second form start tag, as a form nested in front of the page's own.
+ * a second form start tag, as a form nested in front of the page's own, an attribute it does not
+ * know, as an `id` joining a submit control after the form to it, and markup ending inside a tag.
  */
 const UNREADABLE = (page) => [
   inserted(page, 'button', 'title="Create > confirm" formmethod="get"'),
@@ -222,6 +246,9 @@ const UNREADABLE = (page) => [
   replaced(page, BUTTON, (button) => `<div>${button}</div>`),
   replaced(page, BUTTON, (button) => `${button}<input type="text" name="extra">`),
   replaced(page, /<form\b/i, '<form method="get"><form'),
+  replaced(replaced(page, /<form\b/i, '<form id="gate"'), /<\/form>/i, '</form><input type="submit" form="gate">'),
+  { ...page, body: '<!DOCTYPE html' },
+  { ...page, body: page.body.slice(0, page.body.search(/<form\b/i) + '<form method="po'.length) },
 ];
 
 /** The bytes a test hands the receiver as its draw, and the state they make. */
@@ -258,6 +285,14 @@ for (const [index, address] of DESTINATIONS.entries()) {
     }
   });
 }
+
+test('the no-form check on a success answer fails a body it cannot read, as a comment followed by the whole form', async (t) => {
+  const { receiver } = await started(t);
+  const { body } = await send(portOf(receiver.page));
+  assert.throws(() => noForm(`<!-- the run's confirmation -->\n${body}`), /read with certainty/);
+  assert.throws(() => noForm(body), /holds no form/);
+  noForm('Rigger has the confirmation. You can close this page.\n');
+});
 
 /** The run's state, as the page's form carries it to GitHub. */
 async function stateOf(receiver) {
@@ -372,7 +407,7 @@ for (const [row, outcome, spec] of TABLE_H) {
       checkPage(answer, { manifest: MANIFEST, address: GITHUB, state });
     } else if (outcome === 'confirmation') {
       assert.equal(answer.status, 200);
-      assert.equal(formsOf(answer.body).forms.length, 0, 'the confirmation\'s answer is no page holding the form');
+      noForm(answer.body);
       assert.equal(await receiver.confirmed, CODE, 'the verb is handed the code');
     } else {
       assert.ok(answer.status >= 400, `an error, not ${answer.status}`);
