@@ -22,14 +22,14 @@ import { printable } from '../substrate/printable.mjs';
 export const RECORD_REFUSED = 'RECORD_REFUSED';
 
 /**
- * Runs dispatch `id`'s `command` with `args` in `cwd` under exactly `env`, for at most `timeout`
- * milliseconds, and settles on L0's result for it: the exit code `exit`, whether the timeout
- * ended it, and the output as bytes, `stdout` and `stderr`. `input`, where the caller gives it, is
- * written to the command's standard input. `card` is the dispatch's card, where
- * it has one. `directory` is the state directory of the repository the dispatch serves, and `sink`
- * is L5's, through which L1 records the dispatch and L0 what it kills, under this dispatch and its
- * card. `clock` reads milliseconds for the dispatch's duration, and is the process's own unless a
- * test gives one. `host` supplies L0's operating-system answers where a test gives one; `readTimeout` bounds its reads.
+ * Runs dispatch `id`'s `command` with `args` in `cwd` under exactly `env`, but `RIGGER_DISPATCH`
+ * is set to `id` over any value `env` gives it (#1793), for at most `timeout` milliseconds, and it
+ * settles on L0's result for it: the exit code `exit`, whether the timeout ended it, and the output as
+ * bytes, `stdout` and `stderr`. `input`, where given, is written to its standard input. `card` is
+ * the dispatch's card, where it has one. `directory` is the state directory of the repository the
+ * dispatch serves, and `sink` is L5's, through which L1 records the dispatch and L0 what it kills,
+ * under this dispatch and its card. `clock` reads milliseconds for the dispatch's duration, and is
+ * the process's own unless a test gives one. `host` supplies L0's operating-system answers where a test gives one; `readTimeout` bounds its reads.
  *
  * `attemptId`, where the caller gives one, names the attempt at `card` the dispatch is of, and the
  * entry records it. Before anything starts, L1 ends every group the record names for an earlier
@@ -42,7 +42,7 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  *
  * `workspace`, where the caller gives one, is the card's workspace the dispatch runs in, and `cwd`
  * is then its working directory there. `dispatch.start` names the workspace, the command's
- * environment is `env` less every variable that redirects git (`gitEnvironment`), and a `cwd`
+ * environment is that less every variable that redirects git (`gitEnvironment`), and a `cwd`
  * whose real path lies outside the workspace starts nothing, as a command that never started
  * (the architect's ruling 1, A7 and A8, on #423). Every `dispatch.start` carries the timeout.
  *
@@ -187,7 +187,7 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
       cwd,
       // In a card's workspace, an inherited redirecting variable would send the command's git to
       // another repository, which is #151's fault (the architect's ruling 1, A7, on #423).
-      env: workspace === undefined ? env : gitEnvironment(env),
+      env: { ...(workspace === undefined ? env : gitEnvironment(env)), [DISPATCH_VARIABLE]: id },
       timeout,
       host,
       readTimeout,
@@ -706,4 +706,86 @@ export function signsStanding(directory, options = {}) {
   } catch (cause) {
     return [{ kind: 'record', path: recordPath(directory), reason: cause.message }];
   }
+}
+
+/** The variable `dispatch` sets in the environment of every dispatch's command, holding the dispatch's id. */
+export const DISPATCH_VARIABLE = 'RIGGER_DISPATCH';
+
+/** The form L3 gives every dispatch's id: the literal `d-` and a UUID, its hex digits in either case. */
+const DISPATCH_ID = /^d-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+/**
+ * Whether the environment `env` holds a dispatch's mark: `RIGGER_DISPATCH` holding a value of the
+ * dispatch-id form, whichever dispatch it names. Read from the environment alone, it cannot tell
+ * an id Rigger gave from a made-up one, and counts both (#1793).
+ */
+export const holdsMark = (env) => typeof env[DISPATCH_VARIABLE] === 'string' && DISPATCH_ID.test(env[DISPATCH_VARIABLE]);
+
+// Imported below the sites test/network-boundary.test.mjs pins by line.
+import { processTable } from '../substrate/process.mjs';
+import { workspaces } from '../substrate/worktrees.mjs';
+
+/**
+ * Whether the process `pid`, whose environment is `env`, descends from a dispatch, from the two
+ * tests `ARCHITECTURE.md` places ("Whether the CLI's own process descends from a dispatch").
+ *
+ * A mark answers `descends` by `mark`, with nothing else read. Otherwise L1 asks git, through L0,
+ * for every working tree of the repository at `repository`, with its call recorded through `sink`,
+ * and makes one whole-table read through L0's process adapter, under `host` and `readTimeout`. It
+ * walks from `pid` to each parent the table lists, until a process the table does not list, one
+ * that has exited, or process 1. Where the record of process groups in the state directory `state`
+ * of any working tree places a process of that walk, in an entry marked `settled` or not, it
+ * answers `descends` by `record`, naming the working tree and the dispatch's `id`. An entry places a
+ * process in its group, or names it as its group's leader, a tracked process or an unended one, by
+ * pid and start time. Where git's list, the table or a record that exists cannot be read, and no
+ * record read places the process, it answers `unread`, naming that input and why, and never that
+ * the process does not descend. Otherwise it answers `unplaced`.
+ */
+export async function descent({ env, pid, repository, state, sink, host, readTimeout }) {
+  if (holdsMark(env)) return { outcome: 'descends', by: 'mark' };
+  let trees;
+  try {
+    trees = await workspaces({ repository, emitter: sink.emitter({ layer: 'L0' }) }).registered();
+  } catch (cause) {
+    return { outcome: 'unread', input: 'worktree list', repository, reason: cause.message };
+  }
+  let table;
+  try {
+    table = processTable({ host, readTimeout });
+  } catch (cause) {
+    return { outcome: 'unread', input: 'process table', reason: cause.message };
+  }
+  const walk = liveAncestry(table, pid);
+  let unread;
+  for (const worktree of trees) {
+    let entries;
+    try {
+      entries = readGroups(join(worktree, state));
+    } catch (cause) {
+      unread ??= { outcome: 'unread', input: 'record', worktree, reason: cause.message };
+      continue;
+    }
+    const entry = entries.find((each) => walk.some((member) => places(each, member, table)));
+    if (entry !== undefined) return { outcome: 'descends', by: 'record', worktree, id: entry.dispatch };
+  }
+  return unread ?? { outcome: 'unplaced' };
+}
+
+/** The process `pid` and each live ancestor `table` lists, nearest first. */
+function liveAncestry(table, pid) {
+  const walk = [];
+  for (let at = pid; at > 1 && table.has(at) && !table.get(at).exited && walk.length < table.size; at = table.get(at).parent) {
+    walk.push({ pid: at, ...table.get(at) });
+  }
+  return walk;
+}
+
+/**
+ * Whether the record's `entry` places `member`: in the entry's group, while the table lists no
+ * other process at the group leader's pid, or as a process the entry names, by pid and start time.
+ */
+function places(entry, member, table) {
+  const leader = table.get(entry.group);
+  if (member.group === entry.group && (leader === undefined || leader.started === entry.started)) return true;
+  return [...(entry.tracked ?? []), ...(entry.unended ?? [])].some(({ pid, started }) => pid === member.pid && (started === undefined || started === member.started));
 }

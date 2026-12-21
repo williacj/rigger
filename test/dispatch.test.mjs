@@ -17,6 +17,9 @@ import { realHost } from '../src/substrate/host.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runCommand } from '../src/substrate/process.mjs';
 import { OUTLIVED, TAIL, alive, bytes, fixture, gone, holding, leave, outliving, read, ready, running, scratch, startOf, until } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { repositoryAt, worktreeAt } from './git-repository.mjs';
 
 // A bound on the test alone, so that a dispatch which never settles fails here rather than
 // holding the suite: nothing waits on it when the dispatch settles.
@@ -988,4 +991,41 @@ test('a dispatch stopped settles only once its stop\'s ending has, even where it
   await settled;
 
   assert.equal(failing.answered, true, 'it settled while its stop\'s read of the group was unanswered');
+});
+
+/**
+ * Runs, through L1's function, a dispatch whose command asks L1 whether its own process descends
+ * from a dispatch. Where `replaced`, the command instead starts a child in its group under an
+ * environment holding only `PATH`, which asks for itself. The command runs in a linked worktree of
+ * a repository whose main working tree holds the state directory. Answers the dispatch's id, the
+ * repository's main working tree, and what the asking process printed: its variable and the answer.
+ */
+async function askedInDispatch(t, { replaced }) {
+  const root = realpathSync.native(scratch(t));
+  const main = repositoryAt(join(root, 'main'), { README: 'Descent fixture.\n' });
+  const linked = worktreeAt(main, join(root, 'linked'), 'rigger-1793');
+  const run = new URL('../src/execution/run.mjs', import.meta.url).href;
+  const ask = `const { descent } = await import(${JSON.stringify(run)}); const answer = await descent({ env: process.env, pid: process.pid, repository: process.cwd(), state: '.rigger', sink: { emitter: () => ({ emit() {} }) } }); process.stdout.write(JSON.stringify({ variable: process.env.RIGGER_DISPATCH ?? null, answer }));`;
+  const child = `const { spawnSync } = require('node:child_process'); const ran = spawnSync(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(ask)}], { env: { PATH: process.env.PATH }, stdio: 'inherit' }); process.exit(ran.status ?? 1);`;
+  const args = replaced ? ['-e', child] : ['--input-type=module', '-e', ask];
+  const state = join(main, '.rigger');
+  const sink = openSink({ directory: state, run: 'r-test', now: () => 0 });
+  const id = `d-${randomUUID()}`;
+  const result = await dispatch({ id, directory: state, sink, command: process.execPath, args, cwd: linked, env: { PATH: process.env.PATH }, timeout: UNREACHED });
+  assert.equal(result.exit, 0, result.stderr.toString('utf8'));
+  return { id, main, printed: JSON.parse(result.stdout.toString('utf8')) };
+}
+
+// Host reason: wiring; the real command dispatch starts holds the variable, and the mark answers.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: a process whose environment holds its own dispatch's mark, or another's, is answered descends with no read of the process table
+test('a process dispatch started holds its own dispatch\'s mark, and is answered descends', SETTLES_WITHIN, async (t) => {
+  const { id, printed } = await askedInDispatch(t, { replaced: false });
+  assert.deepEqual(printed, { variable: id, answer: { outcome: 'descends', by: 'mark' } });
+});
+
+// Host reason: OS behaviour; the real process table lists the child in the dispatch's recorded group.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: a process whose environment was replaced, that a record places itself, through a live ancestor, or in a settled entry, is answered descends
+test('a child of a dispatch\'s command, its environment replaced and the variable absent, that the record places, is answered descends', SETTLES_WITHIN, async (t) => {
+  const { id, main, printed } = await askedInDispatch(t, { replaced: true });
+  assert.deepEqual(printed, { variable: null, answer: { outcome: 'descends', by: 'record', worktree: main, id } });
 });
