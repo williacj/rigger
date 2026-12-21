@@ -1178,3 +1178,13 @@ test('order rule 4: rows differing over the exit status and over writing the rul
   assert.deepEqual(world.forge().environments.gate.variables, { GATE_APP_ID: APP });
   assert.match(text, /wrote no ruleset requiring rigger\/gate/);
 });
+
+// proves R-GATE-79
+test('gate selecting branches while the forge answers no list of its deployment-branch policies: no setting written, that read named, non-zero', async (t) => {
+  const world = gateWorld(t, { seed: heldGate(), script: answering(is('GET environments/gate/deployment-branch-policies?per_page=100&page=1'), printed(404, 'Not Found')) });
+  const { text, code } = await world.run();
+  assert.notEqual(code, 0);
+  wroteNothing(world, 'no policy list');
+  assert.ok(text.includes('\n  the forge answered no deployment-branch policy list for the environment gate'), text);
+  assert.doesNotMatch(text, /it left the deployment-branch policy/);
+});

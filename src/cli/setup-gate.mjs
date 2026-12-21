@@ -78,12 +78,7 @@ async function settingUp(opened, { args = [], target = process.cwd(), send, env 
     const extra = args.length > 2 ? `, and was also given ${args.slice(2).map(printable).join(' ')}` : '';
     return said(`takes the gate App's id and the file holding its private key${extra}; so it wrote no setting and read nothing of the forge`, args.length > 0 ? [ownerSteps(printable(args[0]))] : [], 1);
   }
-  try {
-    return await judgedAndWritten(named, sink, args, send);
-  } catch (failure) {
-    if (failure?.code !== EVENT_REFUSED) throw failure;
-    return said(printable(failure.message), [], 1);
-  }
+  return judgedAndWritten(named, sink, args, send);
 }
 
 /** The run past descent and its arguments: its inputs, its reads and tests, and its writes. */
