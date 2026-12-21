@@ -347,3 +347,51 @@ prove them are added in a later commit, each naming the commit it ran at.
   title written without escaping its own quotes: its title is `second "quoted"`, and the line must hold
   `test "second \"quoted\"" started and not finished`. The test is kept for that defect, and the host test's `D29`
   rule 11 declaration still names it.
+
+### E1, E2 and E5 at the merge base `d05176a1`
+
+The base worktree was at `d05176a1` with its own `npm ci`, and the same edits were applied there (`git diff` names one
+added line each: `process.exit(1)` for E1 and `process.kill(process.pid, 'SIGKILL')` for E2, both in the test at
+`test/judge-dispatch.test.mjs:207`, and `process.kill(process.pid, 'SIGKILL')` for E5 in the test at
+`test/loop.test.mjs:3549`). Each ran as `npm test -- <file>` through the suite slot on 2026-12-21, and each exited 1.
+For E1 and E2 the whole of what the output says of the failure is:
+
+```
+ℹ tests 11
+ℹ pass 10
+ℹ fail 1
+✖ failing tests:
+test at test/judge-dispatch.test.mjs:1:1
+✖ test/judge-dispatch.test.mjs (10728.987041ms)      [E2: 10003.632292ms]
+  'test failed'
+```
+
+For E5 the output ends with the start trace of the `:3549` test, then `✖ test/loop.test.mjs (112318.53075ms)`,
+`ℹ tests 178`, `ℹ pass 177`, `ℹ fail 1`, `test at test/loop.test.mjs:1:1` and `'test failed'`. No test of either file is
+named as failing. `grep -c` over each of the three outputs finds 0 lines holding `SIGKILL`, 0 holding `RIGGER_TEST_EXIT`
+and 0 matching `exit code|exitCode`: at the current merge base the output still names neither an exit code nor a
+signal.
+
+### Receipts at `64769ef8`
+
+Each row is a `npm run -s mutation:receipt` run in a separate worktree at `64769ef8`, run through the suite slot on
+2026-12-21. The column "failed" is the receipt's `failures`, by test name. `R` is `test/file-end-report.mjs`.
+
+| Mutant | Edit | Test file | Status | Failed |
+|---|---|---|---|---|
+| M1 | `R`: drop `trace.finished = name;` | `file-end-report.test.mjs` | killed | the exits-nonzero-between-tests test |
+| M2 | `R`: discard a split line's remainder | same | killed | the each-file-keeps-its-own-trace test |
+| M3 | `R`: read every file's trace under one key | same | killed | the killed-file, exits-nonzero and own-trace tests |
+| M4 | `R`: drop the file-level check on `data.name` | same | killed | the failed-test-and-passing-file test |
+| M5 | `R`: `!trace` for `!trace?.traced` | same | killed | the no-trace test |
+| Escape | `R`: quote a running test's title without `JSON.stringify` | same | killed | the killed-file test only |
+| SeparatorD | `R`: `, ` for `; ` between ending and trace state | same | survived | none |
+| DropStateD | `R`: drop the trace state from the line | same | killed | the four tests that expect an ending line |
+| DropHowD | `R`: drop the signal or exit code from the line | same | killed | the same four |
+| M6 | `test/suite.sh`: `spec` for the file-end reporter | `file-end-report-host.test.mjs` | killed | its one test |
+| SeparatorW | as SeparatorD | same | survived | none |
+| DropStateW | as DropStateD | same | killed | its one test |
+
+So each deterministic test now has a defect that only it catches: Escape for the killed-file test, M1, M2, M4 and M5
+for the other four. The separator mutants survive and dropping either fact dies, in both files. In the same run,
+`npm run -s test:host -- test/file-end-report-host.test.mjs` at `64769ef8` passed: 2 tests, 2 pass, 0 fail.
