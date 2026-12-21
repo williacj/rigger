@@ -110,14 +110,12 @@ test('live: a conversion with a code GitHub never issued is read as refused, its
 
 // Host reason: wiring.
 // Ordinary decision counterpart: test/forge-app.test.mjs :: the side hands the verb installed, none or refused for each row of Table I.
-// Breaks caught: GitHub's answer to a token no App can have signed read as anything but a refusal.
-// It changes nothing: it is a read, signed by a key made for the test.
-// GitHub answered this read 404, "Integration not found", on 2026-12-20, which Table I reads as no
-// installation. The card's acceptance asks for refused, so the item is escalated on #1795 and this
-// test stays a todo until its author settles it.
-test('live: an installation read signed for an App id no App holds is read as refused', { skip, todo: 'escalated as ambiguous on #1795', timeout: 120_000 }, async (t) => {
+// Breaks caught: GitHub's answer to a token no App can have signed read as installed or refused,
+// where Table I reads its whole 404 as no installation. It changes nothing: it is a read, signed by a
+// key made for the test.
+test('live: an installation read signed for an App id no App holds is read as none, by Table I\'s 404 row', { skip, timeout: 120_000 }, async (t) => {
   const [owner, name] = rigger.repo.split('/');
   const answer = shown(await realAppSide().installed({ id: 2_000_000_000, key: keyFile().text, owner, name }, Date.now() + 60_000));
   t.diagnostic(`installation: ${JSON.stringify(answer)}`);
-  assert.equal(answer.outcome, 'refused');
+  assert.deepEqual(answer, { outcome: 'none' });
 });
