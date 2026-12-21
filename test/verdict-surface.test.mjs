@@ -611,7 +611,10 @@ test('the config pin\'s guard importing node:module by any statement but its one
   for (const text of ["import { isBuiltin, registerHooks, createRequire } from 'node:module';", "import { registerHooks, isBuiltin } from 'node:module';", "import * as loaders from 'node:module';", "import { isBuiltin, registerHooks } from 'module';"]) {
     assert.ok(importersOf(new Map(tree).set('src/config/pin.mjs', source.replace(reviewed, text)), VERB).includes('src/config/pin.mjs'), text);
   }
-  assert.ok(importersOf(new Map(tree).set('src/cli/hooks-it.mjs', `${reviewed}\nexport const hooked = [isBuiltin, registerHooks];\n`), VERB).includes('src/cli/hooks-it.mjs'), 'another module importing node:module');
+  const other = new Map(tree).set('src/cli/hooks-it.mjs', `${reviewed}\nexport const hooked = [isBuiltin, registerHooks];\n`);
+  assert.ok(importersOf(other, VERB).includes('src/cli/hooks-it.mjs'), 'another module importing node:module');
+  // The layer rule names that module too, so the import check is asked about it on its own.
+  assert.ok(imports('src/cli/hooks-it.mjs', other, VERB), 'the import check admits the reviewed statement in another module');
 });
 
 // proves R-VERDICT-11

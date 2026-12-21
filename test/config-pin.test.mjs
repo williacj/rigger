@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { PIN, parsePin } from '../src/config/pin.mjs';
@@ -163,11 +163,27 @@ test('consumerConfig refuses a pin naming a commit of a partial clone whose conf
 
 // proves R-CONFIG-1, R-CONFIG-7
 test('consumerConfig refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config\'s own code runs, loads no file of the working tree, and admits its imports of built-ins', async () => {
+  // Node names a module by its real path, so the reader's temporary directory is reached through a
+  // symbolic link, as macOS's is.
+  const temporary = join(temporaryDirectory('rigger-pin-import-temporary-'), 'link');
+  symlinkSync(temporaryDirectory('rigger-pin-import-real-'), temporary);
+  const was = process.env.TMPDIR;
+  process.env.TMPDIR = temporary;
+  try {
+    await refusesEveryShape(temporary);
+  } finally {
+    if (was === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = was;
+  }
+});
+
+/** Asserts consumerConfig refuses each outside import a pinned config makes, its readers' temporary directory being `temporary`, and reads one importing built-ins alone. */
+async function refusesEveryShape(temporary) {
   const dir = repositoryIn('rigger-pin-import-', { [CONFIG]: `export default ${JSON.stringify(CONSUMER)};\n` });
   const loaded = join(dir, 'sibling-loaded');
   const ran = join(dir, 'config-ran');
   writeFileSync(join(dir, 'sibling.mjs'), writing(loaded, CONSUMER));
-  for (const { shape, specifier } of outsideImports(join(dir, 'sibling.mjs'))) {
+  for (const { shape, specifier } of outsideImports(join(dir, 'sibling.mjs'), temporary)) {
     writeFileSync(join(dir, CONFIG), importing(specifier, ran));
     gitIn(dir, 'commit', '-qam', `a config importing its sibling, ${shape}`);
     const commit = headOf(dir);
@@ -189,7 +205,7 @@ test('consumerConfig refuses a pinned config importing a module that is not buil
 
   assert.equal(read.problem, undefined, read.problem);
   assert.equal(read.config.repo, 'acme/widgets', 'a pinned config importing built-ins alone is read');
-});
+}
 
 // proves R-CONFIG-5
 test('consumerConfig refuses a pinned config the validator refuses, with the validator\'s reason', async () => {
