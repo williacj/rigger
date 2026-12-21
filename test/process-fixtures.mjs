@@ -886,12 +886,7 @@ export function workingProcess(world, pid, directory) {
   });
 }
 
-/** A real L2/L3 loop over the shared forge and process-table doubles, with no executable agent. */
-/**
- * Gives `host` the manual `clock`, its pauses advancing it, and a signal that answers each of L0's
- * git groups is gone, so a real git call settles under the clock. Returns the descriptors it
- * replaced, for the caller's own restoration.
- */
+/** Installs on `host` the manual `clock`, advanced by its pauses, and a signal answering ESRCH; returns the replaced descriptors. */
 export function controlGitHost(host, clock) {
   const originals = new Map(['clock', 'signal'].map((key) => [key, Object.getOwnPropertyDescriptor(host, key)]));
   Object.defineProperty(host, 'clock', { configurable: true, value: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) } });
@@ -899,6 +894,7 @@ export function controlGitHost(host, clock) {
   return originals;
 }
 
+/** A real L2/L3 loop over the shared forge and process-table doubles, with no executable agent. */
 export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, settings, observe = () => {}, accepted = () => {}, beforeWorkspace } = {}) {
   const { minimalConfig } = await import('./optional-config.mjs');
   const { pullFor } = await import('./judge-world.mjs');
