@@ -1,6 +1,7 @@
 // ABOUTME: The forge adapter's read side: the board's cards, columns and single-select fields, the
-// repository's labels, branches, default branch, visibility, Actions event policies, issues, pull
-// requests and files at a commit, and the IDs a write names, each read through the read runner.
+// repository's labels, branches, default branch, visibility, rulesets, branch rules, Actions event
+// policies, issues, pull requests and files at a commit, and the IDs a write names, each read
+// through the read runner.
 
 import { literal } from './graphql.mjs';
 import { API_VERSION_HEADER, COLUMNS, DIFF_HEADER, firstLine, graphqlRequest, readRunner } from './runners.mjs';
@@ -397,6 +398,9 @@ async function checkStates(board, via, sha, required, addressed) {
 /** The `code` of the failure of the effective-rules read that says the forge offers no such feature to this repository. */
 export const EFFECTIVE_RULES_UNAVAILABLE = 'EFFECTIVE_RULES_UNAVAILABLE';
 
+/** What `gh` prints where a branch has no classic protection: the one 404 that is the protection's absence (`### R-GATE-106 — The states setup-gate meets`). */
+const NOT_PROTECTED = /Branch not protected \(HTTP 404\)/;
+
 /** The first line `gh` prints where GitHub refuses a private repository on the Free plan its rules (gh 2.103.3, 2026-11-05). */
 const RULES_FEATURE_REFUSED = 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
 
@@ -433,7 +437,7 @@ async function effectiveRules(board, via, branch, addressed) {
   }
   const path = `repos/${board.repo}/branches/${encodeURIComponent(branch)}/protection`;
   const said = await readRunner(['api', path, '-X', 'GET'], via);
-  if (said.status !== 0 && !/Branch not protected \(HTTP 404\)/.test(firstLine(said))) {
+  if (said.status !== 0 && !NOT_PROTECTED.test(firstLine(said))) {
     fail('readEffectiveRules', board, `${addressed}${firstLine(said)}`);
   }
   if (said.status === 0) {
@@ -867,23 +871,96 @@ const REPOSITORY_READS = {
   },
   /**
    * The repository's own Actions policies, those whose `source_type` is `Repository`, each as
-   * `eventPolicyOf` answers its detail read, in the order the list answers them. Every page of the
-   * list is read, then each own policy's detail, which alone answers its conditions and rules
-   * (measured on williacj/rigger, 2026-11-09). A policy inherited from an organization or
-   * enterprise is never read past the list. A read that fails fails the whole read.
+   * `eventPolicyOf` answers its detail read, in the order the list answers them: the list read,
+   * then each own policy's detail read, which alone answers its conditions and rules (measured on
+   * williacj/rigger, 2026-11-09). A policy inherited from an organization or enterprise is never
+   * read past the list. A read that fails fails the whole read, as `doctor` takes it.
    */
   readEventPolicies: {
     reading: () => 'the Actions event policies',
     read: async (board, via, target, addressed) => {
-      const own = [];
-      for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
-        listed = JSON.parse(await restRead('readEventPolicies', board, via, `actions/policies?per_page=${PAGE}&page=${page}`, POLICY_HEADERS, addressed))?.policies;
-        if (!Array.isArray(listed)) fail('readEventPolicies', board, `${addressed}gh answered no policies`);
-        own.push(...listed.filter((policy) => policy?.source_type === 'Repository').map(({ id }) => (Number.isSafeInteger(id) && id > 0 ? id : fail('readEventPolicies', board, `${addressed}gh answered a policy with no id`))));
-      }
       const policies = [];
-      for (const id of own) policies.push(eventPolicyOf(board, JSON.parse(await restRead('readEventPolicies', board, via, `actions/policies/${id}`, POLICY_HEADERS, `${addressed}policy ${id}, `)), id, addressed));
+      for (const id of await policyIds('readEventPolicies', board, via, addressed)) policies.push(await policyOf('readEventPolicies', board, via, id, `${addressed}policy ${id}, `));
       return policies;
+    },
+  },
+  /** The ids of the repository's own Actions policies, every page of their list read, as `readEventPolicies` reads them. */
+  readEventPolicyList: {
+    reading: () => 'the Actions event policies',
+    read: (board, via, target, addressed) => policyIds('readEventPolicyList', board, via, addressed, { complete: true }),
+  },
+  /** Policy `id`'s detail, as `eventPolicyOf` answers it: a read of its own, refused alone. */
+  readEventPolicy: {
+    reading: (id) => `the Actions event policy ${id}`,
+    read: (board, via, id, addressed) => policyOf('readEventPolicy', board, via, positive(id) ? id : fail('readEventPolicy', board, `${id} is not a policy id`), addressed, { whole: true }),
+  },
+  /**
+   * The repository's own rulesets, active or not, each as `{ id, name, enforcement, rules }`, its
+   * rules each `{ type, parameters }`, `parameters` null where the forge answered none. The list,
+   * every page read, names them, and only each one's detail answers its rules (measured with gh
+   * 2.105.0 on williacj/rigger, 2026-12-18).
+   */
+  readRulesets: {
+    reading: () => 'the rulesets',
+    read: async (board, via, target, addressed) => {
+      const ids = [];
+      for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+        listed = JSON.parse(await restRead('readRulesets', board, via, `rulesets?includes_parents=false&per_page=${PAGE}&page=${page}`, [], addressed));
+        if (!Array.isArray(listed)) fail('readRulesets', board, `${addressed}gh answered no list of rulesets`);
+        for (const ruleset of listed) ids.push(positive(ruleset?.id) ? ruleset.id : fail('readRulesets', board, `${addressed}gh answered ${isObject(ruleset) ? 'a ruleset with no id' : 'a ruleset that is not an object'}`));
+      }
+      const rulesets = [];
+      for (const id of ids) {
+        const held = JSON.parse(await restRead('readRulesets', board, via, `rulesets/${id}`, [], `${addressed}ruleset ${id}, `));
+        const missing = [['id', held?.id === id], ['name', typeof held?.name === 'string'], ['enforcement', typeof held?.enforcement === 'string'], ['list of rules', Array.isArray(held?.rules)]].find(([, present]) => !present);
+        const why = missing ? `no ${missing[0]}` : held.rules.some((rule) => typeof rule?.type !== 'string') ? 'a rule with no type' : held.rules.some((rule) => rule.type === 'required_status_checks' && !contexted(rule.parameters?.required_status_checks)) ? 'a required check with no context' : null;
+        if (why) fail('readRulesets', board, `${addressed}ruleset ${id}, gh answered ${why}`);
+        rulesets.push({ id, name: held.name, enforcement: held.enforcement, rules: held.rules.map(({ type, parameters = null }) => ({ type, parameters })) });
+      }
+      return rulesets;
+    },
+  },
+  /**
+   * Each rule requiring a status check on `branch`, kept apart from every other: a ruleset's as
+   * `{ source: 'ruleset', ruleset, sourceType, checks }`, its ruleset's id and source type, and
+   * classic branch protection's as `{ source: 'protection', checks }`, each check `{ context,
+   * integrationId }`, `integrationId` null where none is pinned or the pin is any App's (`-1`), and
+   * classic protection's `contexts` each a check where its `checks` name no such context. Protection
+   * the forge answers "Branch not protected" for is absent, and no rule. `readEffectiveRules` merges
+   * what this keeps apart.
+   */
+  readBranchRules: {
+    reading: (branch) => `the rules for branch ${branch}`,
+    read: async (board, via, branch, addressed) => {
+      const refuse = (why) => fail('readBranchRules', board, `${addressed}gh answered ${why}`);
+      const pinned = (value) => value === undefined || value === null || Number.isSafeInteger(value);
+      const checksOf = (checks, pin) => (contexted(checks) && checks.every((check) => pinned(check[pin]))
+        ? checks.map((check) => ({ context: check.context, integrationId: check[pin] === -1 ? null : check[pin] ?? null })) : refuse('a required check with no context'));
+      const rules = [];
+      for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+        listed = JSON.parse(await restRead('readBranchRules', board, via, `rules/branches/${encodeURIComponent(branch)}?per_page=${PAGE}&page=${page}`, [], addressed));
+        if (!Array.isArray(listed)) refuse('no list of rules');
+        for (const rule of listed) {
+          if (typeof rule?.type !== 'string') refuse('a rule with no type');
+          if (rule.type !== 'required_status_checks') continue;
+          if (!positive(rule.ruleset_id) || typeof rule.ruleset_source_type !== 'string') refuse(positive(rule.ruleset_id) ? 'a rule with no ruleset source type' : 'a rule with no ruleset id');
+          rules.push({ source: 'ruleset', ruleset: rule.ruleset_id, sourceType: rule.ruleset_source_type, checks: checksOf(rule.parameters?.required_status_checks, 'integration_id') });
+        }
+      }
+      const said = await readRunner(['api', `repos/${board.repo}/branches/${encodeURIComponent(branch)}/protection`, '-X', 'GET'], via);
+      if (said.status !== 0 && (said.timedOut || !NOT_PROTECTED.test(firstLine(said)))) fail('readBranchRules', board, `${addressed}${firstLine(said)}`);
+      const guarded = said.status === 0 ? JSON.parse(said.stdout) : {};
+      if (!isObject(guarded)) refuse('protection that is not an object');
+      const classic = guarded.required_status_checks;
+      if (classic !== undefined && !isObject(classic)) refuse('required_status_checks that is not an object');
+      if (classic) {
+        const checks = checksOf(classic.checks, 'app_id');
+        const contexts = classic.contexts ?? [];
+        if (!Array.isArray(contexts) || !contexts.every((context) => typeof context === 'string')) refuse('protection contexts that are not a list of names');
+        const unnamed = contexts.filter((context) => !checks.some((check) => check.context === context));
+        rules.push({ source: 'protection', checks: [...checks, ...unnamed.map((context) => ({ context, integrationId: null }))] });
+      }
+      return rules;
     },
   },
   /** The role account `login` holds on the repository, as `permissionOf` answers it. */
@@ -918,17 +995,69 @@ const named = (names, said) => (typeof said === 'string' && Object.hasOwn(names,
 /** What the policy reads send after `-X GET`: the API version GitHub serves the policy endpoints at. */
 const POLICY_HEADERS = ['-H', API_VERSION_HEADER];
 
+/** Whether `value` is an id the forge gives: a positive whole number. */
+const positive = (value) => Number.isSafeInteger(value) && value > 0;
+
+/**
+ * The ids of the repository's own Actions policies, those whose `source_type` is `Repository`, every
+ * page of the list read for `operation`. Where `complete`, as setup-gate reads it, a policy listed
+ * with no source type fails the read rather than being left out, as `doctor`'s read leaves it.
+ */
+async function policyIds(operation, board, via, addressed, { complete = false } = {}) {
+  const own = [];
+  for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+    listed = JSON.parse(await restRead(operation, board, via, `actions/policies?per_page=${PAGE}&page=${page}`, POLICY_HEADERS, addressed))?.policies;
+    if (!Array.isArray(listed)) fail(operation, board, `${addressed}gh answered no policies`);
+    if (complete && !listed.every((policy) => positive(policy?.id))) fail(operation, board, `${addressed}gh answered a policy with no id`);
+    if (complete && !listed.every((policy) => typeof policy?.source_type === 'string')) fail(operation, board, `${addressed}gh answered a policy with no source type`);
+    own.push(...listed.filter((policy) => policy?.source_type === 'Repository').map(({ id }) => (positive(id) ? id : fail(operation, board, `${addressed}gh answered a policy with no id`))));
+  }
+  return own;
+}
+
+/** Whether `value` is a JSON object: not null and not a list. */
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Whether `checks` is a list of required checks, each naming its context. */
+const contexted = (checks) => Array.isArray(checks) && checks.every((check) => typeof check?.context === 'string');
+
+/**
+ * Why a policy's detail does not say what it covers and allows, as setup-gate reads it (Table M),
+ * or null where it does: `conditions` an object whose `workflow_path`, where it has one, is lists
+ * of patterns, and `rules` a list each of whose rules is an object naming its type. A policy with
+ * no `workflow_path` condition says what it covers.
+ */
+const incomplete = (held) => {
+  const path = held?.conditions?.workflow_path;
+  if (!isObject(held?.conditions)) return 'conditions that are not an object';
+  if ('workflow_path' in held.conditions && !(isObject(path) && strings(path.include ?? []) && strings(path.exclude ?? []))) return 'a workflow_path that is not lists of patterns';
+  if (!Array.isArray(held.rules)) return 'no list of rules';
+  return held.rules.every((rule) => isObject(rule) && typeof rule.type === 'string') ? null : 'a rule with no type';
+};
+
+/**
+ * Policy `id`'s detail, read for `operation`, as `eventPolicyOf` answers it; `addressed` names the
+ * policy. Where `whole`, as setup-gate reads it, a detail `incomplete` names fails the read,
+ * where `doctor`'s read takes missing conditions or rules as none and leaves an untyped rule out.
+ */
+const policyOf = async (operation, board, via, id, addressed, { whole = false } = {}) => {
+  const held = JSON.parse(await restRead(operation, board, via, `actions/policies/${id}`, POLICY_HEADERS, addressed));
+  const why = whole && incomplete(held);
+  if (why) fail(operation, board, `${addressed}gh answered ${why}`);
+  return eventPolicyOf(operation, board, held, id, addressed);
+};
+
 /** Whether `value` is an array of strings, as a policy's patterns and events are answered. */
 const strings = (value) => Array.isArray(value) && value.every((each) => typeof each === 'string');
 
 /**
- * One policy as its detail read answered it, as `{ id, name, enforcement, workflowPath, events }`:
+ * One policy as its detail read for `operation` answered it, as `{ id, name, enforcement, workflowPath, events }`:
  * `workflowPath` null where it has no `workflow_path` condition, else its `include` and
  * `exclude` patterns; `events` each `restrict_action_events` rule's allowed events. Any other
  * rule is left out, and an answer of any other shape fails the read.
  */
-function eventPolicyOf(board, held, id, addressed) {
-  const refuse = (why) => fail('readEventPolicies', board, `${addressed}policy ${id}, gh answered ${why}`);
+function eventPolicyOf(operation, board, held, id, addressed) {
+  const refuse = (why) => fail(operation, board, `${addressed}gh answered ${why}`);
   if (held?.id !== id || typeof held.name !== 'string' || typeof held.enforcement !== 'string' || !Array.isArray(held.rules ?? [])) refuse('no policy id, name, enforcement or list of rules');
   const path = held.conditions?.workflow_path ?? null;
   if (path !== null && (!strings(path.include ?? []) || !strings(path.exclude ?? []))) refuse('a workflow_path that is not lists of patterns');

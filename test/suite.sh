@@ -58,6 +58,7 @@ test/loop-world-host.test.mjs
 test/maker-dispatch.test.mjs
 test/mutation-receipt.test.mjs
 test/never-stop.test.mjs
+test/once-host.test.mjs
 test/package.test.mjs
 test/path-spelling.test.mjs
 test/printable-closer-verbs.test.mjs
@@ -153,7 +154,6 @@ test/judge-dispatch.test.mjs
 test/judge-head-cleanup.test.mjs
 test/lane.test.mjs
 test/mixed-judges.test.mjs
-test/once.test.mjs
 test/package-budget.test.mjs
 test/plan.test.mjs
 test/provider-contract.test.mjs

@@ -121,7 +121,7 @@ export async function runStandInActions(act, run, { store, now }) {
 }
 
 /** A logical stand-in agent: one instance's plan, runs and writes, and no process. */
-export function logicalAgent(plan, { store, now } = {}) {
+export function logicalAgent(plan, { store, now, keepAlive } = {}) {
   const runs = [];
   const wrote = new Set();
   const waiting = new Map();
@@ -141,7 +141,7 @@ export function logicalAgent(plan, { store, now } = {}) {
       const act = standInAct(plan, run);
       const output = [];
       const exits = [];
-      const reply = standInReply(act, { output: (text) => output.push(text), exit: (code) => exits.push(code) });
+      const reply = standInReply(act, { output: (text) => output.push(text), exit: (code) => exits.push(code), keepAlive });
       let open;
       let ready;
       const released = new Promise((resolve) => { open = resolve; });
@@ -573,6 +573,34 @@ export const FORGE_MANIFEST = {
    "status": 0,
    "stdout": "{\"data\":{\"repository\":{\"visibility\":\"PUBLIC\",\"owner\":{\"__typename\":\"User\"}}}}\n",
    "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-66",
+   "key": 66,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets?includes_parents=false&per_page=100&page=1",
+    "-X",
+    "GET"
+   ],
+   "status": 0,
+   "stdout": "[]",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-67",
+   "key": 67,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets/1",
+    "-X",
+    "GET"
+   ],
+   "status": 1,
+   "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/repos/rules#get-a-repository-ruleset\",\"status\":\"404\"}",
+   "stderr": "gh: Not Found (HTTP 404)\n",
    "after": "unchanged"
   },
   {

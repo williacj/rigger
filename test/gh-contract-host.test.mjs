@@ -11,6 +11,7 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { commandOf } from './fake-gh.mjs';
 import { BOARD, BOARD_CASES, FACTS, GH_CASES, contractAsk, liveSides, runBoardCase } from './gh-contract-cases.mjs';
 import { UNKILLED } from './process-fixtures.mjs';
+import { repositoryReads } from '../src/substrate/forge/read.mjs';
 
 /**
  * The directory of the real gh, which `test/suite.sh` sets only where the run opts in with
@@ -62,3 +63,26 @@ test('an agent read whose gh ignores SIGTERM is ended at its bound, and its case
 for (const boardCase of BOARD_CASES) {
   test(`board contract against the live board: ${boardCase.name}`, { skip }, () => runBoardCase(boardCase, target, via));
 }
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/settings-reads.test.mjs :: Table R: each read whose answer runs past one page reads every page and joins the answers
+// Breaks caught: a read setup-gate makes before its first write that the live forge answers in a
+// form the read refuses, or at a path or header the read runner does not send it at.
+test('the reads setup-gate makes before its first write answer for the live repository', { skip }, async (t) => {
+  const reads = repositoryReads(BOARD, via);
+  const rulesets = await reads.readRulesets();
+  const { name: branch } = await reads.readDefaultBranch();
+  const rules = await reads.readBranchRules(branch);
+  const policies = await reads.readEventPolicyList();
+  assert.ok(rulesets.length > 0 && rulesets.every(({ id, name, enforcement, rules: held }) => Number.isSafeInteger(id) && name && enforcement && Array.isArray(held)), 'the rulesets read answers each ruleset whole');
+  assert.ok(rules.some(({ source, checks }) => source === 'ruleset' && checks.some(({ context }) => context === 'rigger/gate')), 'the branch-rules read answers the rule requiring rigger/gate');
+  assert.ok(policies.length > 0, 'the list read answers the repository\'s own policy');
+  const detail = await reads.readEventPolicy(policies[0]);
+  assert.equal(detail.id, policies[0]);
+  // What the pull request quotes, each check's pin shown only as whether it is pinned.
+  const pins = (checks) => checks.map(({ context, integrationId }) => `${context} (${integrationId === null ? 'any' : 'pinned'})`);
+  t.diagnostic(`readRulesets: ${JSON.stringify(rulesets.map(({ id, name, enforcement, rules: held }) => ({ id, name, enforcement, rules: held.map(({ type }) => type) })))}`);
+  t.diagnostic(`readBranchRules(${branch}): ${JSON.stringify(rules.map(({ checks, ...rule }) => ({ ...rule, checks: pins(checks) })))}`);
+  t.diagnostic(`readEventPolicyList: ${JSON.stringify(policies)}`);
+  t.diagnostic(`readEventPolicy(${policies[0]}): ${JSON.stringify(detail)}`);
+});

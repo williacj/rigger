@@ -10,7 +10,7 @@ import { itemWriteSide } from '../substrate/forge/item-write.mjs';
 import { repositoryWriteSide } from '../substrate/forge/repository-write.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
-import { escalationDestination, makerEscalation, makerNote, routingComment, escalationRoleInstruction } from './escalation.mjs';
+import { escalationDestination, makerEscalation, makerNote, reasonNaming, routingComment, escalationRoleInstruction, unreadNotes } from './escalation.mjs';
 import { answeredInstruction, readAnswers, recordAnswers, timelineOf } from './escalation.mjs';
 import { acceptanceItems } from './form-check.mjs';
 import { acceptanceDigest } from './marker.mjs';
@@ -514,6 +514,8 @@ export function columnChanges({
         if (noClock || !continuing) return failedMakerWork(card, exit, reading, noClock);
         return undefined;
       }
+      // From here the card carries the maker's notes Rigger could not read, which an escalation raised below names.
+      card = { ...card, unread: unreadNotes(comments, dispatch) };
       // L3 hands `expectedHead` or `tipFailure` only for a continuing maker, and `tip` or `tipUnread` only for a fresh one.
       const fresh = !continuing && expectedHead === undefined && tipFailure === undefined;
       if (tipFailure !== undefined) withheld(card, `card #${card.number}'s maker exited 0, but L1 could not read the tip of its line of work in the workspace: ${tipFailure.message}`, undefined, {}, { dispatch });
@@ -550,7 +552,7 @@ export function columnChanges({
         return ownerEscalation({}, {
           category: 'ambiguous', pull: open[0].number, head: open[0].head, dispatch,
           ...(readCount > 1 ? { reads: readCount, elapsedMs } : {}),
-          reason: [`card #${card.number}'s continuing maker exited 0 at head ${startHead}, the head it was given, so it answered nothing.`, ...rulings.map(standingRuling)].join('\n'),
+          reason: reasonNaming([`card #${card.number}'s continuing maker exited 0 at head ${startHead}, the head it was given, so it answered nothing.`, ...rulings.map(standingRuling)].join('\n'), card.unread),
         });
       }
       placed(await change(card, 'returned', observed, { dispatch }));
@@ -610,12 +612,12 @@ function standingRuling({ role, verdict, toSound, unmet }) {
  * The loop-raised `ambiguous` escalation of `card`, whose maker started its work from the
  * beginning and exited 0, saying `held`, what L2 read of the forge for its line of work `line`
  * (`R-LOOP-21` to `R-LOOP-24`). It names `line`, and the workspace L3 handed with the tip L1 read
- * there, or why L1 read none.
+ * there, or why L1 read none, and each note in `card.unread`, which Rigger could not read.
  */
 function deliveredNothing(card, line, held, { dispatch, tip, tipUnread, workspace }) {
   return ownerEscalation({}, {
     category: 'ambiguous', dispatch, line,
-    reason: `card #${card.number}'s maker started its work from the beginning and exited 0, and ${held}`,
+    reason: reasonNaming(`card #${card.number}'s maker started its work from the beginning and exited 0, and ${held}`, card.unread),
     ...(workspace === undefined ? {} : { workspace, ...(tipUnread === undefined ? { tip } : { tipUnread: tipUnread.message }) }),
   });
 }
