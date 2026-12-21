@@ -101,7 +101,7 @@ const submitting = ({ tag, type }) => (tag === 'button' ? (type ?? 'submit').toL
  * The page's forms, each with the fields and buttons it owns, read in document order: a field or a
  * button between a form's start and end tags is that form's, and one outside every form is in `loose`.
  * `why` says where the page holds what the check cannot read with certainty, as `tagsOf` and Table W
- * give it: an element, an input type or a button type it does not know.
+ * give it: an element, an input type or a button type it does not know, or more than one form.
  */
 function formsOf(body) {
   const forms = [];
@@ -118,6 +118,7 @@ function formsOf(body) {
     const type = attributes.type?.toLowerCase();
     if (name === 'input' && !KNOWN_INPUTS.includes(type)) return { forms, loose, why: `an input type the check does not know: ${type}` };
     if (name === 'button' && type !== undefined && !KNOWN_BUTTONS.includes(type)) return { forms, loose, why: `a button type the check does not know: ${type}` };
+    if (name === 'form' && forms.length > 0) return { forms, loose, why: 'more than one form' };
     if (name === 'form') forms.push((open = { ...attributes, inputs: [], buttons: [] }));
     else if (name === 'input' || name === 'button') (open ?? loose)[`${name}s`].push({ ...attributes, tag: name });
   }
@@ -210,7 +211,8 @@ const TABLE_W = [
 /**
  * Pages made from the page the receiver serves that the check cannot read with certainty, each of
  * which Table W lets it refuse as unreadable: a quoted `>` before a button override, as round 3's
- * architect found, a comment, a script, an element it does not know, and an input type it does not know.
+ * architect found, a comment, a script, an element it does not know, an input type it does not know,
+ * and a second form start tag, as a form nested in front of the page's own.
  */
 const UNREADABLE = (page) => [
   inserted(page, 'button', 'title="Create > confirm" formmethod="get"'),
@@ -219,6 +221,7 @@ const UNREADABLE = (page) => [
   replaced(page, BUTTON, (button) => `${button}<script>document.forms[0].method = 'get'</script>`),
   replaced(page, BUTTON, (button) => `<div>${button}</div>`),
   replaced(page, BUTTON, (button) => `${button}<input type="text" name="extra">`),
+  replaced(page, /<form\b/i, '<form method="get"><form'),
 ];
 
 /** The bytes a test hands the receiver as its draw, and the state they make. */
