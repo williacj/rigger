@@ -1,0 +1,45 @@
+// ABOUTME: Shares the real and callable drains’ boards, interval calculation and expected presentation.
+
+import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { PROJECT, card } from './verb-consumer.mjs';
+
+/**
+ * The most slots L3 held at once: each release pairs with its card's latest pull, and a pull
+ * with no matching release contributes no held interval, as for a merge claim.
+ */
+function mostHeld(events) {
+  const pulls = new Map();
+  const deltas = new Map();
+  for (const [at, event] of events.entries()) {
+    if (event.layer !== 'L3') continue;
+    if (event.event === 'pull') pulls.set(event.card, at);
+    if (event.event === 'slot.release' && pulls.has(event.card)) {
+      deltas.set(pulls.get(event.card), 1);
+      deltas.set(at, -1);
+      pulls.delete(event.card);
+    }
+  }
+  let held = 0;
+  let most = 0;
+  for (const [at] of events.entries()) {
+    held += deltas.get(at) ?? 0;
+    most = Math.max(most, held);
+  }
+  return most;
+}
+
+/** Four ready cards L2 would dispatch, oldest first #10, #20, #30, #40. */
+const FOUR_READY = { items: [card(30, 'Ready'), card(10, 'Ready'), card(40, 'Ready'), card(20, 'Ready')] };
+
+/** Two ready cards L2 would dispatch, oldest first #10, #20. */
+const TWO_READY = { items: [card(20, 'Ready'), card(10, 'Ready')] };
+
+/** The line `run` prints for card `number`'s judge `role`, saying `outcome`. */
+const judgeLine = (number, role, outcome) => `rigger run: card #${number}'s judge \`${role}\` ${outcome}`;
+
+/** The line `run` prints for card `number` whose maker opened a pull request, which put it in review, whatever that pull request's number. */
+const reviewLine = (consumer, number) => new RegExp(`^rigger run: claimed #${number} from board ${PROJECT}; its maker exited 0 and pull request #\\d+ is open from rigger-${number}, so the card is in review, in its workspace, ${join(dirname(realpathSync(consumer)), 'widgets-worktrees', `rigger-${number}`).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+
+
+export { mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine };
