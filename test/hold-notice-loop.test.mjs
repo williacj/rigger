@@ -1693,45 +1693,15 @@ test('P6 actual l2.claimed move refusal after earlier actual admission.open refu
   assert.match(onceReads(failure), /move from ready to coding.*refused/);
 }));
 
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
-import { realHost } from '../src/substrate/host.mjs';
-
-/** Node child streams/events and documented ps/lsof absence, as process-host.test models them. */
-function relayProcessHost() {
-  let pid = 990000000;
-  const starts = [];
-  const host = {
-    ...realHost,
-    clock: { now: () => 1, pause: async () => {}, schedule: () => ({ unref() {} }), cancel() {} },
-    spawn(command, args, options) {
-      const child = new EventEmitter();
-      child.pid = ++pid;
-      child.exitCode = null; child.signalCode = null;
-      child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
-      starts.push({ command, args, options, child });
-      queueMicrotask(() => { child.exitCode = 0; child.emit('exit', 0, null); child.stdout.end('controlled output\n'); child.stderr.end(); });
-      return child;
-    },
-    spawnSync(_tool, args) {
-      // process-host's start-identity contract; all other ps/lsof reads answer no matches.
-      return args.includes('lstart=') ? { status: 0, stdout: 'Mon Jan  1 00:00:00 2024\n', stderr: '' } : { status: 1, stdout: '', stderr: '' };
-    },
-    execFile(_tool, _args, _options, done) {
-      queueMicrotask(() => done(Object.assign(new Error('no matching processes'), { code: 1 }), '', ''));
-      return { stdout: { destroy() {} }, stderr: { destroy() {} } };
-    },
-    signal() { throw Object.assign(new Error('controlled process absent'), { code: 'ESRCH' }); },
-    killChild() { throw new Error('the completed controlled child needs no kill'); },
-  };
-  return { host, starts };
-}
+import { completedCommands } from './loop-agent.mjs';
+import { manualClock } from './loop-clock.mjs';
 
 /** Literal documented L2 role/settlement answers, with L1 driven by the injected process host. */
 function relayControlled({ refusedRelease = false } = {}) {
   const state = temporaryDirectory('rigger-relay-controlled-');
   const under = join(state, 'workspaces');
-  const process = relayProcessHost();
+  const clock = manualClock(1, { onPause: async () => {} });
+  const process = completedCommands(() => ({ stdout: 'controlled output\n' }), clock);
   const settings = { ...config, concurrency: 2, clock: undefined };
   // L1's documented directory answer; no checkout or native git is needed by a step.
   const makeWorkspace = async (card) => { const path = join(under, String(card)); mkdirSync(path, { recursive: true }); return { path, scratch: join(under, 'scratch', String(card)), repository: under }; };
@@ -1752,7 +1722,7 @@ function relayControlled({ refusedRelease = false } = {}) {
   const fake = boardOf([3, 4]);
   const board = handleOn(fake, { onRead: (items) => { for (let i = items.length - 1; i >= 0; i -= 1) if (claimed.has(items[i].number)) items.splice(i, 1); } });
   const handed = { ...handles({ cards: [3, 4], board, state, config: settings, sink, decide, facts: async () => (card) => decide(card, []) }), host: process.host,
-    workspace: makeWorkspace, clock: { now: () => 1, pause: async () => {} },
+    workspace: makeWorkspace, clock,
     l2: { claimed: async (card) => { claimed.add(card.number); }, settled: async (card) => {
       const value = { settled: card.number }; settled.set(card.number, value); return value;
     } },
