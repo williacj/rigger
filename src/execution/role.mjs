@@ -59,14 +59,14 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * ("Failure model", step 4). A sink that refused one of L1's scratch events rejects as the
  * refused event it is (`EVENT_REFUSED`).
  */
-export async function roleDispatch({ answer, cwd, directory, scratch, repository, reach, maker = false, judge = false, env, sink, id, card, stopping, adapters = ADAPTERS }) {
+export async function roleDispatch({ host, answer, cwd, directory, scratch, repository, reach, maker = false, judge = false, env, sink, id, card, stopping, adapters = ADAPTERS }) {
   const { provider } = answer;
   if (!Object.hasOwn(adapters, provider)) throw unstarted(`L0 holds no provider adapter named ${JSON.stringify(provider)}, which role ${answer.role} names`);
   if (typeof scratch !== 'string' || !isAbsolute(scratch)) throw startFailure(unstarted(`L3 handed it the scratch base ${JSON.stringify(scratch)} as scratch, which is no absolute path`), 'dispatch-location');
   if (typeof repository !== 'string' || !isAbsolute(repository)) throw startFailure(unstarted(`L3 handed it ${JSON.stringify(repository)} as repository, which is no absolute path`), 'dispatch-location');
   let made;
   try {
-    made = await makeScratch({ base: scratch, role: answer.role, card, dispatch: id, repository, sink, stopping });
+    made = await makeScratch({ host, base: scratch, role: answer.role, card, dispatch: id, repository, sink, stopping });
   } catch (cause) {
     if (cause.code === EVENT_REFUSED) throw cause;
     if (cause.code === SCRATCH_REFUSED) throw cause;
@@ -78,6 +78,7 @@ export async function roleDispatch({ answer, cwd, directory, scratch, repository
   try {
     if (typeof answer.agent !== 'string') throw startFailure(new TypeError('the configured agent file is no string'), 'agent-name-invalid');
     invoked = await adapters[provider].invocation({
+      host,
       agent: resolve(join(cwd, answer.agent)),
       tier: answer.tier,
       prompt: `${answer.instruction}${answer.evidence}`,
@@ -85,7 +86,7 @@ export async function roleDispatch({ answer, cwd, directory, scratch, repository
       card,
       scratch: made,
       reach,
-      ...(maker ? { gitDirectories: () => workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card, dispatch: id }), stopping }).gitDirectories(cwd) } : {}),
+      ...(maker ? { gitDirectories: () => workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch: id }), stopping }).gitDirectories(cwd) } : {}),
       environment,
       emitter: sink.emitter({ layer: 'L0', card, dispatch: id }),
       stopping,

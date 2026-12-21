@@ -88,13 +88,13 @@ function queued(step) {
  * Removal sets `rejectFailedChecks`: a check that gives no answer then rejects, while a missing
  * .git entry or administrative directory still reads as no linked worktree.
  */
-export function workspaces({ repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping }) {
+export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping }) {
   /** Runs git one call at a time, records its end, and hands back its result or recording refusal. */
   const call = (args) => queued(async () => {
     const began = performance.now();
     let result, failure;
     try {
-      result = await runUntilStopped(stopping, { command: git, args, cwd: repository, env: gitEnvironment(), timeout, emitter });
+      result = await runUntilStopped(stopping, { host, command: git, args, cwd: repository, env: gitEnvironment(), timeout, emitter });
     } catch (error) {
       if (![NOT_STARTED, EVENT_REFUSED].includes(error.code) || typeof emitter?.emit !== 'function' || error.startCause?.kind === 'dispatch-timeout') throw error;
       failure = error;
