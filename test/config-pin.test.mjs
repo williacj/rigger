@@ -227,7 +227,9 @@ test('doctor\'s config line says it validated the live config where the checkout
   const { ok, detail } = await configValidity({ target: dir, ask, emitter });
 
   assert.equal(ok, true, detail);
-  assert.match(detail, /validated the live config$/);
+  // The line names what it validated; the words around that, and its punctuation, are free.
+  assert.match(detail, /\bvalidated the live config\b/);
+  assert.doesNotMatch(detail, /validated the config at/);
 });
 
 // proves R-CONFIG-9
@@ -237,7 +239,9 @@ test('doctor\'s config line names the full SHA of the commit the checkout\'s pin
   const { ok, detail } = await configValidity({ target: dir, ask, emitter });
 
   assert.equal(ok, true, detail);
-  assert.ok(detail.endsWith(`validated the config at ${commit}, which \`rigger.pin.json\` names`), detail);
+  // The line names the full SHA and the pin naming it; the words around them, and its punctuation, are free.
+  assert.match(detail, new RegExp(`\\bvalidated the config at ${commit}\\b[^\\n]*\`rigger\\.pin\\.json\``), detail);
+  assert.doesNotMatch(detail, /validated the live config/);
 });
 
 /**

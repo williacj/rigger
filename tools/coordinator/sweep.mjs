@@ -62,10 +62,12 @@ function fail(message) {
 /**
  * Runs a command, returning its status, output, and whether it failed to start or to answer. The
  * child inherits no variable that redirects git, so each git or gh it runs acts on the repository the
- * call names (`src/substrate/git-environment.mjs`).
+ * call names (`src/substrate/git-environment.mjs`), nor any variable `without` names.
  */
-function call(command, args, { cwd, timeout } = {}) {
-  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout, env: gitEnvironment({ ...process.env, GIT_OPTIONAL_LOCKS: '0' }), maxBuffer: 256 * 1024 * 1024 });
+function call(command, args, { cwd, timeout, without = [] } = {}) {
+  const env = gitEnvironment({ ...process.env, GIT_OPTIONAL_LOCKS: '0' });
+  for (const name of Object.keys(env)) if (without.includes(name.toUpperCase())) delete env[name];
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout, env, maxBuffer: 256 * 1024 * 1024 });
   if (result.error?.code === 'ETIMEDOUT') return { silent: true };
   if (result.error) return { missing: result.error.code === 'ENOENT', error: result.error.message };
   return { status: result.status, stdout: result.stdout, stderr: result.stderr.trim() };
@@ -281,8 +283,10 @@ async function configUrl(file) {
   }
   const { commit, problem } = parsePin(text);
   if (problem) fail(problem);
+  // An object store the environment names would let a commit this repository does not hold be read
+  // in its place, so the pinned read inherits none (`D38` rules 2 and 3).
   const git = (args) => {
-    const said = call('git', ['-C', directory, ...args], { timeout: 60000 });
+    const said = call('git', ['-C', directory, ...args], { timeout: 60000, without: ['GIT_ALTERNATE_OBJECT_DIRECTORIES'] });
     if (said.status === 0) return { stdout: said.stdout };
     return { why: said.silent ? 'git did not answer' : `git ${args.join(' ')} answered ${said.status ?? said.error}: ${said.stderr ?? ''}` };
   };

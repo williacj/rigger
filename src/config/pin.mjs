@@ -38,7 +38,9 @@ export function parsePin(text) {
  * call passes `--no-lazy-fetch`, so git reads only objects the repository already holds: a partial
  * clone fetches nothing from its promisor remote, and no read adds a ref or an object (`D38` rule 3).
  * Every call passes `--no-replace-objects` too, so git reads the objects the pin names, never ones a
- * replacement ref puts in their place (`D38` rules 1 and 2).
+ * replacement ref puts in their place (`D38` rules 1 and 2). `path` is read from the commit's top-level
+ * tree, wherever in the repository git runs (`--full-tree`), because the config a pin names is the
+ * repository's own.
  */
 export async function pinnedText(commit, path, git) {
   const reading = (...args) => git(['--no-replace-objects', '--no-lazy-fetch', ...args]);
@@ -46,7 +48,7 @@ export async function pinnedText(commit, path, git) {
   const kind = await reading('cat-file', '-t', commit);
   if (kind.why !== undefined) return { problem: `${named}, which cannot be read here: ${kind.why}` };
   if (kind.stdout.trim() !== 'commit') return { problem: `${named}, which is a ${kind.stdout.trim()} and not a commit` };
-  const listed = await reading('ls-tree', '-z', commit, '--', path);
+  const listed = await reading('ls-tree', '--full-tree', '-z', commit, '--', path);
   if (listed.why !== undefined) return { problem: `${named}, whose tree cannot be read here: ${listed.why}` };
   if (listed.stdout === '') return { problem: `${named}, which holds no \`${path}\`` };
   const object = listed.stdout.split('\t')[0].split(' ')[2];

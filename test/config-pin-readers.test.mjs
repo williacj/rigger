@@ -7,14 +7,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PIN } from '../src/config/pin.mjs';
+import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { CONFIG } from '../src/cli/init.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { answer, forge, ghCalls, run, world as sweepWorld } from './coordinator-fixtures.mjs';
-import { ABSENT, REFUSED_ROWS, headOf, importing, namedObjects, outsideImports, pinning, stored, writing } from './config-pin-rows.mjs';
+import { ABSENT, REFUSED_ROWS, ROUTES, headOf, importing, namedObjects, outsideImports, pinning, stored, writing } from './config-pin-rows.mjs';
 import { cloneInto, gitIn, partialCloneInto, repositoryAt, repositoryIn } from './git-repository.mjs';
 import { COLUMNS, CONSUMER, FIELDS, PROJECT, REPO } from './in-process-entry.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -300,10 +302,20 @@ test('the sweep reads repo and topic from the config at the commit the pin of th
 
 // D29 reason: wiring. Ordinary counterpart: consumerConfig acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place.
 // proves R-CONFIG-1
-test('the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, whatever a replacement ref or an inherited git variable says', () => {
+test('the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, at that repository\'s top level wherever in it the file is, whatever a replacement ref or an inherited git variable says', () => {
   const { config } = sweepCheckout({ pin: ({ commit }) => pinning(commit), replaced: true });
 
   assertSweptPinned(sweeping(SWEEP, { RIGGER_CONFIG: config, ...redirecting() }));
+
+  // The same pin beside an override one directory down names the same commit, whose config is the
+  // one at the repository's top level.
+  const checkout = sweepCheckout({ pin: ({ commit }) => pinning(commit), replaced: true });
+  const settings = join(checkout.dir, 'settings');
+  mkdirSync(settings);
+  cpSync(join(checkout.dir, PIN), join(settings, PIN));
+  cpSync(checkout.config, join(settings, 'override.mjs'));
+
+  assertSweptPinned(sweeping(SWEEP, { RIGGER_CONFIG: join(settings, 'override.mjs'), ...redirecting() }));
 });
 
 // D29 reason: wiring. Ordinary counterpart: consumerConfig acts on the checkout's own config where it holds no pin.
@@ -316,6 +328,7 @@ test('the sweep reads the file RIGGER_CONFIG names live where its directory hold
   for (const entry of entries) assert.equal(existsSync(entry), true, entry);
   assert.ok(ghCalls(w).length > 0 && ghCalls(w).every((call) => !call.includes('pinned/repo')), ghCalls(w).join('\n'));
   assert.ok(ghCalls(w).some((call) => call.includes('--head live-7')), ghCalls(w).join('\n'));
+  assert.ok(ghCalls(w).every((call) => call.includes('live/repo')), ghCalls(w).join('\n'));
 });
 
 /**
@@ -361,6 +374,96 @@ test('the sweep refuses a pinned config importing a module that is not built in,
     assert.equal(existsSync(ran), false, `${shape}: the pinned config's own code ran`);
     assert.equal(existsSync(loaded), false, `${shape}: the working tree's sibling.mjs was loaded`);
   }
+});
+
+/**
+ * Each reader that imports a pinned config, as a function given the module text of a config and
+ * answering where its working tree is, how the run went, and what it printed: `rigger plan`, which
+ * reads through `consumerConfig`, the gate script in rule mode, and the sweep.
+ */
+const IMPORT_READERS = {
+  'rigger plan': (config) => {
+    const dir = planCheckout({ first: READABLE, live: READABLE, pinned: false });
+    return { dir, run: () => {
+      writeFileSync(join(dir, CONFIG), config(join(dir, 'sibling.mjs'), tmpdir()));
+      gitIn(dir, 'commit', '-qam', 'a config importing its sibling');
+      writeFileSync(join(dir, PIN), pinning(headOf(dir)));
+      writeFileSync(join(dir, CONFIG), READABLE);
+      const ran = planIn(dir);
+      return { failed: ran.status !== 0, shown: ran.stdout + ran.stderr };
+    } };
+  },
+  'the gate script': (config) => {
+    const { where, origin } = pinnedForge();
+    return { dir: origin, run: () => {
+      writeFileSync(join(origin, CONFIG), config(join(origin, 'sibling.mjs'), tmpdir()));
+      gitIn(origin, 'add', '-A');
+      gitIn(origin, 'commit', '-qm', 'a config importing its sibling');
+      writeFileSync(join(origin, PIN), pinning(headOf(origin)));
+      writeFileSync(join(origin, CONFIG), topicNamed('live'));
+      gitIn(origin, 'add', '-A');
+      gitIn(origin, 'commit', '-qm', 'pin it, beside a live config the gate would admit');
+      const ran = ranAgainst(where, GATE, ['rule', String(PULL)]);
+      return { failed: ran.status !== 0 && !/admit/i.test(ran.shown), shown: ran.shown };
+    } };
+  },
+  'the sweep': (config) => {
+    const { dir, config: path } = sweepCheckout();
+    const world = sweepWorldWithEntries();
+    return { dir, run: () => {
+      writeFileSync(join(dir, CONFIG), config(join(dir, 'sibling.mjs'), world.w.base));
+      gitIn(dir, 'commit', '-qam', 'a config importing its sibling');
+      writeFileSync(join(dir, PIN), pinning(headOf(dir)));
+      const { ran, w, entries } = sweeping(SWEEP, { RIGGER_CONFIG: path }, world);
+      const untouched = ghCalls(w).length === 0 && entries.every((entry) => existsSync(entry));
+      return { failed: ran.status !== 0 && untouched, shown: ran.stderr };
+    } };
+  },
+};
+
+// D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pinned config importing a module that is not built in, naming the import before the config's own code runs, and loads no file of the working tree.
+// proves R-CONFIG-1, R-CONFIG-7
+test('every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config\'s own code runs where the import is static', () => {
+  for (const [reader, readerOf] of Object.entries(IMPORT_READERS)) {
+    for (const [route, text] of Object.entries(ROUTES)) {
+      for (const shape of ['parent-relative', 'absolute', 'file: URL']) {
+        const label = `${reader}, ${route}, ${shape}`;
+        let specifier;
+        let ran;
+        const { dir, run } = readerOf((sibling, temporary) => {
+          ({ specifier } = outsideImports(sibling, temporary).find((each) => each.shape === shape));
+          ran = join(dirname(sibling), 'config-ran');
+          return text(specifier, ran);
+        });
+        const loaded = join(dir, 'sibling-loaded');
+        writeFileSync(join(dir, 'sibling.mjs'), writing(loaded, CONSUMER));
+
+        const { failed, shown } = run();
+
+        assert.ok(failed, `${label}: ${shown}`);
+        assert.ok(shown.includes(`imports ${JSON.stringify(specifier)}`), `${label}: ${shown}`);
+        assert.equal(existsSync(loaded), false, `${label}: the working tree's sibling.mjs was loaded`);
+        // Node resolves a static import before the config's own code runs; the other routes are
+        // refused when that code reaches them, so only the static route promises it never ran (PV-U88).
+        if (route === 'static import') assert.equal(existsSync(ran), false, `${label}: the pinned config's own code ran`);
+      }
+    }
+  }
+});
+
+// D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were.
+// proves R-CONFIG-6, R-CONFIG-7, R-CONFIG-8
+test('the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal', () => {
+  const { dir, config } = sweepCheckout();
+  const other = repositoryIn('sweep-pin-other-', { [CONFIG]: "export default { repo: 'other/repo', worktrees: { topic: 'other-{number}' } };\n" });
+  const commit = headOf(other);
+  assert.notEqual(spawnSync('git', ['-C', dir, 'cat-file', '-e', commit], { env: gitEnvironment() }).status, 0, 'the checkout already holds the commit');
+  writeFileSync(join(dir, PIN), pinning(commit));
+  const before = stored(dir);
+
+  const swept = sweeping(SWEEP, { RIGGER_CONFIG: config, GIT_ALTERNATE_OBJECT_DIRECTORIES: join(other, '.git', 'objects') });
+
+  assertRefusedFirst(swept, new RegExp(`names the commit ${commit}, which cannot be read`), dir, before, 'an inherited alternate');
 });
 
 // D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing.

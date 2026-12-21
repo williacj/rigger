@@ -85,3 +85,15 @@ export function outsideImports(sibling, temporary = tmpdir()) {
     { shape: 'file: URL', specifier: pathToFileURL(sibling).href },
   ];
 }
+
+/**
+ * Each route by which a config's code reaches another module, as the text of a config that writes
+ * the file `ran` when its own code runs and whose content is the module `specifier` names: a static
+ * import, which Node resolves before that code runs, an awaited `import()`, and a `require` made by
+ * `createRequire`, each of which Node resolves only when the code reaches it.
+ */
+export const ROUTES = {
+  'static import': (specifier, ran) => `import sibling from ${JSON.stringify(specifier)};\nimport { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(ran)}, '');\nexport default sibling;\n`,
+  'import()': (specifier, ran) => `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(ran)}, '');\nexport default (await import(${JSON.stringify(specifier)})).default;\n`,
+  'require()': (specifier, ran) => `import { writeFileSync } from 'node:fs';\nimport { createRequire } from 'node:module';\nwriteFileSync(${JSON.stringify(ran)}, '');\nexport default createRequire(import.meta.url)(${JSON.stringify(specifier)}).default;\n`,
+};
