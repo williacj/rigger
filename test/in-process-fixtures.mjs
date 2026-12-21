@@ -445,6 +445,24 @@ export const FORGE_MANIFEST = {
     }
    },
    "environments": {
+    "gate": {
+     "can_admins_bypass": false,
+     "deployment_branch_policy": {
+      "protected_branches": false,
+      "custom_branch_policies": true
+     },
+     "branch_policies": [
+      {
+       "id": 31,
+       "name": "main",
+       "type": "branch"
+      }
+     ],
+     "variables": {
+      "GATE_APP_ID": "111"
+     },
+     "secrets": []
+    },
     "prod": {
      "can_admins_bypass": false,
      "deployment_branch_policy": {
@@ -664,6 +682,415 @@ export const FORGE_MANIFEST = {
    ],
    "status": 1,
    "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/actions/policies#get-a-repository-actions-policy\",\"status\":\"404\"}",
+   "stderr": "gh: Not Found (HTTP 404)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-68",
+   "key": 68,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/staging",
+    "-X",
+    "PUT",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"can_admins_bypass\":false,\"deployment_branch_policy\":{\"protected_branches\":false,\"custom_branch_policies\":true}}"
+   },
+   "status": 0,
+   "stdout": "{\"name\":\"staging\",\"can_admins_bypass\":false,\"deployment_branch_policy\":{\"protected_branches\":false,\"custom_branch_policies\":true}}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "staging"
+      ],
+      "equals": {
+       "branch_policies": [],
+       "can_admins_bypass": false,
+       "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-69",
+   "key": 69,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/deployment-branch-policies",
+    "-X",
+    "POST",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"release\",\"type\":\"branch\"}"
+   },
+   "status": 0,
+   "stdout": "{\"id\":9001,\"node_id\":\"MDE2OkdhdGVCcmFuY2hQb2xpY3k=\",\"name\":\"release\",\"type\":\"branch\"}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "branch_policies"
+      ],
+      "equals": [
+       {
+        "id": 31,
+        "name": "main",
+        "type": "branch"
+       },
+       {
+        "id": 9001,
+        "node_id": "MDE2OkdhdGVCcmFuY2hQb2xpY3k=",
+        "name": "release",
+        "type": "branch"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-70",
+   "key": 70,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/deployment-branch-policies/31",
+    "-X",
+    "DELETE"
+   ],
+   "status": 0,
+   "stdout": "",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "branch_policies"
+      ],
+      "equals": []
+     }
+    ]
+   }
+  },
+  {
+   "id": "F3-70a",
+   "key": 70,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/deployment-branch-policies/32",
+    "-X",
+    "DELETE"
+   ],
+   "status": 1,
+   "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/deployments/branch-policies\",\"status\":\"404\"}",
+   "stderr": "gh: Not Found (HTTP 404)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-71",
+   "key": 71,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/variables",
+    "-X",
+    "POST",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"OTHER\",\"value\":\"7\"}"
+   },
+   "status": 0,
+   "stdout": "{}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "variables"
+      ],
+      "equals": {
+       "GATE_APP_ID": "111",
+       "OTHER": "7"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-72",
+   "key": 72,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/variables/GATE_APP_ID",
+    "-X",
+    "PATCH",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"GATE_APP_ID\",\"value\":\"222\"}"
+   },
+   "status": 0,
+   "stdout": "",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "variables"
+      ],
+      "equals": {
+       "GATE_APP_ID": "222"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-73",
+   "key": 73,
+   "args": [
+    "secret",
+    "set",
+    "GATE_APP_PRIVATE_KEY",
+    "--env",
+    "gate",
+    "--repo",
+    "example/widgets"
+   ],
+   "context": {
+    "input": "key text\n"
+   },
+   "status": 0,
+   "stdout": "",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "secrets"
+      ],
+      "equals": [
+       "GATE_APP_PRIVATE_KEY"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "F3-73a",
+   "key": 73,
+   "args": [
+    "secret",
+    "set",
+    "GATE_APP_PRIVATE_KEY",
+    "--env",
+    "absent",
+    "--repo",
+    "example/widgets"
+   ],
+   "context": {
+    "input": "key text\n"
+   },
+   "status": 1,
+   "stdout": "",
+   "stderr": "failed to fetch public key: HTTP 404: Not Found (https://api.github.com/repos/example/widgets/environments/absent/secrets/public-key)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-74",
+   "key": 74,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets",
+    "-X",
+    "POST",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"rigger gate\",\"target\":\"branch\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"include\":[\"~DEFAULT_BRANCH\"],\"exclude\":[]}},\"rules\":[]}"
+   },
+   "status": 0,
+   "stdout": "{\"id\":9001,\"source_type\":\"Repository\",\"source\":\"example/widgets\",\"name\":\"rigger gate\",\"target\":\"branch\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"include\":[\"~DEFAULT_BRANCH\"],\"exclude\":[]}},\"rules\":[]}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "rulesets"
+      ],
+      "equals": [
+       {
+        "id": 9001,
+        "source_type": "Repository",
+        "source": "example/widgets",
+        "name": "rigger gate",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+         "ref_name": {
+          "include": [
+           "~DEFAULT_BRANCH"
+          ],
+          "exclude": []
+         }
+        },
+        "rules": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "F3-75a",
+   "key": 75,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets/1",
+    "-X",
+    "PUT",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"rigger gate\",\"target\":\"branch\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"include\":[\"~DEFAULT_BRANCH\"],\"exclude\":[]}},\"rules\":[]}"
+   },
+   "status": 1,
+   "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/repos/rules#update-a-repository-ruleset\",\"status\":\"404\"}",
+   "stderr": "gh: Not Found (HTTP 404)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-76",
+   "key": 76,
+   "args": [
+    "api",
+    "repos/example/widgets/actions/policies",
+    "-X",
+    "POST",
+    "-H",
+    "X-GitHub-Api-Version: 2026-03-10",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"p\",\"enforcement\":\"disabled\"}"
+   },
+   "status": 0,
+   "stdout": "{\"id\":9001,\"target\":\"actions\",\"source_type\":\"Repository\",\"source\":\"example/widgets\",\"name\":\"p\",\"enforcement\":\"disabled\"}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "policies",
+       1
+      ],
+      "equals": {
+       "id": 9001,
+       "target": "actions",
+       "source_type": "Repository",
+       "source": "example/widgets",
+       "name": "p",
+       "enforcement": "disabled"
+      }
+     },
+     {
+      "path": [
+       "repository",
+       "policies",
+       0,
+       "id"
+      ],
+      "equals": 12504
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-77",
+   "key": 77,
+   "args": [
+    "api",
+    "repos/example/widgets/actions/policies/12504",
+    "-X",
+    "PUT",
+    "-H",
+    "X-GitHub-Api-Version: 2026-03-10",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"enforcement\":\"disabled\"}"
+   },
+   "status": 0,
+   "stdout": "{\"id\":12504,\"name\":\"rigger gate events\",\"target\":\"actions\",\"source_type\":\"Repository\",\"source\":\"example/widgets\",\"enforcement\":\"disabled\",\"conditions\":{\"workflow_path\":{\"exclude\":[],\"include\":[\".github/workflows/rigger-gate.yml\",\".github/workflows/self-hosting.yml\"]}},\"rules\":[{\"type\":\"restrict_action_events\",\"parameters\":{\"allowed_events\":[\"pull_request_target\",\"issues\",\"issue_comment\"]}}],\"node_id\":\"MDE0OkFjdGlvbnNSdWxlc2V0MTI1MDQ=\",\"created_at\":\"2026-11-09T12:42:08.683-06:00\",\"updated_at\":\"2026-11-09T12:42:08.851-06:00\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/example/widgets/actions/policies/12504\"},\"html\":{\"href\":\"https://github.com/example/widgets/settings/actions/rules/12504\"}}}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "policies",
+       0,
+       "enforcement"
+      ],
+      "equals": "disabled"
+     }
+    ]
+   }
+  },
+  {
+   "id": "F3-77a",
+   "key": 77,
+   "args": [
+    "api",
+    "repos/example/widgets/actions/policies/1",
+    "-X",
+    "PUT",
+    "-H",
+    "X-GitHub-Api-Version: 2026-03-10",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"enforcement\":\"disabled\"}"
+   },
+   "status": 1,
+   "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/actions/policies\",\"status\":\"404\"}",
    "stderr": "gh: Not Found (HTTP 404)\n",
    "after": "unchanged"
   },

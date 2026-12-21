@@ -54,6 +54,8 @@ export function commandOf(args) {
     });
     return spelled(['api', path, ...fields]);
   }
+  // `gh secret set` names the secret, then its environment and repository by flag, as `secretSet` reads them.
+  if (subcommand === 'secret' && endpoint === 'set' && args.length === 7 && args[5] === '--repo') return spelled(['secret', 'set']);
   if (subcommand !== 'api' || endpoint !== 'graphql' || flag !== '-f' || !query?.startsWith('query=') || rest.length > 0) {
     return spelled(args);
   }
@@ -415,6 +417,46 @@ const actionsPolicy = (repo) => ({
 
 /** The Actions policies the fake repository holds: the test's seed, else `actionsPolicy` alone. */
 const policiesIn = (state) => state.repository?.policies ?? [actionsPolicy(state.repo)];
+
+/** The next id the fake gives a setting it creates. */
+const settingId = (state) => {
+  state.repository.nextSettingId = (state.repository.nextSettingId ?? 9000) + 1;
+  return state.repository.nextSettingId;
+};
+
+/**
+ * `ruleset`, once the default branch's rules hold what it requires there: each of its required
+ * checks, where it is active on `~DEFAULT_BRANCH`, as GitHub applies a repository ruleset.
+ */
+function appliedRuleset(state, ruleset) {
+  const branch = originOf(state) ? defaultBranchIn(originOf(state))?.name : undefined;
+  if (branch === undefined) return ruleset;
+  const rules = (state.repository.rules ??= {});
+  rules[branch] = (rules[branch] ?? []).filter((rule) => rule.ruleset_id !== ruleset.id);
+  if (ruleset.enforcement === 'active' && ruleset.conditions?.ref_name?.include?.includes('~DEFAULT_BRANCH')) {
+    for (const rule of ruleset.rules ?? []) rules[branch].push({ ...rule, ruleset_source_type: 'Repository', ruleset_source: state.repo, ruleset_id: ruleset.id });
+  }
+  return ruleset;
+}
+
+/**
+ * Answers `gh secret set`, naming the secret, its environment and its repository, as gh 2.105.0 does once
+ * GitHub accepts the secret (`pkg/cmd/secret/set/set.go`): nothing on stdout, where the terminal is
+ * not one. The environment holds the secret's name and never its value, as GitHub answers it.
+ */
+// Where real gh can differ (D29 rule 12.5): untied and unmeasured, as no contract case writes (rule
+// 12.4). The public-key read gh makes first fails only for an environment the repository lacks, and
+// the value is not kept.
+async function secretSet(board, state, args, now, cwd, input) {
+  const [, , name, , environment, , repository] = args;
+  if (repository.toLowerCase() !== state.repo.toLowerCase()) throw notFound('https://docs.github.com/rest/actions/secrets');
+  input();
+  const held = state.repository?.environments?.[environment];
+  // gh reads the environment's public key first, and prints a failure of that read in this form.
+  if (!held) throw new GhFailure(`failed to fetch public key: HTTP 404: Not Found (https://api.github.com/repos/${repository}/environments/${encodeURIComponent(environment)}/secrets/public-key)`);
+  held.secrets = [...new Set([...(held.secrets ?? []), name])];
+  return '';
+}
 
 /** The path a REST read asks for, below the repository, or a 404 where the repository is not the fake's. */
 // Where real gh can differ (D29 rule 12.5): untied. A REST read naming another repository answers
@@ -925,13 +967,14 @@ const COMMANDS = {
     return JSON.stringify({ name, created_at: '2026-10-13T12:00:00Z', updated_at: '2026-10-13T12:00:00Z' });
   },
   // Every fake repository is public, owned by a user, as gh answered for williacj/rigger on
-  // 2026-11-09 (`test/fixtures/rigger-visibility-2026-11-09.json`), and holds `actionsPolicy` alone.
-  // Where real gh can differ (D29 rule 12.5): every repository is `PUBLIC` and user-owned here. The
-  // contract ties the answer's form only: the owner can change the live repository's visibility, so its
-  // value is not a state that does not change.
+  // 2026-11-09 (`test/fixtures/rigger-visibility-2026-11-09.json`), and holds `actionsPolicy` alone,
+  // unless the test seeds `visibility` (`PUBLIC` or `PRIVATE`) or `owner` (`User` or `Organization`).
+  // Where real gh can differ (D29 rule 12.5): every repository is `PUBLIC` and user-owned here unless
+  // seeded. The contract ties the answer's form only: the owner can change the live repository's
+  // visibility, so its value is not a state that does not change.
   [graphql(repositoryShape('visibility owner { __typename }'))]: async (board, state, operation) => {
     inTheRepository(state, operation);
-    return { repository: { visibility: 'PUBLIC', owner: { __typename: 'User' } } };
+    return { repository: { visibility: state.repository?.visibility ?? 'PUBLIC', owner: { __typename: state.repository?.owner ?? 'User' } } };
   },
   // The list answers each policy without its conditions and rules, which only its detail holds.
   // Where real gh can differ (D29 rule 12.5): the list is the test's seeded `policies`, else
@@ -1060,6 +1103,86 @@ const COMMANDS = {
     if (!target.labels.includes(label) && state.repository.issues?.includes(target)) recordEvent(target, 'labeled', { label });
     if (!target.labels.includes(label)) target.labels.push(label);
     return JSON.stringify(target.labels.map((name) => ({ name })));
+  },
+  // The settings writes `rigger setup-gate` sends, each changing the seeded repository as GitHub's REST
+  // reference documents the endpoint and answering the body it documents: "Create or update an
+  // environment" (200, the environment), "Create a deployment branch policy" (200, the policy with its
+  // id), "Delete a deployment branch policy" (204, no body), "Create an environment variable" (201,
+  // `{}`), "Update an environment variable" (204), "Create a repository ruleset" (201) and "Update a
+  // repository ruleset" (200), each answering the ruleset with its id, and the Actions policy
+  // endpoints, read as test/fixtures/rigger-actions-policy-2026-11-09.json shapes a policy.
+  // Where real gh can differ (D29 rule 12.5): untied and unmeasured, as no contract case writes (rule
+  // 12.4). Ids count up from 9001; GitHub assigns its own. An environment's answer holds only the two
+  // fields its read answers. A ruleset written active on `~DEFAULT_BRANCH` becomes the default
+  // branch's rule here, as GitHub applies it; no other condition is modelled.
+  [commandOf(['api', 'repos/_/_/environments/_', '-X', 'PUT', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const name = decodeURIComponent(pathIn(state, args).split('/')[1]);
+    const { can_admins_bypass, deployment_branch_policy = null } = JSON.parse(input());
+    const environments = (state.repository.environments ??= {});
+    environments[name] = { branch_policies: [], ...environments[name], can_admins_bypass, deployment_branch_policy };
+    return JSON.stringify({ name, can_admins_bypass, deployment_branch_policy });
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/environments/gate/deployment-branch-policies', '-X', 'POST', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const { name, type } = JSON.parse(input());
+    const policy = { id: settingId(state), node_id: 'MDE2OkdhdGVCcmFuY2hQb2xpY3k=', name, type };
+    environmentIn(state, args.with(1, args[1].replace(/\/deployment-branch-policies$/, ''))).branch_policies.push(policy);
+    return JSON.stringify(policy);
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/environments/gate/deployment-branch-policies/_', '-X', 'DELETE'])]: async (board, state, args) => {
+    const id = Number(pathIn(state, args).split('/')[3]);
+    const environment = environmentIn(state, args.with(1, args[1].replace(/\/deployment-branch-policies\/\d+$/, '')));
+    if (!environment.branch_policies.some((policy) => policy.id === id)) throw notFound('https://docs.github.com/rest/deployments/branch-policies');
+    environment.branch_policies = environment.branch_policies.filter((policy) => policy.id !== id);
+    return '';
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/environments/gate/variables', '-X', 'POST', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const { name, value } = JSON.parse(input());
+    const environment = environmentIn(state, args.with(1, args[1].replace(/\/variables$/, '')));
+    environment.variables = { ...environment.variables, [name]: value };
+    return '{}';
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/environments/_/variables/_', '-X', 'PATCH', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const { name, value } = JSON.parse(input());
+    const environment = environmentIn(state, args);
+    if (environment.variables?.[name] === undefined) throw notFound('https://docs.github.com/rest/actions/variables');
+    environment.variables[name] = value;
+    return '';
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['secret', 'set', '_', '_', '_', '--repo', '_'])]: secretSet,
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/rulesets', '-X', 'POST', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const ruleset = { id: settingId(state), source_type: 'Repository', source: state.repo, ...JSON.parse(input()) };
+    (state.repository.rulesets ??= []).push(ruleset);
+    return JSON.stringify(appliedRuleset(state, ruleset));
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/rulesets/_', '-X', 'PUT', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const id = Number(pathIn(state, args).split('/')[1]);
+    const at = (state.repository.rulesets ?? []).findIndex((held) => held.id === id);
+    if (at === -1) throw notFound('https://docs.github.com/rest/repos/rules#update-a-repository-ruleset');
+    state.repository.rulesets[at] = { ...state.repository.rulesets[at], ...JSON.parse(input()), id };
+    return JSON.stringify(appliedRuleset(state, state.repository.rulesets[at]));
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/actions/policies', '-X', 'POST', '-H', POLICY_API_VERSION, '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const policy = { id: settingId(state), target: 'actions', source_type: 'Repository', source: state.repo, ...JSON.parse(input()) };
+    state.repository.policies = [...policiesIn(state), policy];
+    return JSON.stringify(policy);
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/actions/policies/_', '-X', 'PUT', '-H', POLICY_API_VERSION, '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const id = Number(pathIn(state, args).split('/')[2]);
+    const policies = policiesIn(state);
+    const at = policies.findIndex((held) => held.id === id);
+    if (at === -1) throw notFound('https://docs.github.com/rest/actions/policies');
+    policies[at] = { ...policies[at], ...JSON.parse(input()), id };
+    state.repository.policies = policies;
+    return JSON.stringify(policies[at]);
   },
   [commandOf(['--version'])]: () => 'gh version 2.103.3 (2026-10-26)\nhttps://github.com/cli/cli/releases/tag/v2.103.3\n', // gh 2.103.3 on macOS, 2026-11-21 (#1448)
 };

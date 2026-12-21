@@ -333,7 +333,7 @@ async function environmentRead(operation, board, via, path, addressed) {
   return JSON.parse(said.stdout);
 }
 
-/** An environment's bypass setting, branch-policy facts and custom policies, or null if absent. An unreadable policy list is null. */
+/** An environment's bypass setting, branch-policy facts and custom policies, each `{ id, name, type }`, or null if absent. An unreadable policy list is null. */
 async function environment(board, via, name, addressed) {
   const path = `environments/${encodeURIComponent(name)}`;
   const held = await environmentRead('readEnvironment', board, via, path, addressed);
@@ -345,7 +345,7 @@ async function environment(board, via, name, addressed) {
       const listed = await environmentRead('readEnvironment', board, via, `${path}/deployment-branch-policies?per_page=${PAGE}&page=${page}`, `${addressed}deployment-branch policy list, `);
       if (listed === null) { policies = null; break; }
       if (!Array.isArray(listed.branch_policies)) fail('readEnvironment', board, `${addressed}gh answered no deployment-branch policy list`);
-      policies.push(...listed.branch_policies.map(({ name, type }) => ({ name, type })));
+      policies.push(...listed.branch_policies.map(({ id, name, type }) => ({ id, name, type })));
       if (listed.branch_policies.length < PAGE) break;
     }
   }
