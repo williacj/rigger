@@ -1,12 +1,11 @@
 // ABOUTME: Runs a clocked consumer's `run` verb, kept up by a clock trigger, over a fake forge and
 // planned stand-in agents, with a writer the test reads and a stop the test fires.
 
-import { dirname, join } from 'node:path';
-import { installFakeGh } from './fake-gh.mjs';
+import { join } from 'node:path';
+import { forgeAt } from './fake-gh.mjs';
 import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
-import { fixture, shellQuote, withFirstOnPath } from './process-fixtures.mjs';
+import { verbWorld } from './loop-agent.mjs';
 import { waitFor } from './loop-world.mjs';
-import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { COLUMNS, FIELDS, PROJECT, REPO, consumerConfig } from './verb-consumer.mjs';
 import { START } from './clock-report-world.mjs';
@@ -37,19 +36,13 @@ export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_
   // the host's `init.defaultBranch` names.
   gitIn(repository, 'branch', '-M', 'main');
   const consumer = withOrigin(repository, join(root, 'origin.git'));
-  const fake = installFakeGh(temporaryDirectory('rigger-kept-up-gh-'), {
+  const fake = forgeAt(temporaryDirectory('rigger-kept-up-gh-'), {
     repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items }, origin: join(root, 'origin.git'),
   });
-  const gh = failingRead === undefined ? fake.gh : fixture(temporaryDirectory('rigger-kept-up-gh-once-'), 'gh', [
-    `case "$*" in *${shellQuote(failingRead)}*) if [ ! -e "$here/failed" ]; then : > "$here/failed"; echo 'the test fails this forge read once' >&2; exit 1; fi ;; esac`,
-    `exec ${shellQuote(fake.gh)} "$@"`,
-  ].join('\n'));
-  const agent = standInAgent(plan);
+  const { agent, options } = verbWorld(consumer, fake, clock, plan, failingRead);
   const written = [];
   const controller = new AbortController();
-  const running = onClock(clock, () => withFirstOnPath(dirname(fake.gh), () => withFirstOnPath(dirname(gh), () => withFirstOnPath(agent.dir, () => verb({
-    target: consumer, clock, write: (text) => written.push(text), stop: controller.signal,
-  })))));
+  const running = onClock(clock, () => verb({ ...options, write: text => written.push(text), stop: controller.signal }));
   running.catch(() => {});
   let answered = false;
   running.then(() => { answered = true; }, () => { answered = true; });
@@ -72,7 +65,7 @@ export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_
  * stand-in still holds until it has heard its release, and a second `SIGUSR1` after its one
  * listener has gone ends it with its marker left behind.
  */
-async function releasingHolds(agent, plan, answered) {
+export async function releasingHolds(agent, plan, answered) {
   const released = new Set();
   await waitFor(() => {
     for (const [card, roles] of Object.entries(plan)) for (const role of Object.keys(roles)) {

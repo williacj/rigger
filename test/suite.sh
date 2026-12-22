@@ -53,6 +53,8 @@ test/kill-recorded.test.mjs
 test/launchd-host.test.mjs
 test/listing-stand-in.test.mjs
 test/loop-host.test.mjs
+test/loop-pull-host.test.mjs
+test/loop-world-host.test.mjs
 test/maker-dispatch.test.mjs
 test/mutation-receipt.test.mjs
 test/never-stop.test.mjs
@@ -110,14 +112,12 @@ test/listing-stand-in.test.mjs
 test/maker-dispatch.test.mjs
 test/never-stop.test.mjs
 test/package.test.mjs
-test/process-adapter.test.mjs
 test/process-fixtures.test.mjs
 test/provider-claude-installed-live.test.mjs
 test/provider-claude-live.test.mjs
 test/provider-claude-reach-live.test.mjs
 test/provider-codex-live.test.mjs
 test/push-hook.test.mjs
-test/read-deadline.test.mjs
 test/record-commit.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
@@ -152,14 +152,11 @@ test/judge-directory.test.mjs
 test/judge-dispatch.test.mjs
 test/judge-head-cleanup.test.mjs
 test/lane.test.mjs
-test/loop-world.test.mjs
-test/loop.test.mjs
 test/mixed-judges.test.mjs
 test/package-budget.test.mjs
 test/plan.test.mjs
 test/provider-contract.test.mjs
 test/pull-outcomes.test.mjs
-test/redo-settle.test.mjs
 test/report.test.mjs
 test/restart.test.mjs
 test/retry.test.mjs
@@ -261,8 +258,17 @@ RIGGER_SUITE_CONVERTING_FILES=$converting_tests
 export RIGGER_SUITE_MODE RIGGER_SUITE_HOST_FILES RIGGER_SUITE_AWAITING_FILES RIGGER_SUITE_CONVERTING_FILES
 
 
+# Use a subshell at each call so the suite keeps its working directory.
+physical_directory() {
+  case $1 in
+    /*) ;;
+    *) set -- "./$1" ;;
+  esac
+  CDPATH= cd -P "$1" && pwd -P
+}
+
 # Keep Mac control originals beside, not inside, the suite's disposable TMPDIR.
-suite_caller_tmpdir=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "${TMPDIR:-/tmp}") || exit 1
+suite_caller_tmpdir=$(physical_directory "${TMPDIR:-/tmp}") || exit 1
 suite_auto_evidence_root=
 cleanup_auto_evidence_root() {
   if [ -n "$suite_auto_evidence_root" ]; then
@@ -278,7 +284,7 @@ if [ "${C615_EVIDENCE_ROOT+x}" != x ]; then
 fi
 
 run=$(mktemp -d "$suite_caller_tmpdir/rigger-suite.XXXXXX") || exit 1
-run=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "$run") || exit 1
+run=$(physical_directory "$run") || exit 1
 TMPDIR=$run
 export TMPDIR
 RIGGER_SUITE_TIMER_REFUSALS="$run/timer-refusals"

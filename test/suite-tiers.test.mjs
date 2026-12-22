@@ -125,14 +125,11 @@ const originalConverting = [
   'test/judge-dispatch.test.mjs',
   'test/judge-head-cleanup.test.mjs',
   'test/lane.test.mjs',
-  'test/loop-world.test.mjs',
-  'test/loop.test.mjs',
   'test/mixed-judges.test.mjs',
   'test/package-budget.test.mjs',
   'test/plan.test.mjs',
   'test/provider-contract.test.mjs',
   'test/pull-outcomes.test.mjs',
-  'test/redo-settle.test.mjs',
   'test/report.test.mjs',
   'test/restart.test.mjs',
   'test/retry.test.mjs',
@@ -152,7 +149,10 @@ const originalConverting = [
 ];
 const expectedLists = {
   host: [...originalHost, 'test/suite-tiers.test.mjs'].sort(),
-  awaiting: originalHost,
+  awaiting: originalHost.filter(file => ![
+    'test/process-adapter.test.mjs',
+    'test/read-deadline.test.mjs',
+  ].includes(file)),
   converting: originalConverting,
 };
 expectedLists.host.push('test/process-table.test.mjs');
@@ -174,6 +174,8 @@ expectedLists.host.push('test/launchd-host.test.mjs');
 expectedLists.host.push('test/hold-close-verbs.test.mjs');
 expectedLists.host.push('test/host-contract.test.mjs');
 expectedLists.host.push('test/loop-host.test.mjs');
+expectedLists.host.push('test/loop-pull-host.test.mjs');
+expectedLists.host.push('test/loop-world-host.test.mjs');
 expectedLists.host.push('test/in-process-fixtures-host.test.mjs');
 expectedLists.host.push('test/check-host-declarations-host.test.mjs');
 expectedLists.host.push('test/provider-codex-host.test.mjs');
@@ -924,6 +926,62 @@ for (const cli of ['gh', 'claude', 'codex']) {
     const { result } = hostProbe(t, source);
     assert.notEqual(result.status, 0, cli + ' call passed');
     assert.match(result.stdout + result.stderr, new RegExp(cli + ' --version'));
+  });
+}
+
+// The runner itself starts Node for the reaper and the test runner. Host metadata
+// also needs the Node major. Trace only starts through PATH, leaving Node's own
+// child processes and each real fixture's exit status alone.
+for (const mode of ['deterministic', 'host']) {
+  // D29 reason: OS behaviour. Ordinary counterpart: suite directory selection depends on no decision Rigger makes.
+  test(`${mode} suite resolves a relative TMPDIR physically without starting Node for directory lookups`, (t) => {
+    const directory = realpathSync.native(temporaryDirectory('rigger-suite-path-', { context: t }));
+    const physical = join(directory, 'physical parent');
+    const child = join(physical, 'child');
+    mkdirSync(child, { recursive: true });
+    symlinkSync(child, join(directory, 'linked child'));
+    const marker = join(directory, 'observed');
+    const trace = join(directory, 'starts');
+    const node = join(directory, 'node');
+    writeFileSync(node, [
+      '#!/bin/sh',
+      '# ABOUTME: Count Node launches and forward each invocation unchanged.',
+      'echo node >> "$STARTS" || exit 1',
+      'exec "$REAL_NODE" "$@"',
+      '',
+    ].join('\n'));
+    chmodSync(node, 0o755);
+    // Preserve the link/.. pair. A logical cd would choose directory instead.
+    const env = {
+      PATH: directory + ':' + process.env.PATH, STARTS: trace, REAL_NODE: process.execPath, MARKER: marker,
+      TMPDIR: 'test/../' + relative(process.cwd(), directory) + '/linked child/..', CDPATH: process.cwd(),
+    };
+    const source = [
+      "import { writeFileSync } from 'node:fs';",
+      "import { spawnSync } from 'node:child_process';",
+      "test('observes the physical directory', () => {",
+      "  writeFileSync(process.env.MARKER, process.env.TMPDIR);",
+      "  spawnSync('git', ['--version']);",
+      "});",
+    ].join('\n');
+    const { result } = mode === 'host' ? hostProbe(t, source, { env }) : runProbe(t, source, {}, env);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const run = readFileSync(marker, 'utf8');
+    assert.equal(join(run, '..'), physical);
+    assert.equal(existsSync(run), false, 'the suite left its run directory');
+    assert.equal(readFileSync(trace, 'utf8').trim().split('\n').length, mode === 'host' ? 3 : 2);
+  });
+
+  // D29 reason: OS behaviour. Ordinary counterpart: a missing directory is a host condition.
+  test(`${mode} suite refuses a missing TMPDIR before loading its test file`, (t) => {
+    const directory = temporaryDirectory('rigger-missing-path-', { context: t });
+    const marker = join(directory, 'loaded');
+    const env = { TMPDIR: join(directory, 'missing'), MARKER: marker };
+    const source = "import { writeFileSync } from 'node:fs'; writeFileSync(process.env.MARKER, 'loaded');";
+    const { result } = mode === 'host' ? hostProbe(t, source, { env }) : runProbe(t, source, {}, env);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /missing/);
+    assert.equal(existsSync(marker), false);
   });
 }
 
