@@ -827,10 +827,10 @@ test('given a dispatch through L1 whose command starts a child that never exits 
 /**
  * A host whose group start-time reads, `ps -g`, fail once `failing.reads` is above zero, one read
  * for each, as a read that exits 2 fails. Where `failing.holding` names a file, the next such read
- * starts only once that file exists, and sets `failing.answered` as it answers. `failing.exited`
- * settles once a command the host spawned has exited. Every other call is the real host's. Its
- * clock's `pause` moves its `now` on at once, where `skipping` is set, so a test reaches a deadline
- * without waiting for it.
+ * starts only once that file exists. As it answers, it sets `failing.answered` and adds
+ * `answered` to `failing.order` where that is given. `failing.exited` settles once a command the
+ * host spawned has exited. Every other call is the real host's. Its clock's `pause` moves its
+ * `now` on at once, where `skipping` is set, so a test reaches a deadline without waiting for it.
  */
 function failingStartReads({ skipping = false } = {}) {
   const failing = { reads: 0, holding: undefined, answered: false, exited: Promise.withResolvers() };
@@ -854,6 +854,7 @@ function failingStartReads({ skipping = false } = {}) {
         failing.holding = undefined;
         return realHost.execFile('/bin/sh', ['-c', 'while [ ! -f "$0" ]; do :; done; shift; exec "$0" "$@"', holding, file, ...args], options, (...answer) => {
           failing.answered = true;
+          failing.order?.push('answered');
           callback(...answer);
         });
       }
@@ -1005,6 +1006,7 @@ test('a dispatch stopped settles only once its stop\'s ending has, even where it
   const settled = dispatchIn(directory, { id: 'd-awaited', card: 1599, command: holdingCommand(directory), stopping: stopping.signal, host });
   await until(() => existsSync(join(directory, 'group')) && readGroups(stateOf(directory)).length === 1, t);
   const order = [];
+  failing.order = order;
   settled.then(() => order.push('settled'), () => order.push('settled'));
   const answer = join(directory, 'answer');
   failing.holding = answer;
@@ -1015,8 +1017,6 @@ test('a dispatch stopped settles only once its stop\'s ending has, even where it
   order.push('exited');
   assert.equal(failing.holding, undefined, 'the premise: the stop read the group\'s start times');
   writeFileSync(answer, '');
-  await until(() => failing.answered, t);
-  order.push('answered');
 
   await settled.catch(() => {});
 

@@ -321,13 +321,37 @@ releases the read once the host reports the command's exit, and asserts the orde
 **Imports.** The four existing import lines are restored byte for byte from the merge base. The
 new bindings come in on lines of their own.
 
-**W2 while prepared** follows the reviewer's probe: a real hanging git, heartbeat 20 s/18 s, git
-alive after the heartbeat timeout, and asserted gone at closure. Its host does not slow `SIGKILL`.
-A slowed kill would be a timer the test arms itself, which `D29` rule 11 would make the test's
-declared reason. L1 now ends the group with its own host, not the role's, so the role host's
-signal no longer decides the end.
+**W2 while prepared** follows the reviewer's probe: a real hanging git, a heartbeat of 20 s with
+an 18 s interval, git alive after the heartbeat timeout, and git asserted gone when the run
+closes. The probe slowed `SIGKILL` by 6,000 ms on a timer. Here the worker's own stop gets a
+`SIGKILL` that is held until the run has closed, while the kills of the run's group ending go at
+once. That keeps the slow kill as a condition, not a timer the test arms. Its first version
+delivered every kill at once, and its receipt survived removing the entry. The SDK delivered the
+cancellation to the activity as the relay passed again, and L1's own stop then ended git before
+the run closed.
 
 Measured at the round-4 working tree on macOS, 2026-12-21, by `npm run test:host` over
 `dispatch.test.mjs`, `worktrees.test.mjs` and `dispatch-activities-host.test.mjs` in the suite
 slot: 126/126 passed. E1 1,200 ms; E1 with the record unreadable, its kill refused, 235 ms;
 W1 13,255 ms; W2 22,228 ms. The W1 and W2 test, W2 while prepared included, took 66,287 ms.
+
+The settlement test's first form recorded `answered` from its own poll of the host's flag. That
+poll can run a turn after the dispatch settles, and it failed once in the host run at 5024d940,
+the merge of main. The host's read callback now records `answered` itself, in the turn the read
+answers.
+
+Guarded receipts, each an `npm run mutation:receipt` inside the suite slot, at 5024d940 unless
+marked:
+- Killed:
+  - the preparation's entry not added (`dispatch-stop`);
+  - the stop's ending of the preparation group removed (`provider-codex` H8);
+  - `runUntilStopped` running the command bare, as `runCommand(options)` (`dispatch-stop`);
+  - the entry not settled once the command settles (`dispatch-stop`);
+  - the preparation's refused kills dropped (`dispatch-stop`);
+  - the cancelled dispatch's refusal not written to the worker's log, by `dispatch-activities`
+    and by the host E1 and E2 test with the record unreadable;
+  - `dispatch` not awaiting its stop's ending (`dispatch-stop`).
+- Survived at 5024d940, then the test was tightened:
+  - the same `dispatch` break, by the host settlement test, which raced its own poll;
+  - the preparation's entry not added, by W1 and W2, whose kills all went at once.
+- The reruns of those two at the tightened head are in the pull request.

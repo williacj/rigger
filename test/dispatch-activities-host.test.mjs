@@ -28,6 +28,7 @@ import { temporalRelay } from './temporal-relay.mjs';
 import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { workspaces } from '../src/substrate/worktrees.mjs';
+import { realHost } from '../src/substrate/host.mjs';
 
 /** The heartbeat values in force for each dispatch here, but the live settings' own: the least timeout and interval the validator admits. */
 const HEARTBEAT = Object.freeze({ timeout: 10_000, interval: 1_000 });
@@ -424,14 +425,24 @@ async function cutOffWhilePrepared(t) {
   const git = fixture(path, 'git', 'echo $$ > "$here/git.pid"\nexec /usr/bin/tail -f "$here/git.pid"');
   let gitPid;
   t.after(() => { if (gitPid !== undefined && alive(gitPid)) process.kill(gitPid, 'SIGKILL'); });
+  // The worker's own stop of the dispatch kills slowly: each SIGKILL it sends is delivered only once
+  // the run has closed. The run's group ending kills at once.
+  const closed = Promise.withResolvers();
+  let groupEnding = false;
+  const host = { ...realHost, signal(target, name) {
+    if (name !== 'SIGKILL' || groupEnding) return realHost.signal(target, name);
+    closed.promise.then(() => { try { realHost.signal(target, name); } catch { /* It has ended. */ } });
+    return true;
+  } };
+  t.after(() => closed.resolve());
   const maker = { role: 'engineer', agent: 'engineer.md', timeout: 600_000, instruction: 'dispatch: <the dispatch id>' };
   const here = activitiesWorld({
     answer: { action: 'dispatch', code: 'work-owed', why: 'a maker is owed', maker },
     now: Date.now,
-    // An interval near the timeout, so the worker's own read of the Service does not end the git before the run's group ending does.
+    // An interval near the timeout, so the worker finds itself cut off no sooner than the Service times it out.
     readHeartbeat: async () => PREPARED,
     dispatching: {
-      state, now: Date.now, workspace: async () => ({ path }), contact: (limit) => serviceContact(worker, { limit }),
+      state, now: Date.now, host, workspace: async () => ({ path }), contact: (limit) => serviceContact(worker, { limit }),
       role: async ({ stopping, sink }) => {
         const read = workspaces({ repository: path, git, stopping, emitter: sink.emitter({ layer: 'L0' }) }).registered().catch(() => {});
         await until(() => existsSync(join(path, 'git.pid')) && Number(readFileSync(join(path, 'git.pid'), 'utf8')) > 1, t);
@@ -448,7 +459,11 @@ async function cutOffWhilePrepared(t) {
   const dispatchRole = async (input) => {
     try { return await here.dispatches.dispatchRole(input); } finally { roleSettled.resolve(); }
   };
-  const w = await temporalWorker(worker, { namespace, taskQueue, bundle, activities: { ...here.acts, ...here.dispatches, dispatchRole } });
+  const endGroups = async (input) => {
+    groupEnding = true;
+    try { return await here.dispatches.endGroups(input); } finally { groupEnding = false; }
+  };
+  const w = await temporalWorker(worker, { namespace, taskQueue, bundle, activities: { ...here.acts, ...here.dispatches, dispatchRole, endGroups } });
   await w.runUntil(async () => {
     const steps = stepping();
     steps[2] = { name: 'dispatchRole', input: { card: CARD }, limits: DISPATCH_LIMITS.dispatchRole, decided: { beyond: DISPATCH_LIMITS.dispatchRole.startToCloseTimeout } };
@@ -465,6 +480,7 @@ async function cutOffWhilePrepared(t) {
     assert.ok(await event('activityTaskScheduledEventAttributes', (a) => a.activityType.name === 'endGroups'), 'W2 while prepared: group ending was scheduled');
     assert.ok(await event('workflowExecutionCanceledEventAttributes'), 'W2 while prepared: the run closed cancelled');
     const runningAtClose = alive(gitPid);
+    closed.resolve();
     release.resolve();
     await roleSettled.promise;
     assert.equal(runningAtClose, false, 'W2 while prepared: the preparation\'s git ran on after the Service closed the cancelled run');
