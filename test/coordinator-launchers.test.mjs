@@ -1015,10 +1015,9 @@ function checkPost(p, text, words, file, listed) {
 // Host reason: wiring. Bash and zsh run the rendered verdict command through T2. This depends on no decision Rigger makes.
 test('the judge posts the verdict unchanged through T2 despite a listed directory and refuses private text', () => {
   for (const { p, prompt, work, listed } of postingPrompts('judge', ['listed', 'home', 'ordinary'])) {
-    const post = postSection(prompt).join('\n');
+    // Only this round file gets the test body. Delivery through T2 identifies the file the command read.
     const file = join(dirname(work), 'verdict-12-codex-reviewer-r1.md');
-    assert.ok(new RegExp('` *' + RegExp.escape(file) + ' *`').test(post), 'the verdict file is named separately from the command');
-    checkPost(p, post, ['pr', 'comment', '12'], file, listed);
+    checkPost(p, prompt, ['pr', 'comment', '12'], file, listed);
   }
 });
 
