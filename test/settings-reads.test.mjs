@@ -4,11 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
-import { answerFakeGh, seedRepositoryAt } from './fake-gh.mjs';
+import { inProcessGh } from './fake-gh.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const BOARD = { repo: 'acme/widgets', project: 6 };
@@ -58,16 +56,7 @@ const TIMED_OUT = { status: 143, timedOut: true, timeout: 60_000, stdout: '', st
  * once the fake has checked the command, its headers included, as one it models.
  */
 function forge(seed = {}, unmodelled = {}) {
-  const statePath = join(temporaryDirectory('rigger-settings-reads-'), 'board.json');
-  writeFileSync(statePath, JSON.stringify({ repo: BOARD.repo, project: BOARD.project, model: {}, writes: [], sent: [] }));
-  seedRepositoryAt(statePath, seed);
-  const sent = [];
-  const send = async (command, args) => {
-    sent.push(args);
-    const path = args[1].slice(`repos/${BOARD.repo}/`.length);
-    const answered = { ...(await answerFakeGh(statePath, args)), timedOut: false };
-    return Object.hasOwn(unmodelled, path) && !/does not model/.test(answered.stderr) ? unmodelled[path] : answered;
-  };
+  const { send, sent } = inProcessGh(temporaryDirectory('rigger-settings-reads-'), BOARD, seed, unmodelled);
   return { reads: repositoryReads(BOARD, { send }), sent };
 }
 

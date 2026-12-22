@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
+import { inProcessGh } from './fake-gh.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { UNKILLED } from './process-fixtures.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
@@ -235,6 +236,89 @@ for (const status of ['403', '404']) {
     await assert.rejects(onFake(fake, () => reads().readEffectiveRules('main')), (error) => /readEffectiveRules/.test(error.message) && error.message.includes(`HTTP ${status}`));
   });
 }
+
+// The effective-rules read over the fake gh in process (`inProcessGh`), with the path of each
+// request it sent.
+function effectiveOver(seed = {}, unmodelled = {}) {
+  const { send, sent } = inProcessGh(temporaryDirectory('rigger-effective-rules-'), BOARD, seed, unmodelled);
+  return { read: () => repositoryReads(BOARD, { send }).readEffectiveRules('main'), get sent() { return sent.map((args) => args[1]); } };
+}
+
+const RULES_PAGE = 'rules/branches/main?per_page=100&page=1';
+const PROTECTION = 'branches/main/protection';
+const printed = (stdout) => ({ status: 0, timedOut: false, stdout, stderr: '' });
+const answering = (value) => printed(JSON.stringify(value));
+const checking = (...required_status_checks) => ({ type: 'required_status_checks', parameters: { required_status_checks } });
+
+// Table E, one case to a cell: the read, the cell, the malformed answer's path and what it holds,
+// and the field the refusal names verbatim.
+const TABLE_E = [
+  ['rules', 'the answer is not JSON', RULES_PAGE, printed('[{"type": "required_status_checks"'), 'the answer'],
+  ['rules', 'the answer is not a list', RULES_PAGE, answering({ rules: [] }), 'the answer'],
+  ...[null, 7, 'required_status_checks', []].map((entry) => ['rules', `an entry is ${JSON.stringify(entry)}`, RULES_PAGE, answering([entry]), 'the entry']),
+  ...[{ parameters: { required_status_checks: [{ context: 'ci' }] } }, { type: 7 }, { type: null }].map((entry) => ['rules', `an entry ${JSON.stringify(entry)} lacks a string type`, RULES_PAGE, answering([entry]), 'type']),
+  ...[undefined, null, 'checks', [], {}, { required_status_checks: null }, { required_status_checks: { context: 'ci' } }].map((parameters) => ['rules', `a required_status_checks rule's parameters ${JSON.stringify(parameters) ?? 'absent'}`, RULES_PAGE, answering([{ type: 'required_status_checks', ...(parameters === undefined ? {} : { parameters }) }]), 'required_status_checks']),
+  ...[null, 'ci', ['ci'], {}, { integration_id: 991 }, { context: 7 }].map((check) => ['rules', `a required check ${JSON.stringify(check)}`, RULES_PAGE, answering([checking(check)]), 'context']),
+  ...['991', 1.5, 2 ** 53, true].map((pin) => ['rules', `a required check's integration_id ${JSON.stringify(pin)}`, RULES_PAGE, answering([checking({ context: 'ci', integration_id: pin })]), 'integration_id']),
+  ['protection', 'the answer is not JSON', PROTECTION, printed('{"required_status_checks": '), 'the answer'],
+  ...[null, [], 7, 'protected'].map((answer) => ['protection', `the answer ${JSON.stringify(answer)}`, PROTECTION, answering(answer), 'the answer']),
+  ...[null, [], 'ci', false].map((held) => ['protection', `required_status_checks ${JSON.stringify(held)}`, PROTECTION, answering({ required_status_checks: held }), 'required_status_checks']),
+  ...[{}, 'ci', 7].map((checks) => ['protection', `checks ${JSON.stringify(checks)}`, PROTECTION, answering({ required_status_checks: { checks } }), 'checks']),
+  ...[null, 'ci', [], { app_id: 15368 }, { context: 7, app_id: null }].map((check) => ['protection', `a check ${JSON.stringify(check)}`, PROTECTION, answering({ required_status_checks: { checks: [check] } }), 'context']),
+  ...['15368', 1.5, 2 ** 53, false].map((pin) => ['protection', `a check's app_id ${JSON.stringify(pin)}`, PROTECTION, answering({ required_status_checks: { checks: [{ context: 'ci', app_id: pin }] } }), 'app_id']),
+  ...['ci', {}, [7], [null], ['ci', ['lint']]].map((contexts) => ['protection', `contexts ${JSON.stringify(contexts)}`, PROTECTION, answering({ required_status_checks: { contexts } }), 'contexts']),
+];
+
+/** The refusal of `cell`'s answer: rejected naming the read and the field, uncoded, and its last request the malformed answer's. */
+async function refusedOver(over, [read, cell, at, , field]) {
+  await assert.rejects(over.read(), (error) => {
+    assert.match(error.message, /^readEffectiveRules on board 6 failed: /, `${read}, ${cell}`);
+    assert.ok(error.message.includes(field), `${read}, ${cell}: ${error.message} names no ${field}`);
+    assert.notEqual(error.code, 'EFFECTIVE_RULES_UNAVAILABLE', `${read}, ${cell}`);
+    return true;
+  }, `${read}, ${cell}`);
+  assert.equal(over.sent.indexOf(`repos/${BOARD.repo}/${at}`), over.sent.length - 1, `${read}, ${cell}: a request after the malformed answer, a repeat of it among them`);
+}
+
+// Breaks caught: a malformed answer used rather than refused (an entry with no type skipped, a
+// check with no context or a pin that is no integer admitted, protection that is no object read as
+// none), a refusal naming no field, one coded as the feature being unavailable, or another request
+// sent after one.
+test('Table E: the effective-rules read refuses each malformed answer, naming the read and the field, uncoded, and sends no further gh request', async () => {
+  for (const cell of TABLE_E) {
+    const [read, , at, answer] = cell;
+    await refusedOver(effectiveOver(read === 'protection' ? { rules: { main: [checking({ context: 'ci' })] } } : {}, { [at]: answer }), cell);
+  }
+});
+
+// Breaks caught: the second page's entries left unchecked.
+test('Table E: an entry with no type on the second page, after a full first page, is refused', async () => {
+  const over = effectiveOver({ rules: { main: [...Array.from({ length: 100 }, () => ({ type: 'deletion' })), { parameters: { required_status_checks: [{ context: 'ci' }] } }] } });
+  await refusedOver(over, ['rules', 'an entry on page 2 lacks a type', 'rules/branches/main?per_page=100&page=2', null, 'type']);
+});
+
+// Table N, each answer with what the read answered for it at the merge base, written out by hand.
+// Breaks caught: an answer Table N holds well formed refused, such as required_status_checks with
+// no checks (F1-46's answer), a null list, a check pinned to no App, or a rule this read does not use.
+test('Table N: the effective-rules read answers each answer Table N holds well formed as it did at the merge base', async () => {
+  const classic = (required_status_checks) => ({ url: `https://api.github.com/repos/${BOARD.repo}/branches/main/protection`, required_status_checks });
+  const cells = [
+    ['classic protection without required_status_checks', [checking({ context: 'ci' })], { url: `https://api.github.com/repos/${BOARD.repo}/branches/main/protection`, enforce_admins: { enabled: false } }, [{ context: 'ci', integration_id: null }]],
+    ['required_status_checks without either list', [], classic({ strict: true }), []],
+    ['required_status_checks without checks', [], classic({ strict: false, contexts: ['ci'] }), [{ context: 'ci', integration_id: null }]],
+    ['required_status_checks without contexts', [], classic({ strict: false, checks: [{ context: 'ci', app_id: 15368 }] }), [{ context: 'ci', integration_id: 15368 }]],
+    ['checks null', [], classic({ strict: false, checks: null, contexts: ['ci'] }), [{ context: 'ci', integration_id: null }]],
+    ['contexts null', [], classic({ strict: false, checks: [{ context: 'ci', app_id: 15368 }], contexts: null }), [{ context: 'ci', integration_id: 15368 }]],
+    ['a required check with no integration_id, and one with null', [checking({ context: 'ci' }, { context: 'lint', integration_id: null })], undefined, [{ context: 'ci', integration_id: null }, { context: 'lint', integration_id: null }]],
+    ['a classic check with no app_id, and one with null', [], classic({ checks: [{ context: 'ci' }, { context: 'lint', app_id: null }], contexts: ['ci', 'lint'] }), [{ context: 'ci', integration_id: null }, { context: 'lint', integration_id: null }]],
+    ['a classic check whose app_id is -1', [], classic({ checks: [{ context: 'ci', app_id: -1 }], contexts: ['ci'] }), [{ context: 'ci', integration_id: null }]],
+    ['rules of other types, whatever else they hold', [{ type: 'deletion' }, { type: 'pull_request', parameters: null }, { type: 'required_linear_history', parameters: 'any', required_status_checks: 7 }, checking({ context: 'ci' })], undefined, [{ context: 'ci', integration_id: null }]],
+  ];
+  for (const [cell, rules, protection, expected] of cells) {
+    const over = effectiveOver({ rules: { main: rules }, ...(protection === undefined ? {} : { protections: { main: protection } }) });
+    assert.deepEqual(await over.read().catch((error) => error.message), expected, cell);
+  }
+});
 
 for (const [name, seed, run] of [
   ['readCheckStates', { checkFailures: { [SHA]: { status: '403', message: 'Checks unavailable' } } }, (side) => side.readCheckStates(SHA, [{ context: 'ci' }])],

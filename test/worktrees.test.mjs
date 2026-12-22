@@ -30,12 +30,7 @@ import { recording } from '../src/cli/recording.mjs';
 import { bareCloneInto } from './git-repository.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { shellQuote } from './process-fixtures.mjs';
-
-/** Every event an emitter was handed, in order, each as its name and its fields. */
-function recorder() {
-  const events = [];
-  return { events, emit: (event, fields) => events.push({ event, ...fields }) };
-}
+import { keeping } from './provider-codex-fixtures.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, in a scratch directory torn down with
@@ -61,7 +56,7 @@ const branchOf = (path) => gitIn(path, 'symbolic-ref', '--short', 'HEAD').trim()
 test('the workspace adapter reads the checked-out line tip after the maker commits', async (t) => {
   const { directory, repository } = world(t);
   const path = join(directory, 'rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   await adapter.make(path, 'rigger-42');
   gitIn(path, 'config', 'user.email', 'fixture@example.invalid');
   gitIn(path, 'config', 'user.name', 'fixture');
@@ -74,7 +69,7 @@ test('the workspace adapter reads the checked-out line tip after the maker commi
 test('a missing workspace yields no line tip and leaves worktree registrations and refs alone', async (t) => {
   const { directory, repository } = world(t);
   const path = join(directory, 'missing-rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const registrations = worktreeList(repository);
   const refs = gitIn(repository, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads');
 
@@ -90,7 +85,7 @@ test('a workspace made on a new branch is at the commit origin\'s default branch
   const pushed = push('after the clone');
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.equal(headOf(path), pushed);
   assert.equal(branchOf(path), 'rigger-1');
@@ -102,7 +97,7 @@ test('given no refs/remotes/origin/HEAD, a workspace made on a new branch is at 
   const pushed = push('after the clone');
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.equal(headOf(path), pushed);
   assert.equal(branchOf(path), 'rigger-1');
@@ -118,7 +113,7 @@ test('given origin\'s default branch changed after the clone, a workspace made o
   gitIn(origin, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.equal(headOf(path), pushed);
   assert.equal(branchOf(path), 'rigger-1');
@@ -131,7 +126,7 @@ test('given the branch exists locally at another commit, checked out nowhere, th
   const pushed = push('after the clone');
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.notEqual(earlier, pushed);
   assert.equal(headOf(path), pushed);
@@ -158,7 +153,7 @@ test('given the branch checked out in a registered worktree whose directory is g
   const real = realpathSync(path);
   rmSync(path, { recursive: true, force: true });
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.equal(branchOf(path), 'rigger-1');
   assert.equal(listed(repository).filter((each) => each === real).length, 1);
@@ -167,7 +162,7 @@ test('given the branch checked out in a registered worktree whose directory is g
 test('removing a workspace the module made leaves no directory at its path, and no entry for its real path in git worktree list', async (t) => {
   const { directory, repository } = world(t);
   const path = join(directory, 'rigger-1');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   await adapter.make(path, 'rigger-1');
   const real = realpathSync(path);
   writeFileSync(join(path, 'uncommitted'), 'left by an attempt\n');
@@ -189,21 +184,21 @@ test('a plain directory holding a file, outside every repository, is not a workt
   const { directory, repository } = world(t);
   const path = plainDirectory(join(directory, 'plain'));
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a plain directory holding a file, inside the repository\'s own working tree, is not a worktree of the repository', async (t) => {
   const { repository } = world(t);
   const path = plainDirectory(join(repository, 'plain'));
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a worktree of the repository is one, and a subdirectory of it is not', async (t) => {
   const { directory, repository } = world(t);
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   const below = plainDirectory(join(path, 'below'));
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
 
   assert.equal(await adapter.isWorktree(path), true);
   assert.equal(await adapter.isWorktree(below), false);
@@ -214,7 +209,7 @@ test('a worktree of a different repository is not a worktree of the repository',
   const other = repositoryAt(join(directory, 'other'), { README: 'other\n' });
   const path = worktreeAt(other, join(directory, 'rigger-1'), 'rigger-1');
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a worktree of the repository named through a symbolic link is a worktree of the repository', async (t) => {
@@ -223,14 +218,14 @@ test('a worktree of the repository named through a symbolic link is a worktree o
   const link = join(directory, 'link');
   symlinkSync(path, link);
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(link), true);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(link), true);
 });
 
 test('the repository\'s own main working tree is not a worktree of the repository, although git worktree list lists it', async (t) => {
   const { repository } = world(t);
 
   assert.ok(listed(repository).includes(realpathSync(repository)), 'git worktree list does not list the main working tree, so this test proves nothing');
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(repository), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(repository), false);
 });
 
 test('a plain directory holding a file, where a worktree of the repository was deleted without git, is not a worktree of the repository, although git still lists it', async (t) => {
@@ -240,7 +235,7 @@ test('a plain directory holding a file, where a worktree of the repository was d
   plainDirectory(path);
 
   assert.ok(listed(repository).includes(realpathSync(path)), 'git worktree list does not list the stale registration, so this test proves nothing');
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a plain directory holding a file, where a locked worktree of the repository was deleted without git, is not a worktree of the repository', async (t) => {
@@ -250,7 +245,7 @@ test('a plain directory holding a file, where a locked worktree of the repositor
   plainDirectory(path);
 
   assert.ok(listed(repository).includes(realpathSync(path)), 'git worktree list does not list the locked registration, so this test proves nothing');
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a worktree of a different repository, made where a worktree of the repository was deleted without git, is not a worktree of the repository', async (t) => {
@@ -261,7 +256,7 @@ test('a worktree of a different repository, made where a worktree of the reposit
   worktreeAt(other, path, 'other-1');
 
   assert.ok(listed(repository).includes(realpathSync(path)), 'git worktree list does not list the stale registration, so this test proves nothing');
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('an adapter handed the repository through a symbolic link answers no for its main working tree and yes for its worktree', async (t) => {
@@ -269,7 +264,7 @@ test('an adapter handed the repository through a symbolic link answers no for it
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   const link = join(directory, 'repository-link');
   symlinkSync(repository, link);
-  const adapter = workspaces({ repository: link, emitter: recorder() });
+  const adapter = workspaces({ repository: link, emitter: keeping() });
 
   assert.equal(await adapter.isWorktree(repository), false);
   assert.equal(await adapter.isWorktree(path), true);
@@ -280,7 +275,7 @@ test('the repository\'s main working tree named through a symbolic link is not a
   const link = join(directory, 'link');
   symlinkSync(repository, link);
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(link), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(link), false);
 });
 
 test('L0\'s recognition answers, for a linked worktree of the repository, the branch it has checked out, named directly or through a symbolic link, and no lock', async (t) => {
@@ -288,7 +283,7 @@ test('L0\'s recognition answers, for a linked worktree of the repository, the br
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   const link = join(directory, 'link');
   symlinkSync(path, link);
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
 
   assert.deepEqual(await adapter.registration(path), { branch: 'rigger-1', detached: false, locked: undefined });
   assert.deepEqual(await adapter.registration(link), { branch: 'rigger-1', detached: false, locked: undefined });
@@ -299,14 +294,14 @@ test('L0\'s recognition answers, for a linked worktree of the repository whose H
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   gitIn(path, 'checkout', '-q', '--detach');
 
-  assert.deepEqual(await workspaces({ repository, emitter: recorder() }).registration(path), { branch: undefined, detached: true, locked: undefined });
+  assert.deepEqual(await workspaces({ repository, emitter: keeping() }).registration(path), { branch: undefined, detached: true, locked: undefined });
 });
 
 test('L0\'s recognition answers, for a registration whose directory is gone, its branch and the reason it is locked, and nothing for a path git does not list', async (t) => {
   const { directory, repository } = world(t);
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1', '--lock', '--reason', 'a person\'s lock');
   rmSync(path, { recursive: true, force: true });
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
 
   assert.deepEqual(await adapter.registration(path), { branch: 'rigger-1', detached: false, locked: 'a person\'s lock' });
   assert.equal(await adapter.registration(join(directory, 'rigger-2')), undefined);
@@ -317,15 +312,15 @@ test('L0 answers the top level git reports for the path it was handed, a subdire
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   const below = plainDirectory(join(path, 'below'));
 
-  assert.equal(await workspaces({ repository: below, emitter: recorder() }).topLevel(), realpathSync(path));
-  assert.equal(await workspaces({ repository, emitter: recorder() }).topLevel(), realpathSync(repository));
+  assert.equal(await workspaces({ repository: below, emitter: keeping() }).topLevel(), realpathSync(path));
+  assert.equal(await workspaces({ repository, emitter: keeping() }).topLevel(), realpathSync(repository));
 });
 
 test('unlocking a locked registration whose directory is gone leaves it listed with no lock', async (t) => {
   const { directory, repository } = world(t);
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1', '--lock');
   rmSync(path, { recursive: true, force: true });
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
 
   await adapter.unlock(path);
 
@@ -354,7 +349,7 @@ test('the lock reason L0 names as the one git worktree add writes is the one git
   const entry = readFileSync(seen, 'utf8').split('\0\0').find((record) => record.startsWith(`worktree ${realpathSync(path)}\0`));
   assert.ok(entry, `git listed no worktree at ${path} while making it: ${JSON.stringify(readFileSync(seen, 'utf8'))}`);
   assert.ok(entry.split('\0').includes(`locked ${ADDING}`), `git listed ${JSON.stringify(entry)}, and L0 names ${JSON.stringify(ADDING)}`);
-  assert.equal(await workspaces({ repository, emitter: recorder() }).registration(path).then((held) => held.locked), undefined);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).registration(path).then((held) => held.locked), undefined);
 });
 
 test('a git call its timeout ends rejects, naming the git command and the timeout', async (t) => {
@@ -362,13 +357,13 @@ test('a git call its timeout ends rejects, naming the git command and the timeou
   const hanging = gitHanging(holding(t));
 
   await assert.rejects(
-    workspaces({ repository, emitter: recorder(), git: hanging, timeout: OUTLIVED }).isWorktree(repository),
+    workspaces({ repository, emitter: keeping(), git: hanging, timeout: OUTLIVED }).isWorktree(repository),
     (error) => error.message.includes(`${hanging} rev-parse`) && error.message.includes(`${OUTLIVED} ms`),
   );
 
   // The failure its timeout ends carries git's exit and its whole standard error, as one that exits does.
   const speaking = fixture(scratch(t), 'git', ['printf \'fixture first line\\nfixture second line\\n\' >&2', '/usr/bin/mkfifo "$here/git-hold"', 'read answer < "$here/git-hold"'].join('\n'));
-  const ended = await workspaces({ repository, emitter: recorder(), git: speaking, timeout: OUTLIVED }).topLevel().then(() => undefined, (error) => error);
+  const ended = await workspaces({ repository, emitter: keeping(), git: speaking, timeout: OUTLIVED }).topLevel().then(() => undefined, (error) => error);
   assert.equal(ended?.message, `\`${speaking} rev-parse --path-format=absolute --show-toplevel\` ran past its timeout of ${OUTLIVED} ms, and L0 ended it`);
   assert.deepEqual({ exit: typeof ended.exit, stderr: ended.stderr }, { exit: 'number', stderr: 'fixture first line\nfixture second line\n' }, 'failed() timeout fields');
 });
@@ -378,7 +373,7 @@ test('a git call that exits non-zero rejects, naming the git command, its exit c
   const failing = fixture(scratch(t), 'git', 'echo "the first line" >&2\necho "the second line" >&2\nexit 3');
 
   await assert.rejects(
-    workspaces({ repository, emitter: recorder(), git: failing }).remove(join(repository, 'nowhere')),
+    workspaces({ repository, emitter: keeping(), git: failing }).remove(join(repository, 'nowhere')),
     (error) => error.message.includes(`${failing} worktree remove`) && error.message.includes('exited 3')
       && error.message.includes('the first line') && !error.message.includes('the second line'),
   );
@@ -391,7 +386,7 @@ test('given GIT_DIR naming a second repository in the calling process, making a 
   const held = process.env.GIT_DIR;
   process.env.GIT_DIR = join(second, '.git');
   try {
-    await workspaces({ repository, emitter: recorder() }).make(join(directory, 'rigger-1'), 'rigger-1');
+    await workspaces({ repository, emitter: keeping() }).make(join(directory, 'rigger-1'), 'rigger-1');
   } finally {
     if (held === undefined) delete process.env.GIT_DIR;
     else process.env.GIT_DIR = held;
@@ -408,7 +403,7 @@ test('a workspace is made with --no-track -B, leaves the repository\'s config by
   const before = readFileSync(config);
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder(), git: recording }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping(), git: recording }).make(path, 'rigger-1');
 
   const adds = gitCalls(dirname(recording)).filter((call) => call.startsWith('worktree add '));
   assert.equal(adds.length, 1);
@@ -425,7 +420,7 @@ function gitOnBranchName(name) {
 
 test('asked whether git accepts a name as a branch, the answer is yes for rigger-1, and no for rigger-1.lock carrying git\'s first line of standard error', async (t) => {
   const { repository } = world(t);
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const refused = gitOnBranchName('rigger-1.lock');
   assert.equal(gitOnBranchName('rigger-1').status, 0);
   assert.notEqual(refused.status, 0);
@@ -447,7 +442,7 @@ test('given a repository whose previous checkout is owner-feature, holding a com
   assert.equal(printed.status, 0, 'git refuses @{-1}, so this test proves nothing');
   assert.equal(printed.stdout, 'owner-feature\n');
 
-  const { accepted, why } = await workspaces({ repository, emitter: recorder() }).acceptsBranch('@{-1}');
+  const { accepted, why } = await workspaces({ repository, emitter: keeping() }).acceptsBranch('@{-1}');
 
   assert.equal(accepted, false);
   assert.ok(why.includes('@{-1}') && why.includes('owner-feature'), why);
@@ -456,7 +451,7 @@ test('given a repository whose previous checkout is owner-feature, holding a com
 test('for each name git check-ref-format --branch accepts here, L0 answers no where git prints it back changed, naming both, and yes where git prints it back unchanged', async (t) => {
   const { repository } = world(t);
   previousCheckout(repository, 'owner-feature');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   let changed = 0;
   for (const name of ['@{-1}', '@', 'rigger-1', 'a/b', 'owner-feature']) {
     const printed = gitPrintsBranch(name, repository);
@@ -485,7 +480,7 @@ test('the branch-name question runs git check-ref-format --branch through the pr
   const held = process.env.GIT_DIR;
   process.env.GIT_DIR = join(repository, '.git');
   try {
-    await withFirstOnPath(directory, () => workspaces({ repository, emitter: recorder() }).acceptsBranch('rigger-1'));
+    await withFirstOnPath(directory, () => workspaces({ repository, emitter: keeping() }).acceptsBranch('rigger-1'));
   } finally {
     if (held === undefined) delete process.env.GIT_DIR;
     else process.env.GIT_DIR = held;
@@ -531,8 +526,8 @@ test('two git calls on one repository never run at once, for every git operation
   push('after the clone');
   // Two adapters naming one repository by two paths, its main working tree and a linked worktree,
   // so the queue is the repository's and not the path's or the adapter's.
-  const one = workspaces({ repository, emitter: recorder(), git: timing });
-  const two = workspaces({ repository: linked, emitter: recorder(), git: timing });
+  const one = workspaces({ repository, emitter: keeping(), git: timing });
+  const two = workspaces({ repository: linked, emitter: keeping(), git: timing });
 
   await Promise.all([
     one.make(join(directory, 'rigger-1'), 'rigger-1'),
@@ -557,8 +552,8 @@ test('the recognition, the top-level question and the unlock never run at once w
   const timing = gitTiming(scratch(t));
   const locked = worktreeAt(repository, join(directory, 'locked'), 'locked', '--lock');
   const linked = worktreeAt(repository, join(directory, 'linked'), 'linked');
-  const one = workspaces({ repository, emitter: recorder(), git: timing });
-  const two = workspaces({ repository: linked, emitter: recorder(), git: timing });
+  const one = workspaces({ repository, emitter: keeping(), git: timing });
+  const two = workspaces({ repository: linked, emitter: keeping(), git: timing });
 
   await Promise.all([
     one.registration(linked),
@@ -584,7 +579,7 @@ test('a fetch whose first try another fetch beat to the remote-tracking ref is r
   const { directory, repository, push } = world(t);
   const standIn = gitRacing(scratch(t), 1);
   const pushed = push('after the clone');
-  const emitter = recorder();
+  const emitter = keeping();
 
   await workspaces({ repository, emitter, git: standIn }).make(join(directory, 'rigger-1'), 'rigger-1');
 
@@ -598,7 +593,7 @@ test('a fetch whose every try another fetch beat to the remote-tracking ref reje
   const standIn = gitRacing(scratch(t), FETCH_TRIES + 1);
 
   await assert.rejects(
-    workspaces({ repository, emitter: recorder(), git: standIn }).make(join(directory, 'rigger-1'), 'rigger-1'),
+    workspaces({ repository, emitter: keeping(), git: standIn }).make(join(directory, 'rigger-1'), 'rigger-1'),
     (error) => error.message.includes('refs/remotes/origin/main') && error.message.includes(`${FETCH_TRIES} tries`),
   );
   assert.equal(raced(dirname(standIn)), FETCH_TRIES);
@@ -611,7 +606,7 @@ test('a fetch failing with any other standard error is not retried', async (t) =
     `exec '${GIT}' "$@"`,
   ].join('\n'));
 
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: failing }).fetchMainLine(), /could not read from remote repository/);
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: failing }).fetchMainLine(), /could not read from remote repository/);
   assert.equal(read(dirname(failing), 'fetches'), 'fetched');
 });
 
@@ -630,7 +625,7 @@ test('a continuing line fetch that times out rejects without changing an existin
   ].join('\n'));
 
   await assert.rejects(
-    workspaces({ repository, emitter: recorder(), git: hanging, timeout: OUTLIVED }).fetchLineAt('rigger-42', head),
+    workspaces({ repository, emitter: keeping(), git: hanging, timeout: OUTLIVED }).fetchLineAt('rigger-42', head),
     (error) => error.message.includes('fetch') && error.message.includes(`${OUTLIVED} ms`),
   );
 
@@ -642,7 +637,7 @@ test('a continuing line moved, deleted, or unreadable at the forge has a distinc
   const { repository, source, origin, push } = world(t);
   gitIn(source, 'switch', '-q', '-c', 'rigger-42');
   const head = push('the maker work', 'rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const moved = push('later work', 'rigger-42');
   await assert.rejects(adapter.fetchLineAt('rigger-42', head), (error) =>
     error.code === 'FORGE_LINE_MOVED' && error.message.includes(head) && error.message.includes(moved));
@@ -655,7 +650,7 @@ test('a continuing line moved, deleted, or unreadable at the forge has a distinc
     'if [ "$1" = ls-remote ]; then echo "forge unavailable" >&2; exit 128; fi',
     `exec '${GIT}' "$@"`,
   ].join('\n'));
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: failing }).fetchLineAt('rigger-42', head), (error) =>
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: failing }).fetchLineAt('rigger-42', head), (error) =>
     error.code === 'FORGE_FETCH_FAILED' && error.message.includes('forge unavailable'));
 });
 
@@ -668,11 +663,11 @@ test('a continuing fetch failure, lost retry race, or timed-out forge read carri
     'if [ "$1" = fetch ]; then echo "fetch unavailable" >&2; exit 128; fi',
     `exec '${GIT}' "$@"`,
   ].join('\n'));
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: failing }).fetchLineAt('rigger-42', head),
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: failing }).fetchLineAt('rigger-42', head),
     (error) => error.code === 'FORGE_FETCH_FAILED' && error.message.includes('fetch unavailable'));
 
   const racing = gitRacing(scratch(t), FETCH_TRIES + 1);
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: racing }).fetchLineAt('rigger-42', head),
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: racing }).fetchLineAt('rigger-42', head),
     (error) => error.code === 'FORGE_FETCH_FAILED' && error.message.includes(`${FETCH_TRIES} tries`));
 
   const held = holding(t);
@@ -680,7 +675,7 @@ test('a continuing fetch failure, lost retry race, or timed-out forge read carri
     'if [ "$1" = ls-remote ]; then /usr/bin/tail -f "$here/hold" > /dev/null & wait; fi',
     `exec '${GIT}' "$@"`,
   ].join('\n'));
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: hanging, timeout: OUTLIVED }).fetchLineAt('rigger-42', head),
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: hanging, timeout: OUTLIVED }).fetchLineAt('rigger-42', head),
     (error) => error.code === 'FORGE_FETCH_FAILED' && error.message.includes(`${OUTLIVED} ms`));
 });
 
@@ -694,7 +689,7 @@ test('a continuing forge read that answers a non-commit is tagged as a forge fai
     `exec '${GIT}' "$@"`,
   ].join('\n'));
 
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: standIn }).fetchLineAt('rigger-42', head),
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: standIn }).fetchLineAt('rigger-42', head),
     (error) => error.code === 'FORGE_FETCH_FAILED' && error.message.includes('names a tag'));
 });
 
@@ -741,7 +736,7 @@ test('no operation but fetch is retried, whatever its standard error says', asyn
     `exec '${GIT}' "$@"`,
   ].join('\n'));
   const here = dirname(standIn);
-  const adapter = workspaces({ repository, emitter: recorder(), git: standIn });
+  const adapter = workspaces({ repository, emitter: keeping(), git: standIn });
   const operations = [
     ['ls-remote', () => adapter.make(join(directory, 'rigger-1'), 'rigger-1')],
     ['worktree prune', () => adapter.make(join(directory, 'rigger-1'), 'rigger-1')],
@@ -772,7 +767,7 @@ const REPETITIONS = 20;
 
 test('three workspaces made at once on one repository all exist on their branches, and three removed at once are none of them listed, in each of 20 repetitions', async (t) => {
   const { directory, repository } = world(t);
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const cards = ['rigger-1', 'rigger-2', 'rigger-3'];
   const pathOf = (branch) => join(directory, branch);
 
@@ -817,7 +812,7 @@ test('a commit origin holds on a branch never fetched is held once fetched, and 
   const { directory, source, repository, push } = world(t);
   gitIn(source, 'switch', '-q', '-c', 'rigger-42');
   const head = push('the maker\'s work', 'rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const branches = gitIn(repository, 'for-each-ref', 'refs/heads');
 
   assert.deepEqual(await adapter.holdsAfterFetch(head), { held: true });
@@ -832,7 +827,7 @@ test('a commit origin holds on a branch never fetched is held once fetched, and 
 test('a commit origin does not hold is not held after fetching, and the answer gives git\'s words naming it', async (t) => {
   const { source, repository } = world(t);
   const missing = gitIn(source, 'commit-tree', '-m', 'never pushed', 'HEAD^{tree}').trim();
-  const { held, why } = await workspaces({ repository, emitter: recorder() }).holdsAfterFetch(missing);
+  const { held, why } = await workspaces({ repository, emitter: keeping() }).holdsAfterFetch(missing);
   assert.equal(held, false);
   assert.ok(why.includes(missing), why);
 });
@@ -843,7 +838,7 @@ test('an annotated tag\'s own object name, which origin holds, is not held as a 
   gitIn(source, 'push', '-q', origin, 'refs/tags/v1');
   const tag = gitIn(source, 'rev-parse', 'refs/tags/v1').trim();
   assert.equal(gitIn(source, 'cat-file', '-t', tag).trim(), 'tag');
-  const { held, why } = await workspaces({ repository, emitter: recorder() }).holdsAfterFetch(tag);
+  const { held, why } = await workspaces({ repository, emitter: keeping() }).holdsAfterFetch(tag);
   assert.equal(held, false);
   assert.ok(why.includes(tag), why);
 });
@@ -852,7 +847,7 @@ test('a name git does not print back unchanged as a full object name, such as a 
   const { source, repository, push } = world(t);
   gitIn(source, 'switch', '-q', '-c', 'rigger-42');
   const head = push('the maker\'s work', 'rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const refs = gitIn(repository, 'for-each-ref');
   for (const name of ['main', head.slice(0, 12), head.toUpperCase(), `${head}:refs/heads/taken`, 'refs/heads/rigger-42:refs/heads/taken', '--upload-pack=true']) {
     const { held, why } = await adapter.holdsAfterFetch(name);
@@ -869,7 +864,7 @@ test('the push side pushes the stream through L0\'s process adapter to a local b
   gitIn(repository, 'config', '--add', 'remote.origin.fetch', '+refs/rigger/*:refs/remotes/origin/rigger/*');
   const stream = Buffer.from('{"event":"one"}\n{"event":"two"}\n');
   const environment = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-  const answer = await pushStream({ repository, stream, emitter: recorder(), environment });
+  const answer = await pushStream({ repository, stream, emitter: keeping(), environment });
   assert.equal(answer.outcome, 'pushed', answer.reason);
   assert.equal(gitIn(origin, 'rev-parse', 'refs/rigger/events').trim(), answer.commit);
   assert.equal(gitIn(origin, 'ls-tree', '--name-only', answer.commit), 'events.jsonl\n');
@@ -934,7 +929,7 @@ test('the push side refuses all nine inherited remote config cells without a net
           calls.push(call.args);
           return runCommand(call);
         };
-        const answer = await pushStream({ repository, stream: Buffer.from('inherited config cell\n'), emitter: recorder(), environment, spawn });
+        const answer = await pushStream({ repository, stream: Buffer.from('inherited config cell\n'), emitter: keeping(), environment, spawn });
         assert.deepEqual({
           outcome: answer.outcome,
           namesRemote: answer.reason?.includes('rigger-data-push') ?? false,
@@ -959,7 +954,7 @@ test('the push side permits unrelated config-count keys and pushes the stream on
     GIT_CONFIG_KEY_2: 'remote.rigger-data-push-extra.url', GIT_CONFIG_VALUE_2: target,
   };
   const stream = Buffer.from('unrelated inherited config\n');
-  const answer = await pushStream({ repository, stream, emitter: recorder(), environment });
+  const answer = await pushStream({ repository, stream, emitter: keeping(), environment });
   assert.equal(answer.outcome, 'pushed', answer.reason);
   assert.equal(gitIn(origin, 'rev-parse', 'refs/rigger/events').trim(), answer.commit);
   assert.equal(gitIn(origin, 'cat-file', 'blob', `${answer.commit}:events.jsonl`), stream.toString('utf8'));
