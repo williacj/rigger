@@ -20,7 +20,8 @@ brief="${JUDGE_BRIEF:-7292087722}"; role="${JUDGE_ROLE:-reviewer}"
 root="${RIGGER_WORKTREE_ROOT:-$HOME/GitHub/rigger-worktrees}"
 base="$root/judge-$pr-codex-$role-r$round"; [ "$role" = reviewer ] && base="$root/judge-$pr-codex-r$round"
 work="$base/repo"; tmp="$base/tmp"
-tools="$(cd "$(dirname "$0")" && pwd -P)"
+script=$(realpath "$0")
+tools=${script%/*}
 S="${CODEX_LOG_DIR:-$root/coordinator-logs}"; mkdir -p "$S" "$tmp"
 tag="judge-$pr-codex-r$round"; [ "$role" = reviewer ] || tag="judge-$pr-codex-$role-r$round"; log="$S/$tag.jsonl"
 if [ ! -e "$work" ]; then
@@ -64,11 +65,25 @@ pinned="$tmp/rigger-$pin"; mkdir -p "$pinned"
 git -C "$work" archive -o "$pinned.tar" "$pin" src || fail "cannot read src/ at the pinned commit $pin in the clone"
 tar -xf "$pinned.tar" -C "$pinned"
 gh issue view "$card" -R williacj/rigger --json body -q .body > "$tmp/card-$card-body" || fail "cannot read card #$card's body"
-accrev=$(node --input-type=module -e '
+accrev=$(node --preserve-symlinks --input-type=module -e '
 const [marker, body, card] = process.argv.slice(1);
-const { readFileSync } = await import("node:fs");
+const { mkdtempSync, readFileSync, rmSync, symlinkSync } = await import("node:fs");
+const { tmpdir } = await import("node:os");
+const { dirname, join } = await import("node:path");
 const { pathToFileURL } = await import("node:url");
-const { acceptanceDigest } = await import(pathToFileURL(marker).href);
+// Node rejects encoded backslashes in module URLs. Give the pinned tree a temporary
+// alias for the import without changing the round directory handed to the judge.
+async function pinnedMarker() {
+  if (!marker.includes("\\")) return import(pathToFileURL(marker).href);
+  const dir = mkdtempSync(join(tmpdir(), "judge-pin-"));
+  try {
+    symlinkSync(dirname(marker), join(dir, "workflow"));
+    return await import(pathToFileURL(join(dir, "workflow", "marker.mjs")).href);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const { acceptanceDigest } = await pinnedMarker();
 // gh -q prints the body followed by one LF (card #1570); the gate digests the body without it.
 const text = readFileSync(body, "utf8");
 const digest = acceptanceDigest(text.endsWith("\n") ? text.slice(0, -1) : text);
@@ -78,11 +93,10 @@ if (digest === acceptanceDigest("")) {
 }
 process.stdout.write(digest);
 ' "$pinned/src/workflow/marker.mjs" "$tmp/card-$card-body" "$card")
-sed -e "s|@PR@|$pr|g" -e "s|@CARD@|$card|g" -e "s|@ROUND@|$round|g" -e "s|@SHA@|$sha|g" \
-    -e "s|@ACCREV@|$accrev|g" -e "s|@BASE@|$base|g" -e "s|@TMP@|$tmp|g" \
-    -e "s|@BRIEF@|$brief|g" -e "s|@ROLE@|$role|g" -e "s|@SLOT@|$tools/suite-slot.sh|g" \
-    -e "s|@POST@|$tools/post-file.sh|g" \
-    "$tools/codex-judge-prompt.md" > "$S/$tag-prompt.md"
+PR=$pr CARD=$card ROUND=$round SHA=$sha ACCREV=$accrev BASE=$base TMP=$tmp \
+BRIEF=$brief ROLE=$role SLOT="$tools/suite-slot.sh" POST="$tools/post-file.sh" \
+  perl -pe 's/@(PR|CARD|ROUND|SHA|ACCREV|BASE|TMP|BRIEF|ROLE|SLOT|POST)@/$ENV{$1}/g' \
+  < "$tools/codex-judge-prompt.md" > "$S/$tag-prompt.md"
 if [ -n "${JUDGE_NOTE:-}" ]; then
   printf '\n%s\n' "$JUDGE_NOTE" >> "$S/$tag-prompt.md"
 fi

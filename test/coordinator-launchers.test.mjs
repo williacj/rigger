@@ -40,6 +40,7 @@ import { lstatSync, readlinkSync } from 'node:fs';
 import { cpSync, linkSync } from 'node:fs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
+const REAL_TOOLS = realpathSync.native(LAUNCHERS);
 const launcher = (name) => join(LAUNCHERS, name);
 
 /** Card 7's acceptance items, and a body holding them between prose and a later section. */
@@ -92,7 +93,7 @@ test('codex-maker.sh writes a prompt naming suite-slot.sh by the absolute path o
   run(w, launcher('codex-maker.sh'), ['7', 'rigger-7'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
 
   const prompt = readFileSync(join(logs, 'codex-7-prompt.md'), 'utf8');
-  assert.ok(prompt.includes(`\`${join(LAUNCHERS, 'suite-slot.sh')} 7-maker -- `), 'the slot line names the suite-slot.sh beside the launcher');
+  assert.ok(prompt.includes(`\`${join(REAL_TOOLS, 'suite-slot.sh')} 7-maker -- `), 'the slot line names the suite-slot.sh beside the launcher');
   assert.equal(codexCalls(w)[0].stdin, prompt);
   assertToolingClean();
 });
@@ -131,7 +132,7 @@ test('codex-judge.sh writes a prompt naming suite-slot.sh by the absolute path o
   run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
 
   const prompt = readFileSync(join(logs, 'judge-12-codex-r1-prompt.md'), 'utf8');
-  assert.ok(prompt.includes(`\`${join(LAUNCHERS, 'suite-slot.sh')} 12-reviewer-r1 -- `), 'the slot line names the suite-slot.sh beside the launcher');
+  assert.ok(prompt.includes(`\`${join(REAL_TOOLS, 'suite-slot.sh')} 12-reviewer-r1 -- `), 'the slot line names the suite-slot.sh beside the launcher');
   assertToolingClean();
 });
 
@@ -763,7 +764,8 @@ test('codex-maker.sh, codex-judge.sh and codex-resume.sh each start codex with t
     const result = run(w, launcher(name), args, { env });
     assert.equal(result.status, 0, `${name}: ${result.stderr}`);
     const call = codexCalls(w)[before];
-    assert.deepEqual(startFiles(call), [join(LAUNCHERS, 'post-check'), join(LAUNCHERS, 'post-check', 'bash-env.sh')], name);
+    const tools = name === 'codex-resume.sh' ? LAUNCHERS : REAL_TOOLS;
+    assert.deepEqual(startFiles(call), [join(tools, 'post-check'), join(tools, 'post-check', 'bash-env.sh')], name);
     assert.ok(holdsInOrder(call.args, SNAPSHOT_OFF), `${name} passes ${SNAPSHOT_OFF.join(' ')}: ${call.args.join(' ')}`);
   }
   assertToolingClean();
@@ -796,7 +798,7 @@ const NAMES = ['codex-maker.sh', 'codex-judge.sh', 'codex-resume.sh', 'codex-ret
 function movedCopy(dir) {
   mkdirSync(dir);
   for (const name of ['post-file.sh', 'post-check.mjs']) copyFileSync(launcher(name), join(dir, name));
-  cpSync(join(LAUNCHERS, '..', '..', '.githooks'), join(dir, '..', '..', '.githooks'), { recursive: true });
+  cpSync(join(REAL_TOOLS, '..', '..', '.githooks'), join(dir, '..', '..', '.githooks'), { recursive: true });
   for (const name of [...NAMES, ...PROMPTS, 'suite-slot.sh']) copyFileSync(join(LAUNCHERS, name), join(dir, name));
   for (const name of NAMES) chmodSync(join(dir, name), 0o755);
 }
@@ -1032,31 +1034,55 @@ test('post-file.sh preserves body, title and version refusals without posting, i
   }
 });
 
+/** Exercise both the supplied tools and a link to a copy with replacement syntax in its paths. */
+function* postingPrompts(prefix, name, args, extra) {
+  const { w, bare, root } = setup(prefix);
+  // Command substitution can strip a directory's trailing newline. Replacement text can
+  // also contain a literal prompt token, which must survive the same substitution.
+  for (const special of ['', 'A&B', 'A&B | C\\D @POST@\n']) {
+    let dir = LAUNCHERS;
+    if (special) {
+      const copy = join(w.base, 'tools', special);
+      mkdirSync(dirname(copy), { recursive: true });
+      movedCopy(copy);
+      dir = join(w.base, `linked-${special}`);
+      symlinkSync(copy, dir);
+    }
+    const workRoot = join(root, special);
+    const env = { RIGGER_WORKTREE_ROOT: workRoot, RIGGER_REPO_URL: bare, ...extra };
+    const result = run(w, join(dir, name), args, { env });
+    assert.equal(result.status, 0, result.stderr);
+    const call = codexCalls(w).at(-1);
+    const tools = realpathSync.native(dir);
+    assert.deepEqual(startFiles(call), [join(tools, 'post-check'), join(tools, 'post-check', 'bash-env.sh')]);
+    yield { prompt: call.stdin, tools, root: workRoot };
+  }
+}
+
 // Host reason: wiring. The judge launcher fills the round's paths on codex stdin.
 // This depends on no decision Rigger makes.
 test('codex-judge.sh names post-file.sh with the PR and the current round verdict', () => {
-  const { w, bare, root } = setup('coord-judge-post-');
-  const env = { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, JUDGE_ROLE: 'reviewer' };
-  const result = run(w, launcher('codex-judge.sh'), ['12', '7', '3'], { env });
-  assert.equal(result.status, 0, result.stderr);
-  const prompt = codexCalls(w)[0].stdin;
-  const verdict = join(root, 'judge-12-codex-r3', 'verdict-12-codex-reviewer-r3.md');
-  assert.ok(prompt.includes(`${realpathSync.native(LAUNCHERS)}/post-file.sh pr-comment 12 ${verdict}`));
-  assert.equal(prompt.includes('gh pr comment'), false);
+  for (const { prompt, tools, root } of postingPrompts('coord-judge-post-', 'codex-judge.sh', ['12', '7', '3'], { JUDGE_ROLE: 'reviewer' })) {
+    const base = join(root, 'judge-12-codex-r3');
+    const verdict = join(base, 'verdict-12-codex-reviewer-r3.md');
+    assert.ok(prompt.includes(`${tools}/post-file.sh pr-comment 12 ${verdict}`));
+    assert.equal(prompt.includes('gh pr comment'), false);
+    assert.ok(prompt.includes(`${tools}/suite-slot.sh 12-reviewer-r3 -- `));
+    assert.ok(prompt.includes(`TMPDIR=${join(base, 'tmp')}`));
+  }
 });
 
 // Host reason: wiring. The maker launcher's rendered posting commands depend on no decision Rigger makes.
 test('codex-maker.sh names post-file.sh for its branch and card without direct gh posting instructions', () => {
-  const { w, bare, root } = setup('coord-maker-post-');
-  const env = { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare };
-  const result = run(w, launcher('codex-maker.sh'), ['7', 'rigger-7'], { env });
-  assert.equal(result.status, 0, result.stderr);
-  const prompt = codexCalls(w)[0].stdin;
-  const post = join(realpathSync.native(LAUNCHERS), 'post-file.sh');
-  assert.ok(prompt.includes(`${post} pr-create rigger-7 `));
-  assert.ok(prompt.includes(`${post} issue-comment 7 `));
-  assert.equal(prompt.includes('gh pr create'), false);
-  assert.equal(prompt.includes('--body-file <'), false);
+  for (const { prompt, tools, root } of postingPrompts('coord-maker-post-', 'codex-maker.sh', ['7', 'rigger-7'])) {
+    const post = join(tools, 'post-file.sh');
+    assert.ok(prompt.includes(`${post} pr-create rigger-7 `));
+    assert.ok(prompt.includes(`${post} issue-comment 7 `));
+    assert.equal(prompt.includes('gh pr create'), false);
+    assert.equal(prompt.includes('--body-file <'), false);
+    assert.ok(prompt.includes(`${tools}/suite-slot.sh 7-maker -- `));
+    assert.ok(prompt.includes(`TMPDIR=${join(root, 'codex-7-tmp')}`));
+  }
 });
 
 /** Runs a command as a Claude Code session does: the env file's text, then the command, in shell. */

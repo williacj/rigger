@@ -21,10 +21,11 @@ mkdir -p "$tmp"
 git -C "$work" config core.hooksPath .githooks
 git -C "$work" fetch -q origin
 git -C "$work" rev-parse --verify -q "$branch" >/dev/null || git -C "$work" checkout -q -b "$branch" origin/main
-tools="$(cd "$(dirname "$0")" && pwd -P)"
-sed -e "s|@CARD@|$card|g" -e "s|@BRANCH@|$branch|g" -e "s|@TMP@|$tmp|g" \
-    -e "s|@SLOT@|$tools/suite-slot.sh|g" -e "s|@POST@|$tools/post-file.sh|g" \
-    "$tools/codex-maker-prompt.md" > "$S/codex-$card-prompt.md"
+script=$(realpath "$0")
+tools=${script%/*}
+CARD=$card BRANCH=$branch TMP=$tmp SLOT="$tools/suite-slot.sh" POST="$tools/post-file.sh" \
+  perl -pe 's/@(CARD|BRANCH|TMP|SLOT|POST)@/$ENV{$1}/g' \
+  < "$tools/codex-maker-prompt.md" > "$S/codex-$card-prompt.md"
 if [ -n "${MAKER_NOTE:-}" ]; then
   printf '\n%s\n' "$MAKER_NOTE" >> "$S/codex-$card-prompt.md"
 fi
