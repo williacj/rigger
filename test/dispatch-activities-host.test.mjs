@@ -248,9 +248,10 @@ test('E1 and E2: a dispatch whose run is cancelled or terminated leaves no proce
  */
 async function recordUnreadableAtCancel(t) {
   // The sink refuses the kills L1 records as it ends the group, and the worker's log is kept. The
-  // record is written back at the first refused kill, the sign that L1's stop has started and
-  // killed, and not before, so the stop starts with the record unreadable.
+  // record is read, then written back, at the first refused kill, the sign that L1's stop has
+  // started and killed, and not before, so the stop starts with the record unreadable.
   let refused = 0;
+  let observe = () => {};
   let restore = () => {};
   let unreadableAtStop;
   const log = [];
@@ -258,6 +259,7 @@ async function recordUnreadableAtCancel(t) {
   const refuses = (event) => {
     if (event !== 'recorded.killed') return false;
     refused += 1;
+    observe();
     restore();
     return true;
   };
@@ -291,10 +293,8 @@ async function recordUnreadableAtCancel(t) {
   const file = join(state, 'groups.json');
   const original = readFileSync(file);
   writeFileSync(file, '{');
-  restore = () => {
-    unreadableAtStop ??= readFileSync(file, 'utf8') === '{';
-    writeFileSync(file, original);
-  };
+  observe = () => { unreadableAtStop ??= readFileSync(file, 'utf8') === '{'; };
+  restore = () => writeFileSync(file, original);
   const asked = Date.now();
   env.cancel(); // The record stays unreadable until L1's stop has killed the group.
   const failure = await result;
