@@ -201,18 +201,33 @@ const failing = (kind, exit, status) => ({ failure: { kind: [kind], exit, status
 const unsent = { failure: { kind: ['conversion'], exit: undefined, status: undefined, kept: ['cause'] } };
 
 /**
- * Every value `value` holds, itself included: each own property of each object at any depth,
- * enumerable or not, its key as text beside its value, an error's cause among them, and each byte
- * array's bytes as text. An error's stack is left out unless `stacks`, as it differs between two calls
- * that build the same failure. What a prototype holds is out of scope.
+ * Every value `value` holds, itself included: each own property of each object it reaches, whatever
+ * its kind, functions and byte arrays among them, enumerable or not, its key as text beside its value;
+ * an error's cause among them; and each byte array's bytes as text. A byte array's own index keys are
+ * read as its bytes. An error's stack, which V8 keeps behind an accessor, is read through it, and is
+ * left out unless `stacks`, as it differs between two calls that build the same failure. Out of scope:
+ * prototypes, and what is reachable only through a Map's or Set's entries, a WeakMap or WeakSet, a
+ * Promise, a Proxy's target or a closure.
  */
 function reachable(value, { stacks = false } = {}, seen = new Set()) {
-  if (value === null || typeof value !== 'object') return [value];
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return [value];
   if (seen.has(value)) return [];
   seen.add(value);
-  if (ArrayBuffer.isView(value)) return [value, Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('utf8')];
-  return [value, ...Reflect.ownKeys(value).filter((key) => stacks || key !== 'stack')
-    .flatMap((key) => [typeof key === 'symbol' ? key.description : key, ...reachable(value[key], { stacks }, seen)])];
+  const view = ArrayBuffer.isView(value);
+  const bytes = view ? [Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('utf8')] : [];
+  const keys = Reflect.ownKeys(value).filter((key) => (stacks || key !== 'stack') && !(view && typeof key === 'string' && /^\d+$/.test(key)));
+  return [value, ...bytes, ...keys.flatMap((key) => [typeof key === 'symbol' ? key.description : key, ...reachable(ownValue(value, key), { stacks }, seen)])];
+}
+
+/** The value of `value`'s own property `key`: its value, or what its getter gives, as V8 gives an error's stack, or nothing where the getter throws. */
+function ownValue(value, key) {
+  const described = Object.getOwnPropertyDescriptor(value, key);
+  if ('value' in described) return described.value;
+  try {
+    return value[key];
+  } catch {
+    return undefined;
+  }
 }
 
 /** Each of `secrets` some text `value` holds anywhere, its stacks included, contains. */
@@ -446,8 +461,8 @@ function refusedEnd(answer) {
 // command that ran read as one never started, or one that never started read otherwise; the
 // unrecorded event dropped, altered or emptied; or the refusal or the call's result held anywhere in
 // what the side hands on, its raw output or a Table T string planted in it held in any text there,
-// a stack, a cause or an own property's key included, or in any byte array, beyond what the same
-// answer recorded hands on as the App; or text the same answer recorded does not hold.
+// a stack, a cause or an own property's key included, or in any byte array, beyond the four Table K
+// values the test names on a confirmed creation; or text the same answer recorded does not hold.
 test("where the sink refuses a call's call.end, the side hands the verb the same answer with the unrecorded event beside it", async () => {
   const whole = planting();
   const read = planting({ app_id: READ.id });
@@ -473,8 +488,8 @@ test("where the sink refuses a call's call.end, the side hands the verb the same
     assert.deepEqual(kept.filter((each) => each === refusal || (each !== undefined && each === refusal.result) || ArrayBuffer.isView(each)), [],
       `${named}: the side handed on the refusal, the call's result or bytes`);
     assert.deepEqual(raw ? kept.filter((each) => typeof each === 'string' && each.includes(raw)) : [], [], `${named}: a text holding the call's raw output`);
-    const asApp = holding(accepted, planted.strings);
-    assert.deepEqual(holding(refused, planted.strings.filter((each) => !asApp.includes(each))), [], `${named}: a planted string beyond the App handed on`);
+    const exempt = named === 'create' ? planted.asApp : [];
+    assert.deepEqual(holding(refused, planted.strings.filter((each) => !exempt.includes(each))), [], `${named}: a planted string beyond the App handed on`);
     const recorded = new Set(reachable(accepted).filter((each) => typeof each === 'string'));
     assert.deepEqual(reachable(rest).filter((each) => typeof each === 'string' && !recorded.has(each)), [], `${named}: text the answer recorded does not hold`);
   }
@@ -484,7 +499,8 @@ test("where the sink refuses a call's call.end, the side hands the verb the same
  * An answer's body planting Table T's strings, with `changes` made to its fields: the App's id, slug,
  * name, owner login and html_url, its client_id, client_secret, webhook_secret and pem, and a marker in
  * a field outside those. `strings` are the ones this body planted, each as text, its pem by each of its
- * lines; `secrets` are those no answer the side hands on holds at all.
+ * lines; `secrets` are those no answer the side hands on holds at all; `asApp` are the four values Table K
+ * has the side hand the verb on a confirmed creation: the App's id, slug, owner login and key.
  */
 function planting(changes = {}) {
   const marker = 'planted-marker-outside-t10';
@@ -499,6 +515,7 @@ function planting(changes = {}) {
     body: conversion({ ...fields, description: marker, message: `Not Found ${marker}` }),
     strings: [fields.id, fields.slug, fields.name, fields.owner.login, fields.html_url, fields.client_id].filter((each) => each !== undefined).map(String).concat(secrets),
     secrets,
+    asApp: [String(fields.id), fields.slug, fields.owner.login, ...pem],
   };
 }
 
