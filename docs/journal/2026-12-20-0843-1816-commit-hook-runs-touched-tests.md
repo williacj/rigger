@@ -99,13 +99,22 @@ The selector now reads only files a test's import graph reaches, and matches the
 against that reached set; a changed file no test reaches is never read, whatever it holds. The
 PV-U91 fallback stands for reached files: one that does not parse, or a relative import naming no
 file in the index or the change's deletions, runs the whole tier. H2's extensionless traversal and
-H3's deleted targets are unchanged. This reverses round 2's rule for a broken changed module no
-test reaches: it now gets the no-test notice, as PV-U93 rules.
+H3's deleted targets are unchanged.
 
 Tests: H4's docs case now commits Markdown (`# Notes`), and was red at `c39a2612`. H5's runner case
 commits `package.json` holding `{}`, which parses and which no test imports, so only the runner
-rule runs the whole tier. H5's unreadable case breaks `src/module.mjs`, a module tests reach, in
-place of an unreached `src/broken.mjs`.
+rule runs the whole tier. H5's unreadable case also breaks `src/module.mjs`, a module tests reach.
+
+At `46661617` that change also dropped round 2's rule for a changed JavaScript module no test
+reaches. No ruling reversed it; the coordinator's round-6 invariant ("whatever its content") was
+meant for non-module files, and an earlier version of this section wrongly said PV-U93 ruled the
+reversal. The independent attacker found that staging only an unreached `src/broken.mjs` holding
+`import { value from './module.mjs';` gave the no-test notice and landed, the input round 1's
+judges blocked on. Under coordinator ruling PV-K83 the selector now also parses every changed file
+ending `.mjs`, `.cjs` or `.js` before the walk, reached or not; a deleted one reads as importing
+nothing, so H3 holds, and any other changed file stays unread unless a test reaches it, so H4's
+Markdown case and H5's runner case hold. H5's unreadable case again commits that `src/broken.mjs`,
+beside `src/module.mjs`; it was red at `46661617`.
 
 The scan for other fixtures that reach a fallback by accident: `test/suite-record.test.mjs` is the
 only test file that runs these hooks (`test/push-hook.test.mjs` replaces `refuse-if-suite-red` with
@@ -116,9 +125,9 @@ On this repository's own index, a Markdown-only change under `docs/` runs no tes
 run with `GIT_INDEX_FILE` naming a copy of the index plus `docs/zz-1816-probe.md` holding
 `# Probe`, printed the no-test notice and exited 0.
 
-## Evidence at `347fea83`
+## Evidence at `4c46b9f2`
 
-`git diff 347fea83..HEAD` changes only this file. The commit hook at `347fea83`, the merge base's
+`git diff 4c46b9f2..HEAD` changes only this file. The commit hook at `4c46b9f2`, the merge base's
 full hook because this worktree's `core.hooksPath` names the main checkout's `.githooks/`:
 `ℹ tests 7164`, `ℹ pass 7162`, `ℹ fail 0`, `ℹ cancelled 0`.
 
@@ -132,12 +141,12 @@ full hook because this worktree's `core.hooksPath` names the main checkout's `.g
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 109239.588625
+ℹ duration_ms 85283.314959
 exit=0
 ```
 
 The same test file with `.githooks/` restored to the merge base and the tests kept
-(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `347fea83`
+(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `4c46b9f2`
 with `git status` clean afterwards. The revert is not in the head.
 
 ```text
@@ -162,7 +171,7 @@ D  .githooks/touched-tests.mjs
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 38206.213125
+ℹ duration_ms 29396.698
 exit=1
 ```
 
@@ -170,8 +179,8 @@ The three H5 tests pass there, as they should: the old hook runs the whole tier 
 
 ## Mutation receipts
 
-`npm run mutation:receipt -- … --test test/suite-record.test.mjs`, V1–V4 at `347fea83`
-(`--timeout 600`), U1–U3 at `b9e72430`, T1–T6 at `1454d712`, S1–S5 at `7c146cc0`, R1–M8 at
+`npm run mutation:receipt -- … --test test/suite-record.test.mjs`, W1–W2 at `4c46b9f2` and
+V1–V4 at `347fea83` (`--timeout 600`), U1–U3 at `b9e72430`, T1–T6 at `1454d712`, S1–S5 at `7c146cc0`, R1–M8 at
 `607853fa` (`--timeout 300`). Every receipt reported `mutated=true`, the unmutated run exiting 0
 with the same test count as the mutant, and the restored run exiting 0. R1, R2, S4 and T6 are the
 judges' mutants, which change only what the card leaves open, and must survive. Receipts whose
@@ -180,6 +189,8 @@ T2–T5; M8's record check still holds, since a selected run returns before the 
 
 | Receipt | Mutation | Status | Tests that failed |
 |---|---|---|---|
+| W1 | `touched-tests.mjs`: the parse of every changed `.mjs`, `.cjs` or `.js` file removed | killed | H5, imports cannot be read (`src/broken.mjs`) |
+| W2 | `touched-tests.mjs`: that parse widened to every changed file | killed | H4, docs case (Markdown) |
 | V1 | `touched-tests.mjs`: every changed file parsed again before the walk | killed | H4, docs case (Markdown) |
 | V2 | `touched-tests.mjs`: `RUNNER.includes(path) \|\| ` removed | killed | H5, runner file |
 | V3 | `touched-tests.mjs`: unparseable reached file's `all();` → `return [];`, whole file run | killed | only H5, imports cannot be read (42 tests ran) |
@@ -230,8 +241,8 @@ No registered requirement covers this repository's own git hooks; the card says 
   under `docs/`, runs no `npm test`, lands, and prints exactly one line, which names CI's `fast`
   job.
 - **H5** (three tests): a runner-file change runs `npm test` with no file argument and records the
-  tree; so does a first commit; so does a commit holding a test, or a `src/` module a test reaches,
-  whose imports cannot be parsed, or a test whose import names no file or a directory. The runner
+  tree; so does a first commit; so does a commit holding a test, a `src/` module a test reaches, or
+  a changed `src/` module none reaches, whose imports cannot be parsed, or a test whose import names no file or a directory. The runner
   case commits a `package.json` that parses, so only the runner rule runs the whole tier.
 - **H6**: a merge commit bringing a module its first parent lacks runs the test importing it.
 - **Red-run refusal**: a red run of selected files refuses the commit with the existing text,
