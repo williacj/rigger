@@ -53,6 +53,8 @@ test/kill-recorded.test.mjs
 test/launchd-host.test.mjs
 test/listing-stand-in.test.mjs
 test/loop-host.test.mjs
+test/loop-pull-host.test.mjs
+test/loop-world-host.test.mjs
 test/maker-dispatch.test.mjs
 test/mutation-receipt.test.mjs
 test/never-stop.test.mjs
@@ -151,14 +153,11 @@ test/judge-directory.test.mjs
 test/judge-dispatch.test.mjs
 test/judge-head-cleanup.test.mjs
 test/lane.test.mjs
-test/loop-world.test.mjs
-test/loop.test.mjs
 test/mixed-judges.test.mjs
 test/package-budget.test.mjs
 test/plan.test.mjs
 test/provider-contract.test.mjs
 test/pull-outcomes.test.mjs
-test/redo-settle.test.mjs
 test/report.test.mjs
 test/restart.test.mjs
 test/retry.test.mjs

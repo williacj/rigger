@@ -125,14 +125,11 @@ const originalConverting = [
   'test/judge-dispatch.test.mjs',
   'test/judge-head-cleanup.test.mjs',
   'test/lane.test.mjs',
-  'test/loop-world.test.mjs',
-  'test/loop.test.mjs',
   'test/mixed-judges.test.mjs',
   'test/package-budget.test.mjs',
   'test/plan.test.mjs',
   'test/provider-contract.test.mjs',
   'test/pull-outcomes.test.mjs',
-  'test/redo-settle.test.mjs',
   'test/report.test.mjs',
   'test/restart.test.mjs',
   'test/retry.test.mjs',
@@ -175,6 +172,8 @@ expectedLists.host.push('test/launchd-host.test.mjs');
 expectedLists.host.push('test/hold-close-verbs.test.mjs');
 expectedLists.host.push('test/host-contract.test.mjs');
 expectedLists.host.push('test/loop-host.test.mjs');
+expectedLists.host.push('test/loop-pull-host.test.mjs');
+expectedLists.host.push('test/loop-world-host.test.mjs');
 expectedLists.host.push('test/in-process-fixtures-host.test.mjs');
 expectedLists.host.push('test/check-host-declarations-host.test.mjs');
 expectedLists.host.push('test/provider-codex-host.test.mjs');
