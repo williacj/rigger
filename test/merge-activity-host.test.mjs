@@ -128,12 +128,17 @@ function held() {
 /** Whether the merge reached its head check, held at `gate`, before `handle`'s run closed: a merge with no head check to hold ends its run instead. */
 const reachedBeforeClose = (gate, handle) => Promise.race([gate.reached.then(() => true), handle.result().then(() => false, () => false)]);
 
+/**
+ * What each merge world in this file runs on: this host's clock, the merge's own waits, among them
+ * its write's wait for the Service to hold the heartbeat it sent, and this file's Service.
+ */
+const onService = () => ({ now: Date.now, pause: undefined, beaten: (activity) => activityBeat(connection, { namespace, ...activity }) });
+
 /** The merge world on this file's Service, whose merge holds its head check at `gate`, and a promise of that merge's end in the worker. */
 function holdingWorld(gate) {
   const settled = Promise.withResolvers();
   const here = mergeWorld({
-    now: Date.now,
-    beaten: (activity) => activityBeat(connection, { namespace, ...activity }),
+    ...onService(),
     before: (call) => (headCheck(call) ? gate.hold() : undefined),
   });
   const merge = async (input) => {
@@ -199,10 +204,9 @@ test('a merge whose heartbeats stop reaching the Service while its merge call is
   const gate = held();
   const settled = Promise.withResolvers();
   const here = mergeWorld({
-    now: Date.now,
+    ...onService(),
     // The merge's first heartbeat and the one its write sends reach the Service, and its timer sends no other.
     timers: { schedule: () => ({}), cancel: () => {} },
-    beaten: (activity) => activityBeat(connection, { namespace, ...activity }),
     before: (call) => (mergeCall(call) ? Promise.race([gate.hold(), endedAtTimeout(call)]) : undefined),
   });
   const merge = async (input) => {
@@ -237,8 +241,7 @@ test('a merge whose code begins late in its attempt makes no forge write the Ser
   const gate = held();
   const settled = Promise.withResolvers();
   const here = mergeWorld({
-    now: Date.now,
-    beaten: (activity) => activityBeat(connection, { namespace, ...activity }),
+    ...onService(),
     before: (call) => (mergeCall(call) ? Promise.race([gate.hold(), endedAtTimeout(call)]) : undefined),
   });
   const merge = async (input) => {
@@ -292,7 +295,7 @@ test('the Service ends a killed worker\'s merge within its heartbeat timeout of 
 test('two merges started at once on the `rigger-merge` worker run one after the other: the second begins only once the first has ended', SETTLES_WITHIN, async () => {
   const gate = held();
   const first = holdingWorld(gate);
-  const second = mergeWorld({ now: Date.now, beaten: (activity) => activityBeat(connection, { namespace, ...activity }) });
+  const second = mergeWorld(onService());
   const runs = [];
   let taken = 0;
   const merge = async (input) => {
