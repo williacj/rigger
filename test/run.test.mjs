@@ -261,7 +261,7 @@ test('C9: run with telemetry.push true, whose board drains so run ends, pushes e
 // A second Ready card must not be stranded by the CLI's initial slotful pull.
 // Host reason: wiring.
 // Ordinary decision counterpart: test/run-decisions.test.mjs :: run, given N 1 and four pullable cards
-// proves R-SCHED-6
+// proves R-SCHED-2, R-SCHED-6
 test('a no-clock real-bin run at N one claims the second Ready card after the first releases its slot', () => {
   const agent = standInAgent({ 10: { engineer: { exit: 7 } }, 20: { engineer: { exit: 7 } } });
   const ran = runWithAgent(agent, TWO_READY, { settings: config(1) });
@@ -354,7 +354,7 @@ test('a no-clock real-bin run at N three drains four Ready cards and the slot co
 // A CLI run must use the same single start boundary L3's held-kill controls establish.
 // Host reason: wiring.
 // Ordinary decision counterpart: test/run-decisions.test.mjs :: run drains three cards, dispatching roles for no more cards at once than N, derived from the events it wrote
-// proves R-SCHED-2, R-SCHED-6
+// proves R-SCHED-6
 test('a no-clock real-bin run at N two records one run.start before its first pull', () => {
   const agent = standInAgent({ 10: { engineer: { exit: 7 } }, 20: { engineer: { exit: 7 } } });
   const ran = runWithAgent(agent, TWO_READY, { settings: config(2) });
@@ -431,7 +431,7 @@ test('a no-clock real-bin run dispatches a maker that exited non-zero and left n
 // Once keeps its literal single-card boundary even when run would drain the four-card board.
 // Host reason: wiring.
 // Ordinary decision counterpart: test/run-decisions.test.mjs :: once at N three pulls only card ten from four Ready cards without starting a run
-// proves R-SCHED-2, R-SCHED-6
+// proves R-SCHED-6
 test('real-bin once at N three with four Ready cards fires one pull claims one card and records no run.start', async () => {
   const consumer = consumerRepository(3);
   const dir = temporaryDirectory('rigger-once-four-gh-');

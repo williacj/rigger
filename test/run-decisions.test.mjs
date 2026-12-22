@@ -24,7 +24,7 @@ const transitionsIn = (events) => events
   .filter((event) => event.layer === 'L2' && event.event === 'transition')
   .map(({ card, from, to }) => ({ card, from, to }));
 
-// proves R-SCHED-2, R-SCHED-6
+// proves R-SCHED-6
 test('once at N three pulls only card ten from four Ready cards without starting a run', async () => {
   const ran = await claimBoard(FOUR_READY, { settings: config(3) });
   await assertSinglePull(eventsOf(ran).filter(({ layer }) => layer === 'L3'), ran.agentRuns().length, ran.model);
@@ -403,6 +403,7 @@ test('given run over three cards where one card\'s required step fails twice, ru
   assert.ok(lines.some((line) => line.startsWith('rigger run: card #20 was held after 2 attempts, each failing before the maker:')), ran.err);
 });
 
+// proves R-SCHED-2
 test('run drains three cards, dispatching roles for no more cards at once than N, derived from the events it wrote', async () => {
   const board = { items: [card(10, 'Ready'), card(20, 'Ready'), card(30, 'Ready')] };
   const ran = await runWithAgent(plannedAgent(reviewed([10, 20, 30])), board, { settings: config(2) });
