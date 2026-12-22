@@ -453,3 +453,52 @@ The judges' round 2 at `0c8b7ba4` found two things to fix.
   `git grep -nF "startsWith('npm test" -- test/` and `git grep -nE "its process ended (by signal|with exit code).*;" -- test/`
   have no hits. `git grep -nF 'assertEnding(' -- test/` hits the helper's definition at `test/file-end-line.mjs:11` and its callers:
   `test/file-end-report.test.mjs:44,54,69,70,77` and `test/file-end-report-host.test.mjs:32`.
+
+### E1, E2 and E5 at the merge base `e0ddcc0d`
+
+The base worktree was at `e0ddcc0d` with its own `npm ci`, on the laptop, as before. The same edits were applied by
+test title: `process.exit(1)` for E1 and `process.kill(process.pid, 'SIGKILL')` for E2 in the test at
+`test/judge-dispatch.test.mjs:207`, and `process.kill(process.pid, 'SIGKILL')` for E5 in the same loop test, which is
+now at `test/loop.test.mjs:2942`. Each ran as `npm test -- <file>` through the suite slot on 2026-12-22, at a one-minute
+load near 19, and each exited 1. For E1 and E2 the whole of what the output says of the failure is:
+
+```
+ℹ tests 11
+ℹ pass 10
+ℹ fail 1
+✖ failing tests:
+test at test/judge-dispatch.test.mjs:1:1
+✖ test/judge-dispatch.test.mjs (9547.293291ms)      [E2: 8709.997583ms]
+  'test failed'
+```
+
+For E5 the output ends with the start trace of that loop test, then `✖ test/loop.test.mjs (7754.465333ms)`,
+`ℹ tests 170`, `ℹ pass 169`, `ℹ fail 1`, `test at test/loop.test.mjs:1:1` and `'test failed'`. No test of either file is
+named as failing. `grep -c` over each of the three outputs finds 0 lines holding `SIGKILL`, 0 holding `RIGGER_TEST_EXIT`
+and 0 matching `exit code|exitCode`. At the merge base of this head, the output names neither an exit code nor a
+signal.
+
+### Receipts at `42ce0fb5`
+
+These are the same receipts as "Receipts at `64769ef8`", plus one prefix mutant in each tier, each a
+`npm run -s mutation:receipt` run in a separate worktree at `42ce0fb5`, through the suite slot on 2026-12-22.
+
+| Mutant | Edit | Test file | Status | Failed |
+|---|---|---|---|---|
+| M1 | `R`: drop `trace.finished = name;` | `file-end-report.test.mjs` | killed | the exits-nonzero-between-tests test |
+| M2 | `R`: discard a split line's remainder | same | killed | the each-file-keeps-its-own-trace test |
+| M3 | `R`: read every file's trace under one key | same | killed | the killed-file, exits-nonzero and own-trace tests |
+| M4 | `R`: drop the file-level check on `data.name` | same | killed | the failed-test-and-passing-file test |
+| M5 | `R`: `!trace` for `!trace?.traced` | same | killed | the no-trace test |
+| Escape | `R`: quote a running test's title without `JSON.stringify` | same | killed | the killed-file test only |
+| SeparatorD | `R`: `, ` for `; ` between ending and trace state | same | survived | none |
+| PrefixD | `R`: `npm test - ` for `npm test: ` before the file | same | survived | none |
+| DropStateD | `R`: drop the trace state from the line | same | killed | the four tests that expect an ending line |
+| DropHowD | `R`: drop the signal or exit code from the line | same | killed | the same four |
+| M6 | `test/suite.sh`: `spec` for the file-end reporter | `file-end-report-host.test.mjs` | killed | its one test |
+| SeparatorW | as SeparatorD | same | survived | none |
+| PrefixW | as PrefixD | same | survived | none |
+| DropStateW | as DropStateD | same | killed | its one test |
+
+Both punctuation kinds survive in both tiers, and every fact mutant is still killed. In the same run,
+`npm run -s test:host -- test/file-end-report-host.test.mjs` at `42ce0fb5` passed: 2 tests, 2 pass, 0 fail.
