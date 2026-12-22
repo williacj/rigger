@@ -178,7 +178,8 @@ test('given a card of row T1 whose author then changes the acceptance, plan no l
   const world = strandedWorld(t, [row.card], [row]);
   assert.equal(nextOf((await world.plan()).text, 1).length, 1, 'the card is listed under its author first');
   const state = world.state();
-  state.model.items = state.model.items.map((item) => ({ ...item, body: '## Acceptance\n\n- The widget turns green when pressed.\n- The widget turns blue when released.\n' }));
+  // One item, as before, so only the acceptance's digest moves and its old markers still parse.
+  state.model.items = state.model.items.map((item) => ({ ...item, body: '## Acceptance\n\n- The widget turns green when pressed.\n' }));
   writeFileSync(world.statePath, JSON.stringify(state));
 
   const ran = await world.plan();
