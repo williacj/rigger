@@ -21,11 +21,16 @@ mkdir -p "$tmp"
 git -C "$work" config core.hooksPath .githooks
 git -C "$work" fetch -q origin
 git -C "$work" rev-parse --verify -q "$branch" >/dev/null || git -C "$work" checkout -q -b "$branch" origin/main
-sed -e "s|@CARD@|$card|g" -e "s|@BRANCH@|$branch|g" -e "s|@TMP@|$tmp|g" -e "s|@SLOT@|$(cd "$(dirname "$0")" && pwd)/suite-slot.sh|g" "$(dirname "$0")/codex-maker-prompt.md" > "$S/codex-$card-prompt.md"
+tools="$(cd "$(dirname "$0")" && pwd)"
+# Only the replacement text needs sed quoting, not the paths handed to Codex.
+prompt_tmp=$(printf '%s\n' "$tmp" | sed 's/[&|\\]/\\&/g')
+prompt_slot=$(printf '%s\n' "$tools/suite-slot.sh" | sed 's/[&|\\]/\\&/g')
+sed -e "s|@CARD@|$card|g" -e "s|@BRANCH@|$branch|g" \
+    -e "s|@TMP@|$prompt_tmp|g" -e "s|@SLOT@|$prompt_slot|g" \
+    "$tools/codex-maker-prompt.md" > "$S/codex-$card-prompt.md"
 if [ -n "${MAKER_NOTE:-}" ]; then
   printf '\n%s\n' "$MAKER_NOTE" >> "$S/codex-$card-prompt.md"
 fi
-tools="$(cd "$(dirname "$0")" && pwd)"
 cd "$work"
 TMPDIR="$tmp" ZDOTDIR="$tools/post-check" BASH_ENV="$tools/post-check/bash-env.sh" \
   exec codex exec --json --disable shell_snapshot --disable shell_snapshot_v2 -C "$work" --add-dir "$tmp" \

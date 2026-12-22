@@ -78,9 +78,13 @@ if (digest === acceptanceDigest("")) {
 }
 process.stdout.write(digest);
 ' "$pinned/src/workflow/marker.mjs" "$tmp/card-$card-body" "$card")
+# Quote paths for sed replacements only. The verdict command uses the literal TMPDIR below.
+prompt_base=$(printf '%s\n' "$base" | sed 's/[&|\\]/\\&/g')
+prompt_tmp=$(printf '%s\n' "$tmp" | sed 's/[&|\\]/\\&/g')
+prompt_slot=$(printf '%s\n' "$tools/suite-slot.sh" | sed 's/[&|\\]/\\&/g')
 sed -e "s|@PR@|$pr|g" -e "s|@CARD@|$card|g" -e "s|@ROUND@|$round|g" -e "s|@SHA@|$sha|g" \
-    -e "s|@ACCREV@|$accrev|g" -e "s|@BASE@|$base|g" -e "s|@TMP@|$tmp|g" \
-    -e "s|@BRIEF@|$brief|g" -e "s|@ROLE@|$role|g" -e "s|@SLOT@|$tools/suite-slot.sh|g" \
+    -e "s|@ACCREV@|$accrev|g" -e "s|@BASE@|$prompt_base|g" -e "s|@TMP@|$prompt_tmp|g" \
+    -e "s|@BRIEF@|$brief|g" -e "s|@ROLE@|$role|g" -e "s|@SLOT@|$prompt_slot|g" \
     "$tools/codex-judge-prompt.md" > "$S/$tag-prompt.md"
 if [ -n "${JUDGE_NOTE:-}" ]; then
   printf '\n%s\n' "$JUDGE_NOTE" >> "$S/$tag-prompt.md"

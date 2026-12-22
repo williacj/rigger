@@ -950,11 +950,18 @@ function asT2(p, shell, flag, command) {
   });
 }
 
+/** Exercise each location with plain paths and both special characters from card #1869. */
+function* postingPrompts(role, locations) {
+  for (const prefix of ['coord-post-', "coord-post-O'Brien-", 'coord-post-R&D-']) {
+    for (const location of locations) yield postingPrompt(role, location, prefix);
+  }
+}
+
 /** Render the prompt with a local forge, then use the posting stand-in under the same HOME. */
-function postingPrompt(role, location) {
+function postingPrompt(role, location, prefix) {
   const { w, bare } = setup('coord-render-');
-  const p = postWorld(location === 'quoted' ? "coord-post-O'Brien \"$value\" $(echo) `echo`-" : 'coord-post-');
-  const listed = location === 'listed' || location === 'quoted';
+  const p = postWorld(prefix);
+  const listed = location === 'listed';
   const entry = 'quokka';
   writeFileSync(join(p.home, '.config', 'rigger', 'private-list'), entry + '\n');
   if (location === 'home') {
@@ -1007,8 +1014,7 @@ function checkPost(p, text, words, file, listed) {
 
 // Host reason: wiring. Bash and zsh run the rendered verdict command through T2. This depends on no decision Rigger makes.
 test('the judge posts the verdict unchanged through T2 despite a listed directory and refuses private text', () => {
-  for (const location of ['listed', 'quoted', 'home', 'ordinary']) {
-    const { p, prompt, work, listed } = postingPrompt('judge', location);
+  for (const { p, prompt, work, listed } of postingPrompts('judge', ['listed', 'home', 'ordinary'])) {
     const post = postSection(prompt).join('\n');
     const file = join(dirname(work), 'verdict-12-codex-reviewer-r1.md');
     assert.ok(new RegExp('` *' + RegExp.escape(file) + ' *`').test(post), 'the verdict file is named separately from the command');
@@ -1018,8 +1024,7 @@ test('the judge posts the verdict unchanged through T2 despite a listed director
 
 // Host reason: wiring. Bash and zsh run the rendered PR command through T2. This depends on no decision Rigger makes.
 test('the maker opens the PR with the body unchanged through T2 despite a listed directory and refuses private text', () => {
-  for (const location of ['listed', 'quoted', 'ordinary']) {
-    const { p, prompt, listed } = postingPrompt('maker', location);
+  for (const { p, prompt, listed } of postingPrompts('maker', ['listed', 'ordinary'])) {
     const file = join(p.env.TMPDIR, 'body.md');
     checkPost(p, prompt, ['pr', 'create'], file, listed);
   }
@@ -1027,8 +1032,7 @@ test('the maker opens the PR with the body unchanged through T2 despite a listed
 
 // Host reason: wiring. Bash and zsh run the rendered card command through T2. This depends on no decision Rigger makes.
 test('the maker posts card comments unchanged through T2 despite a listed directory and refuses private text', () => {
-  for (const location of ['listed', 'quoted']) {
-    const { p, prompt } = postingPrompt('maker', location);
+  for (const { p, prompt } of postingPrompts('maker', ['listed'])) {
     checkPost(p, prompt, ['issue', 'comment', '7'], join(p.env.TMPDIR, 'comment.md'), true);
   }
 });
