@@ -200,26 +200,58 @@ const failing = (kind, exit, status) => ({ failure: { kind: [kind], exit, status
 /** A failure of the conversion never sent, carrying the process adapter's failure as its cause and nothing more. */
 const unsent = { failure: { kind: ['conversion'], exit: undefined, status: undefined, kept: ['cause'] } };
 
+/** A getter of an intrinsic prototype, read once here, before any test could replace it. */
+const intrinsic = (prototype, name) => Object.getOwnPropertyDescriptor(prototype, name).get;
+const TYPED = Object.getPrototypeOf(Uint8Array).prototype;
+/** Each byte carrier's kind, with the intrinsic getters whose brand check confirms it and give its range. */
+const CARRIERS = [
+  { kind: 'buffer', length: intrinsic(ArrayBuffer.prototype, 'byteLength') },
+  { kind: 'buffer', length: intrinsic(SharedArrayBuffer.prototype, 'byteLength') },
+  { kind: 'typed', length: intrinsic(TYPED, 'byteLength'), buffer: intrinsic(TYPED, 'buffer'), offset: intrinsic(TYPED, 'byteOffset'), count: intrinsic(TYPED, 'length') },
+  { kind: 'view', length: intrinsic(DataView.prototype, 'byteLength'), buffer: intrinsic(DataView.prototype, 'buffer'), offset: intrinsic(DataView.prototype, 'byteOffset') },
+];
+
+/**
+ * What `value` is as a byte carrier, or nothing: its kind, its bytes as text and, for a typed array, its
+ * element count. A carrier's kind is the one whose intrinsic byteLength getter takes it without a throw,
+ * never what `instanceof`, its prototype or an own property says; its bytes are the range the intrinsic
+ * buffer, byteOffset and byteLength getters give.
+ */
+function carrier(value) {
+  for (const { kind, length, buffer, offset, count } of CARRIERS) {
+    let size;
+    try {
+      size = length.call(value);
+    } catch {
+      continue;
+    }
+    const bytes = kind === 'buffer' ? new Uint8Array(value, 0, size) : new Uint8Array(buffer.call(value), offset.call(value), size);
+    return { kind, text: Buffer.from(bytes).toString('utf8'), count: count ? count.call(value) : 0 };
+  }
+  return undefined;
+}
+
 /**
  * Every value `value` holds, itself included: each own property of each object it reaches, whatever
- * its kind, functions and byte arrays among them, enumerable or not, its key as text beside its value;
- * an error's cause among them; and the bytes of each byte array, ArrayBuffer and SharedArrayBuffer as
- * text. A typed array's index keys, the canonical ones below its length, are read as its bytes; every
- * other own key, a DataView's digit keys among them, is read as a key. An error's stack, which V8 keeps behind an accessor, is read through it, and is
- * left out unless `stacks`, as it differs between two calls that build the same failure. Out of scope:
- * prototypes, and what is reachable only through a Map's or Set's entries, a WeakMap or WeakSet, a
+ * its kind, functions and byte carriers among them, enumerable or not, its key as text beside its value;
+ * an error's cause among them; and each byte carrier's bytes as text, as `carrier` reads them. A typed
+ * array's index keys, the canonical ones below its intrinsic length, are read as its bytes; every other
+ * own key, a DataView's digit keys among them, is read as a key. An error's stack, which V8 keeps behind
+ * an accessor, is read through it, and is left out unless `stacks`, as it differs between two calls that
+ * build the same failure. `skip` names `[object, key]` pairs whose key and value are left out. Out of
+ * scope: prototypes, and what is reachable only through a Map's or Set's entries, a WeakMap or WeakSet, a
  * Promise, a Proxy's target or a closure.
  */
-function reachable(value, { stacks = false } = {}, seen = new Set()) {
+function reachable(value, { stacks = false, skip = [] } = {}, seen = new Set()) {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return [value];
   if (seen.has(value)) return [];
   seen.add(value);
-  const view = ArrayBuffer.isView(value);
-  const buffer = value instanceof ArrayBuffer || value instanceof SharedArrayBuffer;
-  const bytes = view ? [Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('utf8')] : buffer ? [Buffer.from(new Uint8Array(value)).toString('utf8')] : [];
-  const index = (key) => view && !(value instanceof DataView) && typeof key === 'string' && String(Number(key)) === key && Number(key) < value.length;
-  const keys = Reflect.ownKeys(value).filter((key) => (stacks || key !== 'stack') && !index(key));
-  return [value, ...bytes, ...keys.flatMap((key) => [typeof key === 'symbol' ? key.description : key, ...reachable(ownValue(value, key), { stacks }, seen)])];
+  const carried = carrier(value);
+  const index = (key) => carried?.kind === 'typed' && typeof key === 'string' && String(Number(key)) === key && Number(key) < carried.count;
+  const skipped = (key) => skip.some(([object, name]) => object === value && name === key);
+  const keys = Reflect.ownKeys(value).filter((key) => (stacks || key !== 'stack') && !index(key) && !skipped(key));
+  return [value, ...(carried ? [carried.text] : []),
+    ...keys.flatMap((key) => [typeof key === 'symbol' ? key.description : key, ...reachable(ownValue(value, key), { stacks, skip }, seen)])];
 }
 
 /** The value of `value`'s own property `key`: its value, or what its getter gives, as V8 gives an error's stack, or nothing where the getter throws. */
@@ -233,9 +265,9 @@ function ownValue(value, key) {
   }
 }
 
-/** Each of `secrets` some text `value` holds anywhere, its stacks included, contains. */
-const holding = (value, secrets) => {
-  const texts = reachable(value, { stacks: true }).filter((each) => typeof each === 'string');
+/** Each of `secrets` some text `value` holds anywhere, its stacks included and `skip`'s pairs left out, contains. */
+const holding = (value, secrets, skip = []) => {
+  const texts = reachable(value, { stacks: true, skip }).filter((each) => typeof each === 'string');
   return secrets.filter((secret) => texts.some((each) => each.includes(secret)));
 };
 
@@ -468,6 +500,21 @@ function refusedEnd(answer) {
 // values the test names on a confirmed creation; or text the same answer recorded does not hold.
 test("where the sink refuses a call's call.end, the side hands the verb the same answer with the unrecorded event beside it", async () => {
   const whole = planting();
+  const pem = whole.secrets.filter((each) => KEY.text.includes(each));
+  const confirmed = (extra) => {
+    const answer = { outcome: 'confirmed', app: { id: whole.app.id, slug: whole.app.slug, owner: { login: whole.app.login, kind: 'User' }, key: whole.app.key },
+      unrecorded: [{ event: 'call.end', system: 'forge', side: 'app', ms: 3, outcome: 'ok', cause: SINK }] };
+    extra(answer);
+    return answer;
+  };
+  const hidden = (on, value) => Object.defineProperty(on, 'diagnostic', { value });
+  const cases = [
+    ['the App alone', confirmed(() => {}), []],
+    ["the App's key on the unrecorded event, not enumerable", confirmed((answer) => hidden(answer.unrecorded[0], whole.app.key)), pem],
+    ["the App's slug beside the App, not enumerable", confirmed((answer) => hidden(answer, whole.app.slug)), [whole.app.slug]],
+    ["the App's id at the slug's field", confirmed((answer) => { answer.app.slug = String(whole.app.id); }), [String(whole.app.id)]],
+  ];
+  for (const [named, answer, held] of cases) assert.deepEqual(beyondApp(answer, whole, true), held, `the exemption, for ${named}`);
   const read = planting({ app_id: READ.id });
   const requests = [
     ['create', (side) => side.create('Ab-9_z', HOUR), said(whole.body, 201), false, 'ok', 'confirmed', whole],
@@ -488,11 +535,10 @@ test("where the sink refuses a call's call.end, the side hands the verb the same
     assert.deepEqual(opened(rest), opened(accepted), named);
     const kept = reachable(refused, { stacks: true });
     const raw = refusal.result && String(refusal.result.stdout);
-    assert.deepEqual(kept.filter((each) => each === refusal || (each !== undefined && each === refusal.result) || ArrayBuffer.isView(each)), [],
+    assert.deepEqual(kept.filter((each) => each === refusal || (each !== undefined && each === refusal.result) || carrier(each) !== undefined), [],
       `${named}: the side handed on the refusal, the call's result or bytes`);
     assert.deepEqual(raw ? kept.filter((each) => typeof each === 'string' && each.includes(raw)) : [], [], `${named}: a text holding the call's raw output`);
-    const exempt = named === 'create' ? planted.asApp : [];
-    assert.deepEqual(holding(refused, planted.strings.filter((each) => !exempt.includes(each))), [], `${named}: a planted string beyond the App handed on`);
+    assert.deepEqual(beyondApp(refused, planted, named === 'create'), [], `${named}: a planted string beyond the App handed on`);
     const recorded = new Set(reachable(accepted).filter((each) => typeof each === 'string'));
     assert.deepEqual(reachable(rest).filter((each) => typeof each === 'string' && !recorded.has(each)), [], `${named}: text the answer recorded does not hold`);
   }
@@ -502,7 +548,7 @@ test("where the sink refuses a call's call.end, the side hands the verb the same
  * An answer's body planting Table T's strings, with `changes` made to its fields: the App's id, slug,
  * name, owner login and html_url, its client_id, client_secret, webhook_secret and pem, and a marker in
  * a field outside those. `strings` are the ones this body planted, each as text, its pem by each of its
- * lines; `secrets` are those no answer the side hands on holds at all; `asApp` are the four values Table K
+ * lines; `secrets` are those no answer the side hands on holds at all; `app` holds the four values Table K
  * has the side hand the verb on a confirmed creation: the App's id, slug, owner login and key.
  */
 function planting(changes = {}) {
@@ -518,8 +564,24 @@ function planting(changes = {}) {
     body: conversion({ ...fields, description: marker, message: `Not Found ${marker}` }),
     strings: [fields.id, fields.slug, fields.name, fields.owner.login, fields.html_url, fields.client_id].filter((each) => each !== undefined).map(String).concat(secrets),
     secrets,
-    asApp: [String(fields.id), fields.slug, fields.owner.login, ...pem],
+    app: { id: fields.id, slug: fields.slug, login: fields.owner.login, key: fields.pem },
   };
+}
+
+/**
+ * Each of `planted`'s strings `answer` holds beyond the App a confirmed creation hands the verb. Where
+ * `confirmed`, the exemption is the four Table K values, each only at its own field of `answer.app`, and
+ * only where that field holds it: the id at `id`, the slug at `slug`, the owner's login at `owner.login`
+ * and the key at `key`. Everything else, the unrecorded event and every property that is not enumerable
+ * among it, is scanned with no exemption.
+ */
+function beyondApp(answer, planted, confirmed) {
+  const app = confirmed ? ownValue(answer, 'app') : undefined;
+  const owner = app && typeof app === 'object' ? ownValue(app, 'owner') : undefined;
+  const fields = [[app, 'id', planted.app.id], [app, 'slug', planted.app.slug], [owner, 'login', planted.app.login], [app, 'key', planted.app.key]];
+  const skip = fields.filter(([object, name, held]) => object && typeof object === 'object' && Object.hasOwn(object, name) && ownValue(object, name) === held)
+    .map(([object, name]) => [object, name]);
+  return holding(answer, planted.strings, skip);
 }
 
 // Breaks caught: a failure holding any of Table T's strings, or the request's code, in its message,
@@ -539,6 +601,12 @@ test("each failure the side builds holds only the kind of request, curl's exit a
     ["a DataView's own digit key", Object.assign(new DataView(new ArrayBuffer(2)), { 5: carried })],
     ["an ArrayBuffer's bytes", { buf: filled(ArrayBuffer) }],
     ["a SharedArrayBuffer's bytes", { sab: filled(SharedArrayBuffer) }],
+    ["a typed array's bytes behind an own byteLength of 0", Object.defineProperty(Uint8Array.from(Buffer.from(carried)), 'byteLength', { value: 0 })],
+    ["a typed array's bytes behind an own empty buffer", Object.defineProperty(Uint8Array.from(Buffer.from(carried)), 'buffer', { value: new ArrayBuffer(0) })],
+    ["a typed array's bytes with no prototype", Object.setPrototypeOf(Uint8Array.from(Buffer.from(carried)), null)],
+    ["a DataView's bytes with no prototype", Object.setPrototypeOf(new DataView(filled(ArrayBuffer)), null)],
+    ["an ArrayBuffer's bytes with no prototype", { buf: Object.setPrototypeOf(filled(ArrayBuffer), null) }],
+    ["a SharedArrayBuffer's bytes with no prototype", { sab: Object.setPrototypeOf(filled(SharedArrayBuffer), null) }],
   ];
   for (const [named, carrier] of carriers) assert.deepEqual(holding(carrier, [carried]), [carried], `the scan reads ${named}`);
   const whole = planting();
