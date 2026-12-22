@@ -116,7 +116,7 @@ export function factsCall({ config, reads, decide, answers }) {
     /** `card` with what L2 read of the owner's answers to it beside it, where it read any, and its hand labels, as `handed` says. */
     const answering = (card) => ({ ...handed(card), ...(answered.has(card.number) ? { answered: answered.get(card.number) } : {}) });
     // A card whose return its pull request already holds has its issue's comments read, so L2
-    // says the return there where the issue holds none (`R-LOOP-41`).
+    // says the return there where the issue holds none (`R-LOOP-45`).
     for (const card of offered) {
       const facts = held.get(card.number);
       if (facts.comments === undefined || codeOf({ ...answering(card), forge: facts }, config) !== 'coverage-returned') continue;

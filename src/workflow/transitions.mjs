@@ -362,7 +362,7 @@ export function columnChanges({
 
     /**
      * Posts L2's return comment on its pull request, where the answer holds one, and then its
-     * comment on the card's issue, without changing the card's column (`R-LOOP-41`). The pull
+     * comment on the card's issue, without changing the card's column (`R-LOOP-45`). The pull
      * request's comes first, so a later pull that finds it there and not the issue's posts the
      * issue's alone.
      */

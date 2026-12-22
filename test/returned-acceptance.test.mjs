@@ -61,7 +61,7 @@ function said(world) {
 const issueReturns = (bodies, role, head, digest = DIGEST) => bodies.filter((body) => body.includes('#11') && body.includes(`judge ${role}`)
   && body.includes(REASON) && body.includes(head) && body.includes(digest) && /returns? .*acceptance/.test(body));
 
-// proves R-LOOP-41
+// proves R-LOOP-45
 test('given a judge rules coverage insufficient for a card in Review, once says the return once on the card\'s issue, naming the pull request, the judge, its reason, the head and the digest', async (t) => {
   const world = returnedWorld(t, { comments: [uncovered('reviewer', HEAD)] });
 
@@ -74,7 +74,7 @@ test('given a judge rules coverage insufficient for a card in Review, once says 
   assert.deepEqual(pull.slice(1), [pullText('reviewer', HEAD)], 'the pull request\'s return comment is the merge base\'s, byte for byte');
 });
 
-// proves R-LOOP-41
+// proves R-LOOP-45
 test('given the owner rules coverage insufficient for a card in the owner\'s column, once says the return on the card\'s issue', async (t) => {
   const world = returnedWorld(t, { column: 'Owner', comments: [markerComment({ card: 10, pull: 11, head: HEAD, body: ADMITTED }), uncovered('owner', HEAD)] });
 
@@ -87,7 +87,7 @@ test('given the owner rules coverage insufficient for a card in the owner\'s col
   assert.deepEqual(pull.slice(2), [pullText('owner', HEAD)]);
 });
 
-// proves R-LOOP-41
+// proves R-LOOP-45
 test('given the return is already said on the card\'s issue and pull request, once at the same head and acceptance posts no second comment on either', async (t) => {
   const world = returnedWorld(t, { comments: [uncovered('reviewer', HEAD)] });
   assert.equal((await world.start()).code, 0);
@@ -100,7 +100,7 @@ test('given the return is already said on the card\'s issue and pull request, on
   assert.deepEqual(said(world), first);
 });
 
-// proves R-LOOP-41
+// proves R-LOOP-45
 test('given the return is on the pull request and the forge refused it on the issue, once again at the same head says it on the issue and not again on the pull request', async (t) => {
   const world = returnedWorld(t, { comments: [uncovered('reviewer', HEAD)], refused: true });
   const refused = await world.start();
@@ -118,7 +118,7 @@ test('given the return is on the pull request and the forge refused it on the is
   assert.deepEqual(pull, first.pull, 'no second return comment on the pull request');
 });
 
-// proves R-LOOP-41
+// proves R-LOOP-45
 test('given a return already said on the card\'s issue, a return at a new head, or at a new acceptance, is said again naming that head and digest', async (t) => {
   for (const [what, head, body] of [['a new head', NEXT, ADMITTED], ['a new acceptance', HEAD, '## Acceptance\n\n- The widget turns green when pressed.\n']]) {
     await t.test(what, async (t) => {

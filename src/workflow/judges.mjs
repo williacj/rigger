@@ -597,7 +597,7 @@ function gateWaits(pull, refusals) {
  * L2's answer returning `card`'s acceptance to its author for `marker`, which rules its coverage
  * insufficient: one comment on `pull`, the card's open pull request, quoting the marker's role and
  * its `coverageReason` (`R-LOOP-6`), and one on the card's issue naming the pull request, the
- * role, its reason, and the head and digest it ruled on (`R-LOOP-41`). The first line of each names
+ * role, its reason, and the head and digest it ruled on (`R-LOOP-45`). The first line of each names
  * the marker's role, head and digest, so each comment is the one return for that marker: where
  * `comments` already hold the pull request's, written by an account with write access and its text
  * the same but for line endings and trailing whitespace, L2 posts no second one. Its issue comment
