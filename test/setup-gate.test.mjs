@@ -1188,3 +1188,13 @@ test('gate selecting branches while the forge answers no list of its deployment-
   assert.ok(text.includes('\n  the forge answered no deployment-branch policy list for the environment gate'), text);
   assert.doesNotMatch(text, /it left the deployment-branch policy/);
 });
+
+// proves R-GATE-81, R-GATE-14
+test('an App id of 0, refused, beside a kept ruleset requiring rigger/gate unpinned: the run names that ruleset as not holding, an absent pin being no App\'s', async (t) => {
+  const world = await keptWorld(t, { seed: { ...heldGate(), ...rulesetSeed(21, { checks: [check(null)] }), policies: [policy(41)] } }, [['ruleset', 21], ['policy', 41]]);
+  const { text, code } = await world.run(['0', world.keyPath]);
+  assert.notEqual(code, 0);
+  wroteNothing(world, 'App id 0');
+  assert.match(text, /the App id 0 names no App/);
+  assert.ok(text.includes(leftUnheld('the ruleset "ruleset 21" (21)', 'it does not require rigger/gate pinned to the App 0 alone, active on the default branch')), text);
+});

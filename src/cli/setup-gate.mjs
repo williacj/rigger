@@ -87,7 +87,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   // The App is its number: `0424242` names the App 424242, and a number past exact integers names none for certain.
   const app = Number(appId);
   const digits = /^[0-9]+$/.test(appId);
-  const valid = digits && Number.isSafeInteger(app) && app > 0;
+  const valid = digits && Number.isSafeInteger(app);
   if (!digits) refusals.push(`the App id ${printable(appId)} is not decimal digits`);
   else if (!Number.isSafeInteger(app)) refusals.push(`the App id ${appId} is larger than any whole number rigger setup-gate can carry exactly`);
   else if (app === 0) refusals.push(`the App id ${appId} names no App, as an App's id is at least 1`);
@@ -157,7 +157,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   const mine = rulesets.find(({ id }) => kept.ruleset.includes(id));
   // It holds only where every pin the default branch's rules give the gate from it is the App's (`R-GATE-14`).
   const pins = rules.filter((rule) => rule.ruleset === mine?.id).flatMap((rule) => rule.checks.filter(({ context }) => context === GATE_CONTEXT).map(({ integrationId }) => integrationId));
-  const holding = mine && pins.length > 0 && pins.every((pin) => Number(pin) === app);
+  const holding = mine && pins.length > 0 && pins.every((pin) => pin !== null && Number(pin) === app);
 
   const named_ = (ruleset) => `the ruleset "${printable(ruleset.name)}" (${ruleset.id})`;
   const unshown = 'and nothing earlier runs kept shows rigger setup-gate wrote it';
