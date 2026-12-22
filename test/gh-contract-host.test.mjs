@@ -90,6 +90,19 @@ test('the reads setup-gate makes before its first write answer for the live repo
   t.diagnostic(`readEventPolicy(${policies[0]}): ${JSON.stringify(detail)}`);
 });
 
+// Host reason: wiring.
+// Ordinary decision counterpart: test/private-free-policy.test.mjs :: L0 answers a well-formed rules page with rules of other types and an unprotected branch with each required check and its pin
+// Breaks caught: the effective-rules read's checks of a malformed answer refusing the live forge's
+// well-formed rules answer, or its "Branch not protected" answer for the default branch.
+test('the effective-rules read answers the live repository\'s default branch with a list of its required checks', { skip }, async (t) => {
+  const reads = repositoryReads(BOARD, via);
+  const { name: branch } = await reads.readDefaultBranch();
+  const required = await reads.readEffectiveRules(branch);
+  assert.ok(Array.isArray(required) && required.every(({ context, integration_id: pin }) => typeof context === 'string' && (pin === null || Number.isSafeInteger(pin))), 'the read answers a list of checks');
+  // What the pull request quotes, each check's pin shown only as whether it is pinned.
+  t.diagnostic(`readEffectiveRules(${branch}): ${JSON.stringify(required.map(({ context, integration_id: pin }) => `${context} (${pin === null ? 'any' : 'pinned'})`))}`);
+});
+
 /** The App side on this host's clock, sending through the real runner and L0, for the live checks below. */
 const realAppSide = () => appSide({ clock: { now: () => Date.now() }, emitter: UNKILLED });
 

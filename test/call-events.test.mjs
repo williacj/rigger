@@ -1,4 +1,5 @@
-// ABOUTME: Exercises L0's forge and git call events at the process and event-sink boundaries.
+// ABOUTME: Exercises L0's forge and git call events at the process and event-sink boundaries, and
+// the host tests of the browser opener and the confirmation receiver.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,6 +38,7 @@ import { settingsWriteSide } from '../src/substrate/forge/settings-write.mjs';
 import { keyFile } from './settings-key.mjs';
 import { readFileSync } from 'node:fs';
 import { appSide } from '../src/substrate/forge/app.mjs';
+import { keeping } from './provider-codex-fixtures.mjs';
 
 const moduleAt = (path) => JSON.stringify(new URL(path, import.meta.url).href);
 
@@ -51,12 +53,6 @@ function caller(t, directory, code) {
   child.stderr.on('data', (chunk) => { stderr += chunk; });
   const ran = new Promise((resolve) => child.once('close', (status, signal) => resolve({ status, signal, stdout, stderr })));
   return { child, ran };
-}
-
-/** Records exactly the fields L0 supplies, before any sink adds its envelope. */
-function recorder() {
-  const events = [];
-  return { events, emit: (event, fields) => events.push({ event, ...fields }) };
 }
 
 /** The field set and wall-time bound in ARCHITECTURE.md's "L0's call events" table. */
@@ -79,7 +75,7 @@ test('each forge runner records one call end with its side and returns the comma
     ['repository-write', repositoryWriteRunner, ['api', 'repos/acme/widgets/issues/12/comments', '-X', 'POST', '-f', 'body=hello\n"quoted"']],
   ];
   for (const [side, run, args] of requests) {
-    const emitter = recorder();
+    const emitter = keeping();
     const began = performance.now();
     const result = await withFirstOnPath(directory, () => run(args, { emitter }));
     const elapsed = performance.now() - began;
@@ -223,7 +219,7 @@ test('missing emitters and invalid deadlines retain adapter refusals without cal
   const directory = holding(t);
   fixture(directory, 'gh', 'exit 0');
   const git = fixture(directory, 'git', 'echo rigger-1');
-  const emitter = recorder();
+  const emitter = keeping();
   await withFirstOnPath(directory, async () => {
     await readRunner(['auth', 'status'], { emitter });
     await workspaces({ repository: directory, git, emitter }).acceptsBranch('rigger-1');
@@ -278,7 +274,7 @@ test('a held stream writes each system and outcome once when its state directory
 test('a refused fetch call end stops retries before any fetch retried event', async (t) => {
   const { repository } = clonedFromOrigin(holding(t));
   const git = gitRacing(holding(t), 2);
-  const emitter = recorder();
+  const emitter = keeping();
   const emit = emitter.emit;
   const attempts = [];
   emitter.emit = (event, fields) => {
@@ -300,7 +296,7 @@ test('a refused fetch call end stops retries before any fetch retried event', as
 test('a refused fetch retry event retains the failed call end and stops further tries', async (t) => {
   const { repository } = clonedFromOrigin(holding(t));
   const git = gitRacing(holding(t), 2);
-  const emitter = recorder();
+  const emitter = keeping();
   const emit = emitter.emit;
   emitter.emit = (event, fields) => {
     if (event === 'fetch.retried') throw new Error('fixture refuses retry');
@@ -318,7 +314,7 @@ test('a refused fetch retry event retains the failed call end and stops further 
 test('the final lost fetch try records failed and rejects without a further retry event', async (t) => {
   const { repository } = clonedFromOrigin(holding(t));
   const git = gitRacing(holding(t), FETCH_TRIES + 1);
-  const emitter = recorder();
+  const emitter = keeping();
   await assert.rejects(workspaces({ repository, git, emitter }).fetchMainLine(), new RegExp(`refs/remotes/origin/main.*all ${FETCH_TRIES} tries`));
   assert.equal(Number(read(dirname(git), 'raced')), FETCH_TRIES);
   assert.deepEqual(emitter.events.map(({ event, operation, outcome, tries }) =>
@@ -332,7 +328,7 @@ test('the final lost fetch try records failed and rejects without a further retr
 test('a raced fetch records its failed call before fetch retried and the successful next try once', async (t) => {
   const { repository } = clonedFromOrigin(holding(t));
   const git = gitRacing(holding(t), 1);
-  const emitter = recorder();
+  const emitter = keeping();
   const began = performance.now();
   const result = await workspaces({ repository, git, emitter }).fetchMainLine();
   assert.deepEqual(result, { branch: 'main', commit: gitIn(repository, 'rev-parse', 'HEAD').trim() });
@@ -408,7 +404,7 @@ test('a refused git call end names the event and carries the raw process result 
 
 test('a git command that never starts records failed and retains NOT_STARTED', async (t) => {
   const repository = holding(t);
-  const emitter = recorder();
+  const emitter = keeping();
   const began = performance.now();
   await assert.rejects(workspaces({ repository, emitter, git: join(repository, 'absent-git') }).acceptsBranch('rigger-1'), { code: NOT_STARTED });
   assert.equal(emitter.events.length, 1);
@@ -420,7 +416,7 @@ test('git calls distinguish a failed answer from a timeout and preserve the call
   for (const timed of [false, true]) {
     const repository = holding(t);
     const git = fixture(repository, 'git', timed ? 'echo ready; exec /usr/bin/tail -f "$here/hold"' : "printf 'diagnostic\\n' >&2; exit 7");
-    const emitter = recorder();
+    const emitter = keeping();
     const began = performance.now();
     const result = workspaces({ repository, git, emitter, timeout: OUTLIVED }).acceptsBranch('rigger-1');
     if (timed) await assert.rejects(result, /timeout of 1000 ms/);
@@ -434,7 +430,7 @@ test('git calls distinguish a failed answer from a timeout and preserve the call
 // answer must not emit again, and -C's path must never be mistaken for the operation.
 test('git answer and direct calls each record once using the subcommand after C and its path', async (t) => {
   const repository = repositoryAt(join(holding(t), 'repository'), { README: 'fixture\n' });
-  const emitter = recorder();
+  const emitter = keeping();
   const adapter = workspaces({ repository, emitter });
   const began = performance.now();
   assert.equal(await adapter.topLevel(), repository);
@@ -452,7 +448,7 @@ test('write prerequisites record read before write and refused forge requests re
     *'project: node'*) printf '%s' '{"data":{"project":{"field":{"id":"PVTSSF_status"}},"target":{"name":"Status"}}}' ;;
     *) printf '{}' ;;
   esac`);
-  const emitter = recorder();
+  const emitter = keeping();
   const began = performance.now();
   await withFirstOnPath(directory, async () => {
     await schemaWriteRunner(['api', 'graphql', '-f', 'query=mutation { updateProjectV2Field(input: {fieldId: "PVTSSF_status", singleSelectOptions: [{name: "Owner", color: GRAY, description: ""}]}) { projectV2Field { id } } }'], { emitter });
@@ -538,7 +534,7 @@ test('a refused forge call end names the event and carries the raw process resul
 test('a forge command that never starts records failed and retains NOT_STARTED', async (t) => {
   const directory = holding(t);
   fixture(directory, 'warming-only', 'exit 0');
-  const emitter = recorder();
+  const emitter = keeping();
   const held = process.env.PATH;
   const began = performance.now();
   try {
@@ -556,7 +552,7 @@ test('forge calls distinguish a failed exit from a timeout without changing thei
   for (const [body, outcome] of [["printf 'failure\\n' >&2; exit 7", 'failed'], ['echo ready; exec /usr/bin/tail -f "$here/hold"', 'timed-out']]) {
     const directory = holding(t);
     fixture(directory, 'gh', body);
-    const emitter = recorder();
+    const emitter = keeping();
     const began = performance.now();
     const result = await withFirstOnPath(directory, () => readRunner(['auth', 'status'], { emitter, timeout: OUTLIVED }));
     const elapsed = performance.now() - began;
@@ -577,7 +573,7 @@ test('forge calls distinguish a failed exit from a timeout without changing thei
 // Ordinary decision counterpart: test/browser.test.mjs :: Table B: on macOS, /usr/bin/open exiting non-zero answers that it could not
 test('the real /usr/bin/open, given an address no application opens, leads the opener to answer that it could not, recording no call.end', { skip: process.platform === 'darwin' ? false : 'the opener runs /usr/bin/open on macOS alone' }, async () => {
   // No application claims this scheme, so `open` starts nothing and no page opens (#1763's journal measured exit 1).
-  const emitter = recorder();
+  const emitter = keeping();
   const answer = await openBrowser('rigger-no-such-scheme-1796://confirmation', { emitter });
   assert.equal(answer.opened, false, 'the opener answers that it could not');
   assert.ok(typeof answer.why === 'string' && answer.why.trim() !== '', `the opener says why: ${JSON.stringify(answer.why)}`);
@@ -656,9 +652,9 @@ test('throughL0 hands a call its standard input, and a call given none reads non
   const directory = holding(t);
   fixture(directory, 'gh', '/bin/cat; printf "|%s" "$#"');
   const args = ['secret', 'set', 'GATE_APP_PRIVATE_KEY', '--env', 'gate', '--repo', 'acme/widgets'];
-  const given = await withFirstOnPath(directory, () => settingsWriteRunner(args, { repo: 'acme/widgets', input: 'line one\nline two\n', emitter: recorder() }));
+  const given = await withFirstOnPath(directory, () => settingsWriteRunner(args, { repo: 'acme/widgets', input: 'line one\nline two\n', emitter: keeping() }));
   assert.equal(given.stdout, 'line one\nline two\n|7');
-  const none = await withFirstOnPath(directory, () => readRunner(['auth', 'status'], { emitter: recorder() }));
+  const none = await withFirstOnPath(directory, () => readRunner(['auth', 'status'], { emitter: keeping() }));
   assert.deepEqual(none, { status: 0, timedOut: false, timeout: 60_000, stdout: '|2', stderr: '' });
 });
 
@@ -670,7 +666,7 @@ test('each settings-write call records one call.end with side settings-write, an
   const { text, lines } = keyFile();
   const directory = holding(t);
   fixture(directory, 'gh', '/bin/cat > "$here/input"; printf "%s\\n" "$@" > "$here/args"; /usr/bin/env > "$here/variables"; printf \'{"id":7}\\n\'');
-  const emitter = recorder();
+  const emitter = keeping();
   const side = settingsWriteSide({ repo: 'acme/widgets' }, { emitter });
   const writes = [
     () => side.writeEnvironment({ protected_branches: false, custom_branch_policies: true }), () => side.addBranchPolicy('main'),
@@ -715,7 +711,7 @@ test("each App side call records one call.end with side app and the outcome curl
   for (const [named, answer, outcome] of cases) {
     const directory = holding(t);
     fixture(directory, 'curl', `/bin/cat > "$here/input"; printf "%s\\n" "$@" > "$here/args"; /usr/bin/env > "$here/variables"; ${answer}`);
-    const emitter = recorder();
+    const emitter = keeping();
     const side = appSide({ clock: { now: () => Date.now() }, emitter });
     for (const ask of [(until) => side.create(code, until), (until) => side.installed({ id: 6220611, key: text, owner: 'acme', name: 'widgets' }, until)]) {
       const ends = () => emitter.events.filter(({ event }) => event === 'call.end');
