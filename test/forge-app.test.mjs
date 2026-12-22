@@ -203,8 +203,9 @@ const unsent = { failure: { kind: ['conversion'], exit: undefined, status: undef
 /**
  * Every value `value` holds, itself included: each own property of each object it reaches, whatever
  * its kind, functions and byte arrays among them, enumerable or not, its key as text beside its value;
- * an error's cause among them; and each byte array's bytes as text. A byte array's own index keys are
- * read as its bytes. An error's stack, which V8 keeps behind an accessor, is read through it, and is
+ * an error's cause among them; and the bytes of each byte array, ArrayBuffer and SharedArrayBuffer as
+ * text. A typed array's index keys, the canonical ones below its length, are read as its bytes; every
+ * other own key, a DataView's digit keys among them, is read as a key. An error's stack, which V8 keeps behind an accessor, is read through it, and is
  * left out unless `stacks`, as it differs between two calls that build the same failure. Out of scope:
  * prototypes, and what is reachable only through a Map's or Set's entries, a WeakMap or WeakSet, a
  * Promise, a Proxy's target or a closure.
@@ -214,8 +215,10 @@ function reachable(value, { stacks = false } = {}, seen = new Set()) {
   if (seen.has(value)) return [];
   seen.add(value);
   const view = ArrayBuffer.isView(value);
-  const bytes = view ? [Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('utf8')] : [];
-  const keys = Reflect.ownKeys(value).filter((key) => (stacks || key !== 'stack') && !(view && typeof key === 'string' && /^\d+$/.test(key)));
+  const buffer = value instanceof ArrayBuffer || value instanceof SharedArrayBuffer;
+  const bytes = view ? [Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('utf8')] : buffer ? [Buffer.from(new Uint8Array(value)).toString('utf8')] : [];
+  const index = (key) => view && !(value instanceof DataView) && typeof key === 'string' && String(Number(key)) === key && Number(key) < value.length;
+  const keys = Reflect.ownKeys(value).filter((key) => (stacks || key !== 'stack') && !index(key));
   return [value, ...bytes, ...keys.flatMap((key) => [typeof key === 'symbol' ? key.description : key, ...reachable(ownValue(value, key), { stacks }, seen)])];
 }
 
@@ -525,6 +528,19 @@ function planting(changes = {}) {
 // naming another kind, or giving curl's exit and GitHub's status swapped or either wrong; or no
 // failure where the answer is not the App whole or the installation read.
 test("each failure the side builds holds only the kind of request, curl's exit and GitHub's status, for answers holding each of the App's secrets", async () => {
+  const carried = 'carried-secret-q4';
+  const filled = (kind) => {
+    const buffer = new kind(carried.length);
+    new Uint8Array(buffer).set(Buffer.from(carried));
+    return buffer;
+  };
+  const carriers = [
+    ["a typed array's own key that is no index", Object.assign(new Uint8Array(2), { '01': carried })],
+    ["a DataView's own digit key", Object.assign(new DataView(new ArrayBuffer(2)), { 5: carried })],
+    ["an ArrayBuffer's bytes", { buf: filled(ArrayBuffer) }],
+    ["a SharedArrayBuffer's bytes", { sab: filled(SharedArrayBuffer) }],
+  ];
+  for (const [named, carrier] of carriers) assert.deepEqual(holding(carrier, [carried]), [carried], `the scan reads ${named}`);
   const whole = planting();
   const answers = [[whole, 201, 18, false], [whole, 404, 0, false], [whole, 422, 0, true], [whole, 302, 0, false], [whole, 502, 0, true], [whole, '000', 7, true],
     [planting({ pem: 'not a key' }), 201, 0, false], [planting({ id: undefined }), 201, 0, false],
