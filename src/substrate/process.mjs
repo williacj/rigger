@@ -12,12 +12,13 @@ import { inspect } from 'node:util';
 import { realHost } from './host.mjs';
 import { writeWhole } from './standard-error.mjs';
 
-/** Refuses an incomplete L0 clock before an adapter entry point performs host operations. */
-function requireClock(clock) {
+/** Refuses an incomplete L0 clock or missing ending source before an adapter entry point performs host operations. */
+function requireHost({ clock, ending }) {
   if (clock === undefined || clock === null) throw new TypeError('the process adapter requires a host clock');
   for (const method of ['now', 'pause', 'schedule', 'cancel']) {
     if (typeof clock[method] !== 'function') throw new TypeError(`the host clock requires callable ${method}`);
   }
+  if (ending == null) throw new TypeError('the process adapter requires a host ending source');
 }
 
 /**
@@ -167,7 +168,7 @@ export const LEFT_OUT = {
 };
 
 /**
- * Every call L0 has in flight, by its group, from the step that creates the group until a turn
+ * Every call L0 has in flight, from the step that creates the group until a turn
  * after the call settles, with what the exit cleanup needs to end and record it: the call's `L0`
  * emitter, its `ps` and read timeout, the step its caller handed it for the exit, the command's
  * child process, which says how the command ended where Node has reaped it, the kills the call has
@@ -344,30 +345,33 @@ export function atExit(step) {
  * one that landed between the spawn and the install would leave the new group running, unkilled
  * and unrecorded.
  */
-let installed = false;
+const installed = new WeakMap();
 
 /**
  * Installs the exit cleanup, once: on `exit`, and ahead of every other listener on every signal in
  * `HANDLED`. It stays ahead: a listener put ahead of it later has it put back in front before
  * anything else runs, because a signal is only ever emitted from the event loop.
  */
-function install() {
-  if (installed) return;
-  installed = true;
-  process.on('exit', cleanup);
-  for (const name of HANDLED) process.prependListener(name, onSignal);
-  process.on('newListener', (name) => {
+function installCleanup(host) {
+  const { ending } = host;
+  if (installed.has(ending)) return;
+  const onSignal = receiveSignal.bind(null, host);
+  installed.set(ending, onSignal);
+  if (ending === realHost.ending) process.on('exit', cleanup.bind(null, ending));
+  else ending.on('exit', cleanup.bind(null, ending));
+  for (const name of HANDLED) ending.prependListener(name, onSignal);
+  ending.on('newListener', (name) => {
     if (HANDLED.includes(name)) queueMicrotask(() => ahead(name));
   });
-}
 
-/** Puts `onSignal` first among `name`'s listeners, where it is there at all. */
-function ahead(name) {
-  const listeners = process.listeners(name);
-  if (!listeners.includes(onSignal) || listeners[0] === onSignal) return;
-  // Node removes the last instance of a listener added twice, which is the one behind.
-  process.prependListener(name, onSignal);
-  process.removeListener(name, onSignal);
+  /** Puts `onSignal` first among `name`'s listeners, where it is there at all. */
+  function ahead(name) {
+    const listeners = ending.listeners(name);
+    if (!listeners.includes(onSignal) || listeners[0] === onSignal) return;
+    // Node removes the last instance of a listener added twice, which is the one behind.
+    ending.prependListener(name, onSignal);
+    ending.removeListener(name, onSignal);
+  }
 }
 
 /**
@@ -380,11 +384,13 @@ function ahead(name) {
  * It runs ahead of every other listener, so a `once` listener that has not yet run is still
  * counted, and no listener can end the process before the cleanup has run.
  */
-function onSignal(name) {
-  cleanup();
-  process.removeListener(name, onSignal);
-  if (process.listenerCount(name) === 0) realHost.signal(process.pid, name);
-  else setImmediate(() => process.listeners(name).includes(onSignal) || process.prependListener(name, onSignal));
+function receiveSignal(host, name) {
+  const { ending } = host;
+  const onSignal = installed.get(ending);
+  cleanup(ending);
+  ending.removeListener(name, onSignal);
+  if (ending.listenerCount(name) === 0) host.signal(host.pid(), name);
+  else setImmediate(() => ending.listeners(name).includes(onSignal) || ending.prependListener(name, onSignal));
 }
 
 /**
@@ -405,14 +411,18 @@ function onSignal(name) {
  * the sink's end does. Each time it runs, it reads again a process table it gave up on before
  * (`unanswered`).
  */
-function cleanup() {
-  for (const [read, host] of reads) host.killChild(read, 'SIGKILL');
+function cleanup(ending) {
+  for (const [read, host] of reads) {
+    if (host.ending === ending) host.killChild(read, 'SIGKILL');
+  }
   unanswered.clear();
   unreadSince = undefined;
   const ended = [];
   let began;
-  for (const [group, call] of calls) {
-    calls.delete(group);
+  for (const [key, call] of calls) {
+    if (call.host.ending !== ending) continue;
+    calls.delete(key);
+    const group = call.child.pid;
     if (call.tracked !== undefined) stopTracking(call);
     attempt(() => {
       const now = call.host.clock.now();
@@ -427,7 +437,7 @@ function cleanup() {
   });
   if (unrecorded.length > 0) attempt(() => writeWhole(`${refused(unrecorded).message}\n`));
   for (const [group, { onExit, child }, look] of ended) attempt(() => onExit?.(group, { ...endingOf(child, look), ...(look.unswept === undefined ? {} : { unswept: look.unswept }) }));
-  for (const step of steps) attempt(step);
+  if (ending === realHost.ending) for (const step of steps) attempt(step);
 }
 
 /**
@@ -1290,7 +1300,7 @@ function reachedUnread(named = [], stuck, { unlisted, unconfirmed }, kill) {
  * cannot read.
  */
 export function containNow(group, { readTimeout, host = realHost }) {
-  requireClock(host.clock);
+  requireHost(host);
   const { ps } = host;
   const { now } = host.clock;
   const spawn = host.spawnSync;
@@ -1959,7 +1969,7 @@ function refused(unrecorded, result, ending = '') {
  * alone, and the dispatch's ending still ends it ("Failure model").
  */
 export async function runCommand({ command, args, cwd, env, input, timeout, emitter, onGroup, onExit, onTracked, onSigns, directory, scratch, track = false, host = realHost, readTimeout = READ_TIMEOUT, outputBound = OUTPUT_BOUND, trace }) {
-  requireClock(host.clock);
+  requireHost(host);
   const { ps, lsof, signal: kill } = host;
   // The caller opens the emitter, so an `L0` event carries the card L0 never knows. There is no
   // default: a kill with nowhere to be recorded is refused before anything starts, and an emitter
@@ -1978,7 +1988,7 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
   if (why !== undefined) throw startFailure(notStarted(command, why), real === undefined ? 'directory-unusable' : 'directory-illegible', real === undefined ? {} : { path: real });
   const { real: scratchReal, why: scratchWhy } = scratch === undefined ? {} : placed(scratch, host);
   if (scratchWhy !== undefined) throw startFailure(notStarted(command, scratchWhy), scratchReal === undefined ? 'directory-unusable' : 'scratch-illegible', scratchReal === undefined ? {} : { path: scratchReal });
-  install();
+  installCleanup(host.ending === realHost.ending ? realHost : host);
   const stdin = input === undefined ? 'ignore' : 'pipe';
   const child = spawned(command, () => host.spawn(command, args, { cwd, env, detached: true, stdio: [stdin, 'pipe', 'pipe'] }), cwd, host);
   // Where the spawn failed after it returned, Node gives the child no pid and emits why after.
@@ -1996,14 +2006,16 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
   const output = Promise.all([drained(child.stdout), drained(child.stderr)]);
   const call = { emitter, host, ps, lsof, readTimeout, kill, onExit, onTracked, onSigns, trace, directory: real, scratch: scratchReal, child, events: [], contained: false };
   if (track) call.tracked = new Map();
-  calls.set(child.pid, call);
+  // Independent ending sources may assign the same group number to different children.
+  const key = host.ending === realHost.ending ? child.pid : child;
+  calls.set(key, call);
   // A call the exit cleanup took is one it has ended and recorded, so the call records nothing
   // more of it.
-  const taken = () => !calls.has(child.pid);
+  const taken = () => !calls.has(key);
   // The call is let go a turn after it settles, and not as it settles, because the caller's code
   // after its await runs in the turn it settles: an ending in that turn still reaches the caller's
   // step, which must then do nothing for a call it has finished.
-  const release = () => setImmediate(() => calls.get(child.pid) === call && calls.delete(child.pid)).unref();
+  const release = () => setImmediate(() => calls.get(key) === call && calls.delete(key)).unref();
   try {
     if (onGroup) onGroup(child.pid, startOf(ps, child.pid, readTimeout, host));
   } catch (refusal) {
@@ -2084,7 +2096,7 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
  * (`ARCHITECTURE.md`, "Failure model").
  */
 export async function killRecordedGroup({ group, started, tracked = [], emitter, directory, identity, scratch, settled = false, unended: signProcesses = [], unread = [], onSigns, host = realHost, readTimeout = READ_TIMEOUT }) {
-  requireClock(host.clock);
+  requireHost(host);
   const { ps, lsof, signal: kill } = host;
   const groupRead = !settled || unread.some(({ kind }) => kind === 'group' || kind === 'dispatch');
   const starts = groupRead ? await startsIn(ps, group, readTimeout, host) : new Map();
@@ -2471,4 +2483,19 @@ export function processSigns(processes, { host = realHost, readTimeout = READ_TI
     } catch { /* A failed name read cannot show an identity gone. */ }
   }
   return { unended, tracked: unended.filter(({ pid, started }) => started !== undefined && started === rows.get(pid).started) };
+}
+
+/**
+ * Each process one read of the whole process table lists, by pid: its parent, its group, whether
+ * it has exited with its parent not yet reaping it, and its start time. A read that fails, times
+ * out or prints a row L0 cannot read throws, so no caller walks part of a table.
+ */
+export function processTable({ host = realHost, readTimeout = READ_TIMEOUT } = {}) {
+  const read = host.spawnSync(host.ps, ['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart='], { env: PS_ENV, ...reader(readTimeout) });
+  if (read.error || read.status !== 0 || read.stderr !== '') throw new Error(`the whole process table could not be read: ${read.error?.message ?? `ps exited ${read.status}: ${read.stderr}`}`);
+  return new Map([...rowsOf(read.stdout)].map(([pid, row]) => {
+    const fields = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(row);
+    if (!fields) throw new Error(`the process table held a row L0 cannot read: ${JSON.stringify(row)}`);
+    return [pid, { parent: Number(fields[1]), group: Number(fields[2]), exited: fields[3].startsWith('Z'), started: secondsOf(fields[4]) }];
+  }));
 }

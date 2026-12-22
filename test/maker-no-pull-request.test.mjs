@@ -13,10 +13,12 @@ import { optionalRun, optionalWorld } from './optional-config-world.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { START } from './clock-report-world.mjs';
 import { postedNote } from './escalation-world.mjs';
+import { REASON } from './escalation-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { gitIn } from './git-repository.mjs';
 import { ADMITTED, card } from './verb-consumer.mjs';
 import { streamPath } from '../src/observation/sink.mjs';
+import { parseEscalationComment } from '../src/workflow/escalation.mjs';
 
 const CARD = 10;
 const LINE = `rigger-${CARD}`;
@@ -54,6 +56,16 @@ function holding(world, pull) {
 
 /** Whether `args`, a `gh` request, is L2's read of the pull requests from card 10's line of work. */
 const pullRead = (args) => args.some((arg) => arg.includes(`pullRequests(headRefName: "${LINE}"`));
+
+/**
+ * What `gh api` answers where the forge responds HTTP 502 with an empty body that is not JSON, read
+ * from gh's source at tag v2.105.0 (commit e1219499a578b69e3437adaa31cd60614e23c802), not captured:
+ * `processResponse` in pkg/cmd/api/api.go copies the empty body to stdout, writes `gh: HTTP 502` to
+ * stderr and returns `cmdutil.SilentError`, which `Main` in internal/ghcmd/cmd.go exits 1 for. The
+ * older answers N7 and the refused-comment test give keep this exit and stdout; their stderr text
+ * after `gh: HTTP 502` is scripted, a marker those tests look for, and gh writes no such text.
+ */
+const BAD_GATEWAY = { status: 1, stdout: '', stderr: 'gh: HTTP 502\n' };
 
 /** Has `world`'s forge answer each `gh` request as `answer(args, forge)` says, `forge` answering as the fake does. */
 function answering(world, answer) {
@@ -208,6 +220,7 @@ test('N7: where L2\'s read of the card\'s pull requests fails after the exit, th
     left = tipIn(cwd);
     exited = true;
   } });
+  // BAD_GATEWAY's answer, but for the scripted text after `gh: HTTP 502`; BAD_GATEWAY names gh's source.
   answering(world, async (args, forge) => (exited && pullRead(args) ? { status: 1, stdout: '', stderr: 'gh: HTTP 502: the forge is unavailable' } : forge()));
 
   await world.start();
@@ -358,6 +371,7 @@ test('the verb\'s hand-over line for an R-LOOP-21 escalation names Rigger as rai
 // proves R-LOOP-21
 test('where the escalation\'s comment is refused, the verb\'s hand-over line for the card names Rigger as raising it, its category and its reason, and no acceptance item', async (t) => {
   const world = makerWorld(t, { beforeMaker: ({ cwd }) => commitIn(cwd, 'unsaid') });
+  // BAD_GATEWAY's answer, but for the scripted text after `gh: HTTP 502`; BAD_GATEWAY names gh's source.
   answering(world, async (args, forge) => (args.includes(`repos/acme/widgets/issues/${CARD}/comments`) && args.includes('POST')
     ? { status: 1, stdout: '', stderr: 'gh: HTTP 502: the forge is unavailable' } : forge()));
 
@@ -403,4 +417,187 @@ test('a fresh maker that exits 0 where L2 reads one open pull request from its l
   assert.equal(makersRan(world), 1);
   assert.ok(world.events().some(({ layer, event, cause, to }) => layer === 'L2' && event === 'transition' && cause === 'returned' && to === 'review'));
   assert.equal(world.events().some(({ event }) => event === 'review.escalate' || event === 'review.withheld'), false);
+});
+
+/** The body of a maker's note under `dispatch` that Rigger reads on card 10, whose acceptance holds one item. */
+const readableNote = (dispatch, category = 'ambiguous') => postedNote(dispatch, category).body.replace('item: 2', 'item: 1');
+
+/** Comment `n` on card 10's issue, as `commentOf` in fake-repository.mjs holds one. A later comment's id sorts first, so no order by id passes for the oldest first. */
+const noteComment = (n, body, extra = {}) => ({ id: `IC_kwDOnote${9 - n}`, createdAt: `2026-12-16T12:0${n}:00Z`, author: { login: 'maker-account' }, body, ...extra });
+
+/** The role each author of a comment on card 10 holds on the repository, as fake-gh.mjs answers `repository.permissions`. `rigger-fake` writes each comment given no author. */
+const ROLES = { 'rigger-fake': 'write', 'maker-account': 'write', maintainer: 'maintain', reader: 'read', triager: 'triage' };
+
+/** A dispatch id no maker in these worlds holds. */
+const OTHER_DISPATCH = 'd-99999999-8888-7777-6666-555555555555';
+
+/**
+ * Card #1657's cases: what card 10's issue holds once its maker under `dispatch` exits, and which
+ * escalation follows, the `loop`'s as it reads where no comment names the dispatch, the `maker`'s
+ * own, or the loop's naming `unread`, the comments Rigger could not read as the maker's note.
+ */
+const NOTE_CASES = [
+  ['E1: no comment', () => [], { raiser: 'loop' }],
+  ['E1: the block under a quote prefix', (id) => [noteComment(1, readableNote(id).replace(/^/gm, '> '))], { raiser: 'loop' }],
+  ['E1: the dispatch named outside the block\'s fence', (id) => [noteComment(1, `${readableNote(OTHER_DISPATCH)}\ndispatch: ${id}`)], { raiser: 'loop' }],
+  ['E2: a note Rigger reads', (id) => [noteComment(1, readableNote(id, 'critical'))], { raiser: 'maker' }],
+  ['E3: text after the closing fence', (id) => [noteComment(1, `${readableNote(id)}\n\n| Item | State |\n|---|---|\n| 1 | unmet |`)], { raiser: 'loop', unread: [1] }],
+  ['E3: the block repeated by another writer, with text after it', (id) => [noteComment(1, `${readableNote(id)}\n\nAs the maker said.`, { author: { login: 'maintainer' } })], { raiser: 'loop', unread: [1] }],
+  ['E4: an item past the acceptance\'s count', (id) => [noteComment(1, readableNote(id).replace('item: 1', 'item: 2'))], { raiser: 'loop', unread: [1] }],
+  ['E5: a category Rigger does not have', (id) => [noteComment(1, readableNote(id, 'blocked'))], { raiser: 'loop', unread: [1] }],
+  ['E6: an edited note', (id) => [noteComment(1, readableNote(id), { lastEditedAt: '2026-12-16T12:05:00Z', includesCreatedEdit: true })], { raiser: 'loop', unread: [1] }],
+  ['E7: a block naming another dispatch', () => [noteComment(1, `${readableNote(OTHER_DISPATCH)}\n\nMore.`)], { raiser: 'loop' }],
+  ['E8: a block by a reader', (id) => [noteComment(1, readableNote(id), { author: { login: 'reader' } })], { raiser: 'loop' }],
+  ['E8: a block by a triager', (id) => [noteComment(1, `${readableNote(id)}\n\nMore.`, { author: { login: 'triager' } })], { raiser: 'loop' }],
+  ['E9: a note Rigger reads, then one it cannot', (id) => [noteComment(1, readableNote(id, 'critical')), noteComment(2, `${readableNote(id)}\n\nMore.`)], { raiser: 'maker' }],
+  ['E9: a note Rigger cannot read, then one it can', (id) => [noteComment(1, `${readableNote(id)}\n\nMore.`), noteComment(2, readableNote(id, 'critical'))], { raiser: 'maker' }],
+  ['E10: two lines before the block', (id) => [noteComment(1, `The maker stopped.\nIts note follows.\n${readableNote(id)}`)], { raiser: 'loop', unread: [1] }],
+  ['E11: a reason on two lines', (id) => [noteComment(1, readableNote(id).replace('\ndispatch:', '\nand a second line.\ndispatch:'))], { raiser: 'loop', unread: [1] }],
+  ['E11: no category line', (id) => [noteComment(1, readableNote(id).replace('category: ambiguous\n', ''))], { raiser: 'loop', unread: [1] }],
+  ['E11: item 0', (id) => [noteComment(1, readableNote(id).replace('item: 1', 'item: 0'))], { raiser: 'loop', unread: [1] }],
+  ['several notes Rigger cannot read, among comments that name no dispatch of this maker', (id) => [
+    noteComment(1, `${readableNote(id)}\n\nMore.`),
+    noteComment(2, `${readableNote(OTHER_DISPATCH)}\n\nMore.`),
+    noteComment(3, readableNote(id, 'blocked'), { author: { login: 'maintainer' } }),
+    noteComment(4, readableNote(id), { author: { login: 'reader' } }),
+    noteComment(5, readableNote(id).replace('item: 1', 'item: 0')),
+  ], { raiser: 'loop', unread: [1, 3, 5] }],
+];
+
+/**
+ * Runs `rigger once` over card 10, whose `maker`, `fresh` or `continuing`, posts what `comments`
+ * answers for its dispatch id and exits 0 having delivered nothing. Answers the world, the verb's
+ * answer, the comments posted, and the tip the maker left.
+ */
+async function exitedWith(t, maker, comments) {
+  let posted;
+  let left;
+  const beforeMaker = ({ world: here, cwd }) => {
+    if (maker === 'fresh') commitIn(cwd, 'undelivered');
+    left = tipIn(cwd);
+    const { dispatch } = here.events().findLast(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'engineer');
+    posted = comments(dispatch);
+    const state = here.state();
+    state.repository.permissions = ROLES;
+    state.repository.issues.find(({ number }) => number === CARD).comments = posted;
+    writeFileSync(here.statePath, JSON.stringify(state));
+  };
+  const world = maker === 'fresh' ? makerWorld(t, { beforeMaker }) : continuingWorld(t, { beforeMaker }).world;
+  const answer = await world.start();
+  return { world, answer, posted, left };
+}
+
+/** The lines naming the work in card 10's escalation, below its reason: the maker's own where `item` is given. */
+function workLines(maker, { world, left }, item) {
+  const pull = maker === 'fresh' ? [] : ['Pull request: #77', `Head: ${left}`];
+  if (item !== undefined) return [`Acceptance item: ${item}`, ...pull, `Line of work: ${LINE}`];
+  return maker === 'fresh' ? [`Line of work: ${LINE}`, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`] : pull;
+}
+
+/** The loop's whole escalation comment where no comment names the maker's dispatch, as at card #1657's merge base. */
+function loopEscalation(maker, ran) {
+  const reason = maker === 'fresh'
+    ? `card #${CARD}'s maker started its work from the beginning and exited 0, and ${NO_OPEN}`
+    : `card #${CARD}'s continuing maker exited 0 at head ${ran.left}, the head it was given, so it answered nothing.\nreviewer (needs revision): The widget must turn blue.; unmet item 1: The widget turns blue when pressed.`;
+  return `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\n${workLines(maker, ran).join('\n')}\n`;
+}
+
+/** A statement that something could not be read, in any of the ways English commonly says it. */
+const NOT_READ = /\bRigger (?:could not|couldn't|cannot|can't|(?:was|is) unable to|failed to) read\b/i;
+
+/**
+ * What `reason` says of each of `notes`: the sentences from the one naming its node id up to the one
+ * naming the next note's, each run of whitespace made one space however they are wrapped, with the
+ * note's id, author and time taken out, so an author's login is never read as the explanation.
+ */
+function explanations(reason, notes) {
+  const sentences = reason.split(/(?<=[.!?])\s+/);
+  const naming = (id) => sentences.findIndex((sentence) => sentence.includes(id));
+  return notes.map(({ id, author, createdAt }) => {
+    const start = naming(id);
+    const next = notes.map((other) => naming(other.id)).filter((at) => at > start);
+    return sentences.slice(start, next.length === 0 ? sentences.length : Math.min(...next)).join(' ')
+      .replace(/\s+/g, ' ').replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
+  });
+}
+
+/** Asserts `text` holds each of `notes`' references, its node id, author and time, in their order. */
+function namesNotes(text, notes, where) {
+  for (const { id, author, createdAt } of notes) for (const part of [id, author.login, createdAt]) assert.ok(text.includes(part), `${where} names ${part}: ${text}`);
+  const places = notes.map(({ id }) => text.indexOf(id));
+  assert.deepEqual(places, places.toSorted((a, b) => a - b), `${where} names the oldest first: ${text}`);
+}
+
+/** Runs each of `NOTE_CASES` for `maker` and asserts the escalation it owes. */
+async function noteCases(t, maker) {
+  for (const [name, comments, { raiser, unread = [] }] of NOTE_CASES) await t.test(name, async (t) => {
+    const ran = await exitedWith(t, maker, comments);
+    const { world, answer, posted } = ran;
+    const held = await cardOf(world);
+    assert.deepEqual({ column: held.column, escalated: held.labels.includes('rigger:escalated') }, { column: 'Owner', escalated: true });
+    const [body, ...others] = held.comments.slice(posted.length);
+    assert.deepEqual(others, [], 'Rigger posted one comment');
+    const escalations = world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
+    const category = raiser === 'maker' ? 'critical' : 'ambiguous';
+    assert.deepEqual(escalations.map((each) => [each.category, each.raiser, each.destination]), [[category, raiser, 'owner']]);
+    const [escalation] = escalations;
+
+    const named = unread.map((n) => posted[n - 1]);
+    for (const { id } of posted.filter((each) => !named.includes(each))) for (const text of [body, escalation.reason, answer.text]) assert.ok(!text.includes(id), `${id} is not named: ${text}`);
+    if (raiser === 'maker') {
+      assert.deepEqual([escalation.item, escalation.reason], [1, REASON]);
+      assert.equal(body, `Rigger escalates card #${CARD} to the owner (critical).\n\n${REASON}\n\n${workLines(maker, ran, 1).join('\n')}\n`);
+      return;
+    }
+    const alone = loopEscalation(maker, ran);
+    if (named.length === 0) {
+      assert.equal(body, alone);
+      return;
+    }
+    for (const line of alone.split('\n')) assert.ok(body.includes(line), `the comment still says ${line}: ${body}`);
+    namesNotes(body, named, 'the comment');
+    namesNotes(JSON.stringify(escalation), named, 'the event record');
+    namesNotes(answer.text, named, 'the hand-over line');
+    const read = parseEscalationComment(body);
+    assert.equal(read.category, 'ambiguous');
+    assert.doesNotMatch(read.reason, /^(?:Pull request|Head|Line of work|Workspace):/m);
+    namesNotes(read.reason, named, 'the reason read back');
+    for (const [n, said] of explanations(read.reason, named).entries()) {
+      const { id } = named[n];
+      assert.match(said, NOT_READ, `what Rigger says of ${id} is that it could not read it: ${said}`);
+      assert.match(said, /\bescalation\s+note\b/i, `what Rigger says of ${id} names an escalation note: ${said}`);
+      assert.match(said, /\bmaker\b/i, `what Rigger says of ${id} gives the note to the maker: ${said}`);
+    }
+  });
+}
+
+// proves R-LOOP-21, R-ESCALATE-7
+test('a fresh maker that delivers nothing escalates with its own note where Rigger reads one, and otherwise with each note of its dispatch Rigger could not read named', async (t) => {
+  await noteCases(t, 'fresh');
+});
+
+// proves R-LOOP-32, R-ESCALATE-7
+test('a continuing maker that answers nothing escalates with its own note where Rigger reads one, and otherwise with each note of its dispatch Rigger could not read named', async (t) => {
+  await noteCases(t, 'continuing');
+});
+
+// proves R-LOOP-21, R-LOOP-32
+test('where the read of the card\'s issue comments fails after a maker exits 0, Rigger posts no escalation, and the failure names the read', async (t) => {
+  for (const maker of ['fresh', 'continuing']) await t.test(maker, async (t) => {
+    let exited = false;
+    const beforeMaker = ({ world: here }) => {
+      exited = true;
+      // The issue's comment read, however its query is spaced: GraphQL gives whitespace no meaning.
+      answering(here, async (args, forge) => (args.some((arg) => arg.replace(/\s+/g, '').includes(`issue(number:${CARD}){comments(`)) ? BAD_GATEWAY : forge()));
+    };
+    const world = maker === 'fresh' ? makerWorld(t, { beforeMaker }) : continuingWorld(t, { beforeMaker }).world;
+
+    const answer = await world.start();
+
+    assert.ok(exited, 'the maker ran');
+    assert.notEqual(answer.code, 0, answer.text);
+    assert.match(answer.text, new RegExp(`issue #?${CARD}'s comments.*${BAD_GATEWAY.stderr.trim()}`));
+    assert.deepEqual((await cardOf(world)).comments, []);
+    assert.equal(world.events().some(({ event }) => event === 'review.escalate'), false);
+  });
 });

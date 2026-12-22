@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { refuseAfterBoardRead } from './call-event-fixtures.mjs';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,11 +57,18 @@ function installAgentCli(dir) {
   return { runs: () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').filter(Boolean) : []) };
 }
 
-/** The real bin's `run`, spawned in `consumer` under `env`, with what it printed and exited. */
-function spawnRun(consumer, env) {
+/**
+ * The real bin's `run`, spawned in `consumer` under `env`, with what it printed, the status it
+ * exited with, the signal that ended it and how many milliseconds it took. `trace` is handed that,
+ * and any error the spawn met, before the error is asserted absent.
+ */
+function spawnRun(consumer, env, trace = () => {}) {
+  const started = performance.now();
   const ran = spawnSync(process.execPath, [bin, 'run'], { cwd: consumer, encoding: 'utf8', env });
+  const ended = { out: ran.stdout ?? '', err: ran.stderr ?? '', code: ran.status, signal: ran.signal, duration: performance.now() - started };
+  trace(ended, ran.error);
   assert.equal(ran.error, undefined);
-  return { out: ran.stdout, err: ran.stderr, code: ran.status };
+  return ended;
 }
 
 /**
@@ -72,9 +79,10 @@ function spawnRun(consumer, env) {
  * the consumer's event stream takes appends: `accepting`, the default; `refusing`, where the
  * stream is a directory before the run, so it refuses every append from the start; or
  * `refusing-after-move`, where the `gh` first on PATH answers as the fake does and makes the
- * stream that directory once it has answered a move.
+ * stream that directory once it has answered a move. `trace`, given, names each run to `spawnRun`'s
+ * trace: `trace('first')` for the first and `trace('second')` for `again()`'s.
  */
-function run(board, { concurrency, record = 'accepting' }) {
+function run(board, { concurrency, record = 'accepting', trace }) {
   const consumer = consumerRepository(concurrency);
   const dir = temporaryDirectory('rigger-run-gh-');
   const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...board } });
@@ -86,7 +94,7 @@ function run(board, { concurrency, record = 'accepting' }) {
   // The board wrapper arms refusal; all reads finish before the pull start attempts its append.
   if (record === 'refusing-after-board-read') env.NODE_OPTIONS = refuseAfterBoardRead(temporaryDirectory('rigger-run-board-refusal-'), fake.gh, stream);
   const shared = { consumer, model: fake.model, agentRuns: agent.runs, fake };
-  return { ...spawnRun(consumer, env), ...shared, again: () => ({ ...spawnRun(consumer, env), ...shared }) };
+  return { ...spawnRun(consumer, env, trace?.('first')), ...shared, again: () => ({ ...spawnRun(consumer, env, trace?.('second')), ...shared }) };
 }
 
 /** Each card on the fake board by number, with the display name of the column it is in now. */
@@ -181,7 +189,7 @@ function sharedRun(start, reads = {}) {
   let result;
   async function collect() {
     const ran = await start();
-    const snapshot = { code: ran.code, out: ran.out, err: ran.err };
+    const snapshot = { code: ran.code, signal: ran.signal, duration: ran.duration, out: ran.out, err: ran.err };
     for (const [name, read] of Object.entries(reads)) {
       try {
         const value = await read(ran);
@@ -332,8 +340,31 @@ test('run, given N 3, no ready card, and an unclaimed coding card and an unclaim
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event !== 'transition').map(({ event, card }) => ({ event, card })).sort((one, other) => one.card - other.card), [{ event: 'review.escalate', card: 50 }, { event: 'acceptance.history', card: 60 }, { event: 'review.escalate', card: 60 }]);
 });
 
+/**
+ * Asserts the run's standard error names `card` claimed. Where it does not, the failure states how
+ * the run ended and what it wrote to each stream: the bin writes its text to standard output when it
+ * exits 0, and a run a signal ends before it writes leaves both streams empty.
+ */
+function assertClaimed(ran, card) {
+  if (new RegExp(`claimed #${card}\\b`).test(ran.err)) return;
+  assert.fail(`the run's standard error names no claim of #${card}: it ended with status ${ran.code} and signal ${ran.signal} after ${Math.round(ran.duration)} ms; standard error: ${JSON.stringify(ran.err)}; standard output: ${JSON.stringify(ran.out)}`);
+}
+
+/**
+ * Where `RIGGER_REPLAY_TRACE` names a file, a `spawnRun` trace appending to it, as one JSON line,
+ * how the replay's run named `which` ended: its status, its signal, its milliseconds and the bytes
+ * it wrote to standard output and standard error, with the spawn's error where it met one. It
+ * records every run, passed or failed, so a trace of the replay holds the runs that passed too.
+ */
+const replayTrace = (which) => (ended, error) => {
+  const path = process.env.RIGGER_REPLAY_TRACE;
+  if (path === undefined || path === '') return;
+  const { code, signal, duration, out, err } = ended;
+  appendFileSync(path, `${JSON.stringify({ run: which, at: new Date().toISOString(), code, signal, duration: Math.round(duration), outBytes: Buffer.byteLength(out), errBytes: Buffer.byteLength(err), ...(error === undefined ? {} : { error: error.message }) })}\n`);
+};
+
 const replay = sharedRun(async () => {
-  const first = run(TWO_READY, { concurrency: 3 });
+  const first = run(TWO_READY, { concurrency: 3, trace: replayTrace });
   assert.deepEqual(await columnsOf(first), { 10: 'Coding', 20: 'Coding' }, first.err);
   const before = transitionsIn(eventsOf(first));
   assert.equal(before.length, 2, JSON.stringify(before));
@@ -344,15 +375,15 @@ const replay = sharedRun(async () => {
 test('given a board with no ready card, a second run claims the cards the first left in the coding column', async () => {
   const second = await replay();
 
-  assert.match(second.err, /claimed #10\b/, second.err);
-  assert.match(second.err, /claimed #20\b/, second.err);
+  assertClaimed(second, 10);
+  assertClaimed(second, 20);
   assert.notEqual(second.code, 0);
 });
 
 test('given a board with no ready card, a second run writes no L2 transition event for the cards the first left in the coding column', async () => {
   const second = await replay();
 
-  assert.match(second.err, /claimed #10\b/, second.err);
+  assertClaimed(second, 10);
   assert.deepEqual(transitionsIn(second.events()), second.before());
   // By item: L3 moves the cards it claims at once, so the board takes the moves in either order.
   assert.deepEqual((await movesOf(second)).sort(([one], [other]) => one.localeCompare(other)), [['item-1', 'Coding'], ['item-2', 'Coding']]);
@@ -408,8 +439,11 @@ test('given an event stream that refuses every append from the start, run leaves
   assert.match(ran.err, /EISDIR/);
 });
 
-test('given an event stream that refuses every append after the board read, run says in a line of its own each card it did not start, and the sink\'s error', () => {
+test('given an event stream that refuses every append after the board read, run says in a line of its own each card it did not start, and the sink\'s error', async () => {
   const ran = run(TWO_READY, { concurrency: 3, record: 'refusing-after-board-read' });
+
+  assert.deepEqual(await columnsOf(ran), { 10: 'Ready', 20: 'Ready' });
+  assert.deepEqual(await movesOf(ran), []);
 
   for (const number of [10, 20]) {
     const line = ran.err.split('\n').find((held) => new RegExp(`#${number}\\b`).test(held));
@@ -985,32 +1019,25 @@ test('P1: over the refusal a run paused during its maker finishes the claimed ca
 
 // Host reason: wiring. Controlled counterpart: 'L2 moves a Review card to Owner over the refusal,
 // where its kind ends with the owner or names the owner alone' in test/private-free-policy.test.mjs.
-test('P2: over the refusal a new run under a persisted closer exits 0 naming it and claims no Review card a stopped run left', async () => {
+test('P2: a paused restart names the closer and leaves Review untouched over the refusal, P3: after resume the next run moves it to Owner without remake, rejudging or merge', async () => {
   const world = await leftInReview();
   assert.equal(world.verb('pause').code, 0);
-  const before = await forgeOf(world);
-  const roles = world.agent.runs().length;
+  const beforePauseRestart = await forgeOf(world);
+  const pausedRoles = world.agent.runs().length;
 
-  const ran = world.verb('run');
+  const paused = world.verb('run');
 
-  assert.equal(ran.code, 0, ran.out + ran.err);
-  assert.match(ran.out, /admission is closed by owner/, ran.out);
-  assert.deepEqual(await forgeOf(world), before);
-  assert.equal(world.agent.runs().length, roles);
+  assert.equal(paused.code, 0, paused.out + paused.err);
+  assert.match(paused.out, /admission is closed by owner/, paused.out);
+  assert.deepEqual(await forgeOf(world), beforePauseRestart);
+  assert.equal(world.agent.runs().length, pausedRoles);
   const [first, second, ...others] = runsIn(world);
   assert.deepEqual(others, []);
   assert.notEqual(first, second, 'a second run identity holds the restart');
-  assert.notEqual(ran.pid, world.stopped.pid, 'a second process holds the restart');
+  assert.notEqual(paused.pid, world.stopped.pid, 'a second process holds the restart');
   assert.deepEqual(streamOf(world, second).filter(({ layer, event }) => layer === 'L3' && ['pull', 'dispatch'].includes(event)), []);
   assert.ok(streamOf(world, first).some(({ event, role }) => event === 'dispatch' && role === 'architect'), 'the first run\'s stream is whole');
-});
 
-// Host reason: wiring. Controlled counterpart: 'L2 moves a Review card to Owner over the refusal,
-// where its kind ends with the owner or names the owner alone' in test/private-free-policy.test.mjs.
-test('P3: over the refusal, after the owner resumes, a stopped run\'s Review card moves to Owner without a remake or a rejudging, and no merge follows', async () => {
-  const world = await leftInReview();
-  assert.equal(world.verb('pause').code, 0);
-  assert.equal(world.verb('run').code, 0);
   assert.equal(world.verb('resume').code, 0);
   const before = await forgeOf(world);
   const roles = world.agent.runs().length;

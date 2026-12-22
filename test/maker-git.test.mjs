@@ -1,6 +1,7 @@
 // ABOUTME: Tests the maker-only git-directory handoff through L1 and the provider adapters,
 // using real git fixtures and controlled process-table answers without an agent session.
 
+import { isCodexProbe } from './stub-claude.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
@@ -226,6 +227,7 @@ async function scheduledMaker(t, { missingGit = false, routed = false, continuin
   const sessions = [];
   const host = { ...realHost,
     spawn(command, args, options) {
+      if (command === 'git' || (command === 'codex' && isCodexProbe(args))) return realHost.spawn(command, args, options);
       if (command === '/bin/sh') return recordedChild(sessions, command, args, options);
       assert.equal(command, provider);
       if (provider === 'codex') assert.equal(args[0], 'exec');
@@ -540,6 +542,7 @@ async function scheduledJudge(t, { step = false } = {}) {
   const invocations = [];
   const sessions = [];
   const host = { ...realHost, spawn(command, args, options) {
+    if (command === 'git' || (command === 'codex' && isCodexProbe(args))) return realHost.spawn(command, args, options);
     if (command === '/bin/sh') return recordedChild(sessions, command, args, options);
     assert.equal(command, 'codex');
     invocations.push(args);
@@ -589,6 +592,7 @@ function startedAs(sessions, at, root, events) {
 const ROUTED_START = {
   "command": "codex",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>",
     "CODEX_HOME": "<root>/scratch/rigger-42/pm/codex-home",
     "TMPDIR": "<root>/scratch/rigger-42/pm/tmp",
@@ -626,6 +630,7 @@ const ROUTED_START = {
 const JUDGE_START = {
   "command": "codex",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>",
     "CODEX_HOME": "<root>/scratch/rigger-42/reviewer/codex-home",
     "TMPDIR": "<root>/scratch/rigger-42/reviewer/tmp",
@@ -660,6 +665,7 @@ const JUDGE_START = {
 const CLAUDE_MAKER_START = {
   "command": "claude",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>",
     "CLAUDE_CODE_TMPDIR": "<root>/rigger-42/.claude-tmp"
   },
@@ -685,6 +691,7 @@ const CLAUDE_MAKER_START = {
 const CODEX_MAKER_START = {
   "command": "codex",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>",
     "CODEX_HOME": "<root>/scratch/rigger-42/engineer/codex-home",
     "TMPDIR": "<root>/scratch/rigger-42/engineer/tmp",
@@ -712,6 +719,7 @@ const CODEX_MAKER_START = {
 const MAKER_STEP_START = {
   "command": "/bin/sh",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>"
   },
   "cwd": "<root>/rigger-42",
@@ -739,6 +747,7 @@ const MAKER_STEP_START = {
 const JUDGE_STEP_START = {
   "command": "/bin/sh",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>"
   },
   "cwd": "<root>/judges/rigger-42/reviewer/head",

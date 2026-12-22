@@ -39,11 +39,13 @@ test/escalation-loop-host.test.mjs
 test/escalation-once-host.test.mjs
 test/event-sink.test.mjs
 test/exit-cleanup.test.mjs
+test/file-end-report-host.test.mjs
 test/forge-runners.test.mjs
 test/forge-spawn.test.mjs
 test/gh-contract-host.test.mjs
 test/guard-probe-kill.test.mjs
 test/hold-close-verbs.test.mjs
+test/host-contract.test.mjs
 test/in-process-fixtures-host.test.mjs
 test/init.test.mjs
 test/judge-head-live.test.mjs
@@ -52,9 +54,12 @@ test/kill-recorded.test.mjs
 test/launchd-host.test.mjs
 test/listing-stand-in.test.mjs
 test/loop-host.test.mjs
+test/loop-pull-host.test.mjs
+test/loop-world-host.test.mjs
 test/maker-dispatch.test.mjs
 test/mutation-receipt.test.mjs
 test/never-stop.test.mjs
+test/once-host.test.mjs
 test/package.test.mjs
 test/path-spelling.test.mjs
 test/printable-closer-verbs.test.mjs
@@ -67,6 +72,7 @@ test/provider-claude-live.test.mjs
 test/provider-claude-reach-live.test.mjs
 test/provider-codex-host.test.mjs
 test/provider-codex-live.test.mjs
+test/provider-contract-live.test.mjs
 test/push-hook.test.mjs
 test/read-deadline.test.mjs
 test/record-commit.test.mjs
@@ -106,14 +112,12 @@ test/listing-stand-in.test.mjs
 test/maker-dispatch.test.mjs
 test/never-stop.test.mjs
 test/package.test.mjs
-test/process-adapter.test.mjs
 test/process-fixtures.test.mjs
 test/provider-claude-installed-live.test.mjs
 test/provider-claude-live.test.mjs
 test/provider-claude-reach-live.test.mjs
 test/provider-codex-live.test.mjs
 test/push-hook.test.mjs
-test/read-deadline.test.mjs
 test/record-commit.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
@@ -148,15 +152,11 @@ test/judge-directory.test.mjs
 test/judge-dispatch.test.mjs
 test/judge-head-cleanup.test.mjs
 test/lane.test.mjs
-test/loop-world.test.mjs
-test/loop.test.mjs
 test/mixed-judges.test.mjs
-test/once.test.mjs
 test/package-budget.test.mjs
 test/plan.test.mjs
 test/provider-contract.test.mjs
 test/pull-outcomes.test.mjs
-test/redo-settle.test.mjs
 test/report.test.mjs
 test/restart.test.mjs
 test/retry.test.mjs
@@ -441,6 +441,17 @@ finish() {
   exit "$result"
 }
 trap finish EXIT
+# Unless the caller names reporters of its own, the run reports with node's default, spec, and
+# names on stderr how each failed file's process ended and which traced test was running (#1675).
+# The reporter is found beside the real test/suite-guard.cjs, which a fixture tree may link to.
+case " $* " in
+  *' --test-reporter'*) ;;
+  *)
+    file_end_report=$(node -p "require('node:path').join(require('node:path').dirname(require('node:fs').realpathSync.native('test/suite-guard.cjs')), 'file-end-report.mjs')") || exit 1
+    set -- --test-reporter=spec --test-reporter-destination=stdout \
+      "--test-reporter=$file_end_report" --test-reporter-destination=stderr "$@"
+    ;;
+esac
 PATH="$dir:$PATH" node --require "$run/runner.cjs" --test $node_flags "$@" 3>&- &
 runner=$!
 trap 'kill -TERM "$runner" 2>/dev/null || :; exit 143' TERM

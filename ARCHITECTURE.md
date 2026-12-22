@@ -1833,7 +1833,7 @@ A refusal here is one of those "Before its first write" below has the run name:
 - The verb changes a ruleset or a policy only by an id such an event names.
 - The verb gives what it creates a name it fixes. Its ownership tests are the rows of the second
   table of `### R-GATE-106 — The states setup-gate meets` that cite `R-GATE-71`, made in
-  `src/cli/setup-gate.mjs`. Each turns only on what steps 3, 4, 6 and 7 below read:
+  `src/cli/setup-gate.mjs`. Each turns on what steps 3, 4, 6 and 7 below read:
   - the object's source, the repository's own or inherited;
   - the repository's visibility;
   - whether an event names the object's id;
@@ -1841,6 +1841,12 @@ A refusal here is one of those "Before its first write" below has the run name:
 
   So an inherited ruleset is no refusal for its name. A ruleset the verb wrote from another
   checkout, renamed since, is not duplicated while it still requires "rigger/gate".
+
+  The row for a ruleset that requires "rigger/gate" applies only where the conflict test finds
+  no conflict in it, so that row also turns on the conflict test. A ruleset of the repository's
+  own that requires "rigger/gate", whose id no event names, is therefore an ownership refusal
+  unless the conflict test finds a conflict in it. Where the test finds one, it is a conflict
+  refusal, and also an ownership refusal where it holds the name the verb fixes.
 - In a private repository the verb creates and changes no event policy, whatever an event names, and
   refuses on none.
 
@@ -1862,8 +1868,10 @@ has also lost what the tests above look for, the later run may create a second.
    them.
 3. The stream, for what earlier runs kept.
 4. The default branch's name, and the repository's visibility.
-5. The gate's workflow on the default branch, and the events it declares. Finding no workflow there
-   is a refusal (`R-GATE-79`).
+5. The gate's workflow on the default branch. Finding no workflow there is a refusal (`R-GATE-79`).
+   The verb reads no events from it. It takes the gate's events, as
+   `### R-GATE-15 — An event policy and the gate's workflow` defines them, from `GATE_EVENTS` in
+   `src/cli/doctor.mjs`.
 6. The repository's own rulesets, those it inherits, and classic branch protection on the default
    branch.
 7. In a public repository, the repository's own Actions event policies: their list, then each
@@ -1892,8 +1900,8 @@ unconfirmed write:
 Where the sink refuses an event of the call, the side sorts the call's result the same way, and its
 failure carries that answer beside the unrecorded events ("L0's call events").
 
-The verb goes on after a confirmed or a refused write, and stops unsure after an unconfirmed one
-(`R-GATE-88`). It awaits each request before it sends a write, and sends nothing else while a write
+The verb goes on after a confirmed or a refused write, and `R-GATE-88` gives the write it stops
+unsure after. It awaits each request before it sends a write, and sends nothing else while a write
 awaits its answer (`R-GATE-83`). Where it stops unsure, for either reason `R-GATE-82` gives, it does
 what `R-GATE-84` gives.
 
@@ -2163,13 +2171,26 @@ or output of a command the run started.
 | Secret | Which modules hold it, in order | When it is dropped |
 |---|---|---|
 | The confirmation's code | The receiver, the verb, the App side, its runner, the process adapter, then `curl`'s standard input | The verb drops it once the App side answers |
-| The private key | `curl`'s standard output, the process adapter, the runner and the App side, then the verb. The verb hands it to the settings-write side, which puts it on `gh`'s standard input (boundary rule 2), and to the App side for each read | The verb drops it when the wait ends, or at the run's exit where the run does not wait |
+| The private key | As "The private key's route" below gives | The verb drops it when the wait ends, or at the run's exit where the run does not wait |
 | The webhook secret and the client secret | `curl`'s standard output, the process adapter, the runner and the App side | The App side drops both as it reads the answer, and hands neither on |
 | The signed token | The App side, its runner, the process adapter, then `curl`'s standard input | The App side drops it as the read settles, and hands it to no other module |
 
 None of the five enters a command line, an environment variable, an event, a failure's message or a file.
 The App side builds each failure itself, from the kind of request, `curl`'s exit status and GitHub's HTTP
 status. It quotes neither `curl`'s output nor any text of GitHub's answer.
+
+**The private key's route.** The key passes through these, in this order:
+
+1. `curl`'s standard output.
+2. The process adapter.
+3. The runner.
+4. The App side.
+5. The verb.
+
+The verb then hands the key to two modules:
+
+- the settings-write side, which puts it on `gh`'s standard input (boundary rule 2);
+- the App side, for each read.
 
 **The pages the run names.** The App side composes the pages for installing and deleting the App from
 the App's slug, and its owner's login and kind, as GitHub's answer gives them. It composes the page
@@ -3091,7 +3112,9 @@ L0 has sent the group its kill.
 
 L0's process adapter reaches the operating system through one host. No other module under `src/`
 starts a process, sends a signal, or reads the process table. The host gives the adapter a clock
-and the identity of a path. Code outside the process adapter may read a path's identity, or the
+and the identity of a path. It also tells the adapter that its own process is ending,
+by its exit or by a signal the exit cleanup handles.
+Code outside the process adapter may read a path's identity, or the
 time, directly. The adapter decides everything else from the host's answers: what it reads,
 what it kills, in what order, what it records, and when it stops waiting. Rigger runs on the
 host the operating system gives it, and `D29` holds how Rigger's own tests stand in for it.

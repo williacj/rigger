@@ -55,6 +55,10 @@ export async function acceptanceFirst(t, verb, row, manual) {
       target: consumer, clock, host: { ...realHost, clock }, write: (text) => written.push(text),
     }))));
   } finally { realHost.clock = former; }
+  await assertAcceptance(t, { settings, consumer, fake, agent, refusedPath, ran, written });
+}
+
+export async function assertAcceptance(t, { settings, consumer, fake, agent, refusedPath, ran, written }) {
   const events = readEvents(join(consumer, '.rigger'));
   const model = await fake.model();
   const items = await model.operations.readItems();

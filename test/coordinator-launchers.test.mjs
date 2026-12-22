@@ -1311,6 +1311,109 @@ test('mini.sh hands ssh a user@host value of the variable as the destination', (
   assert.deepEqual(host.sshCalls().map((call) => call[0]), [destination]);
 });
 
+/** Two valid host values for a variable that lists several second hosts. */
+const FIRST = 'first.fixture.invalid';
+const SECOND = 'second.fixture.invalid';
+
+/** Calls mini.sh with `listed` as the variable's value and expects ssh to reach `destination`. */
+const listedCall = (mini, args, listed, destination) => mini(args, { [VARIABLE]: listed }, { destination });
+
+// Host reason: wiring; the ssh stand-in's argument order depends on no decision Rigger makes.
+test('--host picks which of the second hosts the variable lists ssh reaches', () => {
+  const picks = [
+    [`${FIRST} ${SECOND}`, SECOND], [`${FIRST} ${SECOND}`, FIRST],
+    [` ${FIRST}   ${SECOND} `, FIRST], [` ${FIRST}   ${SECOND} `, SECOND],
+    [`${FIRST} ${FIRST}`, FIRST], [FIRST, FIRST],
+  ];
+  for (const [listed, chosen] of picks) {
+    const { host, mini } = miniSetup('coord-mini-pick-');
+    const result = listedCall(mini, ['--host', chosen, 'worktree', '12'], listed, chosen);
+    assert.equal(result.status, 0, `${JSON.stringify(listed)} --host ${chosen}: ${result.stderr}`);
+    assert.deepEqual(host.sshCalls().map((call) => call[0]), [chosen], `${JSON.stringify(listed)} --host ${chosen}`);
+  }
+});
+
+// Host reason: wiring; the real git and suite slot under the ssh stand-in depend on no decision Rigger makes.
+test('each action picked by --host sends ssh what it sends where that host is the only one listed', async (t) => {
+  const forms = [['worktree', '12'], ['sync', '12'], ['run', '12', '--', 'npm', 'test'], ['remove', '12']];
+  /** Runs the four actions in order on a fresh second host, returning each call's ssh argument vectors. */
+  const sent = async (call) => {
+    const s = miniSetup('coord-mini-same-');
+    s.host.advance('rigger-12', { 'card.txt': '12\n' });
+    const calls = [];
+    for (const form of forms) {
+      const before = s.host.sshCalls().length;
+      const result = call(s.mini, form);
+      assert.equal(result.status, 0, `${form.join(' ')}: ${result.stderr}`);
+      calls.push(s.host.sshCalls().slice(before));
+      // The detached run ends before remove, which needs a clean, idle worktree.
+      if (form[0] === 'run') await until(() => ends(s.host, '12-engineer') === 1, t);
+    }
+    return calls;
+  };
+  const picked = await sent((mini, form) => listedCall(mini, ['--host', SECOND, ...form], `${FIRST} ${SECOND}`, SECOND));
+  const alone = await sent((mini, form) => listedCall(mini, form, SECOND, SECOND));
+  forms.forEach((form, at) => {
+    assert.deepEqual(picked[at].map((call) => call[0]), [SECOND], `${form.join(' ')}: one ssh call to the picked host`);
+    assert.deepEqual(picked[at][0].slice(1), alone[at][0].slice(1), `${form.join(' ')}: the same remote command`);
+  });
+});
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh refuses a call with no --host where the variable lists more than one value', () => {
+  const { host, mini } = miniSetup('coord-mini-several-');
+  for (const listed of [`${FIRST} ${SECOND}`, `${FIRST} ${FIRST}`]) {
+    const result = listedCall(mini, ['worktree', '12'], listed, null);
+    assertRefused(host, result, VARIABLE, `${JSON.stringify(listed)} with no --host`);
+    assert.ok(result.stderr.includes('--host'), `${JSON.stringify(listed)}: names --host: ${result.stderr}`);
+  }
+});
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh refuses a --host value the variable does not list exactly, or no value at all', () => {
+  const { host, mini } = miniSetup('coord-mini-unlisted-');
+  const user = 'fixture-user@a.invalid';
+  for (const chosen of [user.slice(0, -1), 'b.invalidx', 'a.invalid', 'B.INVALID', '']) {
+    assertRefused(host, listedCall(mini, ['--host', chosen, 'worktree', '12'], `${user} b.invalid`, null), null, `--host ${JSON.stringify(chosen)}`);
+  }
+  assertRefused(host, mini(['--host', 'other.fixture.invalid', 'worktree', '12']), null, 'a valid host not listed');
+  assertRefused(host, mini(['--host']), null, '--host alone');
+});
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh refuses a variable holding a value not a host, a control character or no value, with or without --host', () => {
+  const { host, mini } = miniSetup('coord-mini-listed-');
+  const cases = [
+    ...['-oProxyCommand=id', 'host;id', '-z@mini.fixture.invalid'].map((bad) => [`${DESTINATION} ${bad}`, [DESTINATION]]),
+    [`${FIRST}\t${SECOND}`, [FIRST, SECOND]],
+    [`${FIRST}\n${SECOND}`, [FIRST, SECOND]],
+    [undefined, [DESTINATION]], ['', [DESTINATION]], ['   ', [DESTINATION]],
+  ];
+  for (const [listed, picks] of cases) {
+    for (const pick of [null, ...picks]) {
+      const args = pick === null ? ['worktree', '12'] : ['--host', pick, 'worktree', '12'];
+      const result = mini(args, {}, { destination: listed });
+      assertRefused(host, result, VARIABLE, `${JSON.stringify(listed)} ${args.join(' ')}`);
+    }
+  }
+});
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh refuses --host anywhere but first, twice, or joined to its value by =', () => {
+  const { host, mini } = miniSetup('coord-mini-placed-');
+  const placed = [
+    ['worktree', '--host', DESTINATION, '12'],
+    ['worktree', '12', '--host', DESTINATION],
+    ['run', '12', '--', 'npm', 'test', '--host', DESTINATION],
+    ['run', '12', '--', 'npm', 'test', '--', 'test/a.mjs', '--host', DESTINATION],
+    ['--host', DESTINATION, '--host', DESTINATION, 'worktree', '12'],
+    [`--host=${DESTINATION}`, 'worktree', '12'],
+  ];
+  for (const listed of [DESTINATION, `${DESTINATION} ${SECOND}`]) {
+    for (const args of placed) assertRefused(host, listedCall(mini, args, listed, null), null, `${JSON.stringify(listed)}: ${args.join(' ')}`);
+  }
+});
+
 /**
  * Each refused invocation, and what its message must name, as `assertRefused` reads it. A card that
  * holds a newline names nothing here, since one line cannot hold it literally.
@@ -1790,3 +1893,49 @@ test('each action fails with a message on stderr where ssh exits 255', () => {
     assert.notEqual(result.stderr.trim(), '', `${args.join(' ')}: a message on stderr`);
   }
 });
+
+for (const tool of ['git', 'npm']) {
+  // Host reason: wiring. The shell stand-ins reserve real directories and invoke real commands.
+  test(`second host ${tool} skips occupied call numbers and retries a lost reservation`, () => {
+    const w = world('coord-call-log-');
+    const host = secondHost(w);
+    const log = join(w.base, 'occupied');
+    writeFileSync(log, '');
+    const shim = join(w.bin, 'mkdir');
+    writeFileSync(shim, `#!/bin/sh
+case "$1" in
+  */${tool}-calls/[0-9]*)
+    if [ -d "$1" ]; then printf '%s\\n' "$1" >> "$OCCUPIED"; fi
+    if [ "$1" = "$COMPETING" ] && /bin/mkdir "$1"; then
+      for part in cwd lock env; do printf 'other' > "$1/$part"; done
+      printf 'competing\\n' > "$1/args"
+      exit 1
+    fi
+    ;;
+esac
+exec /bin/mkdir "$@"
+`, { mode: 0o755 });
+    const invoke = (number, competing = '') => {
+      const args = ['rev-parse', '--sq-quote', 'two words', '', String(number)];
+      const result = run(w, join(host.bin, tool), args, {
+        cwd: host.repo, env: { OCCUPIED: log, COMPETING: competing, CALL_NUMBER: String(number) },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      if (tool === 'git') assert.equal(result.stdout.trim(), `'two words' '' '${number}'`);
+      return args;
+    };
+    const recorded = () => tool === 'git' ? host.gitCalls() : host.npmCalls().map(call => call.args);
+    const expected = [1, 2, 3, 4].map(number => invoke(number));
+    assert.deepEqual(recorded(), expected);
+    if (tool === 'npm') {
+      for (const [index, call] of host.npmCalls().entries()) {
+        assert.equal(call.cwd, host.repo);
+        assert.equal(call.lock, readFileSync(join(host.repo, 'package-lock.json'), 'utf8'));
+        assert.ok(call.env.split('\n').includes('CALL_NUMBER=' + (index + 1)));
+      }
+    }
+    assert.equal(readFileSync(log, 'utf8'), '');
+    const last = invoke(6, join(host.bin, tool + '-calls', '5'));
+    assert.deepEqual(recorded(), [...expected, ['competing'], last]);
+  });
+}
