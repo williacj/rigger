@@ -244,3 +244,48 @@ export async function whileUnreadable(t, ending, act, { read = true } = {}) {
   if (read) assert.ok(refused > 0, `nothing read a path ending in ${ending}`);
   return answer;
 }
+
+/**
+ * Makes this process's reads of the real path of `at` by `realpathSync.native` fail as the file system
+ * answers them while the symbolic link `link` is gone: `link` is moved beside itself for each such read
+ * and moved back once the read has answered. Every other read is the file system's own. Answers
+ * `failed`, the code of each read it made fail, and `restore`, which ends it.
+ */
+export function realPathUnread(at, link) {
+  const native = fs.realpathSync.native;
+  const failed = [];
+  fs.realpathSync.native = (path, ...rest) => {
+    if (pathOf(path) !== at) return native(path, ...rest);
+    renameSync(link, `${link}-in-flight`);
+    try {
+      return native(path, ...rest);
+    } catch (error) {
+      failed.push(error.code);
+      throw error;
+    } finally {
+      renameSync(`${link}-in-flight`, link);
+    }
+  };
+  return { failed, restore: () => { fs.realpathSync.native = native; } };
+}
+
+/**
+ * Whether `message` names the path `at` whole, whatever words surround it: either bare, coming at the
+ * start or after white space and followed by the end, white space, or a comma, semicolon, colon or
+ * full stop that itself ends there or before white space; or quoted whole in one kind of quote mark
+ * or backtick. A longer name beginning with it, such as `head.bak`, `head-old` or `head,backup` for
+ * `head`, is not it.
+ */
+export function namesPath(message, at) {
+  const escaped = at.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const bare = `(?:^|(?<=\\s))${escaped}(?=$|\\s|[,;:.](?:$|\\s))`;
+  const quoted = ['"', "'", '`'].map((mark) => `${mark}${escaped}${mark}`);
+  return new RegExp([bare, ...quoted].join('|')).test(message);
+}
+
+/**
+ * Records, through `sink`, the end L1 records for judge dispatch `dispatch` of card `card` whose
+ * sweep left `judgeLeft`, in the form `dispatch` in `src/execution/run.mjs` records it: an L1
+ * `dispatch.end` with the command's exit, its duration and what the sweep left.
+ */
+export const endRecorded = (sink, dispatch, judgeLeft, card = 42) => sink.emitter({ layer: 'L1', card, dispatch }).emit('dispatch.end', { exit: 0, ms: 0, judgeLeft });
