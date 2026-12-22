@@ -31,7 +31,8 @@ async function idle(clock, cards = [readyCard(5)], world = {}) {
   const built = reportWorld(clock, { cards, triggers: HOUR_AWAY, ...world });
   built.repository.block(5, [open(980)]);
   const kept = keptUp(built);
-  await positive(() => drains(built) === 1);
+  // A run that pulls card 5 holds its slot and never drains, so the wait ends at that pull too.
+  await positive(() => drains(built) === 1 || pullsOf(built, 5).length > 0);
   assert.deepEqual(pullsOf(built, 5), [], 'held while its blocker is open');
   return { built, ...kept };
 }
@@ -172,7 +173,7 @@ test('each out-of-scope row of R-SCHED-147\'s table leaves a released card unpul
     try {
       if (held !== undefined) await positive(() => built.dispatches.held() === 1);
       else if (settled !== undefined) await positive(() => settled(handed));
-      else await positive(() => drains(built) === 1);
+      else await positive(() => drains(built) === 1 || pullsOf(built, 5).length > 0);
       const pulls = pullsOf(built, 5).length;
       assert.equal(pulls, unblocked ? 1 : 0, `${row}: the premise, its claim before the blocker or none`);
       before(built);
