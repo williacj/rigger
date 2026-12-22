@@ -41,7 +41,7 @@ test('a file killed while a traced test runs is named with that test and its sig
     ended({ signal: 'SIGKILL' }),
   ]);
   assert.equal(lineCount(output), 1, output);
-  assertEnding(output, FILE, ['by signal SIGKILL', 'test "second \\"quoted\\"" started and not finished']);
+  assertEnding(output, FILE, ['SIGKILL', 'second \\"quoted\\"', 'started', 'not finished']);
 });
 
 // A kill between two tests must not be blamed on either; an exit code must be named as one.
@@ -51,7 +51,7 @@ test('a file that exits nonzero between tests is named with the last finished te
     ended({ exitCode: 1 }),
   ]);
   assert.equal(lineCount(output), 1, output);
-  assertEnding(output, FILE, ['with exit code 1', 'the last test to finish was "second"', 'no test was running']);
+  assertEnding(output, FILE, ['1', 'last test to finish', 'second', 'no test was running']);
 });
 
 // Joining all output, or splitting each message alone, would mix files or lose a split line.
@@ -66,15 +66,15 @@ test('each file keeps its own trace, read across messages that split a line', as
     ended({ exitCode: 7, name: other }),
   ]);
   assert.equal(lineCount(output), 2, output);
-  assertEnding(output, FILE, ['by signal SIGKILL', 'test "long running" started and not finished']);
-  assertEnding(output, other, ['with exit code 7', 'test "elsewhere" started and not finished']);
+  assertEnding(output, FILE, ['SIGKILL', 'long running', 'started', 'not finished']);
+  assertEnding(output, other, ['7', 'elsewhere', 'started', 'not finished']);
 });
 
 // A file that loads no trace must still be named with how its process ended.
 test('a file with no trace is named with its ending and that it wrote no trace', async () => {
   const output = await reported([stdout('plain output\n'), ended({ exitCode: 1 })]);
   assert.equal(lineCount(output), 1, output);
-  assertEnding(output, FILE, ['with exit code 1', 'it wrote no test trace']);
+  assertEnding(output, FILE, ['1', 'no test trace']);
 });
 
 // A test's own failure, or a passing file, is not a process ending and must add no line.

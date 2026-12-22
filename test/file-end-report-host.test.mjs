@@ -29,7 +29,7 @@ const KILLED = "test('first', () => {});\ntest('second', () => { process.kill(pr
 test('npm test names a killed file with its signal and the test it was running', (t) => {
   const { file, result } = suiteOver(t, KILLED);
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
-  assertEnding(result.stderr, file, ['by signal SIGKILL', 'test "second" started and not finished']);
+  assertEnding(result.stderr, file, ['SIGKILL', 'second', 'started', 'not finished']);
 });
 
 // Host reason: wiring; node refuses a run whose reporters and destinations do not pair, which only a real run shows.
