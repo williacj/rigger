@@ -407,9 +407,19 @@ const RULES_FEATURE_REFUSED = 'gh: Upgrade to GitHub Pro or make this repository
 /**
  * Required contexts enforced on `branch` by active rulesets and classic protection. A rules read
  * the forge refuses in exactly `RULES_FEATURE_REFUSED`'s words fails with the code
- * `EFFECTIVE_RULES_UNAVAILABLE`, and any other failure with none.
+ * `EFFECTIVE_RULES_UNAVAILABLE`, and any other failure with none. A success answer malformed in a
+ * field the read uses fails naming that field, with no code; a missing or null list of checks names none.
  */
 async function effectiveRules(board, via, branch, addressed) {
+  const refuse = (why) => fail('readEffectiveRules', board, `${addressed}gh answered ${why}`);
+  const parsed = (said, what) => {
+    try { return JSON.parse(said.stdout); } catch { return refuse(`${what}, and the answer is not JSON`); }
+  };
+  const checked = (required, pin, what) => {
+    if (!contexted(required)) refuse(`${what}, and a required check with no string context`);
+    if (!required.every((check) => [undefined, null].includes(check[pin]) || Number.isSafeInteger(check[pin]))) refuse(`${what}, and a required check whose ${pin} is not a safe integer`);
+    return required;
+  };
   const checks = new Map();
   const requireCheck = (context, integration) => {
     const pin = integration === -1 ? null : integration ?? null;
@@ -425,13 +435,15 @@ async function effectiveRules(board, via, branch, addressed) {
     const path = `rules/branches/${encodeURIComponent(branch)}?per_page=${PAGE}&page=${page}`;
     const answered = await readRunner(['api', `repos/${board.repo}/${path}`, '-X', 'GET'], via);
     if (answered.status !== 0) fail('readEffectiveRules', board, `${addressed}${firstLine(answered)}`, firstLine(answered) === RULES_FEATURE_REFUSED ? EFFECTIVE_RULES_UNAVAILABLE : undefined);
-    const rules = JSON.parse(answered.stdout);
-    if (!Array.isArray(rules)) fail('readEffectiveRules', board, `${addressed}gh answered no rules`);
+    const rules = parsed(answered, `rules page ${page}`);
+    if (!Array.isArray(rules)) refuse(`rules page ${page}, and the answer is not a list`);
     for (const rule of rules) {
+      if (!isObject(rule)) refuse(`rules page ${page}, and the entry is not an object`);
+      if (typeof rule.type !== 'string') refuse(`rules page ${page}, and a rule with no string type`);
       if (rule.type !== 'required_status_checks') continue;
-      for (const check of rule.parameters?.required_status_checks ?? []) {
-        requireCheck(check.context, check.integration_id);
-      }
+      const required = isObject(rule.parameters) ? rule.parameters.required_status_checks : undefined;
+      if (!Array.isArray(required)) refuse(`rules page ${page}, and a rule whose parameters hold no list of required_status_checks`);
+      checked(required, 'integration_id', `rules page ${page}`).forEach((check) => requireCheck(check.context, check.integration_id));
     }
     if (rules.length < PAGE) break;
   }
@@ -441,11 +453,15 @@ async function effectiveRules(board, via, branch, addressed) {
     fail('readEffectiveRules', board, `${addressed}${firstLine(said)}`);
   }
   if (said.status === 0) {
-    const classic = JSON.parse(said.stdout).required_status_checks;
-    for (const check of classic?.checks ?? []) {
-      requireCheck(check.context, check.app_id);
-    }
-    for (const context of classic?.contexts ?? []) {
+    const guarded = parsed(said, 'protection');
+    if (!isObject(guarded)) refuse('protection, and the answer is not an object');
+    const classic = guarded.required_status_checks;
+    if (classic !== undefined && !isObject(classic)) refuse('protection whose required_status_checks is not an object');
+    const [listed, contexts] = [classic?.checks ?? [], classic?.contexts ?? []];
+    if (!Array.isArray(listed)) refuse('protection whose checks is not a list');
+    checked(listed, 'app_id', 'protection').forEach((check) => requireCheck(check.context, check.app_id));
+    if (!Array.isArray(contexts) || !contexts.every((context) => typeof context === 'string')) refuse('protection whose contexts is not a list of strings');
+    for (const context of contexts) {
       requireCheck(context, null);
     }
   }
