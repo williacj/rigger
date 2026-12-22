@@ -592,6 +592,17 @@ test('a checkout holding nothing earlier runs kept finds no kept fact, which is 
     for (const line of [leftUnheld(`the Actions event policy "${POLICY_NAME}"`, UNSHOWN), leftUnheld(`the ruleset "${RULESET_NAME}"`, UNSHOWN)]) assert.ok(text.includes(line), `${line}\n---\n${text}`);
     assert.doesNotMatch(text, /holds none|created none|did not (write|create)|never (wrote|created)/);
   });
+  await t.test('an earlier checkout\'s ruleset pinned to another App and policy lacking an event', async (t) => {
+    const world = gateWorld(t, { seed: { ...rulesetSeed(21, { name: RULESET_NAME, checks: [check(OTHER_APP)] }), policies: [policy(41, { name: POLICY_NAME, events: [['push']] })] } });
+    const { text, code } = await world.run();
+    assert.notEqual(code, 0);
+    wroteNothing(world, 'fresh checkout, conflicts');
+    for (const line of [
+      `the ruleset "${RULESET_NAME}" (21) requires rigger/gate pinned to integration ${OTHER_APP}, not the App ${APP}, and nothing earlier runs kept shows rigger setup-gate wrote it`,
+      `the Actions event policy "${POLICY_NAME}" (41) may cover ${WORKFLOW} and does not allow every one of ${EVENTS.join(', ')}, and nothing earlier runs kept shows rigger setup-gate wrote it`,
+    ]) assert.ok(text.includes(line), `${line}\n---\n${text}`);
+    assert.doesNotMatch(text, /holds none|created none|did not (write|create)|never (wrote|created)/);
+  });
   await t.test('a second checkout, after a first one made the settings hold', async (t) => {
     const world = gateWorld(t);
     const first = await world.run();
@@ -838,7 +849,7 @@ test('second table, the column "Holds a conflict": an active ruleset of its own 
   const active = await activeWorld.run();
   wroteNothing(activeWorld, 'active');
   assert.deepEqual(activeWorld.forge(), before);
-  assert.match(active.text, /the ruleset "ruleset 21" \(21\) requires rigger\/gate pinned to integration 777, not the App 424242, and rigger setup-gate did not write it/);
+  assert.match(active.text, /the ruleset "ruleset 21" \(21\) requires rigger\/gate pinned to integration 777, not the App 424242, and nothing earlier runs kept shows rigger setup-gate wrote it/);
   assert.doesNotMatch(active.text, /requires rigger\/gate, and nothing earlier runs kept/);
   const inactiveWorld = gateWorld(t, { seed: rulesetSeed(21, { enforcement: 'disabled', checks: [check(OTHER_APP)] }) });
   const inactive = await inactiveWorld.run();
@@ -890,7 +901,7 @@ test('second table: a public policy of its own the run cannot show it wrote, hol
 
 // proves R-GATE-29, R-GATE-34, R-GATE-35
 test('each cell of the conflicts table: a run given that source finds a conflict, or finds none, as the cell gives', async (t) => {
-  const conflict = /rigger setup-gate did not write it/;
+  const conflict = /pinned to integration \d+, not the App|may cover \S+ and does not allow every one of/;
   const cells = {
     'an active ruleset of its own pinned to another App': [rulesetSeed(21, { checks: [check(OTHER_APP)] }), true],
     'an active ruleset of its own pinned to the App': [rulesetSeed(21), false],

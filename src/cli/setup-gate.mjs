@@ -185,7 +185,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
       const where = rule.source === 'protection' ? `classic branch protection on ${printable(branch.name)}`
         : rule.sourceType === 'Repository' ? named_(rulesets.find(({ id }) => id === rule.ruleset) ?? { name: '', id: rule.ruleset }) : `the ${printable(rule.sourceType)} ruleset ${rule.ruleset}`;
       for (const { integrationId } of rule.checks.filter(({ context, integrationId: pin }) => context === GATE_CONTEXT && pin !== null && Number(pin) !== app)) {
-        refusals.push(`${where} requires ${GATE_CONTEXT} pinned to integration ${integrationId}, not the App ${id}, and rigger setup-gate did not write it`);
+        refusals.push(`${where} requires ${GATE_CONTEXT} pinned to integration ${integrationId}, not the App ${id}, ${unshown}`);
       }
     }
   }
@@ -193,7 +193,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     const named = `the Actions event policy "${printable(policy.name)}" (${policy.id})`;
     if (policy.name === POLICY_NAME) refusals.push(`${named} holds the name rigger setup-gate gives its own, ${unshown}`);
     if (policy.enforcement === 'active' && covers(policy) !== false && policy.events.some((events) => lackedEvents(events).length > 0)) {
-      refusals.push(`${named} may cover ${GATE_WORKFLOW} and does not allow every one of ${GATE_EVENTS.join(', ')}, and rigger setup-gate did not write it`);
+      refusals.push(`${named} may cover ${GATE_WORKFLOW} and does not allow every one of ${GATE_EVENTS.join(', ')}, ${unshown}`);
     }
   }
   const none = 'nothing earlier runs kept shows rigger setup-gate wrote one';
