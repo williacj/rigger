@@ -20,6 +20,7 @@ Each failure is one of three classes:
 | a required step that exited non-zero or ran past its time | host | it is the same step | in |
 | the maker's dispatch never started, its scratch directory made, or its scratch directory not made because the file system gave no answer, or none in time | host | always | in |
 | the directory at the card's workspace path, refused under `R-WORK-13` | card-local | — | in: `R-ESCALATE-12` |
+| the card's workspace, left by an undelivered exit at which Rigger could not read it (`### R-LOOP-41 — States at an undelivered exit`) | card-local | — | in: `R-ESCALATE-12` |
 | a role's scratch directory refused under `R-WORK-26`, the maker's or a judge's | card-local | — | in: `R-ESCALATE-12` |
 | a judge's directory refused under `R-WORK-20` | card-local | — | in: `R-ESCALATE-12` |
 | the card's branch checked out in a worktree elsewhere (`R-WORK-25`) | card-local | — | in: `R-ESCALATE-12` |

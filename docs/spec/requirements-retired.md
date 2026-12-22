@@ -93,6 +93,7 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-GATE-77 | `rigger setup-gate`, given the gate App's id and the file holding its private key, makes these settings hold on the repository the config names, and changes no other setting. What it does in each state it meets is in `### R-GATE-77 — The states setup-gate meets`: |  | 2026-12-16 | R-GATE-106 |
 | R-GATE-100 | `rigger setup-gate` asks the owner once to confirm the gate App's creation in the browser, and creates the App only after that confirmation, in a run for which all of these hold. Its states are in `### R-GATE-100 — Creating the gate App`: |  | 2026-12-16 | R-GATE-107 |
 | R-GATE-107 | `rigger setup-gate` asks the owner once to confirm the gate App's creation in the browser, and creates the App only after that confirmation, in a run for which all of these hold. Its states are in `### R-GATE-107 — Creating the gate App`: |  | 2026-12-17 | R-GATE-119 |
+| R-WORK-47 | Once each dispatch of a card has ended, Rigger keeps no more under the worktree root for that card than what follows, however many dispatches the card has had. That is its workspace, one directory for each judge role and each escalation role dispatched for it, and the leftovers `### R-WORK-44 — A dispatch's scratch directory once it ends` retains. The directories on the path to each of them count among it. | | 2026-12-22 | R-WORK-77 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 
