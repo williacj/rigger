@@ -2434,3 +2434,46 @@ test('1437 C4 C8: oversized paths escalate without invoking Codex and the labell
     assert.doesNotMatch(built.ran.stdout + built.ran.stderr, /judge `reviewer` undefined/);
   });
 });
+
+/**
+ * Runs `verb` in process, as `claim` does, over a fresh consumer whose board holds `items` and whose
+ * repository holds `issues`. Answers its exit code and printed text, the trigger events its run
+ * recorded, its pull events, and the writes the board was sent.
+ */
+async function drained(verb, items, issues = []) {
+  const consumer = consumerRepository(config());
+  const fake = forgeAt(temporaryDirectory('rigger-blocked-drain-gh-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items } });
+  fake.store = forgeStore(fake.statePath);
+  seedRepositoryAt(fake.statePath, { issues });
+  const { code, out, err } = await claim(consumer, fake, logicalAgent({}, { store: fake.store }), { verb });
+  const events = readEvents(join(consumer, '.rigger'));
+  return {
+    code, out, err,
+    triggers: events.filter(({ event }) => event === 'trigger').map(({ trigger }) => trigger),
+    pulls: events.filter(({ event }) => event === 'pull'),
+    writes: (await fake.model()).writes(),
+  };
+}
+
+/** Two Ready cards, each held by an open blocker, and the issues the repository holds for them. */
+const BLOCKED = [card(31, 'Ready'), card(32, 'Ready')];
+const HELD = [31, 32].map((number) => ({ number, title: `Card ${number}`, body: ADMITTED, labels: ['type:change'], blockedBy: [{ number: 900, state: 'OPEN' }] }));
+
+/** Asserts `verb` ends over a Ready column holding only blocked cards as it ends over an empty board (`R-SCHED-148`). */
+async function endsAsEmpty(verb) {
+  const empty = await drained(verb, []);
+  const blocked = await drained(verb, BLOCKED, HELD);
+
+  assert.equal(blocked.code, 0, blocked.err);
+  assert.deepEqual(blocked.pulls, []);
+  assert.deepEqual(blocked.writes, []);
+  assert.deepEqual(blocked.triggers, empty.triggers);
+  assert.equal(blocked.triggers.filter((trigger) => trigger === 'drain').length, 1);
+  assert.equal(blocked.out, empty.out);
+}
+
+// proves R-SCHED-148
+test('rigger once over a Ready column holding only blocked cards exits 0, claims nothing and records the drain once, as over an empty board', () => endsAsEmpty(onceVerb));
+
+// proves R-SCHED-148
+test('rigger run over a Ready column holding only blocked cards exits 0, claims nothing and records the drain once, as over an empty board', () => endsAsEmpty(runVerb));

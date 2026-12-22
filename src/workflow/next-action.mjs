@@ -47,6 +47,39 @@ export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) 
 /** Why L2 refuses a Ready or Coding card whose line of work `line` the forge holds: its work would start again from the beginning over what was pushed (`R-WORK-55`). */
 export const LINE_HELD = (line) => `the forge holds its line of work, ${line}, so its work would not start from the beginning`;
 
+/**
+ * The reason codes only a pull's answer for a blocked card carries. The pull alone applies the
+ * blocker gate, so the Service never stores one (the architect's P4 on #1815).
+ */
+export const BLOCKED_CODES = Object.freeze(['blocked', 'blockers-unread']);
+
+/** Whether `blocker`, as L0's blockers read answers one, holds its card: open, or closed for any reason but completed (`R-SCHED-143`). */
+const holds = (blocker) => blocker.state === 'open' || blocker.reason !== 'COMPLETED';
+
+/**
+ * `answer`, L2's answer for `card` but for its blockers, where the card's facts are a pull's of a
+ * Ready card, whose blockers they hold as `blockers` or whose blockers read failed, as
+ * `blockersUnread` (`factsCall`). A card no blocker holds and whose read answered keeps `answer`.
+ * Otherwise, as `### R-SCHED-145` orders it: an ignore, the escalated status among them, governs
+ * alone; a refusal or an escalation stands, carrying as `blockedBy` each blocker that holds the card,
+ * or as `blockersUnread` why its read failed; and any other answer, the card would be pulled, is
+ * `{ action: 'blocked', card }` carrying the same, which no pull takes (`R-SCHED-143`,
+ * `R-SCHED-145`, `R-SCHED-146`). `forge`, the facts L2's settle handed back, is never a pull's.
+ */
+function gated(card, answer, forge) {
+  const facts = card.forge;
+  if (forge !== undefined || facts?.stage !== 'ready') return answer;
+  const holding = (facts.blockers ?? []).filter(holds);
+  const unread = facts.blockersUnread;
+  if (unread === undefined && holding.length === 0) return answer;
+  if (answer.action === 'ignore' || answer.escalated) return answer;
+  const blocked = unread === undefined ? { blockedBy: holding } : { blockersUnread: unread };
+  if (answer.action === 'refuse' || answer.action === 'escalate') return recoded(answer, { ...answer, ...blocked });
+  return unread === undefined
+    ? coded('blocked', { action: 'blocked', card: card.number, ...blocked }, `card #${card.number} is held by ${holding.map((blocker) => `${blocker.repository}#${blocker.number}`).join(', ')}, so it is not pulled`)
+    : coded('blockers-unread', { action: 'blocked', card: card.number, ...blocked }, `card #${card.number}'s blockers could not be read, so it is not pulled at this pull: ${unread}`);
+}
+
 /** The maker action selected by L2, before L3 allocates any dispatch id. */
 export const actionIdentity = (answer) => JSON.stringify(answer);
 
@@ -104,6 +137,11 @@ const selecting = (card, kinds) =>
  * Whether a verdict covers a Coding or Review card is read from its pull request's markers, never
  * injected: L2 takes no `fresh` input.
  *
+ * A Ready card whose facts are a pull's, its blockers read beside them, is answered as `gated` says:
+ * a blocker that holds it, or a read of its blockers that failed, keeps any pull from taking it. No
+ * other answer applies that gate, so a claim runs on whatever blocker appears after it
+ * (`R-SCHED-143`; the architect's P4 on #1815).
+ *
  * `continuing` is L2's continuing-attempt answer for the card, `{ action: 'continue', pull, head,
  * markers }`, which L3 hands back unread within that attempt. With it, L2 answers within the attempt
  * as below, and its maker answer is the continuing one `makerAnswer` composes.
@@ -124,7 +162,12 @@ const selecting = (card, kinds) =>
  * `makerAnswer` composes from `roles`, under `topic`, the rule naming the card's line of work, the
  * default rule where none is given.
  */
-export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) {
+export function nextAction(given, kinds, epicLabel, options = {}) {
+  return gated(given, answerFor(given, kinds, epicLabel, options), options.forge);
+}
+
+/** L2's next action for `given` but for its blockers, as `nextAction` says. */
+function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) {
   // A card carrying a hand label is never worked by a maker (`R-SCHED-44`, `R-SCHED-48`).
   if (judgeSettled !== undefined) return routed(settledJudge(given, judgeSettled, sink));
   // The facts L2's settle answered are of a card it moved to review.

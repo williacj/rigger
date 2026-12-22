@@ -1,6 +1,6 @@
-// ABOUTME: L2's facts call: what the forge holds of each card's line of work, and the owner's
-// answers to its escalations, read before L3 claims, and the one read of a card's pull requests,
-// and of the one open among them, L2's settle makes.
+// ABOUTME: L2's facts call: what the forge holds of each card's line of work, a Ready card's
+// blockers for a pull, and the owner's answers to its escalations, read before L3 claims, and the
+// one read of a card's pull requests, and of the one open among them, L2's settle makes.
 
 import { worktreeTopic } from '../config/validate.mjs';
 import { sameHandLabel } from '../config/validate.mjs';
@@ -54,12 +54,28 @@ export async function pullRequestsFrom(number, line, reads, review = true) {
 }
 
 /**
+ * Card `number`'s blockers as `reads.readBlockers` answers them, as `{ blockers }`, or, where that
+ * read refuses or fails, `{ blockersUnread }`, its failure's message: a fact about that card alone,
+ * which L2 answers, and never a failure of the facts call (`R-SCHED-143`; the architect's P2 on
+ * #1815).
+ */
+async function blockersOf(number, reads) {
+  try {
+    return { blockers: await reads.readBlockers(number) };
+  } catch (failure) {
+    return { blockersUnread: failure.message };
+  }
+}
+
+/**
  * L2's facts call over the board `config` names, through `reads`, the forge adapter's repository
  * reads (`repositoryReads`). `decide` is
  * L2's next action for a card, as the verb built it. `answers`, where the verb hands it, is how
  * L2 reads the owner's answers to each card's escalations: `reads`, the read side's reads it makes
  * them through, `record`, which reads the event record, and `sink`, L5's, through which it records
  * an answer it first reads, as `answerOf` says. A facts call handed none reads no answer.
+ * `readsBlockers` is whether it is a pull's facts call, which alone reads each Ready card's
+ * blockers, so only the pull applies the blocker gate (the architect's P4 on #1815).
  *
  * Handed the cards L3 read, it reads, for each card in the `ready`, `coding`, `review` or `owner` column,
  * what the forge holds of its line of work, the branch the topic rule names: whether the branch is
@@ -68,6 +84,8 @@ export async function pullRequestsFrom(number, line, reads, review = true) {
  * or `owner` column holding exactly one open pull request from it, it also reads what `reviewed`
  * reads of that pull request, the facts L2's review loop reads. A read of the branches or the pull requests that
  * fails rejects naming each card it was reading for and the read, and answers no facts at all.
+ * Where `readsBlockers` holds, it reads each `ready` card's blockers too, a hand-labelled card's
+ * included, as `blockersOf` answers them beside its other facts.
  *
  * It answers the `decide` L3 calls at the pull, synchronously: `decide` handed each card read with
  * its facts as `forge`, `{ stage, line, branch, open, merged, closed }` with `reviewed`'s beside them where
@@ -78,7 +96,7 @@ export async function pullRequestsFrom(number, line, reads, review = true) {
  * a maker, and for a later attempt with the labels a later read of the board found (`R-SCHED-48`). L3 reads nothing of this answer but calls it (the architect's
  * ruling 1, Q4, and ruling 2, P2).
  */
-export function factsCall({ config, reads, decide, answers }) {
+export function factsCall({ config, reads, decide, answers, readsBlockers = false }) {
   const { columns } = config.board;
   const topic = worktreeTopic(config);
   const stages = new Map(['ready', 'coding', 'review', 'owner'].map((stage) => [columns[stage], stage]));
@@ -96,7 +114,8 @@ export function factsCall({ config, reads, decide, answers }) {
       const line = lines.get(card.number);
       const stage = stages.get(card.column);
       const facts = await pullRequestsFrom(card.number, line, reads, stage !== 'ready');
-      held.set(card.number, { stage, branch: branches[line] === true, ...facts });
+      const blocking = readsBlockers && stage === 'ready' ? await blockersOf(card.number, reads) : {};
+      held.set(card.number, { stage, branch: branches[line] === true, ...facts, ...blocking });
     }
     /** `card` with, as `hand`, each hand label it carries, in any letter case (`R-SCHED-50`), where the config declares any. */
     const handed = (card) => {

@@ -543,7 +543,7 @@ export function world({ controlled,
     decisions.push({ card: card.number, action, pull: pulls() });
     return action;
   };
-  const facts = factsCall({ config: settings, reads: repository.operations, decide });
+  const facts = factsCall({ config: settings, reads: repository.operations, decide, readsBlockers: true });
   /** Opens a pull request from card `number`'s line of work, where none is open from it yet. */
   const openFrom = (number) => {
     const head = topicFor(worktreeTopic(settings), number);

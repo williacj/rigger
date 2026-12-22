@@ -305,7 +305,7 @@ async function claiming(verb, limit, opened, {
   // L2 reads the owner's answers through the same reads, against the event record, which is read here and handed it unread.
   const facts = (cards, options) => {
     const handed = cards.length === 1 ? cardReads(cards[0].number) : reads;
-    return factsCall({ config, reads: handed, decide, answers: { reads: handed, record: readRecord, sink } })(cards, options);
+    return factsCall({ config, reads: handed, decide, answers: { reads: handed, record: readRecord, sink }, readsBlockers: true })(cards, options);
   };
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });

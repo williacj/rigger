@@ -1,5 +1,5 @@
 // ABOUTME: L3's pull order: redos ahead of Ready cards, each group by declared priority and then
-// oldest first, with the cards L2 refuses reported beside it.
+// oldest first, with the cards L2 refuses, and the Ready cards a blocker holds, reported beside it.
 
 /**
  * A card's rank under the declared order, lower pulled first: its option's place in it. A card with
@@ -24,12 +24,17 @@ const rankOf = (card, declared) => {
  * each with `card` and `redo`, and the fields of L2's answer; for a judge answer, `judges` names
  * the roles L2 named, first
  * pulled first, and `refusals`,
- * each `{ card, reason }` as L2 gave it. A card L2 ignores is in neither.
+ * each `{ card, reason }` as L2 gave it. A card L2 ignores is in neither. Beside them, `blocked`,
+ * each card whose answer carries its blockers, `{ card, blockedBy }`, or why its blockers read
+ * failed, `{ card, blockersUnread }`: a card L2 answers `blocked` is passed over and never pulled,
+ * so the next card in the order is (`R-SCHED-144`), and a refusal or an escalation carrying them is
+ * in `refusals` or `pulls` as well (the architect's P3 on #1815).
  */
 export function pullOrder({ items, columns, declared }, decide) {
   const redoColumns = [columns.coding, columns.review, columns.owner];
   const pulls = [];
   const refusals = [];
+  const blocked = [];
   for (const card of items) {
     const redo = redoColumns.includes(card.column);
     if (!redo && card.column !== columns.ready) continue;
@@ -38,9 +43,11 @@ export function pullOrder({ items, columns, declared }, decide) {
     if (next.action === 'judge') pulls.push({ card, kind: next.kind, redo, judges: next.judges.map((judge) => judge.role) });
     if (['move', 'continue', 'return', 'escalate', 'merge', 'remove'].includes(next.action)) pulls.push({ card, redo, ...next });
     if (next.action === 'refuse') refusals.push({ card: next.card, reason: next.reason });
+    if (next.blockedBy !== undefined) blocked.push({ card: card.number, blockedBy: next.blockedBy });
+    if (next.blockersUnread !== undefined) blocked.push({ card: card.number, blockersUnread: next.blockersUnread });
   }
   pulls.sort((a, b) => Number(b.redo) - Number(a.redo)
     || rankOf(a.card, declared) - rankOf(b.card, declared)
     || a.card.number - b.card.number);
-  return { pulls: pulls.map(({ card, ...pull }) => ({ card: card.number, ...pull })), refusals };
+  return { pulls: pulls.map(({ card, ...pull }) => ({ card: card.number, ...pull })), refusals, blocked };
 }
