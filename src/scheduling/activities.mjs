@@ -161,6 +161,18 @@ function leaving(name, original) {
 }
 
 /**
+ * Whether `thrown`, or any failure in its chain of causes, is a refusal L3 reports: a record L1
+ * could not make (`EVENT_REFUSED`), or a sign that kept a command from starting (`SIGN_STOPPED`).
+ * A chain it cannot read, or one longer than 32 links, it answers as holding none.
+ */
+const refusalIn = (thrown) => reading(() => {
+  for (let each = thrown, links = 0; typeof each === 'object' && each !== null && links < 32; each = each.cause, links += 1) {
+    if ([EVENT_REFUSED, SIGN_STOPPED].includes(each.code)) return true;
+  }
+  return false;
+}, false);
+
+/**
  * Writes `original`, what `what` failed with, to the worker's log on the host as one string, giving
  * its message apart, and answers the log id it is written under.
  */
@@ -525,7 +537,8 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
     const reported = outcome.status === 'rejected' && [EVENT_REFUSED, SIGN_STOPPED].includes(outcome.reason?.code);
     if (cancelled.aborted) {
       // The cancellation leaves the activity, and what L1 could not record or end goes to the host's log, for the Service holds nothing of it.
-      const kept = reported ? `; what L1 could not record or end is in the worker's log under ${logged('the cancelled dispatch', outcome.reason)}` : '';
+      // A refusal is found whichever layer wrapped it, since each keeps what it wrapped as its cause.
+      const kept = outcome.status === 'rejected' && refusalIn(outcome.reason) ? `; what L1 could not record or end is in the worker's log under ${logged('the cancelled dispatch', outcome.reason)}` : '';
       throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}${kept}`);
     }
     if (reported) throw outcome.reason;

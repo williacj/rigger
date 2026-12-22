@@ -4,17 +4,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
-import { readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
+import { roleDispatch } from '../src/execution/role.mjs';
 import { DISPATCH_LIMITS, dispatchLimits } from '../src/scheduling/activities.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { EVENT_REFUSED, runUntilStopped } from '../src/substrate/process.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
-import { turn } from './process-fixtures.mjs';
+import { trackerWorld, turn } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 // The tests of the limits, the heartbeat details and the end of a dispatch on its own read of the
@@ -177,6 +178,38 @@ test('a cancelled dispatch whose L1 could not record the kills that ended its gr
   env.cancel();
   const { value, reason } = await running;
   assert.equal(reason?.name, 'CancelledFailure', `it leaves as the cancellation: ${reason ?? JSON.stringify(value)}`);
+  assert.ok(log.some((line) => line.includes('recorded.killed')), `the worker's log does not say which kill went unrecorded: ${JSON.stringify(log)}`);
+  assert.equal(reason.message.includes('recorded.killed'), false, 'the Service was handed what went unrecorded');
+});
+
+test('a dispatch cancelled while its role\'s preparation runs git, whose kill of that git the sink refuses, leaves as the cancellation, and the worker\'s log on the host, not the Service, says what went unrecorded', async (t) => {
+  // The role is prepared by L1's own `roleDispatch`, whose scratch make runs git through a
+  // controlled process table that holds the git running until it is killed.
+  const world = trackerWorld(manualClock(0));
+  let spawned = false;
+  const spawn = world.host.spawn;
+  world.host.spawn = (...given) => { spawned = true; return spawn(...given); };
+  t.after(() => world.finish());
+  const root = realpathSync.native(temporaryDirectory('rigger-preparation-refusal-', { context: t }));
+  const made = Object.fromEntries(['path', 'scratch', 'repository'].map((name) => [name, join(root, name)]));
+  for (const each of Object.values(made)) mkdirSync(each);
+  const { here, handed } = dispatching({ ...MAKER, refuses: (event) => event === 'recorded.killed' }, { given: {
+    host: world.host,
+    workspace: async () => ({ ...made, branch: 'rigger-12' }),
+    role: (options) => roleDispatch({ ...options, answer: { ...options.answer, provider: 'stand-in' }, host: world.host, adapters: { 'stand-in': { invocation: async () => { throw new Error('the stand-in adapter is never reached'); } } } }),
+  } });
+  const log = [];
+  const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map(String).join(' '))]));
+  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: READ.timeout, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW }, { logger });
+  await env.run(here.acts.decide, { card: CARD });
+  await env.run(here.dispatches.prepareWorkspace, { card: CARD });
+  const running = env.run(here.dispatches.dispatchRole, { card: CARD, interval: READ.interval }).then((value) => ({ value }), (reason) => ({ reason }));
+  while (!spawned) await turn(t);
+  env.cancel();
+  const { value, reason } = await running;
+  assert.equal(reason?.name, 'CancelledFailure', `it leaves as the cancellation: ${reason ?? JSON.stringify(value)}`);
+  assert.ok(world.signals.some(({ target, name }) => target === -world.group && name === 'SIGKILL'), `the preparation's git was sent no kill: ${JSON.stringify(world.signals)}`);
+  assert.deepEqual(handed, [], 'L1 was handed a dispatch');
   assert.ok(log.some((line) => line.includes('recorded.killed')), `the worker's log does not say which kill went unrecorded: ${JSON.stringify(log)}`);
   assert.equal(reason.message.includes('recorded.killed'), false, 'the Service was handed what went unrecorded');
 });

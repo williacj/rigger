@@ -355,3 +355,28 @@ marked:
   - the same `dispatch` break, by the host settlement test, which raced its own poll;
   - the preparation's entry not added, by W1 and W2, whose kills all went at once.
 - The reruns of those two at the tightened head are in the pull request.
+
+## Round 5 of review
+
+An independent attack read the following path at 3ce66889 (R-RECORD-9, the same class as the
+architect's round-3 finding 2). The dispatch is cancelled while its role is still being prepared,
+and the sink refuses `recorded.killed`. The preparation stop rejects with EVENT_REFUSED, and two
+layers rewrap it before L3 sees it:
+- L1's `notMade` turns it into WORKSPACE_NOT_MADE, because it holds no unrecorded events.
+- `roleDispatch` then turns it into NOT_STARTED.
+
+`beating` checked only the outermost code. So it threw the bare cancellation, and the refused kill
+reached no log.
+
+A new deterministic test in `dispatch-activities` drives this case through the real
+`roleDispatch`. It runs the scratch make's git in a controlled process table, cancels the dispatch
+while that git runs, and refuses the kill. It failed at 3ce66889 on the log assertion alone: the
+dispatch left as the cancellation, the git was killed, L1 was handed nothing, and the log held no
+line naming `recorded.killed`.
+
+The fix is in L3, at the one place a cancelled dispatch decides what goes to the host's log.
+`beating` now walks the failure's chain of causes, which every wrapping layer keeps, for
+EVENT_REFUSED or SIGN_STOPPED. So a refusal is logged whichever layer wrapped it. The codes the
+wrapping layers assign are left as they are, since they report what failed, to callers other than
+L3. An uncancelled failure still leaves as before; only a refusal at the outermost code is rethrown
+as itself.
