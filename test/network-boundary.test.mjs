@@ -1415,6 +1415,7 @@ const REVIEWED_SITES = [
   { file: 'src/substrate/forge/read.mjs', text: '      : [\'success\', \'neutral\', \'skipped\'].includes(run.conclusion) ? \'passed\' : \'failed\';', mentions: 1, reason: 'Accept only a completed successful, neutral or skipped forge check run.', line: 384 },
   { file: 'src/substrate/forge/read.mjs', text: '    reading: (branch) => `the pull requests from branch ${branch}`,', mentions: 1, reason: 'Describe a pull-request read by its selected branch.', line: 582 },
   { file: 'src/substrate/forge/read.mjs', text: '    reading: (names) => `the branches ${names.join(\', \')}`,', mentions: 1, reason: 'Describe the branches whose forge state is being read.', line: 600 },
+  { file: 'src/substrate/forge/read.mjs', text: '    reading: (number) => `card #${number}\'s blockers`,', mentions: 1, reason: 'Describe the selected card\'s blockers read.', line: 687 },
   { file: 'src/substrate/forge/read.mjs', text: '    reading: (number) => `pull request #${number}\'s diff`,', mentions: 1, reason: 'Describe the selected pull request\'s diff read.', line: 612 },
   { file: 'src/substrate/forge/read.mjs', text: '    reading: (number) => `pull request #${number}\'s merge base`,', mentions: 1, reason: 'Describe the selected pull request\'s merge-base read.', line: 621 },
   { file: 'src/substrate/forge/read.mjs', text: '    reading: (number) => `pull request #${number}\'s mergeability`,', mentions: 1, reason: 'Describe the selected pull request\'s mergeability read.', line: 633 },

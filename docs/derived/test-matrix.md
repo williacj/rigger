@@ -176,8 +176,8 @@ reports no gap of its own; the register carries the reason.
 | R-SCHED-130 | **gap** |
 | R-SCHED-131 | **gap** |
 | R-SCHED-141 | **gap** |
-| R-SCHED-142 | **gap** |
-| R-SCHED-143 | **gap** |
+| R-SCHED-142 | `test/forge-blockers.test.mjs` the blockers read answers each issue the "blocked by" relationship names, with its repository, state, close reason and close time, as gh answered them |
+| R-SCHED-143 | `test/forge-blockers.test.mjs` the blockers read answers each issue the "blocked by" relationship names, with its repository, state, close reason and close time, as gh answered them<br>`test/forge-blockers.test.mjs` the blockers read follows every page gh answers, asking each after the cursor the last one gave<br>`test/forge-blockers.test.mjs` each failure of the blockers read rejects naming the card whose blockers it read |
 | R-SCHED-144 | **gap** |
 | R-SCHED-145 | **gap** |
 | R-SCHED-146 | **gap** |

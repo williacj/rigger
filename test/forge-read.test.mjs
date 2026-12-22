@@ -756,6 +756,8 @@ const PRINTED_REPOSITORY = Object.fromEntries(
     ['file', 'rigger-file-at-commit-2026-10-11.json'],
     // Captured with gh 2.103.2 on 2026-10-28, for the timeline read of #794.
     ['timeline', 'rigger-issue-timeline-2026-10-28.json'],
+    // Captured with gh api graphql on 2026-12-22, for the blockers read of #1533 (#1815).
+    ['blockers', 'rigger-issue-blockers-2026-12-22.json'],
     // Captured with gh api graphql on 2026-11-10 for #1337's history read.
     ['history', 'rigger-issue-history-2026-11-10.json'],
     // Captured with gh 2.98.0 on 2026-11-09 at API version 2026-03-10, for the event-policy reads of #1336.
@@ -817,6 +819,7 @@ function repositoryForge(answers = {}) {
     if (document.includes('issues(states:')) return ok({ repository: { issues: { pageInfo: { hasNextPage: false, endCursor: 'MQ' }, nodes: [] } } });
     if (document.includes('ref(qualifiedName:')) return ok({ repository: { ref: null } });
     if (document.includes('timelineItems(')) return answer('timeline', document);
+    if (document.includes('blockedBy(')) return answer('blockers', document);
     if (isHistoryRequest(args)) return answer('history', document);
     if (document.includes('issue(')) return answer('issue', document);
     if (document.includes('object(oid:')) return answer('file', document);
@@ -1267,6 +1270,7 @@ const REPOSITORY_READS = {
   readIssueTimeline: { call: (reads) => reads.readIssueTimeline(214), names: 'issue #214\'s timeline' },
   readIssueLabelChanges: { call: (reads) => reads.readIssueLabelChanges(214), names: 'issue #214\'s label changes' },
   readBranchHead: { call: (reads) => reads.readBranchHead('rigger-214'), names: 'branch rigger-214\'s head' },
+  readBlockers: { call: (reads) => reads.readBlockers(214), names: 'card #214\'s blockers' },
   readFileAt: { call: (reads) => reads.readFileAt('a'.repeat(40), 'rigger.config.mjs'), names: `rigger.config.mjs at ${'a'.repeat(40)}` },
   readPermission: { call: (reads) => reads.readPermission('rigger-bot'), names: 'rigger-bot\'s permission' },
   readLabelledIssues: { call: (reads) => reads.readLabelledIssues('rigger:status'), names: 'the open issues labelled rigger:status' },
@@ -1348,6 +1352,11 @@ test('every request a full repository read issues reaches the spawn through the 
     timeline: { paged: {
       null: { repository: { issue: { timelineItems: { pageInfo: { hasNextPage: true, endCursor: 'MQ' }, nodes: [] } } } },
       MQ: { repository: { issue: { timelineItems: { pageInfo: { hasNextPage: false, endCursor: 'Mg' }, nodes: [{ __typename: 'ClosedEvent', createdAt: '2026-10-18T18:19:57Z', actor: { login: 'williacj' } }] } } } },
+    } },
+    // Two pages, so the blockers read's request for a page after the first is among those recorded.
+    blockers: { paged: {
+      null: { repository: { issue: { blockedBy: { pageInfo: { hasNextPage: true, endCursor: 'MQ' }, nodes: [] } } } },
+      MQ: { repository: { issue: { blockedBy: { pageInfo: { hasNextPage: false, endCursor: 'Mg' }, nodes: [{ number: 1540, state: 'CLOSED', stateReason: 'COMPLETED', closedAt: '2026-11-30T22:36:14Z', repository: { nameWithOwner: 'williacj/rigger' } }] } } } },
     } },
     file: { repository: { object: { oid: 'a'.repeat(40), file: { mode: 0o100644, type: 'blob', object: { text: 'x', isBinary: false, isTruncated: false, byteSize: 1 } } } } },
   };
