@@ -207,6 +207,12 @@ test('N1 and N2: the closure refuses unlisted built-ins through imports, re-expo
     }
   }
   assert.deepEqual(networkReport(() => "import 'fs'; import 'node:fs';", ['fixture.mjs']).violations, []);
+  for (const file of ['src/substrate/browser.mjs', 'src/substrate/forge/app.mjs', 'src/cli/setup-gate.mjs', 'fixture.mjs']) {
+    for (const specifier of ['node:http', 'http']) {
+      assert.ok(networkReport(() => `import '${specifier}';`, [file]).violations.some((line) => line.startsWith(`${file}:1 N1`) && line.includes(specifier)), `N1 must refuse ${specifier} in ${file}`);
+    }
+  }
+  assert.deepEqual(networkReport(() => "import { createServer } from 'node:http';", ['src/substrate/confirmation.mjs']).violations, [], 'node:http is admitted in the receiver alone');
   const nativeImport = "import 'node:child_process';";
   assert.deepEqual(networkReport(() => nativeImport, ['src/substrate/host.mjs'], [{ file: 'src/substrate/host.mjs', text: nativeImport, mentions: 1, line: 1, reason: 'The native import control is confined to the real host.' }]).violations, []);
   const tree = new Map([
@@ -237,6 +243,7 @@ const BUILTINS = new Map([
   ['node:crypto', 'Hashes and dispatch identifiers.'],
   ['node:events', 'Local event and child-process lifecycle coordination.'],
   ['node:fs', 'Local files and directory metadata.'],
+  ['node:http', 'The receiver\'s listener for the browser\'s confirmation, on 127.0.0.1 alone.'],
   ['node:module', 'The config pin\'s guard refusing every import a pinned config makes of a module not built in, only in src/config/pin.mjs.'],
   ['node:os', 'The account home directory.'],
   ['node:path', 'Filesystem path construction and comparison.'],
@@ -603,7 +610,7 @@ function networkReport(read, roots, sites = [], pins = []) {
         // The Temporal SDK enters only through the adapter's own reviewed import declarations.
         if (temporalImport(file, node, specifier, source)) continue;
         const builtin = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
-        if (!BUILTINS.has(builtin) || (builtin === 'node:child_process' && file !== 'src/substrate/host.mjs') || (builtin === 'node:tls' && file !== TEMPORAL_SDK.adapter) || (builtin === 'node:module' && file !== 'src/config/pin.mjs')) {
+        if (!BUILTINS.has(builtin) || (builtin === 'node:child_process' && file !== 'src/substrate/host.mjs') || (builtin === 'node:tls' && file !== TEMPORAL_SDK.adapter) || (builtin === 'node:http' && file !== 'src/substrate/confirmation.mjs') || (builtin === 'node:module' && file !== 'src/config/pin.mjs')) {
           violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
         }
       }
@@ -935,7 +942,7 @@ const LOCAL_PROGRAMS = new Map([
 
 // proves R-SAFE-11
 test('N8: every process-starting inventory entry declares only programs in the closed set', () => {
-  const closed = new Set(['gh', 'git', 'claude', 'codex', '/bin/sh', ...LOCAL_PROGRAMS.keys()]);
+  const closed = new Set(['gh', 'git', 'claude', 'codex', '/bin/sh', '/usr/bin/open', ...LOCAL_PROGRAMS.keys()]);
   const report = packageReport();
   assert.deepEqual(report.violations, [], 'Program declarations belong to an admitted real closure');
   const starts = new Set();
@@ -949,6 +956,9 @@ test('N8: every process-starting inventory entry declares only programs in the c
     if (site.programs) for (const program of site.programs) assert.ok(closed.has(program), `${site.file}:${site.line} declares an unreviewed program ${program}`);
   }
   for (const [program, reason] of LOCAL_PROGRAMS) assert.ok(reason.trim(), `${program} has a local-operation reason`);
+  const opening = (sites) => sites.filter((site) => site.programs?.includes('/usr/bin/open') && !['src/substrate/browser.mjs', 'src/cli/setup-gate.mjs'].includes(site.file)).map(({ file, line }) => `${file}:${line}`);
+  assert.deepEqual(opening(REVIEWED_SITES), [], 'Only the opener and the verb that calls it declare /usr/bin/open');
+  assert.deepEqual(opening([{ file: 'src/cli/once.mjs', line: 1, programs: ['/usr/bin/open'] }]), ['src/cli/once.mjs:1'], 'The check refuses /usr/bin/open declared elsewhere');
 });
 
 /** Reviewed source sites; each row admits one occurrence, not every equal line. */

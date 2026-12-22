@@ -231,6 +231,8 @@ function imports(file, tree, target) {
       // An installed Temporal SDK package names no module under src/, and neither do the runtime's
       // certificate authorities; only the Temporal adapter imports them.
       if (file === TEMPORAL_SDK.adapter && (TEMPORAL_SDK.packages.includes(specifier) || specifier === 'node:tls')) return false;
+      // The receiver's listener loads no module from a string or a path; only the receiver imports it.
+      if (file === 'src/substrate/confirmation.mjs' && specifier === 'node:http') return false;
       if (activityImport(file, tree.get(file), node)) return false;
       if (file === 'src/config/pin.mjs' && tree.get(file).slice(node.start, node.end) === "import { isBuiltin, registerHooks } from 'node:module';") return false;
       if ((found === undefined || found.protocol === 'node:') && isBuiltin(specifier)) return !INERT_BUILTINS.includes(specifier.replace(/^node:/, ''));
@@ -615,6 +617,19 @@ test('the config pin\'s guard importing node:module by any statement but its one
   assert.ok(importersOf(other, VERB).includes('src/cli/hooks-it.mjs'), 'another module importing node:module');
   // The layer rule names that module too, so the import check is asked about it on its own.
   assert.ok(imports('src/cli/hooks-it.mjs', other, VERB), 'the import check admits the reviewed statement in another module');
+});
+
+// proves R-VERDICT-11
+test('the receiver importing node:http is no importer of the verdict verb, and any other module under src/ importing node:http is named by the check above', () => {
+  const RECEIVER = 'src/substrate/confirmation.mjs';
+  const tree = new Map(sourceTree(ROOT));
+  const { body } = parse(tree.get(RECEIVER), { ecmaVersion: 'latest', sourceType: 'module' });
+  assert.ok(body.some((node) => node.type === 'ImportDeclaration' && fixed(node.source) === 'node:http'), 'the receiver imports node:http');
+  tree.set('src/substrate/serves-it.mjs', "import { createServer } from 'node:http';\nexport const served = createServer;\n");
+  tree.set('src/cli/listens.mjs', "export * from 'http';\n");
+  const named = importersOf(tree, VERB);
+  assert.ok(!named.includes(RECEIVER), `${RECEIVER} is named: ${named.join(', ')}`);
+  for (const file of ['src/substrate/serves-it.mjs', 'src/cli/listens.mjs']) assert.ok(named.includes(file), `${file} is not named: ${named.join(', ')}`);
 });
 
 // proves R-VERDICT-11
