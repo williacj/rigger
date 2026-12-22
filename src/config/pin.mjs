@@ -40,7 +40,8 @@ export function parsePin(text) {
  * Every call passes `--no-replace-objects` too, so git reads the objects the pin names, never ones a
  * replacement ref puts in their place (`D38` rules 1 and 2). `path` is read from the commit's top-level
  * tree, wherever in the repository git runs (`--full-tree`), because the config a pin names is the
- * repository's own.
+ * repository's own. Each caller runs `git` under `gitEnvironment`, so no inherited variable lends it
+ * another repository's objects (`D38` rule 2).
  */
 export async function pinnedText(commit, path, git) {
   const reading = (...args) => git(['--no-replace-objects', '--no-lazy-fetch', ...args]);

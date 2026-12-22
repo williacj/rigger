@@ -142,6 +142,29 @@ test('consumerConfig refuses a pin naming a commit absent from the checkout, and
   assert.deepEqual(stored(dir), before);
 });
 
+// proves R-CONFIG-6, R-CONFIG-8
+test('consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it', async () => {
+  const { dir } = pinnedCheckout();
+  const other = repositoryIn('rigger-pin-other-', { [CONFIG]: configNamed('other') });
+  const commit = headOf(other);
+  assert.notEqual(spawnSync('git', ['-C', dir, 'cat-file', '-e', commit], { env: gitEnvironment() }).status, 0, 'the checkout already holds the commit');
+  writeFileSync(join(dir, PIN), pinning(commit));
+  const before = stored(dir);
+  // `asked` in `src/cli/doctor.mjs` hands git `gitEnvironment()` of what it inherited; this hands it
+  // the same of an inheritance naming the other repository's object store.
+  const inherited = { ...process.env, GIT_ALTERNATE_OBJECT_DIRECTORIES: join(other, '.git', 'objects') };
+  const askInheriting = async (command, args) => {
+    const ran = spawnSync(command, args, { encoding: 'utf8', env: gitEnvironment(inherited) });
+    return { status: ran.status, timedOut: false, stdout: ran.stdout, stderr: ran.stderr };
+  };
+
+  const read = await consumerConfig(dir, { ask: askInheriting, emitter });
+
+  assert.equal(read.config, undefined);
+  assert.match(read.problem, new RegExp(`names the commit ${commit}, which cannot be read`));
+  assert.deepEqual(stored(dir), before);
+});
+
 // proves R-CONFIG-8
 test('consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing', async () => {
   const origin = repositoryIn('rigger-pin-origin-', { [CONFIG]: configNamed('pinned') });

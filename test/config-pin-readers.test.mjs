@@ -33,9 +33,9 @@ const READABLE = `export default ${JSON.stringify(CONSUMER)};\n`;
 const UNREADABLE = `export default ${JSON.stringify({ ...CONSUMER, board: { ...CONSUMER.board, project: PROJECT + 1 } })};\n`;
 
 /** Runs the real bin's `plan` in `dir` against a fake `gh` holding the board `READABLE` names. */
-function planIn(dir) {
+function planIn(dir, inherited = {}) {
   const fake = installFakeGh(temporaryDirectory('rigger-pin-plan-gh-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [] } });
-  return spawnSync(process.execPath, [BIN, 'plan'], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${dirname(fake.gh)}${delimiter}${process.env.PATH}` } });
+  return spawnSync(process.execPath, [BIN, 'plan'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...inherited, PATH: `${dirname(fake.gh)}${delimiter}${process.env.PATH}` } });
 }
 
 /**
@@ -86,6 +86,24 @@ test('rigger plan refuses a pin naming a commit absent from the checkout, and le
 
   assert.notEqual(ran.status, 0, ran.stdout + ran.stderr);
   assert.match(ran.stdout + ran.stderr, new RegExp(`names the commit ${ABSENT}, which cannot be read`));
+  assert.deepEqual(stored(dir), before);
+});
+
+// D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it.
+// proves R-CONFIG-6, R-CONFIG-7, R-CONFIG-8
+test('rigger plan refuses a pin naming a commit absent from the checkout, though an object store the environment names holds it, and leaves its refs and objects as they were', () => {
+  const dir = planCheckout({ first: READABLE, live: READABLE, pinned: false });
+  // A config the checkout never held, so the other repository's commit is not one the checkout has.
+  const other = repositoryIn('rigger-pin-other-', { [CONFIG]: `${READABLE}// another repository's\n` });
+  const commit = headOf(other);
+  assert.notEqual(spawnSync('git', ['-C', dir, 'cat-file', '-e', commit], { env: gitEnvironment() }).status, 0, 'the checkout already holds the commit');
+  writeFileSync(join(dir, PIN), pinning(commit));
+  const before = stored(dir);
+
+  const ran = planIn(dir, { GIT_ALTERNATE_OBJECT_DIRECTORIES: join(other, '.git', 'objects') });
+
+  assert.notEqual(ran.status, 0, ran.stdout + ran.stderr);
+  assert.match(ran.stdout + ran.stderr, new RegExp(`names the commit ${commit}, which cannot be read`));
   assert.deepEqual(stored(dir), before);
 });
 

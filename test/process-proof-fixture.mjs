@@ -16,7 +16,7 @@ const NATIVE_GIT_OUTPUT_LIMIT = 8 * 1024 * 1024;
  * src/substrate/git-environment.mjs removes rather than importing that module.
  */
 function nativeGit(cwd, ...argv) {
-  const { GIT_DIR, GIT_COMMON_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, ...env } = process.env;
+  const { GIT_DIR, GIT_COMMON_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, ...env } = process.env;
   const receipt = entry => appendFileSync(join(process.env[NATIVE_RECEIPT_ROOT], 'native-children.jsonl'),
     JSON.stringify({ ...entry, cwd, argv }) + '\n');
   return new Promise((resolve, reject) => {
