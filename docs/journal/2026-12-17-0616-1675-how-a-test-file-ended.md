@@ -533,3 +533,67 @@ signal.
 
 The receipts at `42ce0fb5` stand for this head. `2acc73fd` changes only files from main and `ci.yml`'s pin for
 `test/suite.sh`, and none of the reporter, its tests or the helper.
+
+## Round 4
+
+The architect's round 3 at `f796b342` found the punctuation class a third time. Round 3 had moved the fixed
+punctuation out of `test/file-end-line.mjs`, but the callers still passed phrases that joined a label to its value:
+`by signal SIGKILL`, `with exit code 1`, `test "second" started and not finished`, `the last test to finish was "`. So
+a colon after any label failed the tests, though every fact was kept. This was a test fault in lines this branch added
+(`R-CARD-42`).
+
+At `96e56c6c`, each fact a caller passes is one value, and none carries a label:
+
+- the ending: the signal name (`SIGKILL`) or the exit code number (`1`, `7`);
+- the test title, as the reporter escapes it inside its quotes (`second \"quoted\"`, `second`, `long running`);
+- the state's words (`started` and `not finished`, `last test to finish` and `no test was running`, `no test trace`).
+
+The helper takes the one line that names the file and holds any of the facts, requires it to be the only such line,
+and requires every fact on it. It matches each fact only where it is not part of a longer word, so `1` does not match
+inside `10`. The deterministic tests still check how many lines the reporter wrote. The reporter is unchanged.
+
+The architect's searches, rerun at `96e56c6c`:
+
+- `git grep -nE 'test ".*" started and not finished|the last test to finish was "|by signal SIGKILL|with exit code [17]' HEAD -- test/`:
+  no hits. At `f796b342` it hit `test/file-end-report.test.mjs:44,54,69,70,77` and `test/file-end-report-host.test.mjs:32`.
+- `git grep -nF "startsWith('npm test" HEAD -- test/` and
+  `git grep -nE "its process ended (by signal|with exit code).*;" HEAD -- test/`: no hits.
+- `git grep -nF 'assertEnding(' HEAD -- test/`: the definition at `test/file-end-line.mjs:16` and the six callers,
+  `test/file-end-report.test.mjs:44,54,69,70,77` and `test/file-end-report-host.test.mjs:32`.
+- `git grep -nE 'trace read under one key|file killed while a traced test' HEAD -- test/ <this entry>`: the killed-file
+  test's title at `test/file-end-report.test.mjs:38`, the host test's decision line at
+  `test/file-end-report-host.test.mjs:28`, and this entry's item-23 row and round-2 note. Escape, below, fails the
+  killed-file test alone.
+
+### Receipts at `96e56c6c`
+
+Each row is a `npm run -s mutation:receipt` run in a separate worktree at `96e56c6c`, through the suite slot on
+2026-12-22. `R` is `test/file-end-report.mjs`; D is `test/file-end-report.test.mjs` and W is
+`test/file-end-report-host.test.mjs`.
+
+| Mutant | Edit in `R` (M6: in `test/suite.sh`) | D | W |
+|---|---|---|---|
+| M1 | drop `trace.finished = name;` | killed (exits-nonzero test) | – |
+| M2 | discard a split line's remainder | killed (own-trace test) | – |
+| M3 | read every file's trace under one key | killed (killed-file, exits-nonzero, own-trace tests) | – |
+| M4 | drop the file-level check on `data.name` | killed (failed-test-and-passing-file test) | – |
+| M5 | `!trace` for `!trace?.traced` | killed (no-trace test) | – |
+| Escape | quote a running title without `JSON.stringify` | killed (killed-file test only) | – |
+| DropState | drop the trace state from the line | killed (four tests) | killed |
+| DropHow | drop the signal or exit code from the line | killed (four tests) | killed |
+| M6 | `spec` for the file-end reporter | – | killed |
+| Separator | `, ` for `; ` between ending and state | survived | survived |
+| Prefix | `npm test - ` for `npm test: ` | survived | survived |
+| Title | `}: started and not finished` for `} started and not finished` | survived | survived |
+| Signal | `by signal: ${signal}` | survived | survived |
+| Code | `with exit code: ${exitCode}` | survived | – |
+| Last | `the last test to finish was: ${…}` | survived | – |
+| TestsLabel | `'test' : 'tests'}: ${…}`, a colon after `test` | survived | survived |
+| RunningAnd | `started, and not finished` | survived | survived |
+| LastAnd | `; and no test was running` for `, and no test was running` | survived | – |
+| NoTrace | `it wrote: no test trace` | survived | – |
+
+Every punctuation mutant survives, in each tier whose tests reach that phrase. Every fact mutant is still killed:
+losing the ending or the state, an unescaped embedded quote, and mixing files. The host file at `96e56c6c` passed in
+the commit's run: 2 tests, 2 pass, 0 fail. The merge base is still `5d9c626f`, because main had not changed
+`test/suite.sh`, `ci.yml` or `package-lock.json` since it, so the base runs in "Round 3" stand.
