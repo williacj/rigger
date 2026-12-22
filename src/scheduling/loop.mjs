@@ -1491,14 +1491,15 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
      * `{ settled }`, `{ status, value }` or `{ status, reason }` in the shapes this run ends on
      * with no clock trigger, a closed admission's value as `pull` answers it; a failure carries as
      * `reached` every card that settled, its failed pulls' cards among them, and as `admission`
-     * the closers a pull read. It ends only where a
+     * the closers a pull read. Each later poll of the same idle period that settles with nothing
+     * to hand over calls `idled`, unread, so the verb can say what changed since. It ends only where a
      * hold's closer could not be saved, or once `stop`, an `AbortSignal`, fires: it then polls and
      * fires no more, cancels its timer, pulls at no further slot release, and ends once its claims
      * finish, on what settled since the previous hand-over, in those shapes.
      *
      * A start's kill that failed rejects the run with its failure, before `run.start`.
      */
-    run: async ({ handOver = () => {}, stop } = {}) => {
+    run: async ({ handOver = () => {}, idled = () => {}, stop } = {}) => {
       // A trigger of any shape keeps `run` up; this is the one place that decides it.
       const kept = Object.keys(config.clock?.triggers ?? {}).length > 0;
       // The run's memory of the cards it set aside, which a firing's recovery moves update too.
@@ -1726,6 +1727,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         if (drains > handed || failures.length > 0 || closed !== undefined || notices.length > 0) {
           handed = drains;
           handOver({ settled: since() });
+        } else if (idle) {
+          // A later poll of the same idle period found nothing, so the verb can say what changed
+          // since the drain's hand-over (`R-SCHED-151`).
+          idled();
         }
         return true;
       };

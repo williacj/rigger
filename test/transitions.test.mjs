@@ -582,15 +582,17 @@ test('a move answer L2 has no change for, such as to Done from Coding, is refuse
 // proves R-LOOP-6
 test('L2 posts a return answer byte for byte on its pull request and leaves the board alone', async () => {
   const { fake, card } = await boardWith(config.board.columns.review);
-  const repository = createFakeRepository({ pullRequests: [{ number: 300, head: 'rigger-30', sha: '3'.repeat(40) }] });
+  const repository = createFakeRepository({ issues: [{ number: 30 }], pullRequests: [{ number: 300, head: 'rigger-30', sha: '3'.repeat(40) }] });
   const directory = temporaryDirectory('rigger-return-');
   const sink = openSink({ directory, run: 'r-test', now: () => 0 });
-  const l2 = columnChanges({ config, sink, items: fake.operations, repositoryWrites: { postComment: repository.postComment } });
+  const l2 = columnChanges({ config, sink, items: fake.operations, repositoryWrites: { postComment: repository.postComment, postIssueComment: repository.postIssueComment } });
   const comment = 'First line\n\nSecond line\n';
+  const issue = 'On the issue\n\nSecond line\n';
 
-  await l2.returned(card, { action: 'return', pull: 300, comment });
+  await l2.returned(card, { action: 'return', pull: 300, comment, issue });
 
   assert.equal(repository.pull(300).comments[0].body, comment);
+  assert.deepEqual(repository.held().issues.find(({ number }) => number === 30).comments.map(({ body }) => body), [issue]);
   assert.deepEqual(fake.writes(), []);
 });
 

@@ -115,6 +115,13 @@ export function factsCall({ config, reads, decide, answers }) {
     }
     /** `card` with what L2 read of the owner's answers to it beside it, where it read any, and its hand labels, as `handed` says. */
     const answering = (card) => ({ ...handed(card), ...(answered.has(card.number) ? { answered: answered.get(card.number) } : {}) });
+    // A card whose return its pull request already holds has its issue's comments read, so L2
+    // says the return there where the issue holds none (`R-LOOP-41`).
+    for (const card of offered) {
+      const facts = held.get(card.number);
+      if (facts.comments === undefined || codeOf({ ...answering(card), forge: facts }, config) !== 'coverage-returned') continue;
+      [facts.issueComments] = await Promise.allSettled([(async () => reads.readIssueComments(card.number))()]);
+    }
     return Object.assign((card, ...rest) => decide(held.has(card.number) ? { ...answering(card), forge: held.get(card.number) } : card, ...rest), { answering });
   };
 }
@@ -144,6 +151,18 @@ function answerReading(card, config) {
   if (action.action === 'judge') return 'judge';
   const refused = action.action === 'refuse' && String(action.reason).includes(LINE_HELD(card.forge.line));
   return makerAction(action) || action.action === 'escalate' || refused ? 'other' : undefined;
+}
+
+/**
+ * The code of L2's own next action for `card`, a card with its forge facts, under `config`,
+ * recording nothing, or nothing where it throws, as for a read that failed.
+ */
+function codeOf(card, config) {
+  try {
+    return nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, sink: UNRECORDED }).code;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The message of `outcome`, a read's failure as `Promise.allSettled` records it. */

@@ -1041,7 +1041,7 @@ test('given once over a Review card whose every agent judge has findings at the 
   const again = await invoke();
 
   assert.equal(again.status, 0, again.stderr);
-  assert.deepEqual([...again.stdout.split('\n'), ...again.stderr.split('\n')].filter(Boolean), [`rigger once: from board ${PROJECT}, no card was pullable`]);
+  assert.deepEqual([...again.stdout.split('\n'), ...again.stderr.split('\n')].filter(Boolean), [`rigger once: from board ${PROJECT}, no card was pullable`, 'rigger once: the board holds work: 1 card waits on the forge']);
   const later = eventsOf({ consumer }).slice(before);
   assert.ok(later.some((event) => event.layer === 'L3' && event.event === 'trigger'), 'the second once recorded nothing, so the test proves nothing');
   assert.deepEqual(later.filter((event) => (event.layer === 'L3' && event.event === 'dispatch') || (event.layer === 'L1' && event.event === 'dispatch.start')), []);

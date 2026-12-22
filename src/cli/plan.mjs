@@ -46,6 +46,49 @@ const recordIn = (named) => {
 export const refusalLine = ({ card, reason }) => `  refuse  #${card}  ${reason}`;
 
 /**
+ * Each of `items`, the board's cards, that carries the escalation label, as `[number, answer]`:
+ * L2's answer in `answers`, by number, where it gave one, and otherwise its escalation status.
+ */
+export const escalatedOf = (items, answers) => items.map((card) => [card.number,
+  answers.has(card.number) ? answers.get(card.number) : escalationStatus(card)])
+  .filter(([, answer]) => answer?.escalated);
+
+/** Who acts next on a card nothing would pull, by the `on` L2's answer names, as the table "Cards nothing would pull" words it (`R-SCHED-149`). */
+const WHO = { author: 'its author', owner: 'the owner', forge: 'no one yet: the forge', rigger: 'no one yet: Rigger, at its next pull', none: 'no one: not Rigger\'s work' };
+
+/** One line for each who-acts-next L2's answer names of each card in `ignored`, as `pullOrder` reports them (`R-SCHED-149`). */
+const nextLines = (ignored) => ignored.flatMap(({ card, next }) => (next.waits ?? []).map(({ on, names }) => `  next    #${card}  ${WHO[on]}: ${names}`));
+
+/** How `boardState` counts the cards under each who-acts-next, one and many. */
+const COUNTED = [
+  ['author', 'waits on its author', 'wait on their author'], ['owner', 'waits on the owner', 'wait on the owner'],
+  ['forge', 'waits on the forge', 'wait on the forge'], ['rigger', 'waits on Rigger\'s next pull', 'wait on Rigger\'s next pull'],
+  ['none', 'is not Rigger\'s work', 'are not Rigger\'s work'],
+];
+
+/** The columns Rigger works, by the config's keys. */
+const WORKED = ['ready', 'coding', 'review', 'owner'];
+
+/**
+ * What `plan`, and `once` and `run` where they pull no card, say of the board (`R-SCHED-150`,
+ * `R-SCHED-151`): that it holds no work, where none of `items`, the board's cards, is in a column
+ * of `columns` Rigger works but Rigger's own status issue; and otherwise that it holds work, with
+ * the count of the cards in `ignored`, `pullOrder`'s, under each who-acts-next L2's answer names,
+ * then `escalated` and `refused`, each count that is not zero.
+ */
+export function boardState({ items, columns, ignored, escalated, refused }) {
+  const statusIssues = new Set(ignored.filter(({ next }) => next.code === 'status-issue').map(({ card }) => card));
+  const worked = items.filter((card) => WORKED.some((key) => columns[key] === card.column) && !statusIssues.has(card.number));
+  if (worked.length === 0) return 'the board holds no work';
+  const cards = (n, one, many) => `${n} card${n === 1 ? ` ${one}` : `s ${many}`}`;
+  const counts = COUNTED.map(([on, one, many]) => [ignored.filter(({ next }) => next.waits?.some((each) => each.on === on)).length, one, many])
+    .filter(([n]) => n > 0).map(([n, one, many]) => cards(n, one, many));
+  if (escalated > 0) counts.push(cards(escalated, 'escalated', 'escalated'));
+  if (refused > 0) counts.push(cards(refused, 'refused', 'refused'));
+  return `the board holds work${counts.length === 0 ? '' : `: ${counts.join(', ')}`}`;
+}
+
+/**
  * What the command prints for a `plan` run, and the status it exits with. It writes nothing but
  * what L0 records of a process it kills, through the sink `recording` opens.
  */
@@ -98,18 +141,17 @@ async function planning(opened, { target = process.cwd(), packageRoot = PACKAGE,
   // A closed or unreadable admission changes only what the next run would pull: the refusals and
   // the escalated cards are reported in every state, so the owner sees in one run all to fix.
   const pulls = admission.state === 'open' ? order.pulls : [];
-  const escalated = read.items.map((card) => [card.number,
-    answers.has(card.number) ? answers.get(card.number) : escalationStatus(card)])
-    .filter(([, answer]) => answer?.escalated);
+  const escalated = escalatedOf(read.items, answers);
   const namedRefusals = order.refusals.filter(({ card }) => !answers.get(card)?.escalated);
 
   const counted = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
-  const heading = pulls.length === 0
-    ? `rigger plan: from board ${project}, nothing would be pulled`
-    : `rigger plan: from board ${project}, the next run would pull ${counted(pulls.length, 'card')}, first pulled first`;
   const refused = namedRefusals.length === 0 ? '' : `, and refuses ${counted(namedRefusals.length, 'card')}`;
+  // With nothing to pull, the heading says whether the board holds work, and who it waits on (`R-SCHED-150`).
+  const heading = pulls.length === 0
+    ? `rigger plan: from board ${project}, nothing would be pulled${refused}; ${boardState({ items: read.items, columns: read.columns, ignored: order.ignored, escalated: escalated.length, refused: 0 })}`
+    : `rigger plan: from board ${project}, the next run would pull ${counted(pulls.length, 'card')}, first pulled first${refused}`;
   return {
-    text: [`${heading}${refused}`, ...admissionLines, ...pulls.map(pullLine), ...namedRefusals.map(refusalLine),
+    text: [heading, ...admissionLines, ...pulls.map(pullLine), ...namedRefusals.map(refusalLine), ...nextLines(order.ignored),
       ...escalated.map(([card, answer]) => `  escalated #${card}${answer.reason ? `  ${answer.reason}` : ''}`)].join('\n'),
     code: admission.state === 'unreadable' ? 1 : 0,
   };

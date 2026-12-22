@@ -360,14 +360,24 @@ export function columnChanges({
       return mergeable === 'conflicting' ? change(card, card.column === columns.owner ? 'conflictedFromOwner' : 'conflicted') : undefined;
     },
 
-    /** Posts L2's return comment on its pull request, without changing the card's column. */
+    /**
+     * Posts L2's return comment on its pull request, where the answer holds one, and then its
+     * comment on the card's issue, without changing the card's column (`R-LOOP-41`). The pull
+     * request's comes first, so a later pull that finds it there and not the issue's posts the
+     * issue's alone.
+     */
     returned: async (card, next) => {
-      try {
-        await repositoryFor(card).postComment(next.pull, next.comment);
-      } catch (refusal) {
-        if (refusal.made) throw madeUnrecorded(`card #${card.number}'s return comment on pull request #${next.pull} was posted`, refusal);
-        throw new Error(`card #${card.number}'s return comment on pull request #${next.pull} was refused: ${refusal.message}`, { cause: refusal });
-      }
+      const posted = async (where, post) => {
+        try {
+          await post();
+        } catch (refusal) {
+          if (refusal.made) throw madeUnrecorded(`card #${card.number}'s return comment on ${where} was posted`, refusal);
+          throw new Error(`card #${card.number}'s return comment on ${where} was refused: ${refusal.message}`, { cause: refusal });
+        }
+      };
+      const writes = repositoryFor(card);
+      if (next.comment !== undefined) await posted(`pull request #${next.pull}`, () => writes.postComment(next.pull, next.comment));
+      await posted(`its issue, for pull request #${next.pull}`, () => writes.postIssueComment(card.number, next.issue));
     },
 
     /** Posts the route before L3 makes any directory or dispatches the role. */

@@ -957,7 +957,7 @@ const posted = (comment, at = 30) => ({ body: comment, createdAt: `2026-10-01T11
 test('given one agent judge ruling the acceptance\'s coverage insufficient, L2 answers one return comment on the card\'s open pull request, quoting the role and the reason and returning the acceptance to its author', () => {
   const next = returning();
 
-  assert.deepEqual(Object.keys(next), ['action', 'pull', 'comment']);
+  assert.deepEqual(Object.keys(next), ['action', 'pull', 'comment', 'issue']);
   assert.equal(next.action, 'return');
   assert.equal(next.pull, 70);
   assert.match(next.comment, /\bengineer\b/);

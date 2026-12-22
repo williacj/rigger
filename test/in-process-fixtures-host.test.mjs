@@ -235,7 +235,7 @@ test('installed plan serializes unreadable admission to stderr', async (t) => {
   const result = await entryChild(t, world.installed.rigger, ['plan'], world.consumer, world.environment);
   assert.equal(result.code, 1);
   assert.equal(result.stdout, '');
-  assert.equal(result.stderr, `rigger plan: from board 3, nothing would be pulled\nrigger plan: admission cannot be read: ${path} (no closer form)\n`);
+  assert.equal(result.stderr, `rigger plan: from board 3, nothing would be pulled; the board holds work\nrigger plan: admission cannot be read: ${path} (no closer form)\n`);
 });
 
 // Host reason: wiring.

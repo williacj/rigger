@@ -21,7 +21,8 @@ import { failed, nextAction } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD, columnChanges } from '../workflow/transitions.mjs';
 import { CONFIG } from './init.mjs';
 import { PACKAGE, closerLine, outsideText, consumerConfig, gitAnswer, real, sameTree, settled, unreadableAdmission, within } from './doctor.mjs';
-import { refusalLine } from './plan.mjs';
+import { boardState, escalatedOf, refusalLine } from './plan.mjs';
+import { pullOrder } from '../scheduling/pull-order.mjs';
 import { STATE, recording } from './recording.mjs';
 import { reportText } from './report.mjs';
 
@@ -303,10 +304,31 @@ async function claiming(verb, limit, opened, {
     }
   };
   // L2 reads the owner's answers through the same reads, against the event record, which is read here and handed it unread.
-  const facts = (cards, options) => {
+  // The cards the last pull read, and L2's answer for each it asked about, which say what the
+  // board holds where that pull found no card to pull (`R-SCHED-151`).
+  let lastPull = { cards: [], answers: new Map() };
+  const facts = async (cards, options) => {
     const handed = cards.length === 1 ? cardReads(cards[0].number) : reads;
-    return factsCall({ config, reads: handed, decide, answers: { reads: handed, record: readRecord, sink } })(cards, options);
+    const answered = await factsCall({ config, reads: handed, decide, answers: { reads: handed, record: readRecord, sink } })(cards, options);
+    if (options?.judge !== undefined) return answered;
+    const pull = { cards, answers: new Map() };
+    lastPull = pull;
+    return Object.assign((card, ...rest) => {
+      const next = answered(card, ...rest);
+      if (rest.length === 0) pull.answers.set(card.number, next);
+      return next;
+    }, { answering: answered.answering });
   };
+  /** What `plan` would say of the board the last pull read, as `boardState` says it (`R-SCHED-151`). */
+  const lastState = () => {
+    const { cards, answers } = lastPull;
+    const order = pullOrder({ items: cards, columns: config.board.columns, declared: null }, (card) => answers.get(card.number) ?? { action: 'ignore' });
+    const escalated = escalatedOf(cards, answers);
+    const refused = order.refusals.filter(({ card }) => !answers.get(card)?.escalated).length;
+    return `rigger ${verb}: ${boardState({ items: cards, columns: config.board.columns, ignored: order.ignored, escalated: escalated.length, refused })}`;
+  };
+  // The board state a clock-held run last wrote, so a later idle poll writes it again only where it changed.
+  let idleWritten;
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });
   // L3's read of the event record, handed down as the sink is: its events in order, none where no
@@ -471,7 +493,10 @@ async function claiming(verb, limit, opened, {
       };
     }
     // Nothing to pull is the one outcome this verb meets in full, so it alone exits zero (U29).
-    if (reached.length === 0) return { text: [`rigger ${verb}: from board ${project}, no card was pullable`, ...refused].join('\n'), code: 0 };
+    if (reached.length === 0) {
+      idleWritten = lastState();
+      return { text: [`rigger ${verb}: from board ${project}, no card was pullable`, idleWritten, ...refused].join('\n'), code: 0 };
+    }
     const worked = outcomes(reached);
     return { text: [...said(worked), ...refused].join('\n'), code: delivered(worked) ? 0 : 1 };
   };
@@ -486,12 +511,18 @@ async function claiming(verb, limit, opened, {
     handed.code = Math.max(handed.code ?? 0, code);
     write(text);
   };
+  /** Writes, at a later idle poll of a kept-up `run`, what the board holds, only where it changed since last written (`R-SCHED-151`). */
+  const idled = () => {
+    const now = lastState();
+    if (now !== idleWritten) write(now);
+    idleWritten = now;
+  };
   // The verb hands L3 the process's own environment, which L3 hands every dispatch it makes
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
     const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord, environment: process.env, run: opened.run, clock, drained });
-    return verb === 'run' ? l3.run({ handOver, stop }) : l3.pull(limit);
+    return verb === 'run' ? l3.run({ handOver, idled, stop }) : l3.pull(limit);
   })()]);
   if (handed.code === undefined) return rendered(settledRun);
   // A kept-up run that ended answers only what it had not yet handed over (the architect's ruling 1175#6560236393, (b)).

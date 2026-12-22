@@ -41,6 +41,15 @@ export const coded = (code, answer, why = answer.reason) => Object.definePropert
 /** `answer` carrying the code and the why of `of`, the answer it is made from. */
 export const recoded = (of, answer) => coded(of.code, answer, of.why);
 
+/**
+ * `answer`, an ignore that leaves a card out of every pull, carrying as `waits` who acts next on
+ * the card and what `rigger plan` names of it, each `{ on, names }`, `on` one of `author`,
+ * `owner`, `forge`, `rigger` and `none`, as the table "Cards nothing would pull" gives them
+ * (`R-SCHED-149`). Like the code, it is not enumerable, so the answer compared, written as JSON or
+ * kept as an action's identity is the same answer whatever it holds.
+ */
+export const waiting = (answer, waits) => Object.defineProperty(answer, 'waits', { value: waits });
+
 /** The escalation status of an already-read board item, without reading its workflow facts. */
 export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) ? { escalated: true } : undefined;
 
@@ -209,7 +218,10 @@ function handRefused(card) {
 }
 
 /** L2's answer for `card`, which no kind selects. */
-const unselected = (card, epicLabel) => coded('no-kind', { action: 'ignore' }, carries(card, epicLabel) ? 'the card is an epic' : 'no kind selects the card');
+const unselected = (card, epicLabel) => {
+  const why = carries(card, epicLabel) ? 'the card is an epic' : 'no kind selects the card';
+  return waiting(coded('no-kind', { action: 'ignore' }, why), [{ on: 'none', names: `card #${card.number}: ${why}` }]);
+};
 
 /**
  * The kind that selects `card` under `kinds` and `epicLabel`, as `{ kind }`, its name, or as
