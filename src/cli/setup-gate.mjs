@@ -61,6 +61,19 @@ const requiresGate = (rules) => rules.some((rule) => rule.type === 'required_sta
 const holdsPolicy = (policy) => policy.enforcement === 'active' && covers(policy) === true && policy.events.length > 0 && policy.events.every((events) => lackedEvents(events).length === 0);
 
 /**
+ * The body restoring `policy`, the verb's own, keeping each workflow it covers and each event it
+ * allows: the gate's workflow added where it is not surely covered, that path taken from its
+ * exclusions, and each rule given the gate's events it lacks (`R-GATE-15`).
+ */
+function widened({ name, workflowPath, events }) {
+  const rules = (events.length > 0 ? events : [[]]).map((allowed) => ({ type: 'restrict_action_events', parameters: { allowed_events: [...allowed, ...lackedEvents(allowed)] } }));
+  if (workflowPath === null) return { name, enforcement: 'active', rules };
+  const exclude = workflowPath.exclude.filter((path) => path !== GATE_WORKFLOW);
+  const include = covers({ workflowPath: { include: workflowPath.include, exclude } }) === true ? workflowPath.include : [...workflowPath.include, GATE_WORKFLOW];
+  return { name, enforcement: 'active', conditions: { workflow_path: { include, exclude } }, rules };
+}
+
+/**
  * What the command prints for a `setup-gate` run, and the status it exits with. Every read and
  * write goes through L0 with an `L0` emitter on the sink `recording` opens.
  */
@@ -153,6 +166,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   const gateHolds = gate?.canAdminsBypass === false && gate.deploymentBranchPolicy?.protectedBranches === false && gate.deploymentBranchPolicy?.customBranchPolicies === true;
   const held = (gate?.deploymentBranchPolicy?.customBranchPolicies === true ? gate.policies : null) ?? [];
   const keep = branch && held.find(({ name, type }) => type === 'branch' && name === branch.name);
+  const besides = held.filter((each) => each !== keep);
   const myPolicy = policies.find(({ id }) => kept.policy.includes(id));
   const mine = rulesets.find(({ id }) => kept.ruleset.includes(id));
   // It holds only where every pin the default branch's rules give the gate from it is the App's (`R-GATE-14`).
@@ -182,10 +196,11 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
       refusals.push(`${named} may cover ${GATE_WORKFLOW} and does not allow every one of ${GATE_EVENTS.join(', ')}, and rigger setup-gate did not write it`);
     }
   }
-  const none = 'the repository holds none rigger setup-gate wrote';
+  const none = 'nothing earlier runs kept shows rigger setup-gate wrote one';
   const unheld = [
     gate !== undefined && !gateHolds && [`the environment ${GATE_ENVIRONMENT}`, gate === null ? 'it is absent' : 'admins can bypass it, or it admits more than selected branches'],
-    gate !== undefined && gate?.policies !== null && branch && !keep && [`the deployment-branch policy admitting ${printable(branch.name)} in ${GATE_ENVIRONMENT}`, `${GATE_ENVIRONMENT} ${gate === null ? 'is absent' : 'holds no such policy'}`],
+    gate !== undefined && gate?.policies !== null && branch && !(keep && besides.length === 0) && [`the deployment-branch policy admitting ${printable(branch.name)} in ${GATE_ENVIRONMENT}`,
+      gate === null ? `${GATE_ENVIRONMENT} is absent` : keep ? `${GATE_ENVIRONMENT} also admits ${besides.map(({ type, name }) => `the ${printable(type)} ${printable(name)}`).join(', ')}` : `${GATE_ENVIRONMENT} holds no such policy`],
     ...(gate === null ? ['variable GATE_APP_ID', 'secret GATE_APP_PRIVATE_KEY'].map((setting) => [`the ${setting} in ${GATE_ENVIRONMENT}`, `${GATE_ENVIRONMENT} is absent`]) : []),
     visibility === 'public' && ids !== undefined && policies.length === ids.length && !(myPolicy && holdsPolicy(myPolicy))
       && [myPolicy ? `the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})` : `the Actions event policy "${POLICY_NAME}"`, myPolicy ? 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events' : none],
@@ -221,18 +236,18 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   try {
     if (!gateHolds) await write(`the environment ${GATE_ENVIRONMENT}, with can_admins_bypass false and selected branches`, () => side.writeEnvironment(SELECTED));
     if (!keep) await write(`the deployment-branch policy admitting ${printable(branch.name)} in ${GATE_ENVIRONMENT}`, () => side.addBranchPolicy(branch.name));
-    for (const policy of held.filter((each) => each !== keep)) {
+    for (const policy of besides) {
       await write(`the removal of the deployment-branch policy for the ${printable(policy.type)} ${printable(policy.name)} from ${GATE_ENVIRONMENT}`, () => side.removeBranchPolicy(policy.id));
     }
     const variable = await read('readEnvironmentVariable', GATE_ENVIRONMENT, 'GATE_APP_ID');
-    if (variable === undefined) return said('wrote no setting', [...refusals, ...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...notes, ...lost, owner], 1);
+    if (variable === undefined) return said('wrote no setting', [...refusals, ...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...unheld, ...notes, ...lost, owner], 1);
     if (variable === null) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`, () => side.createVariable(id));
     else if (variable !== id) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`, () => side.updateVariable(id));
     await write(`the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`, () => side.writeKey(key));
     if (visibility === 'public') {
       const body = { name: POLICY_NAME, enforcement: 'active', conditions: { workflow_path: { include: [GATE_WORKFLOW], exclude: [] } }, rules: [{ type: 'restrict_action_events', parameters: { allowed_events: GATE_EVENTS } }] };
       if (!myPolicy) await write(`the Actions event policy "${POLICY_NAME}"`, () => side.createPolicy(body), 'policy');
-      else if (!holdsPolicy(myPolicy)) await write(`the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})`, () => side.changePolicy(myPolicy.id, { ...body, name: myPolicy.name }));
+      else if (!holdsPolicy(myPolicy)) await write(`the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})`, () => side.changePolicy(myPolicy.id, widened(myPolicy)));
     }
     if (sent.some(({ reply }) => reply.outcome === 'refused')) {
       return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), `wrote no ruleset requiring ${GATE_CONTEXT}, because the forge refused a write above`, ...notes, ...lost, owner], 1);
@@ -244,8 +259,13 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
       if (!requiresGate([{ type, parameters }])) return { type, parameters };
       return { type, parameters: { ...parameters, required_status_checks: [pinned, ...parameters.required_status_checks.filter(({ context }) => context !== GATE_CONTEXT)] } };
     });
+    // It keeps the branches the ruleset names, adding the default branch only where none of its names covers it.
+    const own = `refs/heads/${branch.name}`;
+    const { include = [], exclude = [] } = mine?.branches ?? {};
+    const reaches = include.some((ref) => ['~DEFAULT_BRANCH', '~ALL', own].includes(ref));
     const body = {
-      name: RULESET_NAME, target: 'branch', enforcement: 'active', conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
+      name: RULESET_NAME, target: 'branch', enforcement: 'active',
+      conditions: { ref_name: { include: reaches ? include : [...include, '~DEFAULT_BRANCH'], exclude: exclude.filter((ref) => ref !== '~DEFAULT_BRANCH' && ref !== own) } },
       rules: requiresGate(repinned) ? repinned : [...repinned, { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: [pinned] } }],
     };
     if (!mine) await write(`the ruleset "${RULESET_NAME}" requiring ${GATE_CONTEXT} on the default branch`, () => side.createRuleset(body), 'ruleset');

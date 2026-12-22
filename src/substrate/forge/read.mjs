@@ -895,7 +895,8 @@ const REPOSITORY_READS = {
     read: (board, via, id, addressed) => policyOf('readEventPolicy', board, via, positive(id) ? id : fail('readEventPolicy', board, `${id} is not a policy id`), addressed, { whole: true }),
   },
   /**
-   * The repository's own rulesets, active or not, each as `{ id, name, enforcement, rules }`, its
+   * The repository's own rulesets, active or not, each as `{ id, name, enforcement, branches, rules }`,
+   * `branches` its `ref_name` condition's `{ include, exclude }`, null where it has none, and its
    * rules each `{ type, parameters }`, `parameters` null where the forge answered none. The list,
    * every page read, names them, and only each one's detail answers its rules (measured with gh
    * 2.105.0 on williacj/rigger, 2026-12-18).
@@ -913,9 +914,12 @@ const REPOSITORY_READS = {
       for (const id of ids) {
         const held = JSON.parse(await restRead('readRulesets', board, via, `rulesets/${id}`, [], `${addressed}ruleset ${id}, `));
         const missing = [['id', held?.id === id], ['name', typeof held?.name === 'string'], ['enforcement', typeof held?.enforcement === 'string'], ['list of rules', Array.isArray(held?.rules)]].find(([, present]) => !present);
-        const why = missing ? `no ${missing[0]}` : held.rules.some((rule) => typeof rule?.type !== 'string') ? 'a rule with no type' : held.rules.some((rule) => rule.type === 'required_status_checks' && !contexted(rule.parameters?.required_status_checks)) ? 'a required check with no context' : null;
+        const refs = held?.conditions?.ref_name ?? null;
+        const why = missing ? `no ${missing[0]}` : refs !== null && !(strings(refs.include ?? []) && strings(refs.exclude ?? [])) ? 'a ref_name that is not lists of patterns'
+          : held.rules.some((rule) => typeof rule?.type !== 'string') ? 'a rule with no type' : held.rules.some((rule) => rule.type === 'required_status_checks' && !contexted(rule.parameters?.required_status_checks)) ? 'a required check with no context' : null;
         if (why) fail('readRulesets', board, `${addressed}ruleset ${id}, gh answered ${why}`);
-        rulesets.push({ id, name: held.name, enforcement: held.enforcement, rules: held.rules.map(({ type, parameters = null }) => ({ type, parameters })) });
+        const branches = refs && { include: [...(refs.include ?? [])], exclude: [...(refs.exclude ?? [])] };
+        rulesets.push({ id, name: held.name, enforcement: held.enforcement, branches, rules: held.rules.map(({ type, parameters = null }) => ({ type, parameters })) });
       }
       return rulesets;
     },

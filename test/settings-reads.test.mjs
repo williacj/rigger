@@ -76,16 +76,21 @@ const rulePage = (page) => `rules/branches/main?per_page=100&page=${page}`;
 const policyPage = (page) => `actions/policies?per_page=100&page=${page}`;
 
 // Table R. Breaks caught: an inactive ruleset left out, a field the forge answered dropped, or a
-// ruleset's rules not read from its detail.
-test('Table R: the rulesets read answers each of the repository\'s own rulesets, active or not, with its id, name, enforcement and rules', async () => {
-  const { reads, sent } = forge({ rulesets: [ruleset(21), ruleset(22, 'disabled'), ruleset(23, 'evaluate')] });
+// ruleset's rules or branch conditions not read from its detail.
+test('Table R: the rulesets read answers each of the repository\'s own rulesets, active or not, with its id, name, enforcement, branch conditions and rules', async () => {
+  const scoped = { ...ruleset(24), conditions: { ref_name: { exclude: ['refs/heads/old'], include: ['~DEFAULT_BRANCH', 'refs/heads/release'] } } };
+  const { conditions, ...unscoped } = ruleset(25);
+  const { reads, sent } = forge({ rulesets: [ruleset(21), ruleset(22, 'disabled'), ruleset(23, 'evaluate'), scoped, unscoped] });
   const rules = [{ type: 'deletion', parameters: null }, { type: 'required_status_checks', parameters: RULES[1].parameters }];
+  const branches = { include: ['~DEFAULT_BRANCH'], exclude: [] };
   assert.deepEqual(await reads.readRulesets(), [
-    { id: 21, name: 'ruleset 21', enforcement: 'active', rules },
-    { id: 22, name: 'ruleset 22', enforcement: 'disabled', rules },
-    { id: 23, name: 'ruleset 23', enforcement: 'evaluate', rules },
+    { id: 21, name: 'ruleset 21', enforcement: 'active', branches, rules },
+    { id: 22, name: 'ruleset 22', enforcement: 'disabled', branches, rules },
+    { id: 23, name: 'ruleset 23', enforcement: 'evaluate', branches, rules },
+    { id: 24, name: 'ruleset 24', enforcement: 'active', branches: { include: ['~DEFAULT_BRANCH', 'refs/heads/release'], exclude: ['refs/heads/old'] }, rules },
+    { id: 25, name: 'ruleset 25', enforcement: 'active', branches: null, rules },
   ]);
-  assert.deepEqual(sent.map((args) => args[1]), [rulesetPage(1), 'rulesets/21', 'rulesets/22', 'rulesets/23'].map((path) => `repos/${BOARD.repo}/${path}`));
+  assert.deepEqual(sent.map((args) => args[1]), [rulesetPage(1), 'rulesets/21', 'rulesets/22', 'rulesets/23', 'rulesets/24', 'rulesets/25'].map((path) => `repos/${BOARD.repo}/${path}`));
 });
 
 // Breaks caught: two rules for one context merged into one, a rule's source dropped, classic
@@ -206,6 +211,7 @@ test('Table M: each read refuses each malformed answer its row names, naming the
     ['readRulesets', 'a listed ruleset\'s id is not a positive integer', rulesets({ ...ruleset(21), id: '21' }), {}, rulesetPage(1), /a ruleset with no id$/],
     ['readRulesets', 'a ruleset lacks id', rulesets(ruleset(21)), { 'rulesets/21': ok(without(ruleset(21), 'id')) }, 'rulesets/21', /ruleset 21, gh answered no id$/],
     ...[['name', 'name'], ['enforcement', 'enforcement'], ['rules', 'list of rules']].map(([field, named]) => ['readRulesets', `a ruleset lacks ${field}`, rulesets(without(ruleset(21), field)), {}, 'rulesets/21', new RegExp(`ruleset 21, gh answered no ${named}$`)]),
+    ['readRulesets', 'a ruleset\'s branch conditions are not lists of patterns', rulesets({ ...ruleset(21), conditions: { ref_name: { include: '~DEFAULT_BRANCH', exclude: [] } } }), {}, 'rulesets/21', /ruleset 21, gh answered a ref_name that is not lists of patterns$/],
     ['readRulesets', 'a ruleset\'s rules are not a list', rulesets({ ...ruleset(21), rules: {} }), {}, 'rulesets/21', /ruleset 21, gh answered no list of rules$/],
     ['readRulesets', 'a ruleset\'s rule lacks a string type', rulesets({ ...ruleset(21), rules: [{ type: 7 }] }), {}, 'rulesets/21', /ruleset 21, gh answered a rule with no type$/],
     ['readRulesets', 'an active ruleset\'s required check lacks a string context', rulesets(contextless('active')), {}, 'rulesets/21', /ruleset 21, gh answered a required check with no context$/],
