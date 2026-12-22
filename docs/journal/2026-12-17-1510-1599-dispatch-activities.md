@@ -385,3 +385,56 @@ The guarded receipt for this fix is an `npm run mutation:receipt` inside the sui
 ce458e12. It replaced the chain walk with the outer-code test it replaced, `reported`. Status:
 killed. The unmutated run passed and the mutated run failed, by the new `dispatch-activities` test.
 The full deterministic suite at ce458e12 ran 7475 tests: 7473 pass, 0 fail, 2 todo.
+
+## Round 6 of review
+
+Both final-pass judges found the class open on two more paths at 9964bd82 (R-RECORD-9):
+- **B1.** A dispatch is cancelled while L1 ends what an earlier attempt left. `endRecordedGroups`
+  folds the refused kills into a plain error, and `earlierAttemptsEnded` wraps that as
+  NOT_STARTED, or replaces it with a sign failure.
+- **B2.** `endGroups` finds the record's rewrite failing. The file error replaces the refused
+  kills.
+
+Round 5's search of the cause chain could not see either. The owner chose a fix at the source over
+another wrapper.
+
+**The fix.** The refusal is reported where it happens. `dispatchActivities` hands L1 and L0 a sink
+whose every emitter writes each event the sink refuses to the worker's log, naming the event and
+its fields, and then throws the refusal on unchanged. Every refused record on any dispatch path
+crosses that emit, so no later wrapping, substituted sign failure or record-write failure can hide
+it. This needs no new seam in L1 or L0, because the sink is already what L3 passes down. The
+round-5 `refusalIn` and the cancelled path's own log line became redundant, and are removed.
+`leaving` still builds what the Service is handed, so the Service's failure stays sanitized.
+
+**A second fault, hidden by round 5.** The two paths round 5 covered then failed too.
+- **Cause.** Their kills are refused inside the stop's abort listeners. Those listeners run in the
+  async context of whoever delivers the cancel (the SDK in production, the test's `env.cancel()`
+  here), not in the activity's. There `log` has no activity context, so it wrote nothing.
+- **Why round 5 missed it.** Round 5 logged later, in the activity's context.
+- **Fix.** `beating` now runs the stop as a promise reaction registered in the activity's context,
+  so it runs there whoever delivers the cancel.
+- **What it keeps.** A cancel delivered before the run still aborts at once, so nothing starts.
+- **A first attempt was refused.** It bound the listener with `AsyncResource` from
+  `node:async_hooks`. The verdict-surface check counts that builtin as a possible route to the
+  verdict verb, and the full suite refused it.
+
+**The test.** One table in `dispatch-activities` covers four paths: the dispatch's own stop through
+the real L1 `dispatch`, the role's preparation through the real `roleDispatch`, B1 and B2. It
+replaces the round-4 and round-5 cases. Each path runs over a controlled process table whose
+group's kill the sink refuses. Each asserts four things: the group was killed, the sink refused,
+the worker's log names `recorded.killed`, and the Service's failure (cancelled or failed) does not.
+At 9964bd82, B1 and B2 failed on the log assertion and the other two passed.
+
+Guarded receipts, each an `npm run mutation:receipt` inside the suite slot, at 57048b1b, over the
+four paths of the table:
+- The source report removed (`const sink = reporting(recording);` became `const sink = recording;`):
+  killed. The unmutated table passed 4/4, the mutant 0/4, the restored table 4/4.
+- The stop run in the delivering context (`const end = () => delivered.resolve();` became
+  `const end = () => stopping.abort();`): killed. The unmutated table passed 4/4 and the mutant 2/4,
+  with the dispatch's own stop and the role's preparation failing, the two paths whose kills are
+  refused inside abort listeners. The restored table passed 4/4.
+
+At 57048b1b, two runs passed:
+- The commit hook's full deterministic suite: 7477 tests, 7475 pass, 0 fail, 2 todo.
+- `dispatch-activities`, `network-boundary`, `layer-boundaries` and `verdict-surface` together:
+  164/164.
