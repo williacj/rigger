@@ -162,7 +162,7 @@ const OUT_OF_SCOPE = {
   },
 };
 
-// proves R-SCHED-147
+// proves R-SCHED-147, R-SCHED-145
 test('each out-of-scope row of R-SCHED-147\'s table leaves a released card unpulled within the bound', async () => {
   for (const [row, { cards = () => [readyCard(5)], world = () => ({}), release, before = () => {}, unblocked = false, held, settled }] of Object.entries(OUT_OF_SCOPE)) {
     const clock = manualClock();
@@ -181,31 +181,6 @@ test('each out-of-scope row of R-SCHED-147\'s table leaves a released card unpul
       (release ?? ((each) => each.repository.block(5, [completedAt(980, at)])))(built, at);
       await advanceTo(clock, at + 4 * BOUND);
       assert.equal(pullsOf(built, 5).length, pulls, row);
-    } finally {
-      await stopped(built, stop);
-    }
-  }
-});
-
-// proves R-SCHED-145
-test('a clock-held run never claims a blocked card it set aside, nor a blocked card while admission is closed', async () => {
-  for (const row of ['R-SCHED-63 keeps it skipped', 'admission is closed']) {
-    const { world = () => ({}), before = () => {}, settled } = OUT_OF_SCOPE[row];
-    const clock = manualClock();
-    const built = reportWorld(clock, { cards: [readyCard(5)], triggers: HOUR_AWAY, concurrency: 1, ...world() });
-    if (settled === undefined) built.repository.block(5, [open(980)]);
-    const { handed, stop } = keptUp(built);
-    try {
-      await positive(() => (settled === undefined ? drains(built) === 1 : settled(handed)));
-      const pulls = pullsOf(built, 5).length;
-      assert.equal(pulls, settled === undefined ? 0 : 1, `${row}: the premise, its claim before the blocker or none`);
-      const escalations = () => built.events().filter(({ event }) => /escalat/.test(event)).length;
-      const escalated = escalations();
-      before(built);
-      built.repository.block(5, [open(980)]);
-      await advanceTo(clock, START + 4 * BOUND);
-      assert.equal(pullsOf(built, 5).length, pulls, row);
-      assert.equal(escalations(), escalated, `${row}: no escalation once the blocker holds it`);
     } finally {
       await stopped(built, stop);
     }
