@@ -380,3 +380,8 @@ EVENT_REFUSED or SIGN_STOPPED. So a refusal is logged whichever layer wrapped it
 wrapping layers assign are left as they are, since they report what failed, to callers other than
 L3. An uncancelled failure still leaves as before; only a refusal at the outermost code is rethrown
 as itself.
+
+The guarded receipt for this fix is an `npm run mutation:receipt` inside the suite slot, at
+ce458e12. It replaced the chain walk with the outer-code test it replaced, `reported`. Status:
+killed. The unmutated run passed and the mutated run failed, by the new `dispatch-activities` test.
+The full deterministic suite at ce458e12 ran 7475 tests: 7473 pass, 0 fail, 2 todo.
