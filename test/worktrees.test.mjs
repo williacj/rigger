@@ -967,7 +967,7 @@ test('the push side permits unrelated config-count keys and pushes the stream on
  */
 function gitStop(t, signal) {
   const state = holding(t);
-  const kept = recorder();
+  const kept = keeping();
   const sink = { emitter: (context) => ({ emit: (event, fields) => kept.emit(event, { ...context, ...fields }) }) };
   return { state, kept, sink, prepared: preparationStop({ id: 'd-git', card: 1599, stopping: signal, directory: state, sink }) };
 }
