@@ -13,6 +13,7 @@ import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
 import { onClock } from './clock-report-verb-world.mjs';
+import { immediateClock } from './loop-clock.mjs';
 
 // C4's three items independently compare to "paint the widget" under R-CARD-32 and R-CARD-33:
 // lowercasing, deleting punctuation, and collapsing whitespace leave the title's same words.
@@ -45,7 +46,7 @@ export async function acceptanceFirst(t, verb, row, manual) {
   const refusedPath = join(settings.worktrees.root, 'rigger-11');
   assert.equal(existsSync(refusedPath), false, 'the refused workspace is absent before the verb');
   assert.deepEqual((await (await fake.model()).operations.readItems()).map(({ number, column }) => [number, column]), [[11, 'Ready'], [12, 'Ready']]);
-  const clock = { ...manual, pause: async () => {} };
+  const clock = immediateClock(manual);
   const former = realHost.clock;
   const written = [];
   let ran;

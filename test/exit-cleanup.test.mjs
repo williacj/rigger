@@ -1772,7 +1772,7 @@ const guard = (condition, reason) => { if (!condition) fail(reason); };
 const equal = (one, other) => JSON.stringify(encode(one)) === JSON.stringify(encode(other));
 const MODULE = ${moduleAt('../src/substrate/process.mjs')};
 const FIXTURE_MODULE = ${moduleAt('./process-proof-fixture.mjs')};
-const HELPER_BOOTSTRAP = ${JSON.stringify(['./process-proof-fixture.mjs', './process-proof-fixture.test.mjs', './census-retention.test.mjs', './contain-now.test.mjs', './exit-cleanup.test.mjs'].map(relative => {
+const HELPER_BOOTSTRAP = ${JSON.stringify(['./loop-clock.mjs', './process-proof-fixture.mjs', './process-proof-fixture.test.mjs', './census-retention.test.mjs', './contain-now.test.mjs', './exit-cleanup.test.mjs'].map(relative => {
   const url = new URL(relative, import.meta.url);
   return { url: url.href, sha256: createHash('sha256').update(readFileSync(url)).digest('hex') };
 }))};
@@ -1801,6 +1801,8 @@ try {
   guard(inputHash === inputHashes[row.id] && digest(bytes) === inputHash, 'case input fingerprint changed');
   guard(digest(readFileSync(fileURLToPath(import.meta.url))) === workerHash, 'worker fingerprint changed');
   guard(process.pid !== 41001 && process.pid !== 41002, 'real worker PID collided with model');
+  checkHelperBootstrap();
+  const { controlledClock } = await import(${moduleAt('./loop-clock.mjs')});
   checkHelperBootstrap();
   const { bindProcessProof } = await import(FIXTURE_MODULE);
   checkHelperBootstrap();
@@ -1833,12 +1835,10 @@ try {
           ending: process,
           spawnSync: raw,
           signal: kill,
-          clock: {
-            now,
-            pause: () => fail('unexpected synchronous EX host.clock.pause'),
+          clock: controlledClock(now, () => fail('unexpected synchronous EX host.clock.pause'), {
             schedule: () => fail('unexpected synchronous EX host.clock.schedule'),
             cancel: () => fail('unexpected synchronous EX host.clock.cancel'),
-          },
+          }),
         },
       });
       const { expected, ...observedModel } = fixtureModel.complete(actual);
@@ -1990,6 +1990,7 @@ import { join } from 'node:path';
 import { openSink } from ${moduleAt('../src/observation/sink.mjs')};
 import { atExit } from ${moduleAt('../src/substrate/process.mjs')};
 import { realHost } from ${moduleAt('../src/substrate/host.mjs')};
+import { clockWith } from ${moduleAt('./loop-clock.mjs')};
 import { budgetWorld } from ${moduleAt('./exit-budget-world.mjs')};
 
 const [directory, given] = process.argv.slice(2);
@@ -2007,7 +2008,7 @@ if (plan.finished) {
   await turn();
 } else if (plan.real) {
   const { labels, ahead } = plan.real;
-  const hosts = new Map(labels.map((label) => [label, { ...realHost, clock: { ...realHost.clock, now: () => Date.now() + (ahead[label] ?? 0) } }]));
+  const hosts = new Map(labels.map((label) => [label, { ...realHost, clock: clockWith(realHost.clock, { now: () => Date.now() + (ahead[label] ?? 0) }) }]));
   for (const label of labels) world.start(label, { command: join(directory, 'command'), on: hosts.get(label) }).catch(() => {});
   while (labels.some((label) => !existsSync(join(directory, 'child.' + label)))) await turn();
 } else {
@@ -2131,12 +2132,13 @@ import { dispatch } from ${moduleAt('../src/execution/run.mjs')};
 import { openSink } from ${moduleAt('../src/observation/sink.mjs')};
 import { atExit } from ${moduleAt('../src/substrate/process.mjs')};
 import { realHost } from ${moduleAt('../src/substrate/host.mjs')};
+import { clockWith } from ${moduleAt('./loop-clock.mjs')};
 
 const [directory] = process.argv.slice(2);
 const state = join(directory, 'state');
 const sink = openSink({ directory: state, run: 'r-past-budget', now: () => 0 });
 atExit(sink.end);
-const ahead = { ...realHost, clock: { ...realHost.clock, now: () => Date.now() + 60_000 } };
+const ahead = { ...realHost, clock: clockWith(realHost.clock, { now: () => Date.now() + 60_000 }) };
 for (const [label, host] of [['one', realHost], ['two', ahead]]) {
   const workspace = join(directory, label);
   dispatch({ id: 'd-' + label, card: 1467, directory: state, sink, command: join(workspace, 'command'), args: [], cwd: workspace, workspace, env: {}, timeout: 600_000, host }).catch(() => {});

@@ -21,7 +21,7 @@ import { createFakeRepository } from './fake-repository.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { repositoryAt, worktreeList } from './git-repository.mjs';
-import { manualClock, START } from './loop-clock.mjs';
+import { immediateClock, manualClock, START } from './loop-clock.mjs';
 import { readyCard, handleOn, positive } from './loop-world.mjs';
 import { postedNote } from './escalation-world.mjs';
 
@@ -40,7 +40,7 @@ function heldCommands(clock, porcelain, startFailure) {
     exit(child, code);
     close(child);
   };
-  Object.assign(host, { clock: { ...clock, pause: async () => {} }, stat: realHost.stat, access: realHost.access, realpath: realHost.realpath });
+  Object.assign(host, { clock: immediateClock(clock), stat: realHost.stat, access: realHost.access, realpath: realHost.realpath });
   host.spawn = (command, args, options) => {
     if (command !== 'git' && startFailure) throw Object.assign(new Error('scripted executable missing'), { code: 'ENOENT' });
     const child = scriptedChild(command, options);

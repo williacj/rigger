@@ -29,3 +29,17 @@ export function manualClock(start = START, { onPause } = {}) {
     },
   };
 }
+
+// L3 needs only now and pause. Supply L0 handles explicitly so a deliberately
+// incomplete clock still exercises the process adapter's refusal.
+export function controlledClock(now, pause = async () => {}, timers = {}) {
+  return { now, pause, ...timers };
+}
+
+export function clockWith(clock, changes) {
+  return { ...clock, ...changes };
+}
+
+export function immediateClock(clock) {
+  return clockWith(clock, { pause: async () => {} });
+}

@@ -11,6 +11,7 @@ import { ghVersion } from '../src/cli/doctor.mjs';
 import { GH_MINIMUM, readGhVersion } from '../src/substrate/forge/read.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { manualClock } from './clock-report-world.mjs';
+import { immediateClock } from './loop-clock.mjs';
 
 /**
  * A stand-in for the read runner's spawn, answering `answer` and recording what it was sent.
@@ -84,7 +85,7 @@ async function withScriptedGh(t, stdout, use) {
   const clock = manualClock();
   t.mock.method(performance, 'now', clock.now);
   const held = Object.fromEntries(['spawn', 'signal', 'clock'].map((name) => [name, Object.getOwnPropertyDescriptor(realHost, name)]));
-  Object.defineProperty(realHost, 'clock', { value: { ...clock, pause: async () => {} }, configurable: true, enumerable: true, writable: true });
+  Object.defineProperty(realHost, 'clock', { value: immediateClock(clock), configurable: true, enumerable: true, writable: true });
   Object.defineProperty(realHost, 'signal', { value: () => { throw Object.assign(new Error('scripted absence'), { code: 'ESRCH' }); }, configurable: true, enumerable: true, writable: true });
   Object.defineProperty(realHost, 'spawn', {
     configurable: true,

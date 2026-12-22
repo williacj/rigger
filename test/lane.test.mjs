@@ -16,6 +16,7 @@ import { loop } from '../src/scheduling/loop.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { removeClosers } from './admission-world.mjs';
+import { controlledClock } from './loop-clock.mjs';
 
 /** The kind every card here is, judged by the reviewer alone, so a sound reviewer marker at Review answers `merge`. */
 const REVIEWED = { change: { ...KINDS.change, judges: ['reviewer'] } };
@@ -63,11 +64,11 @@ const endsOf = (built) => built.l3Events().filter(({ event }) => event === 'merg
 function timed(onPause = () => {}) {
   let elapsed = 0;
   return {
-    clock: { now: () => elapsed, pause: async (milliseconds) => {
+    clock: controlledClock(() => elapsed, async (milliseconds) => {
       assert.equal(milliseconds, 5000);
       elapsed += milliseconds;
       await onPause(elapsed);
-    } },
+    }),
     elapsed: () => elapsed,
   };
 }
@@ -336,13 +337,10 @@ test('two merge claims in one invocation both merge after the second waits for i
 test('a merge queued behind an unknown-mergeability wait starts only after the waiting merge ends', async () => {
   let resume;
   let elapsed = 0;
-  const clock = {
-    now: () => elapsed,
-    pause: (milliseconds) => new Promise((resolve) => {
+  const clock = controlledClock(() => elapsed, (milliseconds) => new Promise((resolve) => {
       assert.equal(milliseconds, 5000);
       resume = () => { elapsed += milliseconds; resolve(); };
-    }),
-  };
+    }));
   const built = merging([140, 141], { clock });
   const read = built.repository.operations.readMergeable;
   let firstReads = 0;
@@ -646,7 +644,7 @@ const PASSED = { ci: { state: 'passed', creator: null } };
 async function changedWhileWaiting(change, { board } = {}) {
   const fake = boardOf([cardIn(93, COLUMNS.review), cardIn(94, COLUMNS.review)]);
   const facts = { checks: PASSED, mergeBase: '7'.repeat(40) };
-  const built = merging([93, 94], { fake, rules: CI, facts: { 93: facts, 94: facts }, clock: { now: () => 0, pause: async () => { throw new Error('the lane did not read unknown'); } }, ...(board === undefined ? {} : { board: board(fake) }) });
+  const built = merging([93, 94], { fake, rules: CI, facts: { 93: facts, 94: facts }, clock: controlledClock(() => 0, async () => { throw new Error('the lane did not read unknown'); }), ...(board === undefined ? {} : { board: board(fake) }) });
   const held = [];
   built.repository.answerMerge(holding(held));
   const pulled = built.loop.pull();
@@ -729,14 +727,11 @@ test('an L2 ignore answer carrying a failed-check reason records that reason wit
 async function mergedAs(script) {
   let elapsed = 0;
   let built;
-  built = merging([101], { clock: {
-    now: () => elapsed,
-    pause: async (milliseconds) => {
+  built = merging([101], { clock: controlledClock(() => elapsed, async (milliseconds) => {
       elapsed += milliseconds;
       built.repository.update(1011, { mergeable: 'mergeable' });
       built.repository.answerMerge(() => ({ outcome: 'refused', reason: 'unknown' }));
-    },
-  } });
+    }) });
   built.repository.answerMerge((call) => script({ ...call, repository: built.repository }));
   const [pulled] = await Promise.allSettled([built.loop.pull()]);
   return { built, pulled };

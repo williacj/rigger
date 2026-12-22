@@ -1,6 +1,10 @@
 // ABOUTME: Proves that loop pauses follow only their own clock and selected deadline.
+import { buildsClock } from './clock-builders.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { manualClock } from './loop-clock.mjs';
 
 test('a loop pause releases on its own deadline, independently of immediate pauses and other clocks', async () => {
@@ -18,4 +22,44 @@ test('a loop pause releases on its own deadline, independently of immediate paus
   assert.deepEqual(releases, [15]);
   assert.equal(second.now(), 20);
   assert.equal(first.pending(), 0);
+});
+
+// The repository guard must find clocks in nested helpers without
+// interpreting prose, CLI verb tables or unrelated options as clocks.
+test('clock construction guard follows spreads, methods and later writes within each scope', () => {
+  for (const source of [
+    'use({ nested: { now, pause } });',
+    "const x = { 'now': read, pause() {} };",
+    'const a = { now }; const b = { ...a, pause };',
+    'const a = { now }; const b = { pause }; make({ ...a, ...b });',
+    'const x = {}; x.now = read; x["pause"] = wait;',
+    'const x = { now }; const y = x; y.pause = wait;',
+    'const x = { pause }; Object.assign(x, { now });',
+    'const x = { ...manualClock(), pause: wait };',
+    'const x = manualClock(); x.pause = wait;',
+    'const x = { ...immediateClock(manualClock()) };',
+    'const x = { ...clock, pause };',
+    'const x = { ...host.clock, now: read };',
+    'const x = String.raw`const y = { now, pause };`;',
+  ]) assert.equal(buildsClock(source), true, source);
+
+  for (const source of [
+    '// const x = { now, pause };',
+    'const text = "clock: {now,pause}";',
+    'const verbs = { pause, resume }; const sink = { now };',
+    'function f() { const x = { now }; } function g() { const x = { pause }; }',
+    'const flags = { now: true, pause: false };',
+    'const x = manualClock(); x.pause(1); use({ clock: x });',
+    'function settings(clock) { return { ...clock, poll: 2 }; }',
+    'const manual = {}; use({ ...manual, pause });',
+    'const settings = { clock: { poll: 2 } };',
+  ]) assert.equal(buildsClock(source), false, source);
+});
+
+test('only the shared loop clock and fake host construct test clocks', () => {
+  const root = dirname(fileURLToPath(import.meta.url));
+  const offenders = readdirSync(root, { recursive: true })
+    .filter(file => /\.[cm]?js$/.test(file) && file !== 'loop-clock.mjs' && file !== 'fake-host.mjs')
+    .filter(file => buildsClock(readFileSync(join(root, file), 'utf8')));
+  assert.deepEqual(offenders.sort(), []);
 });

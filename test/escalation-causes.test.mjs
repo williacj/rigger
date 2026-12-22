@@ -17,6 +17,7 @@ import { manualClock } from './clock-report-world.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { handleOn } from './loop-world.mjs';
 import { report } from '../src/observation/report.mjs';
+import { clockWith } from './loop-clock.mjs';
 
 const BODY = '## Acceptance\n\n- The verb prints its help.\n';
 const KINDS = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } };
@@ -96,7 +97,7 @@ test('S3: forge refusal on the closed-work removal path records a card-local esc
     decide, facts, l2: here.l2, sink: here.sink, kill: async () => {},
     workspace: async () => assert.fail('no maker starts'), judgeDirectory: async () => assert.fail('no judge starts'),
     removeDirectories: async (card) => { removed.push(card); }, state: here.directory, environment: {}, run: 'r-causes',
-    clock: { ...here.clock, pause: async (delay) => here.clock.advance(here.clock.now() + delay) },
+    clock: clockWith(here.clock, { pause: async (delay) => here.clock.advance(here.clock.now() + delay) }),
   }).pull();
   assert.deepEqual(removed, [12], 'cleanup must precede the following escalation');
   assert.equal(here.events().filter(({ event }) => event === 'dispatch').length, 0);

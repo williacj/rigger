@@ -23,6 +23,7 @@ import { descendantCommand, descendantsReady } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { startOf } from './process-fixtures.mjs';
 import { recordPath } from '../src/execution/groups.mjs';
+import { immediateClock } from './loop-clock.mjs';
 
 // A bound on the test alone, so that a dispatch which never settles fails here rather than
 // holding the suite: nothing waits on it when the dispatch settles.
@@ -167,7 +168,7 @@ test('T6: the immediate double fork no read attributes to the dispatch is the kn
   const observations = [];
   // Hold the periodic clock between the first and final real reads, establishing the out-row premise.
   const clock = manualClock(0);
-  const host = { ...realHost, clock: { ...clock, pause: async () => {} }, execFile(tool, args, options, done) {
+  const host = { ...realHost, clock: immediateClock(clock), execFile(tool, args, options, done) {
     return realHost.execFile(tool, args, options, (error, stdout, stderr) => {
       if (args.includes('-A')) observations.push(stdout);
       done(error, stdout, stderr);

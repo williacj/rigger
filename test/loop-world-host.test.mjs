@@ -144,7 +144,7 @@ import fs from 'node:fs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { standInCodex } from './stub-claude.mjs';
-import { manualClock } from './loop-clock.mjs';
+import { immediateClock, manualClock } from './loop-clock.mjs';
 import { gitIn, worktreeAt } from './git-repository.mjs';
 import { readyCard, makingWorkspaces } from './loop-world.mjs';
 
@@ -179,7 +179,7 @@ test('a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED d
   t.after(() => { process.env.PATH = formerPath; });
   const making = makingWorkspaces(temporaryDirectory('rigger-adapter-refusal-'));
   const previous = realHost.clock;
-  const clock = { ...manualClock(), pause: async () => {} };
+  const clock = immediateClock(manualClock());
   realHost.clock = clock;
   t.after(() => { realHost.clock = previous; });
   const built = world({ clock, host: { ...realHost, clock }, cards: [{ ...readyCard(42), labels: ['type:change', 'maker:codex'] }, 95], concurrency: 1, makerHold: false,

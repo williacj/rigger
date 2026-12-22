@@ -15,6 +15,7 @@ import { createFakeRepository, markerComment } from './fake-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { handleOn } from './loop-world.mjs';
+import { clockWith } from './loop-clock.mjs';
 
 const BODY = '## Acceptance\n\n- The verb prints its help.\n';
 const HEAD = 'a'.repeat(40);
@@ -55,7 +56,7 @@ function world(t, { owner = false, refuseDecision } = {}) {
     l2, decide, facts: factsCall({ config: settings, reads: repository.operations, decide }),
     kill: async () => {}, workspace: async () => assert.fail('no maker starts'),
     judgeDirectory: async () => assert.fail('the sound panel starts no judge'), removeDirectories: async () => {},
-    state: directory, environment: {}, run: 'r-merge', clock: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) },
+    state: directory, environment: {}, run: 'r-merge', clock: clockWith(clock, { pause: async (delay) => clock.advance(clock.now() + delay) }),
   }).pull();
   return { repository, fake, events, run };
 }

@@ -25,6 +25,7 @@ import { postedNote } from './escalation-world.mjs';
 import { spawnSync } from 'node:child_process';
 import { pushAtReturn } from '../src/observation/push.mjs';
 import { withOrigin } from './git-repository.mjs';
+import { clockWith } from './loop-clock.mjs';
 
 const OUT = Buffer.from([79, 85, 84, 0, 255, 13, 10]);
 const ERR = Buffer.from([69, 82, 82, 254, 0, 10]);
@@ -92,11 +93,11 @@ function outputWorld(t, { stdout = OUT, stderr = ERR, exit = 0, fault, route = '
         'lstart=': 'Thu Nov  5 12:00:00 2026', 'ucomm=': 'stand-in', 'command=': 'stand-in', 'xstat=': 0 })[column]).join(' ')).join('\n');
   };
   const host = {
-    ...realHost, clock: { ...clock, pause: async () => {}, schedule(done, delay) {
+    ...realHost, clock: clockWith(clock, { pause: async () => {}, schedule(done, delay) {
       const handle = clock.schedule(done, delay);
       if (timeout && delay === 1000 && !done.tracker) queueMicrotask(() => clock.advance(clock.now() + delay));
       return handle;
-    } },
+    } }),
     signal(pid, name) {
       const child = children.get(Math.abs(pid));
       if (!child || child.exitCode !== null || child.signalCode !== null) throw Object.assign(new Error('the completed group is absent'), { code: 'ESRCH' });

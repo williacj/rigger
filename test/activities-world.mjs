@@ -16,6 +16,7 @@ import { seedRepositoryAt } from './fake-gh.mjs';
 import { forgeStore } from './in-process-fixtures.mjs';
 import { KINDS, PASSING } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { clockWith, controlledClock } from './loop-clock.mjs';
 
 export const CARD = 12;
 
@@ -61,15 +62,16 @@ export function activitiesWorld({ stage = 'ready', labels = ['type:change'], bod
   } };
   const board = { ...config.board, repo: config.repo };
   const reads = repositoryReads(board, { send, emitter: sink.emitter({ layer: 'L0' }) });
-  const acts = activities({
+  const defaults = controlledClock(now, async () => { throw new Error('this world waits only as its test says'); });
+  const acts = activities(clockWith(defaults, {
     board: readSide(board, { send, emitter: sink.emitter({ layer: 'L0' }) }),
     columns: config.board.columns,
     facts: answer === undefined
       ? factsCall({ config, reads, decide: (item) => nextAction(item, config.kinds, config.epicLabel, { roles: config.roles, sink, ...handed }) })
       : async () => () => answer,
     changes: (through) => columnChanges({ config, sink, send: through }),
-    send, sink, now, awaited: async () => true, pause: async () => { throw new Error('this world waits only as its test says'); }, ...given,
-  });
+    send, sink, awaited: async () => true, ...given,
+  }));
   const held = () => JSON.parse(readFileSync(statePath, 'utf8'));
   return {
     acts, calls, config, held, sink,

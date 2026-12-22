@@ -18,6 +18,7 @@ import { onPath } from './on-path.mjs';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { createRequire } from 'node:module';
+import { clockWith } from './loop-clock.mjs';
 
 /** Observe the raw synchronous command result before a fixture caller interprets it. */
 const spawnSync = (...input) => {
@@ -846,7 +847,7 @@ export function trackerWorld(clock, group = 900_000_010, table = new Map()) {
   };
   const host = {
     ...realHost, ps: '/controlled/ps', lsof: '/controlled/lsof',
-    clock: { ...clock, pause: (delay) => clock.advance(clock.now() + delay) },
+    clock: clockWith(clock, { pause: (delay) => clock.advance(clock.now() + delay) }),
     spawn: () => child, spawnSync: answer,
     execFile(tool, args, _options, done) {
       const printed = answer(tool, args);
@@ -889,7 +890,7 @@ export function workingProcess(world, pid, directory) {
 /** Installs on `host` the manual `clock`, advanced by its pauses, and a signal answering ESRCH; returns the replaced descriptors. */
 export function controlGitHost(host, clock) {
   const originals = new Map(['clock', 'signal'].map((key) => [key, Object.getOwnPropertyDescriptor(host, key)]));
-  Object.defineProperty(host, 'clock', { configurable: true, value: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) } });
+  Object.defineProperty(host, 'clock', { configurable: true, value: clockWith(clock, { pause: async (delay) => clock.advance(clock.now() + delay) }) });
   Object.defineProperty(host, 'signal', { configurable: true, value: () => { throw Object.assign(new Error('controlled git group is absent'), { code: 'ESRCH' }); } });
   return originals;
 }

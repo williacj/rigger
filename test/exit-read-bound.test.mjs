@@ -14,6 +14,7 @@ import { budgetWorld, groupOf } from './exit-budget-world.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { trackerWorld } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { clockWith } from './loop-clock.mjs';
 
 /**
  * The read timeout the caller gives the call: `test/never-stop.test.mjs`'s `CLEANUP_BOUND`, the
@@ -129,7 +130,7 @@ function hiddenSighting({ confirmAfter = 0 } = {}) {
   let unanswering = false;
   const host = {
     ...world.host,
-    clock: { ...world.host.clock, now: () => (unanswering ? clock.advance(clock.now() + 1) && clock.now() : clock.now()) },
+    clock: clockWith(world.host.clock, { now: () => (unanswering ? clock.advance(clock.now() + 1) && clock.now() : clock.now()) }),
     spawnSync: (tool, args, options) => {
       const read = args.join(' ');
       const started = clock.now();

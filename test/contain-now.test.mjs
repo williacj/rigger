@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EX_CAUSAL_CASES, bindProcessProof, createExCausalModel, encodeObserved } from './process-proof-fixture.mjs';
+import { controlledClock } from './loop-clock.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const fail = reason => { throw new Error('606 source guard: ' + reason); };
@@ -57,12 +58,10 @@ async function run(row) {
       ending: process,
       spawnSync: model.raw,
       signal: model.kill,
-      clock: {
-        now: model.now,
-        pause: () => assert.fail('unexpected synchronous EX host.clock.pause'),
+      clock: controlledClock(model.now, () => assert.fail('unexpected synchronous EX host.clock.pause'), {
         schedule: () => assert.fail('unexpected synchronous EX host.clock.schedule'),
         cancel: () => assert.fail('unexpected synchronous EX host.clock.cancel'),
-      },
+      }),
     },
   });
   const { expected, ...observedModel } = model.complete(actual);

@@ -10,6 +10,7 @@ import { manualClock } from './clock-report-world.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { fakeHost, nativeProgram } from './fake-host.mjs';
 import { TIMER_MAX, whenElapsed, HANDLED, atExit, containNow, killRecordedGroup, runCommand } from '../src/substrate/process.mjs';
+import { clockWith, controlledClock } from './loop-clock.mjs';
 
 // proves R-STATE-9, R-STATE-17
 test('the process adapter refuses a missing ending source before any host operation', async () => {
@@ -24,7 +25,7 @@ test('the process adapter refuses a missing ending source before any host operat
       throw new Error('host operation before validation');
     };
     const host = {
-      clock: { now: tripwire, pause: tripwire, schedule: tripwire, cancel: tripwire },
+      clock: controlledClock(tripwire, tripwire, { schedule: tripwire, cancel: tripwire }),
       signal: tripwire, stat: tripwire, access: tripwire, execFile: tripwire, spawn: tripwire, spawnSync: tripwire,
     };
     await assert.rejects(Promise.resolve().then(() => invoke(host)), { name: 'TypeError', message: /ending/ });
@@ -88,7 +89,7 @@ async function isolatedEndings(secondPid, event) {
     const read = {};
     let finishRead;
     const host = {
-      ...realHost, ending, pid: () => 17, clock: { ...manualClock(0), pause: assert.fail },
+      ...realHost, ending, pid: () => 17, clock: clockWith(manualClock(0), { pause: assert.fail }),
       spawn: () => child,
       execFile(_ps, _args, _options, done) {
         finishRead = done;
