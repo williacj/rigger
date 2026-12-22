@@ -446,6 +446,17 @@ shell.stderr.pipe(process.stderr);
 shell.on('close', (code) => process.exit(code ?? 255));
 `;
 
+/** Skip prior calls in the shell. Only a successful mkdir reserves a number for this caller. */
+const reserveCall = (tool) => [
+  `calls="$here/${tool}-calls"`,
+  '[ -d "$calls" ] || mkdir -p "$calls" || exit 1',
+  'n=1',
+  'while [ -d "$calls/$n" ] || ! mkdir "$calls/$n" 2>/dev/null; do',
+  '  [ -d "$calls/$n" ] || exit 1',
+  '  n=$((n + 1))',
+  'done',
+].join('\n');
+
 /**
  * An `npm` stand-in on the second host. Call n records, under `npm-calls/<n>/` beside it, its
  * working directory, its environment and the `package-lock.json` it finds there, then its
@@ -454,8 +465,7 @@ shell.on('close', (code) => process.exit(code ?? 255));
  * `npm-hold` exists beside it, waits for a line on that pipe before it exits 0.
  */
 const NPM = [
-  'mkdir -p "$here/npm-calls"',
-  'n=1; until mkdir "$here/npm-calls/$n" 2>/dev/null; do n=$((n + 1)); done',
+  reserveCall('npm'),
   'd="$here/npm-calls/$n"',
   'pwd -P > "$d/cwd"; env > "$d/env"; cat package-lock.json > "$d/lock" 2>/dev/null',
   'for a do printf \'%s\\n\' "$a"; done > "$d/args.part" && mv "$d/args.part" "$d/args"',
@@ -474,8 +484,7 @@ const NPM = [
  * boundaries, which `gitRecording` in process-fixtures.mjs, recording `$*` on one line, loses.
  */
 const GIT_ARGV = [
-  'mkdir -p "$here/git-calls"',
-  'n=1; until mkdir "$here/git-calls/$n" 2>/dev/null; do n=$((n + 1)); done',
+  reserveCall('git'),
   'for a do printf \'%s\\n\' "$a"; done > "$here/git-calls/$n/args"',
   `exec '${GIT}' "$@"`,
 ].join('\n');

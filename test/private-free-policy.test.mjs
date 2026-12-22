@@ -64,7 +64,7 @@ test('L0 keeps every other failure of the rules read as the owned refusal it was
     ['a transport failure', saying('error connecting to api.github.com', ''), `${FAILED}error connecting to api.github.com`],
     ['the words after another first line', saying(`warning: slow\n${REFUSAL}`), `${FAILED}warning: slow`],
     ['the words from a read that ran past its bound', { ...saying(REFUSAL), timedOut: true, timeout: 5 }, `${FAILED}gh ran past its timeout of 5 ms, and L0 ended it`],
-    ['a success holding no rule list', ok({ message: 'none' }), `${FAILED}gh answered no rules`],
+    ['a success holding no rule list', ok({ message: 'none' }), `${FAILED}gh answered rules page 1, and the answer is not a list`],
   ];
   for (const [name, rules, message] of cases) {
     const over = effectiveRulesOver({ rules });
@@ -103,6 +103,29 @@ test('L0 answers every active required context and integration pin of a successf
     { context: 'gate', integration_id: 991 }, { context: 'ci', integration_id: null },
     { context: 'lint', integration_id: 15368 }, { context: 'docs', integration_id: null },
   ]);
+});
+
+// The decision the live effective-rules read rests on. The rules page is shaped as gh 2.105.0
+// printed this repository's `rules/branches/main` on 2026-12-18, read-only, as
+// test/settings-reads.test.mjs records it: each rule carrying its ruleset's source and id, a
+// required check carrying its App's id. The ids and contexts are replaced. The protection read
+// is refused as gh refuses it for a branch with no classic protection.
+// Breaks caught: the malformed-answer checks refusing a well-formed rules page, a rule of another
+// type, or the "Branch not protected" answer, or a pin lost from a well-formed check.
+test('L0 answers a well-formed rules page with rules of other types and an unprotected branch with each required check and its pin', async () => {
+  const sourced = (rule, id) => ({ ...rule, ruleset_source_type: 'Repository', ruleset_source: BOARD.repo, ruleset_id: id });
+  const required = (...required_status_checks) => ({ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, do_not_enforce_on_create: false, required_status_checks } });
+  const over = effectiveRulesOver({ rules: ok([
+    sourced({ type: 'deletion' }, 21),
+    sourced({ type: 'non_fast_forward' }, 21),
+    sourced({ type: 'pull_request', parameters: { required_approving_review_count: 0, dismiss_stale_reviews_on_push: false, allowed_merge_methods: ['merge'] } }, 21),
+    sourced(required({ context: 'gate', integration_id: 1001 }, { context: 'ci', integration_id: 2002 }), 21),
+    sourced(required({ context: 'hosting', integration_id: 1001 }), 22),
+  ]) });
+  assert.deepEqual(await over.read(), [
+    { context: 'gate', integration_id: 1001 }, { context: 'ci', integration_id: 2002 }, { context: 'hosting', integration_id: 1001 },
+  ]);
+  assert.deepEqual(over.sent(), [RULES_PATH, PROTECTION_PATH]);
 });
 
 // A second spelling is a code the read side no longer sets and L2 still waits for.
@@ -200,6 +223,16 @@ test('L2 answers no action, naming the rules read, for an unverified 403 whereve
   const denied = saying('gh: Resource not accessible by integration (HTTP 403)');
   for (const facts of [{ kind: 'owned' }, { kind: 'decided', comments: [] }, { kind: 'merged' }, { column: 'owner', comments: sound({ owner: true }) }]) {
     await assert.rejects(answered({ ...facts, rules: denied }).then(() => {}), /card #7's read of the base branch's effective rules failed.*Resource not accessible/, JSON.stringify(facts));
+  }
+});
+
+// A malformed rules answer is no refusal of the feature: read as one, it moves the card past
+// checks the forge never named. Breaks caught: the refusal coded EFFECTIVE_RULES_UNAVAILABLE, or an
+// entry with no type skipped so L2 answers an action.
+test('L2 answers no action, naming the effective-rules read, for a Review card whose base branch\'s rules answer holds an entry with no type', async () => {
+  const typeless = ok([{ parameters: { required_status_checks: [{ context: 'ci' }] } }]);
+  for (const facts of [{ kind: 'owned' }, { kind: 'merged' }]) {
+    await assert.rejects(answered({ ...facts, rules: typeless }).then(() => {}), /card #7's read of the base branch's effective rules failed.*readEffectiveRules on board 3 failed: .*type/, JSON.stringify(facts));
   }
 });
 
