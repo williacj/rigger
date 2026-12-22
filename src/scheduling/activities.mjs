@@ -468,9 +468,10 @@ export function activities({ board, columns, facts, changes, send, awaited, make
  * settles with it, a cancelled dispatch's included (`R-RECORD-19`).
  */
 export function dispatchActivities({ answers, columns, state, sink: recording, environment, workspace, judgeDirectory, removeDirectories, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
-  // Every record a dispatch activity, or L1 and L0 under it, asks for passes through this sink, so
-  // each the sink refuses reaches the worker's log on the host as it is refused, on whatever path
-  // and whatever later wraps or replaces the failure (`R-RECORD-9`).
+  // Each record these activities, or L1 and L0 under them, ask for through the `sink` handed here
+  // passes through this one, so each the sink refuses reaches the worker's log on the host as it is
+  // refused, whatever later wraps or replaces the failure (`R-RECORD-9`). The injected `workspace`,
+  // `judgeDirectory` and `removeDirectories` record through whatever sink their builder gave them.
   const sink = reporting(recording);
   const kept = (card) => keptIn(answers, card);
   const judgeOf = (held, role) => {

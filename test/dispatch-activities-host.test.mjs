@@ -241,17 +241,26 @@ test('E1 and E2: a dispatch whose run is cancelled or terminated leaves no proce
 });
 
 /**
- * A dispatch whose L1 record of process groups cannot be read as its cancel reaches it, and is read
- * again a turn later, and whose sink refuses the kills L1 records: it ends its running command's
+ * A dispatch whose L1 record of process groups cannot be read from its cancel until its stop has
+ * killed the group, and whose sink refuses the kills L1 records: it ends its running command's
  * group by what L1 holds of it, leaves as the cancellation before the command's timeout, the
  * worker's log says which kill went unrecorded, and no error escapes it.
  */
 async function recordUnreadableAtCancel(t) {
-  // The sink refuses the kills L1 records as it ends the group, and the worker's log is kept.
+  // The sink refuses the kills L1 records as it ends the group, and the worker's log is kept. The
+  // record is written back at the first refused kill, the sign that L1's stop has started and
+  // killed, and not before, so the stop starts with the record unreadable.
   let refused = 0;
+  let restore = () => {};
+  let unreadableAtStop;
   const log = [];
   const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.join(' '))]));
-  const refuses = (event) => event === 'recorded.killed' && ++refused > 0;
+  const refuses = (event) => {
+    if (event !== 'recorded.killed') return false;
+    refused += 1;
+    restore();
+    return true;
+  };
   const caught = [];
   const hear = (error) => caught.push(error);
   process.on('uncaughtException', hear);
@@ -282,13 +291,16 @@ async function recordUnreadableAtCancel(t) {
   const file = join(state, 'groups.json');
   const original = readFileSync(file);
   writeFileSync(file, '{');
+  restore = () => {
+    unreadableAtStop ??= readFileSync(file, 'utf8') === '{';
+    writeFileSync(file, original);
+  };
   const asked = Date.now();
-  env.cancel();
-  await Promise.resolve();
-  writeFileSync(file, original);
+  env.cancel(); // The record stays unreadable until L1's stop has killed the group.
   const failure = await result;
   assert.equal(failure.name, 'CancelledFailure', 'the record unreadable at the cancel: it leaves as the cancellation');
   assert.ok(refused > 0, 'the premise: the sink refused a kill L1 recorded');
+  assert.equal(unreadableAtStop, true, 'the premise: the record was still unreadable when L1\'s stop killed the group');
   assert.ok(log.some((line) => line.includes('recorded.killed')), `the record unreadable at the cancel: the worker's log does not say which kill went unrecorded: ${JSON.stringify(log)}`);
   measured('E1 with the record unreadable', Date.now() - asked, HEARTBEAT.interval + ENDING);
   assert.equal(alive(group), false, 'the record unreadable at the cancel: the command is alive');

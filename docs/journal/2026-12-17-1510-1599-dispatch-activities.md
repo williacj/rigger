@@ -438,3 +438,24 @@ At 57048b1b, two runs passed:
 - The commit hook's full deterministic suite: 7477 tests, 7475 pass, 0 fail, 2 todo.
 - `dispatch-activities`, `network-boundary`, `layer-boundaries` and `verdict-surface` together:
   164/164.
+
+## Round 6 attack
+
+An independent attack on round 6 found one defect the change introduced.
+- **What broke.** Round 6 runs the stop a microtask after the cancel. `recordUnreadableAtCancel`,
+  the host E1/E2 case proving R-STATE-50, restored the record one microtask after cancelling. So
+  it restored the record before L1's stop began, and passed without its premise.
+- **The fix.** The record now stays unreadable until the condition the premise names: the stop's
+  first refused `recorded.killed`, the sign that L1's stop has started and killed the group. At
+  that point the sink's refusal hook reads the record, then writes it back.
+- **The premise is asserted.** The test asserts that the record still read `{` when the stop
+  killed the group.
+
+Two scope notes on round 6:
+- **Not every record goes through the wrapped sink.** The comment on the reporting sink now says
+  so. The injected `workspace`, `judgeDirectory` and `removeDirectories` record through whatever
+  sink their builder gave them. Building them over the wrapped sink is carried to #1602.
+- **Removing `refusalIn` drops two host-log lines from round 4.** Round 4's host-log line also
+  covered two failures that are not sink refusals: SIGN_STOPPED on a cancelled dispatch, and a
+  group-record rewrite failure appended to a refusal. Round 6 logs neither on a cancel. Both are
+  still kept in the group record, and R-RECORD-9 covers only unrecorded events.
