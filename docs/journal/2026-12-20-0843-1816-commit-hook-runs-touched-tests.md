@@ -66,9 +66,31 @@ backslash, `é` and a newline, and expects each to run alone as one argument, na
 The fixture's stub `npm` now records each run's argument count and arguments NUL-terminated, so a
 newline in an argument survives.
 
-## Evidence at `1454d712`
+## Round 5 (final)
 
-`git diff 1454d712..HEAD` changes only this file. The commit hook at `1454d712`, the merge base's
+Round 4's reviewer found that a helper with no extension, `test/helper` imported as `'./helper'`,
+was never read, because the selector read only files ending `.mjs` or `.js`; its re-export of the
+changed module was missed and its importer dropped. `test/suite-reaper` shows the repository holds
+such files. Under owner ruling PV-U91 the selector now fails safe rather than chasing spellings:
+
+- Every reached file in the index but JSON is read as a module, whatever its name ends in.
+- A relative specifier naming neither a file in the index nor one the change deletes runs the
+  whole tier instead of a guess: an extensionless name with no such file, a directory, or a name
+  not there at all. Exact paths are the only resolution, so no specifier is ambiguous. A file the
+  change deletes stays a leaf, which keeps H3.
+
+H2 now also commits `test/plain`, re-exporting the changed module, and `test/plain.test.mjs`
+importing `'./plain'`, and expects the hook to select that importer with the four others. H5's
+unreadable case now also commits a test importing `'./missing'` and one importing `'../src'`, and
+expects the whole tier for each.
+
+On this repository's own index a change only to a new file under `docs/` still runs no test: the
+selector, run with `GIT_INDEX_FILE` naming a copy of the index plus that file, printed the no-test
+notice and exited 0. So no import in the repository's test graph falls back to the whole tier.
+
+## Evidence at `b9e72430`
+
+`git diff b9e72430..HEAD` changes only this file. The commit hook at `b9e72430`, the merge base's
 full hook because this worktree's `core.hooksPath` names the main checkout's `.githooks/`:
 `ℹ tests 7164`, `ℹ pass 7162`, `ℹ fail 0`, `ℹ cancelled 0`.
 
@@ -82,12 +104,12 @@ full hook because this worktree's `core.hooksPath` names the main checkout's `.g
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 107178.805125
+ℹ duration_ms 91480.65525
 exit=0
 ```
 
 The same test file with `.githooks/` restored to the merge base and the tests kept
-(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `1454d712`
+(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `b9e72430`
 with `git status` clean afterwards. The revert is not in the head.
 
 ```text
@@ -112,7 +134,7 @@ D  .githooks/touched-tests.mjs
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 43235.986583
+ℹ duration_ms 31220.829208
 exit=1
 ```
 
@@ -120,16 +142,20 @@ The three H5 tests pass there, as they should: the old hook runs the whole tier 
 
 ## Mutation receipts
 
-`npm run mutation:receipt -- … --test test/suite-record.test.mjs --timeout 300`, T1–T6 at
-`1454d712`, S1–S5 at `7c146cc0`, R1–M8 at `607853fa`. Every receipt reported `mutated=true`, the
-unmutated run exiting 0 with the same test count as the mutant, and the restored run exiting 0.
-R1, R2, S4 and T6 are the judges' mutants, which change only what the card leaves open, and must
-survive. Receipts whose code this round moved from the hook into `touched-tests.mjs` (R4–R6, M3, M8)
+`npm run mutation:receipt -- … --test test/suite-record.test.mjs --timeout 300`, U1–U3 at
+`b9e72430`, T1–T6 at `1454d712`, S1–S5 at `7c146cc0`, R1–M8 at `607853fa`. Every receipt
+reported `mutated=true`, the unmutated run exiting 0 with the same test count as the mutant, and the
+restored run exiting 0. R1, R2, S4 and T6 are the judges' mutants, which change only what the card
+leaves open, and must survive. Receipts whose code round 4 moved from the hook into
+`touched-tests.mjs` (R4–R6, M3, M8)
 have successors in T2–T5; M8's record check still holds, since a selected run returns before the
 record code.
 
 | Receipt | Mutation | Status | Tests that failed |
 |---|---|---|---|
+| U1 | `touched-tests.mjs`: the round-4 resolver, reading only `.mjs` and `.js` files | killed | H2 |
+| U2 | `touched-tests.mjs`: the whole-tier fallback for a specifier naming no file removed | killed | H5, imports cannot be read (`test/missing.test.mjs`) |
+| U3 | `touched-tests.mjs`: a file the change deletes no longer allowed as a target | killed | H3 |
 | T1 | `touched-tests.mjs`: the round-3 reader, `entry.slice(tab + 1).split('\t')[0]` | killed | H1, named with a tab and others |
 | T2 | `touched-tests.mjs`: npm operands split at newlines, as the round-3 shell did | killed | H1, named with a tab and others |
 | T3 | `touched-tests.mjs`: `run.status === 0 ? 0 : 10` → `0` | killed | the red-run refusal test |
@@ -166,14 +192,14 @@ No registered requirement covers this repository's own git hooks; the card says 
   `npm test -- <that file>` with the name as one operand, names it whole before the run, and
   records nothing.
 - **H2**: a change to a module runs the test importing it directly and the one importing it
-  through a helper under `test/`, and the ones importing it with a query and percent-encoded, in
-  any order, and no other.
+  through a helper under `test/`, the ones importing it with a query and percent-encoded, and the
+  one importing it through an extensionless helper, in any order, and no other.
 - **H3**: deleting a module a test still imports runs that test.
 - **H4** (two tests): a change only to a host-listed test, or only to an unimported file under
   `docs/`, runs no `npm test`, lands, and prints exactly one line, which names CI's `fast` job.
 - **H5** (three tests): a runner-file change runs `npm test` with no file argument and records the
   tree; so does a first commit; so does a commit holding a test, or a `src/` module, whose imports
-  cannot be parsed.
+  cannot be parsed, or a test whose import names no file or a directory.
 - **H6**: a merge commit bringing a module its first parent lacks runs the test importing it.
 - **Red-run refusal**: a red run of selected files refuses the commit with the existing text,
   including the `--no-verify` line.
@@ -192,4 +218,5 @@ requirement.
   touches no test. It now commits a runner file back to a tree already recorded, and still checks
   that the commit runs the whole tier and the record keeps one line per tree.
 - `test/git-hooks.test.mjs`'s check that no hook restates the suite check exempts
-  `touched-tests.mjs`, which selects files and runs no suite.
+  `touched-tests.mjs`, which launches the run of the files a change touches; the whole tier, and
+  its record, stay in `refuse-if-suite-red`.
