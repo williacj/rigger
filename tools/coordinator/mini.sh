@@ -1,6 +1,8 @@
 #!/bin/bash
-# ABOUTME: Runs one of four fixed actions on the second host, the machine RIGGER_SECOND_HOST names,
-# over ssh, so one permission rule naming this script covers an engineer's evidence runs there:
+# ABOUTME: Runs one of four fixed actions on a second host over ssh, so one permission rule naming
+# this script covers an engineer's evidence runs there. RIGGER_SECOND_HOST may list several hosts
+# separated by spaces; a call opening with --host <host> picks one of them, and --host is required
+# when more than one is listed. Each action may follow --host <host>:
 #   mini.sh worktree <card>   fetch origin; a worktree detached at origin/main; npm ci in it
 #   mini.sh sync <card>       fetch origin; move the clean worktree to origin/rigger-<card>
 #   mini.sh run <card> -- npm test|npm run test:host [-- <test path>...]
@@ -21,11 +23,29 @@ refuse() {
   printf 'mini.sh: refused %s: %s\n' "$what" "$2" >&2; exit 2
 }
 
-HOST=${RIGGER_SECOND_HOST-}
+LISTED=${RIGGER_SECOND_HOST-}
 # No accepted value starts with '-', in the user part either, so ssh reads it as the destination.
 HOST_FORM='^([A-Za-z0-9._][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$'
-[ -n "$HOST" ] || refuse "$VARIABLE" "it is unset or empty; it names the second host"
-[[ $HOST =~ $HOST_FORM ]] || refuse "$VARIABLE=$HOST" "not a host name, or user@host"
+# Only a space separates two values, so a tab or newline is refused rather than read as one.
+[[ $LISTED != *[[:cntrl:]]* ]] || refuse "$VARIABLE=$LISTED" "it holds a control character; spaces separate its hosts"
+IFS=' ' read -r -a HOSTS <<< "$LISTED"
+[ ${#HOSTS[@]} -gt 0 ] || refuse "$VARIABLE" "it is unset, empty or only spaces; it names the second hosts"
+for listed in "${HOSTS[@]}"; do
+  [[ $listed =~ $HOST_FORM ]] || refuse "$VARIABLE value $listed" "not a host name, or user@host"
+done
+
+# --host, ahead of the action, picks one listed value; with one listed, that value is the default.
+if [ "${1-}" = --host ]; then
+  [ $# -ge 2 ] || refuse "--host with no value" "--host takes one of the hosts $VARIABLE lists"
+  HOST=
+  for listed in "${HOSTS[@]}"; do [ "$listed" != "$2" ] || HOST=$2; done
+  [ -n "$HOST" ] || refuse "--host $2" "not one of the hosts $VARIABLE lists"
+  shift 2
+elif [ ${#HOSTS[@]} -eq 1 ]; then
+  HOST=${HOSTS[0]}
+else
+  refuse "a call with no --host" "$VARIABLE lists ${#HOSTS[@]} hosts, so --host must pick one"
+fi
 
 [ $# -ge 1 ] || refuse "no action" "the action is one of worktree, sync, run or remove"
 ACTION=$1; shift
