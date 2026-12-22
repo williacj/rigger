@@ -29,6 +29,9 @@ import { spawnSync } from 'node:child_process';
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { markerComment } from './fake-repository.mjs';
 import rigger from '../rigger.config.mjs';
+import { openBrowser } from '../src/substrate/browser.mjs';
+import { receiveConfirmation } from '../src/substrate/confirmation.mjs';
+import { networkInterfaces } from 'node:os';
 import { settingsWriteRunner } from '../src/substrate/forge/runners.mjs';
 import { settingsWriteSide } from '../src/substrate/forge/settings-write.mjs';
 import { keyFile } from './settings-key.mjs';
@@ -568,6 +571,82 @@ test('forge calls distinguish a failed exit from a timeout without changing thei
     assert.equal(ends.length, 1);
     callEnd(ends[0], { system: 'forge', side: 'read', outcome }, elapsed);
   }
+});
+
+// Host reason: OS behaviour; macOS's `/usr/bin/open` exits non-zero for an address no application opens.
+// Ordinary decision counterpart: test/browser.test.mjs :: Table B: on macOS, /usr/bin/open exiting non-zero answers that it could not
+test('the real /usr/bin/open, given an address no application opens, leads the opener to answer that it could not, recording no call.end', { skip: process.platform === 'darwin' ? false : 'the opener runs /usr/bin/open on macOS alone' }, async () => {
+  // No application claims this scheme, so `open` starts nothing and no page opens (#1763's journal measured exit 1).
+  const emitter = recorder();
+  const answer = await openBrowser('rigger-no-such-scheme-1796://confirmation', { emitter });
+  assert.equal(answer.opened, false, 'the opener answers that it could not');
+  assert.ok(typeof answer.why === 'string' && answer.why.trim() !== '', `the opener says why: ${JSON.stringify(answer.why)}`);
+  assert.ok(answer.why.includes('/usr/bin/open'), `the reason names the command: ${JSON.stringify(answer.why)}`);
+  assert.deepEqual(emitter.events.filter(({ event }) => event === 'call.end'), []);
+});
+
+/**
+ * The probe the receiver's address test runs in a child Node, given the receiver's port and the
+ * addresses on its input. For each address it binds a port of its own there and frees it, so the port
+ * is closed, then connects to it; an address refusing that connection is connected to again at the
+ * receiver's port. Each connect is bounded, so an address that drops it answers `dropped` without
+ * holding the test, and the child's exit ends every connect still pending. It writes outcomes by
+ * place in the list, never an address.
+ */
+const ADDRESS_PROBE = `
+import { connect, createServer } from 'node:net';
+const chunks = [];
+for await (const chunk of process.stdin) chunks.push(chunk);
+const { port, addresses, bound } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+const attempt = (host, at) => new Promise((resolve) => {
+  const socket = connect({ host, port: at });
+  const timer = setTimeout(() => { socket.destroy(); resolve('dropped'); }, bound);
+  socket.once('connect', () => { clearTimeout(timer); socket.destroy(); resolve('answered'); });
+  socket.once('error', (error) => { clearTimeout(timer); resolve(error.code); });
+});
+const closedPort = (host) => new Promise((resolve) => {
+  const server = createServer();
+  server.once('error', (error) => resolve({ why: error.code }));
+  server.listen(0, host, () => { const { port: at } = server.address(); server.close(() => resolve({ at })); });
+});
+const outcomes = await Promise.all(addresses.map(async (host) => {
+  const { at, why } = await closedPort(host);
+  if (why !== undefined) return { closed: why };
+  const closed = await attempt(host, at);
+  return closed === 'ECONNREFUSED' ? { closed, receiver: await attempt(host, port) } : { closed };
+}));
+process.stdout.write(JSON.stringify({ loopback: await attempt('127.0.0.1', port), outcomes }));
+process.exit(0);
+`;
+
+/** Every address of the host's interfaces but the loopback's, a scoped IPv6 address with its zone. */
+const nonLoopback = () => Object.entries(networkInterfaces()).flatMap(([name, entries]) => entries
+  .filter(({ internal }) => !internal)
+  .map(({ address, family, scopeid }) => (family === 'IPv6' && scopeid ? `${address}%${name}` : address)));
+
+// Host reason: OS behaviour and real deadlines; which of the host's addresses refuse a closed port is
+// the OS's, and an address that drops a connection is told apart only by a real bound.
+// Ordinary decision counterpart: test/confirmation.test.mjs :: the listener's own address is 127.0.0.1 alone
+test('the receiver answers no request sent to ::1 or to any of the host\'s non-loopback addresses that refuses a connection to a closed port', { timeout: 60_000 }, async (t) => {
+  const receiver = await receiveConfirmation({ form: () => ({ manifest: {}, address: 'https://github.com/settings/apps/new' }), refused: () => {} });
+  t.after(() => receiver.stop());
+  const port = Number(new URL(receiver.page).port);
+  const addresses = ['::1', ...nonLoopback()];
+  const child = spawn(process.execPath, ['--input-type=module', '-e', ADDRESS_PROBE], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const chunks = [];
+  child.stdout.on('data', (chunk) => chunks.push(chunk));
+  const exit = new Promise((resolve) => child.once('close', resolve));
+  child.stdin.end(JSON.stringify({ port, addresses, bound: 2_000 }));
+  assert.equal(await exit, 0, 'the probe ran to its end');
+  const { loopback, outcomes } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  assert.equal(loopback, 'answered', 'the probe reaches the receiver on 127.0.0.1, so its refusals are the addresses\'');
+  const interfaces = Object.values(networkInterfaces()).flat().filter(({ internal }) => !internal).length;
+  assert.deepEqual([addresses.length, outcomes.length], [1 + interfaces, 1 + interfaces], 'every non-loopback address of both families is probed');
+  assert.equal(outcomes[0].closed, 'ECONNREFUSED', '::1 refuses a connection to a closed port');
+  // Each address is named by its place in the list, so no address of the host reaches the output.
+  outcomes.forEach(({ closed, receiver: reached }, index) => {
+    if (closed === 'ECONNREFUSED') assert.notEqual(reached, 'answered', `address ${index} of ${addresses.length} refuses a closed port, yet the receiver answered on it`);
+  });
 });
 
 // Host reason: wiring.

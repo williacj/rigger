@@ -121,7 +121,7 @@ export async function runStandInActions(act, run, { store, now }) {
 }
 
 /** A logical stand-in agent: one instance's plan, runs and writes, and no process. */
-export function logicalAgent(plan, { store, now } = {}) {
+export function logicalAgent(plan, { store, now, keepAlive } = {}) {
   const runs = [];
   const wrote = new Set();
   const waiting = new Map();
@@ -141,7 +141,7 @@ export function logicalAgent(plan, { store, now } = {}) {
       const act = standInAct(plan, run);
       const output = [];
       const exits = [];
-      const reply = standInReply(act, { output: (text) => output.push(text), exit: (code) => exits.push(code) });
+      const reply = standInReply(act, { output: (text) => output.push(text), exit: (code) => exits.push(code), keepAlive });
       let open;
       let ready;
       const released = new Promise((resolve) => { open = resolve; });
