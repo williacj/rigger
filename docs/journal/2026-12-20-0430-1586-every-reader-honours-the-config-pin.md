@@ -256,6 +256,46 @@ approved reversing #167's choice and granted the test lines (PV-U89). The code c
   same config as the checkout, so `repositoryIn`'s fixed dates gave both the same commit. The other
   repository now holds a config the checkout never held.
 
+## Round 6: the restricted round after judge round 3
+
+The reviewer at 4d7f12b3 found items 11, 12, 19 and 22 unmet. The architect stopped before ruling. This
+is the one restricted round PV-K19 allows, and it fixes those findings only. The code commit is e3a3082c.
+
+- **Every resolution a pinned config reaches (items 11, 12 and 19, PV-U88).** The guard refused only an
+  import whose parent was the pinned copy's own URL. `createRequire` names whatever base it is handed as
+  the parent, so a require built from `new URL('./package.json', import.meta.url)` loaded the working
+  tree's sibling under all three readers. It is this class's second finding, so the invariant is fixed,
+  not the one base (PV-K16).
+  - While `load()` runs, a resolution of a module not built in is refused unless it resolves to the
+    copy itself. An import the copy makes is still refused before it resolves. Any other resolution is
+    decided by its target, whoever asks.
+  - A config that catches the refusal and goes on gets what PV-U88's item 12 forbids: a reader that
+    proceeds. So once anything is refused, the load fails with the first refusal even where it
+    settled. Doctor's `pinnedConfig` and the gate turn that into the `could not be read` problem they
+    gave before. The sweep already caught it.
+  - The reader table in `test/config-pin-rows.mjs` gains `REQUIRE_BASES`: its own URL, a neighbouring
+    file's URL, `package.json`'s URL (the reviewer's row), its directory's parent, a path string and a
+    `file:` URL string. It also gains an `import()` and a `require()` whose failure the config catches,
+    exporting a valid config instead. All three readers run every route and every specifier shape,
+    with the side-effect checks as before.
+- **`doctor`'s identity tests (A247 and A259).** They check facts only:
+  - the live test, that the line says `live config` and names no `rigger.pin.json` and no SHA;
+  - the pinned test, the commit's full SHA, `rigger.pin.json`, and no `live config`.
+
+  Each match ignores case, with no sentence boundary or punctuation. The reviewer's receipt, `earns no
+  refusals: validated` changed to `earns no refusals. Validated`, now survives (r6-03). Removing the
+  identity is still killed (r6-04).
+- **R-CONFIG-7 (item 22).** The inherited-alternate refusal asserts that no config is returned, so it now
+  claims R-CONFIG-7. The search below finds one more instance: the partial-clone refusal is an R-CONFIG-6
+  refusal ("cannot be read") asserting no config. It now claims R-CONFIG-6 and R-CONFIG-7 beside
+  R-CONFIG-8. The validator refusal is not an instance: its pin names a config Rigger can read, so it
+  is not under R-CONFIG-6.
+- **Trailing whitespace.** Two lines inside a quoted round-3 hook output held only spaces. They are now
+  empty, and `git diff --check` passes on this file.
+- **`test/doctor.test.mjs`'s report test before the commit.** It counted nine checks for eight: this
+  laptop has a launchd job installed, so doctor's launchd check reported. It is the environment's, the
+  coordinator is filing it apart from this card, and the commit hook at e3a3082c passed.
+
 ## Runs
 
 Every run below is on macOS 27.2.1, arm64, Node 26.13.0 and git 2.54.0, in the card's worktree, on
@@ -1405,221 +1445,8 @@ exit 0
 
 ### `06-doctor-line`
 
-````text
-$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anchor" "'the live config'" "--count" "1" "--replacement" "'the config'" "--test" "test/config-pin.test.mjs" "--test-name-pattern" "doctor's config line" "--timeout" "60"
-{
-"tool": "mutation:receipt",
-"head": "928933c665e4926b9f0c234d944f637170f7e24b",
-"base": "155dfecaf695e4defe10fa9d33ec3bdb39f90d23",
-"dependencyChanges": [],
-"check4": "Check 4, what the mutation did, is the maker's to state.",
-"mutated": true,
-"status": "killed",
-"unmutated": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 7104,
-"sha256": "05cfe05a6d317b9e34acdc647e5a623dd910d8082f382939b4924369c24dc4ab"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746621
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "a8d725766240b09c52b79ac0988d85fdae5011c3e728d5e3f5bbe96777aeef09"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": {
-"bytes": 1148,
-"sha256": "9f7553ba41308582d47e08593b2ca44bee358004b49a4377ee2c8043ba995c15"
-},
-"fileVerdicts": [],
-"events": []
-},
-"anchor": {
-"text": "'the live config'",
-"expected": 1,
-"found": 1
-},
-"restoration": {
-"preimageHash": "a5ac7a03de34b2808c8bafbd8da8a9654035d3a0fe841ce8b3900af0db72fc56",
-"beforeRunHash": "a5ac7a03de34b2808c8bafbd8da8a9654035d3a0fe841ce8b3900af0db72fc56",
-"afterRunHash": "a5ac7a03de34b2808c8bafbd8da8a9654035d3a0fe841ce8b3900af0db72fc56",
-"status": ""
-},
-"readBack": {
-"bytes": 56499,
-"sha256": "f7f81d80166f3214b6e16a90c5a6edfb5638e240bf93272003b29001eccb56b0"
-},
-"diff": "diff --git a/src/cli/doctor.mjs b/src/cli/doctor.mjs\nindex 9ea0aee5..1c71a85e 100644\n--- a/src/cli/doctor.mjs\n+++ b/src/cli/doctor.mjs\n@@ -416,7 +416,7 @@ export async function configValidity({ target = process.cwd(), ask, emitter } =\n   const { config, problem, commit } = await consumerConfig(target, { ask, emitter });\n   if (problem) return { name, ok: false, detail: problem };\n   const refusals = validate(config);\n-  const validated = commit === undefined ? 'the live config' : `the config at ${commit}, which \\`${PIN}\\` names`;\n+  const validated = commit === undefined ? 'the config' : `the config at ${commit}, which \\`${PIN}\\` names`;\n   return {\n     name,\n     ok: refusals.length === 0,\n",
-"mutant": {
-"exit": 1,
-"timedOut": false,
-"stdout": {
-"bytes": 10399,
-"sha256": "9b0089a65d985fabec1feb67d6198d6e28da34fc378076e30d644402fb65d232"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746623
-},
-"native": {
-"pid": <pid>,
-"code": 1,
-"signal": null
-},
-"capture": {
-"bytes": 231,
-"sha256": "1824ff0765c9e86d4e9ece93f9f41b4c58c5271ce29d55c4f49e893392ffe0b5"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": [
-{
-"name": "doctor's config line says it validated the live config where the checkout holds no pin",
-"nesting": 0,
-"testNumber": 1,
-"testId": 10,
-"parentId": 0,
-"details": {
-"duration_ms": 67.96075,
-"type": "test",
-"error": {
-"bytes": 1523,
-"sha256": "aa12c38f9bc84402d7e3cb690defefc4f9a9c75306d984800981d46f3e6299f2"
-},
-"assertion": true
-},
-"tags": [],
-"line": 196,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-zEiUUq/tree/test/config-pin.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-zEiUUq/tree/test/config-pin.test.mjs",
-"outcome": "fail",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line says it validated the live config where the checkout holds no pin",
-"test/config-pin.test.mjs",
-196,
-1
-]
-]
-]
-},
-{
-"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
-"nesting": 0,
-"testNumber": 2,
-"testId": 11,
-"parentId": 0,
-"details": {
-"duration_ms": 83.474583,
-"type": "test",
-"assertion": false
-},
-"tags": [],
-"line": 206,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-zEiUUq/tree/test/config-pin.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-zEiUUq/tree/test/config-pin.test.mjs",
-"outcome": "pass",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line names the full SHA of the commit the checkout's pin names",
-"test/config-pin.test.mjs",
-206,
-1
-]
-]
-]
-}
-],
-"fileVerdicts": [],
-"events": []
-},
-"failures": [
-{
-"name": "doctor's config line says it validated the live config where the checkout holds no pin",
-"error": {
-"name": "AssertionError",
-"message": "Expected values to be strictly equal:\n+ actual - expected\n\n+ '`rigger.config.mjs` earns no refusals: validated the config'\n- '`rigger.config.mjs` earns no refusals: validated the live config'\n",
-"code": "ERR_ASSERTION",
-"stack": {
-"bytes": 522,
-"sha256": "9e5a8427bd8d68e1ce42f7ff24825d9312a01ac540f37520641ea29455fa735c"
-},
-"actual": "'`rigger.config.mjs` earns no refusals: validated the config'",
-"expected": "'`rigger.config.mjs` earns no refusals: validated the live config'"
-},
-"kind": "assertion"
-}
-],
-"restored": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 7105,
-"sha256": "be467cbdbead1aa699c2afe2f5801c78603f535297bfcc04512ec69cc07af10f"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746624
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "db45606b029f986b4d8ddff153811de19930e135662d5424f6c677610121dc75"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": {
-"bytes": 1149,
-"sha256": "6bb4249322e48c749680ff5d7be2eefadc3cb235636185061b0f0252e87ded80"
-},
-"fileVerdicts": [],
-"events": []
-}
-}
-
-exit 0
-````
+Superseded by `r6-04-doctor-identity`, because the doctor tests it ran were rewritten in rounds 4 and 6, and removed in round 6 so that the entry stays under the push
+hook's 500 000 bytes. Its status was `killed`.
 
 ### `07-gate-pin`
 
@@ -6035,240 +5862,8 @@ exit 0
 
 ### `r2-09-doctor-identity`
 
-````text
-$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anchor" "validated ${validated}" "--count" "1" "--replacement" "validated" "--test" "test/config-pin.test.mjs" "--test-name-pattern" "doctor's config line" "--timeout" "60"
-{
-"tool": "mutation:receipt",
-"head": "a5d0999020cb6b9b87823baa6f85ef5f85d45180",
-"base": "6d28379cef79611ebc99106f55f4ececafbc5294",
-"dependencyChanges": [],
-"check4": "Check 4, what the mutation did, is the maker's to state.",
-"mutated": true,
-"status": "killed",
-"unmutated": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 7108,
-"sha256": "68d3791de53adfbd74fa50954517066c90b8ed336bbce8f7f26356c205758d8b"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797837827
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "5489a0de5a24af3986601306f640732d09617a2ca25facc46f241fe35c08904e"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": {
-"bytes": 1150,
-"sha256": "46fd0cc41b2d96248333502c7315c086f6be49260b904e0b752da60b62139876"
-},
-"fileVerdicts": [],
-"events": []
-},
-"anchor": {
-"text": "validated ${validated}",
-"expected": 1,
-"found": 1
-},
-"restoration": {
-"preimageHash": "a5ac7a03de34b2808c8bafbd8da8a9654035d3a0fe841ce8b3900af0db72fc56",
-"beforeRunHash": "a5ac7a03de34b2808c8bafbd8da8a9654035d3a0fe841ce8b3900af0db72fc56",
-"afterRunHash": "a5ac7a03de34b2808c8bafbd8da8a9654035d3a0fe841ce8b3900af0db72fc56",
-"status": ""
-},
-"readBack": {
-"bytes": 56491,
-"sha256": "11c8d1f48d123c5db415b0b068a7ef7c9c8d2fb72378c901764b500c644243f5"
-},
-"diff": "diff --git a/src/cli/doctor.mjs b/src/cli/doctor.mjs\nindex 9ea0aee5..4297dd6b 100644\n--- a/src/cli/doctor.mjs\n+++ b/src/cli/doctor.mjs\n@@ -421,7 +421,7 @@ export async function configValidity({ target = process.cwd(), ask, emitter } =\n     name,\n     ok: refusals.length === 0,\n     detail: refusals.length === 0\n-      ? `\\`${CONFIG}\\` earns no refusals: validated ${validated}`\n+      ? `\\`${CONFIG}\\` earns no refusals: validated`\n       : `\\`${CONFIG}\\`: ${refusals.map(oneLine).join('; ')}`,\n   };\n }\n",
-"mutant": {
-"exit": 1,
-"timedOut": false,
-"stdout": {
-"bytes": 11470,
-"sha256": "246153fbbac4181620093824f3dba9eea0e744a7c65d829a5a6c0b086f1da665"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797837828
-},
-"native": {
-"pid": <pid>,
-"code": 1,
-"signal": null
-},
-"capture": {
-"bytes": 231,
-"sha256": "b9abf86fefd6f7fd638ae3778ae5cc053f3c6e44432653220b303274c50505d2"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": [
-{
-"name": "doctor's config line says it validated the live config where the checkout holds no pin",
-"nesting": 0,
-"testNumber": 1,
-"testId": 10,
-"parentId": 0,
-"details": {
-"duration_ms": 95.302375,
-"type": "test",
-"error": {
-"bytes": 1242,
-"sha256": "14f3ae56002b737ed0ed03a26e685eebfea8cc710b52248ad310e31dc09f82d4"
-},
-"assertion": true
-},
-"tags": [],
-"line": 193,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-Xir0yf/tree/test/config-pin.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-Xir0yf/tree/test/config-pin.test.mjs",
-"outcome": "fail",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line says it validated the live config where the checkout holds no pin",
-"test/config-pin.test.mjs",
-193,
-1
-]
-]
-]
-},
-{
-"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
-"nesting": 0,
-"testNumber": 2,
-"testId": 11,
-"parentId": 0,
-"details": {
-"duration_ms": 127.231875,
-"type": "test",
-"error": {
-"bytes": 807,
-"sha256": "8276a1249dc27b893c8353f664f26a4e24d0a490a1494bf54ee1c32d1221bbba"
-},
-"assertion": true
-},
-"tags": [],
-"line": 203,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-Xir0yf/tree/test/config-pin.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-Xir0yf/tree/test/config-pin.test.mjs",
-"outcome": "fail",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line names the full SHA of the commit the checkout's pin names",
-"test/config-pin.test.mjs",
-203,
-1
-]
-]
-]
-}
-],
-"fileVerdicts": [],
-"events": []
-},
-"failures": [
-{
-"name": "doctor's config line says it validated the live config where the checkout holds no pin",
-"error": {
-"name": "AssertionError",
-"message": "The input did not match the regular expression /validated the live config$/. Input:\n\n'`rigger.config.mjs` earns no refusals: validated'\n",
-"code": "ERR_ASSERTION",
-"stack": {
-"bytes": 466,
-"sha256": "e8d99994c06cc47d19d6fcd2f84f026d5c1519a417142390656fddf73cce4a13"
-},
-"actual": "'`rigger.config.mjs` earns no refusals: validated'",
-"expected": "/validated the live config$/"
-},
-"kind": "assertion"
-},
-{
-"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
-"error": {
-"name": "AssertionError",
-"message": "`rigger.config.mjs` earns no refusals: validated",
-"code": "ERR_ASSERTION",
-"stack": {
-"bytes": 376,
-"sha256": "88747f00ffbe2d823799ff3dcf63e486b0dc56711a35764dc6f196c3ed03ebd8"
-},
-"actual": "false",
-"expected": "true"
-},
-"kind": "assertion"
-}
-],
-"restored": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 7108,
-"sha256": "e8bedc3031deef220177fd684a7e28d5e97a874ccfc1ef2033d6c1472e961580"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797837830
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "6f98e54e57a0e9f0d09cbabd4c014e7df3e2a5496cf81febc135220faf2a599a"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": {
-"bytes": 1150,
-"sha256": "41b2c57abcd22c92f10d8a8627ae23d1c5786c0f21205363991eeba8290cd820"
-},
-"fileVerdicts": [],
-"events": []
-}
-}
-
-exit 0
-````
+Superseded by `r6-04-doctor-identity`, because the doctor tests it ran were rewritten in rounds 4 and 6, and removed in round 6 so that the entry stays under the push
+hook's 500 000 bytes. Its status was `killed`.
 
 ### `r2-10-doctor-lead-in`
 
@@ -6570,8 +6165,8 @@ this round's changes stashed. It passed in each commit hook below.
     not asked  gate check required: the gate was not checked, because `rigger.config.mjs` holds an accessor at `default.repo`, which is not plain data
     ok         admission: admission is open
     not asked  launchd job: <home>/rigger-builds/engine/node_modules/.bin/rigger; the bound could not be computed: `rigger.config.mjs` holds an accessor at `default.repo`, which is not plain data
-  
-  
+
+
   9 !== 8
 ````
 
@@ -6896,172 +6491,8 @@ exit 0
 
 ### `r3-02-doctor-real-path`
 
-````text
-$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anchor" "pathToFileURL(join(real(directory), CONFIG)).href" "--count" "1" "--replacement" "pathToFileURL(join(directory, CONFIG)).href" "--test" "test/config-pin.test.mjs" "--test-name-pattern" "consumerConfig refuses a pinned config importing" "--timeout" "60"
-{
-"tool": "mutation:receipt",
-"head": "d530057e3ce5ee45babb9e2669fe64b6f99bceb2",
-"base": "6d28379cef79611ebc99106f55f4ececafbc5294",
-"dependencyChanges": [],
-"check4": "Check 4, what the mutation did, is the maker's to state.",
-"mutated": true,
-"status": "survived",
-"unmutated": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 5577,
-"sha256": "927625687bb5c9d2eed54869eec5bd0b43dea3d8e8ae1922a3e5fbfc3a9dc83e"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871522
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "796aca2c41d3a3e3e6d32c3ff1dbccbc1f144b5ec41603615376e230274842e8"
-},
-"command": {
-"bytes": 304,
-"sha256": "f7f1e138b0307f43ad317a50dc680746a334baf56b200f84fa89d4631b00945f"
-},
-"count": 1,
-"tests": {
-"bytes": 925,
-"sha256": "3749aaa2df7a02b50b4047bcda154ce15bdc16fc09d32fe6799715e983175eaf"
-},
-"fileVerdicts": [],
-"events": []
-},
-"anchor": {
-"text": "pathToFileURL(join(real(directory), CONFIG)).href",
-"expected": 1,
-"found": 1
-},
-"restoration": {
-"preimageHash": "329e399d7ee201f5d9c162ea8ca3271e170d73e669957a57e0d752c2a36701cf",
-"beforeRunHash": "329e399d7ee201f5d9c162ea8ca3271e170d73e669957a57e0d752c2a36701cf",
-"afterRunHash": "329e399d7ee201f5d9c162ea8ca3271e170d73e669957a57e0d752c2a36701cf",
-"status": ""
-},
-"readBack": {
-"bytes": 56581,
-"sha256": "684718e7b537019a6be86702d5265f68f344a347e2b7d7ce5a1277a437de8ac5"
-},
-"diff": "diff --git a/src/cli/doctor.mjs b/src/cli/doctor.mjs\nindex 5e4bb6a4..02ae4bbf 100644\n--- a/src/cli/doctor.mjs\n+++ b/src/cli/doctor.mjs\n@@ -481,7 +481,7 @@ async function pinnedConfig(target, pin, options) {\n     const directory = mkdtempSync(join(tmpdir(), 'rigger-pinned-config-'));\n     try {\n       writeFileSync(join(directory, CONFIG), read.text);\n-      held.set(kept, await refusingImports(pathToFileURL(join(real(directory), CONFIG)).href, () => consumerConfig(directory)));\n+      held.set(kept, await refusingImports(pathToFileURL(join(directory, CONFIG)).href, () => consumerConfig(directory)));\n     } finally {\n       rmSync(directory, { recursive: true, force: true });\n     }\n",
-"mutant": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 5578,
-"sha256": "b4ba55c56944de29779936934a7595396da38f4afc800855078cd0138fcb103f"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871524
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "488cd46703f6a5a12eda043fc53ddd07cb834c4a9761e6f10844f3e4cf5c8992"
-},
-"command": {
-"bytes": 304,
-"sha256": "f7f1e138b0307f43ad317a50dc680746a334baf56b200f84fa89d4631b00945f"
-},
-"count": 1,
-"tests": [
-{
-"name": "consumerConfig refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loads no file of the working tree, and admits its imports of built-ins",
-"nesting": 0,
-"testNumber": 1,
-"testId": 8,
-"parentId": 0,
-"details": {
-"duration_ms": 286.941833,
-"type": "test",
-"assertion": false
-},
-"tags": [],
-"line": 165,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-cRFqLS/tree/test/config-pin.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-cRFqLS/tree/test/config-pin.test.mjs",
-"outcome": "pass",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loads no file of the working tree, and admits its imports of built-ins",
-"test/config-pin.test.mjs",
-165,
-1
-]
-]
-]
-}
-],
-"fileVerdicts": [],
-"events": []
-},
-"failures": [],
-"restored": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 5579,
-"sha256": "7e64bf19060796e6c58ccd0999e1b52740ac26dea4faeb57e2470cdae8e0b807"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871525
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "38fba78ec041978ff23a07d41840443fe644bc939c8ad762ded21466b00481a5"
-},
-"command": {
-"bytes": 304,
-"sha256": "f7f1e138b0307f43ad317a50dc680746a334baf56b200f84fa89d4631b00945f"
-},
-"count": 1,
-"tests": {
-"bytes": 925,
-"sha256": "f6d111a7aaeb6a89b42e05f8dc4ee89798a0506a25b359f275b7ccd6cc847148"
-},
-"fileVerdicts": [],
-"events": []
-}
-}
-
-exit 0
-````
+Superseded by `r3-02b-doctor-real-path`, because its test was tightened at 9d6d3256, and removed in round 6 so that the entry stays under the push
+hook's 500 000 bytes. Its status was `survived`.
 
 ### `r3-02b-doctor-real-path`
 
@@ -8955,172 +8386,8 @@ exit 0
 
 ### `r3-12-verdict-file`
 
-````text
-$ npm "run" "-s" "mutation:receipt" "--" "--source" "test/verdict-surface.test.mjs" "--anchor" "if (file === 'src/config/pin.mjs' && tree.get(file)" "--count" "1" "--replacement" "if (tree.get(file)" "--test" "test/verdict-surface.test.mjs" "--test-name-pattern" "the config pin's guard importing node:module" "--timeout" "300"
-{
-"tool": "mutation:receipt",
-"head": "d530057e3ce5ee45babb9e2669fe64b6f99bceb2",
-"base": "6d28379cef79611ebc99106f55f4ececafbc5294",
-"dependencyChanges": [],
-"check4": "Check 4, what the mutation did, is the maker's to state.",
-"mutated": true,
-"status": "survived",
-"unmutated": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 5230,
-"sha256": "5a652a90b20091839f517872be9be870f862e6a27aeb1279c6b3c0fcbb55f051"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871663
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "4e3bd2fd1f75d8563dda33f406c5e9c306b3a850f3289778b857168106f8740a"
-},
-"command": {
-"bytes": 305,
-"sha256": "3f641da68ff80e3d83c92e61fc6cc7f3232a5a4de0ced59e9d5f348af5487b91"
-},
-"count": 1,
-"tests": {
-"bytes": 767,
-"sha256": "da02ad68a26e6b6fb3bce1e54c9c47f920cc802f125b4881c0d66b4769f78740"
-},
-"fileVerdicts": [],
-"events": []
-},
-"anchor": {
-"text": "if (file === 'src/config/pin.mjs' && tree.get(file)",
-"expected": 1,
-"found": 1
-},
-"restoration": {
-"preimageHash": "f09a9813e03a18e08864eac2f67f2aa1f90c7853d54b7c6d2c3486a6e6106b34",
-"beforeRunHash": "f09a9813e03a18e08864eac2f67f2aa1f90c7853d54b7c6d2c3486a6e6106b34",
-"afterRunHash": "f09a9813e03a18e08864eac2f67f2aa1f90c7853d54b7c6d2c3486a6e6106b34",
-"status": ""
-},
-"readBack": {
-"bytes": 40033,
-"sha256": "7093fc6cad90a295efca5510d7a204b647e29627e2d08580f86cead2f8835a20"
-},
-"diff": "diff --git a/test/verdict-surface.test.mjs b/test/verdict-surface.test.mjs\nindex 909e5466..5324cfd4 100644\n--- a/test/verdict-surface.test.mjs\n+++ b/test/verdict-surface.test.mjs\n@@ -232,7 +232,7 @@ function imports(file, tree, target) {\n       // certificate authorities; only the Temporal adapter imports them.\n       if (file === TEMPORAL_SDK.adapter && (TEMPORAL_SDK.packages.includes(specifier) || specifier === 'node:tls')) return false;\n       if (activityImport(file, tree.get(file), node)) return false;\n-      if (file === 'src/config/pin.mjs' && tree.get(file).slice(node.start, node.end) === \"import { isBuiltin, registerHooks } from 'node:module';\") return false;\n+      if (tree.get(file).slice(node.start, node.end) === \"import { isBuiltin, registerHooks } from 'node:module';\") return false;\n       if ((found === undefined || found.protocol === 'node:') && isBuiltin(specifier)) return !INERT_BUILTINS.includes(specifier.replace(/^node:/, ''));\n       return true;\n     });\n",
-"mutant": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 5227,
-"sha256": "98bf689f542061f2126fdf48b96cc2d7c20c2f19d72c8392097688316e36f08c"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871666
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "74891fa0ed4118963a3796d3d293d6dcf0a4fc942193ec645e98584dfc56ef44"
-},
-"command": {
-"bytes": 305,
-"sha256": "3f641da68ff80e3d83c92e61fc6cc7f3232a5a4de0ced59e9d5f348af5487b91"
-},
-"count": 1,
-"tests": [
-{
-"name": "the config pin's guard importing node:module by any statement but its one reviewed import is named by the check above, and so is any other module importing node:module",
-"nesting": 0,
-"testNumber": 1,
-"testId": 19,
-"parentId": 0,
-"details": {
-"duration_ms": 2054.072084,
-"type": "test",
-"assertion": false
-},
-"tags": [],
-"line": 606,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-7GYAdm/tree/test/verdict-surface.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-7GYAdm/tree/test/verdict-surface.test.mjs",
-"outcome": "pass",
-"identity": [
-"test/verdict-surface.test.mjs",
-[
-[
-"the config pin's guard importing node:module by any statement but its one reviewed import is named by the check above, and so is any other module importing node:module",
-"test/verdict-surface.test.mjs",
-606,
-1
-]
-]
-]
-}
-],
-"fileVerdicts": [],
-"events": []
-},
-"failures": [],
-"restored": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 5230,
-"sha256": "7c5c82c4638166c610784e2207294e9517892f94b6166982639a94d6113bef92"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871669
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "61eb54c67652ebf0a4dabf0096010b8f7c45823fe0176cef453ac12176684e0b"
-},
-"command": {
-"bytes": 305,
-"sha256": "3f641da68ff80e3d83c92e61fc6cc7f3232a5a4de0ced59e9d5f348af5487b91"
-},
-"count": 1,
-"tests": {
-"bytes": 767,
-"sha256": "4bf0244053e2a4dd5a0b1c32f29d89fb05e55b78a1f1078612040ed7d5c31855"
-},
-"fileVerdicts": [],
-"events": []
-}
-}
-
-exit 0
-````
+Superseded by `r3-12b-verdict-file`, because its test was tightened at 9d6d3256, and removed in round 6 so that the entry stays under the push
+hook's 500 000 bytes. Its status was `survived`.
 
 ### `r3-12b-verdict-file`
 
@@ -10456,192 +9723,8 @@ exit 0
 
 ### `r4-02-sweep-alternates`
 
-````text
-$ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs" "--anchor" "without: ['GIT_ALTERNATE_OBJECT_DIRECTORIES']" "--count" "1" "--replacement" "without: []" "--test" "test/config-pin-readers.test.mjs" "--test-name-pattern" "an object store the environment names" "--timeout" "300"
-{
-"tool": "mutation:receipt",
-"head": "6ebfccd89bb3f92a13d3602a01b8055888a0a24b",
-"base": "c6dac3a7726aa27322db0ccc7a7bc74837c59b21",
-"dependencyChanges": [],
-"check4": "Check 4, what the mutation did, is the maker's to state.",
-"mutated": true,
-"status": "killed",
-"unmutated": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 5244,
-"sha256": "f501c19d70fabdfc6491392f00120d5fbeead9ac364d79a687f36abe51620ceb"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "4061e8a9c3d5fffb4193331d8501d53b881858518ef06c9b4d10d1260e96041f"
-},
-"process": {
-"group": <pid>,
-"started": 1797896680
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "ad8342107cc8ed1bdb88b245666bad50dff6c1befbb5ad92ca8c7e437e0e4048"
-},
-"command": {
-"bytes": 310,
-"sha256": "7dd77053b73e587255f23a8187f65635aac002fbdaf16b92d96c3a3ddbc4da08"
-},
-"count": 1,
-"tests": {
-"bytes": 754,
-"sha256": "903e15d7790183fa00805e6720dec45daec952bdd08f45bf131fdca6fc2b3116"
-},
-"fileVerdicts": [],
-"events": []
-},
-"anchor": {
-"text": "without: ['GIT_ALTERNATE_OBJECT_DIRECTORIES']",
-"expected": 1,
-"found": 1
-},
-"restoration": {
-"preimageHash": "6918a97022a1a19df245a6de2a07902f9de1d56a59d7bf3190f82b0e3143cd3b",
-"beforeRunHash": "6918a97022a1a19df245a6de2a07902f9de1d56a59d7bf3190f82b0e3143cd3b",
-"afterRunHash": "6918a97022a1a19df245a6de2a07902f9de1d56a59d7bf3190f82b0e3143cd3b",
-"status": ""
-},
-"readBack": {
-"bytes": 18547,
-"sha256": "a7c7601faae307af9bc0e72db8a18ceeb9bc4ed33fb6289001f62cbb255efdd5"
-},
-"diff": "diff --git a/tools/coordinator/sweep.mjs b/tools/coordinator/sweep.mjs\nindex d252cdef..e5804a2c 100644\n--- a/tools/coordinator/sweep.mjs\n+++ b/tools/coordinator/sweep.mjs\n@@ -286,7 +286,7 @@ async function configUrl(file) {\n   // An object store the environment names would let a commit this repository does not hold be read\n   // in its place, so the pinned read inherits none (`D38` rules 2 and 3).\n   const git = (args) => {\n-    const said = call('git', ['-C', directory, ...args], { timeout: 60000, without: ['GIT_ALTERNATE_OBJECT_DIRECTORIES'] });\n+    const said = call('git', ['-C', directory, ...args], { timeout: 60000, without: [] });\n     if (said.status === 0) return { stdout: said.stdout };\n     return { why: said.silent ? 'git did not answer' : `git ${args.join(' ')} answered ${said.status ?? said.error}: ${said.stderr ?? ''}` };\n   };\n",
-"mutant": {
-"exit": 1,
-"timedOut": false,
-"stdout": {
-"bytes": 8524,
-"sha256": "5017cfd3f967e27173029097241e6f4f6aba37ced8e17cd12b8e2eaa27a1f4f3"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "1394f269fef07534681b13cd8f57efb6f4b23a21c75a66f00215c2d267fff909"
-},
-"process": {
-"group": <pid>,
-"started": 1797896684
-},
-"native": {
-"pid": <pid>,
-"code": 1,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "d6518a7ff61f462aef7b541b0e5cd104bdaac32795dc4240317cd4b10d413f53"
-},
-"command": {
-"bytes": 310,
-"sha256": "7dd77053b73e587255f23a8187f65635aac002fbdaf16b92d96c3a3ddbc4da08"
-},
-"count": 1,
-"tests": [
-{
-"name": "the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal",
-"nesting": 0,
-"testNumber": 1,
-"testId": 16,
-"parentId": 0,
-"details": {
-"duration_ms": 964.628334,
-"type": "test",
-"error": {
-"bytes": 1518,
-"sha256": "e8e9419ecee453bacea17c4925f24fc8fc70803ff9caf08b15cd71155085f9f5"
-},
-"assertion": true
-},
-"tags": [],
-"line": 456,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-FKXmrF/tree/test/config-pin-readers.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-FKXmrF/tree/test/config-pin-readers.test.mjs",
-"outcome": "fail",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal",
-"test/config-pin-readers.test.mjs",
-456,
-1
-]
-]
-]
-}
-],
-"fileVerdicts": [],
-"events": []
-},
-"failures": [
-{
-"name": "the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal",
-"error": {
-"name": "AssertionError",
-"message": "an inherited alternate",
-"code": "ERR_ASSERTION",
-"stack": {
-"bytes": 565,
-"sha256": "8bbfec226ab57216e164e4c4490ce2d5521c29353c7ba55897ca38d9b23d785e"
-},
-"actual": "'sweep: kept <tmp-root>/T/rigger-proof-FKXmrF/run-uxHJoH/rigger-suite.hHd1VB/sweep-pin-0MC2y4/root/codex-7: cannot read its pull requests: GraphQL: Could not resolve to a Repository with the name other/repo.\\n' +\n  'sweep: kept <tmp-root>/T/rigger-proof-FKXmrF/run-uxHJoH/rigger-suite.hHd1VB/sweep-pin-0MC2y4/root/judge-12-codex-r1: cannot read its pull requests: GraphQL: Could not resolve to a Repository with the name other/repo.\\n'",
-"expected": "/names the commit fdf8966adce18397733a50276b3e85f8e489a892, which cannot be read/"
-},
-"kind": "assertion"
-}
-],
-"restored": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 5246,
-"sha256": "8bfc342094aabcfdf89f237c3d450e869ccd8ed1e76b245c2477a229a4cc155e"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "96b24398219ce536389c4cfa9eb89d5ed9db79c67cc9a0f7067d9e64ea85b9ff"
-},
-"process": {
-"group": <pid>,
-"started": 1797896688
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "d110a8339b4984d0c5f7901fa46a9ca005a4ca425079c1f4c72cb982b2afa694"
-},
-"command": {
-"bytes": 310,
-"sha256": "7dd77053b73e587255f23a8187f65635aac002fbdaf16b92d96c3a3ddbc4da08"
-},
-"count": 1,
-"tests": {
-"bytes": 754,
-"sha256": "4072030ed63ab2c6a68ce0384d5fa87d84b66adc56c7e1b4d1b842f9fa8a196a"
-},
-"fileVerdicts": [],
-"events": []
-}
-}
-
-exit 0
-````
+Superseded by `r5-04-sweep-alternate`, because its mutation edits the sweep's own strip, which round 5 removed, and removed in round 6 so that the entry stays under the push
+hook's 500 000 bytes. Its status was `killed`.
 
 ### `r4-03-sweep-live-repo`
 
@@ -10834,438 +9917,13 @@ exit 0
 
 ### `r4-04-doctor-identity`
 
-````text
-$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anchor" "validated ${validated}" "--count" "1" "--replacement" "validated" "--test" "test/config-pin.test.mjs" "--test-name-pattern" "doctor's config line" "--timeout" "60"
-{
-"tool": "mutation:receipt",
-"head": "6ebfccd89bb3f92a13d3602a01b8055888a0a24b",
-"base": "c6dac3a7726aa27322db0ccc7a7bc74837c59b21",
-"dependencyChanges": [],
-"check4": "Check 4, what the mutation did, is the maker's to state.",
-"mutated": true,
-"status": "killed",
-"unmutated": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 7104,
-"sha256": "a84833003c7870d309edb130857c29942e54da7a323d4e9bfaaa65b1bc48c927"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797896709
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "8b53485c27c8511ebd3e5cbbd82721952b9d587b29601e2c0a9c3af0c1b87a47"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": {
-"bytes": 1148,
-"sha256": "4d6dbf95c485e0105c5c1b7d92c0d5178973945d890b643d5a81eb15cd99063e"
-},
-"fileVerdicts": [],
-"events": []
-},
-"anchor": {
-"text": "validated ${validated}",
-"expected": 1,
-"found": 1
-},
-"restoration": {
-"preimageHash": "329e399d7ee201f5d9c162ea8ca3271e170d73e669957a57e0d752c2a36701cf",
-"beforeRunHash": "329e399d7ee201f5d9c162ea8ca3271e170d73e669957a57e0d752c2a36701cf",
-"afterRunHash": "329e399d7ee201f5d9c162ea8ca3271e170d73e669957a57e0d752c2a36701cf",
-"status": ""
-},
-"readBack": {
-"bytes": 56574,
-"sha256": "f79cf91ec5a97fb7b30db64dc9b244322c1a48cdbb7c4023ec37b97c5e532789"
-},
-"diff": "diff --git a/src/cli/doctor.mjs b/src/cli/doctor.mjs\nindex 5e4bb6a4..9dc5b803 100644\n--- a/src/cli/doctor.mjs\n+++ b/src/cli/doctor.mjs\n@@ -421,7 +421,7 @@ export async function configValidity({ target = process.cwd(), ask, emitter } =\n     name,\n     ok: refusals.length === 0,\n     detail: refusals.length === 0\n-      ? `\\`${CONFIG}\\` earns no refusals: validated ${validated}`\n+      ? `\\`${CONFIG}\\` earns no refusals: validated`\n       : `\\`${CONFIG}\\`: ${refusals.map(oneLine).join('; ')}`,\n   };\n }\n",
-"mutant": {
-"exit": 1,
-"timedOut": false,
-"stdout": {
-"bytes": 11804,
-"sha256": "ddb1570d31be7062b133b7c15d51bed6c6c45767b9e6541bb46116111084949d"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797896710
-},
-"native": {
-"pid": <pid>,
-"code": 1,
-"signal": null
-},
-"capture": {
-"bytes": 231,
-"sha256": "e94f5af3b5b38399900c3518e7b795fd39ad61fdc69f4f37f95be1f6a8738cc7"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": [
-{
-"name": "doctor's config line says it validated the live config where the checkout holds no pin",
-"nesting": 0,
-"testNumber": 1,
-"testId": 10,
-"parentId": 0,
-"details": {
-"duration_ms": 88.474791,
-"type": "test",
-"error": {
-"bytes": 1267,
-"sha256": "a8c67dbca92a5c28662049902a6d7ad7f81a94625a003420686aaf3e629eddd6"
-},
-"assertion": true
-},
-"tags": [],
-"line": 224,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-7v8dKE/tree/test/config-pin.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-7v8dKE/tree/test/config-pin.test.mjs",
-"outcome": "fail",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line says it validated the live config where the checkout holds no pin",
-"test/config-pin.test.mjs",
-224,
-1
-]
-]
-]
-},
-{
-"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
-"nesting": 0,
-"testNumber": 2,
-"testId": 11,
-"parentId": 0,
-"details": {
-"duration_ms": 108.424458,
-"type": "test",
-"error": {
-"bytes": 948,
-"sha256": "ed99601f8671b628acc094b3a8ca31e194279a0b9b1cd2a255efd170f2450624"
-},
-"assertion": true
-},
-"tags": [],
-"line": 236,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-7v8dKE/tree/test/config-pin.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-7v8dKE/tree/test/config-pin.test.mjs",
-"outcome": "fail",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line names the full SHA of the commit the checkout's pin names",
-"test/config-pin.test.mjs",
-236,
-1
-]
-]
-]
-}
-],
-"fileVerdicts": [],
-"events": []
-},
-"failures": [
-{
-"name": "doctor's config line says it validated the live config where the checkout holds no pin",
-"error": {
-"name": "AssertionError",
-"message": "The input did not match the regular expression /\\bvalidated the live config\\b/. Input:\n\n'`rigger.config.mjs` earns no refusals: validated'\n",
-"code": "ERR_ASSERTION",
-"stack": {
-"bytes": 469,
-"sha256": "8e9003f5c9db77863b3f6a3f433294ca224d30bf7236955b38f8bcae82bebd65"
-},
-"actual": "'`rigger.config.mjs` earns no refusals: validated'",
-"expected": "/\\bvalidated the live config\\b/"
-},
-"kind": "assertion"
-},
-{
-"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
-"error": {
-"name": "AssertionError",
-"message": "`rigger.config.mjs` earns no refusals: validated",
-"code": "ERR_ASSERTION",
-"stack": {
-"bytes": 376,
-"sha256": "c0c16b7f4261ad67a143705e2351bd25af59285aff59964b45b90a3eb6f683b2"
-},
-"actual": "'`rigger.config.mjs` earns no refusals: validated'",
-"expected": "/\\bvalidated the config at 0ddc3e73a73dd9b9277ef8b7e0d4ac16c5766de8\\b[^\\n]*`rigger\\.pin\\.json`/"
-},
-"kind": "assertion"
-}
-],
-"restored": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 7100,
-"sha256": "3b8441d9ddfbb1f99520cd348f4befe2425d821259ba2faef136f3f14a7f7854"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797896711
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "2043afa74f26650ba92ce5aa9faee8f4e0bfd00531dd022ec9bac8eb2bc941ae"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": {
-"bytes": 1147,
-"sha256": "a1bc89025507c01c39cd21625f250f403d0e42de3f5fe85611dd82804e8fbc39"
-},
-"fileVerdicts": [],
-"events": []
-}
-}
-
-exit 0
-````
+Superseded by `r6-04-doctor-identity`, because the doctor tests it ran were rewritten in round 6, and removed in round 6 so that the entry stays under the push
+hook's 500 000 bytes. Its status was `killed`.
 
 ### `r4-05-doctor-punctuation`
 
-````text
-$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anchor" "validated ${validated}" "--count" "1" "--replacement" "validated ${validated}." "--test" "test/config-pin.test.mjs" "--test-name-pattern" "doctor's config line" "--timeout" "60"
-{
-"tool": "mutation:receipt",
-"head": "6ebfccd89bb3f92a13d3602a01b8055888a0a24b",
-"base": "c6dac3a7726aa27322db0ccc7a7bc74837c59b21",
-"dependencyChanges": [],
-"check4": "Check 4, what the mutation did, is the maker's to state.",
-"mutated": true,
-"status": "survived",
-"unmutated": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 7107,
-"sha256": "d6f020cc989f067a3b2a670f3747c2ed2fe1e61b3e14392dc155f4bcee898cce"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797896713
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "a0b9f0066b228d3caea10975b407d05b1d650c2a8dbc248571d80469b7efba30"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": {
-"bytes": 1150,
-"sha256": "df5fd41fa900e3ceee2eadab8e7dec2e25cc6cbb2f278959111962c55c2f9821"
-},
-"fileVerdicts": [],
-"events": []
-},
-"anchor": {
-"text": "validated ${validated}",
-"expected": 1,
-"found": 1
-},
-"restoration": {
-"preimageHash": "329e399d7ee201f5d9c162ea8ca3271e170d73e669957a57e0d752c2a36701cf",
-"beforeRunHash": "329e399d7ee201f5d9c162ea8ca3271e170d73e669957a57e0d752c2a36701cf",
-"afterRunHash": "329e399d7ee201f5d9c162ea8ca3271e170d73e669957a57e0d752c2a36701cf",
-"status": ""
-},
-"readBack": {
-"bytes": 56588,
-"sha256": "73d37f2e58e3602ad3074bdf728052f4f7d9e42b1b78394862265842f73b53dd"
-},
-"diff": "diff --git a/src/cli/doctor.mjs b/src/cli/doctor.mjs\nindex 5e4bb6a4..eb0aa977 100644\n--- a/src/cli/doctor.mjs\n+++ b/src/cli/doctor.mjs\n@@ -421,7 +421,7 @@ export async function configValidity({ target = process.cwd(), ask, emitter } =\n     name,\n     ok: refusals.length === 0,\n     detail: refusals.length === 0\n-      ? `\\`${CONFIG}\\` earns no refusals: validated ${validated}`\n+      ? `\\`${CONFIG}\\` earns no refusals: validated ${validated}.`\n       : `\\`${CONFIG}\\`: ${refusals.map(oneLine).join('; ')}`,\n   };\n }\n",
-"mutant": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 7108,
-"sha256": "dc259254550c8f7dd992aa2d9e8f9affd08a0f71d59a78516827642ec238872e"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797896714
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "1bfed2d60dd579b014459e7817b92064e7e5e499ffd849f7db85a295d1037793"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": [
-{
-"name": "doctor's config line says it validated the live config where the checkout holds no pin",
-"nesting": 0,
-"testNumber": 1,
-"testId": 10,
-"parentId": 0,
-"details": {
-"duration_ms": 86.221458,
-"type": "test",
-"assertion": false
-},
-"tags": [],
-"line": 224,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-Em2gl2/tree/test/config-pin.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-Em2gl2/tree/test/config-pin.test.mjs",
-"outcome": "pass",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line says it validated the live config where the checkout holds no pin",
-"test/config-pin.test.mjs",
-224,
-1
-]
-]
-]
-},
-{
-"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
-"nesting": 0,
-"testNumber": 2,
-"testId": 11,
-"parentId": 0,
-"details": {
-"duration_ms": 106.022083,
-"type": "test",
-"assertion": false
-},
-"tags": [],
-"line": 236,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-Em2gl2/tree/test/config-pin.test.mjs",
-"entryFile": "<tmp-root>/T/rigger-proof-Em2gl2/tree/test/config-pin.test.mjs",
-"outcome": "pass",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line names the full SHA of the commit the checkout's pin names",
-"test/config-pin.test.mjs",
-236,
-1
-]
-]
-]
-}
-],
-"fileVerdicts": [],
-"events": []
-},
-"failures": [],
-"restored": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 7108,
-"sha256": "af85fca97c1d2e5ed58bd390e605e8f9c1097c82413b9f43eed1ab690cdcbc8c"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797896715
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "f7addbc3062aeeeb652cb657a26ed520599ffbc73154123ab133b8d47d1fd514"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
-"count": 2,
-"tests": {
-"bytes": 1150,
-"sha256": "0b125b1519c856e2115d2e643a55f04c89da2048dda13af0e3a92c88007a5fec"
-},
-"fileVerdicts": [],
-"events": []
-}
-}
-
-exit 0
-````
+Superseded by `r6-03-doctor-capital`, because the doctor tests it ran were rewritten in round 6, and removed in round 6 so that the entry stays under the push
+hook's 500 000 bytes. Its status was `survived`.
 
 ### `r4-06-table-plan-guard`
 
@@ -11955,64 +10613,15 @@ averages between 30 and 70. In each, its `run names every refused escalation wri
 
 ### Round 5: host files, `test/git-environment.test.mjs` and `test/step-run.test.mjs` at ed87fdae
 
+The host files' run is superseded by round 6's at e3a3082c, and removed in round 6 so that the entry
+stays under the push hook's 500 000 bytes. Its summary, then the two other files' runs:
+
 ````text
-$ npm run test:host -- test/config-pin-readers.test.mjs test/coordinator-sweep.test.mjs
-✔ rigger plan acts on the checkout's own config where it holds no pin (1768.704209ms)
-✔ rigger plan acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place (1579.396708ms)
-✔ rigger plan refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were (494.670125ms)
-✔ rigger plan refuses a pin naming a commit absent from the checkout, though an object store the environment names holds it, and leaves its refs and objects as they were (581.975583ms)
-✔ rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin (320.71725ms)
-✔ the gate script run as a process reads the config at the default branch's head where that commit holds no pin (3522.568208ms)
-✔ the gate script run as a process reads the config at the commit the default branch's pin names, though the pull request's head pins another (3549.350917ms)
-✔ the gate script run as a process refuses each pin a row of the table refuses, a pinned config importing a module included, exiting non-zero before it prints an admission (21369.492792ms)
-✔ the self-hosting check names the card by the topic rule of the config at the pinned commit, and reads its lists at the default branch's own commit (5506.495875ms)
-✔ the verdict verb rules under the topic rule of the config at the commit the default branch's pin names (2235.669209ms)
-✔ the sweep reads repo and topic from the config at the commit the pin of the checkout holding it names, where RIGGER_CONFIG is unset, whatever a replacement ref or an inherited git variable says (1543.612917ms)
-✔ the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, at that repository's top level wherever in it the file is, whatever a replacement ref or an inherited git variable says (2518.986459ms)
-✔ the sweep reads the file RIGGER_CONFIG names live where its directory holds no pin (826.964083ms)
-✔ the sweep refuses each pin a row of the table refuses, exiting non-zero before any forge read or removal, and leaves the repository's refs and objects as they were (7215.974875ms)
-✔ the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loading no file of the working tree, before any forge read or removal (2605.208291ms)
-✔ every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static (27187.498542ms)
-✔ the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal (684.048709ms)
-✔ the sweep refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing (766.508083ms)
-✔ a judge's entry whose pull request merged, or closed, is removed, its path on standard output (1034.123458ms)
-✔ a maker's clone whose pull requests have all ended, one closed while its card is open, is removed with its -tmp (881.614375ms)
-✔ an entry with any pull request open is kept and named, and a run keeping only those exits 0 (688.082416ms)
-✔ a maker's clone, and a -tmp, with no pull request at all are kept and named, and the run exits non-zero (638.388458ms)
-✔ an entry whose pull requests cannot be read, or whose read does not answer, is kept and named with the reason (1902.791209ms)
-✔ an entry a process has its working directory in, or holds a file in open, is kept and named with the pid, and each process still runs after (883.494625ms)
-✔ an entry is kept, named with the reason, when lsof is missing from PATH, writes to standard error, or exits other than 0 or 1 (1632.804708ms)
-✔ lsof exiting 1 with nothing on standard error and no process listed means nothing uses the entry (507.606083ms)
-✔ a maker's clone holding local-only work is kept and named: a modified file, a staged file, an untracked file, a stash entry (2353.312542ms)
-✔ a maker's clone holding a commit the forge no longer holds is kept, though a remote-tracking ref from an earlier fetch still reaches it (839.302834ms)
-✔ a maker's clone is removed when the forge holds its commits only through refs/pull (777.643958ms)
-✔ a maker's clone is kept and named with the reason when the forge's refs cannot be read, or the read does not answer (2553.602ms)
-✔ a maker's clone whose git worktree list names a worktree outside it is kept and named (820.340209ms)
-✔ a judge's entry is removed whatever its repo holds, and when it holds no repo (922.698083ms)
-✔ an entry holding a worktree of another checkout, at its clone's place or deeper inside it, is kept and named (853.687125ms)
-✔ a -tmp is kept while its codex-<card> is kept, and answers by its own rows where codex-<card> is removed or absent (1628.824417ms)
-✔ a symbolic link or a regular file at a matching name is left, named, its target untouched, and the run exits non-zero (240.84625ms)
-✔ a root named through a symbolic link is swept as its real path (945.273ms)
-✔ a maker's clone holding an untracked file is kept though its git config hides untracked files from status (688.467584ms)
-✔ a maker's entry whose pull request list fills the read's limit is kept, since an open one may lie past it (385.56375ms)
-✔ a maker's clone whose tracked edit is hidden by assume-unchanged or skip-worktree is kept and named (1077.612583ms)
-✔ a maker's clone whose branch the forge has moved past, without the clone fetching it, is removed, and listing it writes nothing (1532.773125ms)
-✔ a maker's clone is kept and named with the reason when the forge lists its refs but the fetch of a tip the clone lacks fails (1052.532625ms)
-✔ the sweep prints each path on standard output before its removal starts (917.337041ms)
-✔ a removal that fails partway is named with the reason after its path is printed, the sweep goes on, and the run exits with its own status (1174.262458ms)
-✔ the exit status for a failed removal differs from the one for an entry kept for another reason (1323.908666ms)
-✔ listing mode prints what a real run then removes, and leaves the root's recursive listing as it was (2839.440291ms)
-✔ the topic rule a fixture config names finds codex-<card>'s pull requests by the branch it derives (970.634834ms)
-✔ the sweep removes no entry whose whole name matches no pattern, nor anything below the root's own entries (1002.349042ms)
-✔ a run of the sweep creates nothing under an empty HOME when the root and config are outside it (1725.786042ms)
-✔ setup roots and teardown use the U145 ancestor on the real filesystem (311.623ms)
-✔ a held maker clone keeps its holder reason before unreadable forge refs (720.445375ms)
 ℹ tests 50
 ℹ pass 50
 ℹ fail 0
-ℹ cancelled 0
-exit 0
 ````
+
 ````text
 $ node --test test/git-environment.test.mjs
 ✔ git spawned with this environment acts on the repository the call names, not one the environment names (167.312417ms)
@@ -12040,6 +10649,7 @@ $ node --test test/git-environment.test.mjs
 ℹ cancelled 0
 exit 0
 ````
+
 ````text
 $ node --test test/step-run.test.mjs
 ✔ given a step with no cwd, L1 runs its process with the card's workspace as its working directory (184.592208ms)
@@ -12868,919 +11478,13 @@ exit 0
 
 ### `r5-20-proof-diff-deterministic`
 
-````text
-$ npm "run" "-s" "proof:diff" "--" "test/config-pin.test.mjs" "--timeout" "120"
-{
-"tool": "proof:diff",
-"head": "ed87fdae30e3484033f1ddc9af5f8133f2e86f51",
-"base": "ce4790f371fcdc7d730e46a921fc134dee42ef3e",
-"dependencyChanges": [],
-"runs": {
-"base": {
-"exit": 1,
-"timedOut": false,
-"stdout": {
-"bytes": 8334,
-"sha256": "70b5bdd385e60a4ce7f57288fa784514aa77465aae6d8a0ab106de6407fdf878"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797948488
-},
-"native": {
-"pid": <pid>,
-"code": 1,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "c1b54002077245f53414d4f6b214045c8be089a9d533773cbb3f0cdf34c17692"
-},
-"command": [
-"sh",
-"test/suite.sh",
-"--import=file://<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
-"--test-reporter=<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
-"test/config-pin.test.mjs"
-],
-"count": 1,
-"tests": {
-"bytes": 2,
-"sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
-},
-"fileVerdicts": [
-{
-"name": "test/config-pin.test.mjs",
-"nesting": 0,
-"testNumber": 1,
-"testId": 1,
-"parentId": 0,
-"details": {
-"duration_ms": 106.413,
-"type": "test",
-"error": {
-"name": "Error",
-"message": "test failed",
-"code": "ERR_TEST_FAILURE",
-"failureType": "testCodeFailure",
-"exitCode": 7,
-"signal": null,
-"cause": {
-"name": "string",
-"message": "'test failed'"
-},
-"actual": "undefined",
-"expected": "undefined"
-},
-"assertion": false
-},
-"tags": [],
-"line": 1,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-XhL0E3/tree/test/config-pin.test.mjs",
-"outcome": "fail",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"test/config-pin.test.mjs",
-"test/config-pin.test.mjs",
-1,
-1
-]
-]
-]
-}
-],
-"events": [],
-"reason": "file verdict; no named tests reached a verdict",
-"status": "no verdict"
-},
-"head": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 46711,
-"sha256": "701a4b5a70845e36636119c036dd82cc755abbb3502fbf0d3f18bd055b47bceb"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797948490
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 231,
-"sha256": "e1c295b7fc66f458aef79b53c193c5928957ea0e8309aae2d427476a1c9b5fe2"
-},
-"command": [
-"sh",
-"test/suite.sh",
-"--import=file://<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
-"--test-reporter=<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
-"test/config-pin.test.mjs"
-],
-"count": 17,
-"tests": {
-"bytes": 12502,
-"sha256": "eb3cebfed2a6f91499bb6afc02282784e25fc6309c7cb86d0ad871263f87b1b9"
-},
-"fileVerdicts": [],
-"events": [],
-"status": "pass"
-}
-},
-"tests": [
-{
-"name": "parsePin names the commit a well-formed pin holds, and the form or value it refuses otherwise",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"parsePin names the commit a well-formed pin holds, and the form or value it refuses otherwise",
-"test/config-pin.test.mjs",
-55,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "consumerConfig acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place",
-"test/config-pin.test.mjs",
-73,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "consumerConfig acts on the checkout's own config where it holds no pin",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig acts on the checkout's own config where it holds no pin",
-"test/config-pin.test.mjs",
-89,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "consumerConfig reads the pin in the checkout, not the one the default branch holds, and the commit it names, not a replacement",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig reads the pin in the checkout, not the one the default branch holds, and the commit it names, not a replacement",
-"test/config-pin.test.mjs",
-100,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "consumerConfig refuses each pin a row of the table refuses, naming its reason, and returns no config",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig refuses each pin a row of the table refuses, naming its reason, and returns no config",
-"test/config-pin.test.mjs",
-119,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "consumerConfig refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were",
-"test/config-pin.test.mjs",
-134,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it",
-"test/config-pin.test.mjs",
-146,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
-"test/config-pin.test.mjs",
-169,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "consumerConfig refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loads no file of the working tree, and admits its imports of built-ins",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loads no file of the working tree, and admits its imports of built-ins",
-"test/config-pin.test.mjs",
-188,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "consumerConfig refuses a pinned config the validator refuses, with the validator's reason",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"consumerConfig refuses a pinned config the validator refuses, with the validator's reason",
-"test/config-pin.test.mjs",
-234,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "doctor's config line says it validated the live config where the checkout holds no pin",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line says it validated the live config where the checkout holds no pin",
-"test/config-pin.test.mjs",
-247,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"doctor's config line names the full SHA of the commit the checkout's pin names",
-"test/config-pin.test.mjs",
-259,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the gate script reads the config at the default branch's head where that commit holds no pin",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"the gate script reads the config at the default branch's head where that commit holds no pin",
-"test/config-pin.test.mjs",
-292,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the gate script reads the config at the commit the default branch's pin names, whatever a pull request's head pins, and keeps the default branch's commit for the lists",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"the gate script reads the config at the commit the default branch's pin names, whatever a pull request's head pins, and keeps the default branch's commit for the lists",
-"test/config-pin.test.mjs",
-303,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the gate script refuses each pin a row of the table refuses, naming its reason, and answers no config",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"the gate script refuses each pin a row of the table refuses, naming its reason, and answers no config",
-"test/config-pin.test.mjs",
-321,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the gate script refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"the gate script refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs",
-"test/config-pin.test.mjs",
-333,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "init plans no config pin, whatever the values a run learns",
-"identity": [
-"test/config-pin.test.mjs",
-[
-[
-"init plans no config pin, whatever the values a run learns",
-"test/config-pin.test.mjs",
-358,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-}
-]
-}
-
-exit 0
-````
+Superseded by `r6-20-proof-diff-deterministic`, run over the same file at e3a3082c, and removed in round 6 so that
+the entry stays under the push hook's 500 000 bytes. Its result is the one its round's prose states.
 
 ### `r5-21-proof-diff-host`
 
-````text
-$ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout" "1800"
-{
-"tool": "proof:diff",
-"head": "ed87fdae30e3484033f1ddc9af5f8133f2e86f51",
-"base": "ce4790f371fcdc7d730e46a921fc134dee42ef3e",
-"dependencyChanges": [],
-"runs": {
-"base": {
-"exit": 1,
-"timedOut": false,
-"stdout": {
-"bytes": 8774,
-"sha256": "0ec083e5a432d8e5f349e4efebb1c382e49a43605acfde7242490e4e316f4f97"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "8ffd217ce500a63882ba9e6ddbce057e9d6272667d55e2db572f2894d5a690ef"
-},
-"process": {
-"group": <pid>,
-"started": 1797948500
-},
-"native": {
-"pid": <pid>,
-"code": 1,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "271f118a50c5d283e0e5a22c5da71b4b5ced083f1e291f1de19bf8269cd09ff7"
-},
-"command": [
-"sh",
-"test/suite.sh",
-"--host",
-"--import=file://<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
-"--test-reporter=<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
-"test/config-pin-readers.test.mjs"
-],
-"count": 1,
-"tests": {
-"bytes": 2,
-"sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
-},
-"fileVerdicts": [
-{
-"name": "test/config-pin-readers.test.mjs",
-"nesting": 0,
-"testNumber": 1,
-"testId": 1,
-"parentId": 0,
-"details": {
-"duration_ms": 137.179708,
-"type": "test",
-"error": {
-"name": "Error",
-"message": "test failed",
-"code": "ERR_TEST_FAILURE",
-"failureType": "testCodeFailure",
-"exitCode": 7,
-"signal": null,
-"cause": {
-"name": "string",
-"message": "'test failed'"
-},
-"actual": "undefined",
-"expected": "undefined"
-},
-"assertion": false
-},
-"tags": [],
-"line": 1,
-"column": 1,
-"file": "<tmp-root>/T/rigger-proof-q3ztSb/tree/test/config-pin-readers.test.mjs",
-"outcome": "fail",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"test/config-pin-readers.test.mjs",
-"test/config-pin-readers.test.mjs",
-1,
-1
-]
-]
-]
-}
-],
-"events": [],
-"reason": "file verdict; no named tests reached a verdict",
-"status": "no verdict"
-},
-"head": {
-"exit": 0,
-"timedOut": false,
-"stdout": {
-"bytes": 54038,
-"sha256": "c210711bca70bef59060d3666737a30939e123cfc19c954c94d83e830accd8e2"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "f6dc300cdba92e64e195a35919242a0003d5eb9124644653172bd88cf412126a"
-},
-"process": {
-"group": <pid>,
-"started": 1797948505
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 233,
-"sha256": "eb6af2cce94435be13757535a7759568117ac7f543a98197a51f49f0a4dd25cd"
-},
-"command": [
-"sh",
-"test/suite.sh",
-"--host",
-"--import=file://<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
-"--test-reporter=<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
-"test/config-pin-readers.test.mjs"
-],
-"count": 18,
-"tests": {
-"bytes": 15198,
-"sha256": "25e4ebed81ce4c136e0c2526d0f7eb7a89dece3a60aa74baf079476c288b0778"
-},
-"fileVerdicts": [],
-"events": [],
-"status": "pass"
-}
-},
-"tests": [
-{
-"name": "rigger plan acts on the checkout's own config where it holds no pin",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"rigger plan acts on the checkout's own config where it holds no pin",
-"test/config-pin-readers.test.mjs",
-60,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "rigger plan acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"rigger plan acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place",
-"test/config-pin-readers.test.mjs",
-70,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "rigger plan refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"rigger plan refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were",
-"test/config-pin-readers.test.mjs",
-80,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "rigger plan refuses a pin naming a commit absent from the checkout, though an object store the environment names holds it, and leaves its refs and objects as they were",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"rigger plan refuses a pin naming a commit absent from the checkout, though an object store the environment names holds it, and leaves its refs and objects as they were",
-"test/config-pin-readers.test.mjs",
-94,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin",
-"test/config-pin-readers.test.mjs",
-112,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the gate script run as a process reads the config at the default branch's head where that commit holds no pin",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the gate script run as a process reads the config at the default branch's head where that commit holds no pin",
-"test/config-pin-readers.test.mjs",
-170,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the gate script run as a process reads the config at the commit the default branch's pin names, though the pull request's head pins another",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the gate script run as a process reads the config at the commit the default branch's pin names, though the pull request's head pins another",
-"test/config-pin-readers.test.mjs",
-180,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the gate script run as a process refuses each pin a row of the table refuses, a pinned config importing a module included, exiting non-zero before it prints an admission",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the gate script run as a process refuses each pin a row of the table refuses, a pinned config importing a module included, exiting non-zero before it prints an admission",
-"test/config-pin-readers.test.mjs",
-194,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the self-hosting check names the card by the topic rule of the config at the pinned commit, and reads its lists at the default branch's own commit",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the self-hosting check names the card by the topic rule of the config at the pinned commit, and reads its lists at the default branch's own commit",
-"test/config-pin-readers.test.mjs",
-225,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the verdict verb rules under the topic rule of the config at the commit the default branch's pin names",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the verdict verb rules under the topic rule of the config at the commit the default branch's pin names",
-"test/config-pin-readers.test.mjs",
-243,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the sweep reads repo and topic from the config at the commit the pin of the checkout holding it names, where RIGGER_CONFIG is unset, whatever a replacement ref or an inherited git variable says",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the sweep reads repo and topic from the config at the commit the pin of the checkout holding it names, where RIGGER_CONFIG is unset, whatever a replacement ref or an inherited git variable says",
-"test/config-pin-readers.test.mjs",
-315,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, at that repository's top level wherever in it the file is, whatever a replacement ref or an inherited git variable says",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, at that repository's top level wherever in it the file is, whatever a replacement ref or an inherited git variable says",
-"test/config-pin-readers.test.mjs",
-323,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the sweep reads the file RIGGER_CONFIG names live where its directory holds no pin",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the sweep reads the file RIGGER_CONFIG names live where its directory holds no pin",
-"test/config-pin-readers.test.mjs",
-341,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the sweep refuses each pin a row of the table refuses, exiting non-zero before any forge read or removal, and leaves the repository's refs and objects as they were",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the sweep refuses each pin a row of the table refuses, exiting non-zero before any forge read or removal, and leaves the repository's refs and objects as they were",
-"test/config-pin-readers.test.mjs",
-367,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loading no file of the working tree, before any forge read or removal",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loading no file of the working tree, before any forge read or removal",
-"test/config-pin-readers.test.mjs",
-378,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
-"test/config-pin-readers.test.mjs",
-444,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal",
-"test/config-pin-readers.test.mjs",
-474,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-},
-{
-"name": "the sweep refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
-"identity": [
-"test/config-pin-readers.test.mjs",
-[
-[
-"the sweep refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
-"test/config-pin-readers.test.mjs",
-489,
-1
-]
-]
-],
-"base": "no verdict",
-"head": "pass",
-"baseReason": "file verdict; no named tests reached a verdict",
-"status": "no verdict at the base"
-}
-]
-}
-
-exit 0
-````
+Superseded by `r6-21-proof-diff-host`, run over the same file at e3a3082c, and removed in round 6 so that
+the entry stays under the push hook's 500 000 bytes. Its result is the one its round's prose states.
 
 ### `r5-22-proof-diff-git-environment`
 
@@ -14196,6 +11900,2132 @@ $ npm "run" "-s" "proof:diff" "--" "test/git-environment.test.mjs" "--timeout" "
 "base": "pass",
 "head": "pass",
 "status": "passes at the base: proves nothing new"
+}
+]
+}
+
+exit 0
+````
+
+### Round 6: red, then green
+
+Round 6's runs are on 2026-12-22, on the same host and versions. Through the suite slot, before any production
+change: `node --test --test-name-pattern="^every reader|^doctor" test/config-pin-readers.test.mjs
+test/config-pin.test.mjs`. The table stops at its first failed case. The doctor tests pass, because only
+their strictness changed; r6-03 and r6-04 show what they now catch.
+
+````text
+✖ every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static (5465.136333ms)
+✔ doctor's config line says it validated the live config where the checkout holds no pin (75.298792ms)
+✔ doctor's config line names the full SHA of the commit the checkout's pin names (84.614041ms)
+ℹ tests 3
+ℹ pass 2
+ℹ fail 1
+✖ failing tests:
+  AssertionError [ERR_ASSERTION]: rigger plan, require() made with a neighbouring file's URL, parent-relative: rigger plan: from board 3, nothing would be pulled
+````
+
+After the fix and before the commit, through the suite slot: `node --test` over `test/config-pin.test.mjs`,
+`test/config-pin-readers.test.mjs`, `test/layer-boundaries.test.mjs`, `test/network-boundary.test.mjs`,
+`test/verdict-surface.test.mjs`, `test/gate-check.test.mjs`, `test/coordinator-sweep-decisions.test.mjs` and
+`test/doctor.test.mjs`. The one failure is the launchd count the prose names; the table took 85 s.
+
+````text
+✖ doctor prints its report when consumerConfig refuses a getter in the config, one that would throw from a BigInt or of its own (555.165541ms)
+ℹ tests 369
+ℹ pass 368
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: rigger doctor: 4 of 9 checks passed in <tmp-root>/T/rigger-checked-bJ8kLm
+    ok         Node version: Node 26.13.0 against the `>=24` this package declares
+    not asked  gh version: `gh --version` began `github.com`, which names no release as `gh version <major>.<minor>.<patch>`; Rigger requires gh 2.97.0 or later
+    ok         gh authentication: `gh auth status` exited 0: github.com
+    ok         agent CLI authentication: `claude auth status --json` says it is signed in; `codex login status` says it is signed in
+    failed     config validity: `rigger.config.mjs` holds an accessor at `default.repo`, which is not plain data
+    not asked  board checks: the board was not checked, because the config could not be read
+    not asked  gate check required: the gate was not checked, because `rigger.config.mjs` holds an accessor at `default.repo`, which is not plain data
+    ok         admission: admission is open
+    not asked  launchd job: <home>/rigger-builds/engine/node_modules/.bin/rigger; the bound could not be computed: `rigger.config.mjs` holds an accessor at `default.repo`, which is not plain data
+````
+
+### Round 6: the commit hook at e3a3082c
+
+````text
+ℹ tests 7463
+ℹ pass 7461
+ℹ fail 0
+ℹ cancelled 0
+ℹ todo 2
+````
+
+### Round 6: host files at e3a3082c
+
+````text
+$ npm "run" "test:host" "--" "test/config-pin-readers.test.mjs" "test/coordinator-sweep.test.mjs"
+✔ rigger plan acts on the checkout's own config where it holds no pin (1767.6015ms)
+✔ rigger plan acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place (1420.8965ms)
+✔ rigger plan refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were (518.084083ms)
+✔ rigger plan refuses a pin naming a commit absent from the checkout, though an object store the environment names holds it, and leaves its refs and objects as they were (587.298041ms)
+✔ rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin (314.747917ms)
+✔ the gate script run as a process reads the config at the default branch's head where that commit holds no pin (3288.888666ms)
+✔ the gate script run as a process reads the config at the commit the default branch's pin names, though the pull request's head pins another (3374.202291ms)
+✔ the gate script run as a process refuses each pin a row of the table refuses, a pinned config importing a module included, exiting non-zero before it prints an admission (21472.7075ms)
+✔ the self-hosting check names the card by the topic rule of the config at the pinned commit, and reads its lists at the default branch's own commit (5599.174666ms)
+✔ the verdict verb rules under the topic rule of the config at the commit the default branch's pin names (1922.126583ms)
+✔ the sweep reads repo and topic from the config at the commit the pin of the checkout holding it names, where RIGGER_CONFIG is unset, whatever a replacement ref or an inherited git variable says (1201.984791ms)
+✔ the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, at that repository's top level wherever in it the file is, whatever a replacement ref or an inherited git variable says (2302.858375ms)
+✔ the sweep reads the file RIGGER_CONFIG names live where its directory holds no pin (737.980666ms)
+✔ the sweep refuses each pin a row of the table refuses, exiting non-zero before any forge read or removal, and leaves the repository's refs and objects as they were (5744.516417ms)
+✔ the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loading no file of the working tree, before any forge read or removal (2107.526375ms)
+✔ every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static (83430.2455ms)
+✔ the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal (561.455833ms)
+✔ the sweep refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing (599.892459ms)
+✔ a judge's entry whose pull request merged, or closed, is removed, its path on standard output (832.280917ms)
+✔ a maker's clone whose pull requests have all ended, one closed while its card is open, is removed with its -tmp (766.643083ms)
+✔ an entry with any pull request open is kept and named, and a run keeping only those exits 0 (571.41075ms)
+✔ a maker's clone, and a -tmp, with no pull request at all are kept and named, and the run exits non-zero (540.203625ms)
+✔ an entry whose pull requests cannot be read, or whose read does not answer, is kept and named with the reason (1718.703625ms)
+✔ an entry a process has its working directory in, or holds a file in open, is kept and named with the pid, and each process still runs after (816.627917ms)
+✔ an entry is kept, named with the reason, when lsof is missing from PATH, writes to standard error, or exits other than 0 or 1 (2716.328959ms)
+✔ lsof exiting 1 with nothing on standard error and no process listed means nothing uses the entry (823.946833ms)
+✔ a maker's clone holding local-only work is kept and named: a modified file, a staged file, an untracked file, a stash entry (2027.759917ms)
+✔ a maker's clone holding a commit the forge no longer holds is kept, though a remote-tracking ref from an earlier fetch still reaches it (641.52675ms)
+✔ a maker's clone is removed when the forge holds its commits only through refs/pull (731.118542ms)
+✔ a maker's clone is kept and named with the reason when the forge's refs cannot be read, or the read does not answer (1992.689875ms)
+✔ a maker's clone whose git worktree list names a worktree outside it is kept and named (624.892417ms)
+✔ a judge's entry is removed whatever its repo holds, and when it holds no repo (754.405917ms)
+✔ an entry holding a worktree of another checkout, at its clone's place or deeper inside it, is kept and named (727.385125ms)
+✔ a -tmp is kept while its codex-<card> is kept, and answers by its own rows where codex-<card> is removed or absent (1451.648875ms)
+✔ a symbolic link or a regular file at a matching name is left, named, its target untouched, and the run exits non-zero (201.647542ms)
+✔ a root named through a symbolic link is swept as its real path (770.774292ms)
+✔ a maker's clone holding an untracked file is kept though its git config hides untracked files from status (591.659292ms)
+✔ a maker's entry whose pull request list fills the read's limit is kept, since an open one may lie past it (334.312875ms)
+✔ a maker's clone whose tracked edit is hidden by assume-unchanged or skip-worktree is kept and named (1320.431875ms)
+✔ a maker's clone whose branch the forge has moved past, without the clone fetching it, is removed, and listing it writes nothing (1401.6695ms)
+✔ a maker's clone is kept and named with the reason when the forge lists its refs but the fetch of a tip the clone lacks fails (1446.431125ms)
+✔ the sweep prints each path on standard output before its removal starts (1174.586417ms)
+✔ a removal that fails partway is named with the reason after its path is printed, the sweep goes on, and the run exits with its own status (991.158916ms)
+✔ the exit status for a failed removal differs from the one for an entry kept for another reason (1064.181167ms)
+✔ listing mode prints what a real run then removes, and leaves the root's recursive listing as it was (2440.325667ms)
+✔ the topic rule a fixture config names finds codex-<card>'s pull requests by the branch it derives (630.288208ms)
+✔ the sweep removes no entry whose whole name matches no pattern, nor anything below the root's own entries (824.067209ms)
+✔ a run of the sweep creates nothing under an empty HOME when the root and config are outside it (1453.06ms)
+✔ setup roots and teardown use the U145 ancestor on the real filesystem (207.504625ms)
+✔ a held maker clone keeps its holder reason before unreadable forge refs (599.779791ms)
+ℹ tests 50
+ℹ pass 50
+ℹ fail 0
+ℹ cancelled 0
+exit 0
+````
+
+### Round 6: searches
+
+For item 22: every test in the two pin files that asserts no returned config, without an R-CONFIG-7 claim, at
+e3a3082c^ before the claims were added. The validator refusal is not an R-CONFIG-6 refusal, as the prose says.
+
+````text
+$ for each test in test/config-pin.test.mjs and test/config-pin-readers.test.mjs: its // proves line, and whether its body asserts no returned config (read.config, undefined) or a refusal before any forge read
+test/config-pin.test.mjs:169: asserts no config, // proves R-CONFIG-8: consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and f
+test/config-pin.test.mjs:234: asserts no config, // proves R-CONFIG-5: consumerConfig refuses a pinned config the validator refuses, with the validator\'s reason
+(end)
+````
+
+For the doctor tests: every assertion this card adds or changes over doctor's output, then every test
+assertion naming its identity words. Both hit only A247 and A259, which now match facts case-insensitively.
+The other hits are not about doctor's line.
+
+````text
+$ git diff origin/main -- test | grep -nE "^\+.*(detail|configValidity|doctor)" | grep -E "assert"
+892:+  assert.equal(ok, true, detail);
+895:+  assert.match(detail, /\blive config\b/i, detail);
+896:+  assert.doesNotMatch(detail, /rigger\.pin\.json|\b[0-9a-f]{40}\b/i, detail);
+905:+  assert.equal(ok, true, detail);
+908:+  assert.match(detail, new RegExp(`\\b${commit}\\b`, 'i'), detail);
+909:+  assert.match(detail, /rigger\.pin\.json/i, detail);
+910:+  assert.doesNotMatch(detail, /\blive config\b/i, detail);
+(exit 0)
+
+$ git grep -nE "assert\.(match|doesNotMatch|equal|ok)\(.*(validated|Validated|live config|config at)" -- test
+test/ci-proof-source.test.mjs:201:  assert.equal(invalidated.ok, false);
+test/config-pin-readers.test.mjs:189:  assert.equal(cardOf(live.where), `card=${PULL}`, 'the live config is not read');
+test/config-pin.test.mjs:255:  assert.match(detail, /\blive config\b/i, detail);
+test/config-pin.test.mjs:270:  assert.doesNotMatch(detail, /\blive config\b/i, detail);
+test/escalation-route.test.mjs:71:    assert.equal(route({ category, escalate: { [category]: 'pm' } }), 'owner', `${category}, unvalidated`);
+test/temporal-config.test.mjs:28:  assert.equal(Object.hasOwn(rigger, 'temporal'), false, 'the live config declares temporal, so the "no key" cell went unchecked');
+````
+
+### Round 6: receipts and proof diffs
+
+Run in order through the suite slot at e3a3082c. The proof diffs give "no verdict at the base" for every test of
+both pin files.
+
+| receipt | mutation | status |
+|---|---|---|
+| `r6-01-guard-target` | the guard passes a resolution whatever its target | killed |
+| `r6-02-guard-caught` | a refusal the config catches lets the load succeed | killed |
+| `r6-03-doctor-capital` | the reviewer's receipt: `earns no refusals. Validated` | survived, as it should |
+| `r6-04-doctor-identity` | doctor's line drops what it validated | killed |
+| `r6-05-no-config-claim` | a refused pin read also returns a config | killed |
+
+### `r6-01-guard-target`
+
+````text
+$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anchor" "if (resolved.url !== url) throw refusal(specifier);" "--count" "1" "--replacement" "if (false) throw refusal(specifier);" "--test" "test/config-pin-readers.test.mjs" "--test-name-pattern" "^every reader" "--timeout" "1200"
+{
+"tool": "mutation:receipt",
+"head": "e3a3082c9e1d17f23053a32111d5d7814eb2c677",
+"base": "5f300bbd9d9bf3456998bbff1011dd3f0f223d20",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 6427,
+"sha256": "68b2fc9f4c78b61cc76d5f077eee10750d849dc714b2db09893603f730f169d1"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "9690d2cfbad0cbd4601a5ee169d8d202f592ad659135e36bbb1dfe03a04c7285"
+},
+"process": {
+"group": <pid>,
+"started": 1797961256
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 232,
+"sha256": "b3b7e57f93b343886cc234a745176be6d9d8732aceb93cfda69d9cb8be3b4eb5"
+},
+"command": {
+"bytes": 286,
+"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
+},
+"count": 1,
+"tests": {
+"bytes": 1226,
+"sha256": "8203b272c48d36d34e2374830c4fd7e845af524a5173579752b02520caade22b"
+},
+"fileVerdicts": [],
+"events": []
+},
+"anchor": {
+"text": "if (resolved.url !== url) throw refusal(specifier);",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "498cd78e3ffa1b6e15275696f218867aecbf051610cfc0890f49553a6821b166",
+"beforeRunHash": "498cd78e3ffa1b6e15275696f218867aecbf051610cfc0890f49553a6821b166",
+"afterRunHash": "498cd78e3ffa1b6e15275696f218867aecbf051610cfc0890f49553a6821b166",
+"status": ""
+},
+"readBack": {
+"bytes": 5398,
+"sha256": "40fe9c4f373da1ba534f02c867d2727cc18c439b13f19501e01f3753dcf522c8"
+},
+"diff": "diff --git a/src/config/pin.mjs b/src/config/pin.mjs\nindex e6b29d33..f5745ba1 100644\n--- a/src/config/pin.mjs\n+++ b/src/config/pin.mjs\n@@ -90,7 +90,7 @@ export async function refusingImports(url, load) {\n       } catch {\n         throw refusal(specifier);\n       }\n-      if (resolved.url !== url) throw refusal(specifier);\n+      if (false) throw refusal(specifier);\n       return resolved;\n     },\n   });\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 9055,
+"sha256": "1d940fcd92d42d4b6d5b0fafbc1fecba4cc56ab12ecf0ba86d3c92ff46de4396"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "5d5b129c9d4808d335bc3db44b80cb75c617bdae2c9bbe287259d91b86b96368"
+},
+"process": {
+"group": <pid>,
+"started": 1797961344
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 232,
+"sha256": "611b3f38bcf14073262722e73f2a8cb6b707c8fe22274067464baec45693f406"
+},
+"command": {
+"bytes": 286,
+"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
+},
+"count": 1,
+"tests": [
+{
+"name": "every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
+"nesting": 0,
+"testNumber": 1,
+"testId": 16,
+"parentId": 0,
+"details": {
+"duration_ms": 5476.115125,
+"type": "test",
+"error": {
+"bytes": 1191,
+"sha256": "f089cbf4a698b95e99e2907fc048c62affdfdcba18c8d11cea98972779b721db"
+},
+"assertion": true
+},
+"tags": [],
+"line": 444,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-Es1LcR/tree/test/config-pin-readers.test.mjs",
+"entryFile": "<tmp-root>/T/rigger-proof-Es1LcR/tree/test/config-pin-readers.test.mjs",
+"outcome": "fail",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
+"test/config-pin-readers.test.mjs",
+444,
+1
+]
+]
+]
+}
+],
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
+"error": {
+"name": "AssertionError",
+"message": "rigger plan, require() made with a neighbouring file's URL, parent-relative: rigger plan: from board 3, nothing would be pulled\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 515,
+"sha256": "6891397add7afceb7c77044cedd5aa8a7dc6103a176b6a98c782ef4554ebaea5"
+},
+"actual": "false",
+"expected": "true"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 6425,
+"sha256": "90c7f4a4fe951efcbb8010dfe251b259cbb7d0b59e99f46bd924512d9fe62ed2"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "528d5ad3f1451226598895d67b3af3bbf8b7bc7bba47d85c07f60f34aba81710"
+},
+"process": {
+"group": <pid>,
+"started": 1797961352
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 232,
+"sha256": "906465da054c6c297fb18786f0b6788eeda129d28615c7901fa0e698c5f64a09"
+},
+"command": {
+"bytes": 286,
+"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
+},
+"count": 1,
+"tests": {
+"bytes": 1226,
+"sha256": "f250704e88a5a6ec22c44a89e8f781ab5a021fc43638015200c4b08fd40e0061"
+},
+"fileVerdicts": [],
+"events": []
+}
+}
+
+exit 0
+````
+
+### `r6-02-guard-caught`
+
+````text
+$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anchor" "if (refused !== undefined) throw refused;" "--count" "1" "--replacement" "if (false) throw refused;" "--test" "test/config-pin-readers.test.mjs" "--test-name-pattern" "^every reader" "--timeout" "1200"
+{
+"tool": "mutation:receipt",
+"head": "e3a3082c9e1d17f23053a32111d5d7814eb2c677",
+"base": "5f300bbd9d9bf3456998bbff1011dd3f0f223d20",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 6431,
+"sha256": "e08718f29b298f4137aa94b357af505a62aff7e875d2c9a2fbf879e6b34a2747"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "927c5e3b86857b03a0f5680e5c0ef0a10944d7025c41495b9615cc591920d2b2"
+},
+"process": {
+"group": <pid>,
+"started": 1797961441
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 232,
+"sha256": "36f23390513f035688ab76d77c099cac7d43f0cae82fa168678de88af09f39c8"
+},
+"command": {
+"bytes": 286,
+"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
+},
+"count": 1,
+"tests": {
+"bytes": 1226,
+"sha256": "bd504a04bd2730884029e3355951f5155c34e02c03ccf1ec4e0f2b097c092928"
+},
+"fileVerdicts": [],
+"events": []
+},
+"anchor": {
+"text": "if (refused !== undefined) throw refused;",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "498cd78e3ffa1b6e15275696f218867aecbf051610cfc0890f49553a6821b166",
+"beforeRunHash": "498cd78e3ffa1b6e15275696f218867aecbf051610cfc0890f49553a6821b166",
+"afterRunHash": "498cd78e3ffa1b6e15275696f218867aecbf051610cfc0890f49553a6821b166",
+"status": ""
+},
+"readBack": {
+"bytes": 5397,
+"sha256": "cf175d1ec8a98824243694c619937298000ed5880c821d69fa7007c1d9ea77cd"
+},
+"diff": "diff --git a/src/config/pin.mjs b/src/config/pin.mjs\nindex e6b29d33..25703678 100644\n--- a/src/config/pin.mjs\n+++ b/src/config/pin.mjs\n@@ -96,7 +96,7 @@ export async function refusingImports(url, load) {\n   });\n   try {\n     const loaded = await load();\n-    if (refused !== undefined) throw refused;\n+    if (false) throw refused;\n     return loaded;\n   } finally {\n     hooks.deregister();\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 8926,
+"sha256": "0918e1574ac9c26ccdf18968b66fc1bf6df66c73306e2551e67bddba73ba747b"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "5840c045bbaaa7f639f6d378551c18d6a2f347cb2828787d0375eee7e00554ab"
+},
+"process": {
+"group": <pid>,
+"started": 1797961521
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 232,
+"sha256": "7d62a6645dbf99039b08e745e99760679fb4105530cd83c32015202307665dd5"
+},
+"command": {
+"bytes": 286,
+"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
+},
+"count": 1,
+"tests": [
+{
+"name": "every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
+"nesting": 0,
+"testNumber": 1,
+"testId": 16,
+"parentId": 0,
+"details": {
+"duration_ms": 12214.467167,
+"type": "test",
+"error": {
+"bytes": 1123,
+"sha256": "764dbaa8ebee7db156a5f4ce0b40d08db4dc24616de4eff2841a94b5a456fc7c"
+},
+"assertion": true
+},
+"tags": [],
+"line": 444,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-ql1MjS/tree/test/config-pin-readers.test.mjs",
+"entryFile": "<tmp-root>/T/rigger-proof-ql1MjS/tree/test/config-pin-readers.test.mjs",
+"outcome": "fail",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
+"test/config-pin-readers.test.mjs",
+444,
+1
+]
+]
+]
+}
+],
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
+"error": {
+"name": "AssertionError",
+"message": "rigger plan, import(), its failure caught, parent-relative: rigger plan: from board 3, nothing would be pulled\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 498,
+"sha256": "ff1047be05eea6d86a9de20e7abdd6593d8f2db57424ddf2a8cba05941fe0067"
+},
+"actual": "false",
+"expected": "true"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 6431,
+"sha256": "7cef6d742cf766feb9b88d5603e83cf406e5d01955f93103954d898809960b49"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "5b4a1ab049dbf1b04309fecf5242cc1a8852df7e10e610e927999b961ecc627a"
+},
+"process": {
+"group": <pid>,
+"started": 1797961536
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 232,
+"sha256": "56ac26815134935bc78170227d2cc1113effc300838a3905de0253439aea2d80"
+},
+"command": {
+"bytes": 286,
+"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
+},
+"count": 1,
+"tests": {
+"bytes": 1226,
+"sha256": "cdb1a6f729e742afd8ff19dc1df8a94dec1c3de78d017fe012c0dd03add4fafd"
+},
+"fileVerdicts": [],
+"events": []
+}
+}
+
+exit 0
+````
+
+### `r6-03-doctor-capital`
+
+````text
+$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anchor" "earns no refusals: validated" "--count" "1" "--replacement" "earns no refusals. Validated" "--test" "test/config-pin.test.mjs" "--test-name-pattern" "^doctor" "--timeout" "300"
+{
+"tool": "mutation:receipt",
+"head": "e3a3082c9e1d17f23053a32111d5d7814eb2c677",
+"base": "5f300bbd9d9bf3456998bbff1011dd3f0f223d20",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "survived",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 7108,
+"sha256": "4b22c203fb31fbae2fb6cef6cb8f64e822327dc9d921d46553db8fce0930eef5"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961618
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 230,
+"sha256": "dd03e7a6c19d26df51709264c6af89c5c6a4e629d878dbd40c9eaa993ff03405"
+},
+"command": {
+"bytes": 263,
+"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
+},
+"count": 2,
+"tests": {
+"bytes": 1150,
+"sha256": "7571ffc3ac3f35b7760e68d9e126534d84db6d6200a29764533a6ccbb2e9f49c"
+},
+"fileVerdicts": [],
+"events": []
+},
+"anchor": {
+"text": "earns no refusals: validated",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "1b87db017e3b9fc266a8fc65aa9b9f53f5b62b72583b84f9dd0e754c0c97a8bc",
+"beforeRunHash": "1b87db017e3b9fc266a8fc65aa9b9f53f5b62b72583b84f9dd0e754c0c97a8bc",
+"afterRunHash": "1b87db017e3b9fc266a8fc65aa9b9f53f5b62b72583b84f9dd0e754c0c97a8bc",
+"status": ""
+},
+"readBack": {
+"bytes": 56760,
+"sha256": "a496d57cbf67696a271d3fd6fe99230f0d97a2d8d3a425842cf80adf64db1de6"
+},
+"diff": "diff --git a/src/cli/doctor.mjs b/src/cli/doctor.mjs\nindex fecae8ee..b622d669 100644\n--- a/src/cli/doctor.mjs\n+++ b/src/cli/doctor.mjs\n@@ -421,7 +421,7 @@ export async function configValidity({ target = process.cwd(), ask, emitter } =\n     name,\n     ok: refusals.length === 0,\n     detail: refusals.length === 0\n-      ? `\\`${CONFIG}\\` earns no refusals: validated ${validated}`\n+      ? `\\`${CONFIG}\\` earns no refusals. Validated ${validated}`\n       : `\\`${CONFIG}\\`: ${refusals.map(oneLine).join('; ')}`,\n   };\n }\n",
+"mutant": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 7106,
+"sha256": "8003688204c91e53adb255f2fd96241fcb0cc91977c77223e9746df133476d6d"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961619
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 230,
+"sha256": "439b194d322deb1aed5d66d2bdc74008efb18b89c83684c3c79fb8129db512d6"
+},
+"command": {
+"bytes": 263,
+"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
+},
+"count": 2,
+"tests": [
+{
+"name": "doctor's config line says it validated the live config where the checkout holds no pin",
+"nesting": 0,
+"testNumber": 1,
+"testId": 11,
+"parentId": 0,
+"details": {
+"duration_ms": 80.068375,
+"type": "test",
+"assertion": false
+},
+"tags": [],
+"line": 247,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-v8mfLo/tree/test/config-pin.test.mjs",
+"entryFile": "<tmp-root>/T/rigger-proof-v8mfLo/tree/test/config-pin.test.mjs",
+"outcome": "pass",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"doctor's config line says it validated the live config where the checkout holds no pin",
+"test/config-pin.test.mjs",
+247,
+1
+]
+]
+]
+},
+{
+"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
+"nesting": 0,
+"testNumber": 2,
+"testId": 12,
+"parentId": 0,
+"details": {
+"duration_ms": 105.06375,
+"type": "test",
+"assertion": false
+},
+"tags": [],
+"line": 260,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-v8mfLo/tree/test/config-pin.test.mjs",
+"entryFile": "<tmp-root>/T/rigger-proof-v8mfLo/tree/test/config-pin.test.mjs",
+"outcome": "pass",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"doctor's config line names the full SHA of the commit the checkout's pin names",
+"test/config-pin.test.mjs",
+260,
+1
+]
+]
+]
+}
+],
+"fileVerdicts": [],
+"events": []
+},
+"failures": [],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 7104,
+"sha256": "30c7d406621d48c74f6a46b289bd8ba0c2e5a64a7ebb867d568a0f5192732b19"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961620
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 230,
+"sha256": "83f783bda8e76d6137d644ec7d9a87f67201b70fa0c9e87ce922a6b60bb71a9c"
+},
+"command": {
+"bytes": 263,
+"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
+},
+"count": 2,
+"tests": {
+"bytes": 1149,
+"sha256": "0befdb19c79c93619c355ed32941a8c3f5c4e523f8ff724c609eb50b3bd6b273"
+},
+"fileVerdicts": [],
+"events": []
+}
+}
+
+exit 0
+````
+
+### `r6-04-doctor-identity`
+
+````text
+$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anchor" "validated ${validated}" "--count" "1" "--replacement" "checked" "--test" "test/config-pin.test.mjs" "--test-name-pattern" "^doctor" "--timeout" "300"
+{
+"tool": "mutation:receipt",
+"head": "e3a3082c9e1d17f23053a32111d5d7814eb2c677",
+"base": "5f300bbd9d9bf3456998bbff1011dd3f0f223d20",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 7101,
+"sha256": "984ad9b2b6cb67962ff6e13293934fcc980cd24ded67322dd109558f0c1e3949"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961623
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 230,
+"sha256": "64f217a2c17bcb0644fd9e705a05927e7234394f64a98ab6c6757498c746df7b"
+},
+"command": {
+"bytes": 263,
+"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
+},
+"count": 2,
+"tests": {
+"bytes": 1147,
+"sha256": "982d224275d44d0a99ac71be27ec0b90a9ad87ebf52ebead76e7033426fc7b19"
+},
+"fileVerdicts": [],
+"events": []
+},
+"anchor": {
+"text": "validated ${validated}",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "1b87db017e3b9fc266a8fc65aa9b9f53f5b62b72583b84f9dd0e754c0c97a8bc",
+"beforeRunHash": "1b87db017e3b9fc266a8fc65aa9b9f53f5b62b72583b84f9dd0e754c0c97a8bc",
+"afterRunHash": "1b87db017e3b9fc266a8fc65aa9b9f53f5b62b72583b84f9dd0e754c0c97a8bc",
+"status": ""
+},
+"readBack": {
+"bytes": 56745,
+"sha256": "80c66c648c7945b997d72939e05afb8d82fc40a90e5796efef5c823ff7ff6ce8"
+},
+"diff": "diff --git a/src/cli/doctor.mjs b/src/cli/doctor.mjs\nindex fecae8ee..58d02522 100644\n--- a/src/cli/doctor.mjs\n+++ b/src/cli/doctor.mjs\n@@ -421,7 +421,7 @@ export async function configValidity({ target = process.cwd(), ask, emitter } =\n     name,\n     ok: refusals.length === 0,\n     detail: refusals.length === 0\n-      ? `\\`${CONFIG}\\` earns no refusals: validated ${validated}`\n+      ? `\\`${CONFIG}\\` earns no refusals: checked`\n       : `\\`${CONFIG}\\`: ${refusals.map(oneLine).join('; ')}`,\n   };\n }\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 10864,
+"sha256": "9142187ffaf91bdda440628d47062d0718d2fbe7caeb115037392e22cfcfbd8a"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961624
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 231,
+"sha256": "da3d4dbe359db8c7d3c17c96dd8917c33f13514336b4705a09621249d747a172"
+},
+"command": {
+"bytes": 263,
+"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
+},
+"count": 2,
+"tests": [
+{
+"name": "doctor's config line says it validated the live config where the checkout holds no pin",
+"nesting": 0,
+"testNumber": 1,
+"testId": 11,
+"parentId": 0,
+"details": {
+"duration_ms": 72.33875,
+"type": "test",
+"error": {
+"bytes": 860,
+"sha256": "e25ebbb09b0429a36ba2b283b59d964d5a3a7e3b4183b9046cda2832471d1300"
+},
+"assertion": true
+},
+"tags": [],
+"line": 247,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-ZFuOcI/tree/test/config-pin.test.mjs",
+"entryFile": "<tmp-root>/T/rigger-proof-ZFuOcI/tree/test/config-pin.test.mjs",
+"outcome": "fail",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"doctor's config line says it validated the live config where the checkout holds no pin",
+"test/config-pin.test.mjs",
+247,
+1
+]
+]
+]
+},
+{
+"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
+"nesting": 0,
+"testNumber": 2,
+"testId": 12,
+"parentId": 0,
+"details": {
+"duration_ms": 90.474667,
+"type": "test",
+"error": {
+"bytes": 887,
+"sha256": "c679bd36746df3933838241bef3234b6d0e63aa9ae51969e610906ee28690473"
+},
+"assertion": true
+},
+"tags": [],
+"line": 260,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-ZFuOcI/tree/test/config-pin.test.mjs",
+"entryFile": "<tmp-root>/T/rigger-proof-ZFuOcI/tree/test/config-pin.test.mjs",
+"outcome": "fail",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"doctor's config line names the full SHA of the commit the checkout's pin names",
+"test/config-pin.test.mjs",
+260,
+1
+]
+]
+]
+}
+],
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "doctor's config line says it validated the live config where the checkout holds no pin",
+"error": {
+"name": "AssertionError",
+"message": "`rigger.config.mjs` earns no refusals: checked",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 376,
+"sha256": "2cfc21a5d1fe516c1427e1cbd9be886195d6d90f1f3924a2d0807692aa6af82f"
+},
+"actual": "'`rigger.config.mjs` earns no refusals: checked'",
+"expected": "/\\blive config\\b/i"
+},
+"kind": "assertion"
+},
+{
+"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
+"error": {
+"name": "AssertionError",
+"message": "`rigger.config.mjs` earns no refusals: checked",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 374,
+"sha256": "da61c23097dba9d4443fae2b6c30bbd1f5e64b37d755ab2eb7125a89a3519393"
+},
+"actual": "'`rigger.config.mjs` earns no refusals: checked'",
+"expected": "/\\bdccfdf7f5f0e024ceeb968d4501ab2dfe046a49f\\b/i"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 7102,
+"sha256": "534a40ffb98b3c6193146c4f3b9bc1a61aefeedd83ee74169294800de07a3619"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961625
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 230,
+"sha256": "99be17ed568ddccab09f3a41fad78151f45620eac2b045f7f53034074fe769da"
+},
+"command": {
+"bytes": 263,
+"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
+},
+"count": 2,
+"tests": {
+"bytes": 1147,
+"sha256": "f8be8b0630accdd6899eb42bf48b51a228beefbcdd4f3198ff71d0809ae77c84"
+},
+"fileVerdicts": [],
+"events": []
+}
+}
+
+exit 0
+````
+
+### `r6-05-no-config-claim`
+
+````text
+$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anchor" "if (read.problem) return { problem: read.problem };" "--count" "1" "--replacement" "if (read.problem) return { problem: read.problem, config: {} };" "--test" "test/config-pin.test.mjs" "--test-name-pattern" "though an object store the inherited environment|partial clone" "--timeout" "300"
+{
+"tool": "mutation:receipt",
+"head": "e3a3082c9e1d17f23053a32111d5d7814eb2c677",
+"base": "5f300bbd9d9bf3456998bbff1011dd3f0f223d20",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 7776,
+"sha256": "f233b550ed07b7bd26ca7860dc47338565e1a8fc34e157acf21afe435be05d32"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961627
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 230,
+"sha256": "d3d0a6d5d607f35a6fcb94cd9c365bff91097d5e0c253d37359c0c2c46d4d55a"
+},
+"command": {
+"bytes": 318,
+"sha256": "f993fc2ecd1ff6de8a791176377cce32992ded06ee9a6436baadba48e259d307"
+},
+"count": 2,
+"tests": {
+"bytes": 1315,
+"sha256": "04666bbd3821abd49e648932fcb490e352d5d8b6a6eb2dc8be1981c643992cb9"
+},
+"fileVerdicts": [],
+"events": []
+},
+"anchor": {
+"text": "if (read.problem) return { problem: read.problem };",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "1b87db017e3b9fc266a8fc65aa9b9f53f5b62b72583b84f9dd0e754c0c97a8bc",
+"beforeRunHash": "1b87db017e3b9fc266a8fc65aa9b9f53f5b62b72583b84f9dd0e754c0c97a8bc",
+"afterRunHash": "1b87db017e3b9fc266a8fc65aa9b9f53f5b62b72583b84f9dd0e754c0c97a8bc",
+"status": ""
+},
+"readBack": {
+"bytes": 56772,
+"sha256": "8730ba9777f733c67c98f8396ae1172019c046f778d3fe73795e2e53b114db9f"
+},
+"diff": "diff --git a/src/cli/doctor.mjs b/src/cli/doctor.mjs\nindex fecae8ee..48abdeb1 100644\n--- a/src/cli/doctor.mjs\n+++ b/src/cli/doctor.mjs\n@@ -477,7 +477,7 @@ async function pinnedConfig(target, pin, options) {\n   const kept = `${pin}@${commit}`;\n   if (!held.has(kept)) {\n     const read = await pinnedText(commit, CONFIG, (args) => gitAnswer(['-C', target, ...args], options));\n-    if (read.problem) return { problem: read.problem };\n+    if (read.problem) return { problem: read.problem, config: {} };\n     const directory = mkdtempSync(join(tmpdir(), 'rigger-pinned-config-'));\n     try {\n       writeFileSync(join(directory, CONFIG), read.text);\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 11463,
+"sha256": "8a10081350b58bc951bb40c4c989d530370b1a7e5602699a89f3dcc8f63c83c3"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961629
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 231,
+"sha256": "80b6cbe0e9dff83432e8359fdeac6e8927826e2f5bf77249b1f8a47057f81d6e"
+},
+"command": {
+"bytes": 318,
+"sha256": "f993fc2ecd1ff6de8a791176377cce32992ded06ee9a6436baadba48e259d307"
+},
+"count": 2,
+"tests": [
+{
+"name": "consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it",
+"nesting": 0,
+"testNumber": 1,
+"testId": 7,
+"parentId": 0,
+"details": {
+"duration_ms": 170.677375,
+"type": "test",
+"error": {
+"bytes": 855,
+"sha256": "83c4f191bfeaa56804f54d06a713b15ee85e86591668ad47c878cda0eea3e8a2"
+},
+"assertion": true
+},
+"tags": [],
+"line": 146,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-grfM4d/tree/test/config-pin.test.mjs",
+"entryFile": "<tmp-root>/T/rigger-proof-grfM4d/tree/test/config-pin.test.mjs",
+"outcome": "fail",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it",
+"test/config-pin.test.mjs",
+146,
+1
+]
+]
+]
+},
+{
+"name": "consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
+"nesting": 0,
+"testNumber": 2,
+"testId": 8,
+"parentId": 0,
+"details": {
+"duration_ms": 199.11125,
+"type": "test",
+"error": {
+"bytes": 853,
+"sha256": "729b3a91c178c7964a36e5e86419bfe5621361d950aeb4ed3538ac12382bd6ac"
+},
+"assertion": true
+},
+"tags": [],
+"line": 169,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-grfM4d/tree/test/config-pin.test.mjs",
+"entryFile": "<tmp-root>/T/rigger-proof-grfM4d/tree/test/config-pin.test.mjs",
+"outcome": "fail",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
+"test/config-pin.test.mjs",
+169,
+1
+]
+]
+]
+}
+],
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it",
+"error": {
+"name": "AssertionError",
+"message": "Expected values to be strictly equal:\n\n{} !== undefined\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 386,
+"sha256": "d9d8dda454d42ec897110e5c42b91eaad14ad6dccd585fa168da7c4bf9229374"
+},
+"actual": "{}",
+"expected": "undefined"
+},
+"kind": "assertion"
+},
+{
+"name": "consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
+"error": {
+"name": "AssertionError",
+"message": "Expected values to be strictly equal:\n\n{} !== undefined\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 384,
+"sha256": "aefa001bcab9b7c6998b87a3397c6343a82b56ed64777d2e95293ed975be713c"
+},
+"actual": "{}",
+"expected": "undefined"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 7782,
+"sha256": "fc9e4f4f89d5ce8766efeadbc4bd9459e86c61da97ad85917ed54062c4308cf8"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961630
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 230,
+"sha256": "41708a19630b2a65aa4a555e9009a7d7efdbe970224817704c7da0ef30ab399d"
+},
+"command": {
+"bytes": 318,
+"sha256": "f993fc2ecd1ff6de8a791176377cce32992ded06ee9a6436baadba48e259d307"
+},
+"count": 2,
+"tests": {
+"bytes": 1317,
+"sha256": "6e0c7ac53dc7097a4d87584c629662ab8d06e29b46f498400cdc361af0b37cee"
+},
+"fileVerdicts": [],
+"events": []
+}
+}
+
+exit 0
+````
+
+### `r6-20-proof-diff-deterministic`
+
+````text
+$ npm "run" "-s" "proof:diff" "--" "test/config-pin.test.mjs" "--timeout" "120"
+{
+"tool": "proof:diff",
+"head": "e3a3082c9e1d17f23053a32111d5d7814eb2c677",
+"base": "5f300bbd9d9bf3456998bbff1011dd3f0f223d20",
+"dependencyChanges": [],
+"runs": {
+"base": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 8336,
+"sha256": "9a3ae8ca56aa0a8a1307f50dc3e1c4e49228e617c242eea9ba199f79e88c024d"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961633
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 230,
+"sha256": "2e29f2bc66ee87174d1e3f39e076cb0e082f7deed06eec795232533f2fa6af46"
+},
+"command": [
+"sh",
+"test/suite.sh",
+"--import=file://<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
+"--test-reporter=<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
+"test/config-pin.test.mjs"
+],
+"count": 1,
+"tests": {
+"bytes": 2,
+"sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+},
+"fileVerdicts": [
+{
+"name": "test/config-pin.test.mjs",
+"nesting": 0,
+"testNumber": 1,
+"testId": 1,
+"parentId": 0,
+"details": {
+"duration_ms": 96.650084,
+"type": "test",
+"error": {
+"name": "Error",
+"message": "test failed",
+"code": "ERR_TEST_FAILURE",
+"failureType": "testCodeFailure",
+"exitCode": 7,
+"signal": null,
+"cause": {
+"name": "string",
+"message": "'test failed'"
+},
+"actual": "undefined",
+"expected": "undefined"
+},
+"assertion": false
+},
+"tags": [],
+"line": 1,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-EMqm6M/tree/test/config-pin.test.mjs",
+"outcome": "fail",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"test/config-pin.test.mjs",
+"test/config-pin.test.mjs",
+1,
+1
+]
+]
+]
+}
+],
+"events": [],
+"reason": "file verdict; no named tests reached a verdict",
+"status": "no verdict"
+},
+"head": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 46714,
+"sha256": "1cb7ee3cd6f15a93bc5e792ac73d0d9998da181a09eafa2d60c22214a872d097"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1797961634
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 231,
+"sha256": "e89a12f4480182c411b3754ace58186f934939f214a0c8d486dffc64a6e9738a"
+},
+"command": [
+"sh",
+"test/suite.sh",
+"--import=file://<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
+"--test-reporter=<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
+"test/config-pin.test.mjs"
+],
+"count": 17,
+"tests": {
+"bytes": 12504,
+"sha256": "895f40485dadbf6f382c4c3ac493fd9962ca9b2e0ef59bff57fcf1c86c2a646d"
+},
+"fileVerdicts": [],
+"events": [],
+"status": "pass"
+}
+},
+"tests": [
+{
+"name": "parsePin names the commit a well-formed pin holds, and the form or value it refuses otherwise",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"parsePin names the commit a well-formed pin holds, and the form or value it refuses otherwise",
+"test/config-pin.test.mjs",
+55,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "consumerConfig acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place",
+"test/config-pin.test.mjs",
+73,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "consumerConfig acts on the checkout's own config where it holds no pin",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig acts on the checkout's own config where it holds no pin",
+"test/config-pin.test.mjs",
+89,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "consumerConfig reads the pin in the checkout, not the one the default branch holds, and the commit it names, not a replacement",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig reads the pin in the checkout, not the one the default branch holds, and the commit it names, not a replacement",
+"test/config-pin.test.mjs",
+100,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "consumerConfig refuses each pin a row of the table refuses, naming its reason, and returns no config",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig refuses each pin a row of the table refuses, naming its reason, and returns no config",
+"test/config-pin.test.mjs",
+119,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "consumerConfig refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were",
+"test/config-pin.test.mjs",
+134,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it",
+"test/config-pin.test.mjs",
+146,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
+"test/config-pin.test.mjs",
+169,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "consumerConfig refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loads no file of the working tree, and admits its imports of built-ins",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loads no file of the working tree, and admits its imports of built-ins",
+"test/config-pin.test.mjs",
+188,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "consumerConfig refuses a pinned config the validator refuses, with the validator's reason",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"consumerConfig refuses a pinned config the validator refuses, with the validator's reason",
+"test/config-pin.test.mjs",
+234,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "doctor's config line says it validated the live config where the checkout holds no pin",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"doctor's config line says it validated the live config where the checkout holds no pin",
+"test/config-pin.test.mjs",
+247,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "doctor's config line names the full SHA of the commit the checkout's pin names",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"doctor's config line names the full SHA of the commit the checkout's pin names",
+"test/config-pin.test.mjs",
+260,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the gate script reads the config at the default branch's head where that commit holds no pin",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"the gate script reads the config at the default branch's head where that commit holds no pin",
+"test/config-pin.test.mjs",
+295,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the gate script reads the config at the commit the default branch's pin names, whatever a pull request's head pins, and keeps the default branch's commit for the lists",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"the gate script reads the config at the commit the default branch's pin names, whatever a pull request's head pins, and keeps the default branch's commit for the lists",
+"test/config-pin.test.mjs",
+306,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the gate script refuses each pin a row of the table refuses, naming its reason, and answers no config",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"the gate script refuses each pin a row of the table refuses, naming its reason, and answers no config",
+"test/config-pin.test.mjs",
+324,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the gate script refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"the gate script refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs",
+"test/config-pin.test.mjs",
+336,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "init plans no config pin, whatever the values a run learns",
+"identity": [
+"test/config-pin.test.mjs",
+[
+[
+"init plans no config pin, whatever the values a run learns",
+"test/config-pin.test.mjs",
+361,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+}
+]
+}
+
+exit 0
+````
+
+### `r6-21-proof-diff-host`
+
+````text
+$ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout" "1800"
+{
+"tool": "proof:diff",
+"head": "e3a3082c9e1d17f23053a32111d5d7814eb2c677",
+"base": "5f300bbd9d9bf3456998bbff1011dd3f0f223d20",
+"dependencyChanges": [],
+"runs": {
+"base": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 8776,
+"sha256": "43fa8a0c939cd734aedbcdbfb5b9ae58b68f78d845aba38cf16825d0467af2c8"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "23c6623305762424f6bbd009870b289d99a97f67a235778f33ea65c40ba6d622"
+},
+"process": {
+"group": <pid>,
+"started": 1797961643
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 232,
+"sha256": "4074cf477be9ab0a00f852ab7911978cda35eaf7341811fbab3511624363a28f"
+},
+"command": [
+"sh",
+"test/suite.sh",
+"--host",
+"--import=file://<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
+"--test-reporter=<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
+"test/config-pin-readers.test.mjs"
+],
+"count": 1,
+"tests": {
+"bytes": 2,
+"sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+},
+"fileVerdicts": [
+{
+"name": "test/config-pin-readers.test.mjs",
+"nesting": 0,
+"testNumber": 1,
+"testId": 1,
+"parentId": 0,
+"details": {
+"duration_ms": 119.653167,
+"type": "test",
+"error": {
+"name": "Error",
+"message": "test failed",
+"code": "ERR_TEST_FAILURE",
+"failureType": "testCodeFailure",
+"exitCode": 7,
+"signal": null,
+"cause": {
+"name": "string",
+"message": "'test failed'"
+},
+"actual": "undefined",
+"expected": "undefined"
+},
+"assertion": false
+},
+"tags": [],
+"line": 1,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-PN5OjJ/tree/test/config-pin-readers.test.mjs",
+"outcome": "fail",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"test/config-pin-readers.test.mjs",
+"test/config-pin-readers.test.mjs",
+1,
+1
+]
+]
+]
+}
+],
+"events": [],
+"reason": "file verdict; no named tests reached a verdict",
+"status": "no verdict"
+},
+"head": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 54441,
+"sha256": "1610b6ec8960390413421944a27fa36a07db2ed8a2d99fde2087563f3c310a00"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "c6b538756e5c7277addfc7560068950127877d50f4f90cb25135449bfa49bac5"
+},
+"process": {
+"group": <pid>,
+"started": 1797961647
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 233,
+"sha256": "882fe65f81d5900d729a794b772726f3ef4d8bfb3c9f068e638ac78068ef2c1d"
+},
+"command": [
+"sh",
+"test/suite.sh",
+"--host",
+"--import=file://<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
+"--test-reporter=<home>/GitHub/rigger-worktrees/1586-engineer/scripts/mutation-receipt.mjs",
+"test/config-pin-readers.test.mjs"
+],
+"count": 18,
+"tests": {
+"bytes": 15359,
+"sha256": "c4ce6e5ea0d5420227936beebf626e5acdb6edc2c563634674cb1d747eb03a5f"
+},
+"fileVerdicts": [],
+"events": [],
+"status": "pass"
+}
+},
+"tests": [
+{
+"name": "rigger plan acts on the checkout's own config where it holds no pin",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"rigger plan acts on the checkout's own config where it holds no pin",
+"test/config-pin-readers.test.mjs",
+60,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "rigger plan acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"rigger plan acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place",
+"test/config-pin-readers.test.mjs",
+70,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "rigger plan refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"rigger plan refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were",
+"test/config-pin-readers.test.mjs",
+80,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "rigger plan refuses a pin naming a commit absent from the checkout, though an object store the environment names holds it, and leaves its refs and objects as they were",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"rigger plan refuses a pin naming a commit absent from the checkout, though an object store the environment names holds it, and leaves its refs and objects as they were",
+"test/config-pin-readers.test.mjs",
+94,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin",
+"test/config-pin-readers.test.mjs",
+112,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the gate script run as a process reads the config at the default branch's head where that commit holds no pin",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the gate script run as a process reads the config at the default branch's head where that commit holds no pin",
+"test/config-pin-readers.test.mjs",
+170,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the gate script run as a process reads the config at the commit the default branch's pin names, though the pull request's head pins another",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the gate script run as a process reads the config at the commit the default branch's pin names, though the pull request's head pins another",
+"test/config-pin-readers.test.mjs",
+180,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the gate script run as a process refuses each pin a row of the table refuses, a pinned config importing a module included, exiting non-zero before it prints an admission",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the gate script run as a process refuses each pin a row of the table refuses, a pinned config importing a module included, exiting non-zero before it prints an admission",
+"test/config-pin-readers.test.mjs",
+194,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the self-hosting check names the card by the topic rule of the config at the pinned commit, and reads its lists at the default branch's own commit",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the self-hosting check names the card by the topic rule of the config at the pinned commit, and reads its lists at the default branch's own commit",
+"test/config-pin-readers.test.mjs",
+225,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the verdict verb rules under the topic rule of the config at the commit the default branch's pin names",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the verdict verb rules under the topic rule of the config at the commit the default branch's pin names",
+"test/config-pin-readers.test.mjs",
+243,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the sweep reads repo and topic from the config at the commit the pin of the checkout holding it names, where RIGGER_CONFIG is unset, whatever a replacement ref or an inherited git variable says",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the sweep reads repo and topic from the config at the commit the pin of the checkout holding it names, where RIGGER_CONFIG is unset, whatever a replacement ref or an inherited git variable says",
+"test/config-pin-readers.test.mjs",
+315,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, at that repository's top level wherever in it the file is, whatever a replacement ref or an inherited git variable says",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, at that repository's top level wherever in it the file is, whatever a replacement ref or an inherited git variable says",
+"test/config-pin-readers.test.mjs",
+323,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the sweep reads the file RIGGER_CONFIG names live where its directory holds no pin",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the sweep reads the file RIGGER_CONFIG names live where its directory holds no pin",
+"test/config-pin-readers.test.mjs",
+341,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the sweep refuses each pin a row of the table refuses, exiting non-zero before any forge read or removal, and leaves the repository's refs and objects as they were",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the sweep refuses each pin a row of the table refuses, exiting non-zero before any forge read or removal, and leaves the repository's refs and objects as they were",
+"test/config-pin-readers.test.mjs",
+367,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loading no file of the working tree, before any forge read or removal",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loading no file of the working tree, before any forge read or removal",
+"test/config-pin-readers.test.mjs",
+378,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
+"test/config-pin-readers.test.mjs",
+444,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal",
+"test/config-pin-readers.test.mjs",
+474,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "the sweep refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
+"identity": [
+"test/config-pin-readers.test.mjs",
+[
+[
+"the sweep refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing",
+"test/config-pin-readers.test.mjs",
+489,
+1
+]
+]
+],
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
 }
 ]
 }
