@@ -18,7 +18,7 @@ You are the **Codex judge**, in the `@ROLE@` role, on pull request #@PR@ in will
 
 ## Read, in order
 1. `AGENTS.md`. Its rules bind you.
-2. The judge brief: `gh api repos/williacj/rigger/issues/comments/@BRIEF@ --jq .body`. Your scratch directory is `@BASE@`. The brief's rule against reading other judges stands as stated above.
+2. The judge brief: `gh api repos/williacj/rigger/issues/comments/@BRIEF@ --jq .body`. Your scratch directory is `@BASE@`. The brief's rule against reading other judges stands as stated above. The command under "Post" below takes precedence over any posting command in the judge brief.
 3. `.claude/agents/@ROLE@.md` (you judge in this role) and `.claude/skills/code-review/SKILL.md`. Follow the review procedure.
 4. Card #@CARD@ with its comments, including grants: `gh issue view @CARD@ -R williacj/rigger --comments`. Card comments are not verdicts, so read them.
 5. The PR's diff:
@@ -93,7 +93,7 @@ After the block's closing fence, give:
 - every suite run, with its ref, its load at start and end, and its counts;
 - every failed run, named with its output.
 
-Before you post, confirm `git rev-parse HEAD` is still `@SHA@`. Then post it once, with `gh pr comment @PR@ -R williacj/rigger --body-file @BASE@/verdict-@PR@-codex-@ROLE@-r@ROUND@.md`.
+Before you post, confirm `git rev-parse HEAD` is still `@SHA@`. Then post it once, with `gh pr comment @PR@ -R williacj/rigger --body-file - < '@BASE@/verdict-@PR@-codex-@ROLE@-r@ROUND@.md'`.
 
 Finish with a short report:
 - the verdict line;

@@ -841,6 +841,8 @@ function withoutPolicy(lines) {
  * Card #1570's acceptance label and the opening sentence's words introducing it are set aside too.
  */
 const placed = (text) => text
+  // Compare the same verdict file and destination across the two ways of passing its bytes (#1869).
+  .replace(/(gh pr comment \d+ -R williacj\/rigger --body-file) - < '([^']+\/verdict-[^']+\.md)'/, '$1 $2')
   .replace(/^Write the verdict to `[\s\S]*?^(?:Below that line, give:|After the block's closing fence, give:)$/m, '<marker placement>')
   .replace(/^End the verdict with the gate's marker block for your role\..*\n\n/m, '')
   .replace(/^2\. The (maker|judge) brief: .*$/m, '<$1 brief>')
@@ -946,6 +948,86 @@ function asT2(p, shell, flag, command) {
     env: { ...p.env, ...T2_ENV }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 60_000,
   });
 }
+
+/** Render the prompt with a local forge, then use the posting stand-in under the same HOME. */
+function postingPrompt(role, location) {
+  const { w, bare } = setup('coord-render-');
+  const p = postWorld('coord-post-');
+  const entry = 'quokka';
+  writeFileSync(join(p.home, '.config', 'rigger', 'private-list'), entry + '\n');
+  if (location === 'home') {
+    p.env.HOME = join(p.base, entry);
+    renameSync(p.home, p.env.HOME);
+  } else {
+    p.env.RIGGER_WORKTREE_ROOT = join(p.base, location === 'listed' ? entry : 'ordinary path', 'root');
+  }
+  const env = { HOME: p.env.HOME, RIGGER_WORKTREE_ROOT: p.env.RIGGER_WORKTREE_ROOT, RIGGER_REPO_URL: bare };
+  const args = role === 'judge' ? ['12', '7', '1'] : ['7', 'rigger-7'];
+  const result = run(w, launcher(`codex-${role}.sh`), args, { env });
+  assert.equal(result.status, 0, result.stderr);
+  const [call] = codexCalls(w);
+  p.env.TMPDIR = call.tmpdir;
+  assert.equal(call.tmpdir.split('/').includes(entry), location !== 'ordinary');
+  assert.ok(call.stdin.includes(call.tmpdir));
+  return { p, prompt: call.stdin, work: call.cwd };
+}
+
+/** Run the prompt's own command. Only the placeholder values come from the fixture. */
+function checkPost(p, text, words, file, listed) {
+  const commands = [...text.matchAll(/`(gh [^`]+)`/g)].map((m) => m[1])
+    .filter((command) => command.startsWith(`gh ${words[0]} ${words[1]} `));
+  assert.equal(commands.length, 1, `one gh ${words.join(' ')} command`);
+  const command = commands[0].replace('<title>', 'Example').replace('<file>', () => file);
+  const clean = `${PASSING}\nsecond line — $value\n\n`;
+  for (const shell of ['bash', 'zsh']) {
+    const before = p.posted().length;
+    writeFileSync(file, clean);
+    const sent = asT2(p, shell, '-c', command);
+    assert.equal(sent.status, 0, `${shell}: ${sent.stderr}`);
+    const calls = p.posted().slice(before);
+    assert.equal(calls.length, 1);
+    const [{ args, files, stdin }] = calls;
+    const parsed = ghCommand(args);
+    assert.deepEqual(parsed.words, words);
+    const [flag, value] = parsed.options.find(([name]) => ['--body-file', '-F', '--body', '-b'].includes(name));
+    const body = ['--body', '-b'].includes(flag) ? value : value === '-' ? stdin : files[value];
+    assert.equal(body, clean);
+    if (!listed) continue;
+    for (const [row, line] of [['C2', ['someone', 'corp.example.net'].join('@')], ['C5', BLOCKED]]) {
+      writeFileSync(file, clean + line + '\n');
+      const refused = asT2(p, shell, '-c', command);
+      assert.equal(p.posted().length, before + 1, `${shell} posted ${row} text`);
+      assert.match(refused.stderr, new RegExp(`^refused: ${row},`));
+      assert.notEqual(refused.status, 0);
+    }
+  }
+}
+
+// Host reason: wiring. Bash and zsh run the rendered verdict command through T2. This depends on no decision Rigger makes.
+test('the judge posts the verdict unchanged through T2 despite a listed directory and refuses private text', () => {
+  for (const location of ['listed', 'home', 'ordinary']) {
+    const { p, prompt, work } = postingPrompt('judge', location);
+    const post = postSection(prompt).join('\n');
+    const file = join(dirname(work), 'verdict-12-codex-reviewer-r1.md');
+    assert.ok(post.includes(`\`${file}\``), 'the verdict file is named separately from the command');
+    checkPost(p, post, ['pr', 'comment', '12'], file, location === 'listed');
+  }
+});
+
+// Host reason: wiring. Bash and zsh run the rendered PR command through T2. This depends on no decision Rigger makes.
+test('the maker opens the PR with the body unchanged through T2 despite a listed directory and refuses private text', () => {
+  for (const location of ['listed', 'ordinary']) {
+    const { p, prompt } = postingPrompt('maker', location);
+    const file = join(p.env.TMPDIR, 'body.md');
+    checkPost(p, prompt, ['pr', 'create'], file, location === 'listed');
+  }
+});
+
+// Host reason: wiring. Bash and zsh run the rendered card command through T2. This depends on no decision Rigger makes.
+test('the maker posts card comments unchanged through T2 despite a listed directory and refuses private text', () => {
+  const { p, prompt } = postingPrompt('maker', 'listed');
+  checkPost(p, prompt, ['issue', 'comment', '7'], join(p.env.TMPDIR, 'comment.md'), true);
+});
 
 const T1_FORMS = (text) => [
   `gh issue comment 1 --body '${text}'`,
