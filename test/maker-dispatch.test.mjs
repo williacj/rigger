@@ -376,7 +376,7 @@ test('R-SAFE-4: real Claude and Codex role dispatch preserve account access', SE
   process.env = { ...saved, PATH: `${bin}${delimiter}${saved.PATH}`, CLAUDE_CONFIG_DIR: join(root, 'claude-config') };
   mkdirSync(process.env.CLAUDE_CONFIG_DIR);
   // Establish the premise that each adapter-controlled key is absent from the engine itself.
-  for (const name of ['CLAUDE_CODE_TMPDIR', 'CODEX_HOME', 'TMPDIR', 'TMPPREFIX']) delete process.env[name];
+  for (const name of ['RIGGER_DISPATCH', 'CLAUDE_CODE_TMPDIR', 'CODEX_HOME', 'TMPDIR', 'TMPPREFIX']) delete process.env[name];
   t.after(() => { process.env = saved; });
   const engine = { ...process.env };
   const calls = accountSpawns(t);
@@ -422,8 +422,8 @@ test('R-SAFE-4: real Claude and Codex role dispatch preserve account access', SE
     assert.deepEqual([observed.uid, observed.euid], [process.getuid(), process.geteuid()], `${provider} A1: real and effective uid equal the engine's`);
     assert.deepEqual([observed.gid, observed.egid], [process.getgid(), process.getegid()], `${provider} A2: real and effective gid equal the engine's`);
     assert.deepEqual(groups(observed.groups), groups(process.getgroups()), `${provider} A3: supplementary groups equal the engine's set`);
-    const added = provider === 'claude' ? { CLAUDE_CODE_TMPDIR: join(workspace, '.claude-tmp') }
-      : { CODEX_HOME: join(scratch, 'codex-home'), TMPDIR: join(scratch, 'tmp'), TMPPREFIX: join(scratch, 'tmp', 'zsh') };
+    const added = { RIGGER_DISPATCH: `account-${provider}`, ...(provider === 'claude' ? { CLAUDE_CODE_TMPDIR: join(workspace, '.claude-tmp') }
+      : { CODEX_HOME: join(scratch, 'codex-home'), TMPDIR: join(scratch, 'tmp'), TMPPREFIX: join(scratch, 'tmp', 'zsh') }) };
     const extra = Object.keys(observed.environment).filter((name) => !Object.hasOwn(engine, name)).sort();
     assert.deepEqual(extra, Object.keys(added).sort(), `${provider} A5: only the inventoried adapter variables are added`);
     for (const [name, digest] of Object.entries(observed.environment)) {

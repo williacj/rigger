@@ -47,8 +47,6 @@ import { damagedRecord, recordOf, secondEngineRecord, startRecorded, treeAsRead,
 function world(t) {
   const directory = scratch(t);
   const { source, origin, repository } = clonedFromOrigin(directory);
-  gitIn(repository, 'config', 'user.email', 'fixture@example.invalid');
-  gitIn(repository, 'config', 'user.name', 'fixture');
   const root = join(directory, 'worktrees');
   const state = join(directory, '.rigger');
   const sink = openSink({ directory: state, run: 'r-test', now: () => 0 });
@@ -919,16 +917,14 @@ function handedWorld(t, branch, below) {
 // proves R-WORK-13, R-WORK-15, R-WORK-16
 test('given L1 handed as the repository a linked worktree at root/rigger-42 on branch owner-work, holding an uncommitted file, an attempt at card 42 fails naming the path', async (t) => {
   const here = handedWorld(t, 'owner-work');
-  await refusedNaming(here.attempt(), here.path, 'WORKSPACE_REFUSED');
-});
-
-// proves R-WORK-13, R-WORK-15, R-WORK-16
-test('given L1 handed as the repository a linked worktree at root/rigger-42 on branch owner-work, after the attempt at card 42 fails, the uncommitted file is byte-identical, and git worktree list --porcelain prints the same as before', async (t) => {
-  const here = handedWorld(t, 'owner-work');
   const before = here.state();
-  await here.attempt().catch(() => {});
-  assert.deepEqual(here.state(), before);
-  assert.equal(readFileSync(join(here.path, 'uncommitted'), 'utf8'), 'the engine\'s own work\n');
+  await t.test('refusal', async () => {
+    await refusedNaming(here.attempt(), here.path, 'WORKSPACE_REFUSED');
+  });
+  await t.test('files and worktree list', () => {
+    assert.deepEqual(here.state(), before);
+    assert.equal(readFileSync(join(here.path, 'uncommitted'), 'utf8'), 'the engine\'s own work\n');
+  });
 });
 
 // proves R-WORK-13, R-WORK-16
@@ -942,16 +938,14 @@ test('given L1 handed as the repository a linked worktree at root/rigger-42 that
 // proves R-WORK-13, R-WORK-16
 test('given L1 handed as the repository a subdirectory of a linked worktree at root/rigger-42 on branch rigger-42, holding an uncommitted file, an attempt at card 42 fails naming the path', async (t) => {
   const here = handedWorld(t, 'rigger-42', 'below');
-  await refusedNaming(here.attempt(), here.path, 'WORKSPACE_REFUSED');
-});
-
-// proves R-WORK-13, R-WORK-16
-test('given L1 handed as the repository a subdirectory of a linked worktree at root/rigger-42 on branch rigger-42, after the attempt at card 42 fails, the uncommitted file is byte-identical, and git worktree list --porcelain prints the same as before', async (t) => {
-  const here = handedWorld(t, 'rigger-42', 'below');
   const before = here.state();
-  await here.attempt().catch(() => {});
-  assert.deepEqual(here.state(), before);
-  assert.equal(readFileSync(join(here.path, 'uncommitted'), 'utf8'), 'the engine\'s own work\n');
+  await t.test('refusal', async () => {
+    await refusedNaming(here.attempt(), here.path, 'WORKSPACE_REFUSED');
+  });
+  await t.test('files and worktree list', () => {
+    assert.deepEqual(here.state(), before);
+    assert.equal(readFileSync(join(here.path, 'uncommitted'), 'utf8'), 'the engine\'s own work\n');
+  });
 });
 
 /**
@@ -974,24 +968,18 @@ function ownerWorld(t) {
 // proves R-WORK-13, R-WORK-15
 test('given the main working tree as the repository, and an owner\'s linked worktree on branch owner-7 at root/rigger-7 holding an uncommitted file, an attempt at card 7 fails naming the path', async (t) => {
   const here = ownerWorld(t);
-  await refusedNaming(here.make(7), here.path, 'WORKSPACE_REFUSED');
-});
-
-// proves R-WORK-13, R-WORK-15
-test('given an owner\'s linked worktree on branch owner-7 at root/rigger-7 holding an uncommitted file, after the attempt at card 7 fails, the file is byte-identical, owner-7 points at the commit it held before, and git worktree list --porcelain prints the same as before', async (t) => {
-  const here = ownerWorld(t);
   const before = here.state();
-  await here.make(7).catch(() => {});
-  assert.deepEqual(here.state(), before);
-  assert.equal(readFileSync(join(here.path, 'uncommitted'), 'utf8'), 'the owner\'s work\n');
-});
-
-// proves R-WORK-13, R-WORK-15
-test('given an owner\'s linked worktree on owner-7 at card 7\'s workspace path holding a read-only file, after the attempt at card 7 fails, the file\'s mode bits are unchanged', async (t) => {
-  const here = ownerWorld(t);
   const mode = statSync(join(here.path, 'read-only')).mode;
-  await here.make(7).catch(() => {});
-  assert.equal(statSync(join(here.path, 'read-only')).mode, mode);
+  await t.test('refusal', async () => {
+    await refusedNaming(here.make(7), here.path, 'WORKSPACE_REFUSED');
+  });
+  await t.test('files, owner branch and worktree list', () => {
+    assert.deepEqual(here.state(), before);
+    assert.equal(readFileSync(join(here.path, 'uncommitted'), 'utf8'), 'the owner\'s work\n');
+  });
+  await t.test('read-only mode', () => {
+    assert.equal(statSync(join(here.path, 'read-only')).mode, mode);
+  });
 });
 
 /** A linked worktree of the repository at card 42's workspace path whose `HEAD` is detached. */
@@ -1008,15 +996,13 @@ function detachedWorld(t) {
 // proves R-WORK-13, R-WORK-15
 test('given a linked worktree of the repository with a detached HEAD at card 42\'s workspace path, an attempt at card 42 fails naming the path', async (t) => {
   const here = detachedWorld(t);
-  await refusedNaming(here.make(42), here.path, 'WORKSPACE_REFUSED');
-});
-
-// proves R-WORK-13, R-WORK-15
-test('given a linked worktree of the repository with a detached HEAD at card 42\'s workspace path, after the attempt fails, its HEAD and its files are unchanged', async (t) => {
-  const here = detachedWorld(t);
   const before = here.state();
-  await here.make(42).catch(() => {});
-  assert.deepEqual(here.state(), before);
+  await t.test('refusal', async () => {
+    await refusedNaming(here.make(42), here.path, 'WORKSPACE_REFUSED');
+  });
+  await t.test('detached HEAD and files', () => {
+    assert.deepEqual(here.state(), before);
+  });
 });
 
 /** A symbolic link at card 42's workspace path to card 43's workspace, on `rigger-43`, holding an uncommitted file. */
@@ -1032,15 +1018,13 @@ async function linkedToCard43(t) {
 // proves R-WORK-13, R-WORK-15
 test('given a symbolic link at card 42\'s workspace path pointing at card 43\'s workspace on rigger-43, which holds an uncommitted file, an attempt at card 42 fails naming the path', async (t) => {
   const here = await linkedToCard43(t);
-  await refusedNaming(here.make(42), here.path, 'WORKSPACE_REFUSED');
-});
-
-// proves R-WORK-13, R-WORK-15
-test('given a symbolic link at card 42\'s workspace path pointing at card 43\'s workspace, after the attempt at card 42 fails, card 43\'s workspace still exists on rigger-43, and its uncommitted file is byte-identical', async (t) => {
-  const here = await linkedToCard43(t);
-  await here.make(42).catch(() => {});
-  assert.equal(branchOf(here.other), 'rigger-43');
-  assert.equal(readFileSync(join(here.other, 'uncommitted'), 'utf8'), 'card 43\'s work\n');
+  await t.test('refusal', async () => {
+    await refusedNaming(here.make(42), here.path, 'WORKSPACE_REFUSED');
+  });
+  await t.test('card 43 branch and uncommitted bytes', () => {
+    assert.equal(branchOf(here.other), 'rigger-43');
+    assert.equal(readFileSync(join(here.other, 'uncommitted'), 'utf8'), 'card 43\'s work\n');
+  });
 });
 
 /**
@@ -1092,15 +1076,13 @@ function cloneWorld(t) {
 // proves R-WORK-13, R-WORK-14
 test('given a separate clone of the repository at card 7\'s workspace path, on branch rigger-7, an attempt at card 7 fails naming the path', async (t) => {
   const here = cloneWorld(t);
-  await refusedNaming(here.make(7), here.path, 'WORKSPACE_REFUSED');
-});
-
-// proves R-WORK-13, R-WORK-14
-test('given a separate clone at card 7\'s workspace path holding a read-only file and an uncommitted file, after the attempt at card 7 fails, both files are byte-identical, the read-only file\'s mode bits are unchanged, and the clone\'s git status --porcelain prints the same as before', async (t) => {
-  const here = cloneWorld(t);
   const before = here.state();
-  await here.make(7).catch(() => {});
-  assert.deepEqual(here.state(), before);
+  await t.test('refusal', async () => {
+    await refusedNaming(here.make(7), here.path, 'WORKSPACE_REFUSED');
+  });
+  await t.test('clone files, mode and status', () => {
+    assert.deepEqual(here.state(), before);
+  });
 });
 
 /**
@@ -1129,16 +1111,15 @@ test('given a registration at card 44\'s workspace path on branch rigger-44, who
 
 test('given a registration at card 44\'s workspace path on branch rigger-44, whose directory is gone and which is locked with any other reason, an attempt at card 44 fails naming the path and the reason', async (t) => {
   const here = staleLockWorld(t, 'rigger-44', 'kept by a person');
-  const failure = await refusedNaming(here.make(44), here.path);
-  assert.ok(failure.message.includes('kept by a person'), failure.message);
-});
-
-test('given a registration at card 44\'s workspace path on branch rigger-44, whose directory is gone and which is locked with another reason, after the attempt fails, the registration and its lock are still listed by git worktree list --porcelain', async (t) => {
-  const here = staleLockWorld(t, 'rigger-44', 'kept by a person');
   const before = listedAt(here.repository, here.path);
   assert.ok(before?.includes('\nlocked kept by a person'), before);
-  await here.make(44).catch(() => {});
-  assert.equal(listedAt(here.repository, here.path), before);
+  await t.test('refusal naming the path and lock reason', async () => {
+    const failure = await refusedNaming(here.make(44), here.path);
+    assert.ok(failure.message.includes('kept by a person'), failure.message);
+  });
+  await t.test('registration and lock', () => {
+    assert.equal(listedAt(here.repository, here.path), before);
+  });
 });
 
 test('given a registration at card 44\'s workspace path on a branch other than rigger-44, whose directory is gone and which is locked with the reason git worktree add writes, an attempt at card 44 fails naming the path, and the registration is still listed afterwards', async (t) => {
@@ -1346,26 +1327,20 @@ function nestedOwnerWorld(t, at = 'owner') {
 // proves R-WORK-13, R-WORK-17
 test('given the main worktree as the repository, and an owner\'s linked worktree registered at rigger-42/owner inside card 42\'s own workspace on rigger-42, holding an uncommitted file, an attempt at card 42 fails naming the path', async (t) => {
   const here = nestedOwnerWorld(t);
-  await refusedNaming(here.make(42), here.path, 'WORKSPACE_REFUSED');
-});
-
-// proves R-WORK-13, R-WORK-17
-test('given an owner\'s linked worktree registered at rigger-42/owner inside card 42\'s own workspace, after the attempt at card 42 fails, its uncommitted file is byte-identical, and git worktree list --porcelain prints the same as before', async (t) => {
-  const here = nestedOwnerWorld(t);
   const before = here.state();
-  await here.make(42).catch(() => {});
-  assert.deepEqual(here.state(), before);
-  assert.equal(readFileSync(join(here.owner, 'uncommitted'), 'utf8'), 'the owner\'s work\n');
-});
-
-// proves R-WORK-13, R-WORK-17
-test('given an owner\'s linked worktree registered at rigger-42/owner inside card 42\'s own workspace, holding a read-only file, after the attempt at card 42 fails, that file\'s mode bits are unchanged, and so are those of every file in card 42\'s workspace', async (t) => {
-  const here = nestedOwnerWorld(t);
   const mode = statSync(join(here.owner, 'read-only')).mode;
-  const before = modes(here.path);
-  await here.make(42).catch(() => {});
-  assert.equal(statSync(join(here.owner, 'read-only')).mode, mode);
-  assert.deepEqual(modes(here.path), before);
+  const modesBefore = modes(here.path);
+  await t.test('refusal', async () => {
+    await refusedNaming(here.make(42), here.path, 'WORKSPACE_REFUSED');
+  });
+  await t.test('owner files and worktree list', () => {
+    assert.deepEqual(here.state(), before);
+    assert.equal(readFileSync(join(here.owner, 'uncommitted'), 'utf8'), 'the owner\'s work\n');
+  });
+  await t.test('mode bits across the workspace', () => {
+    assert.equal(statSync(join(here.owner, 'read-only')).mode, mode);
+    assert.deepEqual(modes(here.path), modesBefore);
+  });
 });
 
 // proves R-WORK-13, R-WORK-17
@@ -1403,16 +1378,15 @@ async function linkedOwnerWorld(t) {
 test('given card 42\'s own workspace on rigger-42 holding a symbolic link that points at an owner\'s linked worktree elsewhere, holding an uncommitted file, an attempt at card 42 replaces card 42\'s workspace', async (t) => {
   const here = await linkedOwnerWorld(t);
   const made = await here.make(42);
-  assert.equal(branchOf(made.path), 'rigger-42');
-  assert.equal(existsSync(join(made.path, 'owner')), false);
-});
-
-test('given card 42\'s own workspace holding a symbolic link to an owner\'s linked worktree elsewhere, after the attempt at card 42, the owner\'s worktree still exists, its uncommitted file is byte-identical, and git worktree list --porcelain still lists it', async (t) => {
-  const here = await linkedOwnerWorld(t);
-  await here.make(42);
-  assert.equal(branchOf(here.owner), 'owner');
-  assert.equal(readFileSync(join(here.owner, 'uncommitted'), 'utf8'), 'the owner\'s work\n');
-  assert.ok(worktreeList(here.repository).includes(`worktree ${realpathSync(here.owner)}\n`), worktreeList(here.repository));
+  await t.test('replacement', () => {
+    assert.equal(branchOf(made.path), 'rigger-42');
+    assert.equal(existsSync(join(made.path, 'owner')), false);
+  });
+  await t.test('owner worktree, branch, bytes and registration', () => {
+    assert.equal(branchOf(here.owner), 'owner');
+    assert.equal(readFileSync(join(here.owner, 'uncommitted'), 'utf8'), 'the owner\'s work\n');
+    assert.ok(worktreeList(here.repository).includes(`worktree ${realpathSync(here.owner)}\n`), worktreeList(here.repository));
+  });
 });
 
 // proves R-WORK-13

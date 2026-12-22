@@ -886,6 +886,14 @@ export function workingProcess(world, pid, directory) {
   });
 }
 
+/** Installs on `host` the manual `clock`, advanced by its pauses, and a signal answering ESRCH; returns the replaced descriptors. */
+export function controlGitHost(host, clock) {
+  const originals = new Map(['clock', 'signal'].map((key) => [key, Object.getOwnPropertyDescriptor(host, key)]));
+  Object.defineProperty(host, 'clock', { configurable: true, value: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) } });
+  Object.defineProperty(host, 'signal', { configurable: true, value: () => { throw Object.assign(new Error('controlled git group is absent'), { code: 'ESRCH' }); } });
+  return originals;
+}
+
 /** A real L2/L3 loop over the shared forge and process-table doubles, with no executable agent. */
 export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, settings, observe = () => {}, accepted = () => {}, beforeWorkspace } = {}) {
   const { minimalConfig } = await import('./optional-config.mjs');
@@ -912,9 +920,7 @@ export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, se
   const clock = manualClock(0);
   // Capture native git before the verb installs its controlled default host.
   const { realHost } = await import('../src/substrate/host.mjs');
-  const originals = new Map(['clock', 'signal'].map((key) => [key, Object.getOwnPropertyDescriptor(realHost, key)]));
-  Object.defineProperty(realHost, 'clock', { configurable: true, value: { ...clock, pause: async (delay) => clock.advance(clock.now() + delay) } });
-  Object.defineProperty(realHost, 'signal', { configurable: true, value: () => { throw Object.assign(new Error('controlled git group is absent'), { code: 'ESRCH' }); } });
+  const originals = controlGitHost(realHost, clock);
   const table = new Map();
   const nativeSpawn = realHost.spawn;
   const base = trackerWorld(clock, 900_010_000, table);

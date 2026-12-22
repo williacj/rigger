@@ -1,0 +1,246 @@
+// ABOUTME: Exercises the once bin, executable stand-ins and judge interruption on the native host.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readEvents } from '../src/observation/sink.mjs';
+import { installFakeGh, seedRepository } from './fake-gh.mjs';
+import { gitIn } from './git-repository.mjs';
+import { consumerRepository } from './once-consumer.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+import { EXIT_IF_WARMING, ownedChild, sweep, warmed } from './process-fixtures.mjs';
+import { installStandInAgent, standInAgent } from './stub-claude.mjs';
+import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { ADMITTED, COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
+
+const { 60_000: SETTLES_WITHIN } = BOUNDS;
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
+
+/** The consumer's config: the template's, with its repository, its board and N 3 filled in, and kinds listing no provisioning. */
+const config = () => consumerConfig(3);
+
+/**
+ * A stand-in for the agent CLI every role in the template's config dispatches through, placed in
+ * `dir`, which records each run beside itself. A dispatch in M2 and M4 runs the provider's CLI,
+ * so a run of it is what a started dispatch would show.
+ * It is run once before this returns (`warmed`), exiting before its body, so its first exec is not
+ * held inside a run.
+ */
+function installAgentCli(dir) {
+  const record = join(dir, 'agent-runs');
+  const fence = '```';
+  writeFileSync(join(dir, 'claude'), `#!/bin/sh\n${EXIT_IF_WARMING}\nprintf '%s\\n' "$*" >> "\${0%/*}/agent-runs"\nif [ "\${RIGGER_TEST_ESCALATE:-}" = 1 ]; then\n  prompt=$(cat)\n  dispatch=$(printf '%s\\n' "$prompt" | awk '/^dispatch: d-/ { print $2; exit }')\n  category=critical\n  if [ "\${RIGGER_TEST_ESCALATE_AMBIGUOUS:-}" = 1 ]; then category=ambiguous; fi\n  body=$(printf '%s\\n' 'I cannot meet acceptance item 1.' '${fence}rigger-escalation' "category: $category" 'item: 1' 'reason: The required condition failed.' "dispatch: $dispatch" '${fence}')\n  gh api repos/acme/widgets/issues/10/comments -X POST -f "body=$body" >/dev/null || exit $?\nfi\nexit 0\n`);
+  chmodSync(join(dir, 'claude'), 0o755);
+  warmed(join(dir, 'claude'));
+  return { runs: () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').filter(Boolean) : []) };
+}
+
+/**
+ * The stand-in agent acting as `plan` says, installed in a directory of its own that also holds a
+ * `git` answering as the git first on this process's PATH does and, once it has answered a command
+ * naming a judge's directory under the consumer's worktree root, replacing the consumer's event
+ * stream with a directory of that name, which no append can open: L1 has made the judge's
+ * directory, and the record then refuses its event. The consumer is `consumer` beside the root,
+ * as `consumerHolding` and the default root place them.
+ * The `git` is run once before this returns (`warmed`), exiting before its body, so its first exec
+ * is not held inside a run.
+ */
+function standInRefusingStreamAfterJudgeMake(plan) {
+  const dir = temporaryDirectory('rigger-once-judge-git-', { beforeRemoval: () => sweep(dir) });
+  const git = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  assert.match(git, /^\//, 'no git was found on PATH');
+  writeFileSync(join(dir, 'git'), [
+    '#!/bin/sh',
+    EXIT_IF_WARMING,
+    `'${git}' "$@"`,
+    'status=$?',
+    'for arg in "$@"; do',
+    '  case "$arg" in */widgets-worktrees/judges/*) stream="${arg%%/widgets-worktrees/judges/*}/consumer/.rigger/events.jsonl"; rm -f "$stream"; mkdir -p "$stream" ;; esac',
+    'done',
+    'exit $status',
+    '',
+  ].join('\n'));
+  chmodSync(join(dir, 'git'), 0o755);
+  warmed(join(dir, 'git'));
+  return installStandInAgent(dir, plan);
+}
+
+// Host reason: wiring.
+// Rigger decision: none; the executable fixture warms without acting.
+test('the agent CLI stand-in, once installed, has recorded no run, and its directory holds only itself', () => {
+  const dir = temporaryDirectory('rigger-warming-agent-');
+
+  const agent = installAgentCli(dir);
+
+  assert.deepEqual(agent.runs(), []);
+  assert.deepEqual(readdirSync(dir).sort(), ['claude']);
+});
+
+// Host reason: wiring.
+// Rigger decision: none; the executable fixture warms without acting.
+test('the stand-in that refuses the stream once a judge\'s directory is made, once made, has recorded no run, and its directory holds only its git, itself and its plan', () => {
+  const agent = standInRefusingStreamAfterJudgeMake({});
+
+  assert.deepEqual(agent.runs(), []);
+  assert.deepEqual(readdirSync(agent.dir).sort(), ['claude', 'git', 'plan.json']);
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/once.test.mjs :: --help's line for once says it claims one card, provisions its workspace and dispatches its maker
+test('--help\'s line for once says it claims one card, provisions its workspace and dispatches its maker', () => {
+  const shown = spawnSync(process.execPath, [bin, '--help'], { encoding: 'utf8' });
+
+  assert.equal(shown.status, 0, shown.stderr);
+  const line = shown.stdout.split('\n').find((held) => /^\s*once\b/.test(held));
+  assert.ok(line, shown.stdout);
+  assert.match(line, /claim one card, provision its workspace and dispatch its maker, then exit/, line);
+  assert.doesNotMatch(line, /before M4/, line);
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/once.test.mjs :: 1437 B1: cleanup spends no round and only the second judge failure escalates with both dispatches
+// proves R-LOOP-26, R-LOOP-27
+test('1437 B1 CLI: two fresh once processes escalate the second failure naming the judge and both dispatches', SETTLES_WITHIN, async () => {
+  const settings = config();
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer'] } };
+  const consumer = consumerRepository(settings);
+  const head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+  const directory = temporaryDirectory('rigger-failure-pair-once-');
+  const fake = installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Review')] } });
+  seedRepository(fake, { pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: head, diff: '' }] });
+  const agent = standInAgent({ 10: { reviewer: { exit: 7 } } });
+  const env = { ...process.env, PATH: agent.first(directory + delimiter + process.env.PATH), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-failure-pair-home-') };
+  const events = () => readEvents(join(consumer, '.rigger'));
+  for (let invocation = 1; invocation <= 2; invocation += 1) {
+    const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, env, encoding: 'utf8' });
+    assert.equal(ran.error, undefined);
+    assert.equal(ran.signal, null, 'each independent CLI process must settle naturally');
+    const failures = events().filter(({ event }) => event === 'judge.failed');
+    assert.equal(failures.length, invocation, ran.stdout + ran.stderr);
+    assert.ok(failures.every(({ outcome }) => outcome.exit === 7 && !outcome.timedOut));
+    const raised = events().filter(({ event }) => event === 'review.escalate');
+    assert.equal(raised.length, invocation - 1, 'only the second CLI invocation escalates');
+  }
+  const failures = events().filter(({ event }) => event === 'judge.failed');
+  assert.notEqual(failures[0].run, failures[1].run, 'the invocations share no in-process loop memory');
+  assert.notEqual(failures[0].dispatch, failures[1].dispatch);
+  const [raised] = events().filter(({ event }) => event === 'review.escalate');
+  assert.equal(raised.category, 'ambiguous');
+  assert.equal(raised.raiser, 'loop');
+  for (const text of ['reviewer', ...failures.map(({ dispatch }) => dispatch)]) assert.ok(raised.reason.includes(text), text);
+  const items = await (await fake.model()).operations.readItems();
+  assert.equal(items[0].column, 'Owner');
+  assert.ok(items[0].labels.includes('rigger:escalated'));
+});
+
+import { spentRounds } from './judge-world.mjs';
+import { waitFor } from './loop-world.mjs';
+
+/** A real consumer engine held at its judge, interrupted only after its recorded child reaches readiness. */
+async function interruptedJudge(t, signal) {
+  const settings = config();
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer'] } };
+  const consumer = consumerRepository(settings);
+  const head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+  const directory = temporaryDirectory('rigger-interrupted-judge-');
+  const fake = installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Review')] } });
+  seedRepository(fake, { pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: head, diff: '' }] });
+  const agent = standInAgent({ 10: { reviewer: { hold: true } } });
+  const env = { ...process.env, PATH: agent.first(directory + delimiter + process.env.PATH), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-interrupted-home-') };
+  const child = spawn(process.execPath, [bin, 'once'], { cwd: consumer, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.ok(child.pid > 0, 'record the engine child pid before any signal');
+  const ended = ownedChild(t, child, () => sweep(agent.dir));
+  child.stdout.resume();
+  child.stderr.resume();
+  await waitFor(() => agent.held(10, 'reviewer'), 20_000);
+  const state = join(consumer, '.rigger');
+  const events = () => readEvents(state);
+  const dispatch = events().find(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'reviewer').dispatch;
+  const comments = () => JSON.parse(readFileSync(join(directory, 'board.json'), 'utf8')).repository.pullRequests[0].comments ?? [];
+  const round = { number: 10, pull: 11, body: ADMITTED };
+  const before = spentRounds(comments(), round);
+  child.kill(signal);
+  const [, endedBy] = await ended;
+  assert.equal(endedBy, signal, 'the recorded engine child ended by the requested signal');
+  return { agent, events, dispatch, before, spent: () => spentRounds(comments(), round),
+    restart() {
+      agent.plan(10, 'reviewer', { exit: 7 });
+      const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, env, encoding: 'utf8' });
+      assert.equal(ran.error, undefined);
+      return ran;
+    } };
+}
+
+// A dead engine cannot settle its orphan judge; the next engine's recorded kill is no judge failure.
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/once.test.mjs :: 1437 B1: cleanup spends no round and only the second judge failure escalates with both dispatches
+// proves R-LOOP-25
+test('1437 A9: a later start kills a dead engine judge without counting that dispatch as failed or spending a round', SETTLES_WITHIN, async (t) => {
+  const built = await interruptedJudge(t, 'SIGKILL');
+  built.restart();
+  assert.ok(built.events().some(({ event, dispatch }) => event === 'recorded.killed' && dispatch === built.dispatch), 'the later engine actually ended the orphan');
+  assert.deepEqual(built.events().filter(({ event, dispatch }) => event === 'judge.failed' && dispatch === built.dispatch), []);
+  assert.equal(built.spent(), built.before);
+});
+
+// Exit cleanup records an L1 end, while the ending engine has no L2 judge settle to classify it.
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/once.test.mjs :: 1437 B1: cleanup spends no round and only the second judge failure escalates with both dispatches
+// proves R-LOOP-25
+test('1437 A12: engine exit cleanup ends its judge without a failure event or a spent round', SETTLES_WITHIN, async (t) => {
+  const built = await interruptedJudge(t, 'SIGTERM');
+  assert.ok(built.events().some(({ event, dispatch }) => event === 'dispatch.end' && dispatch === built.dispatch), 'exit cleanup records the judge dispatch end');
+  assert.deepEqual(built.events().filter(({ event, dispatch }) => event === 'judge.failed' && dispatch === built.dispatch), []);
+  assert.equal(built.spent(), built.before);
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/once.test.mjs :: once after the bin's pause claims nothing, and after its resume claims as it does where no pause was
+test('the bin passes the owner pause and resume to the next once process', SETTLES_WITHIN, () => {
+  const consumer = consumerRepository();
+  const dir = temporaryDirectory('rigger-once-owner-');
+  const fake = installFakeGh(dir, { repo: REPO, project: PROJECT,
+    board: { columns: COLUMNS, fields: FIELDS, items: [card(20, 'Ready'), card(10, 'Ready')] } });
+  const agent = installAgentCli(dir);
+  const invoke = verb => {
+    const ran = spawnSync(process.execPath, [bin, verb], { cwd: consumer, encoding: 'utf8',
+      env: { ...process.env, PATH: [dir, process.env.PATH].join(delimiter), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-owner-home-') } });
+    assert.equal(ran.error, undefined);
+    return ran;
+  };
+  assert.equal(invoke('pause').status, 0);
+  const paused = invoke('once');
+  assert.equal(paused.status, 0, paused.stderr);
+  assert.match(paused.stdout, /admission is closed by owner/);
+  assert.deepEqual(agent.runs(), []);
+  assert.equal(invoke('resume').status, 0);
+  const resumed = invoke('once');
+  assert.equal(resumed.status, 1, resumed.stderr);
+  assert.match(resumed.stderr, /claimed #10/);
+  assert.equal(agent.runs().length, 1);
+  assert.match(agent.runs()[0], /--append-system-prompt-file \S*\/rigger-10\/\.claude\/agents\/engineer\.md$/);
+  assert.ok(fake.sent().length > 0);
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/once.test.mjs :: once hands loop the process's own environment, which reaches the maker, as a variable set only in the bin's environment shows
+test('the real maker receives the environment set only on the once bin', SETTLES_WITHIN, async t => {
+  const consumer = consumerRepository();
+  const dir = temporaryDirectory('rigger-once-env-');
+  installFakeGh(dir, { repo: REPO, project: PROJECT,
+    board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] } });
+  const agent = standInAgent();
+  const child = spawn(process.execPath, [bin, 'once'], { cwd: consumer, stdio: 'ignore',
+    env: { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-owner-home-'),
+      RIGGER_STAND_IN_MARK: 'from-the-bin', PATH: agent.first([dir, process.env.PATH].join(delimiter)) } });
+  const [status] = await ownedChild(t, child, () => sweep(agent.dir));
+  assert.equal(status, 1);
+  assert.deepEqual(agent.runs().map(run => run.env), [{ RIGGER_STAND_IN_MARK: 'from-the-bin' }]);
+});

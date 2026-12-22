@@ -7,12 +7,18 @@ import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { killRecordedGroups } from '../src/execution/run.mjs';
 import { dispatch } from '../src/execution/run.mjs';
 import { readGroups } from '../src/execution/groups.mjs';
-import { trackerWorld, turn } from './process-fixtures.mjs';
+import { controlGitHost, trackerWorld, turn } from './process-fixtures.mjs';
 import { workingProcess } from './process-fixtures.mjs';
 import { BACKSTOP } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { descent, holdsMark } from '../src/execution/run.mjs';
+import { realHost } from '../src/substrate/host.mjs';
+import { repositoryAt, worktreeAt } from './git-repository.mjs';
 
 /** L1's observable events and an injected L0 host using the documented ps contracts in trackerWorld. */
 function signWorld(t) {
@@ -1686,5 +1692,185 @@ test('C3 C4 C7 C8 C10: a start keeps a read sign while no whole-table read shows
     assert.equal(later.status, 'rejected', 'the later dispatch was not refused');
     assert.equal(later.reason.code, 'SIGN_STOPPED');
     assert.equal(spawned.length, 0, 'the later dispatch started a command');
+  });
+});
+
+// The break: dispatch leaving RIGGER_DISPATCH out of the command's environment, or keeping a value
+// the caller's environment held in its place.
+test('every command dispatch starts has RIGGER_DISPATCH in its environment, holding that dispatch\'s id, in a workspace or not', { timeout: 10_000 }, async (t) => {
+  for (const place of ['outside a workspace', 'in a workspace']) await t.test(place, async (t) => {
+    const world = signWorld(t);
+    const environments = [];
+    const fixture = world.host.spawn;
+    world.host.spawn = (command, args, options) => { environments.push(options.env); return fixture(command, args, options); };
+    const workspace = realpathSync.native(temporaryDirectory('rigger-mark-workspace-', { context: t }));
+    const id = `d-${randomUUID()}`;
+    const running = world.start(id, { env: { KEPT: 'kept', RIGGER_DISPATCH: `d-${randomUUID()}` }, ...(place === 'in a workspace' ? { workspace, cwd: workspace } : {}) });
+    await turn(t);
+    world.finish();
+    await running;
+    assert.equal(environments.length, 1, 'the dispatch started no command, or more than one');
+    assert.equal(environments[0].RIGGER_DISPATCH, id, 'the command did not hold its own dispatch\'s id');
+    assert.equal(environments[0].KEPT, 'kept', 'the rest of the caller\'s environment did not reach the command');
+  });
+});
+
+// The break: an empty variable, or any value with RIGGER_DISPATCH's name, read as a mark; a
+// prefix other than the literal `d-` read as one. Dispatch issues `d-` and `randomUUID()`, whose
+// hex digits are lower case; a UUID's hex digits are read in either case (RFC 9562, section 4),
+// so a UUID in capitals after `d-` is still of the form, and only the prefix is literal.
+test('an environment holds a dispatch\'s mark for every value of the dispatch-id form, one no dispatch was given included, and for no other value', () => {
+  const own = `d-${randomUUID()}`;
+  const uuid = own.slice(2);
+  const marked = { own, another: `d-${randomUUID()}`, 'given to no dispatch': 'd-00000000-0000-4000-8000-000000000000', 'a UUID in capitals': `d-${randomUUID().toUpperCase()}` };
+  const unmarked = {
+    absent: undefined, empty: '', 'an id of another form': 'd-first', 'a UUID with no prefix': randomUUID(), 'a mark with more after it': `${own}x`,
+    'a capital prefix': `D-${uuid}`, 'another letter': `x-${uuid}`, 'a prefix with no hyphen': `d${uuid}`, 'a prefix with a space before it': ` ${own}`,
+  };
+  for (const [name, value] of Object.entries(marked)) assert.equal(holdsMark({ RIGGER_DISPATCH: value }), true, `${name} holds no mark`);
+  for (const [name, value] of Object.entries(unmarked)) assert.equal(holdsMark(value === undefined ? {} : { RIGGER_DISPATCH: value }), false, `${name} holds a mark`);
+});
+
+// The descent tests below take their process table from trackerWorld's ps double, whose rows
+// answer each column `ps -o` names, joined by single spaces (see trackerWorld). Git is the real
+// one, the authority on which working trees the repository has (`D16` rule 1).
+
+/** The start every controlled row prints, as trackerWorld prints it, in seconds since the epoch as a record holds it. */
+const ROW_STARTED = Date.UTC(2026, 9, 29, 12, 0, 0) / 1000;
+
+/**
+ * A repository with its main working tree and, unless `linked` is false, one linked worktree, a
+ * process table the test fills, and L1's descent answer for process 700 asked from `at`. L0's git
+ * call runs under the injected clock, and a signal to its ended group answers that it is gone.
+ */
+function descentWorld(t, { linked = true } = {}) {
+  const clock = manualClock(0);
+  const world = trackerWorld(clock, 900_030_000);
+  world.table.clear();
+  const originals = controlGitHost(realHost, clock);
+  t.after(() => { for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor); });
+  const root = realpathSync.native(temporaryDirectory('rigger-descent-', { context: t }));
+  const main = repositoryAt(join(root, 'main'), { README: 'Controlled descent fixture.\n' });
+  const tree = linked ? worktreeAt(main, join(root, 'linked'), 'rigger-1793') : undefined;
+  const row = (pid, parent, group = pid, state = 'S') => world.table.set(pid, { pid, parent, group, started: 'Thu Oct 29 12:00:00 2026', state });
+  const record = (worktree, entries) => {
+    mkdirSync(join(worktree, '.rigger'), { recursive: true });
+    writeFileSync(join(worktree, '.rigger', 'groups.json'), typeof entries === 'string' ? entries : JSON.stringify(entries));
+  };
+  const sink = { emitter: () => ({ emit: () => {} }) };
+  const ask = (env = {}, at = main) => descent({ env, pid: 700, repository: at, state: '.rigger', sink, host: world.host });
+  const tableReads = () => world.reads.filter(({ tool, args }) => tool === world.host.ps && args.includes('-A')).length;
+  return { ...world, root, main, tree, row, record, ask, tableReads };
+}
+
+/** An entry for the dispatch `id` whose group is `group`, its leader started at `ROW_STARTED`. */
+const entryFor = (group, id, fields = {}) => ({ group, started: ROW_STARTED, dispatch: id, card: 1793, ...fields });
+
+// The break: the mark read after the table, or the walk made though a mark answers.
+test('a process whose environment holds its own dispatch\'s mark, or another\'s, is answered descends with no read of the process table', { timeout: 10_000 }, async (t) => {
+  const world = descentWorld(t);
+  world.row(700, 1);
+  for (const id of [`d-${randomUUID()}`, `d-${randomUUID()}`]) {
+    assert.deepEqual(await world.ask({ RIGGER_DISPATCH: id }), { outcome: 'descends', by: 'mark' });
+  }
+  assert.equal(world.tableReads(), 0, 'a mark still read the process table');
+});
+
+// Table D's three replaced rows whose answer is "descends". The breaks: the walk stopping at the
+// process itself; an entry marked settled skipped.
+test('a process whose environment was replaced, that a record places itself, through a live ancestor, or in a settled entry, is answered descends', { timeout: 20_000 }, async (t) => {
+  const id = `d-${randomUUID()}`;
+  const cases = {
+    'the variable absent, the record placing the process itself': { env: {}, entry: entryFor(600, id, { tracked: [{ pid: 700, started: ROW_STARTED }] }) },
+    'the variable empty, the record placing a live ancestor in its group': { env: { RIGGER_DISPATCH: '' }, entry: entryFor(600, id) },
+    'the variable empty, the record naming a live ancestor it tracks': { env: { RIGGER_DISPATCH: '' }, entry: entryFor(800, id, { tracked: [{ pid: 610, started: ROW_STARTED }] }) },
+    'the variable of another form, the process itself in a settled entry': { env: { RIGGER_DISPATCH: 'd-first' }, entry: entryFor(800, id, { settled: true, unended: [{ pid: 700, started: ROW_STARTED }] }) },
+    'the variable of another form, a live ancestor in a settled entry\'s group': { env: { RIGGER_DISPATCH: 'd-first' }, entry: entryFor(600, id, { settled: true, unread: [{ kind: 'dispatch', reason: 'controlled' }] }) },
+  };
+  for (const [name, { env, entry }] of Object.entries(cases)) await t.test(name, async (t) => {
+    const world = descentWorld(t);
+    world.row(1, 0);
+    world.row(500, 1);
+    world.row(600, 500);
+    world.row(610, 600, 600);
+    world.row(700, 610, 700);
+    world.record(world.main, [entry]);
+    assert.deepEqual(await world.ask(env), { outcome: 'descends', by: 'record', worktree: world.main, id });
+    assert.equal(world.tableReads(), 1, 'the answer did not rest on one whole-table read');
+  });
+});
+
+// Table P's process-table and record states. The breaks: an ancestor above one that has exited
+// read as live; a process named by pid alone; a walk that never ends.
+test('the walk ends at an exited parent, an unlisted parent or process 1, and a record places only the processes it names by pid and start', { timeout: 20_000 }, async (t) => {
+  const id = `d-${randomUUID()}`;
+  const cases = {
+    'a parent listed that has exited, below the recorded ancestor': { rows: [[610, 1, 600], [650, 610, 650, 'Z'], [700, 650, 700]], entry: entryFor(600, id) },
+    'a parent the table does not list': { rows: [[700, 999, 700]], entry: entryFor(800, id, { tracked: [{ pid: 999, started: ROW_STARTED }] }) },
+    'process 1 listing itself as its parent': { rows: [[1, 1, 1], [700, 1, 700]], entry: entryFor(800, id) },
+    // A record cannot name process 1 (groups.mjs), so the walk's stop shows only where the table
+    // lists a recorded process above process 1: a walk that crossed it would be placed.
+    'process 1, a recorded process the table lists above it': { rows: [[600, 1, 600], [1, 600, 1], [700, 1, 700]], entry: entryFor(600, id) },
+    'a record naming the process at another start': { rows: [[700, 1, 700]], entry: entryFor(800, id, { tracked: [{ pid: 700, started: ROW_STARTED - 1 }] }) },
+    'a record naming the group of a leader at another start': { rows: [[600, 1, 600], [700, 600, 600]], entry: entryFor(600, id, { started: ROW_STARTED - 1 }) },
+    'a record naming no group or process the walk holds': { rows: [[600, 1, 600], [700, 1, 700]], entry: entryFor(600, id) },
+  };
+  for (const [name, { rows, entry }] of Object.entries(cases)) await t.test(name, async (t) => {
+    const world = descentWorld(t);
+    for (const each of rows) world.row(...each);
+    world.record(world.main, [entry]);
+    assert.deepEqual(await world.ask(), { outcome: 'unplaced' });
+    assert.equal(world.tableReads(), 1, 'the answer did not rest on one whole-table read');
+  });
+});
+
+// Table P's working trees. The break: only the working tree the process runs in read for a record.
+test('the record of each working tree git lists is read, a linked worktree\'s and the main one\'s, and an absent record leaves the answer to the others', { timeout: 20_000 }, async (t) => {
+  const id = `d-${randomUUID()}`;
+  for (const [name, { linked, holder, at }] of Object.entries({
+    'one working tree, the main one, holding the record': { linked: false, holder: 'main', at: 'main' },
+    'asked from the main working tree, the linked worktree holding the record': { linked: true, holder: 'tree', at: 'main' },
+    'asked from the linked worktree, the main working tree holding the record': { linked: true, holder: 'main', at: 'tree' },
+  })) await t.test(name, async (t) => {
+    const world = descentWorld(t, { linked });
+    world.row(700, 1, 700);
+    world.record(world[holder], [entryFor(800, id, { tracked: [{ pid: 700, started: ROW_STARTED }] })]);
+    assert.deepEqual(await world.ask({}, world[at]), { outcome: 'descends', by: 'record', worktree: world[holder], id });
+  });
+  await t.test('no working tree holding a record', async (t) => {
+    const world = descentWorld(t);
+    world.row(700, 1, 700);
+    assert.deepEqual(await world.ask(), { outcome: 'unplaced' });
+  });
+});
+
+// "States the register gives no answer for". The break: a failed read answered as unplaced.
+test('a failed whole-table read, an unreadable record and a failed list of working trees are each answered unread, naming that input', { timeout: 20_000 }, async (t) => {
+  await t.test('the whole-table read fails', async (t) => {
+    const world = descentWorld(t);
+    world.row(700, 1, 700);
+    world.inject((tool, args) => (tool === world.host.ps && args.includes('-A') ? { status: 1, stdout: '', stderr: 'ps: controlled failure\n' } : undefined));
+    const answer = await world.ask();
+    assert.equal(answer.outcome, 'unread');
+    assert.equal(answer.input, 'process table');
+  });
+  await t.test('a record exists and cannot be read', async (t) => {
+    const world = descentWorld(t);
+    world.row(700, 1, 700);
+    world.record(world.tree, '{ not entries');
+    const answer = await world.ask();
+    assert.equal(answer.outcome, 'unread');
+    assert.equal(answer.input, 'record');
+    assert.equal(answer.worktree, world.tree);
+  });
+  await t.test('git\'s list of the working trees fails', async (t) => {
+    const world = descentWorld(t);
+    world.row(700, 1, 700);
+    const outside = realpathSync.native(temporaryDirectory('rigger-descent-outside-', { context: t }));
+    const answer = await world.ask({}, outside);
+    assert.equal(answer.outcome, 'unread');
+    assert.equal(answer.input, 'worktree list');
+    // The card fixes no order between git's list and the table, so either may be read first.
+    assert.ok(world.tableReads() <= 1, 'the answer read the process table more than once');
   });
 });
