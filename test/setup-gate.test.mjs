@@ -292,6 +292,32 @@ test('a run refused before its first write names only the settings its reads sho
   });
 });
 
+// proves R-GATE-81
+test('a read of steps 4 to 7 the forge refuses after an earlier one answered: the refused read named, each setting the earlier reads showed not holding named with why, no setting written, non-zero', async (t) => {
+  const unpinned = leftUnheld('the ruleset "ruleset 21" (21)', 'it does not require rigger/gate pinned to the App 424242 alone, active on the default branch');
+  const noRuleset = leftUnheld(`the ruleset "${RULESET_NAME}"`, UNSHOWN);
+  const rows = [
+    ['the visibility, after the default branch', READS['the visibility']],
+    ['the workflow, after the visibility', READS['the workflow']],
+    ['the rulesets, after the workflow', READS['a ruleset']],
+    ['branch protection, after an empty ruleset list', READS['branch protection'], {}, [], [noRuleset]],
+    ['branch protection, after a kept ruleset read disabled', READS['branch protection'], rulesetSeed(21, { enforcement: 'disabled' }), [['ruleset', 21]], [unpinned]],
+    ['the event policy list, after no ruleset', READS['an Actions event policy'], {}, [], [noRuleset]],
+    ['policy 42, after a kept policy 41 read disabled', [is('GET actions/policies/42'), 'readEventPolicy'], { policies: [policy(41, { enforcement: 'disabled' }), policy(42)] }, [['policy', 41]],
+      [noRuleset, leftUnheld('the Actions event policy "policy 41" (41)', 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events')]],
+  ];
+  for (const [name, [matches, operation], seed = {}, created = [], unheld = []] of rows) {
+    await t.test(name, async (t) => {
+      const world = await keptWorld(t, { seed, script: answering(matches, printed(403, 'Forbidden')) }, created);
+      const { text, code } = await world.run();
+      assert.notEqual(code, 0);
+      wroteNothing(world, name);
+      assert.match(text, new RegExp(`the forge refused a read: ${operation} on board 3 failed: .*HTTP 403`));
+      for (const line of unheld) assert.ok(text.includes(line), `${line}\n---\n${text}`);
+    });
+  }
+});
+
 /** Each read the first table names, by what the run sends for it. */
 const READS = {
   'the default branch': [is('graphql defaultBranchRef'), 'readDefaultBranch'],

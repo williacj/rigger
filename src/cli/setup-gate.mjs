@@ -202,9 +202,9 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     gate !== undefined && gate?.policies !== null && branch && !(keep && besides.length === 0) && [`the deployment-branch policy admitting ${printable(branch.name)} in ${GATE_ENVIRONMENT}`,
       gate === null ? `${GATE_ENVIRONMENT} is absent` : keep ? `${GATE_ENVIRONMENT} also admits ${besides.map(({ type, name }) => `the ${printable(type)} ${printable(name)}`).join(', ')}` : `${GATE_ENVIRONMENT} holds no such policy`],
     ...(gate === null ? ['variable GATE_APP_ID', 'secret GATE_APP_PRIVATE_KEY'].map((setting) => [`the ${setting} in ${GATE_ENVIRONMENT}`, `${GATE_ENVIRONMENT} is absent`]) : []),
-    visibility === 'public' && ids !== undefined && policies.length === ids.length && !(myPolicy && holdsPolicy(myPolicy))
+    visibility === 'public' && ids !== undefined && (myPolicy ? !holdsPolicy(myPolicy) : policies.length === ids.length)
       && [myPolicy ? `the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})` : `the Actions event policy "${POLICY_NAME}"`, myPolicy ? 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events' : none],
-    listed !== undefined && ruled !== undefined && branch && !holding
+    listed !== undefined && branch && (ruled !== undefined ? !holding : mine?.enforcement !== 'active')
       && [mine ? named_(mine) : `the ruleset "${RULESET_NAME}"`, mine ? `it does not require ${GATE_CONTEXT} pinned to the App ${id} alone, active on the default branch` : none],
   ].filter(Boolean).map(([setting, why]) => `it left ${setting} not holding: ${why}`);
   if (refusals.length > 0) return said('wrote no setting', [...refusals, ...unheld, ...notes, owner], 1);
