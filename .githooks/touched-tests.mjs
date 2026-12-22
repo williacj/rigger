@@ -10,7 +10,7 @@
 // first parent. A deterministic test file is a `.test.mjs` under `test/` that `test/suite.sh`'s
 // host list does not name. It is touched where it, or a file it reaches through static imports
 // and `export … from` with relative specifiers, read from the index, is in the change. A file the
-// change or that walk holds whose static imports cannot be read sends `all`.
+// change or that walk holds whose static imports cannot be read, or name no file, sends the whole tier.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { SourceTextModule } from 'node:vm';
@@ -33,6 +33,7 @@ try {
   all();
 }
 if (change.some((path) => RUNNER.includes(path) || path.startsWith('.githooks/'))) all();
+const changed = new Set(change);
 
 /** Each index entry by path: its mode and object id. */
 const index = new Map();
@@ -63,13 +64,18 @@ function filePart(specifier) {
   }
 }
 
-/** The index paths a file imports statically by relative specifier, memoised. */
+/**
+ * The index paths a file imports statically by relative specifier, memoised. Every file but JSON
+ * is read as a module, whatever its name ends in. A specifier that names neither a file in the
+ * index nor one the change deletes sends the whole tier rather than a guess: an extensionless name
+ * with no such file, a directory, or one not there at all.
+ */
 const imported = new Map();
 function importsOf(path) {
   if (!imported.has(path)) {
     const entry = index.get(path);
     let found = [];
-    if (entry && /\.m?js$/.test(path)) {
+    if (entry && !path.endsWith('.json')) {
       if (!/^100[67][0-9]{2}$/.test(entry.mode)) all();
       let module;
       try {
@@ -81,6 +87,7 @@ function importsOf(path) {
       found = specifiers
         .filter((specifier) => specifier.startsWith('./') || specifier.startsWith('../'))
         .map((specifier) => posix.normalize(posix.join(posix.dirname(path), filePart(specifier))));
+      if (found.some((target) => !index.has(target) && !changed.has(target))) all();
     }
     imported.set(path, found);
   }
@@ -94,7 +101,6 @@ for (const path of change) importsOf(path);
  * Whether a walk from `start` through static imports reaches a path in the change. The walk reads
  * every file it reaches, so one whose imports cannot be read sends the whole tier.
  */
-const changed = new Set(change);
 function touches(start) {
   const seen = new Set([start]);
   for (const path of seen) {

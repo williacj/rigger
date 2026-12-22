@@ -564,16 +564,20 @@ test('H1: a test file named with a tab, a double quote, a backslash, a non-ASCII
 test('H2: a change to a module runs npm test with the tests importing it directly and through a helper', () => {
   const f = graph();
   // Two more direct importers, spelling the specifier as Node also loads it: with a query, and
-  // percent-encoded (`%6D` is `m`).
+  // percent-encoded (`%6D` is `m`). And one more indirect importer, through a helper whose file
+  // name, like its specifier, has no extension, as `test/suite-reaper` has none.
   f.write('test/query.test.mjs', "import { value } from '../src/module.mjs?v=1';\n");
   f.write('test/encoded.test.mjs', "import { value } from '../src/%6Dodule.mjs';\n");
+  f.write('test/plain', "export { value } from '../src/module.mjs';\n");
+  f.write('test/plain.test.mjs', "import { value } from './plain';\n");
   ok(f, 'add', '-A');
   ok(f, 'commit', '-qm', 'more importers', '--no-verify');
   f.reset();
   f.write('src/module.mjs', 'export const value = 2;\n');
   ok(f, 'add', '-A');
   const result = landed(f);
-  const importers = ['test/direct.test.mjs', 'test/indirect.test.mjs', 'test/query.test.mjs', 'test/encoded.test.mjs'];
+  const importers = ['test/direct.test.mjs', 'test/indirect.test.mjs', 'test/query.test.mjs', 'test/encoded.test.mjs',
+    'test/plain.test.mjs'];
   ranFiles(f, importers);
   namedBefore(result, importers);
   assert.deepEqual(f.recorded(), []);
@@ -634,9 +638,16 @@ test("H5: the repository's first commit runs npm test with no file argument", ()
 
 // Host reason: wiring; the real hook parses files from git's index, with no decision Rigger makes.
 test('H5: a file in the index whose static imports cannot be read runs npm test with no file argument', () => {
-  for (const path of ['test/broken.test.mjs', 'src/broken.mjs']) {
+  // A specifier that names no file in the index is one the hook cannot read past: an
+  // extensionless name with no such file, and a directory.
+  for (const [path, content] of [
+    ['test/broken.test.mjs', "import { value from '../src/module.mjs';\n"],
+    ['src/broken.mjs', "import { value from '../src/module.mjs';\n"],
+    ['test/missing.test.mjs', "import { value } from './missing';\n"],
+    ['test/directory.test.mjs', "import { value } from '../src';\n"],
+  ]) {
     const f = graph();
-    f.write(path, "import { value from '../src/module.mjs';\n");
+    f.write(path, content);
     ok(f, 'add', '-A');
     landed(f);
     assert.deepEqual(f.calls(), [['test']], `${path}: ${JSON.stringify(f.calls())}`);
