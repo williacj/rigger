@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { symlinkSync } from 'node:fs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -22,7 +22,7 @@ import { COLUMNS } from './loop-world.mjs';
 import { scratch, trackerWorld, turn, until } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { standInAgent } from './stub-claude.mjs';
-import { rmSync } from 'node:fs';
+import { closeSync, openSync, rmSync } from 'node:fs';
 import { workspaces } from '../src/substrate/worktrees.mjs';
 import { namesPath, realPathUnread } from './judge-record.mjs';
 
