@@ -481,7 +481,13 @@ async function pinnedConfig(target, pin, options) {
     const directory = mkdtempSync(join(tmpdir(), 'rigger-pinned-config-'));
     try {
       writeFileSync(join(directory, CONFIG), read.text);
-      held.set(kept, await refusingImports(pathToFileURL(join(real(directory), CONFIG)).href, () => consumerConfig(directory)));
+      let loaded;
+      try {
+        loaded = await refusingImports(pathToFileURL(join(real(directory), CONFIG)).href, () => consumerConfig(directory));
+      } catch (threw) {
+        loaded = { problem: `\`${CONFIG}\` could not be read: ${wentWrong(threw)}` };
+      }
+      held.set(kept, loaded);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

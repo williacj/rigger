@@ -87,13 +87,38 @@ export function outsideImports(sibling, temporary = tmpdir()) {
 }
 
 /**
+ * Each base a config may hand `createRequire`, as the source text of an expression in that config:
+ * its own URL, another file's URL in its directory, `package.json`'s there, its directory's parent,
+ * a path string and a `file:` URL string. Node resolves a require against the base it was made with,
+ * so a guard that looks only at the config's own URL misses every base but the first.
+ */
+export const REQUIRE_BASES = {
+  'its own URL': 'import.meta.url',
+  'a neighbouring file\'s URL': "new URL('./neighbour.mjs', import.meta.url)",
+  'package.json\'s URL': "new URL('./package.json', import.meta.url)",
+  'its directory\'s parent': "new URL('../', import.meta.url)",
+  'a path string': "fileURLToPath(new URL('./neighbour.mjs', import.meta.url))",
+  'a file: URL string': "new URL('./neighbour.mjs', import.meta.url).href",
+};
+
+/** A config that writes the file `ran` when its own code runs, then runs `body`, whose `sibling` it exports. */
+const running = (ran, body) => `import { writeFileSync } from 'node:fs';\nimport { createRequire } from 'node:module';\nimport { fileURLToPath } from 'node:url';\nwriteFileSync(${JSON.stringify(ran)}, '');\n${body}\nexport default sibling;\n`;
+
+/**
  * Each route by which a config's code reaches another module, as the text of a config that writes
  * the file `ran` when its own code runs and whose content is the module `specifier` names: a static
- * import, which Node resolves before that code runs, an awaited `import()`, and a `require` made by
- * `createRequire`, each of which Node resolves only when the code reaches it.
+ * import, which Node resolves before that code runs; an awaited `import()`; a `require` made by
+ * `createRequire` with each of `REQUIRE_BASES`, each of which Node resolves only when the code
+ * reaches it; and an `import()` and a `require` whose failure the config catches, exporting
+ * `fallback` instead, so a reader that only watched the import's own failure would go on.
  */
 export const ROUTES = {
   'static import': (specifier, ran) => `import sibling from ${JSON.stringify(specifier)};\nimport { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(ran)}, '');\nexport default sibling;\n`,
-  'import()': (specifier, ran) => `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(ran)}, '');\nexport default (await import(${JSON.stringify(specifier)})).default;\n`,
-  'require()': (specifier, ran) => `import { writeFileSync } from 'node:fs';\nimport { createRequire } from 'node:module';\nwriteFileSync(${JSON.stringify(ran)}, '');\nexport default createRequire(import.meta.url)(${JSON.stringify(specifier)}).default;\n`,
+  'import()': (specifier, ran) => running(ran, `const sibling = (await import(${JSON.stringify(specifier)})).default;`),
+  ...Object.fromEntries(Object.entries(REQUIRE_BASES).map(([base, expression]) => [
+    `require() made with ${base}`,
+    (specifier, ran) => running(ran, `const sibling = createRequire(${expression})(${JSON.stringify(specifier)}).default;`),
+  ])),
+  'import(), its failure caught': (specifier, ran, fallback) => running(ran, `let sibling = ${JSON.stringify(fallback)};\ntry { sibling = (await import(${JSON.stringify(specifier)})).default; } catch {}`),
+  'require(), its failure caught': (specifier, ran, fallback) => running(ran, `let sibling = ${JSON.stringify(fallback)};\ntry { sibling = createRequire(import.meta.url)(${JSON.stringify(specifier)}).default; } catch {}`),
 };

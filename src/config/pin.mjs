@@ -59,25 +59,45 @@ export async function pinnedText(commit, path, git) {
 }
 
 /**
- * What `load()` answers, while every import that the module at `url` makes of a module not built in
- * is refused before it resolves, with an error naming the import. `url` is the module's real path as
- * a `file:` URL, because Node resolves a module's URL through its real path. A static import is
- * resolved before the module's own code runs, so a refused one leaves that code unrun and loads no
- * other file. A pinned config is the text of one file at the commit the pin names, so an import
- * reaching past it would read the working tree in the commit's place (`D38` rule 2). The hook only
- * refuses or passes the import on unchanged, and it is removed once `load()` settles.
+ * What `load()` answers, while every resolution of a module not built in is refused, with an error
+ * naming the import, unless it resolves to the module at `url` itself. `url` is that module's real
+ * path as a `file:` URL, because Node resolves a module's URL through its real path. A pinned config
+ * is the text of one file at the commit the pin names, so a module reaching past it would read the
+ * working tree in the commit's place (`D38` rule 2).
+ *
+ * An import the module at `url` makes is refused before it resolves. A static one is resolved before
+ * the module's own code runs, so a refused one leaves that code unrun and loads no other file. Any
+ * other resolution is decided by what it resolves to, not by who asks, because `createRequire` makes
+ * a require that names whatever base it was handed as its parent. Nothing but the module at `url` and
+ * the built-ins loads while `load()` runs.
+ *
+ * Once anything has been refused, `load()` fails with the first refusal even where it settled, so a
+ * config that catches the refusal and goes on is still refused. The hook is removed once `load()` settles.
  */
 export async function refusingImports(url, load) {
+  let refused;
+  const refusal = (specifier) => {
+    refused ??= new Error(`the pinned \`rigger.config.mjs\` imports ${JSON.stringify(specifier)}, a module that is not built in, and a pinned config is read alone`);
+    return refused;
+  };
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (context.parentURL === url && !isBuiltin(specifier)) {
-        throw new Error(`the pinned \`rigger.config.mjs\` imports ${JSON.stringify(specifier)}, a module that is not built in, and a pinned config is read alone`);
+      if (isBuiltin(specifier)) return nextResolve(specifier, context);
+      if (context.parentURL === url) throw refusal(specifier);
+      let resolved;
+      try {
+        resolved = nextResolve(specifier, context);
+      } catch {
+        throw refusal(specifier);
       }
-      return nextResolve(specifier, context);
+      if (resolved.url !== url) throw refusal(specifier);
+      return resolved;
     },
   });
   try {
-    return await load();
+    const loaded = await load();
+    if (refused !== undefined) throw refused;
+    return loaded;
   } finally {
     hooks.deregister();
   }

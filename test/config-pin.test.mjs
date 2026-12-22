@@ -142,7 +142,7 @@ test('consumerConfig refuses a pin naming a commit absent from the checkout, and
   assert.deepEqual(stored(dir), before);
 });
 
-// proves R-CONFIG-6, R-CONFIG-8
+// proves R-CONFIG-6, R-CONFIG-7, R-CONFIG-8
 test('consumerConfig refuses a pin naming a commit absent from the checkout, though an object store the inherited environment names holds it', async () => {
   const { dir } = pinnedCheckout();
   const other = repositoryIn('rigger-pin-other-', { [CONFIG]: configNamed('other') });
@@ -165,7 +165,7 @@ test('consumerConfig refuses a pin naming a commit absent from the checkout, tho
   assert.deepEqual(stored(dir), before);
 });
 
-// proves R-CONFIG-8
+// proves R-CONFIG-6, R-CONFIG-7, R-CONFIG-8
 test('consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing', async () => {
   const origin = repositoryIn('rigger-pin-origin-', { [CONFIG]: configNamed('pinned') });
   const commit = headOf(origin);
@@ -250,9 +250,10 @@ test('doctor\'s config line says it validated the live config where the checkout
   const { ok, detail } = await configValidity({ target: dir, ask, emitter });
 
   assert.equal(ok, true, detail);
-  // The line names what it validated; the words around that, and its punctuation, are free.
-  assert.match(detail, /\bvalidated the live config\b/);
-  assert.doesNotMatch(detail, /validated the config at/);
+  // The facts are that the live config was validated and no pin named it; the words around them,
+  // their case and the punctuation are free.
+  assert.match(detail, /\blive config\b/i, detail);
+  assert.doesNotMatch(detail, /rigger\.pin\.json|\b[0-9a-f]{40}\b/i, detail);
 });
 
 // proves R-CONFIG-9
@@ -262,9 +263,11 @@ test('doctor\'s config line names the full SHA of the commit the checkout\'s pin
   const { ok, detail } = await configValidity({ target: dir, ask, emitter });
 
   assert.equal(ok, true, detail);
-  // The line names the full SHA and the pin naming it; the words around them, and its punctuation, are free.
-  assert.match(detail, new RegExp(`\\bvalidated the config at ${commit}\\b[^\\n]*\`rigger\\.pin\\.json\``), detail);
-  assert.doesNotMatch(detail, /validated the live config/);
+  // The facts are the commit's full SHA and that the pin named it, not the live config; the words
+  // around them, their case and the punctuation are free.
+  assert.match(detail, new RegExp(`\\b${commit}\\b`, 'i'), detail);
+  assert.match(detail, /rigger\.pin\.json/i, detail);
+  assert.doesNotMatch(detail, /\blive config\b/i, detail);
 });
 
 /**

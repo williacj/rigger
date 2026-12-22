@@ -441,7 +441,7 @@ const IMPORT_READERS = {
 
 // D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pinned config importing a module that is not built in, naming the import before the config's own code runs, and loads no file of the working tree.
 // proves R-CONFIG-1, R-CONFIG-7
-test('every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config\'s own code runs where the import is static', () => {
+test('every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config\'s own code runs where the import is static', () => {
   for (const [reader, readerOf] of Object.entries(IMPORT_READERS)) {
     for (const [route, text] of Object.entries(ROUTES)) {
       for (const shape of ['parent-relative', 'absolute', 'file: URL']) {
@@ -451,7 +451,7 @@ test('every reader of a pinned config refuses it where it reaches a module of th
         const { dir, run } = readerOf((sibling, temporary) => {
           ({ specifier } = outsideImports(sibling, temporary).find((each) => each.shape === shape));
           ran = join(dirname(sibling), 'config-ran');
-          return text(specifier, ran);
+          return text(specifier, ran, CONSUMER);
         });
         const loaded = join(dir, 'sibling-loaded');
         writeFileSync(join(dir, 'sibling.mjs'), writing(loaded, CONSUMER));

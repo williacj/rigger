@@ -75,7 +75,8 @@ export async function defaultConfig(reads, repository) {
   try {
     writeFileSync(join(directory, CONFIG), text);
     const read = () => consumerConfig(directory);
-    loaded = pin === null ? await read() : await refusingImports(pathToFileURL(join(realpathSync(directory), CONFIG)).href, read);
+    loaded = pin === null ? await read() : await refusingImports(pathToFileURL(join(realpathSync(directory), CONFIG)).href, read)
+      .catch((error) => ({ problem: `\`${CONFIG}\` could not be read: ${error.message}` }));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
