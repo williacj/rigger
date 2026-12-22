@@ -126,7 +126,7 @@ const specialized = [
   ['guard-probe-kill.test.mjs', 'claude', 'fixture', 'claude'],
   ['guard-probe-kill.test.mjs', 'claudeHanging', 'fixture', 'claude'],
   ['judge-start-verb.mjs', 'judgeVerbWorld', 'fixture', 'codex'],
-  ['loop.test.mjs', 'a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED defers without charging a host attempt', 'fs.writeFileSync', 'codex'],
+  ['loop-world-host.test.mjs', 'a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED defers without charging a host attempt', 'fs.writeFileSync', 'codex'],
   ['judge-head-cleanup.test.mjs', 'failedSession', 'writeFileSync', 'claude'],
   ['maker-dispatch.test.mjs', 'accountAgent', 'writeFileSync', 'claude,codex'],
   ['provider-claude-live.test.mjs', 'claudeAfterPush', 'writeFileSync', 'claude'],
