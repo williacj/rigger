@@ -22,7 +22,7 @@ import { COLUMNS, FIELDS, KINDS, PROJECT, REPO, card, consumerConfig } from './v
 import { assertPushEnd, held as heldStream } from './push-fixtures.mjs';
 import { assertUnreadablePull, rolesRan, policyCases, panelled, FEATURE_REFUSED, privateFreeSettings, forgeOf, streamOf } from './run-policy-world.mjs';
 import { fixture, shellQuote } from './process-fixtures.mjs';
-import { assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
+import { assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
 import { columnsOf, movesOf, eventsOf, consumerHolding } from './claim-world.mjs';
 import { consumerRepository as freshConsumer } from './once-consumer.mjs';
 
@@ -430,7 +430,7 @@ test('a no-clock real-bin run dispatches a maker that exited non-zero and left n
 
 // Once keeps its literal single-card boundary even when run would drain the four-card board.
 // Host reason: wiring.
-// Ordinary decision counterpart: test/once.test.mjs :: once, given N 3 and two ready cards L2 would dispatch and none in coding or review, claims exactly one card, which ends in the coding column
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: once at N three pulls only card ten from four Ready cards without starting a run
 // proves R-SCHED-2, R-SCHED-6
 test('real-bin once at N three with four Ready cards fires one pull claims one card and records no run.start', async () => {
   const consumer = consumerRepository(3);
@@ -442,11 +442,7 @@ test('real-bin once at N three with four Ready cards fires one pull claims one c
   });
   assert.equal(ran.error, undefined);
   const events = readEvents(join(consumer, '.rigger')).filter(({ layer }) => layer === 'L3');
-  assert.deepEqual(events.filter(({ event }) => event === 'trigger').map(({ trigger }) => trigger), ['pull']);
-  assert.deepEqual(events.filter(({ event }) => event === 'pull').map(({ card }) => card), [10]);
-  assert.equal(events.filter(({ event }) => event === 'run.start').length, 0);
-  assert.equal(agent.runs().length, 1);
-  assert.deepEqual((await (await fake.model()).operations.readItems()).map(({ number, column }) => [number, column]).sort((a, b) => a[0] - b[0]), [[10, 'Coding'], [20, 'Ready'], [30, 'Ready'], [40, 'Ready']]);
+  await assertSinglePull(events, agent.runs().length, fake.model);
 });
 
 // The private-Free refusal of the effective rules, through the real bin and the fake `gh`. Each

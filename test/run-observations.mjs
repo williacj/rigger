@@ -55,3 +55,12 @@ export function assertNestedOutcomes(ran) {
 }
 
 export { mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine };
+
+/** The single pull that distinguishes once from run on the same four-card board. */
+export async function assertSinglePull(events, agentCount, model) {
+  assert.deepEqual(events.filter(({ event }) => event === 'trigger').map(({ trigger }) => trigger), ['pull']);
+  assert.deepEqual(events.filter(({ event }) => event === 'pull').map(({ card }) => card), [10]);
+  assert.equal(events.filter(({ event }) => event === 'run.start').length, 0);
+  assert.equal(agentCount, 1);
+  assert.deepEqual((await (await model()).operations.readItems()).map(({ number, column }) => [number, column]).sort((a, b) => a[0] - b[0]), [[10, 'Coding'], [20, 'Ready'], [30, 'Ready'], [40, 'Ready']]);
+}
