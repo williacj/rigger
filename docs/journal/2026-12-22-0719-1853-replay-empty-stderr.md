@@ -45,14 +45,16 @@ In `claiming` (`src/cli/once.mjs`), the paths that exit 0 for this board are the
 - admission was closed;
 - every worked card was delivered. That cannot happen here, because the fake forge holds no pull request.
 
-The two that can happen here end before any dispatch. The induced receipt below gives one locally: its
-admission-closed second run took 1541 ms, where the trace's second runs took 2316 to 11490 ms.
+The two that can happen here end before any dispatch. The induced receipt below gives one
+locally. Its admission-closed second run took 2331 ms at that receipt's commit, and 1541 ms in
+an earlier run of the same receipt. The trace's second runs took 2316 to 11490 ms, so an early
+exit-0 run and a full run overlap in duration on this Mac.
 
 In CI, the failing replay, first and second run together, took 5139 ms. The passing replay in
 attempt 2 took 4343 ms. In attempt 1, the single runs over two Ready cards and over two redo cards took 2480 ms and 2149 ms.
-That suggests the second run ran about as long as a full run, which points away from an
-exit-0 path that ends early. This is a judgment from three durations on a shared runner, not a
-measurement of the second run itself.
+That suggests the second run ran about as long as a full run. Because an early exit-0 run can
+take as long locally, this tells neither cause from the other. It is a judgment from three
+durations on a shared runner, not a measurement of the second run itself.
 
 ## The trace
 
@@ -109,7 +111,7 @@ The evidence does not settle it. The code narrows it to one of two causes:
 - the second run exited 0, by one of the paths named above;
 - a signal ended the second run before it wrote.
 
-The duration argument leans towards the signal, but only as a judgment. The trace did not
+The durations do not tell the two apart. The trace did not
 reproduce the failure on macOS within the load bound, and CI's runner is Linux.
 
 The measurement that settles it is the next CI occurrence's failure message.
@@ -121,33 +123,25 @@ The measurement that settles it is the next CI occurrence's failure message.
 
 No cause is named, so this entry names no fault class and no outside card for one.
 
-## The change and its receipts
+## The change and its receipt
 
 `spawnRun` now returns the run's signal and duration beside its streams and status. It hands
 them to an optional trace before asserting the spawn met no error. The `replay` fixture traces
 both its runs where `RIGGER_REPLAY_TRACE` names a file. The two replay tests assert through
 `assertClaimed`.
 
-The test "a run whose standard error names no claim of a card fails stating its exit status,
-its signal, its duration and its standard output" catches one defect: a failure message that
-drops any of those four facts. It is a diagnostic of the file's harness and declares no
-requirement. Its red run at the change failed on `/\bstatus 0\b/` against the old message.
+The two replay tests carry acceptance item 7: where the second run's standard error names no
+claim of #10, either fails with `assertClaimed`'s message. The receipt below induces that.
 
-Each receipt below is `npm run mutation:receipt` at head `4ab277f6`, merge base `48cb21b1`.
-In each, the anchor was found once, the readback and diff show the replacement, and the file's
-hash after the run matches its preimage, with `git status` clean.
+The receipt is `npm run mutation:receipt` at `e7b04f85`, merge base `48cb21b1`. That commit's
+`test/run.test.mjs` is blob `58819aab`, the same blob this entry's head holds. The anchor was
+found once, and the readback and diff show the replacement. The file's hash after the run
+matches its preimage, with `git status` clean.
 
-1. **Induced failure, killed.**
-   - Anchor: `  return { ...first.again(), before };` in the replay fixture.
-   - Replacement: write an owner closer, `owner-induced.json` with reason `induced closer`, into the first run's `.rigger/admission/`, then run again.
-   - Mutant: exit 1, 2 tests reported. Both replay tests failed by assertion with:
-     `the run's standard error names no claim of #10: it ended with status 0 and signal null after 1541 ms; standard error: ""; standard output: "rigger run: admission is closed by owner: induced closer; time 1\n"`.
-   - This induces the CI symptom, an empty standard error, and shows the message the head now prints for it.
-2. **Wording, survived.**
-   - Anchor: `the run's standard error names no claim of #`.
-   - Replacement: `the run's standard error does not name a claim of #`.
-   - The added test still passed, 1 test reported. It reads the four facts, not the sentence around them.
-3. **Signal dropped, killed.**
-   - Anchor: ` and signal ${ran.signal}`.
-   - Replacement: nothing.
-   - The added test failed by assertion on `/\bsignal null\b/`, 1 test reported.
+**Induced failure, killed.**
+- Anchor: `  return { ...first.again(), before };` in the replay fixture.
+- Replacement: write an owner closer, `owner-induced.json` with reason `induced closer`, into the first run's `.rigger/admission/`, then run again.
+- Unmutated: exit 0, 2 tests reported. Restored: exit 0.
+- Mutant: exit 1, 2 tests reported. Both replay tests failed by assertion with:
+  `the run's standard error names no claim of #10: it ended with status 0 and signal null after 2331 ms; standard error: ""; standard output: "rigger run: admission is closed by owner: induced closer; time 1\n"`.
+- This induces the CI symptom, an empty standard error, and shows the message the head prints for it.

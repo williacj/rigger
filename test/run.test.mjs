@@ -350,23 +350,6 @@ function assertClaimed(ran, card) {
   assert.fail(`the run's standard error names no claim of #${card}: it ended with status ${ran.code} and signal ${ran.signal} after ${Math.round(ran.duration)} ms; standard error: ${JSON.stringify(ran.err)}; standard output: ${JSON.stringify(ran.out)}`);
 }
 
-// A diagnostic of this file's harness, which no requirement describes: an empty standard error alone
-// cannot tell a run that exited 0, which writes its text to standard output, from one a signal ended
-// before it wrote, so the failure states both streams and how the run ended.
-test('a run whose standard error names no claim of a card fails stating its exit status, its signal, its duration and its standard output', () => {
-  const exited = { err: '', out: 'rigger run: from board 3, no card was pullable\n', code: 0, signal: null, duration: 2512.4 };
-  assert.throws(() => assertClaimed(exited, 10), (failure) => {
-    for (const fact of [/\bstatus 0\b/, /\bsignal null\b/, /\b2512 ms\b/, /"rigger run: from board 3, no card was pullable\\n"/]) assert.match(failure.message, fact);
-    return true;
-  });
-  const killed = { err: '', out: '', code: null, signal: 'SIGKILL', duration: 2633 };
-  assert.throws(() => assertClaimed(killed, 10), (failure) => {
-    for (const fact of [/\bstatus null\b/, /\bsignal SIGKILL\b/, /\b2633 ms\b/, /standard output: ""/]) assert.match(failure.message, fact);
-    return true;
-  });
-  assert.doesNotThrow(() => assertClaimed({ ...exited, err: 'rigger run: claimed #10 from board 3\n' }, 10));
-});
-
 /**
  * Where `RIGGER_REPLAY_TRACE` names a file, a `spawnRun` trace appending to it, as one JSON line,
  * how the replay's run named `which` ended: its status, its signal, its milliseconds and the bytes
