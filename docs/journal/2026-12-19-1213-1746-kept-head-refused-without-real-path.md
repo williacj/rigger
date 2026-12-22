@@ -301,15 +301,15 @@ test's line; the assertion is named beside it.
 | Hold | H, `^P[12]:` | as Dold | 2 | killed | H:1159, the message names `head-old` |
 | Dword | D, `^P[12]:` | `` `holds ${trees.map `` → `` `contains ${trees.map `` | 2 | survived | none: the other verb still names the head |
 | Hword | H, `^P[12]:` | the same | 2 | survived | none |
-| Dmissing | D, `^L1 replaces the head it made itself` | `if (trees.head !== undefined) await adapter.makeDetached(trees.head, head);` → the same only where nothing was found there (the reviewer's Dmissing) | 1 | killed | D:496, `the make left no head`; at `9d4c9faf`, D:499 |
-| Hmissing | H, `^a head L1 made,` | the same | 1 | killed | H:1244, `the make left no head`; at `9d4c9faf`, H:1247 |
-| Dveto | D, `^L1 replaces the head it made itself` | `const digests = latest.identities ?? {};` → a throw of `leaves('stale kept head')` where an end in the record keeps the head, before it | 1 | killed | D:490, `Got unwanted rejection.`; at `9d4c9faf`, D:493 |
+| Dmissing | D, `^L1 replaces the head it made itself` | `if (trees.head !== undefined) await adapter.makeDetached(trees.head, head);` → the same only where nothing was found there (the reviewer's Dmissing) | 1 | killed | D:496, `the make left no head`; at `96026f19`, D:500 |
+| Hmissing | H, `^a head L1 made,` | the same | 1 | killed | H:1244, `the make left no head`; at `96026f19`, H:1247 |
+| Dveto | D, `^L1 replaces the head it made itself` | `const digests = latest.identities ?? {};` → a throw of `leaves('stale kept head')` where an end in the record keeps the head, before it | 1 | killed | D:490, `Got unwanted rejection.`; at `96026f19`, D:494 |
 
 Drecord now dies in both deterministic rows, as Hrecord does on the host: their next make reads the
 kept entry. Dmissing and Hmissing die on the new assertion that the head is there. The quoted and
 backticked paths survive in both tiers, and every longer name dies.
 
-### CI at `e8f2ee72`, and `9d4c9faf`
+### CI at `e8f2ee72`, and `9d4c9faf` and `96026f19`
 
 CI's `fast` run at `e8f2ee72` failed one test, the deterministic stale-entry test, on Linux:
 
@@ -328,9 +328,20 @@ that they differ failed though the make was right. The fault was in this round's
 L1. Commit `9d4c9faf` holds the replaced head open across the make in both stale-entry tests. An
 open directory keeps its inode allocated after it is removed, so no head made later can take it.
 
-At `9d4c9faf` the commit hook's `npm test` exited 0: `tests 7138`, `pass 7136`, `fail 0`,
-`cancelled 0`, `skipped 0`, `todo 2`, `duration_ms 633605.952334`.
+`9d4c9faf` changed the existing `node:fs` import line of each test file to add `openSync` and
+`closeSync`. `96026f19` puts those lines back as they were and imports the two functions on lines
+this card adds.
+
+The hook's first attempt at `96026f19` was refused, and committed nothing, while the one-minute load
+read between 111 and 153. Its summary read `tests 7138`, `pass 7125`, `fail 6`, `cancelled 5`,
+`skipped 0`, `todo 2`, `duration_ms 2205384.654916`. Every failure was a timeout or a cancellation in
+files this card does not touch: `test/sign-refusal.test.mjs`, `test/v220-trace.mjs`,
+`test/verb-facts.test.mjs`, `test/verdict-world.test.mjs` and `test/loop-world.mjs`. The same commit,
+retried through the slot, passed.
+
+At `96026f19` the commit hook's `npm test` exited 0: `tests 7138`, `pass 7136`, `fail 0`,
+`cancelled 0`, `skipped 0`, `todo 2`, `duration_ms 651972.4345`.
 `npm run test:host -- test/judge-leftovers.test.mjs` exited 0: `tests 59`, `pass 59`, `fail 0`,
-`cancelled 0`, `skipped 0`, `todo 0`, `duration_ms 111391.198416`. Dmissing, Hmissing and Dveto were
-rerun there on the same terms and were killed at D:499, H:1247 and D:493. The other receipts above
-exercise tests that `9d4c9faf` does not change.
+`cancelled 0`, `skipped 0`, `todo 0`, `duration_ms 108922.411042`. Dmissing, Hmissing and Dveto were
+rerun there on the same terms and were killed at D:500, H:1247 and D:494. The other receipts above
+exercise tests whose lines `9d4c9faf` and `96026f19` do not change.
