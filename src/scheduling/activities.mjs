@@ -260,31 +260,48 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   const guarded = (last = () => {}, { confirmed } = {}) => {
     const { workflowExecution, activityId, startToCloseTimeoutMs, heartbeatTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
     const until = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
-    /** When the Service ends the activity, on this host's clock, as `beat`, its record of the activity, gives it. */
+    /**
+     * When the Service ends the activity, on this host's clock and short of `MARGIN`, as `beat`, its
+     * record of the activity, gives it: `attempt` at its start-to-close timeout, and `beat` at its
+     * heartbeat timeout; undefined where the record holds no heartbeat.
+     */
     const ending = (beat) => {
       const sent = beat.details?.sent;
       if (typeof sent !== 'number' || typeof beat.heartbeatAt !== 'number' || typeof beat.startedAt !== 'number') return undefined;
       const started = beat.startedAt - (beat.heartbeatAt - sent);
-      return Math.min(started + startToCloseTimeoutMs, sent + heartbeatTimeoutMs) - MARGIN;
+      return { attempt: started + startToCloseTimeoutMs - MARGIN, beat: sent + heartbeatTimeoutMs - MARGIN };
+    };
+    /**
+     * Sends a heartbeat and answers the Service's record of the activity once it holds that heartbeat
+     * or a later one, or false or undefined where the Service no longer awaits the activity or does
+     * not answer, or the record it last read where the activity's cancellation has ended it. It reads
+     * again a second on until then: the heartbeat crosses the worker's own connection, and the record
+     * a read answers may be one the Service held before. It goes by the Service's answers alone, never
+     * by a deadline of an older heartbeat, and the Service ends the activity itself a heartbeat timeout
+     * after the last heartbeat it holds.
+     */
+    const confirming = async (activity) => {
+      const sent = confirmed();
+      let beat = await beaten(activity);
+      while (beat !== false && beat !== undefined && !(ending(beat) !== undefined && beat.details.sent >= sent) && !ended()) {
+        await pause(HEARD);
+        beat = await beaten(activity);
+      }
+      return beat;
     };
     const fenced = async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
       const activity = { ...workflowExecution, activityId };
-      // A heartbeat sent now gives the write the Service's whole heartbeat timeout, however late the
-      // worker's own timer ran.
-      const sent = confirmed?.();
-      let beat = confirmed ? await beaten(activity) : undefined;
-      // A heartbeat sent reaches the Service over the worker's own connection, after this read may
-      // have answered. While the Service still awaits the activity and holds none, or only one sent
-      // before the write's whose deadline is still ahead, read it again: it ends the activity itself
-      // a heartbeat timeout after the last heartbeat it holds, or the attempt's start where none.
-      const unheard = (held) => ending(held) === undefined || (held.details.sent < sent && ending(held) > now());
-      while (confirmed && beat !== false && beat !== undefined && unheard(beat) && !ended()) {
-        await pause(HEARD);
-        beat = await beaten(activity);
-      }
+      // A heartbeat sent and held gives the write the Service's whole heartbeat timeout, however late
+      // the worker's own timer ran. Where a stall leaves the write less than its whole timeout and the
+      // heartbeat's deadline, not the attempt's, is what cuts it short, it beats and confirms again
+      // rather than write short; the attempt's own deadline bounds how often.
+      let beat = confirmed ? await confirming(activity) : undefined;
+      while (confirmed && beat !== false && beat !== undefined && !ended() && ending(beat) !== undefined
+        && ending(beat).beat < ending(beat).attempt && ending(beat).beat - now() < via.timeout) beat = await confirming(activity);
       const standing = confirmed ? (beat === false || beat === undefined ? beat : true) : await awaited(activity);
-      const ends = standing === true && confirmed ? ending(beat) : until;
+      const limits = standing === true && confirmed ? ending(beat) : undefined;
+      const ends = confirmed ? limits && Math.min(limits.attempt, limits.beat) : until;
       const left = ends - now();
       const why = standing === false || (confirmed && ended()) ? 'the Temporal Service no longer awaits this activity'
         : confirmed && standing !== true ? 'the Temporal Service did not answer whether it still awaits this activity'

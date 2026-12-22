@@ -133,6 +133,33 @@ const CASES = [
     // read's start, so it reads again a second after that read's 200 ms, at 47.4 s, and ends 200 ms on.
     took: 47_600,
   },
+  {
+    name: 'the first case on a worker busy from 3,527.9 s to 3,606 s, each heartbeat held 500 ms after it is sent and each read of the Service taking 4 s, so the read begun as the merge call sends its heartbeat answers with one sent 101 s before',
+    mergeableFrom: 60_000, commenters: 59, permission: 59_000, head: 5_000, busy: [3_527_900, 3_606_000], lag: 500, describe: 4_000,
+    result: { outcome: 'merged' },
+    end: { outcome: 'merged', reads: 13, elapsedMs: 60_000 + 60 * 59_000 },
+    // The read begun at 3,605 s answers at 3,609 s with the heartbeat of 3,504 s; the merge call reads
+    // again a second on, at 3,610 s, sees its own heartbeat of 3,605 s, and calls at 3,614 s.
+    took: 3_614_000,
+  },
+  {
+    name: 'the second case on a worker busy from 5.9 s to 51.2 s, as the merge call waits for its heartbeat to be held, each heartbeat held 500 ms after it is sent and each read of the Service taking 200 ms',
+    mergeableFrom: 5_000, commenters: 0, permission: 0, head: 0, busy: [5_900, 51_200], lag: 500, describe: 200,
+    result: { outcome: 'merged' },
+    end: { outcome: 'merged', reads: 2, elapsedMs: 5_000 },
+    // The read again due at 6.2 s runs at 51.2 s and sees the heartbeat of 5 s, which leaves the call
+    // short of the forge's minute, so it beats again at 51.4 s and calls once that is held, at 52.8 s.
+    took: 52_800,
+  },
+  {
+    name: 'the same, busy again from 52.5 s to 98 s, as it waits for the Service to hold the heartbeat it sent at 51.4 s',
+    mergeableFrom: 5_000, commenters: 0, permission: 0, head: 0, busy: [5_900, 51_200], stalls: [[52_500, 98_000]], lag: 500, describe: 200,
+    result: { outcome: 'merged' },
+    end: { outcome: 'merged', reads: 2, elapsedMs: 5_000 },
+    // Its second wait sees the heartbeat of 51.4 s only at 98.2 s, short again, so it beats at 98.2 s
+    // and calls once that is held, at 99.6 s.
+    took: 99_600,
+  },
 ];
 
 /**
@@ -141,16 +168,18 @@ const CASES = [
  * and the rest go to `mergeWorld`. The Service holds a heartbeat sent just now unless `beaten` says
  * otherwise.
  */
-function caseWorld({ mergeableFrom, commenters, permission, head, headUnknown = false, atHead = () => {}, busy: [from, to] = [0, 0], ...given }) {
+function caseWorld({ mergeableFrom, commenters, permission, head, headUnknown = false, atHead = () => {}, busy = [0, 0], stalls = [], ...given }) {
   const clock = steppedClock(NOW);
   let last = false;
+  const windows = [busy, ...stalls];
   const schedule = (call, delay) => {
     const at = clock.now() - NOW + delay;
-    return clock.schedule(call, at >= from && at < to ? to - (clock.now() - NOW) : delay);
+    const [, to] = windows.find(([from, until]) => at >= from && at < until) ?? [];
+    return clock.schedule(call, to === undefined ? delay : to - (clock.now() - NOW));
   };
   const here = mergeWorld({
     beaten: async () => ({ details: { sent: clock.now() }, heartbeatAt: clock.now(), startedAt: NOW }),
-    ...given, mergeable: 'UNKNOWN', commenters, now: clock.now, pause: clock.after, timers: { schedule, cancel: clock.cancel },
+    ...given, mergeable: 'UNKNOWN', commenters, now: clock.now, pause: (delay) => new Promise((resolve) => { schedule(resolve, delay); }), timers: { schedule, cancel: clock.cancel },
     before: async (call) => {
       if (boardRead(call) && !last && clock.now() - NOW >= mergeableFrom) {
         last = true;
@@ -305,6 +334,9 @@ test('a merge\'s write ends, by its own timeout, before the Service\'s start-to-
       mergeableFrom, commenters, permission, head,
       beaten: async () => {
         held = sent.findLast((details) => details.sent + lag <= clock.now()) ?? null;
+        // Past either of its timeouts the Service has ended the attempt, and answers so.
+        const beatEnds = (held === null ? startedAt : held.sent + lag) + beatLimit;
+        if (clock.now() >= Math.min(startedAt + limit, beatEnds)) return false;
         return { details: held, heartbeatAt: held === null ? undefined : held.sent + lag + skew, startedAt: startedAt + skew };
       },
     });
