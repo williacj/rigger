@@ -9,8 +9,11 @@ Every run below names the commit it ran at. The branch's history, in order:
   main" ran at `e893bdf2` or `042a4209`.
 - `091de27c` merges main at `d05176a1`, which includes #1772. It brought in main's changes to the suite
   (`test/suite.sh`, `test/suite-guard.cjs`), to `src/substrate/process.mjs` and to the dependencies. So the head differs
-  from `e893bdf2` by much more than this entry. The merge base is now `d05176a1`.
-- The round-2 commit after `cc899c98` changes the reporter's tests (see "Round 2").
+  from `e893bdf2` by much more than this entry. The merge base was then `d05176a1`.
+- `64769ef8`, after `cc899c98`, changes the reporter's tests (see "Round 2").
+- `e2fd6b8c` merges main at `4988a8b8` (#1834 and #1767 among it). The merge base was then `4988a8b8`.
+- `6e8eb52d` merges main at `e0ddcc0d` (#1859 among it). The merge base is now `e0ddcc0d`, and the base runs for
+  items 7 and 8 at it are in "Round 3".
 
 All local runs were on macOS (Darwin 27.2.0, arm64) with Node v26.13.0, unless a row names the second Mac.
 
@@ -76,8 +79,8 @@ fell where the card places it.
 
 ## The same mutants at the merge base (items 7 and 8)
 
-The runs at the current merge base, `d05176a1`, are in "Round 2" below. The first runs were at the merge base of
-that time. At `042a4209`, E1 and E2 (the same lines, in the test at `:207`) and E5 each exited 1. The whole of what the output says
+The runs at the current merge base, `e0ddcc0d`, are in "Round 3" below, and those at `d05176a1` in "Round 2". The
+first runs were at the merge base of that time. At `042a4209`, E1 and E2 (the same lines, in the test at `:207`) and E5 each exited 1. The whole of what the output says
 of the failure, for E1 and for E2:
 
 ```
@@ -331,8 +334,8 @@ pushed head is CI's `fast` job.
 The judges' round 1 on #1773 at `cc899c98` found four things to fix. This section records the fixes. The runs that
 prove them are added in a later commit, each naming the commit it ran at.
 
-- **Items 7 and 8, the merge base.** The opening above now names `d05176a1` as the merge base, and says how the head
-  differs from `e893bdf2`. E1, E2 and E5 are re-run at `d05176a1`.
+- **Items 7 and 8, the merge base.** The opening above names `d05176a1`, the merge base at round 2, and says how the head
+  differs from `e893bdf2`. E1, E2 and E5 were re-run at `d05176a1`. A later merge moved the base again ("Round 3").
 - **Items 18 and 19, the inference.** "The cause, argued" now separates what the ending line establishes from what it
   cannot show, and says what would corroborate or falsify each part of the hypothesis.
 - **The separator.** The reporter's tests compared whole lines, so changing only the `; ` between the process ending
@@ -348,7 +351,7 @@ prove them are added in a later commit, each naming the commit it ran at.
   `test "second \"quoted\"" started and not finished`. The test is kept for that defect, and the host test's `D29`
   rule 11 declaration still names it.
 
-### E1, E2 and E5 at the merge base `d05176a1`
+### E1, E2 and E5 at `d05176a1`, the merge base at round 2
 
 The base worktree was at `d05176a1` with its own `npm ci`, and the same edits were applied there (`git diff` names one
 added line each: `process.exit(1)` for E1 and `process.kill(process.pid, 'SIGKILL')` for E2, both in the test at
@@ -434,3 +437,19 @@ file-level failure. So item 17's reproduction branch does not apply. The open ca
 V220 waiting on real processes against a 60-second wall clock under load. Run 20 also printed the suite's
 `these tests called an agent CLI with no stand-in of their own, and the suite refused each` block, with one `claude -p`
 call. The output does not name the test that made the call, and I don't know which test it was.
+
+## Round 3
+
+The judges' round 2 at `0c8b7ba4` found two things to fix.
+
+- **Items 7 and 8.** `e2fd6b8c` had moved the merge base to `4988a8b8`, so the round-2 base runs no longer ran at it.
+  `6e8eb52d` then merged main again, at `e0ddcc0d`, because main had changed `test/suite.sh` once more; `ci.yml`'s pin
+  for it now holds the merged file's sha256. E1, E2 and E5 are re-run at `e0ddcc0d`, below.
+- **The runner's prefix.** `test/file-end-line.mjs`, as round 2 left it, kept a line only if it started with
+  `npm test: `, so a change to the runner's prefix alone failed four deterministic tests and the host test. This is the
+  second finding of one class, punctuation the tests fix around the facts, so the helper now checks no characters at
+  all outside the facts. It takes the one line that names the file and holds any of the required facts, requires it
+  to be the only such line, and requires every fact on it. Searches at the round-3 head:
+  `git grep -nF "startsWith('npm test" -- test/` and `git grep -nE "its process ended (by signal|with exit code).*;" -- test/`
+  have no hits. `git grep -nF 'assertEnding(' -- test/` hits the helper's definition at `test/file-end-line.mjs:11` and its callers:
+  `test/file-end-report.test.mjs:44,54,69,70,77` and `test/file-end-report-host.test.mjs:32`.
