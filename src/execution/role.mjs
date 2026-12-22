@@ -45,9 +45,10 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * `scratch`, and answers it as `scratch` for `dispatch`, whose census sweeps it and whose record
  * names it (ruling 20).
  *
- * `stopping`, the dispatch's stop, goes to the scratch make's git reads, to the maker's git
- * directory read and to the adapter, so a stopped dispatch starts no process in its preparation,
- * and one running as it stops is ended at once (`runUntilStopped`).
+ * `stopping`, the stop L1 makes for the dispatch's preparation (`preparationStop`), goes to the
+ * scratch make's git reads, to the maker's git directory read and to the adapter, so a stopped
+ * dispatch starts no process in its preparation, and one running is recorded as the dispatch's
+ * group and ended as the stop arrives (`runUntilStopped`).
  *
  * A dispatch that cannot start rejects with `NOT_STARTED`, before `dispatch` runs, so L1 records no
  * `dispatch.start` for it: a provider the map does not hold; a `scratch` or `repository` that is

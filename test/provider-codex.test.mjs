@@ -14,6 +14,9 @@ import { dispatch } from '../src/execution/run.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { keeping, DECLARATION, following, answerOf, throughL1, controlledLayout, controlledDispatchLayout, refuseNativeSpawns } from './provider-codex-fixtures.mjs';
+import { readGroups } from '../src/execution/groups.mjs';
+import { preparationStop } from '../src/execution/run.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The features #473's report lists as reaching the owner's browser or desktop (`docs/spikes/what-headless-sessions-load.md`). */
 const HOST_FEATURES = ['browser_use', 'browser_use_external', 'browser_use_full_cdp_access', 'computer_use', 'in_app_browser'];
@@ -97,36 +100,53 @@ test('H6: an unmapped tier rejects before the supplied host starts any probe', a
   assert.deepEqual(host.starts, [], 'an unmapped tier must start no probe');
 });
 
+/**
+ * The stop L1 makes for dispatch `d-probe`'s preparation, over a record of process groups in a
+ * state directory of its own and a sink keeping every event, with the host `host`.
+ */
+function probeStop(t, host) {
+  const stopping = new AbortController();
+  const state = realpathSync.native(temporaryDirectory('rigger-probe-stop-', { context: t }));
+  const kept = keeping();
+  const sink = { emitter: (context) => ({ emit: (event, fields) => kept.emit(event, { ...context, ...fields }) }) };
+  const prepared = preparationStop({ id: 'd-probe', card: 1599, stopping: stopping.signal, directory: state, sink, host });
+  return { stopping, state, kept, sink, prepared };
+}
+
 test('H7: a dispatch stopped while the adapter awaits its git directories starts no probe', async (t) => {
   const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
   onPath({ skills: [] });
-  const stopping = new AbortController();
+  const { stopping, state, sink, prepared } = probeStop(t, host);
   const gitDirectories = async () => { stopping.abort(); return []; };
   let outcome;
-  codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, gitDirectories, emitter: keeping(), host, stopping: stopping.signal })
+  codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, gitDirectories, emitter: sink.emitter({ layer: 'L0' }), host, stopping: prepared })
     .then((value) => { outcome = { value }; }, (failure) => { outcome = { failure }; });
   // A probe started under the controlled host never answers, so the turns are bounded: such a probe
   // fails the test rather than hangs it.
   for (let turns = 0; outcome === undefined && turns < 1000; turns += 1) await new Promise((done) => setImmediate(done));
   assert.deepEqual(host.starts, [], 'a stopped dispatch must start no probe');
   assert.equal(outcome?.failure?.code, NOT_STARTED, `it rejects as not started: ${outcome?.failure?.message ?? JSON.stringify(outcome)}`);
+  assert.deepEqual(readGroups(state), [], 'a probe never started has no group recorded');
 });
 
-test('H8: a probe running when its dispatch is stopped has its group ended at once, before the probe\'s bound', { timeout: 20_000 }, async (t) => {
+test('H8: a probe running when its dispatch is stopped is recorded as the dispatch\'s group, and has it ended at once, its kill recorded, before the probe\'s bound', { timeout: 20_000 }, async (t) => {
   const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
   onPath({ hang: true });
-  const stopping = new AbortController();
+  const { stopping, state, kept, sink, prepared } = probeStop(t, host);
   let outcome;
-  codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host, stopping: stopping.signal })
+  codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: sink.emitter({ layer: 'L0' }), host, stopping: prepared })
     .then((value) => { outcome = { value }; }, (failure) => { outcome = { failure }; });
   assert.deepEqual(host.starts.map(({ command }) => command), ['codex'], 'the premise: the probe started');
   const [{ pid }] = host.starts;
+  assert.deepEqual(readGroups(state).map(({ group, dispatch, card }) => ({ group, dispatch, card })), [{ group: pid, dispatch: 'd-probe', card: 1599 }], 'the running probe\'s group is recorded under its dispatch');
   stopping.abort();
   // The controlled host answers in microtasks, and no clock moves, so the probe's bound never passes:
   // a probe left running never answers, and the turns are bounded so that it fails rather than hangs.
   for (let turns = 0; outcome === undefined && turns < 1000; turns += 1) await new Promise((done) => setImmediate(done));
   assert.ok(host.signals.some(([target, name]) => Math.abs(target) === pid && name === 'SIGKILL'), `the probe's group was sent no kill: ${JSON.stringify(host.signals)}`);
-  assert.ok(outcome.failure, 'the stopped probe answered an invocation');
+  assert.ok(outcome?.failure, 'the stopped probe answered an invocation');
+  assert.ok(kept.events.some(({ event, dispatch }) => event.endsWith('.killed') && dispatch === 'd-probe'), `no kill recorded for the stopped probe: ${JSON.stringify(kept.events)}`);
+  assert.deepEqual(readGroups(state), [], 'the record keeps the ended probe\'s entry');
 });
 
 test('the Codex module answers to the name `codex` in the adapter map, and exports what the Claude Code module exports, with `signedIn` beside `auth`', () => {

@@ -12,7 +12,10 @@ import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { FETCH_TRIES, workspaces } from '../src/substrate/worktrees.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { clonedFromOrigin, gitIn, repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
-import { alive, fixture, GIT, gitCalls, gitHanging, gitRacing, gitRecording, holding, OUTLIVED, read, scratch, until, withFirstOnPath } from './process-fixtures.mjs';
+import { fixture, GIT, gitCalls, gitHanging, gitRacing, gitRecording, holding, OUTLIVED, read, scratch, withFirstOnPath } from './process-fixtures.mjs';
+import { alive, until } from './process-fixtures.mjs';
+import { readGroups } from '../src/execution/groups.mjs';
+import { preparationStop } from '../src/execution/run.mjs';
 import { previousCheckout } from './git-repository.mjs';
 import { ADDING } from '../src/substrate/worktrees.mjs';
 import { makeWorkspace } from '../src/execution/workspace.mjs';
@@ -963,21 +966,40 @@ test('the push side permits unrelated config-count keys and pushes the stream on
   assert.equal(gitIn(target, 'for-each-ref'), before);
 });
 
-test('a git call whose caller has stopped starts no git, and one running as its caller stops is ended at once', { timeout: 60_000 }, async (t) => {
+/**
+ * The stop L1 makes for dispatch `d-git`'s preparation over `signal`, with its record of process
+ * groups in a state directory of its own and a sink keeping every event in `kept`.
+ */
+function gitStop(t, signal) {
+  const state = holding(t);
+  const kept = recorder();
+  const sink = { emitter: (context) => ({ emit: (event, fields) => kept.emit(event, { ...context, ...fields }) }) };
+  return { state, kept, sink, prepared: preparationStop({ id: 'd-git', card: 1599, stopping: signal, directory: state, sink }) };
+}
+
+// Host reason: wiring; a real git the preparation starts is recorded, and ended by the dispatch's stop.
+// Deterministic counterpart: test/dispatch-stop.test.mjs :: a command a dispatch's preparation started, running as the dispatch stops, has L1 end its group, census first with each kill recorded
+test('a git call whose caller has stopped starts no git, and one running as its caller stops is recorded as the dispatch\'s group and ended at once, its kill recorded', { timeout: 60_000 }, async (t) => {
   const { repository } = world(t);
   const recording = gitRecording(holding(t));
-  const stoppedFirst = await workspaces({ repository, emitter: recorder(), git: recording, stopping: AbortSignal.abort() }).registered().then(() => undefined, (error) => error);
+  const first = gitStop(t, AbortSignal.abort());
+  const stoppedFirst = await workspaces({ repository, emitter: first.sink.emitter({ layer: 'L0' }), git: recording, stopping: first.prepared }).registered().then(() => undefined, (error) => error);
   assert.ok(stoppedFirst, 'the stopped call answered as though git had run');
   assert.deepEqual(gitCalls(dirname(recording)), [], 'a stopped caller started git');
+  assert.deepEqual(readGroups(first.state), [], 'a git never started has no group recorded');
 
   const hanging = gitHanging(holding(t));
   const stopping = new AbortController();
-  const asked = workspaces({ repository, emitter: recorder(), git: hanging, timeout: 30_000, stopping: stopping.signal }).isWorktree(repository).then(() => undefined, (error) => error);
+  const { state, kept, sink, prepared } = gitStop(t, stopping.signal);
+  const asked = workspaces({ repository, emitter: sink.emitter({ layer: 'L0' }), git: hanging, timeout: 30_000, stopping: prepared }).isWorktree(repository).then(() => undefined, (error) => error);
   await until(() => existsSync(join(dirname(hanging), 'ready')), t);
   const git = Number(read(dirname(hanging), 'git.pid'));
+  assert.deepEqual(readGroups(state).map(({ dispatch, card }) => ({ dispatch, card })), [{ dispatch: 'd-git', card: 1599 }], 'the running git\'s group is recorded under its dispatch');
   stopping.abort();
   const ended = await asked;
   assert.ok(ended, 'the stopped call answered as though git had run');
   assert.doesNotMatch(ended.message, /ran past its timeout/, 'git ran to its timeout');
   assert.equal(alive(git), false, 'git outlived its caller\'s stop');
+  assert.ok(kept.events.some(({ event, dispatch }) => event.endsWith('.killed') && dispatch === 'd-git'), `no kill recorded for the stopped git: ${JSON.stringify(kept.events)}`);
+  assert.deepEqual(readGroups(state), [], 'the record keeps the ended git\'s entry');
 });

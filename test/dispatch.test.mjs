@@ -5,17 +5,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import { readGroups } from '../src/execution/groups.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
-import { RECORD_REFUSED, dispatch, killRecordedGroups } from '../src/execution/run.mjs';
+import { RECORD_REFUSED, dispatch } from '../src/execution/run.mjs';
+import { killRecordedGroups } from '../src/execution/run.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runCommand } from '../src/substrate/process.mjs';
-import { OUTLIVED, TAIL, alive, bytes, fixture, gone, holding, leave, outliving, read, ready, running, scratch, startOf, until } from './process-fixtures.mjs';
+import { OUTLIVED, TAIL, alive, bytes, fixture, holding, leave, outliving, read, ready, running, scratch, startOf, until } from './process-fixtures.mjs';
+import { gone } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
@@ -823,28 +826,33 @@ test('given a dispatch through L1 whose command starts a child that never exits 
 
 /**
  * A host whose group start-time reads, `ps -g`, fail once `failing.reads` is above zero, one read
- * for each, as a read that exits 2 fails. Where `failing.slow` is set, the next such read answers
- * that many milliseconds late, and sets `failing.answered` as it answers. Every other call is the
- * real host's. Its clock's `pause`
- * moves its `now` on at once, where `skipping` is set, so a test reaches a deadline without
- * waiting for it.
+ * for each, as a read that exits 2 fails. Where `failing.holding` names a file, the next such read
+ * starts only once that file exists, and sets `failing.answered` as it answers. `failing.exited`
+ * settles once a command the host spawned has exited. Every other call is the real host's. Its
+ * clock's `pause` moves its `now` on at once, where `skipping` is set, so a test reaches a deadline
+ * without waiting for it.
  */
 function failingStartReads({ skipping = false } = {}) {
-  const failing = { reads: 0, slow: 0, answered: false };
+  const failing = { reads: 0, holding: undefined, answered: false, exited: Promise.withResolvers() };
   let skew = 0;
   const clock = skipping ? { ...realHost.clock, now: () => Date.now() + skew, pause: async (ms) => { skew += ms; } } : realHost.clock;
   const host = {
     ...realHost,
     clock,
+    spawn: (...given) => {
+      const child = realHost.spawn(...given);
+      child.once('exit', () => failing.exited.resolve());
+      return child;
+    },
     execFile: (file, args, options, callback) => {
       if (failing.reads > 0 && args[1] === '-g' && args.at(-1) === 'pid=,stat=,lstart=') {
         failing.reads -= 1;
         return realHost.execFile('/bin/sh', ['-c', 'exit 2'], options, callback);
       }
-      if (failing.slow > 0 && args[1] === '-g' && args.at(-1) === 'pid=,stat=,lstart=') {
-        const slow = failing.slow;
-        failing.slow = 0;
-        return realHost.execFile('/bin/sh', ['-c', `/bin/sleep ${slow / 1000}; exec "$0" "$@"`, file, ...args], options, (...answer) => {
+      if (failing.holding !== undefined && args[1] === '-g' && args.at(-1) === 'pid=,stat=,lstart=') {
+        const holding = failing.holding;
+        failing.holding = undefined;
+        return realHost.execFile('/bin/sh', ['-c', 'while [ ! -f "$0" ]; do :; done; shift; exec "$0" "$@"', holding, file, ...args], options, (...answer) => {
           failing.answered = true;
           callback(...answer);
         });
@@ -868,6 +876,8 @@ function uncaughtIn(t) {
   return caught;
 }
 
+// Host reason: wiring; a real dispatch's stop reaches L1 before a real command starts.
+// Deterministic counterpart: test/dispatch-stop.test.mjs :: a dispatch stopped before its command started has the host spawn nothing, and records no group
 test('a dispatch its caller stopped before its command started starts no command, records no group, and rejects as not started', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
 
@@ -879,6 +889,8 @@ test('a dispatch its caller stopped before its command started starts no command
   assert.deepEqual(eventsIn(stateOf(directory)).filter((each) => each.layer === 'L1').map(({ event }) => event), ['dispatch.start', 'dispatch.end'], 'it records its start and its end');
 });
 
+// Host reason: wiring; L1 ends a real group from memory while its real record on disk cannot be read.
+// Deterministic counterpart: test/dispatch-stop.test.mjs :: a dispatch stopped while L1's record of process groups cannot be read ends its group by what L1 holds of it
 test('a dispatch stopped while L1\'s record of process groups cannot be read ends its group by what L1 holds of it, before its timeout, and no error escapes it', SETTLES_WITHIN, async (t) => {
   for (const record of ['read again', 'left unreadable']) {
     const directory = scratch(t);
@@ -903,6 +915,8 @@ test('a dispatch stopped while L1\'s record of process groups cannot be read end
   }
 });
 
+// Host reason: wiring; L1's retry reaches a real group through the real process table once a read fails.
+// Deterministic counterpart: test/dispatch-stop.test.mjs :: a dispatch stopped while a read of its group's start times fails tries again, and ends its group
 test('a dispatch stopped while a read of its group\'s start times fails tries again, and ends its group before its timeout', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const { host, failing } = failingStartReads();
@@ -921,6 +935,8 @@ test('a dispatch stopped while a read of its group\'s start times fails tries ag
   assert.deepEqual(readGroups(stateOf(directory)), [], 'the record keeps its entry');
 });
 
+// Host reason: wiring; the real record and the next start's real kill of a real tracked process follow the unread group.
+// Deterministic counterpart: test/dispatch-stop.test.mjs :: a dispatch stopped whose group L1 cannot show ended within its stop's bound records the group as unread, keeps the entry unsettled, and waits on its command no further
 test('a dispatch stopped whose group\'s start times cannot be read until its stop\'s bound has passed waits on its command no further, its record names the group as unread, and the next start still ends the whole dispatch', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const state = stateOf(directory);
@@ -960,6 +976,8 @@ test('a dispatch stopped whose group\'s start times cannot be read until its sto
   assert.deepEqual(readGroups(state), [], 'the record keeps an entry');
 });
 
+// Host reason: wiring; a real group ends while the real sink refuses its kill.
+// Deterministic counterpart: test/dispatch-stop.test.mjs :: a dispatch stopped whose kill the sink refuses rejects as a refused event naming the kill
 test('a dispatch stopped whose kill the sink refuses rejects as a refused event naming it, once its group has ended', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const state = stateOf(directory);
@@ -978,19 +996,31 @@ test('a dispatch stopped whose kill the sink refuses rejects as a refused event 
   assert.match(reason.message, /recorded\.killed/, 'it names the unrecorded kill');
 });
 
+// Host reason: wiring; a real command exits while the stop's real read of its group is held.
+// Deterministic counterpart: test/dispatch-stop.test.mjs :: a dispatch stopped settles only once its stop's ending has, even where its command exits first
 test('a dispatch stopped settles only once its stop\'s ending has, even where its command exits first', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const { host, failing } = failingStartReads();
   const stopping = new AbortController();
   const settled = dispatchIn(directory, { id: 'd-awaited', card: 1599, command: holdingCommand(directory), stopping: stopping.signal, host });
   await until(() => existsSync(join(directory, 'group')) && readGroups(stateOf(directory)).length === 1, t);
-  failing.slow = 3_000;
+  const order = [];
+  settled.then(() => order.push('settled'), () => order.push('settled'));
+  const answer = join(directory, 'answer');
+  failing.holding = answer;
   stopping.abort();
   writeFileSync(join(directory, 'release'), '');
+  // The stop's read of the group is held until the command's exit is seen, then let go.
+  await failing.exited.promise;
+  order.push('exited');
+  assert.equal(failing.holding, undefined, 'the premise: the stop read the group\'s start times');
+  writeFileSync(answer, '');
+  await until(() => failing.answered, t);
+  order.push('answered');
 
-  await settled;
+  await settled.catch(() => {});
 
-  assert.equal(failing.answered, true, 'it settled while its stop\'s read of the group was unanswered');
+  assert.deepEqual(order, ['exited', 'answered', 'settled'], 'it settled while its stop\'s read of the group was unanswered');
 });
 
 /**

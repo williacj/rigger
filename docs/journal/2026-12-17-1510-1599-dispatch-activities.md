@@ -277,3 +277,57 @@ The receipts run on the tightened tests are in the pull request.
 Two receipts at 99a651a2 gave no verdict for reasons of their own. One replacement left the source
 unbalanced, and was rerun at e137e7c2 as above. H8 waited without bound on a probe left running,
 and now bounds its turns.
+
+## Round 4 of review
+
+Both round-3 judges found that a stop during role preparation ended the preparation's process
+with a bare kill. The kill took no census and recorded nothing. Nothing in L1's record named the
+group, so the card's group ending could not find it, and a cancelled run cut off from the
+Service closed while the preparation's git still ran (W2). The architect also found that a
+cancellation dropped L1's refusal to record a kill (`R-RECORD-9`).
+
+**The class fixed at its root.** A preparation command's group is now recorded as a dispatch's
+own group is, through the existing record and stop machinery. There is no second kill path.
+- L1's `preparationStop` is the stop L3 hands `roleDispatch` in place of the bare signal.
+- L0's `runUntilStopped` hands each command to its `recorded`. That starts the command with
+  `onGroup` and `onSigns` hooks, which add an entry to the record of process groups under the
+  dispatch, its card and its attempt.
+- When the stop comes, L1 ends the group with `endedOrUnread`, the function that ends a stopped
+  dispatch's group: census first, each kill recorded under the dispatch, the whole group killed
+  where its members cannot be read, and the group marked unread once `STOP_BOUND` passes.
+- Once the command and the stop's ending have settled, the entry goes, keeping any signs.
+- Because the entry is in the record, `endGroups` (`endRecordedGroups`) finds and ends the
+  group while the worker is cut off. The W2 run therefore closes only after the preparation's
+  git has ended.
+- Kills the sink refused reject as `EVENT_REFUSED`.
+
+**A refused record under cancellation.** `beating` still leaves as the cancellation. Where L1's
+outcome is one it would otherwise rethrow (`EVENT_REFUSED`, `SIGN_STOPPED`), it first writes that
+outcome to the worker's log on the host, through the same `logged` helper the boundary wrapper
+uses. The Service gets nothing of it.
+
+**Host declarations.**
+- The six stop tests in `dispatch.test.mjs` and the `worktrees` git test now carry a `D29`
+  rule 11 declaration.
+- Each names, as its deterministic counterpart, a test in the new `test/dispatch-stop.test.mjs`.
+  That file proves L1's stop decisions over `trackerWorld`'s controlled process table.
+- W1 and W2 name the group-ending case for a preparation command as a second counterpart.
+- The H references now carry D:140's full title.
+
+**The sleep is gone.** The settlement test holds the stop's read of the group behind a file. It
+releases the read once the host reports the command's exit, and asserts the order `exited`,
+`answered`, `settled`.
+
+**Imports.** The four existing import lines are restored byte for byte from the merge base. The
+new bindings come in on lines of their own.
+
+**W2 while prepared** follows the reviewer's probe: a real hanging git, heartbeat 20 s/18 s, git
+alive after the heartbeat timeout, and asserted gone at closure. Its host does not slow `SIGKILL`.
+A slowed kill would be a timer the test arms itself, which `D29` rule 11 would make the test's
+declared reason. L1 now ends the group with its own host, not the role's, so the role host's
+signal no longer decides the end.
+
+Measured at the round-4 working tree on macOS, 2026-12-21, by `npm run test:host` over
+`dispatch.test.mjs`, `worktrees.test.mjs` and `dispatch-activities-host.test.mjs` in the suite
+slot: 126/126 passed. E1 1,200 ms; E1 with the record unreadable, its kill refused, 235 ms;
+W1 13,255 ms; W2 22,228 ms. The W1 and W2 test, W2 while prepared included, took 66,287 ms.

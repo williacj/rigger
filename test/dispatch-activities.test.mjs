@@ -11,7 +11,7 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 
 import { DISPATCH_LIMITS, dispatchLimits } from '../src/scheduling/activities.mjs';
 import { realHost } from '../src/substrate/host.mjs';
-import { runUntilStopped } from '../src/substrate/process.mjs';
+import { EVENT_REFUSED, runUntilStopped } from '../src/substrate/process.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { turn } from './process-fixtures.mjs';
@@ -160,6 +160,25 @@ test('a cancelled dispatch has L1 end its group at once, heartbeats on while L1 
   const before = beats.length;
   await advance(t, clock, 3 * READ.interval);
   assert.equal(beats.length, before, 'and heartbeats no more');
+});
+
+test('a cancelled dispatch whose L1 could not record the kills that ended its group leaves as the cancellation, and the worker\'s log on the host, not the Service, says what went unrecorded', async (t) => {
+  const settle = (options) => new Promise((_resolve, reject) => {
+    options.stopping.addEventListener('abort', () => reject(Object.assign(new Error('the sink refused 1 kill(s) as its stop ended it, so they went unrecorded:\nrecorded.killed {"pid":7}: ENOSPC'), { code: EVENT_REFUSED, unrecorded: [] })), { once: true });
+  });
+  const { here, handed } = dispatching(MAKER, { settle });
+  const log = [];
+  const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map(String).join(' '))]));
+  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: READ.timeout, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW }, { logger });
+  await env.run(here.acts.decide, { card: CARD });
+  await env.run(here.dispatches.prepareWorkspace, { card: CARD });
+  const running = env.run(here.dispatches.dispatchRole, { card: CARD, interval: READ.interval }).then((value) => ({ value }), (reason) => ({ reason }));
+  while (handed.length === 0) await turn(t);
+  env.cancel();
+  const { value, reason } = await running;
+  assert.equal(reason?.name, 'CancelledFailure', `it leaves as the cancellation: ${reason ?? JSON.stringify(value)}`);
+  assert.ok(log.some((line) => line.includes('recorded.killed')), `the worker's log does not say which kill went unrecorded: ${JSON.stringify(log)}`);
+  assert.equal(reason.message.includes('recorded.killed'), false, 'the Service was handed what went unrecorded');
 });
 
 test('a dispatch cancelled before it starts, while L1 ends what an earlier attempt left, or while its role is prepared, starts nothing more: no preparation after the cancel, and no dispatch on L1', { timeout: 20_000 }, async (t) => {

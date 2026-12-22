@@ -301,7 +301,8 @@ function homeFor(directory, scratch) {
  * `scratch` writable too (O93): the CLI by its command name, its arguments, the prompt's bytes for
  * its standard input, no variable to unset, `CODEX_HOME`, the dispatch's own home in `scratch`
  * (ruling 18), and `TMPDIR` and `TMPPREFIX`, the temporary directory and a prefix inside it. It runs the skill probe first, through `emitter`, bounded by
- * `probeTimeout`, using the optional `host`'s processes and clock. It disables each outside
+ * `probeTimeout`, using the optional `host`'s processes and clock, and under the dispatch's
+ * preparation stop `stopping` where it is given (`runUntilStopped`). It disables each outside
  * `SKILL.md` path the probe reports, with one `skills.config` entry per skill.
  * A maker's optional `gitDirectories` thunk supplies its git metadata roots, read before the home
  * or probe is made; an unreadable answer refuses the invocation under its own preparation kind.

@@ -558,6 +558,72 @@ const markUnread = (directory, group, sign) => writeGroups(directory, readGroups
 const joinedSigns = (one, other) => ({ unended: [...(one?.unended ?? []), ...(other?.unended ?? [])], unread: [...(one?.unread ?? []), ...(other?.unread ?? [])] });
 
 /**
+ * The stop of dispatch `id`'s role preparation, which L0's `runUntilStopped` hands each command the
+ * preparation starts: `signal`, the dispatch's `stopping`, and `recorded`, which starts one command
+ * through `start`, handing it the hooks that record its group. While the command runs, its group
+ * has an entry in L1's record of process groups in `directory` under the dispatch, its card and its
+ * `attemptId`, as a dispatch's own group does, so the card's group ending (`endRecordedGroups`) and
+ * a later start end it too. Once `stopping` aborts, L1 ends the group as it ends a stopped
+ * dispatch's (`endedOrUnread`): census first, each kill recorded through `sink` under the dispatch
+ * and card, the whole group killed where its members cannot be read, and the group recorded as
+ * unread where it is not shown ended within `STOP_BOUND`, after which L1 waits on the command no
+ * further. Once the command has settled and the stop's ending with it, the entry goes, keeping any
+ * signs; a failure other than a refused event leaves it for a later start. Kills the sink refused
+ * reject as `EVENT_REFUSED`, alongside any failure the command had.
+ */
+export function preparationStop({ id, card, attemptId, stopping, directory, sink, host, readTimeout }) {
+  const under = named(id, card);
+  const recorded = async (start) => {
+    let entry;
+    let group;
+    let signs;
+    let stopped;
+    const ending = { unrecorded: [], kept: undefined, settled: false };
+    const givenUp = Promise.withResolvers();
+    const groupRecorded = Promise.withResolvers();
+    const askedToStop = () => groupRecorded.promise.then(() => {
+      stopped ??= endedOrUnread({ entry, directory, sink, host, readTimeout, ending, givenUp, under });
+    });
+    stopping.addEventListener('abort', askedToStop, { once: true });
+    let result;
+    let failure;
+    try {
+      result = await Promise.race([givenUp.promise, start({
+        onGroup: (leader, started) => {
+          entry = { group: leader, started, dispatch: id, card, ...(attemptId === undefined ? {} : { attemptId }) };
+          addGroup(directory, entry);
+          group = leader;
+          groupRecorded.resolve();
+        },
+        onSigns: (_group, held) => { signs = held; },
+      })]);
+    } catch (thrown) {
+      failure = thrown;
+      result = thrown.result;
+    }
+    stopping.removeEventListener('abort', askedToStop);
+    ending.settled = true;
+    await stopped;
+    if (group !== undefined && (failure === undefined || failure.code === EVENT_REFUSED)) {
+      try {
+        settleGroup(directory, group, joinedSigns(signs, ending.kept));
+      } catch (recordFailure) {
+        const kept = keptEntry(directory, group, recordFailure);
+        if (failure === undefined) failure = Object.assign(new Error(`${under}'s preparation ran a command, and ${kept}`), { code: RECORD_REFUSED, result, recordFailure });
+        else {
+          failure.message += `\nand ${kept}`;
+          failure.recordFailure = recordFailure;
+        }
+      }
+    }
+    if (ending.unrecorded.length > 0) failure = alongside(failure, Object.assign(new Error(`the sink refused ${ending.unrecorded.length} kill(s) of ${under}'s preparation group as its stop ended it, so they went unrecorded:\n${ending.unrecorded.join('\n')}`), { code: EVENT_REFUSED, unrecorded: [], result }));
+    if (failure !== undefined) throw failure;
+    return result;
+  };
+  return { signal: stopping, recorded };
+}
+
+/**
  * Ends what a dead engine left: each process group the record in `directory` names, where L0
  * confirms the group is the one recorded, recording each kill through `sink` under the entry's
  * dispatch and card (`ARCHITECTURE.md`, "Failure model"), and where the entry names the dispatch's

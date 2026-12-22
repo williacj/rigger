@@ -84,7 +84,8 @@ function queued(step) {
 /**
  * The adapter over the repository whose working tree is at `repository`. Every git call it makes
  * runs through L0's process adapter under `gitEnvironment()`, in `repository`, as `git`, for at
- * most `timeout` milliseconds, with its kills recorded through `emitter`.
+ * most `timeout` milliseconds, with its kills recorded through `emitter`, and under a dispatch's
+ * preparation stop `stopping` where it is given (`runUntilStopped`).
  * Removal sets `rejectFailedChecks`: a check that gives no answer then rejects, while a missing
  * .git entry or administrative directory still reads as no linked worktree.
  */

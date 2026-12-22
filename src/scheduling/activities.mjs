@@ -12,7 +12,7 @@ import { CATEGORIES, stepTimeout } from '../config/validate.mjs';
 import { SIGN_STOPPED } from '../execution/groups.mjs';
 import { keepOutput } from '../execution/kept-output.mjs';
 import { roleDispatch } from '../execution/role.mjs';
-import { dispatch as dispatchOnL1, earlierAttemptsEnded, endRecordedGroups } from '../execution/run.mjs';
+import { dispatch as dispatchOnL1, earlierAttemptsEnded, endRecordedGroups, preparationStop } from '../execution/run.mjs';
 import { stepDispatch } from '../execution/step.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
@@ -152,15 +152,24 @@ function leaving(name, original) {
   if (cancellationSignal().aborted && reading(() => cancels(original), false)) {
     failure = new CancelledFailure(`activity ${name} was cancelled`);
   } else {
-    const id = `log-${randomUUID()}`;
     const type = reading(() => typeOf(original), FAILURE_TYPES.failed);
-    const message = reading(() => `${original.message ?? ''}`, '');
-    const inspected = reading(() => inspect(original, { maxStringLength: Infinity }), `a thrown ${typeof original}`);
-    reading(() => log.error(`activity ${name} failed (${id}): ${message}\n${inspected}`));
+    const id = logged(`activity ${name}`, original);
     failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}`, type, nonRetryable: true });
   }
   failure.stack = undefined;
   return failure;
+}
+
+/**
+ * Writes `original`, what `what` failed with, to the worker's log on the host as one string, giving
+ * its message apart, and answers the log id it is written under.
+ */
+function logged(what, original) {
+  const id = `log-${randomUUID()}`;
+  const message = reading(() => `${original.message ?? ''}`, '');
+  const inspected = reading(() => inspect(original, { maxStringLength: Infinity }), `a thrown ${typeof original}`);
+  reading(() => log.error(`${what} failed (${id}): ${message}\n${inspected}`));
+  return id;
 }
 
 /** The wrapper at every activity's boundary: `act`, as activity `name`, whose every throw leaves as `leaving` says. */
@@ -513,8 +522,13 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
       cancelled.removeEventListener('abort', end);
     }
     if (lost && !cancelled.aborted) await new Promise((resolve) => { cancelled.addEventListener('abort', resolve, { once: true }); });
-    if (cancelled.aborted) throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}`);
-    if (outcome.status === 'rejected' && [EVENT_REFUSED, SIGN_STOPPED].includes(outcome.reason?.code)) throw outcome.reason;
+    const reported = outcome.status === 'rejected' && [EVENT_REFUSED, SIGN_STOPPED].includes(outcome.reason?.code);
+    if (cancelled.aborted) {
+      // The cancellation leaves the activity, and what L1 could not record or end goes to the host's log, for the Service holds nothing of it.
+      const kept = reported ? `; what L1 could not record or end is in the worker's log under ${logged('the cancelled dispatch', outcome.reason)}` : '';
+      throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}${kept}`);
+    }
+    if (reported) throw outcome.reason;
     return outcome;
   };
 
@@ -584,7 +598,9 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
         // L1 ends what an earlier attempt left before the role's preparation starts anything (`R-STATE-51`).
         await earlierEnded(held, { id });
         await unstopped(stopping, `dispatch ${id}'s role preparation`);
-        const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink, id, card, stopping });
+        // Each command the preparation starts is recorded as the dispatch's group while it runs, so a stop or the card's group ending ends it.
+        const prepared = preparationStop({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink, host, readTimeout });
+        const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink, id, card, stopping: prepared });
         await unstopped(stopping, `dispatch ${id}`);
         const [settled] = await Promise.allSettled([dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink, host, readTimeout, ...handed })]);
         // Both streams are kept under the dispatch's id whenever L1 settled with them, a cancelled dispatch's too.

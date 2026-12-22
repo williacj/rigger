@@ -2070,26 +2070,16 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
 }
 
 /**
- * Runs `runCommand(options)` for a caller whose dispatch `stopping` stops: where it is already
- * aborted, it starts nothing and rejects as not started; where it aborts while the command runs, it
- * kills the command's group at once, and `runCommand` then contains what is left as it does after
- * any exit. With no `stopping`, it is `runCommand` itself (`R-STATE-50`).
+ * Runs `runCommand(options)` for a caller whose dispatch's preparation `stopping` stops, the stop L1
+ * makes for it (`preparationStop`): where its `signal` has aborted, it starts nothing and rejects as
+ * not started; otherwise its `recorded` starts the command with the hooks that put its group in
+ * L1's record, and L1 ends that group as the stop arrives, as it ends a dispatch's
+ * (`R-STATE-50`). With no `stopping`, it is `runCommand` itself.
  */
 export async function runUntilStopped(stopping, options) {
   if (stopping === undefined) return runCommand(options);
-  if (stopping.aborted) throw notStarted(options.command, 'its dispatch was stopped before it started');
-  const { signal } = options.host ?? realHost;
-  let group;
-  const end = () => {
-    if (group === undefined) return;
-    try { signal(-group, 'SIGKILL'); } catch { /* The group has ended. */ }
-  };
-  stopping.addEventListener('abort', end, { once: true });
-  try {
-    return await runCommand({ ...options, onGroup: (leader, ...rest) => { group = leader; options.onGroup?.(leader, ...rest); if (stopping.aborted) end(); } });
-  } finally {
-    stopping.removeEventListener('abort', end);
-  }
+  if (stopping.signal.aborted) throw notStarted(options.command, 'its dispatch was stopped before it started');
+  return stopping.recorded((hooks) => runCommand({ ...options, ...hooks }));
 }
 
 /**

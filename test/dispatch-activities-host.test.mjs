@@ -27,6 +27,7 @@ import { alive, fixture, until } from './process-fixtures.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
 import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { workspaces } from '../src/substrate/worktrees.mjs';
 
 /** The heartbeat values in force for each dispatch here, but the live settings' own: the least timeout and interval the validator admits. */
 const HEARTBEAT = Object.freeze({ timeout: 10_000, interval: 1_000 });
@@ -36,6 +37,9 @@ const ENDING = 60_000;
 
 /** How late a slow host delivers each `SIGKILL`: two stages of it, one after the other, outlast the heartbeat timeout, and each is within `KILL_BOUND`. */
 const SLOW_KILL = 6_000;
+
+/** The heartbeat W2's run cut off while prepared reads: an interval near its timeout, in milliseconds. */
+const PREPARED = Object.freeze({ timeout: 20_000, interval: 18_000 });
 
 /** A test's own bound: the longest row's bound, with the minutes a run of the host tier may take to set up and tear down. A judgment. */
 const SETTLES_WITHIN = { timeout: 600_000 };
@@ -218,7 +222,7 @@ const measured = (row, took, bound) => {
 // No `// proves` on E7 to E9 or the kill: `R-STATE-50`'s rows are E1 to E6.
 
 // Host reason: wiring; the Service's cancel and terminate reach a real worker's dispatch, which has L1 end its real groups.
-// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a cancelled dispatch has L1 end its group at once, heartbeats on while L1 ends it, and leaves as the cancellation only once L1 has settled.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a cancelled dispatch has L1 end its group at once, heartbeats on while L1 ends it, keeps the output L1 settled with, and leaves as the cancellation only once L1 has settled
 // proves R-STATE-50
 test('E1 and E2: a dispatch whose run is cancelled or terminated leaves no process of its groups within the interval and 60 seconds', SETTLES_WITHIN, async (t) => {
   // The third: L0's first read of the group's start times, as L1 ends it, fails, under a step timeout past the bound.
@@ -237,10 +241,16 @@ test('E1 and E2: a dispatch whose run is cancelled or terminated leaves no proce
 
 /**
  * A dispatch whose L1 record of process groups cannot be read as its cancel reaches it, and is read
- * again a turn later: it ends its running command's group by what L1 holds of it, leaves as the
- * cancellation before the command's timeout, and no error escapes it.
+ * again a turn later, and whose sink refuses the kills L1 records: it ends its running command's
+ * group by what L1 holds of it, leaves as the cancellation before the command's timeout, the
+ * worker's log says which kill went unrecorded, and no error escapes it.
  */
 async function recordUnreadableAtCancel(t) {
+  // The sink refuses the kills L1 records as it ends the group, and the worker's log is kept.
+  let refused = 0;
+  const log = [];
+  const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.join(' '))]));
+  const refuses = (event) => event === 'recorded.killed' && ++refused > 0;
   const caught = [];
   const hear = (error) => caught.push(error);
   process.on('uncaughtException', hear);
@@ -255,12 +265,13 @@ async function recordUnreadableAtCancel(t) {
   const here = activitiesWorld({
     facts: async () => () => ({ action: 'dispatch', code: 'work-owed', why: 'a maker is owed', maker }),
     now: Date.now,
+    refuses,
     dispatching: {
       state, now: Date.now, contact: async () => true, workspace: async () => ({ path }),
       role: async () => ({ command: '/bin/sh', args: ['-c', 'echo $$ > group; : > ready; exec /usr/bin/tail -f ready'], cwd: path, workspace: path, env: {}, timeout: HEARTBEAT.interval + ENDING }),
     },
   });
-  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: HEARTBEAT.timeout });
+  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: HEARTBEAT.timeout }, { logger });
   await env.run(here.acts.decide, { card: CARD });
   await env.run(here.dispatches.prepareWorkspace, { card: CARD });
   const result = env.run(here.dispatches.dispatchRole, { card: CARD, interval: HEARTBEAT.interval }).catch((failure) => failure);
@@ -274,7 +285,10 @@ async function recordUnreadableAtCancel(t) {
   env.cancel();
   await Promise.resolve();
   writeFileSync(file, original);
-  assert.equal((await result).name, 'CancelledFailure', 'the record unreadable at the cancel: it leaves as the cancellation');
+  const failure = await result;
+  assert.equal(failure.name, 'CancelledFailure', 'the record unreadable at the cancel: it leaves as the cancellation');
+  assert.ok(refused > 0, 'the premise: the sink refused a kill L1 recorded');
+  assert.ok(log.some((line) => line.includes('recorded.killed')), `the record unreadable at the cancel: the worker's log does not say which kill went unrecorded: ${JSON.stringify(log)}`);
   measured('E1 with the record unreadable', Date.now() - asked, HEARTBEAT.interval + ENDING);
   assert.equal(alive(group), false, 'the record unreadable at the cancel: the command is alive');
   assert.deepEqual(caught.map(String), [], 'the record unreadable at the cancel: no error escaped the dispatch');
@@ -362,7 +376,8 @@ test('E9: a worker process sent SIGTERM leaves no process of its dispatch\'s gro
 });
 
 // Host reason: a real deadline; groups slower to end than the heartbeat timeout, under the Service's own cancellation.
-// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a cancelled dispatch has L1 end its group at once, heartbeats on while L1 ends it, and leaves as the cancellation only once L1 has settled.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a cancelled dispatch has L1 end its group at once, heartbeats on while L1 ends it, keeps the output L1 settled with, and leaves as the cancellation only once L1 has settled
+// Deterministic counterpart, for W2 while prepared: test/dispatch-stop.test.mjs :: a command a dispatch's preparation started, still running as the card's group ending runs, is ended by it, its kill recorded
 // proves R-STATE-50
 test('W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended', SETTLES_WITHIN, async (t) => {
   for (const row of ['W1', 'W2']) {
@@ -388,9 +403,10 @@ test('W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off u
 });
 
 /**
- * W2's run, cut off and timed out while the maker's role is still prepared, before L1 has started
- * its command: once the Service has ended the dispatch, run group ending and closed the run
- * cancelled, the preparation returns, and the dispatch starts no command.
+ * W2's run, cut off and timed out while the maker's role is still prepared, its git read running,
+ * before L1 has started its command: the Service ends the dispatch, and the run's group ending ends
+ * the preparation's git, which L1 recorded as the dispatch's group, before the run closes
+ * cancelled; the preparation then returns, and the dispatch starts no command.
  */
 async function cutOffWhilePrepared(t) {
   const relay = await temporalRelay(server.address);
@@ -404,15 +420,24 @@ async function cutOffWhilePrepared(t) {
   mkdirSync(path);
   const preparing = Promise.withResolvers();
   const release = Promise.withResolvers();
+  // A git that runs until it is killed, as the preparation's read of the repository.
+  const git = fixture(path, 'git', 'echo $$ > "$here/git.pid"\nexec /usr/bin/tail -f "$here/git.pid"');
+  let gitPid;
+  t.after(() => { if (gitPid !== undefined && alive(gitPid)) process.kill(gitPid, 'SIGKILL'); });
   const maker = { role: 'engineer', agent: 'engineer.md', timeout: 600_000, instruction: 'dispatch: <the dispatch id>' };
   const here = activitiesWorld({
     answer: { action: 'dispatch', code: 'work-owed', why: 'a maker is owed', maker },
     now: Date.now,
-    readHeartbeat: async () => HEARTBEAT,
+    // An interval near the timeout, so the worker's own read of the Service does not end the git before the run's group ending does.
+    readHeartbeat: async () => PREPARED,
     dispatching: {
       state, now: Date.now, workspace: async () => ({ path }), contact: (limit) => serviceContact(worker, { limit }),
-      role: async () => {
+      role: async ({ stopping, sink }) => {
+        const read = workspaces({ repository: path, git, stopping, emitter: sink.emitter({ layer: 'L0' }) }).registered().catch(() => {});
+        await until(() => existsSync(join(path, 'git.pid')) && Number(readFileSync(join(path, 'git.pid'), 'utf8')) > 1, t);
+        gitPid = Number(readFileSync(join(path, 'git.pid'), 'utf8'));
         preparing.resolve();
+        await read;
         await release.promise;
         return { command: '/bin/sh', args: ['-c', ': > after-ending'], cwd: path, workspace: path, env: {}, timeout: 30_000 };
       },
@@ -429,15 +454,20 @@ async function cutOffWhilePrepared(t) {
     steps[2] = { name: 'dispatchRole', input: { card: CARD }, limits: DISPATCH_LIMITS.dispatchRole, decided: { beyond: DISPATCH_LIMITS.dispatchRole.startToCloseTimeout } };
     const { handle, event } = await started(taskQueue, steps);
     await preparing.promise;
+    await beats(t, handle, 'dispatchRole', 1);
+    assert.ok(alive(gitPid), 'the premise: the preparation\'s git runs as the relay is cut');
     relay.refuse();
     await until(() => relay.state.refused > 0, t);
     ending(handle, 'cancel');
     await heartbeatTimedOut(event, 'dispatchRole');
+    assert.ok(alive(gitPid), 'the premise: the preparation\'s git still runs as the relay passes again');
     relay.pass();
     assert.ok(await event('activityTaskScheduledEventAttributes', (a) => a.activityType.name === 'endGroups'), 'W2 while prepared: group ending was scheduled');
     assert.ok(await event('workflowExecutionCanceledEventAttributes'), 'W2 while prepared: the run closed cancelled');
+    const runningAtClose = alive(gitPid);
     release.resolve();
     await roleSettled.promise;
+    assert.equal(runningAtClose, false, 'W2 while prepared: the preparation\'s git ran on after the Service closed the cancelled run');
   });
   assert.equal(existsSync(join(path, 'after-ending')), false, 'W2 while prepared: the maker wrote after the Service closed the cancelled run');
 }
