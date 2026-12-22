@@ -73,6 +73,7 @@ test('each failure of the blockers read rejects naming the card whose blockers i
   }
 });
 
+// proves R-SCHED-143
 test('the blockers read refuses each node shape a blocker cannot have', async () => {
   const shapes = {
     'no number': { state: 'OPEN', stateReason: null, closedAt: null, repository: { nameWithOwner: 'a/b' } },
