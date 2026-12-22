@@ -75,3 +75,84 @@ test at test/coordinator-launchers.test.mjs:130:1
 ✖ codex-judge.sh writes a prompt naming suite-slot.sh by the absolute path of the one beside it (795.113084ms)
   AssertionError [ERR_ASSERTION]: the slot line names the suite-slot.sh beside the launcher
 ```
+
+Both slot-path tests passed with the revised launcher copies in the same directory
+at load 9.64 → 9.59.
+
+## Guarded results
+
+The commit hook for `1745d06b` passed at slot load 2.36 to 10.22 (7438 passed,
+2 todo). The excerpts below come from `npm run --silent mutation:receipt` at
+that commit with merge base `5f300bbd`, selecting the tests named above.
+J is the judge verdict at 1016, P the maker PR at 1026 and C the maker card
+comment at 1034. Each probe ran independently.
+
+- Restoring the judge command from the merge base once put a listed path
+  in a checked argument. J failed on C5 for clean text and passed after restoration.
+- Using the raw judge base only left TMPDIR intact. J caught the incorrect verdict
+  filename in the prompt before posting.
+- Using the raw maker temporary path made both P and C detect the disagreement
+  between the rendered prompt and the directory the launcher exported.
+- Doubling a space between command words in J and spelling the body-file option
+  with its short flag in P and C changed text the tests read while preserving
+  what the shells executed. All three tests passed.
+
+Every substitution below was read back and present in the git diff. The counts
+are expected and found matches. Tests gives the count per phase. Exits are native
+exits for original, mutant and restored runs. All restored files matched their
+preimage hashes before and after the restored run and had empty git status.
+
+### `codex-judge-prompt.md` with `^the judge posts`
+
+Replace `gh pr comment @PR@ -R williacj/rigger --body-file - < "${TMPDIR%/*}/verdict-@PR@-codex-@ROLE@-r@ROUND@.md"` with `gh pr comment @PR@ -R williacj/rigger --body-file @BASE@/verdict-@PR@-codex-@ROLE@-r@ROUND@.md`. Load 9.59 → 9.51.
+
+```text
+matches 1/1   tests 1   exits 0/1/0   status killed
+the judge posts the verdict unchanged through T2 despite a listed directory and refuses private text
+bash: refused: C5, an entry of the private list: --body-file.
+
+
+1 !== 0
+```
+
+### `codex-judge.sh` with `^the judge posts`
+
+Replace `s|@BASE@|$prompt_base|g` with `s|@BASE@|$base|g`. Load 9.51 → 9.02.
+
+```text
+matches 1/1   tests 1   exits 0/1/0   status killed
+the judge posts the verdict unchanged through T2 despite a listed directory and refuses private text
+the verdict file is named separately from the command
+```
+
+### `codex-maker.sh` with `^the maker (opens|posts)`
+
+Replace `s|@TMP@|$prompt_tmp|g` with `s|@TMP@|$tmp|g`. Load 9.02 → 9.06.
+
+```text
+matches 1/1   tests 2   exits 0/1/0   status killed
+the maker opens the PR with the body unchanged through T2 despite a listed directory and refuses private text
+The expression evaluated to a falsy value:
+
+  assert.ok(call.stdin.includes(call.tmpdir))
+the maker posts card comments unchanged through T2 despite a listed directory and refuses private text
+The expression evaluated to a falsy value:
+
+  assert.ok(call.stdin.includes(call.tmpdir))
+```
+
+### `codex-judge-prompt.md` with `^the judge posts`
+
+Replace `gh pr comment @PR@` with `gh pr  comment @PR@`. Load 9.06 → 9.31.
+
+```text
+matches 1/1   tests 1   exits 0/0/0   status survived
+```
+
+### `codex-maker-prompt.md` with `^the maker (opens|posts)`
+
+Replace `--body-file -` with `-F -`. Load 9.31 → 8.04.
+
+```text
+matches 2/2   tests 2   exits 0/0/0   status survived
+```
