@@ -64,7 +64,7 @@ test('L0 keeps every other failure of the rules read as the owned refusal it was
     ['a transport failure', saying('error connecting to api.github.com', ''), `${FAILED}error connecting to api.github.com`],
     ['the words after another first line', saying(`warning: slow\n${REFUSAL}`), `${FAILED}warning: slow`],
     ['the words from a read that ran past its bound', { ...saying(REFUSAL), timedOut: true, timeout: 5 }, `${FAILED}gh ran past its timeout of 5 ms, and L0 ended it`],
-    ['a success holding no rule list', ok({ message: 'none' }), `${FAILED}gh answered no rules`],
+    ['a success holding no rule list', ok({ message: 'none' }), `${FAILED}gh answered rules page 1, and the answer is not a list`],
   ];
   for (const [name, rules, message] of cases) {
     const over = effectiveRulesOver({ rules });
@@ -200,6 +200,16 @@ test('L2 answers no action, naming the rules read, for an unverified 403 whereve
   const denied = saying('gh: Resource not accessible by integration (HTTP 403)');
   for (const facts of [{ kind: 'owned' }, { kind: 'decided', comments: [] }, { kind: 'merged' }, { column: 'owner', comments: sound({ owner: true }) }]) {
     await assert.rejects(answered({ ...facts, rules: denied }).then(() => {}), /card #7's read of the base branch's effective rules failed.*Resource not accessible/, JSON.stringify(facts));
+  }
+});
+
+// A malformed rules answer is no refusal of the feature: read as one, it moves the card past
+// checks the forge never named. Breaks caught: the refusal coded EFFECTIVE_RULES_UNAVAILABLE, or an
+// entry with no type skipped so L2 answers an action.
+test('L2 answers no action, naming the effective-rules read, for a Review card whose base branch\'s rules answer holds an entry with no type', async () => {
+  const typeless = ok([{ parameters: { required_status_checks: [{ context: 'ci' }] } }]);
+  for (const facts of [{ kind: 'owned' }, { kind: 'merged' }]) {
+    await assert.rejects(answered({ ...facts, rules: typeless }).then(() => {}), /card #7's read of the base branch's effective rules failed.*readEffectiveRules on board 3 failed: .*type/, JSON.stringify(facts));
   }
 });
 

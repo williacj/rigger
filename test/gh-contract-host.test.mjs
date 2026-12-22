@@ -86,3 +86,16 @@ test('the reads setup-gate makes before its first write answer for the live repo
   t.diagnostic(`readEventPolicyList: ${JSON.stringify(policies)}`);
   t.diagnostic(`readEventPolicy(${policies[0]}): ${JSON.stringify(detail)}`);
 });
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/forge-contract.test.mjs :: Table N: the effective-rules read answers each answer Table N holds well formed as it did at the merge base
+// Breaks caught: the effective-rules read's checks of a malformed answer refusing the live forge's
+// well-formed rules answer, or its "Branch not protected" answer for the default branch.
+test('the effective-rules read answers the live repository\'s default branch with a list of its required checks', { skip }, async (t) => {
+  const reads = repositoryReads(BOARD, via);
+  const { name: branch } = await reads.readDefaultBranch();
+  const required = await reads.readEffectiveRules(branch);
+  assert.ok(Array.isArray(required) && required.every(({ context, integration_id: pin }) => typeof context === 'string' && (pin === null || Number.isSafeInteger(pin))), 'the read answers a list of checks');
+  // What the pull request quotes, each check's pin shown only as whether it is pinned.
+  t.diagnostic(`readEffectiveRules(${branch}): ${JSON.stringify(required.map(({ context, integration_id: pin }) => `${context} (${pin === null ? 'any' : 'pinned'})`))}`);
+});
