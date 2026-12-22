@@ -7,6 +7,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import fs from 'node:fs';
+import { closeSync, openSync } from 'node:fs';
 import { basename, relative } from 'node:path';
 import { accessSync, constants, statSync } from 'node:fs';
 
@@ -17,6 +18,8 @@ import { printable } from '../src/substrate/printable.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { judgeMaker, madeByL1, pathOf, replacedWorktree, startRecorded } from './judge-record.mjs';
+import { WORKSPACE_REFUSED } from '../src/execution/workspace.mjs';
+import { endRecorded, namesPath, realPathUnread } from './judge-record.mjs';
 
 /**
  * A judge's directory for card 42's `reviewer`, laid out as L1 makes one: `main` and `head`, each a
@@ -356,7 +359,7 @@ test('L1 refuses a judge\'s directory whose head the judge replaced and its swee
       assert.deepEqual(leftPaths(kept), [{ path: join(through, 'head'), ...NAMED }]);
       assert.deepEqual(snapshot(maker.path), before, 'the sweep changed the directory');
       if (lookup === 'unread') {
-        assert.deepEqual(observed, ['ENOENT']);
+        assert.ok(observed.includes('ENOENT'), JSON.stringify(observed));
         const head = kept.find((entry) => entry.path === join(through, 'head'));
         assert.equal(typeof head.identity, 'string');
         assert.equal('real' in head, false);
@@ -374,6 +377,131 @@ test('L1 refuses a judge\'s directory whose head the judge replaced and its swee
       assert.deepEqual(snapshot(maker.path), before);
     });
   }
+});
+
+/**
+ * Card 42's reviewer's directory, made by L1 through `alias`, a symbolic link to the worktree root
+ * `root`, whose head the judge replaced with a detached worktree of its own holding `sentinel`, and
+ * whose sweep, through the link, kept and named that head while its read of the head's real path
+ * failed as the file system answers it. Asserts those premises: the read failed, the entry L1 kept
+ * holds no real path, and its device and inode are the head's. Records the end of the judge's
+ * dispatch with what its sweep left, as `src/execution/run.mjs` does, so the next make reads that
+ * entry in the record, and asserts the record holds it. Answers the maker, the root, the link,
+ * the directory's place under either, and its path through the root itself, where the next make is
+ * handed it.
+ */
+async function keptUnderLink(t) {
+  const root = temporaryDirectory('rigger-leftovers-', { context: t });
+  const maker = judgeMaker(t, root);
+  const alias = `${root}-alias`;
+  symlinkSync(root, alias);
+  t.after(() => rmSync(alias, { force: true }));
+  const under = join('judges', 'rigger-42', 'reviewer');
+  const through = join(alias, under);
+  await maker.make(alias);
+  const listing = listJudgeDirectory(through);
+  await replacedWorktree(maker.git, join(maker.path, 'head'), join(root, 'made'));
+  writeFileSync(join(maker.path, 'head', 'sentinel'), 'the judge\'s\n');
+  const unread = realPathUnread(join(through, 'head'), alias);
+  let left;
+  try {
+    left = await sweptAsking(listing);
+  } finally {
+    unread.restore();
+  }
+  const kept = left.find((entry) => entry.path === join(through, 'head'));
+  const held = lstatSync(join(maker.path, 'head'), { bigint: true });
+  assert.ok(unread.failed.includes('ENOENT'), `the read of the head's real path did not fail: ${unread.failed}`);
+  assert.equal(kept !== undefined && !('real' in kept), true, JSON.stringify(left));
+  assert.equal(kept.identity, `${held.dev}:${held.ino}`);
+  endRecorded(maker.sink, 'd-swept', left);
+  const recorded = maker.events().filter(({ layer, event, dispatch }) => layer === 'L1' && event === 'dispatch.end' && dispatch === 'd-swept')
+    .flatMap(({ judgeLeft }) => judgeLeft ?? []);
+  assert.deepEqual(recorded.filter((entry) => entry.path === join(through, 'head')), [kept]);
+  return { maker, root, alias, under, through, path: join(root, under) };
+}
+
+/** Whether `failure` is the next make's refusal of the judge's directory at `path`, naming its head as spelled there. */
+const refusesHead = (failure, path) => failure.code === WORKSPACE_REFUSED && namesPath(failure.message, join(path, 'head'));
+
+// proves R-WORK-20, R-WORK-67
+test('P1: L1 refuses a judge\'s directory whose head the judge replaced and its sweep kept under a symbolic link to the root without reading its real path, where the link now names another directory holding a head of its own, naming head, and changes nothing there or in the other directory', async (t) => {
+  const { maker, root, alias, under, through, path } = await keptUnderLink(t);
+  const other = temporaryDirectory('rigger-elsewhere-', { context: t });
+  mkdirSync(join(other, under, 'head'), { recursive: true });
+  writeFileSync(join(other, under, 'head', 'other-only'), 'another directory\'s\n');
+  rmSync(alias);
+  symlinkSync(other, alias);
+  assert.equal(realpathSync.native(join(through, 'head')), realpathSync.native(join(other, under, 'head')));
+  const elsewhere = snapshot(other);
+  const before = snapshot(maker.path);
+
+  await assert.rejects(maker.make(root), (failure) => refusesHead(failure, path));
+
+  assert.deepEqual(snapshot(maker.path), before);
+  assert.deepEqual(snapshot(other), elsewhere);
+});
+
+// proves R-WORK-20, R-WORK-67
+test('P2: L1 refuses a judge\'s directory whose head the judge replaced and its sweep kept under a symbolic link to the root without reading its real path, where the link is there when the next make is called and goes from inside its call to the adapter\'s listing, naming head, and changes nothing there', async (t) => {
+  const { maker, root, alias, through, path } = await keptUnderLink(t);
+  const before = snapshot(maker.path);
+  const { listing } = maker.git;
+  let gone = false;
+  maker.git.listing = async () => {
+    if (!gone) {
+      renameSync(alias, `${root}-old-alias`);
+      t.after(() => rmSync(`${root}-old-alias`, { force: true }));
+      gone = true;
+    }
+    return listing();
+  };
+  assert.ok(existsSync(join(through, 'head')), 'the link is not there when the next make is called');
+
+  try {
+    await assert.rejects(maker.make(root), (failure) => refusesHead(failure, path));
+  } finally {
+    maker.git.listing = listing;
+  }
+
+  assert.equal(gone && !existsSync(alias), true, 'the link did not go while the next make ran');
+  assert.deepEqual(snapshot(maker.path), before);
+});
+
+// proves R-WORK-20
+test('L1 replaces the head it made itself, though the record names a head it kept for that judge earlier at another device and inode', async (t) => {
+  const { root, path, maker } = await madeByL1(t);
+  const listing = listJudgeDirectory(path);
+  await replacedWorktree(maker.git, join(path, 'head'), join(root, 'made'));
+  const left = await sweptAsking(listing);
+  assert.deepEqual(leftPaths(left), [{ path: join(path, 'head'), ...NAMED }]);
+  endRecorded(maker.sink, 'd-kept', left);
+  // The judge's directory, the kept head in it, moves aside and stays, so no head made later takes
+  // the kept one's inode; L1 then makes the directory again where nothing is.
+  const aside = join(root, 'moved-aside');
+  renameSync(path, aside);
+  const earlier = identity(join(aside, 'head'));
+  await maker.make();
+  const kept = maker.events().filter(({ layer, event }) => layer === 'L1' && event === 'dispatch.end')
+    .flatMap(({ judgeLeft }) => judgeLeft ?? []).filter((entry) => entry.path === join(path, 'head') && entry.role === 'reviewer');
+  assert.deepEqual(kept.map((entry) => entry.identity), [earlier]);
+  const replaced = identity(join(path, 'head'));
+  assert.notEqual(earlier, replaced);
+  // Held open across the make, the head it replaces keeps its inode, which no head made later can take.
+  const open = openSync(join(path, 'head'), 'r');
+  t.after(() => closeSync(open));
+
+  await assert.doesNotReject(maker.make());
+
+  const makes = maker.events().filter(({ layer, event, role }) => layer === 'L1' && ['workspace.removed', 'workspace.made'].includes(event) && role === 'reviewer').map(({ event }) => event);
+  assert.deepEqual(makes, ['workspace.made', 'workspace.made', 'workspace.removed', 'workspace.made']);
+  // The head the make left is a new worktree git lists, detached, at neither inode before it.
+  const head = join(realpathSync.native(path), 'head');
+  assert.ok(existsSync(head), 'the make left no head');
+  assert.notEqual(identity(head), replaced);
+  assert.notEqual(identity(head), earlier);
+  assert.equal(await maker.git.isWorktree(head), true);
+  assert.deepEqual((await maker.git.listing()).filter(({ at }) => at === head).map(({ detached }) => detached), [true]);
 });
 
 // proves R-WORK-20

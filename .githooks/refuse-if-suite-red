@@ -1,15 +1,35 @@
 #!/bin/sh
-# ABOUTME: Runs the deterministic tier and refuses the git operation that called it when that
-# suite is not green. D29 rule 6 defines which tier the hooks run; the commit, merge
-# and push hooks enforce it here. After a green run on a working tree equal to the tree being
-# committed, it records that tree under the git dir, so `pre-push` can skip a suite already
-# passed on it. `pre-push` passes --no-record, because a push commits no tree.
+# ABOUTME: Runs the deterministic tier, or for a commit only the test files the change touches,
+# and refuses the git operation that called it when that run is not green. The selection is
+# temporary under owner ruling PV-U82 (card #1816; #1820 removes it).
+#
+# D29 rule 6 defines which tier the hooks run; the commit, merge and push hooks enforce it here.
+# After a green run of the whole tier on a working tree equal to the tree being committed, it
+# records that tree under the git dir, so `pre-push` can skip a suite already passed on it.
+# `pre-push` passes --no-record, because a push commits no tree, and always runs the whole tier.
+#
+# Without --no-record, `touched-tests.mjs` runs only the deterministic test files the change
+# touches, or none, and this records nothing after it. It refuses where that run is red, and runs
+# and records the whole tier where that script asks for it or fails.
 
 set -u
+
+refuse() {
+  echo "" >&2
+  echo "refused: the suite is not green." >&2
+  echo "Fix it and commit the fix on its own before you go on (AGENTS.md, Before you start)." >&2
+  echo "--no-verify needs the owner's approval first." >&2
+  exit 1
+}
 
 record=
 if [ "${1-}" != --no-record ]; then
   record="$(git rev-parse --git-dir)/rigger-suite-green-trees"
+  node --experimental-vm-modules --no-warnings "$(dirname "$0")/touched-tests.mjs"
+  case $? in
+    0) exit 0 ;;
+    10) refuse ;;
+  esac
 fi
 
 # The tree the index the hook was handed holds, when the working tree holds exactly that: no
@@ -39,9 +59,4 @@ if npm test; then
   fi
   exit 0
 fi
-
-echo "" >&2
-echo "refused: the suite is not green." >&2
-echo "Fix it and commit the fix on its own before you go on (AGENTS.md, Before you start)." >&2
-echo "--no-verify needs the owner's approval first." >&2
-exit 1
+refuse
