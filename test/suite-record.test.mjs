@@ -640,12 +640,13 @@ test("H5: the repository's first commit runs npm test with no file argument", ()
 
 // Host reason: wiring; the real hook parses files from git's index, with no decision Rigger makes.
 test('H5: a file in the index whose static imports cannot be read runs npm test with no file argument', () => {
-  // A test, or a module a test reaches, that does not parse; and a specifier that names no file in
-  // the index, which the hook cannot read past: an extensionless name with no such file, and a
-  // directory.
+  // A test, a module a test reaches, or a changed JavaScript module none reaches, that does not
+  // parse; and a specifier that names no file in the index, which the hook cannot read past: an
+  // extensionless name with no such file, and a directory.
   for (const [path, content] of [
     ['test/broken.test.mjs', "import { value from '../src/module.mjs';\n"],
     ['src/module.mjs', "import { value from './elsewhere.mjs';\n"],
+    ['src/broken.mjs', "import { value from './module.mjs';\n"],
     ['test/missing.test.mjs', "import { value } from './missing';\n"],
     ['test/directory.test.mjs', "import { value } from '../src';\n"],
   ]) {

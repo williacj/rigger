@@ -9,9 +9,10 @@
 // The change is every path whose index entry differs from HEAD's tree, and HEAD is a merge's
 // first parent. A deterministic test file is a `.test.mjs` under `test/` that `test/suite.sh`'s
 // host list does not name. It is touched where it, or a file it reaches through static imports
-// and `export … from` with relative specifiers, read from the index, is in the change. Only files
-// that walk reaches are read: one whose static imports cannot be read, or name no file, sends the
-// whole tier, and a changed file no test reaches is never read, whatever it holds.
+// and `export … from` with relative specifiers, read from the index, is in the change. The files
+// read are those that walk reaches and every changed `.mjs`, `.cjs` or `.js` file: one whose static
+// imports cannot be read, or name no file, sends the whole tier. Any other changed file no test
+// reaches, Markdown or shell, is never read.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { SourceTextModule } from 'node:vm';
@@ -94,6 +95,10 @@ function importsOf(path) {
   }
   return imported.get(path);
 }
+
+// A changed JavaScript module whose static imports cannot be read sends the whole tier, reached or
+// not. A deleted one reads as importing nothing.
+for (const path of change) if (/\.(mjs|cjs|js)$/.test(path)) importsOf(path);
 
 /**
  * Whether a walk from `start` through static imports reaches a path in the change. The walk reads
