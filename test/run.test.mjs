@@ -17,10 +17,10 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { gitIn } from './git-repository.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
-import { admissionOf, closerText, seed, TIME } from './admission-world.mjs';
+import { admissionOf } from './admission-world.mjs';
 import { COLUMNS, FIELDS, KINDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
 import { assertPushEnd, held as heldStream } from './push-fixtures.mjs';
-import { markerComment } from './fake-repository.mjs';
+import { assertUnreadablePull, rolesRan, policyCases, panelled, FEATURE_REFUSED, privateFreeSettings, forgeOf, streamOf } from './run-policy-world.mjs';
 import { fixture, shellQuote } from './process-fixtures.mjs';
 import { assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
 import { columnsOf, movesOf, eventsOf, consumerHolding } from './claim-world.mjs';
@@ -305,7 +305,7 @@ function afterAgentRun(agent, updates) {
 
 // A judge without a verdict must not occupy each freed slot ahead of a Ready card.
 // Host reason: wiring.
-// Ordinary decision counterpart: test/loop.test.mjs :: a no-clock mixed judge answer dispatches only new B and C identities in L2 order
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run reaches the next Ready card without repeating an unmarked judge
 // proves R-SCHED-6
 test('a no-clock real-bin run dispatches an unmarked judge once and reaches another Ready card', () => {
   const agent = afterAgentRun(standInAgent({ 10: { engineer: { pr: true }, reviewer: {} }, 20: { engineer: { exit: 7 } } }), { reviewer: { findings: true } });
@@ -320,7 +320,7 @@ test('a no-clock real-bin run dispatches an unmarked judge once and reaches anot
 
 // A zero-exit maker leaving no PR must not repeat ahead of the next Ready card.
 // Host reason: wiring.
-// Ordinary decision counterpart: test/loop.test.mjs :: a no-clock continuing maker runs once per governing comment while failure set-aside precedes a new identity
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run reaches the next Ready card without repeating an unchanged maker
 // proves R-SCHED-6
 test('a no-clock real-bin run dispatches an unchanged top-level maker once', () => {
   const agent = afterAgentRun(standInAgent({ 10: { engineer: {}, reviewer: { findings: true } }, 20: { engineer: { exit: 7 } } }), { engineer: { pr: true } });
@@ -396,7 +396,7 @@ test('a no-clock real-bin run retains nested failed and successful pull outcomes
 
 // A board emptied over several claims is one idle period, whichever claim ended last.
 // Host reason: wiring.
-// Ordinary decision counterpart: test/loop.test.mjs :: on one loop whose pull drained with no claim since, a run that starts with nothing to pull writes exactly one drain event
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run drains three cards, dispatching roles for no more cards at once than N, derived from the events it wrote
 test('a no-clock real-bin run at N one records one drain trigger once the board drains after two claims', () => {
   const settings = { ...config(1), kinds: { change: { ...KINDS.change, judges: ['owner'] } } };
   const ran = runWithAgent(standInAgent({ 10: { engineer: { pr: true } }, 20: { engineer: { pr: true } } }), TWO_READY, { settings });
@@ -452,18 +452,6 @@ test('real-bin once at N three with four Ready cards fires one pull claims one c
 // The private-Free refusal of the effective rules, through the real bin and the fake `gh`. Each
 // test below is a wiring test, and its controlled counterpart is named above it.
 
-/** The first line `gh` prints for the refusal, as #1090 recorded it and the private fixture answered it on 2026-11-05. */
-const FEATURE_REFUSED = 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
-
-/** A kind that ends with the owner, `change`, and one that names no owner, `merged`, each under two agent judges. */
-const privateFreeSettings = () => ({ ...config(1), kinds: {
-  change: { ...KINDS.change, judges: ['reviewer', 'architect', 'owner'] },
-  merged: { ...KINDS.change, select: { labels: ['type:merged'] }, judges: ['reviewer', 'architect'] },
-} });
-
-/** A stand-in plan under which card `number`'s maker opens a pull request and both agent judges write sound markers. */
-const panelled = (number) => ({ [number]: { engineer: { pr: true }, reviewer: { findings: true }, architect: { findings: true } } });
-
 /** Has `agent`'s run as `role` end by running `source`, a function body given `consumer` and `node`'s spawn, before it exits. */
 function afterRole(agent, role, source) {
   const program = join(agent.dir, 'claude');
@@ -513,21 +501,8 @@ function privateFree(items, agent, { seeded = {}, ...answers } = {}) {
   return { consumer, fake, verb, answerRulesWith, state: join(consumer, '.rigger') };
 }
 
-/** What the fake board holds and every merge sent: the facts each row's claim and write oracle reads. */
-const forgeOf = async ({ fake }) => {
-  const model = await fake.model();
-  return { columns: Object.fromEntries((await model.operations.readItems()).map(({ number, column }) => [number, column])), writes: model.writes(),
-    merges: fake.sent().filter((args) => args[1]?.endsWith('/merge')) };
-};
-
-/** The events a consumer's stream holds, as `eventsOf` reads them, for `run` alone where one is named. */
-const streamOf = ({ consumer }, run) => eventsOf({ consumer }).filter((event) => run === undefined || event.run === run);
-
 /** The run ids in order of their `run.start`. */
 const runsIn = (world) => streamOf(world).filter(({ event }) => event === 'run.start').map(({ run }) => run);
-
-/** The roles the stand-in ran for card `number`, in order. */
-const rolesRan = (agent, number) => agent.runs().filter(({ card }) => card === number).map(({ role }) => role);
 
 /** A Review card an earlier run left, stopped on a failed rules read, #1090's state: every role finished, no move to Owner. */
 async function leftInReview() {
@@ -543,7 +518,7 @@ async function leftInReview() {
 }
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/private-free-policy.test.mjs :: L2 moves a Review card to Owner over the refusal, where its kind ends with the owner or names the owner alone
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run finishes the claimed panel after admission closes and defers Owner until resume
 test('P1: over the refusal a run paused during its maker finishes the claimed card\'s work, leaves it in Review, exits 0 naming the closer, claims nothing more and merges nothing', async () => {
   const agent = standInAgent({ ...panelled(10), ...panelled(20) });
   const world = privateFree([card(10, 'Ready'), card(20, 'Ready')], agent);
@@ -580,7 +555,7 @@ test('P1: over the refusal a run paused during its maker finishes the claimed ca
 });
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/private-free-policy.test.mjs :: L2 moves a Review card to Owner over the refusal, where its kind ends with the owner or names the owner alone
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run finishes the claimed panel after admission closes and defers Owner until resume
 test('P2: a paused restart names the closer and leaves Review untouched over the refusal, P3: after resume the next run moves it to Owner without remake, rejudging or merge', async () => {
   const world = await leftInReview();
   assert.equal(world.verb('pause').code, 0);
@@ -617,7 +592,7 @@ test('P2: a paused restart names the closer and leaves Review untouched over the
 });
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/private-free-policy.test.mjs :: the pull over the refusal and an unreadable admission rejects naming admission, no rules failure in its place, and claims nothing
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run finishes its panel and refuses the freed-slot pull when admission becomes unreadable
 test('P7a: over the refusal and an admission that turns unreadable in flight, the claimed card finishes and the failure comes at the freed-slot pull', async () => {
   const agent = standInAgent({ ...panelled(10), ...panelled(20) });
   const world = privateFree([card(10, 'Ready'), card(20, 'Ready')], agent);
@@ -625,117 +600,19 @@ test('P7a: over the refusal and an admission that turns unreadable in flight, th
 
   const ran = world.verb('run');
 
-  assert.notEqual(ran.code, 0, ran.out);
-  assert.ok(ran.err.includes(`${join(admissionOf(world.state), 'not-a-closer')} (no closer form)`), ran.err);
-  assert.doesNotMatch(ran.err, /effective rules/, ran.err);
-  const forge = await forgeOf(world);
-  // Every role finished. The move to Owner needs a claim, and this pull claims nothing.
-  assert.deepEqual(forge.columns, { 10: 'Review', 20: 'Ready' }, ran.err);
-  assert.deepEqual(forge.merges, []);
-  assert.deepEqual(rolesRan(agent, 10).sort(), ['architect', 'engineer', 'reviewer']);
-  assert.deepEqual(rolesRan(agent, 20), []);
-  assert.deepEqual(streamOf(world).filter(({ layer, event }) => layer === 'L3' && event === 'pull').map(({ card: held }) => held), [10]);
-  const trigger = streamOf(world).map(({ event, trigger: fired }) => (event === 'trigger' ? fired : event));
-  assert.ok(trigger.lastIndexOf('pull') > trigger.indexOf('slot.release'), 'a pull fired on the freed slot');
+  await assertUnreadablePull(world, agent, ran);
 });
 
-/** The pull request a seeded card holds: #70 from rigger-10 at this head, its markers `comments`. */
-const SEEDED_HEAD = 'c'.repeat(40);
-const seededPull = (comments) => ({ branches: ['rigger-10'], mergeable: { 70: 'MERGEABLE' }, pullRequests: [{ number: 70, head: 'rigger-10', sha: SEEDED_HEAD, mergeBase: 'd'.repeat(40), comments }] });
-const soundMarkers = (...roles) => roles.map((role) => markerComment({ card: 10, pull: 70, head: SEEDED_HEAD, body: card(10, 'Review').body, role }));
-
-/** Each preexisting card a run can meet, by name: its column, labels and markers. */
-const PREEXISTING = {
-  'a Review card of a kind ending with the owner': { column: 'Review', labels: ['type:change'], roles: ['reviewer', 'architect'] },
-  'a Review card of a kind naming no owner': { column: 'Review', labels: ['type:merged'], roles: ['reviewer', 'architect'] },
-  'an Owner card with no owner verdict': { column: 'Owner', labels: ['type:change'], roles: ['reviewer', 'architect'] },
-  'an Owner card with a sound owner verdict': { column: 'Owner', labels: ['type:change'], roles: ['reviewer', 'architect', 'owner'] },
-};
-
-/** A consumer holding the preexisting card named `name`, under the rules answer `rules`, with `admission` open, closed or unreadable. */
-function preexisting(name, rules, admission) {
-  const { column, labels, roles } = PREEXISTING[name];
-  const world = privateFree([card(10, column, { labels })], standInAgent(), { rules, seeded: seededPull(soundMarkers(...roles)) });
-  if (admission === 'closed') seed(world.state, 'owner-c3.json', closerText({ reason: 'paused by the owner' }));
-  if (admission === 'unreadable') seed(world.state, 'not-a-closer');
-  return world;
-}
-
-/** What a run must do, each a claim, a write, an exit and an output oracle written by hand. */
-const ANSWERS = {
-  moved: { code: 0, column: 'Owner', moves: 1, out: 'rigger run: card #10 moved to owner' },
-  stays: { code: 0, moves: 0, out: 'no card was pullable' },
-  closed: { code: 0, moves: 0, out: `admission is closed by owner: paused by the owner; time ${TIME}` },
-  unreadable: { code: 1, moves: 0, err: '/not-a-closer (no closer form)' },
-  rulesFailed: { code: 1, moves: 0, err: 'read of the base branch\'s effective rules failed' },
-};
-
-/** The line `run` and `plan` print for a merge the refusal holds back, written out by hand. */
-const REFUSED_MERGE_LINE = `  refuse  #10  pull request #70 is not merged, because the forge offers this repository no effective rules for its base branch, so the checks they require are unavailable evidence: readEffectiveRules on board ${PROJECT} failed: reading effective rules for branch main in ${REPO}, ${FEATURE_REFUSED}`;
-
-/** `answer`, with the line a person reads for the refused merge beside its own output. */
-const refusing = (answer) => ({ ...answer, refusal: REFUSED_MERGE_LINE });
-
-/** Asserts run's output, exit, claims and writes over the preexisting card `name` meet `answer`. */
-async function runsAs(name, rules, admission, answer) {
-  const world = preexisting(name, rules, admission);
-  const at = `${name}, admission ${admission}`;
-  const before = await forgeOf(world);
-  const ran = world.verb('run');
-  const after = await forgeOf(world);
-  assert.equal(ran.code, answer.code, `${at}: ${ran.out}${ran.err}`);
-  if (answer.out !== undefined) assert.ok(ran.out.includes(answer.out), `${at}: ${ran.out}`);
-  if (answer.err !== undefined) assert.ok(ran.err.includes(answer.err), `${at}: ${ran.err}`);
-  if (answer.refusal !== undefined) assert.ok(`${ran.out}\n${ran.err}`.split('\n').includes(answer.refusal), `${at}: ${ran.out}${ran.err}`);
-  assert.deepEqual(after.columns, { 10: answer.column ?? PREEXISTING[name].column }, at);
-  assert.equal(after.writes.length - before.writes.length, answer.moves, at);
-  assert.deepEqual(after.merges, [], at);
-  assert.equal(streamOf(world).filter(({ layer, event }) => layer === 'L3' && event === 'dispatch').length, 0, at);
-  assert.equal(streamOf(world).filter(({ layer, event }) => layer === 'L3' && event === 'pull').length, answer.moves, at);
-}
+const policy = policyCases((items, options) => privateFree(items, standInAgent(), options));
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/private-free-policy.test.mjs :: L2 refuses a merge over the refusal, naming the unavailable rules, for a Review card and an Owner card a served read would merge
-test('P4, P7, P8: over the verified refusal, run answers each preexisting card under open, closed and unreadable admission', async () => {
-  const [owned, merged, waiting, verdict] = Object.keys(PREEXISTING);
-  for (const name of [owned, waiting]) {
-    await runsAs(name, FEATURE_REFUSED, 'open', name === owned ? ANSWERS.moved : ANSWERS.stays);
-    await runsAs(name, FEATURE_REFUSED, 'closed', ANSWERS.closed);
-    await runsAs(name, FEATURE_REFUSED, 'unreadable', ANSWERS.unreadable);
-  }
-  for (const name of [merged, verdict]) {
-    await runsAs(name, FEATURE_REFUSED, 'open', refusing(ANSWERS.stays));
-    await runsAs(name, FEATURE_REFUSED, 'closed', refusing(ANSWERS.closed));
-    await runsAs(name, FEATURE_REFUSED, 'unreadable', refusing(ANSWERS.unreadable));
-  }
-});
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run and plan honor effective rules and admission across Review and Owner cards
+test('P4, P7, P8: over the verified refusal, run answers each preexisting card under open, closed and unreadable admission', async () => policy.verified());
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/private-free-policy.test.mjs :: L2 answers no action, naming the rules read, for an unverified 403 wherever the action needs the read
-test('P5: over an unverified 403, run fails naming the rules read under every admission where the action needs it, and an Owner card with no verdict needs none', async () => {
-  const denied = 'gh: Resource not accessible by integration (HTTP 403)';
-  const [owned, merged, waiting, verdict] = Object.keys(PREEXISTING);
-  for (const name of [owned, merged, verdict]) {
-    for (const admission of ['open', 'closed', 'unreadable']) await runsAs(name, denied, admission, ANSWERS.rulesFailed);
-  }
-  await runsAs(waiting, denied, 'open', ANSWERS.stays);
-  await runsAs(waiting, denied, 'closed', ANSWERS.closed);
-  await runsAs(waiting, denied, 'unreadable', ANSWERS.unreadable);
-});
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run and plan honor effective rules and admission across Review and Owner cards
+test('P5: over an unverified 403, run fails naming the rules read under every admission where the action needs it, and an Owner card with no verdict needs none', async () => policy.denied());
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/private-free-policy.test.mjs :: L2 moves a Review card to Owner over the refusal, where its kind ends with the owner or names the owner alone
-test('P9a: plan over the refusal shows the non-merge answer and no merge, where served rules would show the merge', () => {
-  const [owned, merged, , verdict] = Object.keys(PREEXISTING);
-  const moving = preexisting(owned, FEATURE_REFUSED, 'open').verb('plan');
-  assert.equal(moving.code, 0, moving.out + moving.err);
-  assert.match(moving.out, /pull {4}#10 {2}move to owner/, moving.out);
-  for (const name of [merged, verdict]) {
-    const planned = preexisting(name, FEATURE_REFUSED, 'open').verb('plan');
-    assert.equal(planned.code, 0, planned.out + planned.err);
-    assert.match(planned.out, /nothing would be pulled, and refuses 1 card/, planned.out);
-    assert.ok(planned.out.split('\n').includes(REFUSED_MERGE_LINE), planned.out);
-    assert.doesNotMatch(planned.out, /merge pull request #/, planned.out);
-    assert.match(preexisting(name, undefined, 'open').verb('plan').out, /merge pull request #70/, 'with the rules served plan shows the merge, so the refusal alone holds it');
-  }
-});
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: run and plan honor effective rules and admission across Review and Owner cards
+test('P9a: plan over the refusal shows the non-merge answer and no merge, where served rules would show the merge', async () => policy.plan());

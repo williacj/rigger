@@ -6,11 +6,11 @@ import { readdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { run as runVerb } from '../src/cli/run.mjs';
 import { admissionOf, closerText, seed, TIME } from './admission-world.mjs';
-import { KINDS, PROJECT, REFUSED, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, KINDS, PROJECT, REFUSED, REPO, card, consumerConfig } from './verb-consumer.mjs';
 import { assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
-import { columnsOf, movesOf, eventsOf, claimBoard, claimWithAgent, plannedAgent, refusingJudgeStart as refuseJudge } from './claim-world.mjs';
+import { claim, consumerHolding, columnsOf, movesOf, eventsOf, claimBoard, claimWithAgent, plannedAgent, refusingJudgeStart as refuseJudge } from './claim-world.mjs';
 import { run as surface } from '../src/cli/verbs.mjs';
-import { seedRepositoryAt } from './fake-gh.mjs';
+import { forgeAt, seedRepositoryAt } from './fake-gh.mjs';
 
 /** The consumer's config: the template's, with its repository, its board and N filled in, and kinds listing no provisioning. */
 const config = (concurrency) => consumerConfig(concurrency);
@@ -348,7 +348,9 @@ test('given run where the stand-in maker opens a pull request with only an owner
 });
 
 test('given run where the maker exits non-zero, run exits non-zero, and prints the card and the exit code', async () => {
-  const ran = await runWithAgent(plannedAgent({ 10: { engineer: { exit: 4 } } }), { items: [card(10, 'Ready')] });
+  const agent = plannedAgent({ 10: { engineer: { exit: 4 } } });
+  const ran = await runWithAgent(agent, { items: [card(10, 'Ready')] });
+  assert.deepEqual(agent.runs().map(({ card, role }) => [card, role]), [[10, 'engineer']]);
 
   assert.notEqual(ran.code, 0, ran.out);
   assert.deepEqual(ran.err.split('\n').filter((line) => /#10\b/.test(line)), [makerLine(ran.consumer, 10, 'its maker exited 4')]);
@@ -401,6 +403,12 @@ test('run drains three cards, dispatching roles for no more cards at once than N
 
   assert.equal(ran.code, 0, ran.err);
   const events = eventsOf(ran);
+  const schedule = events.filter(({ layer }) => layer === 'L3');
+  assert.equal(schedule[0].event, 'run.start');
+  assert.deepEqual(schedule.filter(({ event }) => event === 'run.start').map(({ concurrency }) => concurrency), [2]);
+  const drains = schedule.filter(({ event, trigger }) => event === 'trigger' && trigger === 'drain');
+  assert.equal(drains.length, 1);
+  assert.ok(schedule.indexOf(drains[0]) > schedule.findLastIndex(({ event }) => event === 'slot.release'));
   assert.equal(events.filter((event) => event.layer === 'L3' && event.event === 'pull').length, 3, JSON.stringify(events));
   assert.equal(mostHeld(events), 2);
   assert.deepEqual(events.filter((event) => event.layer === 'L3' && event.event === 'dispatch').map((event) => event.role).sort(), ['engineer', 'engineer', 'engineer', 'reviewer', 'reviewer', 'reviewer'], 'no judge was dispatched, so the test proves nothing of the judges');
@@ -571,4 +579,104 @@ test('run preserves both delivered cards in claim order when the nested release 
   });
   assert.equal(refused, true);
   assertNestedOutcomes(ran);
+});
+
+// Give an erroneous repeat a terminal answer so that its extra claim is observable.
+async function unchangedAction(role, first, repeat) {
+  const agent = plannedAgent({ 10: first, 20: { engineer: { exit: 7 } } });
+  agent.beforeAgent = () => {
+    if (agent.runs().some(run => run.card === 10 && run.role === role)) agent.plan(10, role, repeat);
+  };
+  const settings = { ...config(1), kinds: { change: { ...KINDS.change, judges: ['reviewer'] } } };
+  const ran = await runWithAgent(agent, TWO_READY, { settings });
+  assert.equal(ran.code, 1, ran.out + ran.err);
+  assert.deepEqual(agent.runs().filter(run => run.role === 'engineer').map(run => run.card), [10, 20]);
+  const pulls = eventsOf(ran).filter(row => row.layer === 'L3' && row.event === 'pull');
+  assert.deepEqual(pulls.map(row => [row.card, row.queueDepth]), [[10, 1], [20, 0]]);
+  return agent.runs().filter(run => run.role === 'reviewer').map(run => run.card);
+}
+
+// proves R-SCHED-6
+test('run reaches the next Ready card without repeating an unmarked judge', async () => {
+  const judged = await unchangedAction('reviewer', { engineer: { pr: true }, reviewer: {} }, { findings: true });
+  assert.deepEqual(judged, [10]);
+});
+
+// proves R-SCHED-6
+test('run reaches the next Ready card without repeating an unchanged maker', async () => {
+  const judged = await unchangedAction('engineer', { engineer: {}, reviewer: { findings: true } }, { pr: true });
+  assert.deepEqual(judged, []);
+});
+
+import { plan } from '../src/cli/plan.mjs';
+import { resume } from '../src/cli/resume.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+import { forgeStore, logicalAgent } from './in-process-fixtures.mjs';
+import { assertUnreadablePull, policyCases, panelled, FEATURE_REFUSED, privateFreeSettings, forgeOf } from './run-policy-world.mjs';
+
+function controlledPolicy(items, { actions = {}, seeded = {}, rules }) {
+  const { consumer, origin } = consumerHolding(privateFreeSettings());
+  const directory = temporaryDirectory('rigger-run-rules-');
+  const fake = forgeAt(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items }, origin });
+  seedRepositoryAt(fake.statePath, seeded);
+  const store = forgeStore(fake.statePath);
+  fake.store = {
+    answer(args, context) {
+      if (rules !== undefined && args[1]?.includes('/rules/branches/')) {
+        return { status: 1, stdout: '', stderr: rules + '\n' };
+      }
+      return store.answer(args, context);
+    },
+  };
+  const agent = logicalAgent(actions, { store, now: () => '2026-10-29T12:00:00Z' });
+  const verb = (name, onMaker) => claim(consumer, fake, agent, {
+    verb: { run: runVerb, plan, resume }[name],
+    beforeAgent: () => { if (!agent.runs().length) onMaker?.(); },
+  });
+  return { consumer, state: join(consumer, '.rigger'), fake, agent, verb };
+}
+
+// proves R-SCHED-3, R-SCHED-16
+test('run finishes the claimed panel after admission closes and defers Owner until resume', async () => {
+  const world = controlledPolicy(TWO_READY.items, { rules: FEATURE_REFUSED, actions: { ...panelled(10), ...panelled(20) } });
+  const paused = await world.verb('run', () => {
+    seed(world.state, 'owner-c3.json', closerText({ reason: 'paused by the owner' }));
+  });
+  assert.equal(paused.code, 0, paused.err);
+  assert.match(paused.out, /admission is closed by owner/);
+  const held = await forgeOf(world);
+  assert.deepEqual(held.columns, { 10: 'Review', 20: 'Ready' });
+  assert.deepEqual(held.merges, []);
+  assert.deepEqual(world.agent.runs().map(run => [run.card, run.role]).sort(), [[10, 'architect'], [10, 'engineer'], [10, 'reviewer']]);
+  const restarted = await world.verb('run');
+  assert.equal(restarted.code, 0, restarted.err);
+  assert.match(restarted.out, /admission is closed by owner/);
+  assert.deepEqual(await forgeOf(world), held);
+  assert.equal(world.agent.runs().length, 3);
+
+  const review = policyCases(controlledPolicy).pausedReview();
+  const before = await forgeOf(review);
+  assert.equal((await review.verb('run')).code, 0);
+  assert.deepEqual(await forgeOf(review), before);
+  assert.equal((await review.verb('resume')).code, 0);
+  const resumed = await review.verb('run');
+  assert.equal(resumed.code, 0, resumed.err);
+  assert.deepEqual((await forgeOf(review)).columns, { 10: 'Owner' });
+  assert.deepEqual((await forgeOf(review)).merges, []);
+  assert.deepEqual(review.agent.runs(), []);
+});
+
+// proves R-SCHED-3, R-SCHED-16
+test('run and plan honor effective rules and admission across Review and Owner cards', async () => {
+  const policy = policyCases(controlledPolicy);
+  await policy.verified();
+  await policy.denied();
+  await policy.plan();
+});
+
+// proves R-SCHED-3, R-SCHED-16
+test('run finishes its panel and refuses the freed-slot pull when admission becomes unreadable', async () => {
+  const world = controlledPolicy(TWO_READY.items, { rules: FEATURE_REFUSED, actions: { ...panelled(10), ...panelled(20) } });
+  const ran = await world.verb('run', () => seed(world.state, 'not-a-closer'));
+  await assertUnreadablePull(world, world.agent, ran);
 });
