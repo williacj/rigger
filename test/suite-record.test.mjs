@@ -599,7 +599,7 @@ test('H3: deleting a module a test still imports runs npm test with that test', 
 
 for (const [what, path, content] of [
   ['a test file the host list names', 'test/host.test.mjs', "import { value } from '../src/module.mjs';\n// changed\n"],
-  ['a file under docs/ that no test imports', 'docs/notes.md', 'changed\n'],
+  ['a file under docs/ that no test imports', 'docs/notes.md', '# Notes\n\nChanged, and not JavaScript.\n'],
 ]) {
   // Host reason: wiring; the real hook's exit and stderr reach git, with no decision Rigger makes.
   test(`H4: a change to ${what} alone runs no test, says so on one line, and lands`, () => {
@@ -618,7 +618,9 @@ for (const [what, path, content] of [
 // Host reason: wiring; the real hook falls back to the whole tier through npm, with no decision Rigger makes.
 test('H5: a change to a runner file runs npm test with no file argument and records the tree', () => {
   const f = graph();
-  f.write('test/suite.sh', "host_tests='\ntest/host.test.mjs\ntest/alone.test.mjs\n'\n");
+  // `package.json` parses as JSON and no test imports it, so only its being a runner file runs
+  // the whole tier.
+  f.write('package.json', '{}\n');
   ok(f, 'add', '-A');
   landed(f);
   ranAll(f);
@@ -638,11 +640,12 @@ test("H5: the repository's first commit runs npm test with no file argument", ()
 
 // Host reason: wiring; the real hook parses files from git's index, with no decision Rigger makes.
 test('H5: a file in the index whose static imports cannot be read runs npm test with no file argument', () => {
-  // A specifier that names no file in the index is one the hook cannot read past: an
-  // extensionless name with no such file, and a directory.
+  // A test, or a module a test reaches, that does not parse; and a specifier that names no file in
+  // the index, which the hook cannot read past: an extensionless name with no such file, and a
+  // directory.
   for (const [path, content] of [
     ['test/broken.test.mjs', "import { value from '../src/module.mjs';\n"],
-    ['src/broken.mjs', "import { value from '../src/module.mjs';\n"],
+    ['src/module.mjs', "import { value from './elsewhere.mjs';\n"],
     ['test/missing.test.mjs', "import { value } from './missing';\n"],
     ['test/directory.test.mjs', "import { value } from '../src';\n"],
   ]) {
