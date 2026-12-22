@@ -374,7 +374,7 @@ test('the sweep refuses each pin a row of the table refuses, exiting non-zero be
 });
 
 // D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pinned config importing a module that is not built in, naming the import before the config's own code runs, and loads no file of the working tree.
-// proves R-CONFIG-7
+// proves R-CONFIG-7, R-CONFIG-8
 test('the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config\'s own code runs, loading no file of the working tree, before any forge read or removal', () => {
   for (const shape of ['beside it', 'parent-relative', 'absolute', 'file: URL']) {
     const { dir, config } = sweepCheckout();
@@ -441,7 +441,7 @@ const IMPORT_READERS = {
 
 // D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pinned config importing a module that is not built in, naming the import before the config's own code runs, and loads no file of the working tree.
 // proves R-CONFIG-1, R-CONFIG-7
-test('every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config\'s own code runs where the import is static', () => {
+test('every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure or rethrows it, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config\'s own code runs where the import is static', () => {
   for (const [reader, readerOf] of Object.entries(IMPORT_READERS)) {
     for (const [route, text] of Object.entries(ROUTES)) {
       for (const shape of ['parent-relative', 'absolute', 'file: URL']) {
@@ -485,7 +485,7 @@ test('the sweep refuses a pin naming a commit absent from its repository, though
 });
 
 // D29 reason: wiring. Ordinary counterpart: consumerConfig refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing.
-// proves R-CONFIG-8
+// proves R-CONFIG-6, R-CONFIG-7, R-CONFIG-8
 test('the sweep refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing', () => {
   const { dir: origin, objects } = sweepCheckout();
   gitIn(origin, 'commit', '-qam', 'the live config');

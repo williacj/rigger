@@ -12,6 +12,7 @@ import { PIN, parsePin } from '../src/config/pin.mjs';
 import { CONFIG, plan as initPlan } from '../src/cli/init.mjs';
 import { configValidity, consumerConfig } from '../src/cli/doctor.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+import { validate } from '../src/config/validate.mjs';
 import { defaultConfig } from '../scripts/gate-check.mjs';
 import { createFakeRepository } from './fake-repository.mjs';
 import { gitIn, partialCloneInto, repositoryIn } from './git-repository.mjs';
@@ -38,6 +39,10 @@ const emitter = { emit() {} };
 
 /** The text of a config the validator admits, naming `marker` as its repository's name and its topic rule's prefix. */
 const configNamed = (marker) => `export default ${JSON.stringify({ ...CONSUMER, repo: `owner/${marker}`, worktrees: { ...CONSUMER.worktrees, topic: `${marker}-{number}` } })};\n`;
+
+/** A config the validator refuses, as plain data, and the reasons it gives, which a refusing line must carry. */
+const REFUSED_CONFIG = { ...CONSUMER, roles: undefined };
+const REFUSED_REASONS = validate(JSON.parse(JSON.stringify(REFUSED_CONFIG)));
 
 /**
  * A repository whose one commit C holds the config naming `pinned`, and whose working copy holds the
@@ -244,30 +249,47 @@ test('consumerConfig refuses a pinned config the validator refuses, with the val
 });
 
 // proves R-CONFIG-2, R-CONFIG-9
-test('doctor\'s config line says it validated the live config where the checkout holds no pin', async () => {
+test('doctor\'s config line says it validated the live config where the checkout holds no pin, whether the validator accepts that config or refuses it', async () => {
   const { dir } = pinnedCheckout();
+  const { dir: refusing } = pinnedCheckout();
+  writeFileSync(join(refusing, CONFIG), `export default ${JSON.stringify(REFUSED_CONFIG)};\n`);
 
-  const { ok, detail } = await configValidity({ target: dir, ask, emitter });
+  const accepted = await configValidity({ target: dir, ask, emitter });
+  const refused = await configValidity({ target: refusing, ask, emitter });
 
-  assert.equal(ok, true, detail);
-  // The facts are that the live config was validated and no pin named it; the words around them,
-  // their case and the punctuation are free.
-  assert.match(detail, /\blive config\b/i, detail);
-  assert.doesNotMatch(detail, /rigger\.pin\.json|\b[0-9a-f]{40}\b/i, detail);
+  assert.equal(accepted.ok, true, accepted.detail);
+  assert.equal(refused.ok, false, refused.detail);
+  // The facts are that the live config was validated and no pin named it, and, where it is refused,
+  // each of the validator's reasons; the words around them, their case and the punctuation are free.
+  for (const { detail } of [accepted, refused]) {
+    assert.match(detail, /\blive config\b/i, detail);
+    assert.doesNotMatch(detail, /rigger\.pin\.json|\b[0-9a-f]{40}\b/i, detail);
+  }
+  for (const reason of REFUSED_REASONS) assert.ok(refused.detail.includes(reason), `${refused.detail} never says: ${reason}`);
 });
 
 // proves R-CONFIG-9
-test('doctor\'s config line names the full SHA of the commit the checkout\'s pin names', async () => {
+test('doctor\'s config line names the full SHA of the commit the checkout\'s pin names, whether the validator accepts that config or refuses it', async () => {
   const { dir, commit } = pinnedCheckout({ pin: pinning });
+  const refusing = repositoryIn('rigger-pin-invalid-', { [CONFIG]: `export default ${JSON.stringify(REFUSED_CONFIG)};\n` });
+  const refusedAt = headOf(refusing);
+  writeFileSync(join(refusing, CONFIG), configNamed('live'));
+  writeFileSync(join(refusing, PIN), pinning(refusedAt));
 
-  const { ok, detail } = await configValidity({ target: dir, ask, emitter });
+  const accepted = await configValidity({ target: dir, ask, emitter });
+  const refused = await configValidity({ target: refusing, ask, emitter });
 
-  assert.equal(ok, true, detail);
-  // The facts are the commit's full SHA and that the pin named it, not the live config; the words
-  // around them, their case and the punctuation are free.
-  assert.match(detail, new RegExp(`\\b${commit}\\b`, 'i'), detail);
-  assert.match(detail, /rigger\.pin\.json/i, detail);
-  assert.doesNotMatch(detail, /\blive config\b/i, detail);
+  assert.equal(accepted.ok, true, accepted.detail);
+  assert.equal(refused.ok, false, refused.detail);
+  // The facts are the commit's full SHA and that the pin named it, not the live config, and, where
+  // it is refused, each of the validator's reasons; the words around them, their case and the
+  // punctuation are free.
+  for (const [{ detail }, sha] of [[accepted, commit], [refused, refusedAt]]) {
+    assert.match(detail, new RegExp(`\\b${sha}\\b`, 'i'), detail);
+    assert.match(detail, /rigger\.pin\.json/i, detail);
+    assert.doesNotMatch(detail, /\blive config\b/i, detail);
+  }
+  for (const reason of REFUSED_REASONS) assert.ok(refused.detail.includes(reason), `${refused.detail} never says: ${reason}`);
 });
 
 /**

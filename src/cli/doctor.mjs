@@ -422,7 +422,7 @@ export async function configValidity({ target = process.cwd(), ask, emitter } = 
     ok: refusals.length === 0,
     detail: refusals.length === 0
       ? `\`${CONFIG}\` earns no refusals: validated ${validated}`
-      : `\`${CONFIG}\`: ${refusals.map(oneLine).join('; ')}`,
+      : `\`${CONFIG}\` is refused, validating ${validated}: ${refusals.map(oneLine).join('; ')}`,
   };
 }
 

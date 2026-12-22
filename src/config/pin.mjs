@@ -71,8 +71,9 @@ export async function pinnedText(commit, path, git) {
  * a require that names whatever base it was handed as its parent. Nothing but the module at `url` and
  * the built-ins loads while `load()` runs.
  *
- * Once anything has been refused, `load()` fails with the first refusal even where it settled, so a
- * config that catches the refusal and goes on is still refused. The hook is removed once `load()` settles.
+ * Once anything has been refused, the answer is the first refusal however `load()` settles: a config
+ * that catches the refusal and goes on is still refused, and one that rethrows it as an error of its
+ * own is refused naming the import, not by that error. The hook is removed once `load()` settles.
  */
 export async function refusingImports(url, load) {
   let refused;
@@ -95,7 +96,12 @@ export async function refusingImports(url, load) {
     },
   });
   try {
-    const loaded = await load();
+    let loaded;
+    try {
+      loaded = await load();
+    } catch (failed) {
+      if (refused === undefined) throw failed;
+    }
     if (refused !== undefined) throw refused;
     return loaded;
   } finally {
