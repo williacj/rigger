@@ -88,9 +88,37 @@ On this repository's own index a change only to a new file under `docs/` still r
 selector, run with `GIT_INDEX_FILE` naming a copy of the index plus that file, printed the no-test
 notice and exited 0. So no import in the repository's test graph falls back to the whole tier.
 
-## Evidence at `b9e72430`
+## Round 6 (last, owner ruling PV-U93)
 
-`git diff b9e72430..HEAD` changes only this file. The commit hook at `b9e72430`, the merge base's
+Both round-5 judges found that the selector parsed every changed file for its own sake, a loop
+round 2 added, so a Markdown edit no test imports failed to parse and ran the whole tier. They also
+found that H5's runner fixture, a shell assignment in `test/suite.sh`, failed the same parse, so
+removing the runner rule left that test green.
+
+The selector now reads only files a test's import graph reaches, and matches the changed files
+against that reached set; a changed file no test reaches is never read, whatever it holds. The
+PV-U91 fallback stands for reached files: one that does not parse, or a relative import naming no
+file in the index or the change's deletions, runs the whole tier. H2's extensionless traversal and
+H3's deleted targets are unchanged. This reverses round 2's rule for a broken changed module no
+test reaches: it now gets the no-test notice, as PV-U93 rules.
+
+Tests: H4's docs case now commits Markdown (`# Notes`), and was red at `c39a2612`. H5's runner case
+commits `package.json` holding `{}`, which parses and which no test imports, so only the runner
+rule runs the whole tier. H5's unreadable case breaks `src/module.mjs`, a module tests reach, in
+place of an unreached `src/broken.mjs`.
+
+The scan for other fixtures that reach a fallback by accident: `test/suite-record.test.mjs` is the
+only test file that runs these hooks (`test/push-hook.test.mjs` replaces `refuse-if-suite-red` with
+a stub, and the others name hook paths only as strings). Receipts V3 and V4 disable each fallback
+and run the whole file: only H5's unreadable test fails, so no other test leans on either.
+
+On this repository's own index, a Markdown-only change under `docs/` runs no test: the selector,
+run with `GIT_INDEX_FILE` naming a copy of the index plus `docs/zz-1816-probe.md` holding
+`# Probe`, printed the no-test notice and exited 0.
+
+## Evidence at `347fea83`
+
+`git diff 347fea83..HEAD` changes only this file. The commit hook at `347fea83`, the merge base's
 full hook because this worktree's `core.hooksPath` names the main checkout's `.githooks/`:
 `ℹ tests 7164`, `ℹ pass 7162`, `ℹ fail 0`, `ℹ cancelled 0`.
 
@@ -104,12 +132,12 @@ full hook because this worktree's `core.hooksPath` names the main checkout's `.g
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 91480.65525
+ℹ duration_ms 109239.588625
 exit=0
 ```
 
 The same test file with `.githooks/` restored to the merge base and the tests kept
-(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `b9e72430`
+(`git checkout d05176a1 -- .githooks`, `touched-tests.mjs` removed), then restored to `347fea83`
 with `git status` clean afterwards. The revert is not in the head.
 
 ```text
@@ -134,7 +162,7 @@ D  .githooks/touched-tests.mjs
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 31220.829208
+ℹ duration_ms 38206.213125
 exit=1
 ```
 
@@ -142,17 +170,20 @@ The three H5 tests pass there, as they should: the old hook runs the whole tier 
 
 ## Mutation receipts
 
-`npm run mutation:receipt -- … --test test/suite-record.test.mjs --timeout 300`, U1–U3 at
-`b9e72430`, T1–T6 at `1454d712`, S1–S5 at `7c146cc0`, R1–M8 at `607853fa`. Every receipt
-reported `mutated=true`, the unmutated run exiting 0 with the same test count as the mutant, and the
-restored run exiting 0. R1, R2, S4 and T6 are the judges' mutants, which change only what the card
-leaves open, and must survive. Receipts whose code round 4 moved from the hook into
-`touched-tests.mjs` (R4–R6, M3, M8)
-have successors in T2–T5; M8's record check still holds, since a selected run returns before the
-record code.
+`npm run mutation:receipt -- … --test test/suite-record.test.mjs`, V1–V4 at `347fea83`
+(`--timeout 600`), U1–U3 at `b9e72430`, T1–T6 at `1454d712`, S1–S5 at `7c146cc0`, R1–M8 at
+`607853fa` (`--timeout 300`). Every receipt reported `mutated=true`, the unmutated run exiting 0
+with the same test count as the mutant, and the restored run exiting 0. R1, R2, S4 and T6 are the
+judges' mutants, which change only what the card leaves open, and must survive. Receipts whose
+code round 4 moved from the hook into `touched-tests.mjs` (R4–R6, M3, M8) have successors in
+T2–T5; M8's record check still holds, since a selected run returns before the record code.
 
 | Receipt | Mutation | Status | Tests that failed |
 |---|---|---|---|
+| V1 | `touched-tests.mjs`: every changed file parsed again before the walk | killed | H4, docs case (Markdown) |
+| V2 | `touched-tests.mjs`: `RUNNER.includes(path) \|\| ` removed | killed | H5, runner file |
+| V3 | `touched-tests.mjs`: unparseable reached file's `all();` → `return [];`, whole file run | killed | only H5, imports cannot be read (42 tests ran) |
+| V4 | `touched-tests.mjs`: the whole-tier fallback for an import naming no file removed, whole file run | killed | only H5, imports cannot be read (42 tests ran) |
 | U1 | `touched-tests.mjs`: the round-4 resolver, reading only `.mjs` and `.js` files | killed | H2 |
 | U2 | `touched-tests.mjs`: the whole-tier fallback for a specifier naming no file removed | killed | H5, imports cannot be read (`test/missing.test.mjs`) |
 | U3 | `touched-tests.mjs`: a file the change deletes no longer allowed as a target | killed | H3 |
@@ -168,7 +199,7 @@ record code.
 | R4 | `refuse-if-suite-red`: `npm test -- "$@" \|\| refuse` → `… \|\| :` | killed | the red-run refusal test |
 | R5 | `refuse-if-suite-red`: `npm test -- "$@"` → `npm test -- $@` | killed | H1 |
 | R6 | `refuse-if-suite-red`: `printf '  %s\n' "$@"` → `… $@` | killed | H1 |
-| R7 | `touched-tests.mjs`: `for (const path of change) importsOf(path);` removed | killed | H5, imports cannot be read (`src/broken.mjs`) |
+| R7 | `touched-tests.mjs`: `for (const path of change) importsOf(path);` removed | killed | H5, imports cannot be read (`src/broken.mjs`); round 6 removed that loop and case |
 | M1 | `touched-tests.mjs`: the import walk's `seen.add(next)` loop → `void importsOf(path);` | killed | H2, H3, H6 |
 | M2 | `touched-tests.mjs`: `!hostList.includes(path)` → `true` | killed | H4, host-list case |
 | M3 | `refuse-if-suite-red`: `if [ -z "$selected" ]; then` → `if false; then` | killed | H4, both cases |
@@ -195,11 +226,13 @@ No registered requirement covers this repository's own git hooks; the card says 
   through a helper under `test/`, the ones importing it with a query and percent-encoded, and the
   one importing it through an extensionless helper, in any order, and no other.
 - **H3**: deleting a module a test still imports runs that test.
-- **H4** (two tests): a change only to a host-listed test, or only to an unimported file under
-  `docs/`, runs no `npm test`, lands, and prints exactly one line, which names CI's `fast` job.
+- **H4** (two tests): a change only to a host-listed test, or only to an unimported Markdown file
+  under `docs/`, runs no `npm test`, lands, and prints exactly one line, which names CI's `fast`
+  job.
 - **H5** (three tests): a runner-file change runs `npm test` with no file argument and records the
-  tree; so does a first commit; so does a commit holding a test, or a `src/` module, whose imports
-  cannot be parsed, or a test whose import names no file or a directory.
+  tree; so does a first commit; so does a commit holding a test, or a `src/` module a test reaches,
+  whose imports cannot be parsed, or a test whose import names no file or a directory. The runner
+  case commits a `package.json` that parses, so only the runner rule runs the whole tier.
 - **H6**: a merge commit bringing a module its first parent lacks runs the test importing it.
 - **Red-run refusal**: a red run of selected files refuses the commit with the existing text,
   including the `--no-verify` line.
