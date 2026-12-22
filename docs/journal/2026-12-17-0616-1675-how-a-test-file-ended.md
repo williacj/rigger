@@ -12,8 +12,9 @@ Every run below names the commit it ran at. The branch's history, in order:
   from `e893bdf2` by much more than this entry. The merge base was then `d05176a1`.
 - `64769ef8`, after `cc899c98`, changes the reporter's tests (see "Round 2").
 - `e2fd6b8c` merges main at `4988a8b8` (#1834 and #1767 among it). The merge base was then `4988a8b8`.
-- `6e8eb52d` merges main at `e0ddcc0d` (#1859 among it). The merge base is now `e0ddcc0d`, and the base runs for
-  items 7 and 8 at it are in "Round 3".
+- `6e8eb52d` merges main at `e0ddcc0d` (#1859 among it). The merge base was then `e0ddcc0d`.
+- `2acc73fd` merges main at `5d9c626f` (#1864 and #1868 among it). The merge base is now `5d9c626f`, and the base runs
+  for items 7 and 8 at it are the last section of "Round 3".
 
 All local runs were on macOS (Darwin 27.2.0, arm64) with Node v26.13.0, unless a row names the second Mac.
 
@@ -79,7 +80,8 @@ fell where the card places it.
 
 ## The same mutants at the merge base (items 7 and 8)
 
-The runs at the current merge base, `e0ddcc0d`, are in "Round 3" below, and those at `d05176a1` in "Round 2". The
+The runs at the current merge base, `5d9c626f`, are at the end of "Round 3" below. Those at `e0ddcc0d` are in
+"Round 3" and those at `d05176a1` in "Round 2". The
 first runs were at the merge base of that time. At `042a4209`, E1 and E2 (the same lines, in the test at `:207`) and E5 each exited 1. The whole of what the output says
 of the failure, for E1 and for E2:
 
@@ -372,7 +374,7 @@ test at test/judge-dispatch.test.mjs:1:1
 For E5 the output ends with the start trace of the `:3549` test, then `✖ test/loop.test.mjs (112318.53075ms)`,
 `ℹ tests 178`, `ℹ pass 177`, `ℹ fail 1`, `test at test/loop.test.mjs:1:1` and `'test failed'`. No test of either file is
 named as failing. `grep -c` over each of the three outputs finds 0 lines holding `SIGKILL`, 0 holding `RIGGER_TEST_EXIT`
-and 0 matching `exit code|exitCode`: at the current merge base the output still names neither an exit code nor a
+and 0 matching `exit code|exitCode`: at `d05176a1` the output still names neither an exit code nor a
 signal.
 
 ### Receipts at `64769ef8`
@@ -444,7 +446,9 @@ The judges' round 2 at `0c8b7ba4` found two things to fix.
 
 - **Items 7 and 8.** `e2fd6b8c` had moved the merge base to `4988a8b8`, so the round-2 base runs no longer ran at it.
   `6e8eb52d` then merged main again, at `e0ddcc0d`, because main had changed `test/suite.sh` once more; `ci.yml`'s pin
-  for it now holds the merged file's sha256. E1, E2 and E5 are re-run at `e0ddcc0d`, below.
+  for it now holds the merged file's sha256. E1, E2 and E5 were re-run at `e0ddcc0d`, below. While those receipts ran,
+  main changed `test/suite.sh` again, so `2acc73fd` merges main at `5d9c626f` and re-pins it once more. E1, E2 and E5
+  are re-run at `5d9c626f`, in this section's last part.
 - **The runner's prefix.** `test/file-end-line.mjs`, as round 2 left it, kept a line only if it started with
   `npm test: `, so a change to the runner's prefix alone failed four deterministic tests and the host test. This is the
   second finding of one class, punctuation the tests fix around the facts, so the helper now checks no characters at
@@ -454,7 +458,7 @@ The judges' round 2 at `0c8b7ba4` found two things to fix.
   have no hits. `git grep -nF 'assertEnding(' -- test/` hits the helper's definition at `test/file-end-line.mjs:11` and its callers:
   `test/file-end-report.test.mjs:44,54,69,70,77` and `test/file-end-report-host.test.mjs:32`.
 
-### E1, E2 and E5 at the merge base `e0ddcc0d`
+### E1, E2 and E5 at `e0ddcc0d`, the merge base before `2acc73fd`
 
 The base worktree was at `e0ddcc0d` with its own `npm ci`, on the laptop, as before. The same edits were applied by
 test title: `process.exit(1)` for E1 and `process.kill(process.pid, 'SIGKILL')` for E2 in the test at
@@ -475,7 +479,7 @@ test at test/judge-dispatch.test.mjs:1:1
 For E5 the output ends with the start trace of that loop test, then `✖ test/loop.test.mjs (7754.465333ms)`,
 `ℹ tests 170`, `ℹ pass 169`, `ℹ fail 1`, `test at test/loop.test.mjs:1:1` and `'test failed'`. No test of either file is
 named as failing. `grep -c` over each of the three outputs finds 0 lines holding `SIGKILL`, 0 holding `RIGGER_TEST_EXIT`
-and 0 matching `exit code|exitCode`. At the merge base of this head, the output names neither an exit code nor a
+and 0 matching `exit code|exitCode`. At `e0ddcc0d`, the output names neither an exit code nor a
 signal.
 
 ### Receipts at `42ce0fb5`
@@ -502,3 +506,30 @@ These are the same receipts as "Receipts at `64769ef8`", plus one prefix mutant 
 
 Both punctuation kinds survive in both tiers, and every fact mutant is still killed. In the same run,
 `npm run -s test:host -- test/file-end-report-host.test.mjs` at `42ce0fb5` passed: 2 tests, 2 pass, 0 fail.
+
+### E1, E2 and E5 at the merge base `5d9c626f`
+
+The base worktree was at `5d9c626f`, on the laptop as before, with the same `package-lock.json` as `e0ddcc0d`, whose
+`npm ci` it kept. The same edits were applied by test title: E1 and E2 in the test at `test/judge-dispatch.test.mjs:207`,
+E5 in the loop test at `test/loop.test.mjs:2942`. Each ran as `npm test -- <file>` through the suite slot on
+2026-12-22, at a one-minute load near 8, and each exited 1. For E1 and E2 the whole of what the output says of the
+failure is:
+
+```
+ℹ tests 11
+ℹ pass 10
+ℹ fail 1
+✖ failing tests:
+test at test/judge-dispatch.test.mjs:1:1
+✖ test/judge-dispatch.test.mjs (9432.659791ms)      [E2: 9274.306042ms]
+  'test failed'
+```
+
+For E5 the output ends with the start trace of that loop test, then `✖ test/loop.test.mjs (8760.982375ms)`,
+`ℹ tests 170`, `ℹ pass 169`, `ℹ fail 1`, `test at test/loop.test.mjs:1:1` and `'test failed'`. No test of either file is
+named as failing. `grep -c` over each of the three outputs finds 0 lines holding `SIGKILL`, 0 holding `RIGGER_TEST_EXIT`
+and 0 matching `exit code|exitCode`. At the merge base of this head, the output names neither an exit code nor a
+signal.
+
+The receipts at `42ce0fb5` stand for this head. `2acc73fd` changes only files from main and `ci.yml`'s pin for
+`test/suite.sh`, and none of the reporter, its tests or the helper.
