@@ -1790,3 +1790,49 @@ test('each action fails with a message on stderr where ssh exits 255', () => {
     assert.notEqual(result.stderr.trim(), '', `${args.join(' ')}: a message on stderr`);
   }
 });
+
+for (const tool of ['git', 'npm']) {
+  // Host reason: wiring. The shell stand-ins reserve real directories and invoke real commands.
+  test(`second host ${tool} skips occupied call numbers and retries a lost reservation`, () => {
+    const w = world('coord-call-log-');
+    const host = secondHost(w);
+    const log = join(w.base, 'occupied');
+    writeFileSync(log, '');
+    const shim = join(w.bin, 'mkdir');
+    writeFileSync(shim, `#!/bin/sh
+case "$1" in
+  */${tool}-calls/[0-9]*)
+    if [ -d "$1" ]; then printf '%s\\n' "$1" >> "$OCCUPIED"; fi
+    if [ "$1" = "$COMPETING" ] && /bin/mkdir "$1"; then
+      for part in cwd lock env; do printf 'other' > "$1/$part"; done
+      printf 'competing\\n' > "$1/args"
+      exit 1
+    fi
+    ;;
+esac
+exec /bin/mkdir "$@"
+`, { mode: 0o755 });
+    const invoke = (number, competing = '') => {
+      const args = ['rev-parse', '--sq-quote', 'two words', '', String(number)];
+      const result = run(w, join(host.bin, tool), args, {
+        cwd: host.repo, env: { OCCUPIED: log, COMPETING: competing, CALL_NUMBER: String(number) },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      if (tool === 'git') assert.equal(result.stdout.trim(), `'two words' '' '${number}'`);
+      return args;
+    };
+    const recorded = () => tool === 'git' ? host.gitCalls() : host.npmCalls().map(call => call.args);
+    const expected = [1, 2, 3, 4].map(number => invoke(number));
+    assert.deepEqual(recorded(), expected);
+    if (tool === 'npm') {
+      for (const [index, call] of host.npmCalls().entries()) {
+        assert.equal(call.cwd, host.repo);
+        assert.equal(call.lock, readFileSync(join(host.repo, 'package-lock.json'), 'utf8'));
+        assert.ok(call.env.split('\n').includes('CALL_NUMBER=' + (index + 1)));
+      }
+    }
+    assert.equal(readFileSync(log, 'utf8'), '');
+    const last = invoke(6, join(host.bin, tool + '-calls', '5'));
+    assert.deepEqual(recorded(), [...expected, ['competing'], last]);
+  });
+}

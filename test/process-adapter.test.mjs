@@ -2251,12 +2251,23 @@ test('given no standard input, a command reading its standard input reads end of
 
 // Host reason: wiring.
 // Ordinary decision counterpart: test/process-host.test.mjs :: a supplied host starts a controlled command without a real process
-test('a compiled waiter, once built, has been run and returned, and no process runs it', SETTLES_WITHIN, (t) => {
+// proves R-STATE-14
+test('a compiled waiter, once built, has been run and returned, and no process runs it', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
 
   waiter(directory, 'waiter');
 
   assert.deepEqual(running(join(directory, 'waiter')), []);
+
+  // The compiled fixture exits immediately in warming mode. Its successful
+  // exit and empty streams must also reach the caller through the real adapter.
+  const command = join(directory, 'waiter');
+  const result = await adapt(directory, { command, env: { RIGGER_FIXTURE_WARMING: '1' } });
+  assert.equal(result.exit, 0);
+  assert.equal(result.timedOut, false);
+  assert.deepEqual(result.stdout, Buffer.alloc(0));
+  assert.deepEqual(result.stderr, Buffer.alloc(0));
+  assert.deepEqual(running(command), []);
 });
 
 // H13. The writer cannot send any bytes until Node observes the leader exit.

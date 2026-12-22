@@ -1397,6 +1397,27 @@ export function seedRepositoryAt(statePath, seed) {
   writeFileSync(statePath, JSON.stringify({ ...state, repository: seed }));
 }
 
+/**
+ * A transport's `send` answering as the fake `gh` does, in process, from a state file made in
+ * `directory` for `board`, its repository seeded with `seed`, with the arguments of each request
+ * it was sent. A path under the repository in `unmodelled` is answered with what it holds instead,
+ * for an answer the fake gh does not give, once the fake has checked the command, its headers
+ * included, as one it models.
+ */
+export function inProcessGh(directory, board, seed = {}, unmodelled = {}) {
+  const statePath = join(directory, 'board.json');
+  writeFileSync(statePath, JSON.stringify({ repo: board.repo, project: board.project, model: {}, writes: [], sent: [] }));
+  seedRepositoryAt(statePath, seed);
+  const sent = [];
+  const send = async (command, args) => {
+    sent.push(args);
+    const path = args[1].slice(`repos/${board.repo}/`.length);
+    const answered = { ...(await answerFakeGh(statePath, args)), timedOut: false };
+    return Object.hasOwn(unmodelled, path) && !/does not model/.test(answered.stderr) ? unmodelled[path] : answered;
+  };
+  return { send, sent };
+}
+
 /** The mutation the item-write side sends for a column move (`src/substrate/forge/item-write.mjs`). */
 const MOVE = 'updateProjectV2ItemFieldValue';
 

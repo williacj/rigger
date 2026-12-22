@@ -2442,6 +2442,22 @@ test('doctor prints a closer reason or an entry name carrying a line break escap
   assert.ok(admissionLine(ran.text).includes(`${join(admissionOf(stateIn(real(named))), 'x\\n  ok  forged check: yes')} (no closer form)`), ran.text);
 });
 
+// Table E of card 1850, one cell to each read. Breaks caught: a malformed answer read as no rule,
+// so the line fails only on rigger/gate not being required, or passes on a protection answer that is
+// no object; a detail that does not name the refused read and field; doctor exiting 0.
+for (const [read, state, field] of [
+  ['rules', { rules: [{ parameters: { required_status_checks: [{ context: 'rigger/gate' }] } }] }, 'type'],
+  ['protection', { protection: ['rigger/gate'] }, 'the answer'],
+]) {
+  test(`doctor's gate line fails on a malformed ${read} answer, naming readEffectiveRules and ${field}, no missing gate, and doctor exits 1`, async () => {
+    const { ran, line } = await gateReport(state);
+    assert.match(line, /^\s*failed\s+gate check required: /);
+    assert.ok(line.includes('readEffectiveRules') && line.includes(field), line);
+    assert.ok(!line.includes('is not required on'), line);
+    assert.equal(ran.code, 1, ran.text);
+  });
+}
+
 // A code that doctor read as an empty or passing rule list would report a gate no rule enforces.
 test('doctor on the private-Free refusal reports it in the failed gate line, reports no required gate and exits non-zero', async () => {
   const refusal = 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';

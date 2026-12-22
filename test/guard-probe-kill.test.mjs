@@ -22,6 +22,7 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { refuseAfterCommand } from './call-event-fixtures.mjs';
+import { keeping } from './provider-codex-fixtures.mjs';
 
 /** The stand-in agent every maker in this file runs as, on the PATH each verb runs under. */
 const agent = standInAgent();
@@ -79,12 +80,6 @@ function holdsChildKill(events, directory, said) {
   assert.equal(kills.length, 1, said);
   assert.equal(kills[0].name, 'tail', said);
   assert.equal(kills[0].cmd, `/usr/bin/tail -f ${directory}/hold`, said);
-}
-
-/** An `L0` emitter that keeps every event it is given, in `events`. */
-function keeping() {
-  const events = [];
-  return { events, emit: (event, fields) => events.push({ event, ...fields }) };
 }
 
 // proves R-STATE-7, R-STATE-12
