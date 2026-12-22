@@ -161,18 +161,6 @@ function leaving(name, original) {
 }
 
 /**
- * Whether `thrown`, or any failure in its chain of causes, is a refusal L3 reports: a record L1
- * could not make (`EVENT_REFUSED`), or a sign that kept a command from starting (`SIGN_STOPPED`).
- * A chain it cannot read, or one longer than 32 links, it answers as holding none.
- */
-const refusalIn = (thrown) => reading(() => {
-  for (let each = thrown, links = 0; typeof each === 'object' && each !== null && links < 32; each = each.cause, links += 1) {
-    if ([EVENT_REFUSED, SIGN_STOPPED].includes(each.code)) return true;
-  }
-  return false;
-}, false);
-
-/**
  * Writes `original`, what `what` failed with, to the worker's log on the host as one string, giving
  * its message apart, and answers the log id it is written under.
  */
@@ -183,6 +171,22 @@ function logged(what, original) {
   reading(() => log.error(`${what} failed (${id}): ${message}\n${inspected}`));
   return id;
 }
+
+/**
+ * `sink`, whose every emitter writes each event the sink refuses to the worker's log on the host,
+ * naming the event, its fields and the refusal, and then throws the refusal on as the sink did.
+ */
+const reporting = (sink) => ({ ...sink, emitter: (context) => {
+  const emitter = sink.emitter(context);
+  return { ...emitter, emit: (event, fields) => {
+    try {
+      return emitter.emit(event, fields);
+    } catch (refusal) {
+      logged(`the record of ${event} ${reading(() => inspect({ ...context, ...fields }, { breakLength: Infinity, depth: 4 }), '')}`, refusal);
+      throw refusal;
+    }
+  } };
+} });
 
 /** The wrapper at every activity's boundary: `act`, as activity `name`, whose every throw leaves as `leaving` says. */
 export const bounded = (name, act) => async (input) => {
@@ -463,7 +467,11 @@ export function activities({ board, columns, facts, changes, send, awaited, make
  * a judge's as L2 prepares it, its marker naming it. L1's output is kept under that id whenever L1
  * settles with it, a cancelled dispatch's included (`R-RECORD-19`).
  */
-export function dispatchActivities({ answers, columns, state, sink, environment, workspace, judgeDirectory, removeDirectories, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
+export function dispatchActivities({ answers, columns, state, sink: recording, environment, workspace, judgeDirectory, removeDirectories, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
+  // Every record a dispatch activity, or L1 and L0 under it, asks for passes through this sink, so
+  // each the sink refuses reaches the worker's log on the host as it is refused, on whatever path
+  // and whatever later wraps or replaces the failure (`R-RECORD-9`).
+  const sink = reporting(recording);
   const kept = (card) => keptIn(answers, card);
   const judgeOf = (held, role) => {
     const judge = held.answer.action === 'judge' ? held.answer.judges?.find((each) => each.role === role) : undefined;
@@ -521,10 +529,14 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
       }
       stop = after(interval, tick);
     };
-    const end = () => stopping.abort();
+    // The stop runs as a reaction registered here, which runs in the activity's context whoever
+    // delivers the cancel, so each record the sink refuses under it reaches the activity's log.
+    const delivered = Promise.withResolvers();
+    delivered.promise.then(() => stopping.abort());
+    const end = () => delivered.resolve();
     cancelled.addEventListener('abort', end, { once: true });
-    // A cancel delivered before the activity ran fires no listener, so it stops the dispatch here.
-    if (cancelled.aborted) end();
+    // A cancel delivered before the activity ran fires no listener, so it stops the dispatch here, before anything starts.
+    if (cancelled.aborted) stopping.abort();
     tick();
     let outcome;
     try {
@@ -535,12 +547,8 @@ export function dispatchActivities({ answers, columns, state, sink, environment,
     }
     if (lost && !cancelled.aborted) await new Promise((resolve) => { cancelled.addEventListener('abort', resolve, { once: true }); });
     const reported = outcome.status === 'rejected' && [EVENT_REFUSED, SIGN_STOPPED].includes(outcome.reason?.code);
-    if (cancelled.aborted) {
-      // The cancellation leaves the activity, and what L1 could not record or end goes to the host's log, for the Service holds nothing of it.
-      // A refusal is found whichever layer wrapped it, since each keeps what it wrapped as its cause.
-      const kept = outcome.status === 'rejected' && refusalIn(outcome.reason) ? `; what L1 could not record or end is in the worker's log under ${logged('the cancelled dispatch', outcome.reason)}` : '';
-      throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}${kept}`);
-    }
+    // The cancellation leaves the activity holding nothing of what L1 could not record, which `reporting` wrote to the host's log as the sink refused it.
+    if (cancelled.aborted) throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}`);
     if (reported) throw outcome.reason;
     return outcome;
   };

@@ -9,10 +9,12 @@ import { join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
+import { addGroup, partialPath } from '../src/execution/groups.mjs';
 import { roleDispatch } from '../src/execution/role.mjs';
+import { dispatch as dispatchOnL1 } from '../src/execution/run.mjs';
 import { DISPATCH_LIMITS, dispatchLimits } from '../src/scheduling/activities.mjs';
 import { realHost } from '../src/substrate/host.mjs';
-import { EVENT_REFUSED, runUntilStopped } from '../src/substrate/process.mjs';
+import { runUntilStopped } from '../src/substrate/process.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
@@ -163,56 +165,82 @@ test('a cancelled dispatch has L1 end its group at once, heartbeats on while L1 
   assert.equal(beats.length, before, 'and heartbeats no more');
 });
 
-test('a cancelled dispatch whose L1 could not record the kills that ended its group leaves as the cancellation, and the worker\'s log on the host, not the Service, says what went unrecorded', async (t) => {
-  const settle = (options) => new Promise((_resolve, reject) => {
-    options.stopping.addEventListener('abort', () => reject(Object.assign(new Error('the sink refused 1 kill(s) as its stop ended it, so they went unrecorded:\nrecorded.killed {"pid":7}: ENOSPC'), { code: EVENT_REFUSED, unrecorded: [] })), { once: true });
-  });
-  const { here, handed } = dispatching(MAKER, { settle });
-  const log = [];
-  const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map(String).join(' '))]));
-  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: READ.timeout, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW }, { logger });
-  await env.run(here.acts.decide, { card: CARD });
-  await env.run(here.dispatches.prepareWorkspace, { card: CARD });
-  const running = env.run(here.dispatches.dispatchRole, { card: CARD, interval: READ.interval }).then((value) => ({ value }), (reason) => ({ reason }));
-  while (handed.length === 0) await turn(t);
-  env.cancel();
-  const { value, reason } = await running;
-  assert.equal(reason?.name, 'CancelledFailure', `it leaves as the cancellation: ${reason ?? JSON.stringify(value)}`);
-  assert.ok(log.some((line) => line.includes('recorded.killed')), `the worker's log does not say which kill went unrecorded: ${JSON.stringify(log)}`);
-  assert.equal(reason.message.includes('recorded.killed'), false, 'the Service was handed what went unrecorded');
-});
+/** The group L1 records for an earlier attempt at the card, which started when the controlled process table says its leader did. */
+const EARLIER = (group) => ({ group, started: Date.UTC(2026, 9, 29, 12) / 1000, dispatch: 'd-earlier', card: CARD, attemptId: 'earlier' });
 
-test('a dispatch cancelled while its role\'s preparation runs git, whose kill of that git the sink refuses, leaves as the cancellation, and the worker\'s log on the host, not the Service, says what went unrecorded', async (t) => {
-  // The role is prepared by L1's own `roleDispatch`, whose scratch make runs git through a
-  // controlled process table that holds the git running until it is killed.
-  const world = trackerWorld(manualClock(0));
-  let spawned = false;
-  const spawn = world.host.spawn;
-  world.host.spawn = (...given) => { spawned = true; return spawn(...given); };
-  t.after(() => world.finish());
-  const root = realpathSync.native(temporaryDirectory('rigger-preparation-refusal-', { context: t }));
-  const made = Object.fromEntries(['path', 'scratch', 'repository'].map((name) => [name, join(root, name)]));
-  for (const each of Object.values(made)) mkdirSync(each);
-  const { here, handed } = dispatching({ ...MAKER, refuses: (event) => event === 'recorded.killed' }, { given: {
-    host: world.host,
-    workspace: async () => ({ ...made, branch: 'rigger-12' }),
-    role: (options) => roleDispatch({ ...options, answer: { ...options.answer, provider: 'stand-in' }, host: world.host, adapters: { 'stand-in': { invocation: async () => { throw new Error('the stand-in adapter is never reached'); } } } }),
-  } });
-  const log = [];
-  const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map(String).join(' '))]));
-  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: READ.timeout, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW }, { logger });
-  await env.run(here.acts.decide, { card: CARD });
-  await env.run(here.dispatches.prepareWorkspace, { card: CARD });
-  const running = env.run(here.dispatches.dispatchRole, { card: CARD, interval: READ.interval }).then((value) => ({ value }), (reason) => ({ reason }));
-  while (!spawned) await turn(t);
-  env.cancel();
-  const { value, reason } = await running;
-  assert.equal(reason?.name, 'CancelledFailure', `it leaves as the cancellation: ${reason ?? JSON.stringify(value)}`);
-  assert.ok(world.signals.some(({ target, name }) => target === -world.group && name === 'SIGKILL'), `the preparation's git was sent no kill: ${JSON.stringify(world.signals)}`);
-  assert.deepEqual(handed, [], 'L1 was handed a dispatch');
-  assert.ok(log.some((line) => line.includes('recorded.killed')), `the worker's log does not say which kill went unrecorded: ${JSON.stringify(log)}`);
-  assert.equal(reason.message.includes('recorded.killed'), false, 'the Service was handed what went unrecorded');
-});
+/**
+ * Each path on which L1 or L0 kills a dispatch's group, with the activity that reaches it, how the
+ * path is reached, and how the activity leaves: cancelled where it is the dispatch's cancellation,
+ * failed where nothing cancels it. Each runs over a controlled process table whose group's kill the
+ * sink refuses to record.
+ */
+const KILL_PATHS = [
+  {
+    path: 'the dispatch\'s own stop, as L1 runs its command',
+    activity: 'dispatchRole',
+    given: () => ({ dispatch: dispatchOnL1 }),
+    reach: async (t, { world }) => { while (world.spawned === 0) await turn(t); return 'cancel'; },
+  },
+  {
+    path: 'the role\'s preparation, as L1\'s scratch make runs git',
+    activity: 'dispatchRole',
+    given: ({ world }) => ({ role: (options) => roleDispatch({ ...options, answer: { ...options.answer, provider: 'stand-in' }, host: world.host, adapters: { 'stand-in': { invocation: async () => { throw new Error('the stand-in adapter is never reached'); } } } }) }),
+    reach: async (t, { world }) => { while (world.spawned === 0) await turn(t); return 'cancel'; },
+  },
+  {
+    path: 'the end of what an earlier attempt left, cancelled as its group is killed',
+    activity: 'dispatchRole',
+    given: () => ({}),
+    arrange: ({ world, state, cancel }) => {
+      addGroup(state, EARLIER(world.group));
+      const signal = world.host.signal;
+      world.host.signal = (target, name) => { if (name === 'SIGKILL') cancel(); return signal(target, name); };
+    },
+  },
+  {
+    path: 'the card\'s group ending, whose rewrite of the record fails',
+    activity: 'endGroups',
+    given: () => ({}),
+    arrange: ({ world, state }) => {
+      addGroup(state, { ...EARLIER(world.group), attemptId: 'now' });
+      mkdirSync(partialPath(state));
+    },
+  },
+];
+
+for (const { path, activity, given, arrange, reach } of KILL_PATHS) {
+  test(`a kill of a dispatch's group that the sink refuses to record, on ${path}, reaches the worker's log on the host, while the Service is handed no more than that the activity was cancelled or failed`, async (t) => {
+    const world = trackerWorld(manualClock(0));
+    world.spawned = 0;
+    const spawn = world.host.spawn;
+    world.host.spawn = (...args) => { world.spawned += 1; return spawn(...args); };
+    t.after(() => world.finish());
+    const root = realpathSync.native(temporaryDirectory('rigger-refused-kill-', { context: t }));
+    const made = Object.fromEntries(['path', 'scratch', 'repository'].map((name) => [name, join(root, name)]));
+    for (const each of Object.values(made)) mkdirSync(each);
+    const refused = [];
+    const { here, handed } = dispatching({ ...MAKER, refuses: (event) => event === 'recorded.killed' && refused.push(event) > 0 }, { given: {
+      host: world.host, workspace: async () => ({ ...made, branch: 'rigger-12' }), ...given({ world }),
+    } });
+    const log = [];
+    const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map(String).join(' '))]));
+    const env = new MockActivityEnvironment({ heartbeatTimeoutMs: READ.timeout, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW }, { logger });
+    await env.run(here.acts.decide, { card: CARD });
+    await env.run(here.dispatches.prepareWorkspace, { card: CARD });
+    let cancelled = false;
+    const cancel = () => { cancelled = true; env.cancel(); };
+    arrange?.({ world, state: join(here.directory, 'state'), cancel });
+    const running = env.run(here.dispatches[activity], { card: CARD, interval: READ.interval }).then((value) => ({ value }), (reason) => ({ reason }));
+    if (reach !== undefined && await reach(t, { world }) === 'cancel') cancel();
+    const { value, reason } = await running;
+    assert.ok(world.signals.some(({ target, name }) => target === -world.group && name === 'SIGKILL'), `the group was sent no kill: ${JSON.stringify(world.signals)}`);
+    assert.ok(refused.length > 0, 'the sink refused no kill');
+    assert.equal(reason?.name, cancelled ? 'CancelledFailure' : 'ApplicationFailure', `it leaves as its ${cancelled ? 'cancellation' : 'failure'}: ${reason ?? JSON.stringify(value)}`);
+    assert.deepEqual(handed, [], 'what was stopped or ended was handed on as a dispatch');
+    assert.ok(log.some((line) => line.includes('recorded.killed')), `the worker's log does not say which kill went unrecorded: ${JSON.stringify(log)}`);
+    assert.equal(JSON.stringify({ message: reason.message, details: reason.details, cause: reason.cause?.message }).includes('recorded.killed'), false, 'the Service was handed what went unrecorded');
+  });
+}
 
 test('a dispatch cancelled before it starts, while L1 ends what an earlier attempt left, or while its role is prepared, starts nothing more: no preparation after the cancel, and no dispatch on L1', { timeout: 20_000 }, async (t) => {
   for (const [what, act, input, held] of [
