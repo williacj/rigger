@@ -42,6 +42,7 @@ const namesIn = (state) => readdirSync(join(state, 'admission')).filter((name) =
 function handles({ cards = [1], notice, ...overrides } = {}) {
   const state = temporaryDirectory('rigger-hold-notice-');
   return {
+    clock: manualClock(1, { onPause: async () => {} }),
     config: { ...config, concurrency: 3 },
     board: handleOn(boardOf(cards)),
     decide: holdingOnWorkspace,
@@ -64,7 +65,7 @@ test('L3 makes each rename L2\'s notice answers through admission and hands L2 i
   const seen = [];
   let handed;
   async function* notice({ closer }) {
-    seen.push({ at: 'start', closer: closer.name, names: namesIn(handed.state) });
+    seen.push({ at: 'start', closer: closer.name, time: closer.time, names: namesIn(handed.state) });
     const after = yield { rename: 'after', number: 5 };
     seen.push({ at: 'after', outcome: after, names: namesIn(handed.state) });
     const issue = yield { rename: 'issue', number: 6 };
@@ -78,7 +79,7 @@ test('L3 makes each rename L2\'s notice answers through admission and hands L2 i
   const [{ closer }] = seen;
   const id = /^hold-([0-9a-f]+)\.json$/.exec(closer)[1];
   assert.deepEqual(seen, [
-    { at: 'start', closer, names: [closer] },
+    { at: 'start', closer, time: 1, names: [closer] },
     { at: 'after', outcome: { status: 'fulfilled', value: { name: `hold-${id}-after-5.json` } }, names: [`hold-${id}-after-5.json`] },
     { at: 'issue', outcome: { status: 'fulfilled', value: { name: `hold-${id}-issue-6.json` } }, names: [`hold-${id}-issue-6.json`] },
   ]);
@@ -102,7 +103,7 @@ function recordingNotice(answer = { issue: 1 }) {
 // proves R-SCHED-3, R-SCHED-7
 test('a no-clock failed closed pull keeps both closers and their failed notices beside the original trigger refusal', async () => {
   const notice = recordingNotice({ failed: { step: 'open the status issue', cause: 'forge refused the notice' } });
-  const handed = handles({ notice, clock: { now: () => 1, pause: async () => {} } });
+  const handed = handles({ notice });
   seed(handed.state, 'hold-a1.json');
   seed(handed.state, 'hold-b2.json');
   const refusal = new Error('the pull trigger could not be recorded');
@@ -1447,7 +1448,7 @@ function relayWorld(t, { issues = [], cards = [], failRead, failIssue, timedOut 
   const decide = (card, outcomes, options = {}) => nextAction(card, settings.kinds, undefined, { columns: settings.board.columns, roles: settings.roles, provisioning: settings.provisioning, outcomes, sink, ...options });
   const actualFacts = relayFactsCall({ config: settings, reads: repository, decide });
   const facts = watch('facts', async (...args) => { inFacts = true; try { return await actualFacts(...args); } finally { inFacts = false; } });
-  const options = { ...handles({ cards: [], state, sink }), config: settings, board, l2, decide, facts, clock: { now: () => 1, pause: async () => {} }, run: 'r-relay' };
+  const options = { ...handles({ cards: [], state, sink }), config: settings, board, l2, decide, facts, run: 'r-relay' };
   return { state, options, board, l2, changes, noticed, failures, refused, writes, operations,
     build: (make = loop) => make(options), seed: (name) => seed(state, name), names: () => namesIn(state),
     refuse: (predicate) => { refuseRecord = predicate; },
@@ -1693,45 +1694,15 @@ test('P6 actual l2.claimed move refusal after earlier actual admission.open refu
   assert.match(onceReads(failure), /move from ready to coding.*refused/);
 }));
 
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
-import { realHost } from '../src/substrate/host.mjs';
-
-/** Node child streams/events and documented ps/lsof absence, as process-host.test models them. */
-function relayProcessHost() {
-  let pid = 990000000;
-  const starts = [];
-  const host = {
-    ...realHost,
-    clock: { now: () => 1, pause: async () => {}, schedule: () => ({ unref() {} }), cancel() {} },
-    spawn(command, args, options) {
-      const child = new EventEmitter();
-      child.pid = ++pid;
-      child.exitCode = null; child.signalCode = null;
-      child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
-      starts.push({ command, args, options, child });
-      queueMicrotask(() => { child.exitCode = 0; child.emit('exit', 0, null); child.stdout.end('controlled output\n'); child.stderr.end(); });
-      return child;
-    },
-    spawnSync(_tool, args) {
-      // process-host's start-identity contract; all other ps/lsof reads answer no matches.
-      return args.includes('lstart=') ? { status: 0, stdout: 'Mon Jan  1 00:00:00 2024\n', stderr: '' } : { status: 1, stdout: '', stderr: '' };
-    },
-    execFile(_tool, _args, _options, done) {
-      queueMicrotask(() => done(Object.assign(new Error('no matching processes'), { code: 1 }), '', ''));
-      return { stdout: { destroy() {} }, stderr: { destroy() {} } };
-    },
-    signal() { throw Object.assign(new Error('controlled process absent'), { code: 'ESRCH' }); },
-    killChild() { throw new Error('the completed controlled child needs no kill'); },
-  };
-  return { host, starts };
-}
+import { completedCommands } from './loop-agent.mjs';
+import { manualClock } from './loop-clock.mjs';
 
 /** Literal documented L2 role/settlement answers, with L1 driven by the injected process host. */
 function relayControlled({ refusedRelease = false } = {}) {
   const state = temporaryDirectory('rigger-relay-controlled-');
   const under = join(state, 'workspaces');
-  const process = relayProcessHost();
+  const clock = manualClock(1, { onPause: async () => {} });
+  const process = completedCommands(() => ({ stdout: 'controlled output\n' }), clock);
   const settings = { ...config, concurrency: 2, clock: undefined };
   // L1's documented directory answer; no checkout or native git is needed by a step.
   const makeWorkspace = async (card) => { const path = join(under, String(card)); mkdirSync(path, { recursive: true }); return { path, scratch: join(under, 'scratch', String(card)), repository: under }; };
@@ -1752,7 +1723,7 @@ function relayControlled({ refusedRelease = false } = {}) {
   const fake = boardOf([3, 4]);
   const board = handleOn(fake, { onRead: (items) => { for (let i = items.length - 1; i >= 0; i -= 1) if (claimed.has(items[i].number)) items.splice(i, 1); } });
   const handed = { ...handles({ cards: [3, 4], board, state, config: settings, sink, decide, facts: async () => (card) => decide(card, []) }), host: process.host,
-    workspace: makeWorkspace, clock: { now: () => 1, pause: async () => {} },
+    workspace: makeWorkspace, clock,
     l2: { claimed: async (card) => { claimed.add(card.number); }, settled: async (card) => {
       const value = { settled: card.number }; settled.set(card.number, value); return value;
     } },
@@ -1855,7 +1826,7 @@ test('controlled notice carriers retain made actions and refused events', async 
       if (carrier === 'resume') await moduleOver(handed.state).resume();
       return { failed: { step: 'comment on issue #12', cause: 'controlled records refused', made, unrecorded } };
     }
-    handed = handles({ cards: [], notice, clock: { now: () => 1, pause: async () => {} } });
+    handed = handles({ cards: [], notice });
     const later = new Error('controlled later read refusal');
     if (carrier === 'later-read') {
       handed.board = stateBoard([], { 12: 'closed' }).board;
@@ -1910,10 +1881,10 @@ test('the admission observer releases captures and leaves canonical imports and 
   await withObservedAdmission(async (make, captures) => {
     released = captures; expiredMake = make;
     assert.equal(registrations.at(-1).deregistered, true, 'hook is deregistered before use begins');
-    const observed = handles({ cards: [], clock: { now: () => 1, pause: async () => {} } });
+    const observed = handles({ cards: [] });
     await make(observed).pull();
     assert.ok(captures.has(observed.state), 'one tagged loop edge is observed');
-    const canonical = handles({ cards: [], clock: { now: () => 1, pause: async () => {} } });
+    const canonical = handles({ cards: [] });
     await loop(canonical).pull();
     assert.equal(captures.has(canonical.state), false, 'unrelated canonical loop imports remain unobserved');
     const admission = await import('../src/scheduling/admission.mjs');

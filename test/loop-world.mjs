@@ -8,6 +8,8 @@ import { watch } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { loopAgent } from './loop-agent.mjs';
+import { manualClock } from './loop-clock.mjs';
 import config from '../rigger.config.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
@@ -209,7 +211,7 @@ function warmedAgent(agent) {
  * so no maker's start pays the system's assessment of a file just written.
  */
 export function heldStandIns(agent, role, attempts) {
-  warmedAgent(agent);
+  if (agent.dir !== undefined) warmedAgent(agent);
   const started = [];
   // The pids of the stand-ins the test has released, whose markers may outlive the release a moment.
   const released = new Set();
@@ -403,7 +405,12 @@ export function readingLater(fake) {
  * append reaches it.
  */
 /** A supplied host reaches L3 unchanged; makerHold defaults to the held-maker fixture route. */
-export function world({
+export function controlledWorld({ clock = manualClock(), codex, ...options } = {}) {
+  const agent = loopAgent(clock, codex);
+  return world({ clock, host: agent.host, ...options, controlled: agent });
+}
+
+export function world({ controlled,
   cards = [1, 2, 3, 4], columns = COLUMNS, priority, fake = boardOf(cards, columns), concurrency, fresh = true, answer = () => ({ exit: 0, output: '' }), run = 'r-test',
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
@@ -426,7 +433,8 @@ export function world({
   if (scratch === undefined) {
     after(async () => {
       stopped = true;
-      sweep(agent.dir);
+      if (controlled) controlled.finish();
+      else sweep(agent.dir);
       // A dispatch a slow host keeps in flight is waited out up to the backstop (PV-U31, PV-K26).
       await waitFor(() => inFlight() === 0, BACKSTOP);
     });
@@ -434,8 +442,8 @@ export function world({
   const under = scratch ?? temporaryDirectory('rigger-loop-scratch-');
   const own = scratch === undefined ? undefined : join(scratch, `stand-in-${unowned.length}`);
   if (own !== undefined) mkdirSync(own, { recursive: true });
-  const agent = own === undefined ? standInAgent() : installStandInAgent(own);
-  if (own !== undefined) unowned.push(agent);
+  const agent = controlled ?? (own === undefined ? standInAgent() : installStandInAgent(own));
+  if (own !== undefined && !controlled) unowned.push(agent);
   const makers = [...new Set(Object.values(kinds).map((kind) => kind.maker))];
   if (makers.length !== 1) throw new Error(`a world's kinds name one maker role, and these name ${makers.join(', ')}`);
   const [role] = makers;
@@ -567,7 +575,7 @@ export function world({
       phaseTrace.push({ phase: 'held.marker.observed', at: performance.now(), card, pid });
     }
   };
-  const traceWatcher = process.env.RIGGER_596_PHASE_ACTIVE ? watch(agent.dir, sampleTrace) : null;
+  const traceWatcher = !controlled && process.env.RIGGER_596_PHASE_ACTIVE ? watch(agent.dir, sampleTrace) : null;
   if (traceWatcher) after(() => traceWatcher.close());
   const handed = [];
   // The dispatch ids of the makers L3 started, by card.
@@ -809,9 +817,9 @@ export async function drive(built, now) {
  * A caller passing `failing` has it called with the first run's failure as it happens, so it can
  * tell its fixture's setup failing without waiting for the wait to give up.
  */
-export async function stoppedRun({ directory, scratch, now } = {}) {
+export async function stoppedRun({ directory, scratch, now, build = world } = {}) {
   const fake = boardOf([1, 2, 3]);
-  const first = world({ fake, concurrency: 2, directory, run: 'r-first', scratch });
+  const first = build({ fake, concurrency: 2, directory, run: 'r-first', scratch });
   // The first run's failure, where it has one: a wait for makers that never held carries it as its
   // failure's cause, so a caller can tell why they never held.
   let failed;

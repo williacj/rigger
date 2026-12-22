@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { COLUMNS, boardOf, cardIn, columnsOf, waitFor, world } from './loop-world.mjs';
+import { COLUMNS, boardOf, cardIn, columnsOf, waitFor, controlledWorld as world } from './loop-world.mjs';
 import { settling } from './loop-world.mjs';
 
 /**
@@ -72,59 +72,27 @@ const transitionsOf = (built, number) =>
     .map(({ from, to, cause }) => ({ from, to, cause }));
 
 // proves R-WORK-5, R-WORK-24
-test('given a card in review that L3 pulls as a redo and whose dispatch exits zero, the write record reaches Owner after coding and review', async () => {
+test('Review redo exiting zero records matching moves and transitions to Owner', async () => {
   const built = await exitingZero([IN_REVIEW]);
-
   assert.deepEqual(built.dispatches.started, [6]);
   assert.deepEqual(await writesTo(built, 6), [['moveItem', 'coding'], ['moveItem', 'review'], ['moveItem', 'owner']]);
-});
-
-// proves R-WORK-5, R-WORK-24
-test('given a card in review that L3 pulls as a redo and whose dispatch exits zero, the event stream records its moves through coding and review to Owner', async () => {
-  const built = await exitingZero([IN_REVIEW]);
-
-  assert.deepEqual(built.dispatches.started, [6]);
   assert.deepEqual(transitionsOf(built, 6).map(({ from, to }) => [from, to]), [['review', 'coding'], ['coding', 'review'], ['review', 'owner']]);
-});
-
-// proves R-WORK-5
-test('given a card in review that L3 pulls as a redo and whose dispatch exits zero, a read after the run shows it in Owner', async () => {
-  const built = await exitingZero([IN_REVIEW]);
-
-  assert.deepEqual(built.dispatches.started, [6]);
-  assert.deepEqual(await writesTo(built, 6), [['moveItem', 'coding'], ['moveItem', 'review'], ['moveItem', 'owner']]);
   assert.deepEqual(await columnsOf(built.fake), { 6: COLUMNS.owner });
 });
 
 // proves R-WORK-5
-test('given a card in coding that L3 pulls as a redo and whose dispatch exits zero, the write record moves it through Review to Owner', async () => {
+test('Coding redo exiting zero records matching moves and transitions to Owner', async () => {
   const built = await exitingZero([IN_CODING]);
-
   assert.deepEqual(built.dispatches.started, [5]);
   assert.deepEqual(await writesTo(built, 5), [['moveItem', 'review'], ['moveItem', 'owner']]);
-});
-
-// proves R-WORK-5
-test('given a card in coding that L3 pulls as a redo and whose dispatch exits zero, the event stream records its return to Review and move to Owner', async () => {
-  const built = await exitingZero([IN_CODING]);
-
-  assert.deepEqual(built.dispatches.started, [5]);
   assert.deepEqual(transitionsOf(built, 5), [{ from: 'coding', to: 'review', cause: 'returned' }, { from: 'review', to: 'owner', cause: 'sound' }]);
 });
 
 // proves R-WORK-5
-test('given a card in ready that L3 claims and whose dispatch exits zero, the write record moves it through Coding and Review to Owner', async () => {
+test('Ready claim exiting zero records matching moves and transitions to Owner', async () => {
   const built = await exitingZero([IN_READY]);
-
   assert.deepEqual(built.dispatches.started, [1]);
   assert.deepEqual(await writesTo(built, 1), [['moveItem', 'coding'], ['moveItem', 'review'], ['moveItem', 'owner']]);
-});
-
-// proves R-WORK-5
-test('given a card in ready that L3 claims and whose dispatch exits zero, the event stream records moves through Coding and Review to Owner', async () => {
-  const built = await exitingZero([IN_READY]);
-
-  assert.deepEqual(built.dispatches.started, [1]);
   assert.deepEqual(transitionsOf(built, 1).map(({ from, to }) => [from, to]), [['ready', 'coding'], ['coding', 'review'], ['review', 'owner']]);
 });
 
