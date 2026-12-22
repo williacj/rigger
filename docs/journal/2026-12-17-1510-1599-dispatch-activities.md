@@ -459,3 +459,19 @@ Two scope notes on round 6:
   covered two failures that are not sink refusals: SIGN_STOPPED on a cancelled dispatch, and a
   group-record rewrite failure appended to a refusal. Round 6 logs neither on a cancel. Both are
   still kept in the group record, and R-RECORD-9 covers only unrecorded events.
+
+The receipt for the premise is a guarded `npm run mutation:receipt` on the host tier inside the
+suite slot, at 91573f54. It restores the record early: `env.cancel(); // The record stays
+unreadable until L1's stop has killed the group.` became `env.cancel(); restore();`.
+- **Status: killed.** The E1 and E2 test passed unmutated, failed mutated on "the premise: the
+  record was still unreadable when L1's stop killed the group" (false !== true), and passed
+  restored.
+- **The first try survived.** At 69ea2cdc the test read the record inside the restore, so an early
+  restore still read it unreadable. 91573f54 reads it at the refusal, apart from the restore.
+
+Runs at 91573f54:
+- **Host tier.** `test/dispatch-activities-host.test.mjs` with `--test-timeout=900000` passed
+  10/10.
+- **Deterministic suite.** `npm test` ran 7488 tests: 7486 pass, 0 fail, 2 todo.
+- **The commit hook.** Since main's #1816 it runs only the touched tests, so `npm test` was run on
+  its own.
