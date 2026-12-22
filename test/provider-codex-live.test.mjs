@@ -26,6 +26,7 @@ import { detachedWorktreeAt, gitIn, repositoryAt, worktreeAt } from './git-repos
 import { onPath } from './on-path.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { assertDelivered, liveMaker, MAKER_SESSION } from './maker-git-live.mjs';
+import { liveMarkSeen } from './maker-git-live.mjs';
 import { cpSync } from 'node:fs';
 import { init } from '../src/cli/init.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
@@ -753,4 +754,15 @@ test('a live Codex maker posts its instructed escalation under init settings', {
   const thread = events.find((event) => event.type === 'thread.started')?.thread_id;
   assert.equal(rolloutIn(handed.env.CODEX_HOME, thread).lines.find((line) => line.type === 'turn_context').payload.sandbox_policy.type, 'workspace-write');
   linkHolds(handed.env.CODEX_HOME, process.env.CODEX_HOME || join(homedir(), '.codex'));
+});
+
+// Host reason: wiring; the installed Codex CLI decides whether the commands its agent runs inherit the dispatch's environment.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: every command dispatch starts has RIGGER_DISPATCH in its environment, holding that dispatch's id, in a workspace or not
+test('a command a live Codex agent runs in a dispatch sees RIGGER_DISPATCH holding that dispatch\'s id', { skip, timeout: 2 * MAKER_SESSION }, async (t) => {
+  realCodex(t);
+  const { id, result, seen } = await liveMarkSeen(t, 'codex');
+  t.diagnostic(`c1793-live codex dispatch ${id}; the command recorded ${JSON.stringify(seen)}`);
+  assert.equal(result.exit, 0, result.stderr.toString('utf8'));
+  assert.ok(seen !== undefined, 'the agent ran no command that recorded the variable');
+  assert.equal(seen.variable, id, 'the command the agent ran did not see its dispatch\'s id');
 });
