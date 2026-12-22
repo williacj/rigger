@@ -107,11 +107,11 @@ const scratchBase = (root, topic, card) => join(root, 'scratch', topicFor(topic,
  * refused event is the halt, not a workspace L1 could not make, so L2 spends no attempt on it (the
  * owner's O4 on #423).
  */
-export async function makeWorkspace({ root, topic, card, head, repository, sink, timeout }) {
+export async function makeWorkspace({ host, root, topic, card, head, repository, sink, timeout }) {
   const events = sink.emitter({ layer: 'L1', card });
   const branch = topicFor(topic, card);
   const path = join(root, branch);
-  const adapter = workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true });
+  const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true });
   const step = steps((cause) => notMade(events, `card #${card}'s workspace`, { path }, cause, workspaceReport(cause)));
   const removed = await step(async () => {
     if (!isAbsolute(root)) throw Object.assign(new Error(`the root ${root} is not an absolute path, and L1 is handed the root the verb resolved`), { code: ROOT_NOT_ABSOLUTE });
@@ -130,9 +130,9 @@ export async function makeWorkspace({ root, topic, card, head, repository, sink,
 }
 
 /** Reads the line tip the maker left in its linked workspace, through L0's queued git adapter. */
-async function readWorkspaceTip({ card, dispatch, path, branch, repository, sink }) {
+async function readWorkspaceTip({ host, card, dispatch, path, branch, repository, sink }) {
   try {
-    return await workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }) }).tip(path, branch);
+    return await workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }) }).tip(path, branch);
   } catch (cause) {
     if (cause.code === EVENT_REFUSED) throw cause;
     throw new Error(`card #${card}'s line of work has no readable tip in workspace ${path}: ${cause.message}`, { cause });
@@ -166,10 +166,10 @@ export const makeEscalationDirectory = (options) => makeDetachedDirectory({ ...o
  * Shared detached-worktree creation and replacement for judges and escalation roles. It reaches git
  * through `worktrees`, L0's workspace adapter, which only a test hands it.
  */
-async function makeDetachedDirectory({ root, topic, card, role, head, repository, sink, family, record, worktrees = workspaces }) {
+async function makeDetachedDirectory({ host, root, topic, card, role, head, repository, sink, family, record, worktrees = workspaces }) {
   const events = sink.emitter({ layer: 'L1', card });
   const path = join(root, family, topicFor(topic, card), role);
-  const adapter = worktrees({ repository, emitter: sink.emitter({ layer: 'L0', card }), rejectFailedChecks: family === 'escalations' });
+  const adapter = worktrees({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), rejectFailedChecks: family === 'escalations' });
   const trees = { main: join(path, 'main'), ...(head === undefined && family === 'escalations' ? {} : { head: join(path, 'head') }) };
   /** Reports a refused replace rule separately from an unanswered check or make. */
   const step = steps((cause) => {
@@ -235,7 +235,7 @@ async function makeDetachedDirectory({ root, topic, card, role, head, repository
  * Each names the path and why. A refused sink event rejects with `EVENT_REFUSED`, as in
  * `makeWorkspace`.
  */
-export async function makeScratch({ base, role, card, dispatch, repository, sink }) {
+export async function makeScratch({ host, base, role, card, dispatch, repository, sink }) {
   const events = sink.emitter({ layer: 'L1', card, dispatch });
   const path = join(base, role);
   const step = steps((cause) => {
@@ -244,7 +244,7 @@ export async function makeScratch({ base, role, card, dispatch, repository, sink
       : { code: WORKSPACE_NOT_MADE };
     return notMade(events, `role ${role}'s scratch directory for card #${card}`, { role, path }, cause, report);
   });
-  const there = await step(() => scratchReplaceable({ base, path, repository, adapter: workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }) }) }));
+  const there = await step(() => scratchReplaceable({ base, path, repository, adapter: workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }) }) }));
   if (there) {
     await step(async () => {
       writable(path);
@@ -1081,12 +1081,12 @@ function recorded(events, card, event, fields) {
  * attempt asks again about its own name before any git call that changes a ref or a directory
  * (ruling 6, Q-B, as the architect's ruling 9 on #423 corrects it).
  */
-export async function workspaceHandle({ root, topic, repository, sink }) {
+export async function workspaceHandle({ host, root, topic, repository, sink }) {
   const name = topicFor(topic, 1);
-  const { accepted, why } = await workspaces({ repository, emitter: sink.emitter({ layer: 'L0' }) }).acceptsBranch(name);
+  const { accepted, why } = await workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0' }) }).acceptsBranch(name);
   if (!accepted) throw new Error(`the worktree topic \`${topic}\` derives ${name} for card #1, which git refuses as a branch name: ${why}`);
-  const handle = (card, head) => makeWorkspace({ root, topic, card, head, repository, sink });
-  handle.tip = ({ card, dispatch, path, branch }) => readWorkspaceTip({ card, dispatch, path, branch, repository, sink });
+  const handle = (card, head) => makeWorkspace({ host, root, topic, card, head, repository, sink });
+  handle.tip = ({ card, dispatch, path, branch }) => readWorkspaceTip({ host, card, dispatch, path, branch, repository, sink });
   return handle;
 }
 
@@ -1096,20 +1096,20 @@ export async function workspaceHandle({ root, topic, repository, sink }) {
  * of card `card` at the head commit `head`, as `makeJudgeDirectory` does (the architect's ruling 4's
  * addendum on #467), handed `record`, the verb's read of the event record.
  */
-export const judgeDirectoryHandle = ({ root, topic, repository, sink, record }) => (card, role, head) => makeJudgeDirectory({ root, topic, card, role, head, repository, sink, record });
+export const judgeDirectoryHandle = ({ host, root, topic, repository, sink, record }) => (card, role, head) => makeJudgeDirectory({ host, root, topic, card, role, head, repository, sink, record });
 
 /** The escalation-directory make L3 receives from the verb. */
-export const escalationDirectoryHandle = ({ root, topic, repository, sink }) => (card, role, head) => makeEscalationDirectory({ root, topic, card, role, head, repository, sink });
+export const escalationDirectoryHandle = ({ host, root, topic, repository, sink }) => (card, role, head) => makeEscalationDirectory({ host, root, topic, card, role, head, repository, sink });
 
 /**
  * Removes a card's directories under their replace rules. `record` answers the events of the event
  * record, as `makeJudgeDirectory` is handed it, for the rule on a judge's directory.
  */
-export async function removeCardDirectories({ root, topic, card, repository, sink, timeout, record }) {
+export async function removeCardDirectories({ host, root, topic, card, repository, sink, timeout, record }) {
   if (!isAbsolute(root)) throw new Error(`the root ${root} is not an absolute path`);
   const name = topicFor(topic, card);
   const events = sink.emitter({ layer: 'L1', card });
-  const adapter = workspaces({ repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true });
+  const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true });
   const failures = [];
   const left = (path, reason, role) => recorded(events, card, 'workspace.left', { path, reason, ...(role === undefined ? {} : { role }) });
   const removed = (path, role) => recorded(events, card, 'workspace.removed', { path, ...(role === undefined ? {} : { role }) });

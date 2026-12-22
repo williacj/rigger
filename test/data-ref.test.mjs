@@ -13,6 +13,7 @@ import { EVENT_REFUSED, NOT_STARTED } from '../src/substrate/process.mjs';
 import { bareCloneInto, cloneInto, clonedFromOrigin, gitIn } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { manualClock } from './clock-report-world.mjs';
+import { keeping } from './provider-codex-fixtures.mjs';
 
 const DATA_REF = 'refs/rigger/events';
 
@@ -24,12 +25,6 @@ const subcommandIn = (args) => (args[0] === '-c' ? args[2] : args[0]);
 
 /** The `git` subcommand of a recorded `call`. */
 const subcommandOf = (call) => subcommandIn(call.args);
-
-/** Every event an emitter was handed, in order, each as its name and its fields. */
-function recorder() {
-  const events = [];
-  return { events, emit: (event, fields) => events.push({ event, ...fields }) };
-}
 
 /**
  * A spawn with `runCommand`'s contract, one argument object in and `{ exit, timedOut, stdout,
@@ -96,7 +91,7 @@ const keysOf = (answer) => Object.keys(answer).sort();
  */
 async function pushed(w, stream, { before, environment = process.env, repository = w.repository, pushedTo = 'origin', ...options } = {}) {
   const calls = [];
-  const emitter = recorder();
+  const emitter = keeping();
   const refs = gitIn(repository, 'for-each-ref');
   const config = readFileSync(join(repository, '.git', 'config'));
   const answer = await pushStream({ repository, stream, emitter, spawn: realGit(calls, before), now: STILL, environment, ...options });
@@ -363,7 +358,7 @@ function scripted(calls, clock, steps = {}, cost = () => 1) {
 async function controlled(t, { steps, cost, stream = STREAM, ...options } = {}) {
   const calls = [];
   const clock = { now: 1_000 };
-  const emitter = recorder();
+  const emitter = keeping();
   const answer = await pushStream({ repository: '/nowhere', stream, emitter, spawn: scripted(calls, clock, steps, cost), now: () => clock.now, ...options });
   assert.deepEqual(emitter.events.filter(({ event }) => event === 'call.end'), []);
   assertFields(answer, calls);
@@ -447,7 +442,7 @@ test('P14: where the process adapter rejects a push\'s git call with EVENT_REFUS
   ]) {
     const calls = [];
     const clock = { now: 0 };
-    const emitter = recorder();
+    const emitter = keeping();
     const spawn = scripted(calls, clock, { [step]: () => { throw refusal; } });
     await assert.rejects(pushStream({ repository: '/nowhere', stream: STREAM, emitter, spawn, now: () => clock.now }), (failure) => failure === refusal, step);
     assert.deepEqual(subcommandsOf(calls), ran, step);
@@ -585,7 +580,7 @@ test('I2: where another writer\'s push lands after the push side\'s git ls-remot
 test('I3: where a push\'s git push succeeded and the push side then ended before answering, a later push answers pushed with parent naming the earlier push\'s commit', async (t) => {
   const w = world(t);
   const calls = [];
-  await assert.rejects(pushStream({ repository: w.repository, stream: STREAM, emitter: recorder(), spawn: endingAt(realGit(calls), (args, result) => subcommandIn(args) === 'push' && result !== undefined), now: STILL }), { code: EVENT_REFUSED });
+  await assert.rejects(pushStream({ repository: w.repository, stream: STREAM, emitter: keeping(), spawn: endingAt(realGit(calls), (args, result) => subcommandIn(args) === 'push' && result !== undefined), now: STILL }), { code: EVENT_REFUSED });
   const earlier = calls.find((call) => subcommandOf(call) === 'push').args.at(-1).split(':')[0];
   assert.equal(tipOf(w.origin), earlier);
   const { answer } = await pushed(w, Buffer.concat([STREAM, STREAM]));
@@ -597,7 +592,7 @@ test('I4: where a push wrote its objects and ended before its git push, a later 
   const w = world(t);
   const tip = (await pushed(w, STREAM)).answer.commit;
   const calls = [];
-  await assert.rejects(pushStream({ repository: w.repository, stream: Buffer.concat([STREAM, STREAM]), emitter: recorder(), spawn: endingAt(realGit(calls), (args, result) => subcommandIn(args) === 'push' && result === undefined), now: STILL }), { code: EVENT_REFUSED });
+  await assert.rejects(pushStream({ repository: w.repository, stream: Buffer.concat([STREAM, STREAM]), emitter: keeping(), spawn: endingAt(realGit(calls), (args, result) => subcommandIn(args) === 'push' && result === undefined), now: STILL }), { code: EVENT_REFUSED });
   const left = calls.find((call) => subcommandOf(call) === 'commit-tree').result.stdout.toString().trim();
   assert.equal(gitIn(w.repository, 'cat-file', '-t', left).trim(), 'commit', 'the ended push left no commit in the local store, so this proves nothing');
   const { answer } = await pushed(w, Buffer.concat([STREAM, STREAM, STREAM]));

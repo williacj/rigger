@@ -1,11 +1,11 @@
 // ABOUTME: Runs a clocked consumer's run or once verb over a held stand-in maker and fake forge.
 
-import { dirname, join } from 'node:path';
-import { installFakeGh } from './fake-gh.mjs';
+import { join } from 'node:path';
+import { forgeAt } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { positive } from './loop-world.mjs';
-import { BACKSTOP, withFirstOnPath } from './process-fixtures.mjs';
-import { standInAgent } from './stub-claude.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
+import { verbWorld } from './loop-agent.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
 import { START } from './clock-report-world.mjs';
@@ -35,11 +35,14 @@ export async function clockVerb(verb, clock) {
   const consumer = withOrigin(repositoryAt(join(root, 'consumer'), {
     'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`,
   }), join(root, 'origin.git'));
-  const fake = installFakeGh(temporaryDirectory('rigger-clock-gh-'), {
+  const fake = forgeAt(temporaryDirectory('rigger-clock-gh-'), {
     repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] },
   });
-  const agent = standInAgent({ 10: { engineer: { hold: true } } });
-  const running = onClock(clock, () => withFirstOnPath(dirname(fake.gh), () => withFirstOnPath(agent.dir, () => verb({ target: consumer, clock }))));
-  await positive(() => agent.held(10), BACKSTOP);
+  const { agent, options } = verbWorld(consumer, fake, clock, { 10: { engineer: { hold: true } } });
+  const running = onClock(clock, () => verb(options));
+  let ended = false;
+  running.then(() => { ended = true; }, () => { ended = true; });
+  await positive(() => agent.held(10) || ended, BACKSTOP);
+  if (ended) throw new Error('verb ended before its maker held: ' + JSON.stringify(await running));
   return { agent, consumer, running };
 }
