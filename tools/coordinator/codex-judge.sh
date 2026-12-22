@@ -20,7 +20,7 @@ brief="${JUDGE_BRIEF:-7292087722}"; role="${JUDGE_ROLE:-reviewer}"
 root="${RIGGER_WORKTREE_ROOT:-$HOME/GitHub/rigger-worktrees}"
 base="$root/judge-$pr-codex-$role-r$round"; [ "$role" = reviewer ] && base="$root/judge-$pr-codex-r$round"
 work="$base/repo"; tmp="$base/tmp"
-tools="$(cd "$(dirname "$0")" && pwd)"
+tools="$(cd "$(dirname "$0")" && pwd -P)"
 S="${CODEX_LOG_DIR:-$root/coordinator-logs}"; mkdir -p "$S" "$tmp"
 tag="judge-$pr-codex-r$round"; [ "$role" = reviewer ] || tag="judge-$pr-codex-$role-r$round"; log="$S/$tag.jsonl"
 if [ ! -e "$work" ]; then
@@ -81,6 +81,7 @@ process.stdout.write(digest);
 sed -e "s|@PR@|$pr|g" -e "s|@CARD@|$card|g" -e "s|@ROUND@|$round|g" -e "s|@SHA@|$sha|g" \
     -e "s|@ACCREV@|$accrev|g" -e "s|@BASE@|$base|g" -e "s|@TMP@|$tmp|g" \
     -e "s|@BRIEF@|$brief|g" -e "s|@ROLE@|$role|g" -e "s|@SLOT@|$tools/suite-slot.sh|g" \
+    -e "s|@POST@|$tools/post-file.sh|g" \
     "$tools/codex-judge-prompt.md" > "$S/$tag-prompt.md"
 if [ -n "${JUDGE_NOTE:-}" ]; then
   printf '\n%s\n' "$JUDGE_NOTE" >> "$S/$tag-prompt.md"
