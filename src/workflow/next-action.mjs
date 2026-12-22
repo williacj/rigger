@@ -64,15 +64,16 @@ const holds = (blocker) => blocker.state === 'open' || blocker.reason !== 'COMPL
  * alone; a refusal or an escalation stands, carrying as `blockedBy` each blocker that holds the card,
  * or as `blockersUnread` why its read failed; and any other answer, the card would be pulled, is
  * `{ action: 'blocked', card }` carrying the same, which no pull takes (`R-SCHED-143`,
- * `R-SCHED-145`, `R-SCHED-146`). `forge`, the facts L2's settle handed back, is never a pull's.
+ * `R-SCHED-145`, `R-SCHED-146`). A claim asks with the facts its pull read, in which no blocker held
+ * the card, so no claim is ever answered `blocked` (the architect's P4 on #1815).
  */
-function gated(card, answer, forge) {
+function gated(card, answer) {
   const facts = card.forge;
-  if (forge !== undefined || facts?.stage !== 'ready') return answer;
+  if (facts?.stage !== 'ready') return answer;
   const holding = (facts.blockers ?? []).filter(holds);
   const unread = facts.blockersUnread;
   if (unread === undefined && holding.length === 0) return answer;
-  if (answer.action === 'ignore' || answer.escalated) return answer;
+  if (answer.action === 'ignore') return answer;
   const blocked = unread === undefined ? { blockedBy: holding } : { blockersUnread: unread };
   if (answer.action === 'refuse' || answer.action === 'escalate') return recoded(answer, { ...answer, ...blocked });
   return unread === undefined
@@ -163,7 +164,7 @@ const selecting = (card, kinds) =>
  * default rule where none is given.
  */
 export function nextAction(given, kinds, epicLabel, options = {}) {
-  return gated(given, answerFor(given, kinds, epicLabel, options), options.forge);
+  return gated(given, answerFor(given, kinds, epicLabel, options));
 }
 
 /** L2's next action for `given` but for its blockers, as `nextAction` says. */
