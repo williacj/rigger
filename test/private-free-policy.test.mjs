@@ -105,6 +105,29 @@ test('L0 answers every active required context and integration pin of a successf
   ]);
 });
 
+// The decision the live effective-rules read rests on. The rules page is shaped as gh 2.105.0
+// printed this repository's `rules/branches/main` on 2026-12-18, read-only, as
+// test/settings-reads.test.mjs records it: each rule carrying its ruleset's source and id, a
+// required check carrying its App's id. The ids and contexts are replaced. The protection read
+// is refused as gh refuses it for a branch with no classic protection.
+// Breaks caught: the malformed-answer checks refusing a well-formed rules page, a rule of another
+// type, or the "Branch not protected" answer, or a pin lost from a well-formed check.
+test('L0 answers a well-formed rules page with rules of other types and an unprotected branch with each required check and its pin', async () => {
+  const sourced = (rule, id) => ({ ...rule, ruleset_source_type: 'Repository', ruleset_source: BOARD.repo, ruleset_id: id });
+  const required = (...required_status_checks) => ({ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, do_not_enforce_on_create: false, required_status_checks } });
+  const over = effectiveRulesOver({ rules: ok([
+    sourced({ type: 'deletion' }, 21),
+    sourced({ type: 'non_fast_forward' }, 21),
+    sourced({ type: 'pull_request', parameters: { required_approving_review_count: 0, dismiss_stale_reviews_on_push: false, allowed_merge_methods: ['merge'] } }, 21),
+    sourced(required({ context: 'gate', integration_id: 1001 }, { context: 'ci', integration_id: 2002 }), 21),
+    sourced(required({ context: 'hosting', integration_id: 1001 }), 22),
+  ]) });
+  assert.deepEqual(await over.read(), [
+    { context: 'gate', integration_id: 1001 }, { context: 'ci', integration_id: 2002 }, { context: 'hosting', integration_id: 1001 },
+  ]);
+  assert.deepEqual(over.sent(), [RULES_PATH, PROTECTION_PATH]);
+});
+
 // A second spelling is a code the read side no longer sets and L2 still waits for.
 test('read.mjs alone spells the code, and judges.mjs imports it', () => {
   const under = (directory) => readdirSync(directory).flatMap((name) => {

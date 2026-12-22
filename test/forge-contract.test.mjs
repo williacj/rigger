@@ -4,11 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
-import { answerFakeGh, seedRepositoryAt } from './fake-gh.mjs';
+import { inProcessGh } from './fake-gh.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { UNKILLED } from './process-fixtures.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
@@ -238,22 +237,11 @@ for (const status of ['403', '404']) {
   });
 }
 
-// The effective-rules read over the fake gh in process, its repository seeded with `seed`, with
-// the requests it sent. A path in `unmodelled` is answered with what it holds instead, once the
-// fake has checked the command as one it models: an answer the fake gh gives for no seed, as
-// `gh api` prints a success, exit status 0 with the body on stdout.
+// The effective-rules read over the fake gh in process (`inProcessGh`), with the path of each
+// request it sent.
 function effectiveOver(seed = {}, unmodelled = {}) {
-  const statePath = join(temporaryDirectory('rigger-effective-rules-'), 'board.json');
-  writeFileSync(statePath, JSON.stringify({ repo: BOARD.repo, project: BOARD.project, model: {}, writes: [], sent: [] }));
-  seedRepositoryAt(statePath, seed);
-  const sent = [];
-  const send = async (command, args) => {
-    sent.push(args[1]);
-    const path = args[1].slice(`repos/${BOARD.repo}/`.length);
-    const answered = { ...(await answerFakeGh(statePath, args)), timedOut: false };
-    return Object.hasOwn(unmodelled, path) && !/does not model/.test(answered.stderr) ? unmodelled[path] : answered;
-  };
-  return { read: () => repositoryReads(BOARD, { send }).readEffectiveRules('main'), sent };
+  const { send, sent } = inProcessGh(temporaryDirectory('rigger-effective-rules-'), BOARD, seed, unmodelled);
+  return { read: () => repositoryReads(BOARD, { send }).readEffectiveRules('main'), get sent() { return sent.map((args) => args[1]); } };
 }
 
 const RULES_PAGE = 'rules/branches/main?per_page=100&page=1';
@@ -289,7 +277,7 @@ async function refusedOver(over, [read, cell, at, , field]) {
     assert.notEqual(error.code, 'EFFECTIVE_RULES_UNAVAILABLE', `${read}, ${cell}`);
     return true;
   }, `${read}, ${cell}`);
-  assert.equal(over.sent.at(-1), `repos/${BOARD.repo}/${at}`, `${read}, ${cell}: a request after the malformed answer`);
+  assert.equal(over.sent.indexOf(`repos/${BOARD.repo}/${at}`), over.sent.length - 1, `${read}, ${cell}: a request after the malformed answer, a repeat of it among them`);
 }
 
 // Breaks caught: a malformed answer used rather than refused (an entry with no type skipped, a

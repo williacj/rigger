@@ -88,7 +88,7 @@ test('the reads setup-gate makes before its first write answer for the live repo
 });
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/forge-contract.test.mjs :: Table N: the effective-rules read answers each answer Table N holds well formed as it did at the merge base
+// Ordinary decision counterpart: test/private-free-policy.test.mjs :: L0 answers a well-formed rules page with rules of other types and an unprotected branch with each required check and its pin
 // Breaks caught: the effective-rules read's checks of a malformed answer refusing the live forge's
 // well-formed rules answer, or its "Branch not protected" answer for the default branch.
 test('the effective-rules read answers the live repository\'s default branch with a list of its required checks', { skip }, async (t) => {
