@@ -20,7 +20,7 @@ import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { fakeHost } from './fake-host.mjs';
 import { forgeStore, logicalAgent, logicalCodex } from './in-process-fixtures.mjs';
-import { forgeAt, seedRepositoryAt } from './fake-gh.mjs';
+import { answerFakeGh, forgeAt, seedRepositoryAt } from './fake-gh.mjs';
 import { headIn, markerComment } from './fake-repository.mjs';
 import { consumerRepository } from './once-consumer.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -2209,4 +2209,192 @@ test('1437 C4 C8: oversized paths escalate without invoking Codex and the labell
     assert.equal(built.stand.runs().length, before, 'no judge starts after the escalation label is present');
     assert.doesNotMatch(built.ran.stdout + built.ran.stderr, /judge `reviewer` undefined/);
   });
+});
+
+/**
+ * Runs `verb` in process, as `claim` does, over a fresh consumer whose board holds `items` and whose
+ * repository holds `issues`. Answers its exit code and printed text, the trigger events its run
+ * recorded, its pull events, and the writes the board was sent.
+ */
+async function drained(verb, items, issues = []) {
+  const consumer = consumerRepository(config());
+  const fake = forgeAt(temporaryDirectory('rigger-blocked-drain-gh-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items } });
+  fake.store = forgeStore(fake.statePath);
+  seedRepositoryAt(fake.statePath, { issues });
+  const { code, out, err } = await claim(consumer, fake, logicalAgent({}, { store: fake.store }), { verb });
+  const events = readEvents(join(consumer, '.rigger'));
+  return {
+    code, out, err,
+    triggers: events.filter(({ event }) => event === 'trigger').map(({ trigger }) => trigger),
+    pulls: events.filter(({ event }) => event === 'pull'),
+    writes: (await fake.model()).writes(),
+  };
+}
+
+/** Two Ready cards, each held by an open blocker, and the issues the repository holds for them. */
+const BLOCKED = [card(31, 'Ready'), card(32, 'Ready')];
+const HELD = [31, 32].map((number) => ({ number, title: `Card ${number}`, body: ADMITTED, labels: ['type:change'], blockedBy: [{ number: 900, state: 'OPEN' }] }));
+
+/** Asserts `verb` ends over a Ready column holding only blocked cards as it ends over an empty board (`R-SCHED-148`). */
+async function endsAsEmpty(verb) {
+  const empty = await drained(verb, []);
+  const blocked = await drained(verb, BLOCKED, HELD);
+
+  assert.equal(blocked.code, 0, blocked.err);
+  assert.deepEqual(blocked.pulls, []);
+  assert.deepEqual(blocked.writes, []);
+  assert.deepEqual(blocked.triggers, empty.triggers);
+  assert.equal(blocked.triggers.filter((trigger) => trigger === 'drain').length, 1);
+  // Its output may name the blocked cards (the PM's C7 on #1815): with any such line left out, it is
+  // the empty board's.
+  const unnamed = blocked.out.split('\n').filter((line) => !/^\s*blocked\s+#3[12]\b/.test(line)).join('\n');
+  assert.equal(unnamed, empty.out);
+}
+
+// proves R-SCHED-148
+test('rigger once over a Ready column holding only blocked cards exits 0, claims nothing and records the drain once, as over an empty board', () => endsAsEmpty(onceVerb));
+
+// proves R-SCHED-148
+test('rigger run over a Ready column holding only blocked cards exits 0, claims nothing and records the drain once, as over an empty board', () => endsAsEmpty(runVerb));
+
+/** The role each account but the judge's own holds on the repository; `stranger`, unlisted, holds none. */
+const ROLES = { outsider: 'read', triager: 'triage', maintainer: 'maintain', admin: 'admin' };
+
+/**
+ * What each row of "Naming an unreadable verdict" does to a failed dispatch's comment as it is
+ * posted, or `posts: false` where the dispatch posts none, and how the escalation says no comment
+ * names that dispatch, where the row has it say so.
+ */
+const NAMING_ROWS = {
+  N1: {},
+  N2: { change: (held) => { held.body = held.body.split('\n').filter((line) => !line.startsWith('dispatch: ')).join('\n'); }, unnamed: 'No comment names dispatch' },
+  N3: { change: (held) => { held.body = held.body.replace('\n', ' Edited after posting.\n'); held.lastEditedAt = '2026-12-22T12:00:00Z'; } },
+  N4: { change: (held, comments) => { comments.splice(comments.indexOf(held), 1); }, unnamed: 'No comment names dispatch' },
+  N5: { posts: false, unnamed: 'No comment names dispatch' },
+  N6: { change: (held) => { held.author = { login: 'outsider' }; }, unnamed: 'No comment by an account with write access names dispatch' },
+};
+
+/**
+ * Card 10's Review run twice by `rigger once` over the fake forge, its reviewer failing each time:
+ * by posting its verdict with a blank line before the block (row V4), which the dispatch's entry of
+ * `rows` then changes; or, where that entry posts none, by exiting 7. `remarks` are the comments
+ * already on the pull request. It answers the escalation comment on the card's issue, the pull request's comments after
+ * it, the bodies as each dispatch posted them, and the two dispatches in order.
+ */
+async function namingRun(rows, remarks = []) {
+  const settings = config();
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer'] } };
+  const consumer = consumerRepository(settings);
+  const head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+  const fake = forgeAt(temporaryDirectory('rigger-naming-once-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Review')] } });
+  seedRepositoryAt(fake.statePath, { pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: head, diff: '', comments: remarks }] });
+  const posted = [];
+  // The fake answers every account as a writer where its state names no roles, and a write it
+  // makes drops the roles, so they are written back before each answer, one answer at a time.
+  const roles = () => {
+    const state = JSON.parse(readFileSync(fake.statePath, 'utf8'));
+    if (state.repository.permissions === undefined) writeFileSync(fake.statePath, JSON.stringify({ ...state, repository: { ...state.repository, permissions: { 'rigger-fake': 'write', ...ROLES } } }));
+  };
+  let last = Promise.resolve();
+  const answered = (args, context) => {
+    const answer = last.then(() => { roles(); return answerFakeGh(fake.statePath, args, context); });
+    last = answer.then(() => {}, () => {});
+    return answer;
+  };
+  // The reviewer's comment, as the stand-in composes it from its instruction, with one blank line after its first line.
+  fake.store = { answer: (args, context) => {
+    if (args[0] !== 'pr' || args[1] !== 'comment') return answered(args, context);
+    const at = args.indexOf('--body') + 1;
+    const [first, ...rest] = args[at].split('\n');
+    posted.push([first, '', ...rest].join('\n'));
+    return answered(args.with(at, posted.at(-1)), context).then((answer) => {
+      const state = held();
+      const { comments } = state.repository.pullRequests[0];
+      row.change?.(comments.at(-1), comments);
+      writeFileSync(fake.statePath, JSON.stringify(state));
+      return answer;
+    });
+  } };
+  let tick = 0;
+  const now = () => new Date(Date.UTC(2026, 11, 22, 11, 0, tick++)).toISOString();
+  const held = () => JSON.parse(readFileSync(fake.statePath, 'utf8'));
+  let row;
+  for (row of rows) await claim(consumer, fake, logicalAgent({ 10: { reviewer: row.posts === false ? { exit: 7 } : { exit: 0, findings: true } } }, { store: fake.store, now }));
+  const dispatches = readEvents(join(consumer, '.rigger')).filter(({ event }) => event === 'judge.failed').map(({ dispatch }) => dispatch);
+  const after = held();
+  const issue = after.repository.issues.find(({ number }) => number === 10);
+  const raised = (issue?.comments ?? []).filter(({ body }) => body.startsWith('Rigger escalates card #10'));
+  return { head, dispatches, posted, raised, comments: after.repository.pullRequests[0].comments ?? [] };
+}
+
+/** The id and time the fake forge answers for the comment at `index` among pull request 11's, as `commentOf` names them. */
+const commentName = (comment, index) => `comment ${comment.id ?? `IC_11_${index + 1}`}, by ${comment.author?.login ?? 'rigger-fake'} at ${comment.createdAt}`;
+
+// Each dispatch's row is varied against each of the other's, so neither can hide what the other
+// owes. An edit (N3) changes no naming, so it is paired with N1 alone. Where no comment is left on the pull request, the escalation names none.
+// proves R-LOOP-48, R-LOOP-25
+test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dispatch\'s id, and each dispatch none names, for every pair of rows of "Naming an unreadable verdict"', SETTLES_WITHIN, async (t) => {
+  for (const [one, first] of Object.entries(NAMING_ROWS)) for (const [two, second] of Object.entries(NAMING_ROWS)) if ((one !== 'N3' && two !== 'N3') || one === 'N1' || two === 'N1') await t.test(`${one} then ${two}`, async () => {
+    const run = await namingRun([first, second]);
+    assert.equal(run.dispatches.length, 2, 'both dispatches failed');
+    assert.equal(run.raised.length, 1, 'one escalation');
+    const said = run.raised[0].body.split('\n').filter((line) => /^(Rigger could not read|No) comment/.test(line));
+    const rows = [first, second];
+    const named = run.dispatches.flatMap((dispatch, at) => {
+      if (rows[at].unnamed !== undefined) return [];
+      const index = run.comments.findIndex(({ body }) => body.includes(dispatch));
+      return [`Rigger could not read ${commentName(run.comments[index], index)}, as judge reviewer's verdict.`];
+    });
+    const unnamed = run.comments.length === 0 ? [] : run.dispatches.flatMap((dispatch, at) => (rows[at].unnamed === undefined ? [] : [`${rows[at].unnamed} ${dispatch}.`]));
+    assert.deepEqual(said, [...named, ...unnamed]);
+    if (one === 'N1' && two === 'N1') assert.deepEqual(run.comments.map(({ body }) => body), run.posted, 'the escalation edits and deletes no comment');
+  });
+});
+
+// Write access is a class of roles, and one dispatch may leave more than one comment (rows N1, N6).
+// proves R-LOOP-48
+test('the R-LOOP-26 escalation names every comment by an account of each role with write access, and by none without it, that holds a failed dispatch\'s id', SETTLES_WITHIN, async (t) => {
+  const by = (login) => ({ change: (held) => { held.author = { login }; } });
+  for (const login of ['maintainer', 'admin']) await t.test(login, async () => {
+    const { raised, comments } = await namingRun([by(login), NAMING_ROWS.N1]);
+    for (const [index, comment] of comments.entries()) assert.ok(raised[0].body.includes(`Rigger could not read ${commentName(comment, index)}, as judge reviewer's verdict.`), raised[0].body);
+    assert.deepEqual([comments.length, comments[0].author.login], [2, login]);
+    assert.doesNotMatch(raised[0].body, /No comment/);
+  });
+  for (const login of ['triager', 'stranger']) await t.test(login, async () => {
+    const { raised, dispatches } = await namingRun([by(login), NAMING_ROWS.N1]);
+    assert.ok(raised[0].body.includes(`No comment by an account with write access names dispatch ${dispatches[0]}.`), raised[0].body);
+    assert.ok(!raised[0].body.includes(`by ${login} at`), raised[0].body);
+  });
+  await t.test('two comments from one dispatch', async () => {
+    const twice = { change: (held, comments) => { comments.push({ ...held, id: 'IC_again' }); } };
+    const { raised, comments } = await namingRun([twice, NAMING_ROWS.N1]);
+    assert.equal(comments.length, 3);
+    const named = raised[0].body.split('\n').filter((line) => line.startsWith('Rigger could not read comment '));
+    assert.deepEqual(named, comments.map((comment, index) => `Rigger could not read ${commentName(comment, index)}, as judge reviewer's verdict.`));
+  });
+});
+
+// Silence is for a pull request holding no comment, so anyone's remark there ends it (rows N2, N4).
+// proves R-LOOP-48
+test('with only another account\'s remark on the pull request, the R-LOOP-26 escalation says no comment names each failed dispatch', SETTLES_WITHIN, async () => {
+  for (const row of ['N5', 'N4']) {
+    const run = await namingRun([NAMING_ROWS[row], NAMING_ROWS[row]], [{ id: 'IC_remark', author: { login: 'outsider' }, body: 'A remark on the change.', createdAt: '2026-12-22T10:00:00Z' }]);
+    assert.deepEqual(run.comments.map(({ id }) => id), ['IC_remark'], row);
+    const said = run.raised.flatMap(({ body }) => body.split('\n')).filter((line) => /^(Rigger could not read|No) comment/.test(line));
+    assert.deepEqual(said, run.dispatches.map((dispatch) => `No comment names dispatch ${dispatch}.`), row);
+    assert.equal(run.dispatches.length, 2, row);
+  }
+});
+
+// proves R-LOOP-48
+test('with no comment from the failed dispatches, the R-LOOP-26 escalation is the merge base\'s, naming no comment', SETTLES_WITHIN, async () => {
+  const run = await namingRun([NAMING_ROWS.N5, NAMING_ROWS.N5]);
+  assert.equal(run.comments.length, 0);
+  const [first, second] = run.dispatches;
+  const digest = createHash('sha256').update('The widget turns blue when pressed.\n').digest('hex');
+  assert.deepEqual(run.raised.map(({ body }) => body), [
+    `Rigger escalates card #10 to the owner (ambiguous).\n\nJudge reviewer failed twice at head ${run.head}, acceptance ${digest}: dispatches ${first} and ${second}.\n\nPull request: #11\nHead: ${run.head}\n`,
+  ]);
 });

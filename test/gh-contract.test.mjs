@@ -122,6 +122,7 @@ const FAKE_REPOSITORY = {
   issues: [
     { number: FACTS.issue.number, title: 'A closed card', labels: [FACTS.label, 'maker:codex'], comments: [comment('First.', 'williacj', '2026-11-01T00:00:00Z'), comment('Second.', 'williacj', '2026-11-02T00:00:00Z')] },
     { number: 1315, title: 'An open card', body: 'Its body.', labels: [FACTS.label] },
+    { number: FACTS.blocked.number, title: 'A blocked card', labels: [], blockedBy: [1540, 1539, 1532].map((number) => ({ number, state: 'CLOSED', stateReason: 'COMPLETED', closedAt: '2026-11-30T22:00:00Z' })) },
     { number: FACTS.history.number, title: 'An edited card', body: HISTORY.body, labels: [], history: { createdAt: HISTORY.createdAt, author: HISTORY.author, userContentEdits: { nodes: HISTORY.userContentEdits.nodes } } },
   ],
   issueStates: { [FACTS.issue.number]: 'closed' },

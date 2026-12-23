@@ -56,6 +56,9 @@ function makerWorld(options = {}) {
   const agent = loopAgent(clock, undefined, plans);
   agent.act = (card, role) => plans[card]?.[role];
   agent.alive = card => agent.table.some(row => row.pid === agent.holder(card));
+  // Observed on macOS 2026-12-23 with /bin/sh -c 'true' and
+  // /bin/sh -c 'printf %s "$RIGGER_STAND_IN_MARK" > mark'. Both exited 0 with
+  // empty streams. For the value "captured mark" the file held exactly b'captured mark'.
   agent.step = options.step ?? ((args, cwd, env) => {
     assert.equal(args[0], '-c');
     if (args[1] === 'true') return 0;
@@ -203,6 +206,9 @@ async function refusedWhileTwoRuns(t, plan) {
     cards: [1, 2],
     concurrency: 2,
     steps: ['gate'],
+    // Synthetic rendezvous, not a shell program named gate. The native counterpart in
+    // maker-dispatch.test.mjs runs /bin/sh -c with a case on the workspace path.
+    // Its first card reads the FIFO until release (read || true), the other returns 0.
     step: async (args, cwd) => {
       assert.deepEqual(args, ['-c', 'gate']);
       if (cwd.endsWith('/rigger-1')) await gate.promise;

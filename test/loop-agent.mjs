@@ -29,6 +29,7 @@ export function loopAgent(clock, codex, plans = {}, store) {
     async function dispatch() {
       if (command === '/bin/sh') {
         if (controller.step) return controller.step(args, options.cwd, options.env);
+        // /bin/sh -c true returned 0 with empty streams on macOS 2026-12-23.
         assert.deepEqual(args, ['-c', 'true']);
         return 0;
       }

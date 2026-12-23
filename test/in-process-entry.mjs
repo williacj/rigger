@@ -59,8 +59,12 @@ export const UNREADABLE = [
   { name: 'owner-d4.json', cause: 'not a regular file', make: (state) => mkdirSync(join(admissionOf(state), 'owner-d4.json'), { recursive: true }) },
 ];
 
-/** A prepared callable consumer and forge, ready for explicit admission filesystem inputs. */
-export function planWorld(board, { held, source = `export default ${JSON.stringify(CONSUMER)};\n` } = {}) {
+/**
+ * A prepared callable consumer and forge, ready for explicit admission filesystem inputs. `through`,
+ * where given, answers each gh request in place of the fake, handed its arguments and the fake's
+ * own answer to call, so a test can fail one request and leave the rest to the fake.
+ */
+export function planWorld(board, { held, source = `export default ${JSON.stringify(CONSUMER)};\n`, through = (args, forge) => forge() } = {}) {
   const consumer = repositoryIn('rigger-plan-entry-', { 'rigger.config.mjs': source });
   const directory = temporaryDirectory('rigger-plan-entry-forge-');
   const statePath = join(directory, 'board.json');
@@ -78,7 +82,7 @@ export function planWorld(board, { held, source = `export default ${JSON.stringi
   };
   const send = (file, args) => {
     assert.equal(file, 'gh');
-    return answerFakeGh(statePath, args);
+    return through(args, () => answerFakeGh(statePath, args));
   };
   const state = join(consumer, '.rigger');
   return {

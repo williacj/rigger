@@ -30,6 +30,10 @@ function judgeWorld(options) {
   const clock = manualClock(undefined, { onPause: async () => {} });
   const controlled = loopAgent(clock);
   controlled.host.clock = clock;
+  // Observed on macOS 2026-12-23 with /bin/sh -c and each literal script below.
+  // true exits 0. test ! -e broken exits 0 absent and 1 present. Without first.out
+  // the second step exits 1 and creates nothing. Both successful pwd -P redirects
+  // exit 0 and write the physical directory followed by one LF, with both streams empty.
   controlled.step = (args, cwd) => {
     const [flag, script] = args;
     assert.equal(flag, '-c');
@@ -37,8 +41,8 @@ function judgeWorld(options) {
     if (script === 'test ! -e broken') return Number(existsSync(path('broken')));
     if (script === 'test -e first.out && pwd -P > second.out') {
       if (!existsSync(path('first.out'))) return 1;
-      writeFileSync(path('second.out'), realpathSync.native(cwd));
-    } else if (script === 'pwd -P > first.out') writeFileSync(path('first.out'), realpathSync.native(cwd));
+      writeFileSync(path('second.out'), realpathSync.native(cwd) + '\n');
+    } else if (script === 'pwd -P > first.out') writeFileSync(path('first.out'), realpathSync.native(cwd) + '\n');
     else assert.equal(script, 'true');
     return 0;
   };
