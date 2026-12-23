@@ -17,25 +17,8 @@
 # ssh call; 3 no listed host could be reached or gave a usable answer for pick, or ssh exited
 # 255 for the selected host.
 
-VARIABLE=RIGGER_SECOND_HOST
-# refuse <what> <reason>: one stderr line, with what was refused shown printable and at most 120
-# characters, so no caller-supplied byte can start a second line.
-refuse() {
-  local what=${1//[^[:print:]]/?}
-  [ ${#what} -le 120 ] || what="${what:0:120}..."
-  printf 'mini.sh: refused %s: %s\n' "$what" "$2" >&2; exit 2
-}
-
-LISTED=${RIGGER_SECOND_HOST-}
-# No accepted value starts with '-', in the user part either, so ssh reads it as the destination.
-HOST_FORM='^([A-Za-z0-9._][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$'
-# Only a space separates two values, so a tab or newline is refused rather than read as one.
-[[ $LISTED != *[[:cntrl:]]* ]] || refuse "$VARIABLE=$LISTED" "it holds a control character; spaces separate its hosts"
-IFS=' ' read -r -a HOSTS <<< "$LISTED"
-[ ${#HOSTS[@]} -gt 0 ] || refuse "$VARIABLE" "it is unset, empty or only spaces; it names the second hosts"
-for listed in "${HOSTS[@]}"; do
-  [[ $listed =~ $HOST_FORM ]] || refuse "$VARIABLE value $listed" "not a host name, or user@host"
-done
+script=$(realpath "${BASH_SOURCE[0]}")
+. "${script%/*}/second-host.sh" mini.sh || exit 1
 
 if [ "${1-}" = pick ]; then
   [ $# = 1 ] || refuse "argument $2" "pick takes no arguments"
@@ -71,10 +54,7 @@ fi
 # --host, ahead of the action, picks one listed value; with one listed, that value is the default.
 actions='worktree, sync, run or remove'
 if [ "${1-}" = --host ]; then
-  [ $# -ge 2 ] || refuse "--host with no value" "--host takes one of the hosts $VARIABLE lists"
-  HOST=
-  for listed in "${HOSTS[@]}"; do [ "$listed" != "$2" ] || HOST=$2; done
-  [ -n "$HOST" ] || refuse "--host $2" "not one of the hosts $VARIABLE lists"
+  select_host "${@:2}"
   shift 2
   [ "${1-}" != pick ] || refuse "--host $HOST" "pick must be used without --host"
 elif [ ${#HOSTS[@]} -eq 1 ]; then
