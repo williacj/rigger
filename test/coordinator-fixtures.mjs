@@ -474,8 +474,8 @@ const reserveCall = (tool) => [
  * An `npm` stand-in on the second host. Call n records, under `npm-calls/<n>/` beside it, its
  * working directory, its environment and the `package-lock.json` it finds there, then its
  * arguments, one per line and last, so a record holding `args` is whole and keeps each boundary. It prints one line naming its arguments.
- * `ci` fails while `npm-ci-fails` exists beside it; any other call, while the named pipe
- * `npm-hold` exists beside it, waits for a line on that pipe before it exits 0.
+ * `ci` fails while `npm-ci-fails` exists beside it. Other calls wait for a line on `npm-hold`
+ * if that pipe exists, then exit 1 if `npm-test-fails` exists beside the stub and 0 otherwise.
  */
 const NPM = [
   reserveCall('npm'),

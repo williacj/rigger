@@ -121,11 +121,16 @@ my $slot = "$repo/tools/coordinator/suite-slot.sh";
 -f $slot && -x $slot or fail("suite-slot.sh is not executable");
 chdir $repo or fail("cannot enter the main checkout");
 open STDERR, ">", "/dev/null" or fail("cannot redirect git diagnostics");
-# Read this fetch result directly. Another call can overwrite FETCH_HEAD immediately.
-open my $fetch, "-|", "git", "fetch", "--porcelain", "--verbose", "--no-tags", "--refmap=", "origin", "refs/heads/$branch"
+# Even a full ref can be expanded as a short name. Exclude the fallback refs
+# in this fetch, whose own output pins the commit across concurrent fetches.
+my $ref = "refs/heads/$branch";
+open my $fetch, "-|", "git", "fetch", "--porcelain", "--verbose", "--no-tags", "--refmap=", "origin",
+  $ref, "^refs/heads/$ref", "^refs/tags/*", "^refs/remotes/*", "^refs/refs/*"
   or fail("cannot fetch branch $branch");
-my @refs = <$fetch>;
-close $fetch && @refs == 1 && $refs[0] =~ /^. \w+ ([0-9a-f]+) FETCH_HEAD\n\z/
+# Git can print an identical record twice for a branch literally named HEAD.
+my %refs = map { $_ => 1 } <$fetch>;
+my ($result) = keys %refs;
+close $fetch && keys(%refs) == 1 && $result =~ /^. \w+ ([0-9a-f]+) FETCH_HEAD\n\z/
   or fail("cannot fetch branch $branch from origin");
 my $head = $1;
 -d $root || mkdir $root || -d $root or fail("cannot create the worktree directory");
@@ -162,7 +167,12 @@ open my $reply, ">&", \*STDOUT or abort_run("cannot open the reply");
 open STDOUT, ">&", $log and open STDERR, ">&", $log or abort_run("cannot write $tag.log");
 # Git tree entries omit empty and single-dot components. Keep the original operand for npm.
 my $tracked = File::Spec->canonpath($file);
--f $tracked && !-l $tracked && system("git", "rev-parse", "--verify", "--quiet", "$head:$tracked") == 0
+# A checkout hook can replace a tree or symlink with a regular file on disk.
+open my $tree, "-|", "git", "ls-tree", $head, "--", $tracked
+  or abort_run("cannot inspect $file at $head");
+my @entries = <$tree>;
+close $tree && @entries == 1 && $entries[0] =~ /^100(?:644|755) blob [0-9a-f]+\t\Q$tracked\E\n\z/
+  && -f $tracked && !-l $tracked
   or abort_run("$file is not a file at $head");
 system("npm", "ci") == 0 or abort_run("npm ci failed in $tag");
 my @args = $tier eq "test" ? ("test", "--") : ("run", "test:host", "--");

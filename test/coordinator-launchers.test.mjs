@@ -1,8 +1,8 @@
 // ABOUTME: Tests the coordinator's Codex launchers in tools/coordinator/ against stub `codex` and
 // `gh`: where each clones, logs and writes, and that each hands Codex what the source copy did.
 // It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`,
-// tests mini.sh pick across hosts as a fifth action that cannot follow --host,
-// and runs mini.sh's four actions against a fixture second host reached through a stand-in `ssh`.
+// tests mini.sh pick across hosts without --host, and runs the other actions, including run-file,
+// against a fixture second host reached through a stand-in `ssh`.
 
 // The launchers are read from `CODEX_TOOLS_DIR` where it is set, and from tools/coordinator/
 // otherwise, so a judge can point these tests at the rebuilt source copy. That directory holds the
@@ -1379,7 +1379,8 @@ function miniSetup(prefix, options) {
     if (host.unreached) unreached += host.sshCalls().length - sent;
     mainUnchanged(`mini.sh ${args.join(' ')}`);
     for (const call of host.sshCalls().slice(sent)) assert.equal(call[0], destination, `an ssh call's destination: ${JSON.stringify(call)}`);
-    for (const call of host.gitCalls()) assertAllowedGit(call);
+    const action = args[0] === '--host' ? args[2] : args[0];
+    for (const call of host.gitCalls()) assertAllowedGit(call, action);
     for (const call of host.shellCalls()) assert.match(call, /^-l -c /, `a remote step started without the login option: ${call}`);
     assert.equal(host.shellCalls().length, host.sshCalls().length - unreached, 'each ssh call that reached the second host ran under its login shell');
     return result;
@@ -1399,7 +1400,7 @@ const ALLOWED_GIT = {
  * the subcommand, whose operand `-C` takes is skipped, an allowed subcommand, and none of the
  * barred arguments anywhere.
  */
-function assertAllowedGit(argv) {
+function assertAllowedGit(argv, action) {
   const call = JSON.stringify(argv);
   let at = 0;
   while (argv[at]?.startsWith('-')) {
@@ -1407,8 +1408,9 @@ function assertAllowedGit(argv) {
     at += argv[at] === '-C' ? 2 : 1;
   }
   const subcommand = argv[at] === 'worktree' ? `worktree ${argv[at + 1]}` : argv[at];
-  assert.ok(Object.hasOwn(ALLOWED_GIT, subcommand), `git call ${call}: subcommand ${subcommand} is not allowed`);
-  for (const needed of ALLOWED_GIT[subcommand]) assert.ok(argv.slice(at).includes(needed), `git call ${call} carries ${needed}`);
+  const allowed = action === 'run-file' ? { ...ALLOWED_GIT, 'ls-tree': [] } : ALLOWED_GIT;
+  assert.ok(Object.hasOwn(allowed, subcommand), `git call ${call}: subcommand ${subcommand} is not allowed`);
+  for (const needed of allowed[subcommand]) assert.ok(argv.slice(at).includes(needed), `git call ${call} carries ${needed}`);
   for (const barred of ['--no-verify', '--force', '-f', '-D']) assert.ok(!argv.includes(barred), `git call ${call} carries ${barred}`);
 }
 
@@ -1994,6 +1996,9 @@ test('run-file pins the fetched head, installs first and runs each tier and name
   assert.equal(gitIn(host.repo, 'rev-parse', 'origin/' + branch).trim(), old);
   const head = host.advance(branch, { [probeFile]: 'after' }, branch);
   assert.notEqual(head, old);
+  // An actual branch named HEAD differs from the default branch and can have a longer namesake.
+  gitIn(host.origin, 'update-ref', 'refs/heads/HEAD', head);
+  gitIn(host.origin, 'update-ref', 'refs/heads/refs/heads/HEAD', old);
   const hold = holdPipe(host.bin);
   t.after(hold.close);
   const pattern = 'one  two|three: a/b.c';
@@ -2002,7 +2007,8 @@ test('run-file pins the fetched head, installs first and runs each tier and name
       const file = named ? probeFile : probeFile.replace('test/', tier === 'test' ? 'test/./' : 'test//');
       const options = named ? ['--name', pattern, '--limit', '18000'] : [];
       const before = host.npmCalls().length;
-      const run = fileLaunch(mini(['--host', DESTINATION, 'run-file', branch, tier, file, ...options]), host);
+      const ref = tier === 'test' ? branch : 'HEAD';
+      const run = fileLaunch(mini(['--host', DESTINATION, 'run-file', ref, tier, file, ...options]), host);
       const { cwd, pid, log } = run;
       await until(() => host.npmCalls().length >= before + 2, t);
       const expected = [...command, '--', ...(named ? ['--test-name-pattern=' + pattern] : []), file];
@@ -2043,10 +2049,16 @@ test('run-file reports missing and deleted branches, missing files, failed insta
     assert.deepEqual(readdirSync(dirname(worktree)).filter((name) => !name.endsWith('.log')), []);
   };
   rejected(branch, branch);
+  rejected('HEAD', 'HEAD');
   const stale = host.advance(branch, { [probeFile]: 'was here' });
   gitIn(host.repo, 'fetch', '-q', 'origin');
   gitIn(host.origin, 'update-ref', '-d', 'refs/heads/' + branch);
   assert.equal(gitIn(host.repo, 'rev-parse', 'origin/' + branch).trim(), stale);
+  rejected(branch, branch);
+  // Git can expand a full ref as a short name when only the longer branch exists.
+  gitIn(host.origin, 'update-ref', 'refs/heads/refs/heads/' + branch, stale);
+  assert.equal(gitIn(host.origin, 'for-each-ref', '--format=%(refname)', 'refs/heads').trim(),
+    'refs/heads/main\nrefs/heads/refs/heads/' + branch);
   rejected(branch, branch);
   rejected('main', probeFile);
   // A file written during checkout exists on disk but is absent at the fetched commit.
@@ -2054,6 +2066,18 @@ test('run-file reports missing and deleted branches, missing files, failed insta
   const hook = join(host.bin, 'post-checkout');
   writeFileSync(hook, `#!/bin/sh\nmkdir -p test && echo untracked > "${probeFile}"\n`, { mode: 0o755 });
   rejected('main', probeFile);
+  const treeHead = host.advance('tree-case', { [probeFile + '/entry']: 'tracked' });
+  assert.equal(gitIn(host.origin, 'cat-file', '-t', treeHead + ':' + probeFile).trim(), 'tree');
+  const links = cloneInto(host.origin, join(host.bin, 'links'));
+  mkdirSync(join(links, 'test'));
+  symlinkSync('../README', join(links, probeFile));
+  gitIn(links, 'add', probeFile);
+  gitIn(links, 'commit', '-qm', 'symbolic link at the requested path');
+  gitIn(links, 'push', '-q', 'origin', 'HEAD:refs/heads/link-case');
+  assert.match(gitIn(host.origin, 'ls-tree', 'link-case', '--', probeFile), /^120000 blob /);
+  // The working file alone cannot distinguish a regular blob from either of these entries.
+  writeFileSync(hook, `#!/bin/sh\nmv "${probeFile}" saved && echo generated > "${probeFile}"\n`);
+  for (const ref of ['tree-case', 'link-case']) rejected(ref, probeFile);
   rmSync(hook);
   host.advance('main', { [probeFile]: 'present' });
   const marker = join(host.bin, 'npm-ci-fails');
