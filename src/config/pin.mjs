@@ -73,25 +73,28 @@ export async function pinnedText(commit, path, git) {
  *
  * Once anything has been refused, the answer is the first refusal however `load()` settles: a config
  * that catches the refusal and goes on is still refused, and one that rethrows it as an error of its
- * own is refused naming the import, not by that error. The hook is removed once `load()` settles.
+ * own, or edits it in place and rethrows it, is refused naming the import, not by what it threw. The
+ * answer is made afresh from the refused specifier, which the config never holds, so nothing the
+ * config does to an error it caught reaches it. The hook is removed once `load()` settles.
  */
 export async function refusingImports(url, load) {
   let refused;
-  const refusal = (specifier) => {
-    refused ??= new Error(`the pinned \`rigger.config.mjs\` imports ${JSON.stringify(specifier)}, a module that is not built in, and a pinned config is read alone`);
-    return refused;
+  const refusal = (specifier) => new Error(`the pinned \`rigger.config.mjs\` imports ${JSON.stringify(specifier)}, a module that is not built in, and a pinned config is read alone`);
+  const refuse = (specifier) => {
+    refused ??= specifier;
+    return refusal(specifier);
   };
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
       if (isBuiltin(specifier)) return nextResolve(specifier, context);
-      if (context.parentURL === url) throw refusal(specifier);
+      if (context.parentURL === url) throw refuse(specifier);
       let resolved;
       try {
         resolved = nextResolve(specifier, context);
       } catch {
-        throw refusal(specifier);
+        throw refuse(specifier);
       }
-      if (resolved.url !== url) throw refusal(specifier);
+      if (resolved.url !== url) throw refuse(specifier);
       return resolved;
     },
   });
@@ -102,7 +105,7 @@ export async function refusingImports(url, load) {
     } catch (failed) {
       if (refused === undefined) throw failed;
     }
-    if (refused !== undefined) throw refused;
+    if (refused !== undefined) throw refusal(refused);
     return loaded;
   } finally {
     hooks.deregister();
