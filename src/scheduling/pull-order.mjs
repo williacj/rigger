@@ -70,17 +70,18 @@ export const escalatedOf = (items, answers) => items.map((card) => [card.number,
  * it, a card a run set aside or claimed among them, in `columns`; `order`, that pull's `pullOrder`
  * over the cards it offered L2; `answers`, L2's answer for each of those by number; and
  * `admission`, the state it read, if any. Where admission is not open, each card the pull would
- * claim waits on the owner instead, and is in `ignored` with the cards L2 ignores. It answers
+ * claim waits on the owner instead, and is in `ignored` with the cards L2 ignores, unless it
+ * carries the escalation label, which alone names it (`R-SCHED-154`). It answers
  * whether any card is in a column Rigger works but Rigger's own status issue (`worked`), the count
  * of `ignored` cards under each who-acts-next (`waits`), and the counts of escalated and refused
  * cards.
  */
 export function boardHeld({ items, columns, order, answers, admission }) {
   const shut = admission === undefined || admission.state === 'open' ? undefined : admission.state === 'closed' ? 'admission is closed' : 'admission cannot be read';
-  const held = shut === undefined ? [] : order.pulls.map(({ card }) => ({ card, next: { waits: [{ on: 'owner', names: shut }] } }));
+  const escalated = escalatedOf(items, answers).map(([card]) => card);
+  const held = shut === undefined ? [] : order.pulls.filter(({ card }) => !escalated.includes(card)).map(({ card }) => ({ card, next: { waits: [{ on: 'owner', names: shut }] } }));
   const ignored = [...order.ignored, ...held];
   const status = new Set(order.ignored.filter(({ next }) => next.code === 'status-issue').map(({ card }) => card));
-  const escalated = escalatedOf(items, answers).map(([card]) => card);
   return {
     worked: items.some((card) => WORKED.some((key) => columns[key] === card.column) && !status.has(card.number)),
     waits: Object.fromEntries(WHO.map((on) => [on, ignored.filter(({ next }) => next.waits?.some((each) => each.on === on)).length])),

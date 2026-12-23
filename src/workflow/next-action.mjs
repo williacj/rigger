@@ -207,8 +207,8 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
 function handRefusal(card, answer, settled) {
   const ready = (settled ? 'review' : card.forge?.stage) ?? 'ready';
   // An ignore, or the escalated status a fixed label carries, governs before any hand label (`R-SCHED-44`).
-  // A card no kind selects names no one who acts next where it carries a hand label (`R-SCHED-44`, `R-SCHED-154`).
-  if (answer.code === 'no-kind') return unselected(card, undefined, answer.why);
+  // A card no kind selects names no one who acts next where it carries a hand label (`R-SCHED-44`, `R-SCHED-155`).
+  if (answer.code === 'no-kind' && !answer.escalated) return unselected(card, undefined, answer.why);
   if (answer.action === 'ignore' || answer.escalated || (ready !== 'ready' && !makerAction(answer))) return answer;
   return handRefused(card);
 }
@@ -221,7 +221,7 @@ function handRefused(card) {
 
 /**
  * L2's answer for `card`, which no kind selects, `why` saying whether it is an epic under
- * `epicLabel`. It names no one who acts next where the card carries a hand label (`R-SCHED-154`).
+ * `epicLabel`. It names no one who acts next where the card carries a hand label (`R-SCHED-155`).
  */
 const unselected = (card, epicLabel, why = carries(card, epicLabel) ? 'the card is an epic' : 'no kind selects the card') => {
   const answer = coded('no-kind', { action: 'ignore' }, why);

@@ -187,3 +187,93 @@ test('given the return still on the card\'s issue and gone from its pull request
     });
   }
 });
+
+/** Has `world`'s forge fail each read of card 10's issue comments while `world.failing` holds, counting them as `world.failed`. */
+function failingIssueRead(world) {
+  const answer = world.store.answer;
+  Object.assign(world, { failing: true, failed: 0 });
+  world.store.answer = async (args, context) => {
+    if (!world.failing || !/issue\(number: 10\)\s*\{\s*comments\(/.test(args.join(' '))) return answer(args, context);
+    world.failed += 1;
+    // `gh` answers a failed request with its status on standard error and exit 1.
+    return { status: 1, stdout: '', stderr: 'gh: issue comments unavailable (HTTP 503)\n' };
+  };
+}
+
+// proves R-LOOP-45
+test('given the issue\'s comments cannot be read, once names the card and the failed read and posts nothing, and a later once posts exactly the copies still missing', async (t) => {
+  for (const column of ['Review', 'Owner']) {
+    for (const [when, held] of [['at the first return', []], ['with the return already on the pull request', [{ body: pullText('reviewer', HEAD) }]]]) {
+      await t.test(`${column}, ${when}`, async (t) => {
+        const marker = uncovered('reviewer', HEAD);
+        const world = returnedWorld(t, { column, comments: [marker, ...held] });
+        failingIssueRead(world);
+
+        const failed = await world.start();
+
+        assert.ok(world.failed > 0, 'the read was made and failed, so the test proves nothing otherwise');
+        assert.notEqual(failed.code, 0, `the failed read is a failure of the run: ${failed.text}`);
+        assert.match(failed.text, /card #10\b.*comments.*issue comments unavailable \(HTTP 503\)/, failed.text);
+        assert.deepEqual(said(world), { issue: [], pull: [marker, ...held].map(({ body }) => body) }, 'nothing is posted blind');
+
+        world.failing = false;
+        const recovered = await world.start();
+
+        assert.equal(recovered.code, 0, recovered.text);
+        assert.equal(issueReturns(said(world).issue, 'reviewer', HEAD).length, 1, recovered.text);
+        const after = said(world);
+        assert.equal(after.issue.length, 1);
+        assert.deepEqual(after.pull, [marker.body, pullText('reviewer', HEAD)], 'the pull request holds one return');
+
+        assert.equal((await world.start()).code, 0);
+        assert.deepEqual(said(world), after, 'and nothing more is said once both hold it');
+      });
+    }
+  }
+});
+
+/** The owner's marker ruling a fault that must not merge on pull request #11, beside `extra`. */
+const ownerCritical = (extra = {}) => markerComment({ card: 10, pull: 11, head: HEAD, body: ADMITTED, role: 'owner', verdict: 'critical', items: ['unmet'], toSound: 'Keep the user files.', ...extra });
+
+// proves R-ESCALATE-6
+test('given the owner rules a fault that must not merge on a card in the owner\'s column, an agent judge\'s insufficient coverage does not stop its escalation, whether or not that return was already said', async (t) => {
+  for (const what of ['the return not yet said', 'the return already said']) {
+    await t.test(what, async (t) => {
+      const world = returnedWorld(t, { column: 'Owner', comments: [uncovered('reviewer', HEAD)] });
+      if (what === 'the return already said') {
+        assert.equal((await world.start()).code, 0);
+        assert.equal(said(world).issue.length, 1, 'the return was said, so the test proves nothing otherwise');
+      }
+      const { issues, pullRequests } = world.state().repository;
+      reseed(world, { comments: [...pullRequests[0].comments, ownerCritical()], issued: issues[0].comments });
+      const before = said(world);
+
+      const ran = await world.start();
+
+      const [escalation, ...rest] = world.events().filter(({ event }) => event === 'review.escalate');
+      assert.deepEqual(rest, []);
+      assert.equal(escalation?.category, 'critical', ran.text);
+      assert.ok(escalation.reason.includes('owner (critical): Keep the user files.'), escalation.reason);
+      assert.deepEqual(said(world).pull, before.pull, 'no return is posted in the escalation\'s place');
+    });
+  }
+});
+
+// proves R-LOOP-45
+test('given an agent judge rules coverage insufficient for a card in the owner\'s column, an owner\'s marker that rules no governing fault that must not merge does not stop the return on the card\'s issue', async (t) => {
+  for (const [what, owner] of [
+    ['sound', markerComment({ card: 10, pull: 11, head: HEAD, body: ADMITTED, role: 'owner' })],
+    ['needs revision', ownerCritical({ verdict: 'needs revision' })],
+    ['a critical marker naming a provider', ownerCritical({ provider: 'claude' })],
+  ]) {
+    await t.test(what, async (t) => {
+      const world = returnedWorld(t, { column: 'Owner', comments: [uncovered('reviewer', HEAD), owner] });
+
+      const ran = await world.start();
+
+      assert.equal(ran.code, 0, ran.text);
+      assert.equal(issueReturns(said(world).issue, 'reviewer', HEAD).length, 1, ran.text);
+      assert.deepEqual(world.events().filter(({ event }) => event === 'review.escalate'), []);
+    });
+  }
+});

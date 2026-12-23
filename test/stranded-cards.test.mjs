@@ -270,12 +270,15 @@ const RULED_OUT = ['judge-ended', 'panel-ended', 'status-issue', 'escalated'];
  */
 const HANDED = [card(40, 'Ready', { labels: ['hand-work', 'type:epic', 'type:change'] }), card(41, 'Ready', { labels: ['hand-work'] }), card(42, 'Review', { labels: ['hand-work', 'type:epic', 'type:change'] })];
 
+/** Cards in columns Rigger does not work, one an epic. */
+const OUTSIDE = [card(50, 'Backlog'), card(51, 'Done'), card(52, 'Backlog', { labels: ['type:epic', 'type:change'] })];
+
 // proves R-SCHED-149, R-SCHED-152, R-SCHED-153, R-SCHED-154, R-SCHED-155, R-SCHED-156
 test('plan names each card on the board in a column Rigger works exactly once, and L2 has no reason to leave a card out of a pull that the table gives no row', async (t) => {
   const { codes, unread } = ignoresInWorkflow();
   assert.deepEqual(unread, [], 'every ignore in src/workflow is a coded answer the guard can read');
   assert.deepEqual([...codes].sort(), [...TABLED, ...RULED_OUT].sort(), 'each reason L2 leaves a card out of a pull for has a row or is ruled out, and each listed reason is L2\'s');
-  const items = [...ROWS.map((row) => row.card), ESCALATED, card(30, 'Ready'), card(31, 'Ready', { body: 'Why this matters, and nothing more.' }), ...HANDED];
+  const items = [...ROWS.map((row) => row.card), ESCALATED, card(30, 'Ready'), card(31, 'Ready', { body: 'Why this matters, and nothing more.' }), ...HANDED, ...OUTSIDE];
   const world = strandedWorld(t, items, ROWS);
   for (const row of ROWS) row.arrange?.(world);
 
@@ -283,7 +286,7 @@ test('plan names each card on the board in a column Rigger works exactly once, a
 
   assert.equal(ran.code, 0, ran.text);
   for (const { number } of items) {
-    const expected = HANDED.some((each) => each.number === number) ? [] : [{ 30: 'pull', 31: 'refuse', 5: 'escalated' }[number] ?? 'next'];
+    const expected = [...HANDED, ...OUTSIDE].some((each) => each.number === number) ? [] : [{ 30: 'pull', 31: 'refuse', 5: 'escalated' }[number] ?? 'next'];
     assert.deepEqual(headingsOf(ran.text, number), expected, `card #${number}: ${ran.text}`);
   }
   assert.deepEqual(ran.writes, []);
@@ -422,5 +425,112 @@ test('a clock-held run counts a card it set aside as work the board holds', asyn
 
   const boards = world.written.join('\n').split('\n').filter((line) => line.startsWith('rigger run: the board holds'));
   assert.deepEqual(boards, ['rigger run: the board holds work'], world.written.join('\n'));
+  await world.stop();
+});
+
+/**
+ * Escalated cards whose pull requests the forge holds merged, which the next run would move to Done
+ * were admission open: in Review, in the owner's column, and an epic carrying a hand label.
+ */
+const MERGED = [ESCALATED, card(15, 'Owner', { labels: ['type:change', 'rigger:escalated'] }), card(25, 'Review', { labels: ['type:change', 'type:epic', 'hand-work', 'rigger:escalated'] })];
+const mergedRows = MERGED.map((each) => ({ card: each, pull: pullFor(each.number, [], { merged: true }) }));
+
+// proves R-SCHED-154, R-SCHED-150, R-SCHED-151, R-ESCALATE-10
+test('given admission closed or unreadable, a merged card carrying the escalation label is named and counted as escalated alone, by plan, once and a clock-held run\'s first poll', async (t) => {
+  const line = 'the board holds work: 1 card waits on the owner, 3 cards escalated';
+  const items = [...MERGED, card(30, 'Ready')];
+  const planned = async (world) => {
+    const ran = await world.plan();
+    for (const { number } of MERGED) assert.deepEqual(headingsOf(ran.text, number), ['escalated'], ran.text);
+    assert.deepEqual(headingsOf(ran.text, 30), ['next'], ran.text);
+    assert.ok(ran.text.split('\n')[0].endsWith(`; ${line}`), ran.text);
+    assert.deepEqual(ran.writes, []);
+  };
+  await t.test('closed, plan and once', async (t) => {
+    const world = strandedWorld(t, items, mergedRows);
+    seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
+    await planned(world);
+    const once = await world.start();
+    assert.equal(once.code, 0, once.text);
+    assert.ok(once.text.split('\n').includes(`rigger once: ${line}`), once.text);
+  });
+  await t.test('unreadable, plan', async (t) => {
+    const world = strandedWorld(t, items, mergedRows);
+    seed(join(world.consumer, '.rigger'), 'stray.json', closerText());
+    await planned(world);
+  });
+  await t.test('closed, a clock-held run', async (t) => {
+    const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK }, items, plan: {} });
+    seedRepositoryAt(world.statePath, { pullRequests: mergedRows.map((row) => row.pull) });
+    seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
+    const first = await firstPoll(world);
+    assert.ok(first.includes(`rigger run: ${line}`), first.join('\n'));
+    await world.stop();
+  });
+});
+
+// proves R-SCHED-149
+test('given a returned card in the owner\'s column whose author then changes the acceptance, plan shows its move to review and the judges dispatched there, and names no judge for a move that dispatches none', async (t) => {
+  const [row] = ROWS;
+  const owner = markerComment({ card: 1, pull: 101, head: headOf(1), body: ADMITTED, role: 'owner', coverage: 'insufficient', coverageReason: REASON });
+  const said = (role, text) => ({ body: text.replaceAll('reviewer', role) });
+  for (const [what, comments, issue] of [
+    ['returned by its agent judge', row.pull.comments, row.issue],
+    ['returned by the owner', [sound(1), owner, said('owner', pullReturn(1))], [said('owner', issueReturn(1))]],
+  ]) {
+    await t.test(what, async (t) => {
+      const held = { ...row, card: card(1, 'Owner', { labels: ['type:spec'] }), pull: pullFor(1, comments), issue };
+      const world = strandedWorld(t, [held.card], [held]);
+      const before = await world.plan();
+      assert.ok(nextOf(before.text, 1)[0]?.startsWith('its author: '), `the card is listed under its author first: ${before.text}`);
+      const state = world.state();
+      state.model.items[0].body = '## Acceptance\n\n- The widget turns green when pressed.\n';
+      writeFileSync(world.statePath, JSON.stringify(state));
+
+      const ran = await world.plan();
+
+      assert.equal(ran.code, 0, ran.text);
+      assert.deepEqual(nextOf(ran.text, 1), [], ran.text);
+      assert.ok(ran.text.split('\n').includes('  pull    #1  move to review, then judges reviewer  (redo)'), ran.text);
+      assert.deepEqual(ran.writes, []);
+    });
+  }
+  for (const [what, comments, extra] of [
+    ['its one judge owing no marker', [markerComment({ card: 2, pull: 102, head: headOf(2), body: ADMITTED, verdict: 'needs revision', items: ['unmet'], toSound: 'Turn it blue.' })], {}],
+    ['its diff refused', [], { declined: 'the diff is too large' }],
+  ]) {
+    await t.test(what, async (t) => {
+      const held = { card: card(2, 'Owner', { labels: ['type:spec'] }), pull: pullFor(2, comments, extra) };
+      const ran = await strandedWorld(t, [held.card], [held]).plan();
+
+      assert.equal(ran.code, 0, ran.text);
+      assert.ok(ran.text.split('\n').includes('  pull    #2  move to review  (redo)'), ran.text);
+    });
+  }
+});
+
+// proves R-LOOP-45
+test('a clock-held run whose read of a returned card\'s issue fails at one poll names the failure, and says the return on the issue at the next poll that reads it', async (t) => {
+  const [row] = ROWS;
+  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK }, items: [row.card], plan: {} });
+  seedRepositoryAt(world.statePath, {
+    issues: [{ number: 1, title: row.card.title, body: row.card.body, labels: row.card.labels, comments: [] }],
+    pullRequests: [row.pull],
+  });
+  const answer = world.store.answer;
+  let failing = true;
+  // `gh` answers a failed request with its status on standard error and exit 1.
+  world.store.answer = async (args, context) => (failing && /issue\(number: 1\)\s*\{\s*comments\(/.test(args.join(' '))
+    ? { status: 1, stdout: '', stderr: 'gh: issue comments unavailable (HTTP 503)\n' } : answer(args, context));
+  const issued = () => world.state().repository.issues[0].comments.map(({ body }) => body);
+
+  const first = await firstPoll(world);
+  assert.ok(first.some((line) => /card #1\b.*issue comments unavailable \(HTTP 503\)/.test(line)), first.join('\n'));
+  assert.deepEqual(issued(), []);
+
+  failing = false;
+  await nextPoll(world);
+  assert.deepEqual(issued(), [issueReturn(1)], world.written.join('\n'));
+  assert.equal(world.state().repository.pullRequests[0].comments.length, row.pull.comments.length, 'no second return on the pull request');
   await world.stop();
 });

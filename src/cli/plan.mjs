@@ -42,6 +42,20 @@ const recordIn = (named) => {
   return existsSync(streamPath(state)) ? readEvents(state) : [];
 };
 
+/**
+ * Where a card L2 moves to review goes, as `plan` says it: to review, then the judges `next`, L2's
+ * next action, dispatches for `card` there on the facts read of it now. It names none where L2
+ * answers otherwise there, or answers no action for a read that failed, which the move does not rest on.
+ */
+const reviewThen = (card, next) => {
+  try {
+    const { judges = [] } = next({ ...card, forge: { ...card.forge, stage: 'review' } });
+    return judges.length === 0 ? 'review' : `review, then judges ${judges.map(({ role }) => role).join(', ')}`;
+  } catch {
+    return 'review';
+  }
+};
+
 /** Exported because `once` names the cards it refuses in this verb's words. */
 export const refusalLine = ({ card, reason }) => `  refuse  #${card}  ${reason}`;
 
@@ -108,9 +122,13 @@ async function planning(opened, { target = process.cwd(), packageRoot = PACKAGE,
   // they would: for what the forge holds of its line of work, and for its maker's or a judge's
   // tier; and names the judges they would dispatch for a Review card.
   const answers = new Map();
+  const next = (card) => nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, provisioning: config.provisioning ?? {}, sink: UNRECORDED });
+  /** Where each card L2 would move to review goes, as `reviewThen` says it, by number. */
+  const reviewed = new Map();
   const decide = (card) => {
-    const answer = nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, provisioning: config.provisioning ?? {}, sink: UNRECORDED });
+    const answer = next(card);
     answers.set(card.number, answer);
+    if (answer.action === 'move' && answer.to === 'review') reviewed.set(card.number, reviewThen(card, next));
     return answer;
   };
   let decided;
@@ -136,7 +154,7 @@ async function planning(opened, { target = process.cwd(), packageRoot = PACKAGE,
     ? `rigger plan: from board ${project}, nothing would be pulled${refused}; ${boardSaid({ ...held, refused: 0 })}`
     : `rigger plan: from board ${project}, the next run would pull ${counted(pulls.length, 'card')}, first pulled first${refused}`;
   return {
-    text: [heading, ...admissionLines, ...pulls.map(pullLine), ...namedRefusals.map(refusalLine), ...nextLines(held.ignored),
+    text: [heading, ...admissionLines, ...pulls.map((each) => pullLine({ ...each, to: reviewed.get(each.card) ?? each.to })), ...namedRefusals.map(refusalLine), ...nextLines(held.ignored),
       ...escalated.map(([card, answer]) => `  escalated #${card}${answer.reason ? `  ${answer.reason}` : ''}`)].join('\n'),
     code: admission.state === 'unreadable' ? 1 : 0,
   };
