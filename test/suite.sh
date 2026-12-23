@@ -39,6 +39,7 @@ test/escalation-loop-host.test.mjs
 test/escalation-once-host.test.mjs
 test/event-sink.test.mjs
 test/exit-cleanup.test.mjs
+test/file-end-report-host.test.mjs
 test/forge-runners.test.mjs
 test/forge-spawn.test.mjs
 test/gh-contract-host.test.mjs
@@ -449,6 +450,17 @@ finish() {
   exit "$result"
 }
 trap finish EXIT
+# Unless the caller names reporters of its own, the run reports with node's default, spec, and
+# names on stderr how each failed file's process ended and which traced test was running (#1675).
+# The reporter is found beside the real test/suite-guard.cjs, which a fixture tree may link to.
+case " $* " in
+  *' --test-reporter'*) ;;
+  *)
+    file_end_report=$(node -p "require('node:path').join(require('node:path').dirname(require('node:fs').realpathSync.native('test/suite-guard.cjs')), 'file-end-report.mjs')") || exit 1
+    set -- --test-reporter=spec --test-reporter-destination=stdout \
+      "--test-reporter=$file_end_report" --test-reporter-destination=stderr "$@"
+    ;;
+esac
 PATH="$dir:$PATH" node --require "$run/runner.cjs" --test $node_flags "$@" 3>&- &
 runner=$!
 trap 'kill -TERM "$runner" 2>/dev/null || :; exit 143' TERM

@@ -93,7 +93,7 @@ After the block's closing fence, give:
 - every suite run, with its ref, its load at start and end, and its counts;
 - every failed run, named with its output.
 
-Before you post, confirm `git rev-parse HEAD` is still `@SHA@`. Then post it once, with `gh pr comment @PR@ -R williacj/rigger --body-file @BASE@/verdict-@PR@-codex-@ROLE@-r@ROUND@.md`.
+Before you post, confirm `git rev-parse HEAD` is still `@SHA@`. This post step takes precedence over any posting command in the judge brief. Post once with `@POST@ pr-comment @PR@ @BASE@/verdict-@PR@-codex-@ROLE@-r@ROUND@.md`.
 
 Finish with a short report:
 - the verdict line;
