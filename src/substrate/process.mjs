@@ -2070,6 +2070,19 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
 }
 
 /**
+ * Runs `runCommand(options)` for a caller whose dispatch's preparation `stopping` stops, the stop L1
+ * makes for it (`preparationStop`): where its `signal` has aborted, it starts nothing and rejects as
+ * not started; otherwise its `recorded` starts the command with the hooks that put its group in
+ * L1's record, and L1 ends that group as the stop arrives, as it ends a dispatch's
+ * (`R-STATE-50`). With no `stopping`, it is `runCommand` itself.
+ */
+export async function runUntilStopped(stopping, options) {
+  if (stopping === undefined) return runCommand(options);
+  if (stopping.signal.aborted) throw notStarted(options.command, 'its dispatch was stopped before it started');
+  return stopping.recorded((hooks) => runCommand({ ...options, ...hooks }));
+}
+
+/**
  * Kills the process group `group` that L1 recorded with a leader that started at `started`, once
  * it has confirmed from each live process's start time that the group is the one recorded. It
  * leaves a group it finds is not, and does nothing where the group has no live process. A kill

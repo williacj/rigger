@@ -45,6 +45,11 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * `scratch`, and answers it as `scratch` for `dispatch`, whose census sweeps it and whose record
  * names it (ruling 20).
  *
+ * `stopping`, the stop L1 makes for the dispatch's preparation (`preparationStop`), goes to the
+ * scratch make's git reads, to the maker's git directory read and to the adapter, so a stopped
+ * dispatch starts no process in its preparation, and one running is recorded as the dispatch's
+ * group and ended as the stop arrives (`runUntilStopped`).
+ *
  * A dispatch that cannot start rejects with `NOT_STARTED`, before `dispatch` runs, so L1 records no
  * `dispatch.start` for it: a provider the map does not hold; a `scratch` or `repository` that is
  * no absolute path; an unanswered scratch check or make; an `invocation` that rejects; or a
@@ -55,14 +60,14 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * ("Failure model", step 4). A sink that refused one of L1's scratch events rejects as the
  * refused event it is (`EVENT_REFUSED`).
  */
-export async function roleDispatch({ host, answer, cwd, directory, scratch, repository, reach, maker = false, judge = false, env, sink, id, card, adapters = ADAPTERS }) {
+export async function roleDispatch({ host, answer, cwd, directory, scratch, repository, reach, maker = false, judge = false, env, sink, id, card, stopping, adapters = ADAPTERS }) {
   const { provider } = answer;
   if (!Object.hasOwn(adapters, provider)) throw unstarted(`L0 holds no provider adapter named ${JSON.stringify(provider)}, which role ${answer.role} names`);
   if (typeof scratch !== 'string' || !isAbsolute(scratch)) throw startFailure(unstarted(`L3 handed it the scratch base ${JSON.stringify(scratch)} as scratch, which is no absolute path`), 'dispatch-location');
   if (typeof repository !== 'string' || !isAbsolute(repository)) throw startFailure(unstarted(`L3 handed it ${JSON.stringify(repository)} as repository, which is no absolute path`), 'dispatch-location');
   let made;
   try {
-    made = await makeScratch({ host, base: scratch, role: answer.role, card, dispatch: id, repository, sink });
+    made = await makeScratch({ host, base: scratch, role: answer.role, card, dispatch: id, repository, sink, stopping });
   } catch (cause) {
     if (cause.code === EVENT_REFUSED) throw cause;
     if (cause.code === SCRATCH_REFUSED) throw cause;
@@ -82,9 +87,10 @@ export async function roleDispatch({ host, answer, cwd, directory, scratch, repo
       card,
       scratch: made,
       reach,
-      ...(maker ? { gitDirectories: () => workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch: id }) }).gitDirectories(cwd) } : {}),
+      ...(maker ? { gitDirectories: () => workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch: id }), stopping }).gitDirectories(cwd) } : {}),
       environment,
       emitter: sink.emitter({ layer: 'L0', card, dispatch: id }),
+      stopping,
     });
   } catch (cause) {
     const failure = unstarted(`the ${provider} adapter answered no invocation for role ${answer.role}: ${cause.message}`, cause);

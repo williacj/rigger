@@ -20,7 +20,7 @@ export const TEMPORAL_SDK = Object.freeze({ adapter: 'src/substrate/temporal.mjs
 /** L3's activity boundary, and the one import by which it names the SDK package an activity runs under. */
 export const TEMPORAL_ACTIVITIES = Object.freeze({
   file: 'src/scheduling/activities.mjs', specifier: '@temporalio/activity',
-  text: "import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, log } from '@temporalio/activity';",
+  text: "import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, heartbeat, log } from '@temporalio/activity';",
 });
 
 /** Whether `node`, a statement of `file`'s `source`, is that import, name for name: any other name, `getClient` among them, is refused. */
@@ -33,6 +33,21 @@ export const UNREVIEWED_ACTIVITY = Object.freeze([
   "import * as activity from '@temporalio/activity';",
   "export { getClient } from '@temporalio/activity';",
 ]);
+
+/**
+ * The live settings' re-read, the one module under src/config/ that may import
+ * `node:worker_threads`, by this one import. Its worker runs that module itself, from
+ * `import.meta.url`, which rules 7, 8 and 9 read with the rest of src/ (card #1599).
+ */
+export const LIVE_REREAD = Object.freeze({
+  file: 'src/config/live.mjs', specifier: 'node:worker_threads',
+  text: "import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';",
+  worker: 'new Worker(new URL(import.meta.url),',
+});
+
+/** Whether `file`, whose source is `source`, imports `node:worker_threads` as the re-read does: that one import, and one worker, which runs the module itself and evaluates no string. */
+export const rereadImport = (file, source, from) => file === LIVE_REREAD.file && from === LIVE_REREAD.specifier
+  && source.split(LIVE_REREAD.text).length === 2 && source.split('Worker(').length === 2 && source.includes(LIVE_REREAD.worker) && !source.includes('eval');
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1554,7 +1569,7 @@ export function boundaryReport(tree) {
       if (ADDON_LOADERS.includes(value) && !key) report(file, line, 'the code-generation rule', `it names \`${value}\`${UNPARSED}`);
     }
     for (const entry of loaded) {
-      if (GENERATOR_MODULES.has(entry.from)) report(file, entry.line, 'the code-generation rule', `it imports \`${entry.from}\`${GENERATOR_MODULES.get(entry.from)}`);
+      if (GENERATOR_MODULES.has(entry.from) && !rereadImport(file, tree.get(file), entry.from)) report(file, entry.line, 'the code-generation rule', `it imports \`${entry.from}\`${GENERATOR_MODULES.get(entry.from)}`);
     }
 
     // Who may spawn a process, and who may name the forge's command.
