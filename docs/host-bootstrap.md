@@ -16,6 +16,7 @@ The [README prerequisites](../README.md#prerequisites) own the Node floor and su
 | `gh` | Forge and board operations; authentication and Git's HTTPS credential helper. | 2.102.0. |
 | Claude Code | Claude makers and judges. | 2.1.303. |
 | Codex CLI | Codex makers and judges through the repository launchers. | 0.162.1. |
+| `temporal` (the Temporal CLI) | `npm run test:host` starts a Temporal dev server through `test/temporal-dev-server.mjs` and needs `temporal` on PATH. | No version recorded. |
 | Homebrew | Install tools such as `gh` and `vhs` where chosen. | No version recorded. |
 | `vhs` | Demo cards labelled `area:demo`, through `rigger.config.mjs`. | Installed; no version recorded. |
 | `/bin/bash` | Run `tools/coordinator/suite-slot.sh`. | No version recorded. |
@@ -121,6 +122,7 @@ Set up only these host-local entries; the repository does not carry them:
 | User-level Codex configuration under `~/.codex/`, including project trust | Owner |
 | Suite slot directory beneath `$HOME/GitHub/rigger-worktrees` | `tools/coordinator/suite-slot.sh` on first use |
 | `gh` Git credential helper for HTTPS pushes | Host setup operator, by `gh auth setup-git` after owner sign-in |
+| The private list, `$HOME/.config/rigger/private-list`, on a host that pushes or posts through the checks | Owner |
 | Git user.name and user.email | Owner supplies their values |
 | `gh` sign-in as the owner's account with the scopes above | Owner |
 | Claude Code sign-in as the owner's account | Owner |
@@ -144,6 +146,45 @@ cd "$HOME/GitHub/rigger-worktrees/bootstrap-check"
 git config core.hooksPath .githooks
 git remote set-head origin -a
 ~~~
+
+### Try a different Node build for verification
+
+On macOS, two builds of the same Node version can have different startup costs.
+This matters when a suite launches many short-lived processes. Measure both tiers
+on the same checkout before choosing a build for this host.
+
+This comparison is optional. Start from a working Node and npm installation.
+Use the [Node.js release archive](https://nodejs.org/dist/) to locate the official
+macOS distribution matching `node --version` and `node -p process.arch`. Verify
+the archive against the release's authenticated checksums before extracting it.
+Put just the verified `node` executable in a dedicated directory outside the
+checkout. Keep the existing npm on PATH.
+
+In the test clone, run `sh` to open a disposable shell. In that shell, replace
+the example directory with its absolute path and run this block.
+
+~~~sh
+node_dir='/absolute/path/to/verified Node'
+original_npm=$(command -v npm) || exit 1
+npm_version=$(npm --version) || exit 1
+build=$(node -p 'process.version + " " + process.arch') || exit 1
+node -p 'process.execPath' || exit 1
+test -x "$node_dir/node" || exit 1
+export PATH="$node_dir:$PATH"
+test "$(command -v node)" = "$node_dir/node" || exit 1
+test "$(command -v npm)" = "$original_npm" || exit 1
+test "$(npm --version)" = "$npm_version" || exit 1
+test "$(node -p 'process.version + " " + process.arch')" = "$build" || exit 1
+node -p '[process.execPath, process.version, process.arch]' || exit 1
+npm --version || exit 1
+~~~
+
+Check that the second executable path is the one you selected. A failed check
+exits the disposable shell. On success, follow the verification procedure below
+in that shell, including dependency installation, `npm test` and
+`npm run test:host`. Keep separate receipts for each build. Run `exit` when
+finished and check `node -p 'process.execPath'` in the parent shell. The parent
+keeps its original PATH. Leave startup files, the installed engine and CI alone.
 
 ### Retained verification receipts
 
@@ -255,9 +296,11 @@ No matching script may be running when you pull. From `~/GitHub/rigger`, run `gi
 
 `.githooks/pre-push` runs `.githooks/refuse-private-content.mjs`, which refuses a push that would publish content of four shapes or an entry of the private list. Its header names what it reads.
 
-The list is one UTF-8 file, private-list in the .config/rigger directory under `HOME`, outside every checkout, on the owner's laptop, held by the owner. Each line is an entry; blank lines and lines that open with `#` are skipped, and an entry has at least four characters. It holds no name or handle the owner lets a commit carry. Only the owner edits it.
+The list is one UTF-8 file, private-list in the .config/rigger directory under `HOME`, outside every checkout, on each host that pushes or posts through the checks, held by the owner. Each line is an entry; blank lines and lines that open with `#` are skipped, and an entry has at least four characters. It holds no name or handle the owner lets a commit carry. Only the owner edits it.
 
-**Hosts.** The list is on the laptop only, so only the laptop can push through the hook. Any other host that runs the hook refuses every push with an update that is no deletion. A worktree of the laptop's checkout has that checkout's absolute path as `core.hooksPath`, so it runs that checkout's copy: a branch's edit has no effect there, and merging is not enough until that checkout holds the change. A clone whose `core.hooksPath` is relative, as the Codex launchers set it, runs its own branch's copy.
+When the owner edits the list, the owner copies the edited list to every host that holds it, because a host holding an out-of-date copy passes entries it lacks.
+
+**Hosts.** The list is on each host that pushes through the hook. A host without the list that runs the hook refuses every push with an update that is no deletion. A worktree of the checkout on the owner's laptop has that checkout's absolute path as `core.hooksPath`, so it runs that checkout's copy: a branch's edit has no effect there, and merging is not enough until that checkout holds the change. A clone whose `core.hooksPath` is relative, as the Codex launchers set it, runs its own branch's copy.
 
 **Limits.** The check does not see past any of these:
 
@@ -283,7 +326,7 @@ A clean result is no privacy check under the next section.
 | T4: an MCP connector, a browser, `curl`, a program other than `gh`, the web editor, or a session in a clone elsewhere | no |
 | T5: the engine's own forge calls, and `gh` run by a session the engine dispatches | no |
 
-**Hosts.** The list is on the laptop only, so only a session on the laptop can post through the function. A Codex session that a launcher starts on any other host can post nothing, because every post outside the reads is refused for want of the list.
+**Hosts.** The list is on each host that posts through the function, so a session on any host that holds the list can post through it. A Codex session that a launcher starts on a host without the list can post nothing, because every post outside the reads is refused for want of the list.
 
 **Limits.** The check does not see past any of these:
 

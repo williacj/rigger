@@ -1,16 +1,17 @@
 // ABOUTME: The world L3's Temporal activities are proven in: one card on the shared fake forge, L2's
-// real facts call and column changes over it, a real event sink, and every forge call recorded.
+// real facts call and column changes over it, a real event sink, every forge call recorded, and the
+// Dispatch activities over the same answers, with L1's directories and the Service as a test gives them.
 
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import rigger from '../rigger.config.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
-import { activities } from '../src/scheduling/activities.mjs';
+import { activities, dispatchActivities } from '../src/scheduling/activities.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { readSide } from '../src/substrate/forge/read.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
-import { nextAction } from '../src/workflow/next-action.mjs';
+import { kindOf, nextAction } from '../src/workflow/next-action.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { forgeStore } from './in-process-fixtures.mjs';
@@ -19,13 +20,17 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 
 export const CARD = 12;
 
+/** The heartbeat values a world's live read answers unless its test gives another: the defaults `R-CONFIG-10` and `R-CONFIG-11` give. */
+export const HEARTBEAT = Object.freeze({ timeout: 60_000, interval: 48_000 });
+
 /** The time a world's clock stands at, in milliseconds: 2026-12-15T10:00:00Z. */
 export const NOW = 1_797_328_800_000;
 
 /**
  * The activities over card `CARD`, standing in the column `stage` keys with `labels` and `body`, in
  * a config naming `handLabels`, beside the board items `beside`, and a repository seeded with `repository`. L2's next action answers for it
- * under `kinds`, `escalate` and `handed`, what L3 hands L2 beside the card, and `answer` stands in
+ * under `kinds`, `escalate` and `handed`, what L3 hands L2 beside the card, with the options L3 asks
+ * it under, such as a judge's dispatch to prepare, and `answer` stands in
  * for that answer only where a test states one. The clock stands still at `NOW` unless `now` gives
  * another, and nothing waits unless `pause` says how, so no test reads the host's clock by default.
  * `before(call)` is awaited before each forge call is answered, so a test holds or times it: `call`
@@ -34,7 +39,7 @@ export const NOW = 1_797_328_800_000;
  * order, and `alter` changes what the repository and the board hold, as a maker or a person does between two
  * activities. The rest go to `activities` as they are.
  */
-export function activitiesWorld({ stage = 'ready', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, issueComments = [], ...given } = {}) {
+export function activitiesWorld({ stage = 'ready', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, readHeartbeat = async () => HEARTBEAT, dispatching = {}, issueComments = [], ...given } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-activities-'));
   const statePath = join(directory, 'board.json');
   const config = { ...rigger, kinds, escalate, handLabels };
@@ -60,19 +65,26 @@ export function activitiesWorld({ stage = 'ready', labels = ['type:change'], bod
     return { ...emitter, emit: (event, fields) => { if (refuses(event)) throw new Error('ENOSPC: no space left on device, write'); return emitter.emit(event, fields); } };
   } };
   const board = { ...config.board, repo: config.repo };
+  const answers = new Map();
   const reads = repositoryReads(board, { send, emitter: sink.emitter({ layer: 'L0' }) });
   const acts = activities({
     board: readSide(board, { send, emitter: sink.emitter({ layer: 'L0' }) }),
     columns: config.board.columns,
     facts: answer === undefined
-      ? factsCall({ config, reads, decide: (item) => nextAction(item, config.kinds, config.epicLabel, { roles: config.roles, sink, ...handed }) })
+      ? factsCall({ config, reads, decide: (item, outcomes, options = {}) => nextAction(item, config.kinds, config.epicLabel, { roles: config.roles, sink, ...handed, ...options }) })
       : async () => () => answer,
     changes: (through) => columnChanges({ config, sink, send: through }),
-    send, sink, now, awaited: async () => true, pause: async () => { throw new Error('this world waits only as its test says'); }, ...given,
+    send, sink, now, readHeartbeat, answers, awaited: async () => true, pause: async () => { throw new Error('this world waits only as its test says'); }, ...given,
+  });
+  const dispatches = dispatchActivities({
+    answers, columns: config.board.columns, state: join(directory, 'state'), sink, environment: {}, now,
+    makerOf: (item) => config.kinds[kindOf(item, config.kinds, config.epicLabel).kind].maker,
+    ...Object.fromEntries(['workspace', 'judgeDirectory', 'removeDirectories', 'contact'].map((name) => [name, () => { throw new Error(`this world has no ${name} unless its test gives one`); }])),
+    ...dispatching,
   });
   const held = () => JSON.parse(readFileSync(statePath, 'utf8'));
   return {
-    acts, calls, config, held, sink,
+    acts, dispatches, calls, config, held, sink, directory,
     alter: (edit) => { const state = held(); edit(state.repository, state.model); writeFileSync(statePath, JSON.stringify(state)); },
     writes: () => calls.filter(({ side }) => side !== 'read'),
     moves: () => held().writes.filter(({ operation }) => operation === 'moveItem').map(({ args }) => args[1]),
