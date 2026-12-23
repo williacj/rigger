@@ -328,6 +328,18 @@ export const FORGE_MANIFEST = {
        "body": "Issue reply",
        "createdAt": "2026-01-03T00:00:01Z"
       }
+     ],
+     "blockedBy": [
+      {
+       "number": 40,
+       "state": "OPEN"
+      },
+      {
+       "number": 41,
+       "state": "CLOSED",
+       "stateReason": "COMPLETED",
+       "closedAt": "2026-01-04T00:00:00Z"
+      }
      ]
     },
     {
@@ -619,6 +631,34 @@ export const FORGE_MANIFEST = {
    "status": 1,
    "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/repos/rules#get-a-repository-ruleset\",\"status\":\"404\"}",
    "stderr": "gh: Not Found (HTTP 404)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-68",
+   "key": 68,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { issue(number: 12) { blockedBy(first: 1) { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"issue\":{\"blockedBy\":{\"pageInfo\":{\"hasNextPage\":true,\"endCursor\":\"1\"},\"nodes\":[{\"number\":40,\"state\":\"OPEN\",\"stateReason\":null,\"closedAt\":null,\"repository\":{\"nameWithOwner\":\"example/widgets\"}}]}}}}}\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-69",
+   "key": 69,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { issue(number: 12) { blockedBy(first: 1, after: \"1\") { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"issue\":{\"blockedBy\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"2\"},\"nodes\":[{\"number\":41,\"state\":\"CLOSED\",\"stateReason\":\"COMPLETED\",\"closedAt\":\"2026-01-04T00:00:00Z\",\"repository\":{\"nameWithOwner\":\"example/widgets\"}}]}}}}}\n",
+   "stderr": "",
    "after": "unchanged"
   },
   {

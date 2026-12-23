@@ -11,7 +11,7 @@ import { dirname } from 'node:path';
 import { branchesIn, checkedOut, commentOf, comparedIn, createFakeRepository, headIn } from './fake-repository.mjs';
 import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
 import { defaultBranchIn, entryIn, pullStateOf, recordEvent, timelineNodes } from './fake-repository.mjs';
-import { bodyHistoryOf } from './fake-repository.mjs';
+import { blockerNode, bodyHistoryOf } from './fake-repository.mjs';
 
 /** How the fake `gh` names a command it was run with: as the command line itself. */
 const spelled = (args) => ['gh', ...args].join(' ');
@@ -537,6 +537,21 @@ async function issueHistory(board, state, operation) {
   return { repository: { issue: { ...opening, userContentEdits: page(userContentEdits.nodes, fieldIn(operation.selections, 'userContentEdits')) } } };
 }
 
+/** What the blockers read selects of a page of an issue's blockers. */
+const BLOCKERS = 'pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } }';
+
+/**
+ * Answers a page of the blockers of the issue the read names, each as `blockerNode` holds it: none
+ * for an issue only the board holds, as GitHub answers an issue no relationship names.
+ */
+// Where real gh can differ (D29 rule 12.5): the cursor is the fake's own page contract, where GitHub
+// answers an opaque one; the contract ties the answer's form, and a cursor's round trip.
+async function blockers(board, state, operation) {
+  const held = heldIssue(state, operation, board.issues());
+  const field = fieldIn(fieldIn(operation.selections, 'issue').selections, 'blockedBy');
+  return { repository: { issue: { blockedBy: page((held.blockedBy ?? []).map((blocker) => blockerNode(blocker, state.repo)), field) } } };
+}
+
 /** Answers the state of the issue the read names, and the repository the forge answers it in. */
 async function issueState(board, state, operation) {
   const held = heldIssue(state, operation);
@@ -781,6 +796,8 @@ const COMMANDS = {
   },
   [graphql(repositoryShape(`issue(number: _) { ${ISSUE} labels(first: _) { ${LABELS} } }`))]: issue,
   [graphql(repositoryShape('issue(number: _) { state repository { nameWithOwner } }'))]: issueState,
+  [graphql(repositoryShape(`issue(number: _) { blockedBy(first: _) { ${BLOCKERS} } }`))]: blockers,
+  [graphql(repositoryShape(`issue(number: _) { blockedBy(first: _, after: _) { ${BLOCKERS} } }`))]: blockers,
   [graphql(repositoryShape(`issue(number: _) { timelineItems(itemTypes: [], first: _) { ${TIMELINE} } }`))]: timeline,
   [graphql(repositoryShape(`issue(number: _) { timelineItems(itemTypes: [], first: _, after: _) { ${TIMELINE} } }`))]: timeline,
   [graphql(repositoryShape(`issue(number: _) { ${ISSUE} labels(first: _, after: _) { ${LABELS} } }`))]: issue,

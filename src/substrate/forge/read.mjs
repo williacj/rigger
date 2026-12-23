@@ -527,6 +527,21 @@ function stateOf(operation, board, issue, addressed) {
   return state;
 }
 
+/**
+ * One blocker as the blockers read answers it, from `node`, the `blockedBy` node gh answered, or
+ * that read's failure where the node is not one an issue can be (boundary rule 4). GitHub's
+ * `IssueStateReason` is read as any string, so a reason outside the values measured is kept as
+ * the forge spells it rather than refused.
+ */
+function blockerOf(board, node, addressed) {
+  if (!Number.isSafeInteger(node?.number) || node.number <= 0) fail('readBlockers', board, `${addressed}gh answered a blocker with no issue number`);
+  const state = stateOf('readBlockers', board, node, addressed);
+  if (node.stateReason !== null && typeof node.stateReason !== 'string') fail('readBlockers', board, `${addressed}gh answered blocker #${node.number}'s close reason as ${JSON.stringify(node.stateReason)}`);
+  if (node.closedAt !== null && typeof node.closedAt !== 'string') fail('readBlockers', board, `${addressed}gh answered blocker #${node.number}'s close time as ${JSON.stringify(node.closedAt)}`);
+  if (typeof node.repository?.nameWithOwner !== 'string') fail('readBlockers', board, `${addressed}gh answered blocker #${node.number} in no repository`);
+  return { number: node.number, repository: node.repository.nameWithOwner, state, reason: node.stateReason, closedAt: node.closedAt };
+}
+
 /** A commit's full SHA, as the forge answers one and as a read at a commit is given one. */
 const FULL_SHA = /^[0-9a-f]{40}$/i;
 
@@ -658,6 +673,26 @@ const REPOSITORY_READS = {
       const query = (page) => repositoryQuery(board, `refs(refPrefix: "refs/heads/", ${page}) { pageInfo { hasNextPage endCursor } nodes { name } }`);
       const held = new Set((await everyPage('readBranches', board, via, query, (data) => heldIn('readBranches', board, data, 'refs', addressed), addressed)).map((ref) => ref.name));
       return Object.fromEntries(names.map((name) => [name, held.has(name)]));
+    },
+  },
+  /**
+   * Card `number`'s blockers: each issue GitHub's "blocked by" relationship on it names
+   * (`R-SCHED-142`), read a page at a time, as `{ number, repository, state, reason, closedAt }`,
+   * `repository` the `owner/name` it is in, `state` `open` or `closed`, `reason` the close reason
+   * the forge shows, as its `IssueStateReason` spells it, or null, and `closedAt` its close time or
+   * null. One card's read, never nested in the board read, so it fails alone (the architect's
+   * placement P1 on #1815).
+   */
+  readBlockers: {
+    reading: (number) => `card #${number}'s blockers`,
+    read: async (board, via, number, addressed) => {
+      const query = (page) => repositoryQuery(board, `issue(number: ${numbered('readBlockers', board, number)}) { blockedBy(${page}) { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } }`);
+      const connectionOf = (data) => {
+        const issue = heldIn('readBlockers', board, data, 'issue', addressed);
+        if (!Array.isArray(issue.blockedBy?.nodes) || typeof issue.blockedBy.pageInfo?.hasNextPage !== 'boolean') fail('readBlockers', board, `${addressed}gh answered no blockedBy connection`);
+        return issue.blockedBy;
+      };
+      return (await everyPage('readBlockers', board, via, query, connectionOf, addressed)).map((node) => blockerOf(board, node, addressed));
     },
   },
   /** The full SHA of the commit the repository holds branch `branch` at, or null where it holds no such branch. */
