@@ -14,6 +14,12 @@ const SECURED = { address: 'temporal.example.test:7233', namespace: 'rigger-doct
 const KEY_VARIABLE = 'RIGGER_DOCTOR_TEMPORAL_KEY';
 const KEY = 'rigger-doctor-known-key-0f3a';
 
+/**
+ * The same key with a trailing space, which a variable may hold: a report that trims a refusal's
+ * text before it looks for the key prints the key's trimmed form.
+ */
+const SPACED_KEY = `${KEY} `;
+
 /** A connection opener that records each call and connects nowhere: a refused start opens none. */
 function opensNothing() {
   const calls = [];
@@ -174,9 +180,9 @@ test('S8b: listing search attributes never answered, with UNAVAILABLE or DEADLIN
 // proves R-CONFIG-21
 test('S10: a Service with TLS on refusing the API key with UNAUTHENTICATED fails the Service check with its refusal, prints no later line, and carries no API key', async () => {
   const connect = errorDouble({ connect: GRPC.UNAUTHENTICATED });
-  const ran = await doctorOn(consumerWith({ ...SECURED, apiKeyEnv: KEY_VARIABLE }), { variables: { [KEY_VARIABLE]: KEY }, connectTemporal: connect });
+  const ran = await doctorOn(consumerWith({ ...SECURED, apiKeyEnv: KEY_VARIABLE }), { variables: { [KEY_VARIABLE]: SPACED_KEY }, connectTemporal: connect });
   assert.equal(connect.opened.length, 1, 'doctor opened no connection');
-  assert.equal(connect.opened[0].apiKey, KEY, 'the connection was not opened with the API key, so the Service had none to refuse');
+  assert.equal(connect.opened[0].apiKey, SPACED_KEY, 'the connection was not opened with the API key, so the Service had none to refuse');
   assert.match(ran.service ?? '', /^\s*failed\s+Temporal Service: .*temporal\.example\.test:7233.*the Service refuses connect in this test for the key \S/, ran.text);
   assert.equal(ran.namespace, undefined, ran.text);
   assert.equal(ran.step, undefined, ran.text);
@@ -195,8 +201,8 @@ const ECHO_SITES = [
 test('a Service refusal after the connection opens that repeats the API key is printed without the key, at each line that prints one', async () => {
   for (const [call, status, at] of ECHO_SITES) {
     const connect = errorDouble({ [call]: GRPC[status] });
-    const ran = await doctorOn(consumerWith({ ...SECURED, apiKeyEnv: KEY_VARIABLE }), { variables: { [KEY_VARIABLE]: KEY }, connectTemporal: connect });
-    assert.equal(connect.opened[0]?.apiKey, KEY, `${call} ${status}: the connection was not opened with the API key, so no refusal repeated it`);
+    const ran = await doctorOn(consumerWith({ ...SECURED, apiKeyEnv: KEY_VARIABLE }), { variables: { [KEY_VARIABLE]: SPACED_KEY }, connectTemporal: connect });
+    assert.equal(connect.opened[0]?.apiKey, SPACED_KEY, `${call} ${status}: the connection was not opened with the API key, so no refusal repeated it`);
     assert.match(ran[at] ?? '', new RegExp(`the Service refuses ${call} in this test for the key \\S`), `${call} ${status}: the Service's refusal is not in the line:\n${ran.text}`);
     assert.ok(!ran.text.includes(KEY), `${call} ${status}: the report carries the API key:\n${ran.text}`);
   }

@@ -32,3 +32,8 @@ the Service's message into its error, and `printable` escapes controls but keeps
 failure the Temporal checks print now has each copy of the key replaced by the variable's name.
 They also found that S4c and S4d took any text after "could not be reached:", so each now matches
 the cause family the real connection reports.
+
+The round 2 reviewer found the replacement ran after `wentWrong` had trimmed the text, so a key
+ending in whitespace lost that space, the search for the exact key missed, and the report printed
+the rest. The key is now replaced in the raw text before any trimming, and so are its trimmed form
+and each of its lines.

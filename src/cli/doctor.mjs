@@ -435,10 +435,23 @@ export async function temporalChecks({ target = process.cwd(), temporalAdapter, 
   if (refusals.length > 0) return [service(false, `a start would be refused: ${refusals.join('; ')}`)];
   // What a failure from the Service or the SDK says, with each copy of the API key in it replaced
   // by the variable's name: a Service or gateway may repeat a credential it refused, and the SDK
-  // carries the Service's message into the error it throws.
+  // carries the Service's message into the error it throws. The key is replaced in the raw text,
+  // before `wentWrong` trims it and keeps its first line, and so is its trimmed form and each of
+  // its lines, so no part of it survives that formatting.
+  const key = credentials.apiKey ?? '';
+  const secrets = [...new Set([key, key.trim(), ...key.split(/\r\n|\r|\n/).map((part) => part.trim())])]
+    .filter((secret) => secret !== '').sort((one, other) => other.length - one.length);
+  const hidden = (text) => secrets.reduce((kept, secret) => kept.split(secret).join(`<the value of ${temporal.apiKeyEnv}>`), text);
   const said = (failure) => {
-    const text = wentWrong(failure);
-    return credentials.apiKey === undefined ? text : text.split(credentials.apiKey).join(`<the value of ${temporal.apiKeyEnv}>`);
+    if (secrets.length === 0) return wentWrong(failure);
+    let raw;
+    try {
+      const held = failure instanceof Error ? failure.message : failure;
+      raw = typeof held === 'string' ? held : JSON.stringify(held);
+    } catch {
+      raw = undefined;
+    }
+    return hidden(wentWrong(typeof raw === 'string' ? hidden(raw) : failure));
   };
   let connection;
   try {
