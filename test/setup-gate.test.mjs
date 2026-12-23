@@ -2088,13 +2088,13 @@ const ROWS = {
   'states: the sink refusing an event of the opener\'s command, the opener answering that it opened the address': ['names the unrecorded event', ...CREATES, 'posts the form to the owner\'s page', ...REMAINS_KEPT],
   'states: the sink refusing an event of the opener\'s command, the opener answering that it could not': ['names the unrecorded event', ...NO_BROWSER, ...CREATES, 'posts the form to the owner\'s page', ...REMAINS_KEPT],
   'states: GitHub\'s answer naming the owner by a login differing only in case': [...ASKS, ...SETTINGS, 'names the App and where its owner deletes it before its first write', 'exits 0'],
-  'order 1': ['starts the receiver, the opener and the question after the last read before asking'],
-  'order 2': EARLIER,
-  'order 3': ['names the confirmation address before the opener starts'],
-  'order 4': ['sends no read between asking and the request to create the App'],
-  'order 5': ['sends nothing between the request to create the App and its answer'],
-  'order 6': ['names the App and where its owner deletes it before its first write'],
-  'order 7': ['writes first the credential gate holds, and the second only once the first is confirmed'],
+  'order 1': [...ASKED, 'starts the receiver, the opener and the question after the last read before asking'],
+  'order 2': [...ASKED, ...EARLIER],
+  'order 3': [...ASKED, 'names the confirmation address before the opener starts'],
+  'order 4': [...ASKED, 'sends no read between asking and the request to create the App'],
+  'order 5': [...ASKED, 'sends nothing between the request to create the App and its answer'],
+  'order 6': [...ASKED, 'names the App and where its owner deletes it before its first write'],
+  'order 7': [...ASKED, 'writes first the credential gate holds, and the second only once the first is confirmed'],
 };
 
 /**
