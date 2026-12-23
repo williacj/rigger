@@ -27,7 +27,9 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * unchanged. The adapter is the module `adapters`, L0's map unless a test gives one, holds under
  * the answer's `provider`. It is handed the agent file joined under `cwd` as an absolute path, the
  * answer's `tier`, the prompt as `instruction` then `evidence`, and an L0 emitter under dispatch
- * `id` and `card`, through `sink`, for any process it runs (ruling 5).
+ * `id` and `card`, through `sink`, for any process it runs (ruling 5). Where the answer carries
+ * `check`, the command a judge's instruction names to check its verdict, it is handed that command
+ * in `commands`, for the adapter to grant.
  * Only a dispatch L3 marks `maker` supplies a lazy `gitDirectories` reader through L0's workspace
  * adapter. An adapter that does not need git metadata never calls it.
  *
@@ -85,6 +87,7 @@ export async function roleDispatch({ host, answer, cwd, directory, scratch, repo
       prompt: `${answer.instruction}${answer.evidence}`,
       directory: cwd,
       card,
+      commands: answer.check === undefined ? [] : [answer.check],
       scratch: made,
       reach,
       ...(maker ? { gitDirectories: () => workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch: id }), stopping }).gitDirectories(cwd) } : {}),
