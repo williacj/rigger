@@ -430,9 +430,10 @@ const path = require('node:path');
 const here = path.dirname(process.argv[1]);
 const args = process.argv.slice(2);
 fs.appendFileSync(path.join(here, 'ssh-calls'), JSON.stringify(args) + '\\n');
-const world = JSON.parse(fs.readFileSync(path.join(here, 'ssh-world.json'), 'utf8'));
+const worlds = JSON.parse(fs.readFileSync(path.join(here, 'ssh-world.json'), 'utf8'));
 const [destination, ...command] = args;
-if (world.unreachable) {
+const world = Object.hasOwn(worlds, destination) ? worlds[destination] : worlds[''];
+if (!world || world.unreachable) {
   process.stderr.write('ssh: connect to host ' + destination + ' port 22: Connection refused\\n');
   process.exit(255);
 }
@@ -507,15 +508,22 @@ const LOGIN_SHELL = [
  * an empty `~/GitHub/rigger-worktrees`; and a `bin` holding the recording `git` (`GIT_ARGV`),
  * the `npm` stand-in and the recording login shell. The `ssh` stand-in goes first on the world's
  * PATH, and runs every command with `HOME` that home, `PATH` that `bin` before the system's,
- * `SHELL` that login shell, and a load command reading 1.
+ * `SHELL` that login shell, and the slot's load command. A named destination has its own
+ * home and reachability. An unnamed host answers any destination without its own entry.
  * `hooksPath` is the repository's `core.hooksPath`, or none where it is null.
  */
-export function secondHost(w, { hooksPath = '.githooks' } = {}) {
-  const home = join(w.base, 'second-home');
-  const bin = join(w.base, 'second-bin');
+export function secondHost(w, { hooksPath = '.githooks', destination = '', loadCommand = 'echo 1' } = {}) {
+  const file = join(w.bin, 'ssh-world.json');
+  const base = scratch('coord-second-');
+  const save = (host) => {
+    const worlds = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+    writeFileSync(file, JSON.stringify({ ...worlds, [destination]: host }));
+  };
+  const home = join(base, 'home');
+  const bin = join(base, 'bin');
   mkdirSync(join(home, 'GitHub', 'rigger-worktrees'), { recursive: true });
   mkdirSync(bin);
-  const seed = repositoryAt(join(w.base, 'second-seed'), {
+  const seed = repositoryAt(join(base, 'seed'), {
     README: 'seed\n', 'package-lock.json': '{ "lock": 1 }\n', '.gitignore': 'ignored/\n',
   });
   mkdirSync(join(seed, 'tools', 'coordinator'), { recursive: true });
@@ -524,15 +532,15 @@ export function secondHost(w, { hooksPath = '.githooks' } = {}) {
   gitIn(seed, 'add', '-A');
   gitIn(seed, 'commit', '-qm', 'the slot');
   gitIn(seed, 'branch', '-M', 'main');
-  const origin = bareCloneInto(seed, join(w.base, 'second-origin.git'));
+  const origin = bareCloneInto(seed, join(base, 'origin.git'));
   const repo = cloneInto(origin, join(home, 'GitHub', 'rigger'));
   if (hooksPath !== null) gitIn(repo, 'config', 'core.hooksPath', hooksPath);
   fixture(bin, 'git', GIT_ARGV);
   fixture(bin, 'npm', NPM);
   fixture(bin, 'login-shell', LOGIN_SHELL);
   executable(join(w.bin, 'ssh'), SSH(process.execPath));
-  const sshWorld = { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: join(bin, 'login-shell'), SUITE_SLOT_LOAD_CMD: 'echo 1' } };
-  writeFileSync(join(w.bin, 'ssh-world.json'), JSON.stringify(sshWorld));
+  const sshWorld = { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: join(bin, 'login-shell'), SUITE_SLOT_LOAD_CMD: loadCommand } };
+  save(sshWorld);
 
   /** Commits `files` on `branch` of the seed, starting from `from`, and pushes it to `origin`; returns the commit. */
   const advance = (branch, files, from = 'main') => {
@@ -543,7 +551,7 @@ export function secondHost(w, { hooksPath = '.githooks' } = {}) {
     gitIn(seed, 'push', '-q', origin, `HEAD:refs/heads/${branch}`);
     return gitIn(seed, 'rev-parse', 'HEAD').trim();
   };
-  const unreachable = () => writeFileSync(join(w.bin, 'ssh-world.json'), JSON.stringify({ ...sshWorld, unreachable: true }));
+  const unreachable = () => save({ ...sshWorld, unreachable: true });
   const sshCalls = () => {
     const file = join(w.bin, 'ssh-calls');
     return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];

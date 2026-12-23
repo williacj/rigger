@@ -10,6 +10,7 @@ import { join } from 'node:path';
 
 import { plan as planVerb } from '../src/cli/plan.mjs';
 import { closerText, seed } from './admission-world.mjs';
+import { BLOCKER_READ_FAILURES, entriesOf, issueRequest } from './blockers-world.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { minimalConfig } from './optional-config.mjs';
@@ -93,12 +94,12 @@ function movedBetweenReads(world) {
   };
 }
 
-/** A world over `items`, its forge holding what each row in `rows` says, the rule requiring `ci` among it. */
-function strandedWorld(t, items, rows = []) {
+/** A world over `items`, its forge holding what each row in `rows` says, the rule requiring `ci` among it, and open #900 blocking each card numbered in `blocked`. */
+function strandedWorld(t, items, rows = [], blocked = []) {
   const world = optionalWorld(t, 'minimal', { settings: settings(), items, plan: {} });
   seedRepositoryAt(world.statePath, {
     rules: CI,
-    issues: items.map((each) => ({ number: each.number, title: each.title, body: each.body, labels: each.labels, comments: rows.find((row) => row.card.number === each.number)?.issue ?? [] })),
+    issues: items.map((each) => ({ number: each.number, title: each.title, body: each.body, labels: each.labels, comments: rows.find((row) => row.card.number === each.number)?.issue ?? [], ...(blocked.includes(each.number) && { blockedBy: [{ number: 900, state: 'OPEN' }] }) })),
     pullRequests: rows.filter((row) => row.pull !== undefined).map((row) => row.pull),
     mergeable: Object.fromEntries(rows.filter((row) => row.mergeable !== undefined).map((row) => [100 + row.card.number, row.mergeable])),
     checks: Object.fromEntries(rows.filter((row) => row.checks !== undefined).map((row) => [headOf(row.card.number), row.checks])),
@@ -533,4 +534,148 @@ test('a clock-held run whose read of a returned card\'s issue fails at one poll 
   assert.deepEqual(issued(), [issueReturn(1)], world.written.join('\n'));
   assert.equal(world.state().repository.pullRequests[0].comments.length, row.pull.comments.length, 'no second return on the pull request');
   await world.stop();
+});
+
+/** Fails, in `world`, the read of the blockers of each card numbered in `numbers`, as gh exiting non-zero does. */
+function unreadBlockers(world, numbers) {
+  const answer = world.store.answer;
+  world.store.answer = async (args, context) => {
+    const request = issueRequest(args);
+    const failed = numbers.includes(request?.issue.number) && request.fields.some(({ name }) => name === 'blockedBy');
+    return failed ? BLOCKER_READ_FAILURES['gh exits non-zero']() : answer(args, context);
+  };
+}
+
+/** The words opening each line of `text` about card `number`, a blocked and an unread one among them. */
+const wordsOf = (text, number) => entriesOf(text, number).map(([what]) => what);
+
+// proves R-SCHED-149, R-SCHED-156
+test('plan names a blocked Ready card, one whose blockers could not be read, and an epic whose blockers could not be read once each, and never with who acts next, in every state of admission', async (t) => {
+  const items = [...ROWS.filter(({ row }) => row === 'T1').map((row) => row.card), card(60, 'Ready'), card(61, 'Ready'), card(62, 'Ready', { labels: ['type:epic', 'type:change'] }), card(30, 'Ready')];
+  for (const [admission, prepare, open] of [
+    ['open', () => {}, 'pull'],
+    ['closed', (state) => seed(state, 'owner-a1.json', closerText({ reason: 'owner pause' })), 'next'],
+    ['unreadable', (state) => seed(state, 'stray.json', closerText()), 'next'],
+  ]) {
+    await t.test(admission, async (t) => {
+      const world = strandedWorld(t, items, ROWS.filter(({ row }) => row === 'T1'), [60]);
+      prepare(join(world.consumer, '.rigger'));
+      unreadBlockers(world, [61, 62]);
+
+      const ran = await world.plan();
+
+      assert.deepEqual([1, 60, 61, 62, 30].map((number) => wordsOf(ran.text, number)), [['next'], ['blocked'], ['blocked'], ['unread'], [open]], ran.text);
+      if (open === 'next') assert.match(ran.text.split('\n')[0], /the board holds work: 1 card waits on its author, 1 card waits on the owner$/, ran.text);
+      assert.deepEqual(ran.writes, []);
+    });
+  }
+});
+
+// proves R-SCHED-150, R-SCHED-151, R-SCHED-148
+test('given a board holding only blocked cards, plan, once and run say the board holds work, and each exits 0', async (t) => {
+  const world = strandedWorld(t, [card(60, 'Ready'), card(61, 'Ready')], [], [60, 61]);
+
+  const planned = await world.plan();
+  assert.equal(planned.code, 0, planned.text);
+  assert.equal(planned.text.split('\n')[0], 'rigger plan: from board 3, nothing would be pulled, and holds back 2 cards for a blocker; the board holds work');
+  for (const [verb, start] of [['once', undefined], ['run', optionalRun]]) {
+    const ran = await world.start(start);
+    assert.equal(ran.code, 0, ran.text);
+    assert.ok(ran.text.split('\n').includes(`rigger ${verb}: the board holds work`), ran.text);
+  }
+});
+
+// proves R-SCHED-150, R-SCHED-151, R-SCHED-156
+test('given admission closed, a blocked card whose line of work the forge holds is counted as refused, and not as waiting on the owner, by plan and once', async (t) => {
+  const line = { card: card(60, 'Ready'), pull: pullFor(60, [], { merged: true }) };
+  const world = strandedWorld(t, [line.card], [line], [60]);
+  seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
+
+  const planned = await world.plan();
+  assert.equal(planned.code, 0, planned.text);
+  assert.deepEqual(wordsOf(planned.text, 60), ['refuse', 'blocked'], planned.text);
+  assert.equal(planned.text.split('\n')[0], 'rigger plan: from board 3, nothing would be pulled, and refuses 1 card, and holds back 1 card for a blocker; the board holds work');
+  const once = await world.start();
+  assert.equal(once.code, 0, once.text);
+  assert.ok(once.text.split('\n').includes('rigger once: the board holds work: 1 card refused'), once.text);
+});
+
+// proves R-SCHED-157
+test('plan names neither an epic nor a card no kind selects where a blocker holds it in Ready, and plan and once count neither, in every state of admission', async (t) => {
+  const items = [card(70, 'Ready', { labels: ['type:epic', 'type:change'] }), card(71, 'Ready', { labels: [] }), card(9, 'Ready', { labels: ['type:epic', 'type:change'] })];
+  for (const [admission, prepare, code] of [
+    ['open', () => {}, 0],
+    ['closed', (state) => seed(state, 'owner-a1.json', closerText({ reason: 'owner pause' })), 0],
+    ['unreadable', (state) => seed(state, 'stray.json', closerText()), 1],
+  ]) {
+    await t.test(admission, async (t) => {
+      const world = strandedWorld(t, items, [], [70, 71]);
+      prepare(join(world.consumer, '.rigger'));
+
+      const ran = await world.plan();
+
+      assert.equal(ran.code, code, ran.text);
+      assert.doesNotMatch(ran.text, /#7[01]\b/, ran.text);
+      assert.deepEqual(wordsOf(ran.text, 9), ['next'], 'the epic no blocker holds is still named');
+      assert.equal(ran.text.split('\n')[0], 'rigger plan: from board 3, nothing would be pulled; the board holds work: 1 card is not Rigger\'s work');
+      assert.deepEqual(ran.writes, []);
+      if (admission === 'unreadable') return;
+      const once = await world.start();
+      assert.equal(once.code, 0, once.text);
+      assert.ok(once.text.split('\n').includes('rigger once: the board holds work: 1 card is not Rigger\'s work'), once.text);
+    });
+  }
+});
+
+/**
+ * Cards in Ready the ratified rows have `plan` name otherwise than once, by the rows E1 to E4 of
+ * the card's section "Cards `plan` does not name exactly once", each with whether a blocker holds
+ * it or its blockers read fails, and the word opening each line `plan` prints of it.
+ */
+const OTHERWISE = [
+  ['E1, an epic', card(70, 'Ready', { labels: ['type:epic', 'type:change'] }), 'held', []],
+  ['E1, no kind selecting it', card(71, 'Ready', { labels: [] }), 'held', []],
+  ['E2, a hand-labelled epic', card(72, 'Ready', { labels: ['hand-work', 'type:epic', 'type:change'] }), 'held', []],
+  ['E2, a hand label and no kind selecting it', card(73, 'Ready', { labels: ['hand-work'] }), 'held', []],
+  ['E2, a hand-labelled epic, unread', card(74, 'Ready', { labels: ['hand-work', 'type:epic', 'type:change'] }), 'unread', ['unread']],
+  ['E2, a hand label and no kind selecting it, unread', card(75, 'Ready', { labels: ['hand-work'] }), 'unread', ['unread']],
+  ['E3, a hand label', card(76, 'Ready', { labels: ['hand-work', 'type:change'] }), 'held', ['refuse', 'blocked']],
+  ['E3, its line of work on the forge', card(77, 'Ready'), 'held', ['pull', 'refuse', 'blocked']],
+  ['E4, escalated', card(78, 'Ready', { labels: ['type:change', 'rigger:escalated'] }), 'unread', ['escalated', 'unread']],
+  ['E4, refused', card(79, 'Ready', { body: 'Why this matters.' }), 'unread', ['refuse', 'blocked']],
+];
+
+// proves R-SCHED-149, R-SCHED-155, R-SCHED-156, R-SCHED-157
+test('plan reports each card the ratified rows name otherwise than once as those rows give, and says who acts next on none of them', async (t) => {
+  const numbered = (read) => OTHERWISE.filter(([, , each]) => each === read).map(([, { number }]) => number);
+  const line = { card: OTHERWISE.find(([what]) => what.startsWith('E3, its line'))[1], pull: pullFor(77, [], { merged: true }) };
+  const world = strandedWorld(t, OTHERWISE.map(([, each]) => each), [line], numbered('held'));
+  unreadBlockers(world, numbered('unread'));
+
+  const ran = await world.plan();
+
+  assert.equal(ran.code, 0, ran.text);
+  for (const [what, { number }, , words] of OTHERWISE) assert.deepEqual(wordsOf(ran.text, number), words, `${what}: ${ran.text}`);
+  assert.deepEqual(ran.writes, []);
+});
+
+// proves R-SCHED-143, R-LOOP-45
+test('given one card\'s blockers and a returned card\'s issue comments both cannot be read, once fails naming the returned card, and where only the blockers cannot be read it goes on without that card', async (t) => {
+  const [row] = ROWS;
+  const world = strandedWorld(t, [row.card, card(61, 'Ready')], [row]);
+  unreadBlockers(world, [61]);
+  const answer = world.store.answer;
+  let failing = true;
+  world.store.answer = async (args, context) => (failing && /issue\(number: 1\)\s*\{\s*comments\(/.test(args.join(' '))
+    ? { status: 1, stdout: '', stderr: 'gh: issue comments unavailable (HTTP 503)\n' } : answer(args, context));
+
+  const failed = await world.start();
+  assert.notEqual(failed.code, 0, failed.text);
+  assert.match(failed.text, /card #1\b.*issue comments unavailable \(HTTP 503\)/, failed.text);
+
+  failing = false;
+  const ran = await world.start();
+  assert.equal(ran.code, 0, ran.text);
+  assert.ok(ran.text.split('\n').includes('rigger once: the board holds work: 1 card waits on its author'), ran.text);
+  assert.deepEqual(world.state().model.items.map(({ column }) => column), ['Review', 'Ready'], 'neither run moved a card');
 });
