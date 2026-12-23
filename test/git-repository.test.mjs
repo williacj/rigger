@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { realpathSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { realpathSync, readdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { clonedFromOrigin, repositoryAt, detachedWorktreeAt, gitIn, worktreeList, removeWorktreeAt, lockWorktreeAt, unlockWorktreeAt } from './git-repository.mjs';
@@ -190,4 +190,120 @@ test('fixture worktree inventory preserves the requested record separators', (t)
   assert.equal(existsSync(tree), false);
   assert.deepEqual(worktreeList(repository).split('\n\n').filter(Boolean).map((record) => record.split('\n')), [expectedRecords[0]]);
   t.diagnostic(`independent inventory result and cleanup: ${JSON.stringify({ directory, repository, tree, nativeRawBase64: raw.toString('base64'), expectedRecords, before })}`);
+});
+
+function underEnvironment(values, action) {
+  const original = { ...process.env };
+  try {
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    return action();
+  } finally {
+    for (const key of Object.keys(values)) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+  }
+}
+
+test('fresh source and clones use real Git without separate configuration launches', t => {
+  const directory = temporaryDirectory('fixture-launches-', { context: t });
+  const trace = join(directory, 'commands');
+  underEnvironment({ GIT_TRACE: trace }, () => clonedFromOrigin(directory));
+  const commands = readFileSync(trace, 'utf8').split('\n').filter(line => line.includes('built-in: git '));
+  for (const name of ['init', 'add', 'commit', 'branch', 'remote add']) {
+    assert.ok(commands.some(line => line.includes('built-in: git ' + name + ' ')), name);
+  }
+  const clones = commands.filter(line => line.includes('built-in: git clone '));
+  assert.equal(clones.length, 2);
+  for (const line of clones) assert.match(line, / --no-hardlinks /);
+  assert.equal(commands.filter(line => line.includes('built-in: git config ')).length, 0);
+});
+
+function localIdentity(root) {
+  assert.equal(gitIn(root, 'config', '--local', '--get-all', 'user.name'), 'fixture\n');
+  assert.equal(gitIn(root, 'config', '--local', '--get-all', 'user.email'), 'fixture@example.invalid\n');
+}
+
+test('the source and ordinary clone own the identity used for commits and every repository disables maintenance', t => {
+  const directory = temporaryDirectory('fixture-local-', { context: t });
+  underEnvironment({
+    GIT_AUTHOR_NAME: undefined, GIT_AUTHOR_EMAIL: undefined,
+    GIT_COMMITTER_NAME: undefined, GIT_COMMITTER_EMAIL: undefined,
+  }, () => {
+    const { source, origin, repository } = clonedFromOrigin(directory);
+    gitIn(repository, 'commit', '--allow-empty', '-qm', 'ordinary clone');
+    for (const root of [source, repository]) {
+      localIdentity(root);
+      assert.equal(gitIn(root, 'log', '-1', '--format=%an <%ae>%n%cn <%ce>'), 'fixture <fixture@example.invalid>\n'.repeat(2));
+    }
+    assert.doesNotMatch(gitIn(origin, 'config', '--local', '--list'), /^user\.(name|email)=/m);
+    for (const root of [source, origin, repository]) {
+      assert.equal(gitIn(root, 'config', '--local', '--get-all', 'maintenance.auto'), 'false\n');
+      assert.equal(gitIn(root, 'config', '--local', '--get-all', 'gc.auto'), '0\n');
+    }
+  });
+});
+
+function snapshot(root) {
+  const git = join(root, '.git');
+  return {
+    head: gitIn(root, 'rev-parse', 'HEAD'),
+    config: readFileSync(join(git, 'config')),
+    index: readFileSync(join(git, 'index')),
+    objects: readdirSync(join(git, 'objects'), { recursive: true }).sort(),
+  };
+}
+
+test('empty and populated nested fixtures leave the surrounding repository intact', t => {
+  const root = repositoryAt(temporaryDirectory('fixture-nested-', { context: t }), { outside: 'held' });
+  const before = snapshot(root);
+  const empty = repositoryAt(join(root, 'empty'));
+  assert.equal(gitUnder(gitEnvironment(), empty, 'rev-parse', '--verify', '--quiet', 'HEAD').status, 1);
+  const nested = repositoryAt(join(root, 'nested'), { 'child/file': 'inner' });
+  assert.equal(gitIn(nested, 'ls-tree', '-r', '--name-only', 'HEAD'), 'child/file\n');
+  assert.equal(gitIn(nested, 'show', 'HEAD:child/file'), 'inner');
+  assert.deepEqual(snapshot(root), before);
+});
+
+test('redirecting Git variables cannot send fixture writes to another repository', t => {
+  const directory = temporaryDirectory('fixture-redirect-', { context: t });
+  const other = repositoryAt(join(directory, 'other'), { tracked: 'held' });
+  const git = join(other, '.git');
+  const before = snapshot(other);
+  underEnvironment({
+    GIT_DIR: git, GIT_COMMON_DIR: git, GIT_WORK_TREE: other,
+    GIT_OBJECT_DIRECTORY: join(git, 'objects'), GIT_INDEX_FILE: join(git, 'index'),
+    GIT_REFLOG_ACTION: 'inherited-action',
+  }, () => {
+    const { source } = clonedFromOrigin(directory);
+    assert.doesNotMatch(gitIn(source, 'reflog', '--format=%gs'), /inherited-action/);
+  });
+  assert.deepEqual(snapshot(other), before);
+});
+
+test('reinitialization replaces local identity and preserves other settings through a linked worktree', t => {
+  const directory = temporaryDirectory('fixture-existing-', { context: t });
+  const root = repositoryAt(join(directory, 'source'), { tracked: 'original' });
+  const worktree = detachedWorktreeAt(root, join(directory, 'linked'), 'HEAD');
+  for (const target of [root, worktree]) {
+    gitIn(root, 'config', 'user.name', 'another');
+    gitIn(root, 'config', 'user.email', 'another@example.invalid');
+    gitIn(root, 'config', 'fixture.preserved', 'unrelated');
+    repositoryAt(target);
+    localIdentity(target);
+    assert.equal(gitIn(root, 'config', '--local', '--get-all', 'fixture.preserved'), 'unrelated\n');
+  }
+});
+
+test('a locked configuration stops setup before the requested commit', t => {
+  const root = repositoryAt(temporaryDirectory('fixture-locked-', { context: t }), { tracked: 'original' });
+  const lock = join(root, '.git', 'config.lock');
+  const head = gitIn(root, 'rev-parse', 'HEAD');
+  writeFileSync(lock, 'held', { flag: 'wx' });
+  assert.throws(() => repositoryAt(root, { extra: 'pending' }), /config/);
+  assert.equal(readFileSync(lock, 'utf8'), 'held');
+  assert.equal(gitIn(root, 'rev-parse', 'HEAD'), head);
 });

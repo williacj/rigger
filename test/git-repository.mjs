@@ -2,10 +2,8 @@
 // that names the environment every child runs under, a repository built at a root, and a clone.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -59,10 +57,47 @@ const UNMAINTAINED = { 'maintenance.auto': 'false', 'gc.auto': '0' };
 /** `UNMAINTAINED` as the `-c` options by which `git clone` writes it into the repository it makes. */
 const unmaintained = () => Object.entries(UNMAINTAINED).flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 
-/** Gives a fixture repository its own commit identity, independently of host configuration. */
-function identify(root) {
-  gitIn(root, 'config', 'user.email', 'fixture@example.invalid');
-  gitIn(root, 'config', 'user.name', 'fixture');
+const IDENTITY = { 'user.email': 'fixture@example.invalid', 'user.name': 'fixture' };
+
+/**
+ * Only a newly created private Git directory has no concurrent users. Give its stock config
+ * the fixed fixture settings together under Git's lock name. Leave replacement of existing
+ * values, template overrides and linked worktree paths to Git.
+ */
+function configure(root, settings, fresh) {
+  if (fresh && configureFresh(join(root, '.git'), settings)) return;
+  for (const [key, value] of Object.entries(settings)) gitIn(root, 'config', key, value);
+}
+
+function configureFresh(directory, settings) {
+  if (!lstatSync(directory).isDirectory()) return false;
+  const config = join(directory, 'config');
+  const file = lstatSync(config);
+  if (!file.isFile() || file.nlink !== 1) return false;
+  const original = readFileSync(config);
+  const text = original.toString().toLowerCase();
+  const sections = Object.keys(settings).map(key => key.split('.')[0]);
+  if (['include', ...sections].some(section => text.includes('[' + section))) return false;
+
+  // Only these fixed names and values are written literally. No caller data enters the text.
+  const extra = Object.entries(settings).map(([key, value]) => {
+    const [section, name] = key.split('.');
+    return `[${section}]\n\t${name} = ${value}\n`;
+  }).join('');
+  const lock = config + '.lock';
+  const descriptor = openSync(lock, 'wx', file.mode);
+  try {
+    try {
+      writeFileSync(descriptor, Buffer.concat([original, Buffer.from('\n' + extra)]));
+    } finally {
+      closeSync(descriptor);
+    }
+    renameSync(lock, config);
+  } catch (error) {
+    unlinkSync(lock);
+    throw error;
+  }
+  return true;
 }
 
 /**
@@ -80,9 +115,9 @@ export function repositoryAt(root, files = {}) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);
   }
+  const fresh = !lstatSync(join(root, '.git'), { throwIfNoEntry: false });
   gitIn(root, 'init', '-q');
-  identify(root);
-  for (const [key, value] of Object.entries(UNMAINTAINED)) gitIn(root, 'config', key, value);
+  configure(root, { ...IDENTITY, ...UNMAINTAINED }, fresh);
   if (Object.keys(files).length > 0) {
     gitIn(root, 'add', '-A');
     gitIn(root, 'commit', '-qm', 'fixture');
@@ -114,7 +149,7 @@ export function cloneInto(from, into) {
   } catch (refused) {
     throw new Error(`cloning ${from} into ${into} failed: ${refused.stderr ?? refused.message}`);
   }
-  identify(into);
+  configure(into, IDENTITY, true);
   return into;
 }
 
