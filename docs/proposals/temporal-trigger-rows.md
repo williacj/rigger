@@ -66,17 +66,21 @@ Every row lands with #1601 (card 6).
 ### R-SCHED-134 — Occurrences Rigger missed
 
 An outage is as `R-SCHED-132` defines one. "Late" means more than 60 seconds after the occurrence
-came due, measured when `rigger run` could first act on it. Rigger fires the catch-up firing once it
+came due, measured when `rigger run` could first act on it. Lateness is each occurrence's own: one
+occurrence acted on late makes no other occurrence missed. Rigger fires the catch-up firing once it
 can reach the Service: at the next start under `rigger run`, at the end of the outage, or at the
-late moment.
+late moment. Where the owner's pause of the trigger's Schedule stands then, Rigger fires it at the
+first occurrence of that trigger it acts on once the pause has lifted.
 
 | The occurrence | Scope |
 |---|---|
 | came due while `rigger run` was not running, whether stopped, never started or only `rigger once` running | in: missed |
-| came due while the host was asleep, or while `rigger run` could act on nothing until it was late | in: missed |
+| came due while the host was asleep, or while `rigger run` could act on nothing until it was late, awake and connected included (the owner's ruling at 1638#7990761246) | in: missed |
 | came due during an outage, or the Service delivered it after an outage began | in: missed |
 | came due while `rigger run` was up and reached the Service, and Rigger could act on it before it was late | out: it fires as R-SCHED-31 has it |
-| came due while its trigger's Schedule was paused | out: `R-SCHED-161` governs it |
+| came due as that, while Rigger acted late on another occurrence before acting on it | out: it fires as R-SCHED-31 has it |
+| came due while `rigger run` was down and the Schedule unpaused, with the owner's pause standing at the next start | in: missed, its catch-up firing once the pause has lifted |
+| Rigger acted on it in time, while `rigger run` was up, reached the Service, and the owner's pause stood | out: `R-SCHED-161` governs it |
 | came due before its trigger was newly declared | out: it never fires, as `R-SCHED-135` has it |
 | at or before the trigger's last firing | out: it has fired, or another firing settled it |
 ```
@@ -115,7 +119,7 @@ late moment.
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
 | R-SCHED-160 | Where several occurrences of a clock trigger whose work is `report` come due during one firing, Rigger runs `report` once for each of them, one at a time, in the order they came due. | the engine | the test suite | D43 |
-| R-SCHED-161 | While the owner's pause of a clock trigger's Temporal Schedule stands, Rigger fires no occurrence of that trigger that comes due. It never fires such an occurrence later. A start under `rigger run` while the pause stands leaves it standing, and fires no missed occurrence of that trigger. A pause the Service makes under a pause on failure the owner set counts as the owner's. This narrows R-SCHED-31. | the engine | the test suite | D43 |
+| R-SCHED-161 | While the owner's pause of a clock trigger's Temporal Schedule stands, Rigger fires no occurrence of that trigger that it acts on in time under R-SCHED-134. It never fires such an occurrence later. A catch-up firing R-SCHED-134 gives the trigger while the pause stands waits until the pause has lifted. A start under `rigger run` while the pause stands leaves it standing. A pause the Service makes under a pause on failure the owner set counts as the owner's. This narrows R-SCHED-31. | the engine | the test suite | D43 |
 | R-SCHED-162 | While `rigger run` stays up with a sign standing under R-STATE-40, Rigger fires each clock trigger that comes due, as it does with no sign standing. | the engine | the test suite | |
 | R-SCHED-163 | A clock trigger fires at each occurrence its declaration names, whatever the owner deletes or edits of its Temporal Schedule by hand. Each start under `rigger run` creates the trigger's Schedule where it is absent. It also restores the Schedule's spec, action and policies to those the declaration gives. | the engine | the test suite | D43 |
 | R-SCHED-164 | A clock trigger fires only at occurrences its declaration names, and at most once at each. A trigger or a backfill by hand of its Temporal Schedule makes no firing of its own. Nor does a run of a Schedule that names no declared trigger, or a run started by hand. | the engine | the test suite | D43 |
@@ -139,8 +143,16 @@ late moment.
 ## How each row answers the card
 
 `R-SCHED-5`, `R-SCHED-31`, `R-SCHED-32`, `R-SCHED-33` and `R-SCHED-34` stay as they are. Two rows
-narrow `R-SCHED-31`, each naming it: `R-SCHED-134`, for an occurrence delivered after an outage
-began (ruling 6, item 6 at 1453#7461675490), and `R-SCHED-161`, for one due while a pause stands.
+narrow `R-SCHED-31`, each naming it, under three rulings:
+
+- `R-SCHED-134`, for an occurrence delivered after an outage began (ruling 6, item 6 at
+  1453#7461675490);
+- `R-SCHED-134`, for one an awake, connected `rigger run` could act on only late (the owner's
+  ruling at 1638#7990761246);
+- `R-SCHED-161`, for one Rigger acts on in time while the owner's pause stands.
+
+Neither reaches an occurrence Rigger can still act on in time because another was acted on late,
+and neither cancels the catch-up of an occurrence missed while no engine ran.
 `R-SCHED-134` also counts as missed an occurrence the host's sleep or a stopped `run` kept Rigger
 from acting on, which is `R-SCHED-8`'s "missed while Rigger was down".
 
@@ -177,7 +189,9 @@ observes.
 | a sign standing | deterministic | a sign stands while a dispatch runs: an occurrence due then opens its card (`R-SCHED-162`) |
 | the board drained | deterministic | a drained board under a declared trigger: the occurrence fires |
 | only `once` | host | `rigger once` with a declared trigger: no `rigger-trigger` worker polls and no firing is recorded |
-| the owner pauses | host | a Schedule paused on the dev server: no run starts, the backstop answers `paused`, and no firing for those occurrences then or at the next start (`R-SCHED-161`) |
+| a late delivery while an on-time occurrence awaits its backstop | deterministic | interval 60 s under `skip`: a firing holds 70 s, so the Service skips the next occurrence; at 5 s after it, a delivery more than 60 s late answers `missed`, and at the backstop the skipped occurrence opens its card (`R-SCHED-31`, `R-SCHED-134`) |
+| missed while down, paused before the start, then unpaused | deterministic | missed occurrences before a start that describes the Schedule paused: no firing at the start; at the first meeting with the Schedule described unpaused, one firing for the newest missed under `fire` and none under `skip`, before that occurrence's own (`R-SCHED-134`, `R-SCHED-161`) |
+| the owner pauses | host | a Schedule paused on the dev server: no run starts, the backstop answers `paused` and records it, and no firing for those occurrences then, after the unpause, or at the next start (`R-SCHED-161`) |
 | the owner deletes | host | the Schedule deleted mid-run: the backstop fires the next occurrence, and the next start creates the Schedule (`R-SCHED-163`) |
 | the owner triggers by hand | host | `temporal schedule trigger`: the run answers `not scheduled`, and no firing is recorded (`R-SCHED-164`) |
 | the owner backfills | host | `temporal schedule backfill` over a past range: each run answers its occurrence's settled outcome or `missed`, and no firing is recorded (`R-SCHED-164`) |
@@ -233,8 +247,10 @@ tests named in their cases above. Each of `R-SCHED-160` to `R-SCHED-170` and `R-
 <!-- Lands with #1601. "Configuration", after "Scheduled work is declared the same way: a clock trigger creates a card on your board, and that card goes through the loop like any other." -->
 Each clock trigger fires from a Temporal Schedule in your repository's Namespace, named
 `trigger-<name>`, which you can watch in Temporal's UI. Pause it there to stop the trigger: an
-occurrence due while it is paused never fires. Rigger fires every other occurrence the declaration
-names, even one the Schedule misses, and puts the Schedule back as declared at each start.
+occurrence due while it is paused and `rigger run` is up never fires. What Rigger missed while it
+was not running catches up as the trigger's `catchUp` says, once you lift the pause. Rigger fires
+every other occurrence the declaration names, even one the Schedule misses, and puts the Schedule
+back as declared at each start.
 
 <!-- Lands with #1601. "Upgrading Rigger", the subsection docs/proposals/temporal-rows.md adds with #1603, a new paragraph; or, where #1601 lands first, a paragraph under "Configuration" -->
 A clock trigger's `interval` must now be a whole number of seconds, from 1,000 to 31,536,000,000

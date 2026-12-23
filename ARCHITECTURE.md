@@ -1176,12 +1176,8 @@ The engine, in `loop.mjs`'s `run`, decides each occurrence from plain inputs, wh
 declaration names after its newest arming. The engine **meets** an occurrence at the first of two
 things: its run's delivery through the firing activity, or the backstop 10 seconds after it.
 
-The **connected period** begins at the latest of three moments, and ends when the outage boundary
-opens:
-
-- the run's start reaching the Service;
-- the outage boundary's last close;
-- the last late meeting, as below.
+The **connected period** begins at the later of the run's start reaching the Service and the
+outage boundary's last close. It ends when the outage boundary opens.
 
 The engine answers each delivery or backstop in this order, taking the first that holds:
 
@@ -1199,9 +1195,13 @@ The engine answers each delivery or backstop in this order, taking the first tha
 7. At the backstop, an occurrence whose Schedule describes as paused fires nothing: `paused`.
 8. Any other occurrence is **on time**. It fires once, after every firing queued before it.
 
-Meeting an occurrence more than 60 seconds late ends the connected period, and a new one begins at
-that meeting. Each occurrence before it that the engine has not met then counts as missed. A host
-asleep is the usual cause: on waking, the engine meets every occurrence of the sleep at once.
+Lateness is an occurrence's own, judged at its own meeting. A late meeting makes no other
+occurrence missed. An occurrence that came due inside the connected period, and that the engine has
+not yet met, is still met by its delivery or its backstop. It fires where that meeting is on time,
+whatever was met late before it. A host asleep is the usual cause of lateness: on waking, the
+engine meets every occurrence of the sleep at once, and each is more than 60 seconds late at its
+own meeting. An engine awake and connected that meets an occurrence late counts it missed too, by
+the owner's ruling at 1638#7990761246.
 
 An on-time firing begins only once its turn comes. Where the outage boundary is open at its turn,
 the occurrence counts as missed, and no firing begins (ruling 6, item 6 at 1453#7461675490).
@@ -1210,7 +1210,9 @@ the occurrence counts as missed, and no firing begins (ruling 6, item 6 at 1453#
 occurrence in the connected period. Where its delivery has not come by then, L3 describes the
 trigger's Schedule, and acts on the answer:
 
-- paused: the occurrence is `paused`;
+- paused: the occurrence is `paused`, and L3 records `trigger.outcome` `{ name, occurrence,
+  outcome: 'paused' }`. That outcome is no firing's, so the trigger's last firing stays where it
+  was;
 - absent, holding another spec or action, or matching the declaration: L3 meets the occurrence;
 - no answer, because the call failed to reach the Service: the outage boundary opens, and the
   occurrence counts as missed.
@@ -1221,14 +1223,22 @@ deleted or edited by hand, until the next start restores it.
 
 **Catch-up.** L3 applies each trigger's catch-up policy to its missed occurrences at three moments:
 the start, each close of the outage boundary, and each late meeting. It acts only while the boundary
-is closed:
+is closed, and an occurrence the engine has not yet met is none of them:
 
 - `fire` makes one firing, for the newest missed occurrence after the trigger's last firing, and
   none older than 365 days;
 - `skip` makes none.
 
 At the start, the missed occurrences are each one after the newest arming and the last firing, and
-before the start. They count as none where the trigger's Schedule describes as paused at the start.
+before the start, except those the record shows `paused`.
+
+**A paused Schedule's catch-up waits.** At each of those moments, L3 describes the trigger's
+Schedule. Where it describes as paused, the catch-up waits. L3 describes the Schedule again at each
+later meeting of an occurrence of that trigger. At the first meeting at which the Schedule is not
+paused, L3 applies the waiting catch-up, before that occurrence fires. An occurrence the engine
+missed therefore fires as `R-SCHED-134` says once the pause lifts. One the backstop met as `paused`
+never fires (`R-SCHED-161`). A catch-up still waiting when `run` ends is decided again at the next
+start, over the same occurrences.
 The policy in force is the one the start read, since `catchUp` is not live. Where the policy changed
 while occurrences were missed, the new one therefore governs them, and at most one firing follows.
 An interval is at most 365 days, so the newest missed occurrence always falls within the window.
@@ -1263,7 +1273,8 @@ At a start under `run`, at its first try that reaches the Service, L3 takes thes
    - absent: it creates the Schedule;
    - holding another spec, action or policy than the declaration's: it updates the Schedule, and
      leaves any pause and its note as they stand;
-   - paused: it leaves the pause, and the trigger catches up nothing at this start.
+   - paused: it leaves the pause, and the trigger's catch-up waits, as "Which occurrences fire"
+     says.
 4. It deletes each Schedule whose id begins with `trigger-` and names no declared trigger. It
    leaves every other Schedule, and any run one starts fires nothing.
 5. It applies each trigger's catch-up policy.
@@ -1285,8 +1296,8 @@ still act on a Schedule by hand:
 
 | The owner's act | What Rigger does then, and at the next start under `run` |
 |---|---|
-| pauses the Schedule | The Service starts no run while the pause stands (J11). The backstop finds the Schedule paused, so each occurrence due meanwhile fires nothing, and none fires later (`R-SCHED-161`). Where the pause stands at the next start, that start catches up nothing for the trigger and leaves the pause |
-| unpauses it | The Service starts no run for the paused span (J11). The next occurrence fires as on time |
+| pauses the Schedule | The Service starts no run while the pause stands (J11). The backstop finds the Schedule paused, so each occurrence it meets meanwhile is `paused`: it fires nothing, then or later (`R-SCHED-161`). A catch-up due meanwhile, at a start among the moments, waits, and the start leaves the pause |
+| unpauses it | The Service starts no run for the paused span (J11). At the next meeting of an occurrence, L3 finds the Schedule unpaused: the waiting catch-up applies, and then that occurrence fires as on time |
 | deletes the Schedule | Its open runs carry on (J12). The backstop fires each occurrence as on time, and the next start creates the Schedule again |
 | triggers it by hand | The Service starts a run at the moment of the trigger, in whole seconds (J9). That time is no occurrence, so nothing fires |
 | backfills it | The Service starts a run for each occurrence in the range, at once (J10). Each is one the engine has met, or one before the run's start that the start's catch-up already decided, so nothing fires |
@@ -1318,6 +1329,8 @@ means the trigger's catch-up policy, applied as above.
 | a sign standing, `run` still up | each trigger fires until `run` ends, because a firing is neither a dispatch nor a claim (`R-SCHED-162`); occurrences after `run` ends are met by the next start |
 | the board drained | the trigger fires, since a declared trigger keeps `run` up (`R-SCHED-28`) |
 | only `once` running | nothing fires; the next start under `run` meets the occurrence as one before its start |
+| an occurrence met more than 60 seconds late, by a backfill or the Service's late start after a restart, while an occurrence due inside the connected period awaits its backstop | the late one counts as missed; the awaiting one is still met by its backstop and fires where that is on time, under `skip` as under `fire` |
+| `run` down for days with the Schedule unpaused, then the owner pauses it before the start, then unpauses it | the start's catch-up waits while the pause stands; at the first meeting after the unpause, `fire` fires the newest missed occurrence, and `skip` fires none |
 
 **Declaration changes,** read at a start under `run`:
 
@@ -1338,7 +1351,8 @@ means the trigger's catch-up policy, applied as above.
   engine's firing opens the card the trigger declares or runs `report`, and nothing else.
 - `R-SCHED-31`: each on-time occurrence fires, by its delivery or by the backstop, whatever the
   previous firing's card or run is doing. `Skip` therefore loses no occurrence. A missed occurrence
-  follows `R-SCHED-134`, and one due while the owner's pause stands follows `R-SCHED-161`.
+  follows `R-SCHED-134`, and one the backstop meets while the owner's pause stands follows
+  `R-SCHED-161`.
 - `R-SCHED-32`: the engine fires each occurrence once, however many runs or backstops meet it. The
   event record holds the firing's start and outcome, and a pending firing settles by its mark, as in
   v0. No run's end, the release check's termination among them, begins a second firing.
@@ -1530,7 +1544,8 @@ catch-up policy. The config is read at a start, so a change takes effect at the 
 `run`.
 
 **The last firing, and which occurrences are due.** A trigger's last firing is the newest outcome of
-a firing of its name in the event record, and never a file. L3 compares outcomes by the occurrence
+a firing of its name in the event record, and never a file. From #1601's merge, an outcome `paused`
+is no firing's. L3 compares outcomes by the occurrence
 each names, never by when it was recorded. An occurrence is due where it falls after the trigger's
 newest arming and after its last firing's occurrence, and not after the present. An occurrence at
 or before the newest arming is therefore never due (M7-U2 Q13 on #1009).
