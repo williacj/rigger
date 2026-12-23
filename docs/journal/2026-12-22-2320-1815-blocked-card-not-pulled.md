@@ -13,8 +13,10 @@ pulls' facts calls; the Temporal activities and every claim's own facts do not (
 `nextAction` wraps its answer in `gated`: a Ready card whose pull facts hold a blocker that is open,
 or closed for any reason but completed, or whose blockers read failed, is answered
 `{ action: 'blocked' }`, carrying `blockedBy` or `blockersUnread`, unless another row of
-`R-SCHED-145` governs. An ignore, the escalated status among them, stands alone; a refusal or an
-escalation stands and carries the blockers beside it. A claim asks with its pull's facts, in which
+`R-SCHED-145` governs. An ignore, and an answer carrying the escalated status, stand alone. A
+card whose read failed is never claimed or escalated at that pull, whatever else applies. For a
+blocked card, a refusal or an escalation stands and carries the blockers beside it, naming every
+reason that reaches the card ("Round 2"). A claim asks with its pull's facts, in which
 no blocker held the card, so a claim is never answered `blocked`. The two new reason codes are
 `BLOCKED_CODES`, kept out of `CODES`, since the Service never stores one. `pullOrder` passes over a
 blocked answer, so the next card is pulled (P3), and answers `blocked` beside `refusals`. `plan`
@@ -197,9 +199,9 @@ every new test in its file read it and still passed.
 
 `k3-clock` at `e0929868` reached no verdict: the mutant pulled card 5 at the start, the run never
 drained, and the first wait ran to the receipt's timeout. The wait now ends at that pull too
-(`22575b15`), and `k3b-clock` is the receipt that counts. K6 and K11 survived because the branches
-they removed were unreachable; `e4658679` deletes both, and the gate's remaining code is what the
-killed receipts mutate.
+(`22575b15`), and `k3b-clock` is the receipt that counts. K6 and K11 survived, and `e4658679`
+deleted both branches as unreachable. K11's was wrong to delete: the round-1 judges showed that a
+merged pull request reaches it, and round 2 restores it ("Round 2").
 
 ## Deterministic runs
 
@@ -238,9 +240,147 @@ and added-timer all passed.
   `through`, a way to fail one gh request. No existing test's world holds a blocker, so neither
   change alters what any existing test reads.
 
-## Observed, not fixed
+## Observed, then fixed
 
-A card selected by two kinds and holding no acceptance is refused naming only the kinds, because
-`kindOf` returns at the first refusal. `R-SCHED-145`'s step-3 cell is therefore proved with a tier
-conflict and no acceptance, whose refusal already names both. The two-kinds case is outside this
-card.
+Round 1 left a card selected by two kinds, with no acceptance, refused for the kinds alone, because
+`kindOf` returns at the first refusal. The judges held that the blocked case is inside
+`R-SCHED-145`'s step 3. Round 2 names every reason for a blocked card, and leaves unblocked cards
+as they were.
+
+## Round 2
+
+Both judges ruled round 1 needs revision (architect findings B1 to B7, reviewer findings 1 to 5).
+`e4bc700f` answers them by invariant. Every run below is at `e4bc700f`.
+
+### What changed
+
+- **A failed blocker read never claims or escalates (B1).** `gated` now answers any card whose
+  read failed `{ action: 'blocked', blockersUnread }`, whatever L2 would answer for it otherwise,
+  so a line of work the forge holds no longer turns it into an escalating pull. Only an ignore,
+  and an answer carrying the escalated status, stand before it.
+- **R-SCHED-145's precedence holds for every blocked card (B2, reviewer 1).** An answer carrying
+  the escalated status, a merged pull request's refusal of an escalated card among them, governs
+  alone: it carries no blockers, so `plan` prints only `escalated #n`. `e4658679` removed this
+  branch, called K11, as unreachable; the judges showed a merged pull request reaches it, and it
+  is back. For a blocked card, step 3 now names every reason: the two-kinds refusal names what the
+  forge holds and the acceptance's form beside the kinds (`everyReason`), and a held line names the
+  missing acceptance beside it. Unblocked cards keep their first reason, as at the base.
+- **Real cells for the last two rows (B3, reviewer 2).** `test/blocked-overlap.test.mjs`: a
+  clock-held run sets card 5 aside in Ready, then a blocker holds it through two polls, alone and
+  with a hand label, with no claim and no board or repository write; once the blocker releases it,
+  the skip still keeps it. Closed and unreadable admission, with card 1 blocked and card 2 blocked
+  and hand-labelled: no claim, work or write, and once card 1's blocker releases it, admission
+  alone still holds it. Each cell also runs `plan` over the same board. The out-of-scope release
+  test no longer claims `R-SCHED-145`.
+- **R-SCHED-16 outside Ready (B5, reviewer 3).** The claim test adds the blocker as L3's pull
+  event is accepted, before the first move is asked for, and checks the blocker is there when the
+  move is asked for (`world`'s new `appended` hook). The outside-Ready test first runs under closed
+  admission: no claim, work or write for the Owner and Coding cards. It then opens admission, and
+  the Owner card merges and the Coding card is pulled and dispatched.
+- **Every repository write call is recorded (B6, reviewer 4).** The fake repository's `writes()`
+  records each `postComment`, `postIssueComment`, `addIssueLabel` and `mergePullRequest` call,
+  including a label the issue already carries. The three-pull test asserts none.
+- **Structure, not spelling (B4, B7, reviewer 5).** Blocker requests are read with L0's own
+  `parseDocument` (`issueRequest` in `test/blockers-world.mjs`). Tests match the operation, the
+  repository and issue arguments, the selected relationship and its `first`/`after` arguments.
+  `plan`'s lines are read apart from their padding (`entriesOf`). The drain tests drop optional
+  `blocked #31`/`#32` lines before comparing with the empty board.
+
+### Mutation receipts
+
+`npm run mutation:receipt` through the suite slot, at `e4bc700f`. Killed means a named test failed
+on the mutant. Survived, for the spelling rows, is the point: an equivalent request or line
+leaves the tests green.
+
+| Receipt | Mutation | Test | Result |
+|---|---|---|---|
+| f1-unread | a failed read beside an escalation escalates again | C, "neither pulled nor escalated nor written to" | killed |
+| f2-escalated | the escalated status no longer governs alone | P, both R-SCHED-145 table tests | killed (2 of 2) |
+| f2-held | a held line drops the acceptance reason for blocked cards | P, R-SCHED-145 table | killed (row 87) |
+| f2-kinds | two kinds drop the other reasons for blocked cards | P, R-SCHED-145 table | killed (row 86) |
+| f3-gate | the gate removed | overlap, both tests | killed (2 of 2) |
+| f3-closed | the closed-admission stop removed | overlap, admission test | killed |
+| f3-unreadable | the unreadable-admission stop removed | overlap, admission test | killed |
+| f3-skipread5 | the skip lifted at the first read after the release | overlap, set-aside test | killed: "the skip keeps it once the blocker releases it" |
+| f3-skipread4 | the skip lifted at a read while the blocker holds | overlap, set-aside test | killed: "no claim while the skip and the blocker hold it"; card 5's held line escalates it as without the blocker, so the skip is what keeps it |
+| f4-premove | a fresh veto after the claim, before the first move | C, "a claim runs on" | killed |
+| f4-admit | closed admission bypassed for redos | C, "outside Ready" | killed |
+| f5-write | an idempotent label write on every blockers read | C, "across three pulls" | killed |
+| f6-rel-forge, f6-rel-cards | the read asks `blocking` | F; C, "never by the same open issue" | killed |
+| f6-page-forge, f6-page-cards | the read keeps the first page | F; C, "several blockers" | killed |
+| f6-space-forge | `blockedBy( first: 100 )` | F | survived |
+| f6-number-cards, f6-number-plan | `issue(number:  N)` | C; P | survived |
+| f6-compact-cards, f6-compact-forge | `issue(number:N)` | C; F | survived |
+| f6-column | `blocked  #n` padded | P | survived |
+| f6-say | `once` prints `blocked #n` for each blocked card | D, both drain tests | survived |
+
+Two attempts reached no verdict and are kept for the record. `f3-skip` (the skip removed for card
+5) and `f3-skip4` (the skip lifted from the fourth read on) both exited 137 at the receipt's
+timeout. Once the skip is gone, each claim of card 5 sets it aside again and the next read
+reclaims it at once, so the run never yields to the test's waits. `f3-skipread5` and
+`f3-skipread4` lift the skip at one read, which the test can observe.
+
+### Red, then green
+
+`npm run proof:diff` at `e4bc700f` against the merge base `ec127e0d`, for each file holding a new
+or changed test: every test passes at the head. "A Ready card whose blockers read fails is neither
+pulled nor escalated nor written to" and both overlap tests fail at the base. Three tests pass at
+the base too and guard behaviour the gate must keep, each with a killed receipt above: the failed
+read recording no escalation, the claim running on (f4-premove) and the card outside Ready
+(f4-admit).
+
+### Judges' probes
+
+Each judge's probes, appended in a scratch clone at `e4bc700f` and run with
+`npm test -- --test-name-pattern='probe|reviewer overlap' test/blocked-plan.test.mjs`:
+
+- merged escalation: `plan` prints only `escalated #72  the forge holds pull request #172, merged
+  from its line of work rigger-72`; passes.
+- kinds and acceptance: `refuse  #77  selected by more than one kind: change, spec; and missing
+  acceptance` and `blocked #77  #900`; passes.
+- failed blockers with a held line: `pulls [ 2, 2 ] escalations []`; passes.
+- the four L0 failures beside `rigger-1`: each `[]`; all pass.
+- journal replay: 1759 dispatch, 1802 blocked, 22 blocked, 1533 dispatch; passes.
+- reviewer overlap: `#72` only `escalated`; `#74` refused naming kinds and acceptance and blocked;
+  `#76` pulled to escalate, refused naming the line and acceptance, and blocked; passes. The probe's
+  exact-line check was relaxed to the line's first two words, as the reviewer allowed ("regardless
+  of the wording after escalated").
+
+### Searches
+
+- `rg -n 'readBlockers|blockedBy|R-SCHED-14[2-8]|blocked\.out|empty\.out' test -g '*.mjs'`
+  (architect). The literal request matches it found are now structural: C's two `send`s, P's
+  `through`, F's three checks, and the `blockedBy(` route in `test/forge-read.test.mjs`. Not
+  instances: `test/in-process-fixtures.mjs` F1-68/69 and the `test/loop.test.mjs` captured reply
+  record the exact requests production sends, for replay; `test/gh-contract-cases.mjs` builds the
+  live contract's own query.
+- `git grep -nE 'blocked\.out|blockedOf\(|blocked #|blockedBy\\\(first' HEAD -- 'test/*.test.mjs'`
+  (reviewer): `blockedOf` now answers the parsed text after the card number, and the drain test's
+  only hit is the filter that drops optional lines.
+- `git grep -nE 'proves .*R-SCHED-145|by-hand|R-SCHED-63' HEAD -- 'test/blocked-*.test.mjs'`: the
+  claims are in P (three tests) and the overlap file (two); `blocked-clock` claims only
+  `R-SCHED-147`.
+- `git grep -nE 'proves .*R-SCHED-16(,|$)' HEAD -- test`: only C's outside-Ready test pairs it
+  with a blocker, and it now covers closed admission.
+- `git grep -n 'proves .*R-SCHED-146' HEAD -- test`: C's three-pull test, now over the write log.
+
+One outside instance, not this card's: the shared fake `gh` (`test/fake-gh.mjs`, `shapeOf`) keys
+requests by shape after collapsing whitespace, so a compact `issue(number:N)` misses its entry.
+No compact-spelling receipt was run on P for that reason. Every test routed through the fake
+has the same limit.
+
+### Helpers and existing tests touched
+
+- `test/loop-world.mjs` (loaded by C, rule 3.1): `world` takes `appended`, called with each append
+  the sink accepted. It defaults to doing nothing, so no existing test changes.
+- `test/fake-repository.mjs` (loaded by C): `writes()` records every write call. It records and
+  changes nothing else.
+- `test/blockers-world.mjs`: `issueRequest`, over L0's `parseDocument`, and `entriesOf`, shared by
+  P and the overlap file.
+- `test/forge-read.test.mjs`: its fake's blockers route, which this card added, matches by
+  `issueRequest`.
+
+### Runs
+
+The commit hook at `e4bc700f` ran the tests the change reaches: `ℹ tests 5771`, `ℹ pass 5769`,
+`ℹ fail 0`, `ℹ cancelled 0`.
